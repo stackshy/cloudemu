@@ -14,6 +14,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/bedrockagent/
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/cloudtrail/trail
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/codeartifact/repository
@@ -23,6 +24,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/dynamodb/tabl
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/efs/file-system
@@ -44,6 +46,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/keyspaces/tab
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/kinesis/stream
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/kms/import-token
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/kms/key
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/lambda/layer-download
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/location/place-index
@@ -94,6 +97,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/bedrockagent/agent
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/cloudtrail/trail
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/codeartifact/repository
@@ -103,6 +107,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/efs/file-system
@@ -124,6 +129,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/keyspaces/table
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/kinesis/stream
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/kms/import-token
+cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/kms/key
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/lambda/layer-download
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/location/place-index
@@ -174,6 +180,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/bedrockagent/agent
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/cloudformation/stack
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/cloudfront/distribution
+cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/cloudtrail/trail
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/codeartifact/repository
@@ -183,6 +190,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/efs/file-system
@@ -204,6 +212,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/keyspaces/table
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/kinesis/stream
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/kms/import-token
+cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/kms/key
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/lambda/layer-download
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/location/place-index
@@ -254,6 +263,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/bedrockagent/agen
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/cloudtrail/trail
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/codeartifact/repository
@@ -263,6 +273,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/efs/file-system
@@ -284,6 +295,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/keyspaces/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/kinesis/stream
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/kms/import-token
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/kms/key
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/lambda/layer-download
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/location/place-index
@@ -334,6 +346,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/bedrockagent/agent
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/cloudtrail/trail
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/codeartifact/repository
@@ -343,6 +356,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/efs/file-system
@@ -364,6 +378,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/keyspaces/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/kinesis/stream
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/kms/import-token
+cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/kms/key
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/lambda/layer-download
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/location/place-index
@@ -414,6 +429,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/bedrockagent/agent
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/bedrockagentruntime/session
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/cloudformation/stack
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/cloudfront/distribution
+cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/cloudtrail/trail
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/cloudwatch/metrics
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/cloudwatchlogs/log-group
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/codeartifact/repository
@@ -423,6 +439,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/efs/file-system
@@ -444,6 +461,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/keyspaces/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/kinesis/stream
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/kinesisvideo/stream
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/kms/import-token
+cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/kms/key
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/lambda/layer-bytes
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/lambda/layer-download
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/location/place-index

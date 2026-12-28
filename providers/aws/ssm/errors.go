@@ -1,10 +1,6 @@
 package ssm
 
-import (
-	"net/http"
-
-	"github.com/stackshy/cloudemu/v2/errors"
-)
+import "github.com/stackshy/cloudemu/v2/errors"
 
 // SSM exception names this package raises directly.
 const (
@@ -30,30 +26,11 @@ const (
 	excValidation                   = "ValidationException"
 )
 
-// apiError pairs a canonical cloudemu error with the SSM exception name the
-// wire layer must surface. The generic code mapping in the server turns every
-// NotFound into ParameterNotFound, which is wrong outside Parameter Store. It
-// unwraps to the *errors.Error so the errors.IsX predicates still classify it.
-type apiError struct {
-	err       *errors.Error
-	exception string
-}
-
-// Error implements the error interface.
-func (e *apiError) Error() string { return e.err.Error() }
-
-// Unwrap exposes the canonical error.
-func (e *apiError) Unwrap() error { return e.err }
-
-// SSMException returns the exception name and HTTP status. Every SSM client
-// error is HTTP 400.
-func (e *apiError) SSMException() (exception string, status int) {
-	return e.exception, http.StatusBadRequest
-}
-
-// ssmErrf builds an apiError with the given exception and canonical code.
+// ssmErrf builds an error whose reason is the SSM exception name. Without one the
+// handler answers every NotFound with ParameterNotFound, which only fits
+// Parameter Store.
 func ssmErrf(exception string, code errors.Code, format string, args ...any) error {
-	return &apiError{err: errors.Newf(code, format, args...), exception: exception}
+	return errors.NewReasonf(code, exception, format, args...)
 }
 
 // invalidDocumentErr is the InvalidDocument error for a name that does not

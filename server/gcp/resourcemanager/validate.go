@@ -1,11 +1,11 @@
 package resourcemanager
 
 import (
-	"fmt"
 	"net/http"
 	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
@@ -16,24 +16,15 @@ const (
 	minNameLen      = 4
 	maxNameLen      = 30
 	maxLabels       = 64
-
-	reasonCondition = "conditionNotMet"
 )
 
 var projectIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
 
-// apiError carries an HTTP status and canonical reason to the wire.
-type apiError struct {
-	status int
-	reason string
-	msg    string
+func invalid(format string, a ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, a...)
 }
 
-func invalid(format string, a ...any) *apiError {
-	return &apiError{http.StatusBadRequest, "invalid", fmt.Sprintf(format, a...)}
-}
-
-func validateID(id string) *apiError {
+func validateID(id string) error {
 	if len(id) < minProjectIDLen || len(id) > maxProjectIDLen || !projectIDRe.MatchString(id) {
 		return invalid("project_id %q is invalid: must be 6 to 30 lowercase letters, digits or hyphens, "+
 			"start with a letter and not end with a hyphen", id)
@@ -42,7 +33,7 @@ func validateID(id string) *apiError {
 	return nil
 }
 
-func validateParent(p *driver.ResourceID) *apiError {
+func validateParent(p *driver.ResourceID) error {
 	if p == nil {
 		return nil
 	}
@@ -54,7 +45,7 @@ func validateParent(p *driver.ResourceID) *apiError {
 	return nil
 }
 
-func validateLabels(l map[string]string) *apiError {
+func validateLabels(l map[string]string) error {
 	if len(l) > maxLabels {
 		return invalid("a project can have at most %d labels", maxLabels)
 	}
@@ -62,7 +53,7 @@ func validateLabels(l map[string]string) *apiError {
 	return nil
 }
 
-func validateName(n string) *apiError {
+func validateName(n string) error {
 	if n != "" && (len(n) < minNameLen || len(n) > maxNameLen) {
 		return invalid("name must be between %d and %d characters", minNameLen, maxNameLen)
 	}
@@ -81,7 +72,7 @@ func writeCErr(w http.ResponseWriter, err error) {
 	}
 
 	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonCondition, cerrors.Message(err))
+		gcprest.WriteCErr(w, wire.WithReason(err, gcprest.ReasonStateNotMet))
 		return
 	}
 

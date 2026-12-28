@@ -8,13 +8,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsmemorydb "github.com/aws/aws-sdk-go-v2/service/memorydb"
 	mdbtypes "github.com/aws/aws-sdk-go-v2/service/memorydb/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mdbprovider "github.com/stackshy/cloudemu/v2/providers/aws/memorydb"
 	mdbserver "github.com/stackshy/cloudemu/v2/server/aws/memorydb"
@@ -27,15 +26,7 @@ func newSDKClient(t *testing.T) *awsmemorydb.Client {
 	srv := httptest.NewServer(mdbserver.New(mdbprovider.New(opts)))
 	t.Cleanup(srv.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsmemorydb.NewFromConfig(cfg, func(o *awsmemorydb.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)

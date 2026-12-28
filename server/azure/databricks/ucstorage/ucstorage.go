@@ -39,6 +39,7 @@ import (
 	"net/http"
 	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -93,13 +94,6 @@ const (
 	idxSub      = 5
 )
 
-// Databricks error codes.
-const (
-	codeInvalidParam = "INVALID_PARAMETER_VALUE"
-	codeMalformed    = "MALFORMED_REQUEST"
-	codeNotFoundPath = "ENDPOINT_NOT_FOUND"
-)
-
 // Backend is what the handler needs of the Databricks driver.
 type Backend interface {
 	driver.Metastores
@@ -149,7 +143,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	parts := splitPath(r.URL.Path)
 	if len(parts) < collectionSegs {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}
@@ -173,6 +167,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case resWorkspaces:
 		h.serveAssignment(w, r, item, parts)
 	default:
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unknown resource: "+parts[idxResource])
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown resource: "+parts[idxResource]))
 	}
 }

@@ -311,20 +311,20 @@ func (a *API) UpdateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.
 		func(ctx context.Context) (*driver.TopicInfo, error) { return a.Mock.UpdateTopic(ctx, cfg) })
 }
 
-func (a *API) UpdateTopicAttributes(ctx context.Context, id string, description *string, tags map[string]string, ifMatch string) (*driver.TopicInfo, error) {
+func (a *API) UpdateTopicAttributes(ctx context.Context, id string, description *string, tags map[string]string, definedTags map[string]map[string]string, ifMatch string) (*driver.TopicInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.UpdateTopicAttributes(ctx, id, description, tags, ifMatch)
+		return a.Mock.UpdateTopicAttributes(ctx, id, description, tags, definedTags, ifMatch)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "UpdateTopicAttributes", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"id": id, "description": description, "tags": tags, "ifMatch": ifMatch}
+			return map[string]any{"id": id, "description": description, "tags": tags, "definedTags": definedTags, "ifMatch": ifMatch}
 		},
 		func(ctx context.Context) (*driver.TopicInfo, error) {
-			return a.Mock.UpdateTopicAttributes(ctx, id, description, tags, ifMatch)
+			return a.Mock.UpdateTopicAttributes(ctx, id, description, tags, definedTags, ifMatch)
 		})
 }
 

@@ -8,10 +8,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 	msdriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -115,7 +115,7 @@ func seedProbed(t *testing.T, p *gcp.Provider) {
 	_, dataformErr := p.Dataform.CreateRepository(ctx, &dfdriver.RepositoryConfig{
 		Project: probeProject, Location: probeRegion, ID: "r1",
 	})
-	_, _, gkeErr := p.GKE.CreateCluster(ctx, &gke.CreateClusterInput{Name: "r1", Location: probeRegion})
+	_, _, gkeErr := p.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "r1", Location: probeRegion})
 	_, _, kafkaErr := p.ManagedKafka.CreateCluster(ctx, &mkdriver.Cluster{
 		Project: probeProject, Location: probeRegion, ID: "r1", VcpuCount: 3, MemoryBytes: 3 << 30,
 		Subnets: []string{"projects/p/regions/us-central1/subnetworks/s"},

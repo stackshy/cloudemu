@@ -272,6 +272,30 @@ func (m *Mock) AccessKeyDisabled(accessKeyID string) bool {
 	return ok && ak.Status == keyStatusInactive
 }
 
+// SigningKeys returns the keys of a service account as they are at one moment:
+// m.life keeps the account and its keys together.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no IAM operation
+func (m *Mock) SigningKeys(_ context.Context, account string) (driver.SigningKeys, bool) {
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	u, ok := m.users.Get(account)
+	if !ok {
+		return driver.SigningKeys{}, false
+	}
+
+	out := driver.SigningKeys{AccountID: u.ID, Disabled: u.Disabled}
+
+	for id, ak := range m.accessKeys.All() {
+		if ak.UserName == account {
+			out.Keys = append(out.Keys, driver.SigningKey{ID: id, PrivateKey: ak.SecretAccessKey, Disabled: ak.Status == keyStatusInactive})
+		}
+	}
+
+	return out, true
+}
+
 // checkKeyQuota rejects an 11th user-managed key. Caller holds m.life.
 func (m *Mock) checkKeyQuota(userName string) error {
 	n := 0
@@ -477,7 +501,7 @@ func (m *Mock) liveRoleAt(ctx context.Context, name string, rev int, deletedMsg 
 	}
 
 	if rev >= 0 && roleRevision(r.AssumeRolePolicyDoc) != rev {
-		return nil, &driver.StaleRevisionError{Name: name}
+		return nil, driver.StaleRevision(name)
 	}
 
 	return r, nil

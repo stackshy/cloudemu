@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -63,7 +64,7 @@ func TestZoneGroupWritesEndpointRecord(t *testing.T) {
 	ensureRG(t, ts, "sub-1", "rg-1")
 
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
 	sn := "Microsoft.Network/virtualNetworks/vn/subnets/pe"
@@ -134,7 +135,7 @@ func TestZoneGroupWritesEndpointRecord(t *testing.T) {
 func TestVNetPutDroppingInUseSubnet(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
 	sub := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/virtualNetworks/vn/subnets/s2"
@@ -163,7 +164,7 @@ func TestVNetPutDroppingInUseSubnet(t *testing.T) {
 func TestAsyncOperationUsesResourceRegion(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	var raw *http.Response
 

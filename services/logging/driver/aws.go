@@ -31,6 +31,7 @@ type AWSLogGroup struct {
 	KmsKeyID             string
 	LogGroupClass        string
 	DataProtectionStatus string
+	MetricFilterCount    int
 }
 
 // LogGroupTagFilter matches log groups that carry Key with any of Values (or

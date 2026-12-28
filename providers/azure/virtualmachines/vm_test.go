@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -1428,6 +1429,20 @@ func TestDeleteVolume(t *testing.T) {
 		err := m.DeleteVolume(ctx, "vol-nonexistent")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
+	})
+
+	t.Run("attached", func(t *testing.T) {
+		m := newTestMock()
+
+		vms, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img", InstanceType: "Standard_B1s"}, 1)
+		require.NoError(t, err)
+
+		vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 10})
+		require.NoError(t, err)
+		require.NoError(t, m.AttachVolume(ctx, vol.ID, vms[0].ID, "0"))
+
+		assert.Equal(t, driver.AzureReasonConflictingUserInput, cerrors.ReasonOf(m.AttachVolume(ctx, vol.ID, vms[0].ID, "1")))
+		assert.Equal(t, driver.AzureReasonOperationNotAllowed, cerrors.ReasonOf(m.DeleteVolume(ctx, vol.ID)))
 	})
 }
 

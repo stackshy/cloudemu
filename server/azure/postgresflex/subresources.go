@@ -3,6 +3,7 @@ package postgresflex
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -71,7 +72,8 @@ func (h *Handler) configurations() (rdsdriver.Configurations, bool) {
 }
 
 func writeUnsupported(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusBadRequest, "OperationNotSupported", what+" is not supported by this driver")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonOperationNotSupported,
+		what+" is not supported by this driver"))
 }
 
 // ---- Databases ----

@@ -38,7 +38,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	}
 
 	release()
-	m.emitInstanceMetrics(out.ClusterID, out.ID, cpuMetricRunning, connRunning)
+	m.emitInstanceMetrics(ctx, out.ClusterID, out.ID, cpuMetricRunning, connRunning)
 
 	return out, nil
 }

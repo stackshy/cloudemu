@@ -113,6 +113,8 @@ func (m *Mock) DeleteAPIKey(_ context.Context, userID, fp string) error {
 // SigningKey returns the RSA public key of the API key a request signature's
 // keyId names ("<tenancy OCID>/<user OCID>/<fingerprint>"), or false when the
 // tenancy is not this one or no user holds that key.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no OCI operation
 func (m *Mock) SigningKey(_ context.Context, keyID string) (*rsa.PublicKey, bool) {
 	parts := strings.Split(keyID, "/")
 	if len(parts) != 3 || parts[0] != m.opts.TenancyOCID {

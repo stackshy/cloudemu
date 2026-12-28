@@ -1,7 +1,6 @@
 package transfer
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,20 +18,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: transferdriver.ExThrottling},
 		cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Type: "ServiceUnavailableException"},
 		cerrors.Aborted:           {Status: http.StatusBadRequest, Type: "ConflictException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			transferdriver.ExInternalService,
+			transferdriver.ExInvalidRequest,
+			transferdriver.ExResourceExists,
+			transferdriver.ExResourceNotFound,
+			transferdriver.ExThrottling,
+		},
+	})})
 }
 
-// writeErr maps a driver error to the closest Transfer JSON error type. Errors
-// tagged with a specific exception (via driver.APIError) take precedence so a
-// NotFound surfaces as ResourceNotFoundException and never leaks a cerrors code
-// prefix.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *transferdriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

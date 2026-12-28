@@ -96,7 +96,11 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 			continue
 		}
 
-		vet, test := shardCalls(r.calls)
+		vet, test, flags := shardCalls(r.calls)
+		if len(flags) > 0 {
+			out = append(out, fmt.Sprintf("shard %d/%d runs go vet or go test with %v, which shardFlags does not list", i+1, len(shards), flags))
+		}
+
 		if !slices.Equal(vet, test) {
 			out = append(out, fmt.Sprintf("shard %d/%d vets %d and tests %d packages, want the same", i+1, len(shards), len(vet), len(test)))
 		}
@@ -115,8 +119,15 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 	return out
 }
 
-// shardCalls returns the packages one shard vets and tests, sorted.
-func shardCalls(calls []string) (vet, test []string) {
+// shardFlags are the flags the vet and test commands of a shard may have. Any
+// other could leave tests out or keep a result.
+func shardFlags() []string {
+	return []string{"-count=1", "-vet=off", "-ldflags=-w", "-coverprofile=coverage.out"}
+}
+
+// shardCalls returns the packages one shard vets and tests, sorted, and the
+// flags shardFlags does not list.
+func shardCalls(calls []string) (vet, test, flags []string) {
 	for _, c := range calls {
 		f := strings.Fields(c)
 		if len(f) < 2 || f[0] != "go" {
@@ -126,6 +137,12 @@ func shardCalls(calls []string) (vet, test []string) {
 		var pkgs []string
 
 		for _, a := range f[2:] {
+			if f[1] == "vet" || f[1] == "test" {
+				if strings.HasPrefix(a, "-") && !slices.Contains(shardFlags(), a) {
+					flags = append(flags, a)
+				}
+			}
+
 			if !strings.HasPrefix(a, "-") {
 				pkgs = append(pkgs, a)
 			}
@@ -142,7 +159,7 @@ func shardCalls(calls []string) (vet, test []string) {
 	slices.Sort(vet)
 	slices.Sort(test)
 
-	return vet, test
+	return vet, test, flags
 }
 
 // checkCountOne wants -count=1 on every go test command of the workflow.
@@ -208,6 +225,11 @@ func TestShardsCoverEveryPackageCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go test -count=1 ", "go test ", 1) })
 			})
 		}, "without -count=1"},
+		"short": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go test -count=1", "go test -count=1 -short", 1) })
+			})
+		}, "which shardFlags does not list"},
 		"vet-one-shard": {func(wf *ciWorkflow) {
 			editJob(wf, testLegName, func(j *ciJob) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go vet $pkgs", "go vet ./cmd/cloudemu", 1) })

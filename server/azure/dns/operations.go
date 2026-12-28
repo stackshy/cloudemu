@@ -186,15 +186,6 @@ func (h *Handler) createOrUpdateRecordSet(w http.ResponseWriter, r *http.Request
 	}
 
 	if err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			// A record-set ETag precondition (If-Match/If-None-Match) failure is
-			// HTTP 412, not the 409 azurearm.WriteCErr maps FailedPrecondition to
-			// for other ARM resources: real Azure DNS, and the armdns SDK's
-			// poller, expect 412 specifically for a stale/mismatched etag.
-			azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(err))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
 
 		return
@@ -367,8 +358,8 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 	// forbids deleting them; the zone must own an SOA and its apex NS for its
 	// lifetime. Reject the delete rather than orphaning the zone.
 	if isApexProtectedRecord(rp.SubResourceName, recordType) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"the record set of type "+recordType+" at the zone apex cannot be deleted")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
+			"the record set of type "+recordType+" at the zone apex cannot be deleted"))
 		return
 	}
 
@@ -380,13 +371,6 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 
 	derr := h.deleteRecord(r, zoneID, rp.SubResourceName, recordType)
 	if derr != nil && !cerrors.IsNotFound(derr) {
-		if cerrors.IsFailedPrecondition(derr) {
-			// See createOrUpdateRecordSet: an etag precondition failure is 412,
-			// not the 409 azurearm.WriteCErr maps FailedPrecondition to.
-			azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(derr))
-			return
-		}
-
 		azurearm.WriteCErr(w, derr)
 
 		return

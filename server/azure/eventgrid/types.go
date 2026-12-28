@@ -38,6 +38,7 @@ type topicProperties struct {
 	Endpoint            string `json:"endpoint,omitempty"`
 	InputSchema         string `json:"inputSchema,omitempty"`
 	PublicNetworkAccess string `json:"publicNetworkAccess,omitempty"`
+	DisableLocalAuth    bool   `json:"disableLocalAuth"`
 	MetricResourceID    string `json:"metricResourceId,omitempty"`
 }
 
@@ -114,6 +115,7 @@ func toTopicJSON(rp *azurearm.ResourcePath, info *ebdriver.EventBusInfo) topicJS
 			Endpoint:            topicEndpoint(info.Name, loc),
 			InputSchema:         inputSchema,
 			PublicNetworkAccess: publicNetworkAccess,
+			DisableLocalAuth:    info.DisableLocalAuth,
 			MetricResourceID:    id,
 		},
 	}

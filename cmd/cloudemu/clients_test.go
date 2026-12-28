@@ -374,9 +374,14 @@ func awsS3With(inst *servetest.Instance, region string, k awsKey) *s3.Client {
 
 // seedAWSKey registers seededAWSKey for an IAM user through the admin seed.
 func seedAWSKey(ctx context.Context, inst *servetest.Instance) error {
+	return seedAWSUser(ctx, inst, "servetest-admin", seededAWSKey)
+}
+
+// seedAWSUser registers key for a new IAM user through the admin seed.
+func seedAWSUser(ctx context.Context, inst *servetest.Instance, name string, key awsKey) error {
 	return inst.Admin().Seed(ctx, map[string]any{"iamUsers": []map[string]any{{
-		"name":       "servetest-admin",
-		"accessKeys": []map[string]string{{"accessKeyId": seededAWSKey.id, "secretAccessKey": seededAWSKey.secret}},
+		"name":       name,
+		"accessKeys": []map[string]string{{"accessKeyId": key.id, "secretAccessKey": key.secret}},
 	}}})
 }
 

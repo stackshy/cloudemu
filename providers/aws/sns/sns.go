@@ -160,12 +160,12 @@ func (m *Mock) SetLambdaInvoker(l LambdaInvoker) {
 	m.lambda = l
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/SNS", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -495,7 +495,7 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 	// A new http(s) subscription, or a re-subscribe of a still-pending one,
 	// gets a confirmation.
 	if isHTTPProtocol(sub.Protocol) && (created || sub.Status == statusPending) {
-		m.controlMessage(cur, &sub, msgTypeSubscribe, base)
+		m.controlMessage(ctx, cur, &sub, msgTypeSubscribe, base)
 	}
 
 	result := sub
@@ -595,7 +595,7 @@ func (m *Mock) Unsubscribe(ctx context.Context, subscriptionID string) error {
 		})
 
 		if isHTTPProtocol(sub.Protocol) && sub.Status == statusConfirmed {
-			m.controlMessage(td, &sub, msgTypeUnsubscribe,
+			m.controlMessage(ctx, td, &sub, msgTypeUnsubscribe,
 				baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
 		}
 
@@ -693,8 +693,8 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 	m.fanOutToHTTP(ctx, cur, msgID, &input)
 
 	dims := map[string]string{"TopicName": input.TopicID}
-	m.emitMetric("NumberOfMessagesPublished", 1, "Count", dims)
-	m.emitMetric("PublishSize", float64(len(input.Message)), "Bytes", dims)
+	m.emitMetric(ctx, "NumberOfMessagesPublished", 1, "Count", dims)
+	m.emitMetric(ctx, "PublishSize", float64(len(input.Message)), "Bytes", dims)
 
 	out := &driver.PublishOutput{MessageID: msgID}
 	if cur.info.FifoTopic {
@@ -915,7 +915,7 @@ func (m *Mock) deliverToLambda(ctx context.Context, functionARN string, payload 
 		metric = metricNotificationsFailed
 	}
 
-	m.emitMetric(metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
+	m.emitMetric(ctx, metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
 }
 
 // deliverToSQS fans one message out to a single SQS subscription, carrying the
@@ -934,7 +934,7 @@ func (m *Mock) deliverToSQS(
 		metric = metricNotificationsFailed
 	}
 
-	m.emitMetric(metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
+	m.emitMetric(ctx, metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
 }
 
 // notificationEnvelope builds the SNS Notification JSON that wraps a published

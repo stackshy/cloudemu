@@ -7,8 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -44,34 +42,34 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=FeaturedResultsConflictException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "FeaturedResultsConflictException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "FeaturedResultsConflictException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ResourceInUseException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ResourceInUseException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ResourceInUseException", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceAlreadyExistException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceAlreadyExistException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

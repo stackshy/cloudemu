@@ -21,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprov "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -31,13 +32,6 @@ const (
 	rgOther = "rg-apim-other"
 	svcName = "Contoso-Apim"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 type fixture struct {
 	ts   *httptest.Server
@@ -66,12 +60,12 @@ func newFixture(t *testing.T) *fixture {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armapimanagement.NewClientFactory(subID, fakeCred{}, opts)
+	cf, err := armapimanagement.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("apim client factory: %v", err)
 	}
 
-	rgs, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	rgs, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}

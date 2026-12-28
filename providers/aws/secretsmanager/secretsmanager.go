@@ -500,8 +500,8 @@ func (m *Mock) ListSecretsWithOptions(_ context.Context, includePlannedDeletion 
 // PutSecretValue stores a new version of a secret value and promotes it to
 // AWSCURRENT. It is the shared cross-cloud append-a-version path; the AWS wire
 // layer uses PutSecretValueStaged to honor ClientRequestToken and VersionStages.
-func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*driver.SecretVersion, error) {
-	return m.PutSecretValueStaged(context.Background(), name, value, "", nil)
+func (m *Mock) PutSecretValue(ctx context.Context, name string, value []byte) (*driver.SecretVersion, error) {
+	return m.PutSecretValueStaged(ctx, name, value, "", nil)
 }
 
 // PutSecretValueStaged stores a new secret version honoring the AWS

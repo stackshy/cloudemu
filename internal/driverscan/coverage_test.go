@@ -80,6 +80,48 @@ func (m *Mock) SetClock(now func() int64)                 {}
 	}
 }
 
+func TestDriverscanOperationsOutsideDriver(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "providers", "fake", "queue")
+
+	write(t, root, "services/queue/driver/driver.go", `package driver
+
+import "context"
+
+type Queue interface{ Send(ctx context.Context) error }
+`)
+	write(t, root, "providers/fake/queue/queue.go", `package queue
+
+import (
+	"context"
+
+	_ "github.com/stackshy/cloudemu/v2/services/queue/driver"
+)
+
+type Mock struct{}
+
+func (m *Mock) Send(ctx context.Context) error  { return nil }
+func (m *Mock) Move(ctx context.Context) error { return nil }
+func (m *Mock) SetClock(now func() int64)       {}
+
+//cloudemu:nointercept probe
+func (m *Mock) Peek(ctx context.Context) bool { return false }
+`)
+
+	got, err := OperationsOutsideDriver(root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != 1 || got[0].Name != "Move" {
+		t.Errorf("OperationsOutsideDriver = %+v, want Move", got)
+	}
+
+	if _, err := OperationsOutsideDriver(root, filepath.Join(root, "missing")); err == nil {
+		t.Error("OperationsOutsideDriver of a missing directory must fail")
+	}
+}
+
 func TestDriverscanMockMarkers(t *testing.T) {
 	dir := t.TempDir()
 

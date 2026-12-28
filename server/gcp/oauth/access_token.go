@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 const (
@@ -18,7 +20,7 @@ const (
 func (h *Handler) issueVerifiedToken(w http.ResponseWriter, r *http.Request, j *parsedJWT) {
 	token, err := h.tokens.IssueAccessToken(r.Context(), j.claims.Iss, tokenLifetime)
 	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not issue a token")
+		oauth2.WriteError(w, oauth2.ServerError, "could not issue a token")
 		return
 	}
 
@@ -26,7 +28,7 @@ func (h *Handler) issueVerifiedToken(w http.ResponseWriter, r *http.Request, j *
 	// lookup, its tokens were revoked before this one was stored.
 	if keys, err := h.dir.VerificationKeys(r.Context(), j.claims.Iss, j.header.Kid); err != nil || !j.verify(keys) {
 		h.tokens.RevokeAccessToken(r.Context(), token.Token)
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 
 		return
 	}

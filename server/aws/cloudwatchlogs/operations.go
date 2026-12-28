@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -428,8 +428,7 @@ func (h *Handler) filterLogEvents(w http.ResponseWriter, r *http.Request) {
 	// logStreamNames and logStreamNamePrefix are mutually exclusive; supplying
 	// both is an InvalidParameterException on real AWS.
 	if len(req.LogStreamNames) > 0 && req.LogStreamNamePrefix != "" {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
-			"logStreamNames and logStreamNamePrefix are mutually exclusive")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "logStreamNames and logStreamNamePrefix are mutually exclusive"))
 		return
 	}
 

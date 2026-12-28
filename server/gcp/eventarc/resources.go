@@ -83,7 +83,7 @@ func serveCRUD(w http.ResponseWriter, r *http.Request, rt *route, c crud) {
 	}
 
 	if fn == nil {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported "+rt.collection+" operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported "+rt.collection+" operation"))
 		return
 	}
 
@@ -106,7 +106,7 @@ func (h *Handler) serveResourceVerb(w http.ResponseWriter, r *http.Request, rt *
 	case rt.verb == verbListEnrollments && rt.collection == ebdriver.EventarcMessageBus && r.Method == http.MethodGet:
 		h.listBusEnrollments(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported method "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported method "+rt.verb))
 	}
 }
 
@@ -127,14 +127,15 @@ func (h *Handler) listBusEnrollments(w http.ResponseWriter, r *http.Request, rt 
 		}
 	}
 
-	writePage(w, r, "enrollments", names, func(a, b string) bool { return a < b })
+	writePage(w, r, "enrollments", names, func(n string) string { return n })
 }
 
-// writePage writes one page of items, already ordered by less, under key.
-func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, less func(a, b T) bool) {
-	page, err := pagination.PaginateSorted(items, less, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
+// writePage writes one page of items, in name order, under key.
+func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, name func(T) string) {
+	page, err := pagination.KeyedPage(items, func(it T) []string { return []string{name(it)} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -208,11 +209,10 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, rt *rout
 		items = append(items, resourceJSON(&all[i]))
 	}
 
-	writePage(w, r, rt.collection, items, func(a, b map[string]any) bool {
-		x, _ := a["name"].(string)
-		y, _ := b["name"].(string)
+	writePage(w, r, rt.collection, items, func(res map[string]any) string {
+		name, _ := res["name"].(string)
 
-		return x < y
+		return name
 	})
 }
 
@@ -231,7 +231,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 
 	rt.id = r.URL.Query().Get(typ.idParam)
 	if rt.id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", typ.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, typ.idParam+" is required"))
 		return
 	}
 
@@ -326,13 +326,13 @@ func (h *Handler) serveGoogleChannelConfig(w http.ResponseWriter, r *http.Reques
 
 		gcprest.WriteJSON(w, http.StatusOK, resourceJSON(res))
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported googleChannelConfig operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported googleChannelConfig operation"))
 	}
 }
 
 func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *route) {
 	if r.Method != http.MethodGet || rt.verb != "" {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported providers operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported providers operation"))
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 	if rt.id != "" {
 		i := slices.IndexFunc(all, func(p ebdriver.EventarcProvider) bool { return p.ID == rt.id })
 		if i < 0 {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "Resource '"+base+rt.id+"' was not found")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "Resource '"+base+rt.id+"' was not found"))
 			return
 		}
 
@@ -356,7 +356,7 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 		items = append(items, toProviderJSON(base, &all[i]))
 	}
 
-	writePage(w, r, providersSeg, items, func(a, b providerJSON) bool { return a.Name < b.Name })
+	writePage(w, r, providersSeg, items, func(p providerJSON) string { return p.Name })
 }
 
 // maskFields splits an updateMask into field names, accepting snake_case paths.

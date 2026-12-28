@@ -58,12 +58,12 @@ func (m *Mock) newInstance(cluster, ec2InstanceID string, cpu, memory int) *driv
 // composing #159 with #300). When no launcher is wired it synthesizes an id; a
 // wired launcher that fails is surfaced, not silently swallowed (a silent
 // fallback would hide a real misconfiguration and regress the compose).
-func (m *Mock) launchManagedInstance(cluster string) (string, error) {
+func (m *Mock) launchManagedInstance(ctx context.Context, cluster string) (string, error) {
 	if m.launcher == nil {
 		return "i-" + m.hexID()[:17], nil
 	}
 
-	id, err := m.launcher.LaunchManaged("m5.large", ecsServicePrincipal, map[string]string{
+	id, err := m.launcher.LaunchManaged(ctx, "m5.large", ecsServicePrincipal, map[string]string{
 		managedLaunchTag:       "ecs-managed-instances",
 		"aws:ecs:cluster-name": resolveClusterName(cluster),
 	})
@@ -109,7 +109,7 @@ func (m *Mock) RegisterContainerInstance(
 
 	ec2ID := instanceIDFromDoc(in.InstanceIdentityDocument)
 	if ec2ID == "" {
-		id, err := m.launchManagedInstance(in.Cluster)
+		id, err := m.launchManagedInstance(ctx, in.Cluster)
 		if err != nil {
 			return nil, apiErrf(errors.Internal, excServer, "failed to launch managed EC2 instance: %v", err)
 		}
@@ -126,7 +126,7 @@ func (m *Mock) RegisterContainerInstance(
 	out.Tags = copyTags(ci.Tags)
 
 	m.emitContainerInstanceDetail(ctx, &out)
-	m.publishClusterMetrics(resolveClusterName(in.Cluster))
+	m.publishClusterMetrics(ctx, resolveClusterName(in.Cluster))
 
 	return &out, nil
 }
@@ -150,7 +150,7 @@ func (m *Mock) DeregisterContainerInstance(
 
 	out.Version++
 	m.emitContainerInstanceDetail(ctx, out)
-	m.publishClusterMetrics(instanceClusterName(out.ARN))
+	m.publishClusterMetrics(ctx, instanceClusterName(out.ARN))
 
 	return out, nil
 }
@@ -244,7 +244,7 @@ func (m *Mock) UpdateContainerInstancesState(
 	// The state changes are published once placeMu is released.
 	for i := range found {
 		m.emitContainerInstanceDetail(ctx, &found[i])
-		m.publishClusterMetrics(instanceClusterName(found[i].ARN))
+		m.publishClusterMetrics(ctx, instanceClusterName(found[i].ARN))
 	}
 
 	return found, failures, nil

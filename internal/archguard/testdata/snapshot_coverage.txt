@@ -9,6 +9,7 @@ providers/aws/appsync.Mock.assocSettle	transient	-	settle window; a restored res
 providers/aws/appsync.Mock.cacheSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/aps.Mock.rgTokens	transient	-	client-token retry window, per process
 providers/aws/aps.Mock.workspaceTokens	transient	-	client-token retry window, per process
+providers/aws/athena.Mock.settling	transient	-	set while a call runs due statements
 providers/aws/athena.localCatalog.accountID	static	-	set from options at construction
 providers/aws/bedrock.Mock.foundation	static	-	built-in model catalog
 providers/aws/bedrock.Mock.sysProfiles	static	-	built-in system inference profiles
@@ -29,7 +30,6 @@ providers/aws/cloudwatchlogs.accountPolicy.criteria	derived	-	restoreAccountPoli
 providers/aws/cloudwatchlogs.accountPolicy.sub	derived	-	restoreAccountPolicies parses the saved policy
 providers/aws/cognito.Mock.sessions	transient	-	auth challenge sessions, minutes long
 providers/aws/dynamodb.Mock.gsiSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/dynamodb.Mock.pendingStream	transient	-	stream records queued until the lock is released
 providers/aws/dynamodb.Mock.tableSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/ec2.Mock.clientTokenInflight	transient	-	launches in flight
 providers/aws/ec2.Mock.sm	derived	-	restoreInstances sets each state
@@ -102,7 +102,6 @@ providers/aws/memorydb.Mock.clusterSettle	transient	-	settle window; a restored 
 providers/aws/rds.Mock.instSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/rds.Mock.lastSample	transient	-	metric sample clock
 providers/aws/rds.Mock.snapSettle	transient	-	settle window; a restored resource reports its settled state
-providers/aws/rds.eventState.pending	transient	-	event deliveries queued until the lock is released
 providers/aws/redshift.Mock.clusterSettle	transient	-	settle window; a restored resource reports its settled state
 providers/aws/resourceexplorer2.Mock.accountID	static	-	set from options at construction
 providers/aws/resourceexplorer2.Mock.region	static	-	set from options at construction
@@ -214,5 +213,6 @@ providers/kubernetes.ClusterState.wServices	transient	-	watch fan-out
 providers/kubernetes.ClusterState.watchFloor	derived	-	restoreClusterLocked starts watch history at the saved rv
 providers/kubernetes.registryStore.def	derived	-	restoreRegistryStores rebuilds defs from the restored CRDs
 providers/kubernetes.registryStore.watch	transient	-	watch fan-out
+providers/oci/identity.Mock.holders	callback	-	the registry of what a compartment holds, wired at construction
 providers/oci/identity.policy.parsed	derived	-	restorePolicies parses the saved statements
 providers/oci/vault.Mock.keySettle	transient	-	settle window; a restored resource reports its settled state

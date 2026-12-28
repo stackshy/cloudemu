@@ -22,13 +22,12 @@ func TestRoutingGoldenReachesEveryHandler(t *testing.T) {
 	p := cloudemu.NewAWS()
 	d := DriversFrom(p)
 	d.K8sAPI = kubernetes.NewAPIServer()
-	d.OCM = ocmserver.New(p.OCM)
 
 	rows, err := servetest.ReadRoutingGolden(servedGolden)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	hs := handlers(d)
+	hs := append(handlers(d), ocmserver.New(p.OCM))
 	servetest.CheckRoutingCoverage(t, rows, hs)
 }

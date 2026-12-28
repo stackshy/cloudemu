@@ -98,7 +98,7 @@ func fromStoredACL(in []storagedriver.SignedIdentifier) []armTableSignedIDs {
 func (h *Handler) serveQueueChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Rest == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -124,14 +124,14 @@ func (h *Handler) serveQueueChild(w http.ResponseWriter, r *http.Request, rp *az
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
 	if !validStorageName(rp.Rest, true) {
-		azurearm.WriteError(w, http.StatusBadRequest, "QueueNameInvalid",
-			"Queue name must be 3-63 lowercase letters, numbers or hyphens.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonQueueNameInvalid,
+			"Queue name must be 3-63 lowercase letters, numbers or hyphens."))
 
 		return
 	}
@@ -159,7 +159,7 @@ func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurea
 		}
 
 		if url, exists = h.queueURL(r.Context(), key); !exists {
-			azurearm.WriteError(w, http.StatusNotFound, "QueueNotFound", "The specified queue does not exist.")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonQueueNotFound, "The specified queue does not exist."))
 			return
 		}
 	}
@@ -183,7 +183,7 @@ func (h *Handler) putARMQueue(w http.ResponseWriter, r *http.Request, rp *azurea
 func (h *Handler) writeARMQueue(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
 	url, ok := h.queueURL(r.Context(), key)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "QueueNotFound", "The specified queue does not exist.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonQueueNotFound, "The specified queue does not exist."))
 		return
 	}
 
@@ -253,7 +253,7 @@ func (h *Handler) queueURL(ctx context.Context, key string) (string, bool) {
 func (h *Handler) serveTableChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Rest == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -279,14 +279,14 @@ func (h *Handler) serveTableChild(w http.ResponseWriter, r *http.Request, rp *az
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) putARMTable(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
 	if !validStorageName(rp.Rest, false) {
-		azurearm.WriteError(w, http.StatusBadRequest, "OutOfRangeInput",
-			"Table name must be 3-63 letters or numbers and start with a letter.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonOutOfRangeInput,
+			"Table name must be 3-63 letters or numbers and start with a letter."))
 
 		return
 	}
@@ -324,7 +324,7 @@ func (h *Handler) putARMTable(w http.ResponseWriter, r *http.Request, rp *azurea
 
 func (h *Handler) writeARMTable(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
 	if !h.tableExists(r.Context(), key) {
-		azurearm.WriteError(w, http.StatusNotFound, "TableNotFound", "The table specified does not exist.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonTableNotFound, "The table specified does not exist."))
 		return
 	}
 

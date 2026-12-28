@@ -81,7 +81,7 @@ func rewriteNeedsData(srcBkt, dstBkt *bucketMeta, src *gcsObject, class string) 
 func (m *Mock) finishRewrite(
 	ctx context.Context, srcBkt *bucketMeta, src *gcsObject, req *driver.GCSRewriteRequest,
 ) (*driver.ObjectInfo, error) {
-	data, err := m.objectBytes(ctx, srcBkt, src)
+	data, err := m.objectBytes(ctx, src)
 	if err != nil {
 		return nil, err
 	}

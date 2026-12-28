@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -460,8 +459,7 @@ func writeStaleRole(w http.ResponseWriter) {
 // writeRoleErr writes a role change the provider refused: a stale revision is
 // 409 ABORTED, the rest map as usual.
 func writeRoleErr(w http.ResponseWriter, err error) {
-	var stale *iamdriver.StaleRevisionError
-	if errors.As(err, &stale) {
+	if cerrors.ReasonOf(err) == iamdriver.ReasonStaleRevision {
 		writeStaleRole(w)
 		return
 	}
@@ -524,11 +522,9 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		// revision read here, and bumps the revision.
 		updated, err := patchRole(r, s, roleID, &props)
 
-		var stale *iamdriver.StaleRevisionError
-
 		// Without an etag the patch applies to the role as it now stands, so
 		// one that lost the race reads the role again.
-		if errors.As(err, &stale) && in.Etag == "" && attempt < rolePatchAttempts {
+		if cerrors.ReasonOf(err) == iamdriver.ReasonStaleRevision && in.Etag == "" && attempt < rolePatchAttempts {
 			continue
 		}
 

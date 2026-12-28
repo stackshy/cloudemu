@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -68,8 +67,7 @@ func (h *Handler) batchGetSecretValue(w http.ResponseWriter, r *http.Request) {
 // request is valid.
 func validateBatchRequest(w http.ResponseWriter, req *batchGetSecretValueRequest) bool {
 	if len(req.SecretIDList) == 0 && len(req.Filters) == 0 {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"InvalidParameterException", "either SecretIdList or Filters must be provided")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "either SecretIdList or Filters must be provided"))
 
 		return false
 	}

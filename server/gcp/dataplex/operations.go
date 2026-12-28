@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
@@ -96,13 +97,13 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", lvl.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, lvl.idParam+" is required"))
 		return
 	}
 
 	if lvl.validate != nil {
 		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, err.Error()))
 			return
 		}
 	}
@@ -136,11 +137,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b dpdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v dpdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -149,7 +150,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 	for i := range page.Items {
 		raw, mErr := renderResource(rt, lvl, &page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -173,7 +174,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 
 	if lvl.validate != nil {
 		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, err.Error()))
 			return
 		}
 	}

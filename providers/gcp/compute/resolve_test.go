@@ -19,7 +19,7 @@ func TestResolveInstance(t *testing.T) {
 		t.Helper()
 
 		run, err := m.RunInstances(scope.WithProject(ctx, project), driver.InstanceConfig{
-			ImageID: "img", Tags: map[string]string{NameTag: "vm-1", gcpZoneTagKey: "us-central1-a"},
+			ImageID: "img", Tags: map[string]string{driver.GCPNameTag: "vm-1", gcpZoneTagKey: "us-central1-a"},
 		}, 1)
 		if err != nil {
 			t.Fatal(err)

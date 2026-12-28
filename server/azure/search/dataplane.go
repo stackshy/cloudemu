@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
@@ -130,7 +131,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "servicestats":
 		h.serveServiceStats(w, r, service)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown data-plane resource: "+parts[0])
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown data-plane resource: "+parts[0]))
 	}
 }
 
@@ -245,7 +246,7 @@ func (h *DataPlaneHandler) listIndexes(w http.ResponseWriter, r *http.Request, s
 func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return false
 	}
@@ -255,7 +256,7 @@ func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		dpErr(w, http.StatusBadRequest, "invalid JSON body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON body"))
 
 		return false
 	}
@@ -273,32 +274,8 @@ func dpJSONStatus(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func dpErr(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	// Azure returns error.code as a string identifier, not the numeric HTTP status.
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": codeForStatus(status), "message": msg}})
-}
-
-// codeForStatus maps an HTTP status to the string error-code identifier Azure
-// data-plane clients expect in error.code.
-func codeForStatus(status int) string {
-	switch status {
-	case http.StatusBadRequest:
-		return "BadRequest"
-	case http.StatusNotFound:
-		return "NotFound"
-	case http.StatusMethodNotAllowed:
-		return "MethodNotAllowed"
-	case http.StatusConflict:
-		return "Conflict"
-	default:
-		return "InternalServerError"
-	}
-}
-
 func dpMethodNotAllowed(w http.ResponseWriter) {
-	dpErr(w, http.StatusMethodNotAllowed, "method not allowed")
+	dpCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func dpCErr(w http.ResponseWriter, err error) {

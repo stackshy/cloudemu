@@ -33,7 +33,7 @@ func serveCost(w http.ResponseWriter, r *http.Request, backends []*Backend) {
 		}
 
 		for _, eng := range b.Inventory() {
-			res, err := eng.ListAll(r.Context())
+			res, err := eng.Raw().ListAll(r.Context())
 			if err != nil {
 				writeNetErr(w, http.StatusInternalServerError, err.Error())
 

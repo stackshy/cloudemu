@@ -134,7 +134,7 @@ func (p *Pool) work(ctx context.Context, own *generation, next job) {
 // run runs one job inside its own write scope and boundary. Close waits for the job, also
 // while an install that replaced the pool's state holds the writers.
 func (p *Pool) run(ctx context.Context, fn job) {
-	ctx, exit := p.gate.EnterOwned(ctx, p.name)
+	ctx, exit := p.gate.EnterOwned(ctx, ctx.Done(), p.name)
 	defer exit()
 
 	ctx, done := Boundary(ctx)

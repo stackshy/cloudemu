@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awslambda "github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -127,7 +127,7 @@ func TestLayerVersionFromS3(t *testing.T) {
 
 	client := awslambda.New(awslambda.Options{
 		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	})
 
 	content := zipWith(t, "python/helper.py", "x = 1\n")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -29,17 +30,17 @@ func newEHClients(t *testing.T, p *azureprovider.Provider) ehClients {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, rgName)
 
-	ns, err := armeventhub.NewNamespacesClient(subID, fakeCred{}, clientOpts(ts))
+	ns, err := armeventhub.NewNamespacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	eh, err := armeventhub.NewEventHubsClient(subID, fakeCred{}, clientOpts(ts))
+	eh, err := armeventhub.NewEventHubsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	cgs, err := armeventhub.NewConsumerGroupsClient(subID, fakeCred{}, clientOpts(ts))
+	cgs, err := armeventhub.NewConsumerGroupsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

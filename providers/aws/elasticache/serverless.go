@@ -36,21 +36,21 @@ const (
 	maxServerlessDescription = 255
 )
 
-func serverlessNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultServerlessCacheNotFound, "serverless cache %q not found", name)
+func serverlessNotFound(name string) *cerrors.Error {
+	return newFault(cerrors.NotFound, cachedriver.FaultServerlessCacheNotFound, "serverless cache %q not found", name)
 }
 
-func serverlessInvalidState(name, status string) *Fault {
-	return newFault(cerrors.FailedPrecondition, FaultInvalidServerlessCacheState,
+func serverlessInvalidState(name, status string) *cerrors.Error {
+	return newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidServerlessCacheState,
 		"serverless cache %q is not available (status %s)", name, status)
 }
 
-func serverlessSnapshotNotFound(name string) *Fault {
-	return newFault(cerrors.NotFound, FaultServerlessSnapshotNotFound, "serverless cache snapshot %q not found", name)
+func serverlessSnapshotNotFound(name string) *cerrors.Error {
+	return newFault(cerrors.NotFound, cachedriver.FaultServerlessSnapshotNotFound, "serverless cache snapshot %q not found", name)
 }
 
-func serverlessSnapshotExists(name string) *Fault {
-	return newFault(cerrors.AlreadyExists, FaultServerlessSnapshotAlreadyExists,
+func serverlessSnapshotExists(name string) *cerrors.Error {
+	return newFault(cerrors.AlreadyExists, cachedriver.FaultServerlessSnapshotAlreadyExists,
 		"serverless cache snapshot %q already exists", name)
 }
 
@@ -204,7 +204,7 @@ func (m *Mock) CreateServerlessCache(ctx context.Context, cfg *cachedriver.Serve
 	defer m.mu.Unlock()
 
 	if m.serverless.Has(name) {
-		return nil, newFault(cerrors.AlreadyExists, FaultServerlessCacheAlreadyExists,
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultServerlessCacheAlreadyExists,
 			"serverless cache %q already exists", name)
 	}
 
@@ -549,7 +549,7 @@ func (m *Mock) DeleteServerlessCacheSnapshot(_ context.Context, name string) (*c
 	}
 
 	if snap.Status != statusAvailable {
-		return nil, newFault(cerrors.FailedPrecondition, FaultInvalidServerlessSnapshotState,
+		return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidServerlessSnapshotState,
 			"serverless cache snapshot %q is not available (status %s)", name, snap.Status)
 	}
 
@@ -581,7 +581,7 @@ func (m *Mock) CopyServerlessCacheSnapshot(
 	}
 
 	if src.Status != statusAvailable {
-		return nil, newFault(cerrors.FailedPrecondition, FaultInvalidServerlessSnapshotState,
+		return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidServerlessSnapshotState,
 			"serverless cache snapshot %q is not available (status %s)", source, src.Status)
 	}
 
@@ -618,7 +618,7 @@ func (m *Mock) ExportServerlessCacheSnapshot(_ context.Context, name, bucket str
 	}
 
 	if snap.Status != statusAvailable {
-		return nil, newFault(cerrors.FailedPrecondition, FaultInvalidServerlessSnapshotState,
+		return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidServerlessSnapshotState,
 			"serverless cache snapshot %q is not available (status %s)", name, snap.Status)
 	}
 

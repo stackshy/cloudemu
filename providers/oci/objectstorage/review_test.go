@@ -72,7 +72,16 @@ func TestRenameBucket(t *testing.T) {
 		assert.Equal(t, "new", resolved.Bucket, "PARs follow the bucket")
 
 		if wired {
-			assert.False(t, eng.has("old", "k", list.Versions[0].VersionID), "no bytes left under the old name")
+			assert.Equal(t, 2, eng.len(), "a rename leaves the bytes where they are")
+
+			require.NoError(t, m.DeleteObject(ctx, "new", "k"))
+
+			for _, v := range list.Versions {
+				_, _, err = m.DeleteObjectVersion(ctx, "new", "k", v.VersionID)
+				require.NoError(t, err)
+			}
+
+			assert.Zero(t, eng.len(), "and the objects of the new name still own them")
 		}
 	}
 }

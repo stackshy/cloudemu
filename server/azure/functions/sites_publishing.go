@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -42,20 +43,20 @@ func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	switch {
 	case rp.SubResourceAction != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown publishing policy route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown publishing policy route"))
 	case kind == "" && r.Method == http.MethodGet:
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": []publishingPolicy{
 			toPublishingPolicy(rp, meta, publishingPolicyFTP),
 			toPublishingPolicy(rp, meta, publishingPolicySCM),
 		}})
 	case kind != publishingPolicyFTP && kind != publishingPolicySCM:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown publishing policy "+rp.SubResourceName)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown publishing policy "+rp.SubResourceName))
 	case r.Method == http.MethodGet:
 		azurearm.WriteJSON(w, http.StatusOK, toPublishingPolicy(rp, meta, kind))
 	case r.Method == http.MethodPut:
 		putPublishingPolicy(w, r, rp, store, kind)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported publishing policy route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported publishing policy route"))
 	}
 }
 
@@ -69,7 +70,7 @@ func putPublishingPolicy(
 	}
 
 	if req.Properties.Allow == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "properties.allow is required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "properties.allow is required"))
 		return
 	}
 
@@ -125,7 +126,7 @@ type checkNameResponse struct {
 // resource types are not tracked here and report available.
 func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "checknameavailability requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "checknameavailability requires POST"))
 		return
 	}
 
@@ -135,7 +136,7 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Name == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "name is required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "name is required"))
 		return
 	}
 

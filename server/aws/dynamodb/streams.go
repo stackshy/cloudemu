@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -25,7 +24,7 @@ const streamsTargetPrefix = "DynamoDBStreams_20120810."
 // wire layer's advertised ShardId and the provider's own driver.StreamIterator
 // ShardID can never silently desync into two different values.
 const (
-	streamShardID     = ddbprovider.StreamShardID
+	streamShardID     = dbdriver.StreamShardID
 	streamEventSource = "aws:dynamodb"
 	streamEventVer    = "1.1"
 	defaultAWSRegion  = "us-east-1"
@@ -76,8 +75,7 @@ func (h *StreamsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GetRecords":
 		h.getRecords(w, r)
 	default:
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
@@ -304,8 +302,7 @@ func (h *StreamsHandler) getRecords(w http.ResponseWriter, r *http.Request) {
 
 	cur, err := decodeIterator(req.ShardIterator)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"ExpiredIteratorException", "invalid shard iterator")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeExpiredIterator, "invalid shard iterator"))
 
 		return
 	}

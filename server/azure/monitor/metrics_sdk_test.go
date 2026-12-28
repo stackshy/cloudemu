@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -70,7 +71,7 @@ func TestSDKMetricsAfterBlobGets(t *testing.T) {
 		out.Body.Close()
 	}
 
-	client, err := armmonitor.NewMetricsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	client, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

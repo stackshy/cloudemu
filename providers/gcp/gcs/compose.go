@@ -60,7 +60,7 @@ func (m *Mock) ComposeWithAttrsGCS(
 			return nil, keyErr
 		}
 
-		data, err := m.objectBytes(ctx, bkt, srcObj)
+		data, err := m.objectBytes(ctx, srcObj)
 		if err != nil {
 			return nil, err
 		}

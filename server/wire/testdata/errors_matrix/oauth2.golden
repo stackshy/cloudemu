@@ -1,0 +1,133 @@
+[codes]
+## NotFound
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_grant",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## AlreadyExists
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_request",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## InvalidArgument
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_request",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## FailedPrecondition
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_grant",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## PermissionDenied
+status: 403
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "access_denied",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Throttled
+status: 429
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "temporarily_unavailable",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Internal
+status: 500
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "server_error",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Unimplemented
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "unsupported_grant_type",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## ResourceExhausted
+status: 429
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "temporarily_unavailable",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Unavailable
+status: 503
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "temporarily_unavailable",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Unauthenticated
+status: 401
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_client",
+  "error_description": "golden \"msg\" & <tag>"
+}
+
+## Aborted
+status: 400
+Cache-Control: no-store
+Content-Type: application/json
+Pragma: no-cache
+
+{
+  "error": "invalid_request",
+  "error_description": "golden \"msg\" & <tag>"
+}
+

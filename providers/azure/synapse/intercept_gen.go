@@ -46,6 +46,24 @@ func (a *API) CreateOrUpdateBigDataPool(ctx context.Context, ws driver.Workspace
 		})
 }
 
+func (a *API) CreateOrUpdateFirewallRule(ctx context.Context, ws driver.WorkspaceRef, name string, in driver.FirewallRuleRange) (*driver.FirewallRule, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateFirewallRule(ctx, ws, name, in)
+	}
+
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "CreateOrUpdateFirewallRule", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"ws": ws, "name": name, "in": in} },
+		func(ctx context.Context) (*driver.FirewallRule, bool, error) {
+			return a.Mock.CreateOrUpdateFirewallRule(ctx, ws, name, in)
+		},
+		func(ctx context.Context, out *driver.FirewallRule, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateFirewallRuleOperation(ctx, ws, name, in, out, out2)
+		})
+}
+
 func (a *API) CreateOrUpdateIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string, properties json.RawMessage) (*driver.IntegrationRuntime, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -116,6 +134,22 @@ func (a *API) DeleteBigDataPool(ctx context.Context, ws driver.WorkspaceRef, nam
 		})
 }
 
+func (a *API) DeleteFirewallRule(ctx context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteFirewallRule(ctx, ws, name)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "DeleteFirewallRule", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
+		func(ctx context.Context) (bool, error) { return a.Mock.DeleteFirewallRule(ctx, ws, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteFirewallRuleOperation(ctx, ws, name, out)
+		})
+}
+
 func (a *API) DeleteIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -175,6 +209,19 @@ func (a *API) GetBigDataPool(ctx context.Context, ws driver.WorkspaceRef, name s
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "GetBigDataPool", CanFail: true},
 		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
 		func(ctx context.Context) (*driver.BigDataPool, error) { return a.Mock.GetBigDataPool(ctx, ws, name) })
+}
+
+func (a *API) GetFirewallRule(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetFirewallRule(ctx, ws, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "GetFirewallRule", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws, "name": name} },
+		func(ctx context.Context) (*driver.FirewallRule, error) { return a.Mock.GetFirewallRule(ctx, ws, name) })
 }
 
 func (a *API) GetIntegrationRuntime(ctx context.Context, ws driver.WorkspaceRef, name string) (*driver.IntegrationRuntime, error) {
@@ -244,6 +291,19 @@ func (a *API) ListBigDataPools(ctx context.Context, ws driver.WorkspaceRef) ([]d
 		func(ctx context.Context) ([]driver.BigDataPool, error) { return a.Mock.ListBigDataPools(ctx, ws) })
 }
 
+func (a *API) ListFirewallRules(ctx context.Context, ws driver.WorkspaceRef) ([]driver.FirewallRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListFirewallRules(ctx, ws)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ListFirewallRules", CanFail: true},
+		func() map[string]any { return map[string]any{"ws": ws} },
+		func(ctx context.Context) ([]driver.FirewallRule, error) { return a.Mock.ListFirewallRules(ctx, ws) })
+}
+
 func (a *API) ListIntegrationRuntimes(ctx context.Context, ws driver.WorkspaceRef) ([]driver.IntegrationRuntime, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -302,6 +362,22 @@ func (a *API) PauseSQLPool(ctx context.Context, ws driver.WorkspaceRef, name str
 		func(ctx context.Context) (*driver.SQLPool, error) { return a.Mock.PauseSQLPool(ctx, ws, name) },
 		func(ctx context.Context, out *driver.SQLPool) (opdriver.Start, bool) {
 			return a.Mock.pauseSQLPoolOperation(ctx, ws, name, out)
+		})
+}
+
+func (a *API) ReplaceAllFirewallRules(ctx context.Context, ws driver.WorkspaceRef, rules map[string]driver.FirewallRuleRange) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceAllFirewallRules(ctx, ws, rules)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ReplaceAllFirewallRules", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"ws": ws, "rules": rules} },
+		func(ctx context.Context) error { return a.Mock.ReplaceAllFirewallRules(ctx, ws, rules) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.replaceAllFirewallRulesOperation(ctx, ws, rules)
 		})
 }
 

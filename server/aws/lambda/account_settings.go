@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -33,13 +35,13 @@ type accountUsageJSON struct {
 // serveAccountSettings handles GET /2016-08-19/account-settings.
 func (h *Handler) serveAccountSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	reader, ok := h.fn.(accountSettingsReader)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "account settings not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "account settings not supported"))
 		return
 	}
 

@@ -60,7 +60,7 @@ import (
 // TestServeEnforceAuth holds the --enforce-auth rows: each cloud's
 // authentication answers through real clients, and the admin control plane.
 func TestServeEnforceAuth(t *testing.T) {
-	runServeRows(t, enforceAuthRows())
+	runServeRows(t, slices.Concat(enforceAuthRows(), azureDataAuthRows()))
 }
 
 // enforceAuthRows are the rows of TestServeEnforceAuth.
@@ -76,17 +76,42 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/eks-shape", Opts: auth, Run: awsEKSAuthShape},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
+		{Name: "aws/auth/ecr-registry-basic", Opts: auth, Run: awsRegistryBasic},
 		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
 		{Name: "aws/auth/unknown-route-unauthenticated", Opts: auth, Run: awsUnknownRouteUnauthenticated},
+		{Name: "aws/auth/ocm-shape", Opts: auth, Run: ocmAuthShape},
+		{Name: "aws/auth/ocm-tokens", Opts: auth, Run: ocmTokens},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
 		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
 		{Name: "azure/auth/unknown-route-unauthenticated", Opts: auth, Run: azureUnknownRouteUnauthenticated},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
 		{Name: "gcp/auth/unknown-route-unauthenticated", Opts: auth, Run: gcpUnknownRouteUnauthenticated},
 		{
+			Name: "gcp/auth/grpc", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)), Run: grpcNeedsToken,
+		},
+		{
+			Name: "gcp/auth/grpc-token-after-reset", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)),
+			Run: grpcTokenAfterReset,
+		},
+		{
 			Name: "openshift/auth/oauth",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  openshiftOAuthToken,
+		},
+		{
+			Name: "openshift/auth/oauth-wrong-password",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthWrongPassword,
+		},
+		{
+			Name: "openshift/auth/oauth-kubeadmin",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthKubeadmin,
+		},
+		{
+			Name: "openshift/auth/oauth-htpasswd-user",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.K8s)),
+			Run:  oauthHTPasswdUser,
 		},
 		{Name: "admin/auth", Leg: servetest.LegOther, Opts: auth, Run: adminAuth},
 		{
@@ -139,6 +164,22 @@ func enforceAuthRows() []serveRow {
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s),
 				servetest.WithPersist("on-shutdown")),
 			Run: k8sTokensAfterRestore,
+		},
+		{
+			Name: "k8s/auth/aks-aad-token", Run: aksEntraToken,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-aad-token-wrong-audience", Run: aksEntraWrongAudience,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-aad-token-on-local-cluster", Run: aksEntraOnLocalCluster,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-local-accounts-off", Run: aksLocalAccountsOff,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 		},
 	}
 }
@@ -636,7 +677,7 @@ func awsUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) erro
 // azureUnknownRouteUnauthenticated: an unknown resource provider without a
 // token answers 401, and 501 with one.
 func azureUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
-	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Frob/x", "2021-04-01"), armHeaders()["Authorization"])
+	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Quantum/operations", "2025-12-15-preview"), armHeaders()["Authorization"])
 }
 
 // gcpUnknownRouteUnauthenticated: an unknown API without a token answers 401,
@@ -808,6 +849,85 @@ func gcpServiceAccountKey(ctx context.Context, inst *servetest.Instance, id stri
 	}
 
 	return base64.StdEncoding.DecodeString(key.PrivateKeyData)
+}
+
+// grpcNeedsToken: the Bigtable admin gRPC port takes the token of a service
+// account and refuses a call without one.
+func grpcNeedsToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-sa"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-sa")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "grpc-instance"); err != nil {
+		return fmt.Errorf("CreateInstance with a token: %w", err)
+	}
+
+	if err := createBigtableTable(ctx, inst, token, "grpc-instance", "with-token"); err != nil {
+		return fmt.Errorf("CreateTable with a token: %w", err)
+	}
+
+	err = createBigtableTable(ctx, inst, "", "grpc-instance", "without-token")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: CreateTable succeeded without a token", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateTable without a token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// grpcTokenAfterReset: the gRPC port runs the gates of the live GCP server, so
+// a token issued before a reset stops working.
+func grpcTokenAfterReset(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-old"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-old")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "before-reset"); err != nil {
+		return fmt.Errorf("CreateInstance before the reset: %w", err)
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return err
+	}
+
+	err = createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "after-reset")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: old token accepted after the reset", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateInstance with the old token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// createBigtableTable creates a table over gRPC with token.
+func createBigtableTable(ctx context.Context, inst *servetest.Instance, token, instance, table string) error {
+	admin, err := bigtable.NewAdminClient(ctx, defaultProject, instance, sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], token)...)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+
+	return admin.CreateTable(ctx, table)
 }
 
 // openshiftOAuthToken is G13: the OpenShift OAuth server of an ARO cluster

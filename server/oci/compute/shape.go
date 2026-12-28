@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -11,8 +12,7 @@ import (
 // per-shape resource, so there is nothing under /shapes/{name}.
 func (h *Handler) serveShapes(w http.ResponseWriter, r *http.Request, rt route) {
 	if rt.ID != "" || rt.Sub != "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"shapes has no member resource; list it with GET /shapes")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "shapes has no member resource; list it with GET /shapes"))
 
 		return
 	}

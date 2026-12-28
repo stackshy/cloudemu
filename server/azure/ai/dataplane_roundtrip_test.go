@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -197,7 +198,7 @@ func newAOAIClient(t *testing.T) *azopenai.Client {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
-	c, err := azopenai.NewClient(ts.URL, fakeCred{}, &azopenai.ClientOptions{
+	c, err := azopenai.NewClient(ts.URL, sdkconfig.AzureCredential(), &azopenai.ClientOptions{
 		ClientOptions: azcore.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 	})
 	require.NoError(t, err)

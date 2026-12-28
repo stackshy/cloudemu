@@ -44,16 +44,26 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeAdminKeys", func(w http.ResponseWriter, r *http.Request, err error) { writeAdminKeys(w, new(driver.AdminKeys), err) })
 	codes("writeQueryKeys", func(w http.ResponseWriter, r *http.Request, err error) { writeQueryKeys(w, nil, err) })
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
-	pair("dpErr 400", func(w http.ResponseWriter, r *http.Request) { dpErr(w, 400, servetest.ErrorGoldenMessage) })
-	pair("dpErr 404", func(w http.ResponseWriter, r *http.Request) { dpErr(w, 404, servetest.ErrorGoldenMessage) })
-	pair("dpErr 405", func(w http.ResponseWriter, r *http.Request) { dpErr(w, 405, servetest.ErrorGoldenMessage) })
-	pair("dpErr 409", func(w http.ResponseWriter, r *http.Request) { dpErr(w, 409, servetest.ErrorGoldenMessage) })
-	pair("dpErr 500", func(w http.ResponseWriter, r *http.Request) { dpErr(w, 500, servetest.ErrorGoldenMessage) })
+	pair("dpErr 400", func(w http.ResponseWriter, r *http.Request) {
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
+	})
+	pair("dpErr 404", func(w http.ResponseWriter, r *http.Request) {
+		dpCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
+	})
+	pair("dpErr 405", func(w http.ResponseWriter, r *http.Request) {
+		dpCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
+	})
+	pair("dpErr 409", func(w http.ResponseWriter, r *http.Request) {
+		dpCErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
+	})
+	pair("dpErr 500", func(w http.ResponseWriter, r *http.Request) {
+		dpCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
+	})
 	pair("dpMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { dpMethodNotAllowed(w) })
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

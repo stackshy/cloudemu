@@ -134,9 +134,9 @@ GET - /api/2.0/preview/scim/v2/Users -> *scim.Handler
 # Storage data plane: the host names the service; on a bare host the path,
 # query and client pick.
 GET acct1.blob.core.windows.net /?comp=list -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler
-GET - /c1/k -> *blobstorage.Handler
+GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET - /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
 PUT - /c1?restype=container -> *blobstorage.Handler
 GET acct1.queue.core.windows.net /?comp=list -> *queue.Handler
 GET acct1.queue.core.windows.net /q1/messages -> *queue.Handler
@@ -167,8 +167,8 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Ke
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/operationStatuses/op1?api-version=2024-03-01 -> *operations.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/whatIfOperationResults/op1?api-version=2024-03-01 -> *operations.Handler
 
-# An ARM namespace serve does not have reaches no route and is answered with
-# the ARM 501.
+# An ARM namespace serve does not have reaches no route. The admit stage tells
+# one Azure does not have either (404) from one cloudemu does not serve (501).
 GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> <nil>
 GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> <nil>
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil>
@@ -186,7 +186,7 @@ GET - /default/secrets -> *keyvault.Handler
 GET - /acr/v1/_catalog -> *acr.Handler
 
 [storage]
-GET - /same1/box/k -> *blobstorage.Handler:default expected-after account
-GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account
+GET - /same1/box/k -> *blobstorage.Handler:default expected-after account public `a public container serves its blobs to anyone`
+GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account public `a public container serves its blobs to anyone`
 GET - /same1/que2/messages `User-Agent:azsdk-go-azqueue/v1.0.0` -> *blobstorage.Handler:404 expected-after account
 GET - /same1/tbl2() `User-Agent:azsdk-go-aztables/v1.0.0` Accept:application/json;odata=nometadata -> *tablestorage.Handler:account

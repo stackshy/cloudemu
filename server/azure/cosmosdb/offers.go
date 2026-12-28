@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -118,7 +120,7 @@ func parseOfferHeaders(r *http.Request) (offerState, bool) {
 func (h *Handler) serveOffers(w http.ResponseWriter, r *http.Request, path string) {
 	if path == offersPath {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -135,7 +137,7 @@ func (h *Handler) serveOffers(w http.ResponseWriter, r *http.Request, path strin
 	case http.MethodPut:
 		h.replaceOffer(w, r, rid)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -169,7 +171,7 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
 	st, found := h.offerByID(rid)
 	if !found {
-		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "offer not found"))
 		return
 	}
 
@@ -179,7 +181,7 @@ func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
 func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid string) {
 	key, found := h.offerKeyByRID(rid)
 	if !found {
-		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "offer not found"))
 		return
 	}
 

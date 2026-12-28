@@ -8,12 +8,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stackshy/cloudemu/v2"
 	cloudemuConfig "github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/chaos"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -31,13 +30,9 @@ func TestSDKObservesChaos(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
+
+	var err error
 
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -95,10 +90,7 @@ func TestSDKObservesLatencySpike(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("t", "t", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "t", "t", "")
 	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 		o.UsePathStyle = true

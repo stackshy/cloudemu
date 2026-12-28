@@ -6,7 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // TestSnapshotRoundTripEKS proves a snapshot/restore round-trip preserves the

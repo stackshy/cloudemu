@@ -102,6 +102,7 @@ type lifecycleRow struct {
 	Backends    []backend
 	Steps       []step
 	Gaps        map[step]*servetest.Gap
+	Services    []string // the snapshot keys the fixture writes; stepSnapshotRestore checks them
 }
 
 func (r lifecycleRow) fixture() string {
@@ -130,58 +131,101 @@ func lifecycleRows() []lifecycleRow {
 	serve := []backend{backendServe}
 
 	return []lifecycleRow{
-		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both},
-		{Name: "aws-kms-external", Leg: legAWS, Backends: both, Steps: externalKeySteps()},
-		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: stepsWithoutImport()},
-		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both},
-		{Name: "aws-security-management", Leg: legAWS, Backends: both},
-		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps()},
-		{Name: "azure-aro", Leg: legAzure, Backends: serve},
-		{Name: "azure-containers-events", Leg: legAzure, Backends: serve},
-		{Name: "azure-core", Leg: legAzure, Backends: serve},
-		{Name: "azure-cosmosdb", Leg: legAzure, Backends: serve},
-		{Name: "azure-deployment", Leg: legAzure, Backends: serve},
-		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
-		{Name: "azure-eventgrid", Leg: legAzure, Backends: serve},
-		{Name: "azure-eventhub", Leg: legAzure, Backends: serve},
-		{Name: "azure-vm-network", Leg: legAzure, Backends: serve},
-		{Name: "azure-synapse", Leg: legAzure, Backends: serve},
-		{Name: "azure-kusto", Leg: legAzure, Backends: serve},
-		{Name: "azure-tablestorage", Leg: legAzure, Backends: serve},
-		{Name: "basic", Leg: legAWS, Backends: both},
+		{Name: "aws-compute-messaging", Leg: legAWS, Backends: both, Services: []string{
+			"aws@<region>/cloudwatch", "aws@<region>/ec2", "aws@<region>/ecs", "aws@<region>/eventbridge",
+			"aws@<region>/kinesis", "aws@<region>/lambda", "aws@<region>/sfn", "aws@<region>/sns", "aws@<region>/sqs",
+			"aws@<region>/vpc",
+		}},
+		{Name: "aws-kms-external", Leg: legAWS, Backends: both, Steps: externalKeySteps(), Services: []string{"aws@<region>/kms"}},
+		{Name: "aws-lambda-layer", Leg: legAWS, Backends: both, Steps: stepsWithoutImport(), Services: []string{
+			"aws@<region>/lambda", "bodies",
+		}},
+		{Name: "aws-resourceexplorer", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/resourceexplorer"}},
+		{Name: "aws-security-management", Leg: legAWS, Backends: both, Services: []string{
+			"aws/iam", "aws@<region>/cloudtrail", "aws@<region>/cloudwatch", "aws@<region>/cognito", "aws@<region>/glue",
+			"aws@<region>/kms", "aws@<region>/redshift", "aws@<region>/s3", "aws@<region>/secretsmanager", "aws@<region>/ssm",
+		}},
+		{Name: "aws-servicequotas", Leg: legAWS, Backends: both, Steps: quotaSteps(), Services: []string{"aws@<region>/servicequotas"}},
+		{Name: "azure-aro", Leg: legAzure, Backends: serve, Services: []string{"azure/aro", "azure/vnet"}},
+		{Name: "azure-conflicts", Leg: legAzure, Backends: serve, Services: []string{
+			"azure/dns", "azure/virtualmachines", "azure/vnet",
+		}},
+		{Name: "azure-containers-events", Leg: legAzure, Backends: serve, Services: []string{
+			"azure/acr", "azure/aks", "azure/eventgrid", "azure/iothub", "azure/servicebus",
+		}},
+		{Name: "azure-core", Leg: legAzure, Backends: serve, Services: []string{
+			"azure/blobstorage", "azure/keyvault", "azure/operations", "azure/propertyoverlay", "azure/resourcegroups",
+			"azure/rpregistration", "azure/servicebus", "azure/vnet",
+		}},
+		{Name: "azure-core-enforce-auth", Fixture: "azure-core", EnforceAuth: true, Leg: legAzure, Backends: serve},
+		{Name: "azure-cosmosdb", Leg: legAzure, Backends: serve, Services: []string{"azure/cosmosdb"}},
+		{Name: "azure-deployment", Leg: legAzure, Backends: serve, Services: []string{"azure/armdeployments", "azure/vnet"}},
+		{Name: "azure-disk", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport(), Services: []string{"azure/virtualmachines"}},
+		{Name: "azure-eventgrid", Leg: legAzure, Backends: serve, Services: []string{"azure/blobstorage", "azure/eventgrid"}},
+		{Name: "azure-eventhub", Leg: legAzure, Backends: serve, Services: []string{"azure/eventhub"}},
+		{Name: "azure-vm-network", Leg: legAzure, Backends: serve, Services: []string{"azure/virtualmachines", "azure/vnet"}},
+		{Name: "azure-servicebus", Leg: legAzure, Backends: serve, Services: []string{"azure/servicebus"}},
+		{Name: "azure-synapse", Leg: legAzure, Backends: serve, Services: []string{"azure/blobstorage", "azure/synapse"}},
+		{Name: "azure-kusto", Leg: legAzure, Backends: serve, Services: []string{"azure/kusto"}},
+		{Name: "azure-tablestorage", Leg: legAzure, Backends: serve, Services: []string{"azure/blobstorage", "azure/tablestorage"}},
+		{Name: "basic", Leg: legAWS, Backends: both, Services: []string{"aws/iam", "aws@<region>/dynamodb", "aws@<region>/s3"}},
 		{Name: "basic-enforce-auth", Fixture: "basic", EnforceAuth: true, Leg: legAWS, Backends: serve},
-		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both},
-		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both},
-		{Name: "codeartifact", Leg: legAWS, Backends: both},
-		{Name: "core-services", Leg: legAWS, Backends: both},
+		{Name: "cloudwatch-alarms", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/cloudwatch"}},
+		{Name: "cloudwatch-logs", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/cloudwatchlogs", "aws@<region>/kms"}},
+		{Name: "codeartifact", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/codeartifact", "aws@<region>/kms"}},
+		{Name: "core-services", Leg: legAWS, Backends: both, Services: []string{
+			"aws@<region>/cloudwatch", "aws@<region>/kms", "aws@<region>/secretsmanager", "aws@<region>/sns", "aws@<region>/ssm",
+		}},
 		{Name: "databricks-core", Leg: legAzure, Backends: serve},
-		{Name: "databricks-files", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
-		{Name: "databricks-pipelines", Leg: legAzure, Backends: serve},
-		{Name: "databricks-scim", Leg: legAzure, Backends: serve},
-		{Name: "databricks-secrets", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport()},
-		{Name: "databricks-sql", Leg: legAzure, Backends: serve},
-		{Name: "databricks-uc", Leg: legAzure, Backends: serve},
-		{Name: "ecr", Leg: legAWS, Backends: both},
-		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve},
-		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport()},
-		{Name: "gcp-compute", Leg: legGCP, Backends: serve},
-		{Name: "gcp-compute-network", Leg: legGCP, Backends: serve},
-		{Name: "gcp-conflicts", Leg: legGCP, Backends: serve},
-		{Name: "gcp-core", Leg: legGCP, Backends: serve},
-		{Name: "gcp-filestore", Leg: legGCP, Backends: serve},
-		{Name: "gcp-lro-provider-only", Leg: legGCP, Backends: serve},
-		{Name: "gcp-firestore", Leg: legGCP, Backends: serve},
-		{Name: "gcp-lro-providers", Leg: legGCP, Backends: serve},
-		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve},
-		{Name: "gcp-project", Leg: legGCP, Backends: serve},
-		{Name: "gcp-services", Leg: legGCP, Backends: serve},
-		{Name: "gcp-pubsub", Leg: legGCP, Backends: serve},
-		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve},
-		{Name: "gcp-serviceusage", Leg: legGCP, Backends: serve},
-		{Name: "k8s-core", Leg: legK8s, Backends: serve},
-		{Name: "networking", Leg: legAWS, Backends: both},
-		{Name: "oci-core", Leg: legOCI, Backends: serve},
-		{Name: "s3-bucket-metric", Leg: legAWS, Backends: serve},
+		{Name: "databricks-files", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport(), Services: []string{"azure/databricks"}},
+		{Name: "databricks-pipelines", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
+		{Name: "databricks-scim", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
+		{Name: "databricks-secrets", Leg: legAzure, Backends: serve, Steps: stepsWithoutImport(), Services: []string{
+			"azure/databricks",
+		}},
+		{Name: "databricks-sql", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
+		{Name: "databricks-uc", Leg: legAzure, Backends: serve, Services: []string{"azure/databricks"}},
+		{Name: "ecr", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/ecr"}},
+		{Name: "ecr-enforce-auth", Fixture: "ecr", EnforceAuth: true, Leg: legAWS, Backends: serve},
+		{Name: "gcp-cloudbilling", Leg: legGCP, Backends: serve, Services: []string{"gcp/cloudbilling", "gcp/resourcemanager"}},
+		{Name: "gcp-cloudasset", Leg: legGCP, Backends: serve, Steps: stepsWithoutImport(), Services: []string{
+			"gcp/cloudasset", "gcp/pubsub",
+		}},
+		{Name: "gcp-compute", Leg: legGCP, Backends: serve, Services: []string{"gcp/gce", "gcp/vpc"}},
+		{Name: "gcp-compute-network", Leg: legGCP, Backends: serve, Services: []string{"gcp/gce", "gcp/vpc"}},
+		{Name: "gcp-conflicts", Leg: legGCP, Backends: serve, Services: []string{"gcp/gce", "gcp/gcs", "gcp/vpc"}},
+		{Name: "gcp-core", Leg: legGCP, Backends: serve, Services: []string{
+			"gcp/cloudsql", "gcp/gcs", "gcp/operations", "gcp/pubsub", "gcp/vpc",
+		}},
+		{Name: "gcp-filestore", Leg: legGCP, Backends: serve, Services: []string{"gcp/filestore"}},
+		{Name: "gcp-lro-provider-only", Leg: legGCP, Backends: serve, Services: []string{
+			"gcp/clouddns", "gcp/gce", "gcp/gke", "gcp/spanner",
+		}},
+		{Name: "gcp-firestore", Leg: legGCP, Backends: serve, Services: []string{"gcp/firestore"}},
+		{Name: "gcp-lro-providers", Leg: legGCP, Backends: serve, Services: []string{
+			"gcp/apigateway", "gcp/certificatemanager", "gcp/datastream", "gcp/privateca", "gcp/workflows",
+		}},
+		{Name: "gcp-lro-services", Leg: legGCP, Backends: serve, Services: []string{
+			"gcp/alloydb", "gcp/artifactregistry", "gcp/cloudfunctions", "gcp/cloudrun", "gcp/eventarc", "gcp/memorystore",
+			"gcp/pubsub",
+		}},
+		{Name: "gcp-project", Leg: legGCP, Backends: serve, Services: []string{"gcp/resourcemanager"}},
+		{Name: "gcp-services", Leg: legGCP, Backends: serve, Services: []string{
+			"gcp/cloudsql", "gcp/gce", "gcp/gcs", "gcp/gke", "gcp/pubsub", "gcp/vpc",
+		}},
+		{Name: "gcp-pubsub", Leg: legGCP, Backends: serve, Services: []string{"gcp/pubsub"}},
+		{Name: "gcp-serviceusage", Leg: legGCP, Backends: serve, Services: []string{"gcp/serviceusage"}},
+		{Name: "gcp-servicenetworking", Leg: legGCP, Backends: serve, Services: []string{"gcp/servicenetworking", "gcp/vpc"}},
+		{Name: "k8s-core", Leg: legK8s, Backends: serve, Services: []string{
+			"aws@<region>/cloudwatch", "aws@<region>/eks", "kubernetes/dataplane",
+		}},
+		{Name: "networking", Leg: legAWS, Backends: both, Services: []string{"aws@<region>/vpc"}},
+		{Name: "oci-core", Leg: legOCI, Backends: serve, Services: []string{
+			"oci/compute", "oci/identity", "oci/logging", "oci/monitoring", "oci/notifications", "oci/objectstorage",
+			"oci/operations", "oci/vcn",
+		}},
+		{Name: "oci-core-enforce-auth", Fixture: "oci-core", EnforceAuth: true, Leg: legOCI, Backends: serve},
+		{Name: "s3-bucket-metric", Leg: legAWS, Backends: serve, Services: []string{"aws@<region>/cloudwatch", "aws@<region>/s3"}},
 	}
 }
 
@@ -346,7 +390,7 @@ func legVars(t *testing.T, leg string, tg *target) map[string]string {
 	case legK8s:
 		return eksClusterVars(t, tg)
 	case legOCI:
-		return ociVars(t)
+		return ociVars(t, tg)
 	default:
 		return map[string]string{"endpoint": tg.url[servetest.AWS]}
 	}
@@ -559,8 +603,9 @@ func httpJSON(ctx context.Context, hc *http.Client, method, url, body string) ([
 }
 
 // ociVars writes the API signing key the oracle/oci provider signs with and
-// returns its path and fingerprint. serve does not check the signature.
-func ociVars(t *testing.T) map[string]string {
+// returns its path and fingerprint. The seeded user of the fixtures holds it, as
+// serve checks the signature under --enforce-auth.
+func ociVars(t *testing.T, tg *target) map[string]string {
 	t.Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, ociKeyBits)
@@ -579,6 +624,11 @@ func ociVars(t *testing.T) map[string]string {
 	path := filepath.Join(t.TempDir(), "oci_api_key.pem")
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	require.NoError(t, os.WriteFile(path, pemKey, 0o600))
+
+	require.NoError(t, tg.inst.Admin().Seed(t.Context(), map[string]any{"ociUsers": []map[string]any{{
+		"id": "ocid1.user.oc1..aaaaaaaacloudemuterraform", "name": "terraform",
+		"apiKeys": []string{string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
+	}}}))
 
 	return map[string]string{"private_key_path": path, "fingerprint": strings.Join(hexes, ":")}
 }
@@ -875,17 +925,18 @@ func (r stateResource) address(key any) string {
 
 // importIDFormats lists the resource types whose import ID is not their id
 // attribute, as a template of attribute names, from each provider's import
-// documentation.
+// documentation. {name:base} is the last path segment of the attribute.
 func importIDFormats() map[string]string {
 	return map[string]string{
-		"aws_cloudwatch_log_stream":   "{log_group_name}:{name}",
-		"aws_ecs_cluster":             "{name}",
-		"aws_kinesis_stream":          "{name}",
-		"aws_route_table_association": "{subnet_id}/{route_table_id}",
+		"aws_cloudwatch_log_stream":    "{log_group_name}:{name}",
+		"aws_ecs_cluster":              "{name}",
+		"aws_kinesis_stream":           "{name}",
+		"aws_route_table_association":  "{subnet_id}/{route_table_id}",
+		"google_resource_manager_lien": "{parent:base}/{name}",
 	}
 }
 
-var importAttr = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+var importAttr = regexp.MustCompile(`\{([a-z0-9_]+)(:base)?\}`)
 
 func importID(typ string, values map[string]any) (string, error) {
 	format, ok := importIDFormats()[typ]
@@ -896,11 +947,15 @@ func importID(typ string, values map[string]any) (string, error) {
 	var missing []string
 
 	id := importAttr.ReplaceAllStringFunc(format, func(m string) string {
-		name := m[1 : len(m)-1]
+		name, base := strings.CutSuffix(m[1:len(m)-1], ":base")
 
 		v, ok := values[name].(string)
 		if !ok || v == "" {
 			missing = append(missing, name)
+		}
+
+		if base {
+			return v[strings.LastIndex(v, "/")+1:]
 		}
 
 		return v
@@ -1152,6 +1207,22 @@ func (w *workdir) snapshotRestore(ctx context.Context) error {
 		return err
 	}
 
+	empty, err := admin.Export(ctx)
+	if err != nil {
+		return err
+	}
+
+	changed, err := servetest.ChangedSegments(empty, snap)
+	if err != nil {
+		return err
+	}
+
+	for _, key := range w.row.Services {
+		if !changed[key] {
+			return fmt.Errorf("%s names snapshot key %s in Services, which its fixture does not write", w.row.Name, key)
+		}
+	}
+
 	if code, body, err := admin.Restore(ctx, snap); err != nil {
 		return fmt.Errorf("restore: status %d: %w: %s", code, err, body)
 	}
@@ -1199,6 +1270,8 @@ func importMissingErrors() map[string]string {
 		// The importer reads the cluster's SKU first and reports the API's
 		// error. The resource group is destroyed too, and ARM checks it first.
 		"azurerm_kubernetes_cluster": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
+		// The importer reads the VM first and reports its absence itself.
+		"azurerm_virtual_machine_data_disk_attachment": "was not found therefore Data Disk Attachment cannot be imported",
 		// The importer reads the VM first to check its operating system, with
 		// the same API error.
 		"azurerm_linux_virtual_machine": "unexpected status 404 (404 Not Found) with error: ResourceGroupNotFound",
@@ -1325,7 +1398,8 @@ func planSummary(out string) string {
 // TestGuardEveryFixtureRuns keeps every fixture in a CI leg: each directory
 // under fixtures/ is a row of TestTerraformLifecycle with a known leg (or a
 // special fixture another test runs), every row's backends and steps are
-// valid, each backend of a row runs in exactly one leg of the Terraform
+// valid, a row leaves out no step but optionalSteps, each backend of a row
+// runs in exactly one leg of the Terraform
 // matrix in ci.yml, and every matrix leg runs a row. The fixture each
 // Real-user leg runs on the image is a serve row of that leg. No test of the
 // package skips except through servetest, whose markers the CI steps check,
@@ -1444,6 +1518,14 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 		}
 	}
 
+	if r.Steps != nil {
+		for _, s := range allSteps() {
+			if !slices.Contains(r.Steps, s) && !slices.Contains(optionalSteps(), s) {
+				out = append(out, fmt.Sprintf("row %s: leaves out step %q, which every resource can run", r.Name, s))
+			}
+		}
+	}
+
 	for s := range r.Gaps {
 		if !slices.Contains(r.steps(backendServe), s) {
 			out = append(out, fmt.Sprintf("row %s: a gap on step %q, which the row does not run", r.Name, s))
@@ -1451,6 +1533,14 @@ func checkRow(r lifecycleRow, dirs []string) []string {
 	}
 
 	return out
+}
+
+// optionalSteps are the steps a row may leave out, because some resources can't
+// run them on the real cloud either: an argument no import reads back, or no
+// in-place update. Everything else runs for every row: a step that fails today
+// is a Gap.
+func optionalSteps() []step {
+	return []step{stepUpdate, stepPlanAfterUpdate, stepImport, stepImportMissing}
 }
 
 // checkImageFixtures wants every fixture each Real-user leg runs on the
@@ -1640,7 +1730,7 @@ func realUserImageFixtures(lines []string) map[string][]string {
 // unlisted directory, an unknown leg, an oci row when oci is not in the
 // matrix, a matrix leg without a row, a backend no leg or two legs run, a
 // malformed matrix leg, an in-process row outside AWS, a gap on a step the
-// row skips, a Real-user image fixture that is not a serve row of its leg,
+// row skips, a row that leaves out a step every resource can run, a Real-user image fixture that is not a serve row of its leg,
 // and a skip that bypasses servetest.
 func TestEveryFixtureRunsCatches(t *testing.T) {
 	dirs := []string{"a", "wrapper"}
@@ -1673,6 +1763,8 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 			dirs, matrix, "in-process"},
 		"gap-off-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
 			Steps: []step{stepInit}, Gaps: map[step]*servetest.Gap{stepDestroy: {}}}}, dirs, matrix, "does not run"},
+		"no-restore-step": {[]lifecycleRow{ok, {Name: "a-x", Fixture: "a", Leg: "gcp", Backends: []backend{backendServe},
+			Steps: []step{stepInit, stepApply, stepPlan, stepPersistRestart, stepDestroy}}}, dirs, matrix, `leaves out step "snapshot-restore"`},
 		"missing-dir": {[]lifecycleRow{ok, {Name: "c", Leg: "gcp", Backends: []backend{backendServe}}}, dirs, matrix, "no directory fixtures/c"},
 	} {
 		t.Run(name, func(t *testing.T) {

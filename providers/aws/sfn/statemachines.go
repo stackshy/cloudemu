@@ -141,13 +141,20 @@ func publishLocked(sm *driver.StateMachine, description string, now time.Time) s
 	sm.PublishedVersions = append(sm.PublishedVersions, driver.Version{
 		ARN: versionArn, Description: description, Definition: sm.Definition,
 		RoleArn: sm.RoleArn, RevisionID: sm.RevisionID, CreationDate: now,
+		LoggingConfigJSON: sm.LoggingConfigJSON, TracingConfigJSON: sm.TracingConfigJSON, EncryptionCfgJSON: sm.EncryptionCfgJSON,
 	})
 	sm.LatestVersionArn = versionArn
 
 	return versionArn
 }
 
+// DescribeStateMachine describes a state machine, or the version a version ARN
+// names.
 func (m *Mock) DescribeStateMachine(_ context.Context, arn string) (*driver.StateMachine, error) {
+	if smArn, ok := splitVersionARN(arn); ok {
+		return m.describeVersion(smArn, arn)
+	}
+
 	sd, err := m.getSM(arn)
 	if err != nil {
 		return nil, err

@@ -309,7 +309,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	restored := New(&config.Options{})
+	restored := New(config.NewOptions())
 	requireNoError(t, restored.Restore(ctx, data))
 
 	ds, err := restored.GetDataset(ctx, testProject, "ds1")

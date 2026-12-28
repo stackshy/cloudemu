@@ -27,7 +27,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("awsjson.WriteError 400 SerializationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "SerializationException", servetest.ErrorGoldenMessage)
+		awsjson.WriteErrorFields(w, awsjson.Entry{Status: 400, Type: "SerializationException"}, servetest.ErrorGoldenMessage, nil)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

@@ -14,19 +14,20 @@ import (
 
 const serverPath = modulePath + "/server"
 
-// serverTypes type-checks packages under server/. Every other import is an
-// empty package and type errors are ignored: rule (b) needs only the types
-// built from server.Handler, and those are all declared under server/.
+// serverTypes type-checks packages under server/, and under the extra roots a
+// guard names. Every other import is an empty package and type errors are
+// ignored: rule (b) needs only the types built from server.Handler, and those
+// are all declared under server/.
 type serverTypes struct {
 	src  *source
 	dirs map[string][]string // package directory -> non-test files
 	pkgs map[string]*types.Package
 }
 
-func newServerTypes(s *source) *serverTypes {
+func newServerTypes(s *source, extra ...string) *serverTypes {
 	st := &serverTypes{src: s, dirs: map[string][]string{}, pkgs: map[string]*types.Package{}}
 
-	for _, rel := range prodFiles(s.files, []string{"server/"}) {
+	for _, rel := range prodFiles(s.files, append([]string{"server/"}, extra...)) {
 		st.dirs[path.Dir(rel)] = append(st.dirs[path.Dir(rel)], rel)
 	}
 

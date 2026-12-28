@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -105,5 +106,5 @@ func writeDNSKey(w http.ResponseWriter, keys []dnsdriver.DNSKey, id, created str
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The 'parameters.dnsKeyId' resource named '"+id+"' does not exist.")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The 'parameters.dnsKeyId' resource named '"+id+"' does not exist."))
 }

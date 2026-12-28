@@ -8,153 +8,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
-
-// Release channel names accepted by cluster.releaseChannel.channel.
-const (
-	ChannelUnspecified = "UNSPECIFIED"
-	ChannelRapid       = "RAPID"
-	ChannelRegular     = "REGULAR"
-	ChannelStable      = "STABLE"
-	ChannelExtended    = "EXTENDED"
-)
-
-// validVersions lists the master/node versions the emulator offers, newest
-// first. getServerConfig advertises them and create validates against them.
-const (
-	versionNewest   = "1.31.1-gke.0"
-	versionRapid    = "1.31.0-gke.0"
-	versionStable   = "1.29.0-gke.0"
-	versionExtended = "1.28.0-gke.0"
-)
-
-//nolint:gochecknoglobals // read-only table.
-var validVersions = []string{versionNewest, versionRapid, StubMasterVer, versionStable, versionExtended}
-
-// channelDefaults maps a release channel to the version a cluster created on it
-// receives when the request names none.
-var channelDefaults = map[string]string{ //nolint:gochecknoglobals // read-only table.
-	ChannelRapid:    versionRapid,
-	ChannelRegular:  StubMasterVer,
-	ChannelStable:   versionStable,
-	ChannelExtended: versionExtended,
-}
 
 var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|[3-9]\d)\.(0|[1-9]\d*)-gke\.(0|[1-9]\d*)$`)
-
-// ValidVersions returns the versions getServerConfig advertises, newest first.
-func ValidVersions() []string { return append([]string(nil), validVersions...) }
-
-// channelVersions lists the versions each release channel offers, newest first.
-var channelVersions = map[string][]string{ //nolint:gochecknoglobals // read-only table.
-	ChannelRapid:    {versionNewest, versionRapid, StubMasterVer},
-	ChannelRegular:  {versionRapid, StubMasterVer, versionStable},
-	ChannelStable:   {StubMasterVer, versionStable, versionExtended},
-	ChannelExtended: {versionStable, versionExtended},
-}
-
-// validImageTypes are the node image types getServerConfig advertises.
-var validImageTypes = []string{ //nolint:gochecknoglobals // read-only table.
-	"COS_CONTAINERD", "UBUNTU_CONTAINERD", "WINDOWS_LTSC_CONTAINERD", "WINDOWS_SAC_CONTAINERD",
-}
-
-// ChannelValidVersions returns the versions a release channel offers.
-func ChannelValidVersions(channel string) []string {
-	return append([]string(nil), channelVersions[channel]...)
-}
-
-// ValidImageTypes returns the node image types getServerConfig advertises.
-func ValidImageTypes() []string { return append([]string(nil), validImageTypes...) }
-
-// ChannelDefaultVersion returns the default version of a release channel.
-func ChannelDefaultVersion(channel string) string { return channelDefaults[channel] }
-
-// IPAllocationPolicy mirrors container/v1.IPAllocationPolicy.
-type IPAllocationPolicy struct {
-	UseIPAliases               bool            `json:"useIpAliases,omitempty"`
-	UseRoutes                  bool            `json:"useRoutes,omitempty"`
-	CreateSubnetwork           bool            `json:"createSubnetwork,omitempty"`
-	SubnetworkName             string          `json:"subnetworkName,omitempty"`
-	ClusterSecondaryRangeName  string          `json:"clusterSecondaryRangeName,omitempty"`
-	ServicesSecondaryRangeName string          `json:"servicesSecondaryRangeName,omitempty"`
-	ClusterIPv4CIDRBlock       string          `json:"clusterIpv4CidrBlock,omitempty"`
-	ServicesIPv4CIDRBlock      string          `json:"servicesIpv4CidrBlock,omitempty"`
-	ClusterIPv4CIDR            string          `json:"clusterIpv4Cidr,omitempty"`
-	ServicesIPv4CIDR           string          `json:"servicesIpv4Cidr,omitempty"`
-	NodeIPv4CIDRBlock          string          `json:"nodeIpv4CidrBlock,omitempty"`
-	NodeIPv4CIDR               string          `json:"nodeIpv4Cidr,omitempty"`
-	StackType                  string          `json:"stackType,omitempty"`
-	IPv6AccessType             string          `json:"ipv6AccessType,omitempty"`
-	PodCIDROverprovisionConfig json.RawMessage `json:"podCidrOverprovisionConfig,omitempty"`
-	AdditionalPodRangesConfig  json.RawMessage `json:"additionalPodRangesConfig,omitempty"`
-	AdditionalIPRangesConfigs  json.RawMessage `json:"additionalIpRangesConfigs,omitempty"`
-	AutoIpamConfig             json.RawMessage `json:"autoIpamConfig,omitempty"`
-	NetworkTierConfig          json.RawMessage `json:"networkTierConfig,omitempty"`
-}
-
-// PrivateClusterConfig mirrors container/v1.PrivateClusterConfig. PrivateEndpoint,
-// PublicEndpoint and PeeringName are server-computed.
-type PrivateClusterConfig struct {
-	EnablePrivateNodes       bool            `json:"enablePrivateNodes,omitempty"`
-	EnablePrivateEndpoint    bool            `json:"enablePrivateEndpoint,omitempty"`
-	MasterIPv4CIDRBlock      string          `json:"masterIpv4CidrBlock,omitempty"`
-	PrivateEndpoint          string          `json:"privateEndpoint,omitempty"`
-	PublicEndpoint           string          `json:"publicEndpoint,omitempty"`
-	PeeringName              string          `json:"peeringName,omitempty"`
-	MasterGlobalAccessConfig json.RawMessage `json:"masterGlobalAccessConfig,omitempty"`
-	PrivateEndpointSubnet    string          `json:"privateEndpointSubnetwork,omitempty"`
-}
-
-// ReleaseChannel mirrors container/v1.ReleaseChannel.
-type ReleaseChannel struct {
-	Channel string `json:"channel,omitempty"`
-}
-
-// WorkloadIdentityConfig mirrors container/v1.WorkloadIdentityConfig.
-type WorkloadIdentityConfig struct {
-	WorkloadPool string `json:"workloadPool,omitempty"`
-}
-
-// Autopilot mirrors container/v1.Autopilot.
-type Autopilot struct {
-	Enabled                   bool            `json:"enabled"`
-	WorkloadPolicyConfig      json.RawMessage `json:"workloadPolicyConfig,omitempty"`
-	ClusterPolicyConfig       json.RawMessage `json:"clusterPolicyConfig,omitempty"`
-	PrivilegedAdmissionConfig json.RawMessage `json:"privilegedAdmissionConfig,omitempty"`
-}
-
-// MasterAuthorizedNetworksConfig mirrors container/v1.MasterAuthorizedNetworksConfig.
-type MasterAuthorizedNetworksConfig struct {
-	Enabled                     bool            `json:"enabled"`
-	CIDRBlocks                  []CIDRBlock     `json:"cidrBlocks,omitempty"`
-	GCPPublicCIDRsAccessEnabled *bool           `json:"gcpPublicCidrsAccessEnabled,omitempty"`
-	PrivateEndpointEnforcement  json.RawMessage `json:"privateEndpointEnforcementEnabled,omitempty"`
-}
-
-// CIDRBlock mirrors container/v1.CidrBlock.
-type CIDRBlock struct {
-	CIDRBlock   string `json:"cidrBlock,omitempty"`
-	DisplayName string `json:"displayName,omitempty"`
-}
-
-// ClusterFeatures groups the cluster-level blocks a create request may carry
-// and an update may change. Nil means the request omitted the block.
-type ClusterFeatures struct {
-	IPAllocationPolicy             *IPAllocationPolicy
-	PrivateClusterConfig           *PrivateClusterConfig
-	ReleaseChannel                 *ReleaseChannel
-	WorkloadIdentityConfig         *WorkloadIdentityConfig
-	Autopilot                      *Autopilot
-	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
-	// AddonsConfig is keyed by addon name (httpLoadBalancing, ...), each value
-	// the raw addon object.
-	AddonsConfig map[string]json.RawMessage
-	// NetworkConfig carries the requested networkConfig sub-fields except the
-	// computed network/subnetwork.
-	NetworkConfig map[string]json.RawMessage
-	// Extra holds other top-level cluster blocks round-tripped verbatim.
-	Extra map[string]json.RawMessage
-}
 
 // defaultAddons are the addons real GKE reports on a fresh cluster.
 func defaultAddons() map[string]json.RawMessage {
@@ -182,11 +39,11 @@ func mergeAddons(base, over map[string]json.RawMessage) map[string]json.RawMessa
 // offeredVersions returns the versions a cluster on channel may run: the
 // channel's own list, or every offered version when it has no channel.
 func offeredVersions(channel string) []string {
-	if v := channelVersions[channel]; len(v) > 0 {
+	if v := gkedriver.ChannelValidVersions(channel); len(v) > 0 {
 		return v
 	}
 
-	return validVersions
+	return gkedriver.ValidVersions()
 }
 
 // resolveVersion maps a requested version (exact, a prefix such as "1.30",
@@ -198,11 +55,11 @@ func resolveVersion(requested, channel string) (string, error) {
 
 	switch requested {
 	case "", "-":
-		if v := channelDefaults[channel]; v != "" {
+		if v := gkedriver.ChannelDefaultVersion(channel); v != "" {
 			return v, nil
 		}
 
-		return StubMasterVer, nil
+		return gkedriver.StubMasterVer, nil
 	case "latest":
 		return offered[0], nil
 	}
@@ -213,11 +70,11 @@ func resolveVersion(requested, channel string) (string, error) {
 
 	// Without a channel, any real-shaped GKE patch version (1.31.4-gke.1256000)
 	// is accepted as given.
-	if len(channelVersions[channel]) == 0 && patchVersionRE.MatchString(requested) {
+	if len(gkedriver.ChannelValidVersions(channel)) == 0 && patchVersionRE.MatchString(requested) {
 		return requested, nil
 	}
 
-	if len(channelVersions[channel]) > 0 {
+	if len(gkedriver.ChannelValidVersions(channel)) > 0 {
 		return "", cerrors.Newf(cerrors.InvalidArgument,
 			"Master version %q is unsupported in release channel %q.", requested, channel)
 	}
@@ -289,7 +146,8 @@ func resolveMasterTarget(requested, channel, current string) (string, error) {
 
 func validChannel(c string) bool {
 	switch c {
-	case "", ChannelUnspecified, ChannelRapid, ChannelRegular, ChannelStable, ChannelExtended:
+	case "", gkedriver.ChannelUnspecified, gkedriver.ChannelRapid, gkedriver.ChannelRegular, gkedriver.ChannelStable,
+		gkedriver.ChannelExtended:
 		return true
 	}
 
@@ -298,7 +156,7 @@ func validChannel(c string) bool {
 
 // applyFeatures validates the requested blocks and stores them on the cluster
 // with the values GKE computes filled in.
-func applyFeatures(c *Cluster, f *ClusterFeatures) error {
+func applyFeatures(c *gkedriver.Cluster, f *gkedriver.ClusterFeatures) error {
 	if f == nil {
 		return nil
 	}
@@ -326,7 +184,7 @@ func applyFeatures(c *Cluster, f *ClusterFeatures) error {
 	return applyPrivateConfig(c, f.PrivateClusterConfig)
 }
 
-func applyIPAllocation(c *Cluster, in *IPAllocationPolicy) error {
+func applyIPAllocation(c *gkedriver.Cluster, in *gkedriver.IPAllocationPolicy) error {
 	if in == nil {
 		return nil
 	}
@@ -360,7 +218,7 @@ func applyIPAllocation(c *Cluster, in *IPAllocationPolicy) error {
 	return nil
 }
 
-func applyPrivateConfig(c *Cluster, in *PrivateClusterConfig) error {
+func applyPrivateConfig(c *gkedriver.Cluster, in *gkedriver.PrivateClusterConfig) error {
 	if in == nil {
 		return nil
 	}
@@ -396,7 +254,7 @@ const controlPlaneEndpointsKey = "controlPlaneEndpointsConfig"
 // syncAuthorizedNetworks mirrors the authorizedNetworksConfig nested in
 // controlPlaneEndpointsConfig (the form newer Terraform providers send) into
 // the top-level masterAuthorizedNetworksConfig GKE also reports.
-func syncAuthorizedNetworks(c *Cluster) {
+func syncAuthorizedNetworks(c *gkedriver.Cluster) {
 	raw, ok := c.Extra[controlPlaneEndpointsKey]
 	if !ok {
 		return
@@ -404,7 +262,7 @@ func syncAuthorizedNetworks(c *Cluster) {
 
 	var cp struct {
 		IPEndpointsConfig struct {
-			AuthorizedNetworksConfig *MasterAuthorizedNetworksConfig `json:"authorizedNetworksConfig"`
+			AuthorizedNetworksConfig *gkedriver.MasterAuthorizedNetworksConfig `json:"authorizedNetworksConfig"`
 		} `json:"ipEndpointsConfig"`
 	}
 
@@ -414,7 +272,7 @@ func syncAuthorizedNetworks(c *Cluster) {
 }
 
 // setControlPlaneEndpoints replaces the stored controlPlaneEndpointsConfig.
-func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
+func setControlPlaneEndpoints(c *gkedriver.Cluster, raw json.RawMessage) {
 	extra := make(map[string]json.RawMessage)
 	for k, v := range c.Extra {
 		extra[k] = v
@@ -445,7 +303,7 @@ func resolveNodeVersion(requested, channel string) (string, error) {
 // back into controlPlaneEndpointsConfig.ipEndpointsConfig.authorizedNetworksConfig
 // so the two representations stay in sync. It is a no-op when the cluster has no
 // controlPlaneEndpointsConfig.
-func mirrorAuthorizedNetworks(c *Cluster) {
+func mirrorAuthorizedNetworks(c *gkedriver.Cluster) {
 	raw, ok := c.Extra[controlPlaneEndpointsKey]
 	if !ok || c.MasterAuthorizedNetworksConfig == nil {
 		return

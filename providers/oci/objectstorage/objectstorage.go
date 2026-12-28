@@ -97,10 +97,8 @@ var _ driver.Bucket = (*Mock)(nil)
 // Optional driver capabilities, discovered by type assertion.
 var _ driver.VersionedBucket = (*Mock)(nil)
 
-// objectData is one stored object at its current version. Data is empty once a
-// StorageEngine holds the bytes instead, so Size is tracked independently and
-// Head/List stay correct after the offload. MultipartMD5 is set only on an
-// object a multipart commit assembled.
+// objectData is one stored object at its current version. MultipartMD5 is set
+// only on an object a multipart commit assembled.
 type objectData struct {
 	Name         string
 	Data         memstore.Body
@@ -396,7 +394,7 @@ type serviceMetricSink interface {
 
 // emitMetric publishes one Object Storage metric into the bucket's compartment,
 // if monitoring is wired. Callers must not hold mu.
-func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
+func (m *Mock) emitMetric(ctx context.Context, name string, value float64, unit, bucket string) {
 	m.mu.RLock()
 	sink, ok := m.monitoring.(serviceMetricSink)
 
@@ -410,7 +408,7 @@ func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
 		return
 	}
 
-	_ = sink.PostServiceMetricData(context.Background(), compartmentID, []mondriver.MetricDatum{{
+	_ = sink.PostServiceMetricData(ctx, compartmentID, []mondriver.MetricDatum{{
 		Namespace: metricNamespace, MetricName: name, Value: value, Unit: unit,
 		Dimensions: map[string]string{"bucketName": bucket, "resourceId": bucket},
 		Timestamp:  m.opts.Clock.Now(),

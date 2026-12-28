@@ -31,7 +31,7 @@ func (h *Handler) tagReplacer() (netdriver.AzureNetworkTagReplacer, bool) {
 
 // writeNoTagReplacer answers an UpdateTags on a driver without ReplaceTags.
 func writeNoTagReplacer(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "UpdateTags is not supported by this networking driver"))
 }
 
 // decodeTagsPatch reads an UpdateTags body and returns the driver's tag

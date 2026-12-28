@@ -35,9 +35,12 @@ var _ driver.ParameterStore = (*Mock)(nil)
 
 // version is a single stored revision of a parameter.
 type version struct {
-	value          string
-	typ            string
-	dataType       string
+	value    string
+	typ      string
+	dataType string
+	// description and tier are those the version was written with.
+	description    string
+	tier           string
 	version        int64
 	lastModified   string
 	labels         []string
@@ -687,11 +690,17 @@ func keptAttrs(existing *paramData, cfg *driver.PutConfig, sent []*policy) (poli
 
 // apply appends the planned version to pd, a clone being edited.
 func (o *overwritePlan) apply(pd *paramData, cfg *driver.PutConfig, now string) {
+	if cfg.Description != "" || cfg.DescriptionSet {
+		pd.description = cfg.Description
+	}
+
 	next := o.base + 1
 	pd.versions = append(pd.versions, &version{
 		value:          o.value,
 		typ:            o.typ,
 		dataType:       o.dataType,
+		description:    pd.description,
+		tier:           o.tier,
 		version:        next,
 		lastModified:   now,
 		keyID:          o.keyID,
@@ -700,10 +709,6 @@ func (o *overwritePlan) apply(pd *paramData, cfg *driver.PutConfig, now string) 
 	})
 	pd.latest = next
 	pd.tier = o.tier
-
-	if cfg.Description != "" || cfg.DescriptionSet {
-		pd.description = cfg.Description
-	}
 }
 
 // createParameter stores a brand-new parameter (version 1) with its tags.
@@ -731,6 +736,8 @@ func (m *Mock) createParameter(
 			value:          storedValue,
 			typ:            newType,
 			dataType:       dataType,
+			description:    cfg.Description,
+			tier:           tier,
 			version:        1,
 			lastModified:   now,
 			keyID:          keyID,
@@ -1108,8 +1115,8 @@ func (m *Mock) GetParameterHistory(ctx context.Context, name string, withDecrypt
 			DataType:         v.dataType,
 			LastModified:     v.lastModified,
 			Labels:           labels,
-			Description:      pd.description,
-			Tier:             pd.tier,
+			Description:      v.description,
+			Tier:             v.tier,
 			LastModifiedUser: lastModifiedUser,
 			KeyID:            v.keyID,
 			AllowedPattern:   v.allowedPattern,

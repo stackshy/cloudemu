@@ -35,6 +35,14 @@ func Boundary(ctx context.Context) (scoped context.Context, done func()) {
 	return context.WithValue(ctx, boundaryKey{}, e), func() { flush(e) }
 }
 
+// WithoutBoundary returns ctx outside the boundary it is in, for the code of a
+// user that runs inside a call: a function handler or a workflow. Each service
+// call that code makes is a call of its own, whose effects run when it returns
+// and not when the function or workflow ends. The caller holds no lock.
+func WithoutBoundary(ctx context.Context) context.Context {
+	return context.WithValue(ctx, boundaryKey{}, nil)
+}
+
 // Defer hands fn, a side effect on another service, to the boundary of ctx.
 // It runs after the call that set the boundary returned, when no provider lock
 // is held. Without a boundary fn runs at once: raw Mock calls from outside the

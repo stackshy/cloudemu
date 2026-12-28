@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -41,7 +42,7 @@ func decodeQueryBody(w http.ResponseWriter, r *http.Request) (queryBody, bool) {
 
 	var q queryBody
 	if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequest", "invalid query JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid query JSON: "+err.Error()))
 		return queryBody{}, false
 	}
 

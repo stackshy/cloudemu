@@ -2,7 +2,6 @@ package ecr
 
 import (
 	"context"
-	stderrors "errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -31,10 +30,9 @@ import (
 //	POST   /v2/<name>/blobs/uploads/             start, monolithic or mount upload
 //	PATCH  /v2/<name>/blobs/uploads/<id>         upload a chunk (GET, PUT, DELETE too)
 //
-// The emulator does not authenticate registry requests: without --enforce-auth
-// every request is served, with or without the Basic credential
-// GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 and a Basic challenge, since docker sends Basic auth.
+// Without --enforce-auth every request is served. With it, a request needs the
+// Basic credential GetAuthorizationToken issues, and one without it gets an OCI
+// 401 with a Basic challenge.
 
 // Registry v2 header names and values.
 const (
@@ -290,17 +288,29 @@ func (*DataPlane) Routes() []server.Route {
 			Match: server.Match{Hosts: []string{
 				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
 			}},
-			Owns: claimsRequest,
 		},
-		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}, Owns: claimsRequest},
-		{Service: iamServiceName, Owns: claimsRequest},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}},
+		{Service: iamServiceName, Owns: claimsRegistry},
 	}
 
 	for i := range routes {
-		routes[i].Codec, routes[i].Public = server.PickCodec(codecOf), isPresignedLayer
+		routes[i].Owns, routes[i].Auth = claimsRegistry, AuthBasic
 	}
 
-	return routes
+	routes = append(routes, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+func claimsRegistry(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) == "" && claimsRequest(r)
+}
+
+// claimsLayerDownload reports whether r fetches a layer from the bucket a
+// registry redirects to. The URL carries its own signature, which the provider
+// checks with its expiry.
+func claimsLayerDownload(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) != "" && claimsRequest(r)
 }
 
 // claimsRequest reports whether r is a request this handler serves.
@@ -331,22 +341,11 @@ func claimsRequest(r *http.Request) bool {
 	return !foreignRequest(r, rt)
 }
 
-// isPresignedLayer reports whether r is a presigned starport layer download
-// request carrying a query-string signature. Under --enforce-auth, clients
-// following a 307 redirect strip the registry Authorization header and
-// GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
-// SigV4 headers; the handler itself validates the cryptographic signature and
-// expiry on the URL. Registry /v2/ routes remain protected.
+// isPresignedLayer reports whether r downloads a layer with a presigned URL. A
+// client that follows the redirect of the registry sends no other credential,
+// also under --enforce-auth. Registry /v2/ routes stay protected.
 func isPresignedLayer(r *http.Request) bool {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return false
-	}
-
-	if !claimsRequest(r) || StarportBucketRegion(r.URL.Path) == "" {
-		return false
-	}
-
-	return r.URL.Query().Get("X-Amz-Signature") != ""
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && claimsLayerDownload(r) && sigv4.IsPresigned(r)
 }
 
 // foreignRoots are the first path segments other AWS services serve under
@@ -419,7 +418,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		distribution.WriteError(w, http.StatusNotFound, distribution.CodeNameUnknown, "unknown registry path")
+		writeBackendErr(w, cerrors.New(cerrors.NotFound, "unknown registry path"))
 		return
 	}
 
@@ -439,7 +438,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// spec says a registry does not support it, and clients then fall back
 		// to the referrers tag schema; answering here keeps the path from
 		// reaching the S3 fallback.
-		distribution.WriteError(w, http.StatusNotFound, distribution.CodeUnsupported, "the referrers API is not supported")
+		writeBackendErr(w, cerrors.NewReason(cerrors.Unimplemented, distribution.CodeUnsupported, "the referrers API is not supported"))
 	}
 }
 
@@ -470,14 +469,12 @@ type tagList struct {
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	distribution.WriteError(w, http.StatusMethodNotAllowed, distribution.CodeUnsupported, "The operation is unsupported.")
+	writeBackendErr(w, cerrors.New(cerrors.Unimplemented, "The operation is unsupported."))
 }
 
 // isException reports whether err carries the ECR exception name exc.
 func isException(err error, exc string) bool {
-	var ex interface{ ECRException() string }
-
-	return stderrors.As(err, &ex) && ex.ECRException() == exc
+	return cerrors.ReasonOf(err) == exc
 }
 
 // codecOf returns the codec of the protocol r speaks: S3's for a layer download,
@@ -552,6 +549,7 @@ var operationNames = map[operationKey]string{
 	{routeUpload, methodStartUpload}:   opInitiateLayerUpload,
 	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
 	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
+	{routeReferrers, http.MethodGet}:   opBatchGetImage, // ListImageReferrers needs ecr:BatchGetImage
 }
 
 // templateRepoCreator is the provider surface that creates a repository from a
@@ -583,9 +581,9 @@ func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo st
 	case err == nil, isException(err, excRepositoryNotFound):
 		return true
 	case cerrors.GetCode(err) == cerrors.PermissionDenied:
-		distribution.WriteError(w, http.StatusForbidden, distribution.CodeDenied, cerrors.Message(err))
+		writeBackendErr(w, err)
 	default:
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeUnknown, cerrors.Message(err))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeUnknown, cerrors.Message(err)))
 	}
 
 	return false

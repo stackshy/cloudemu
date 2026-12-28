@@ -6,7 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eks"
-	"github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/services/eks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 

@@ -157,7 +157,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -190,7 +190,7 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, rp azure
 		if r.Method == http.MethodPut {
 			h.zipDeploy(w, r, rp)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "zipdeploy requires PUT")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "zipdeploy requires PUT"))
 		}
 
 		return
@@ -214,14 +214,14 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, rp azure
 	case http.MethodDelete:
 		h.delete(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value; copying is cheap.
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -231,7 +231,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -239,14 +239,14 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
 	var req createSiteRequest
 	if len(body) > 0 {
 		if uerr := json.Unmarshal(body, &req); uerr != nil {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", uerr.Error())
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, uerr.Error()))
 			return
 		}
 	}
@@ -268,8 +268,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// group or subscription owns is a 409, never a rewrite of that site.
 	if store, ok := h.siteStore(); ok &&
 		store.SiteNameOwnedElsewhere(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"Website with given name "+rp.ResourceName+" already exists.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict,
+			"Website with given name "+rp.ResourceName+" already exists."))
 
 		return
 	}
@@ -336,7 +336,7 @@ func (h *Handler) upsertSiteMeta(
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -352,7 +352,7 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp azurearm.Reso
 
 	var req patchSiteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
@@ -593,12 +593,12 @@ func (h *Handler) zipDeploy(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	code, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return
 	}
 
 	if len(code) == 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", "empty deployment package")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, "empty deployment package"))
 		return
 	}
 
@@ -625,8 +625,7 @@ const servePlanSitesSubResource = "sites"
 func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	store, ok := h.fn.(sdrv.AppServicePlans)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"app service plans not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "app service plans not supported by this backend"))
 		return
 	}
 
@@ -634,7 +633,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 		if r.Method == http.MethodGet {
 			listPlans(w, r, rp, store)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -644,7 +643,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 		if r.Method == http.MethodGet {
 			h.listPlanWebApps(w, r, rp, store)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -662,7 +661,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 	case http.MethodDelete:
 		deletePlan(w, r, rp, store)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -694,7 +693,7 @@ func listPlans(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -702,7 +701,7 @@ func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 
 	var req createServerFarmRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
@@ -831,13 +830,13 @@ func toServerFarmResource(rp azurearm.ResourcePath, plan *sdrv.AppServicePlan) s
 
 func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "invoke requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "invoke requires POST"))
 		return
 	}
 
 	name := strings.TrimPrefix(r.URL.Path, invokePathPrefix)
 	if name == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing function name")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing function name"))
 		return
 	}
 
@@ -845,7 +844,7 @@ func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return
 	}
 
@@ -865,7 +864,7 @@ func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 		// text and never sniffed as HTML.
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.Internal].Status)
 		_, _ = w.Write([]byte(out.Error))
 
 		return

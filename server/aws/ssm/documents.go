@@ -5,9 +5,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ssmnative "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // MaxResults ceilings for the paginated document operations.
@@ -81,7 +80,7 @@ func epoch(t time.Time) float64 {
 	return float64(t.UnixMilli()) / 1000 //nolint:mnd // milliseconds per second
 }
 
-func toDescriptionJSON(d *ssmnative.DocumentDescription) documentDescriptionJSON {
+func toDescriptionJSON(d *ssmdriver.DocumentDescription) documentDescriptionJSON {
 	out := documentDescriptionJSON{
 		Name: d.Name, DisplayName: d.DisplayName, VersionName: d.VersionName, Owner: d.Owner,
 		CreatedDate: epoch(d.CreatedDate), Status: d.Status, DocumentVersion: d.DocumentVersion,
@@ -108,11 +107,10 @@ func nonNil(s []string) []string {
 
 // documents reports whether the driver supports Documents, writing the
 // error response when it does not.
-func (h *Handler) documents(w http.ResponseWriter) (ssmnative.Documents, bool) {
-	d, ok := h.store.(ssmnative.Documents)
+func (h *Handler) documents(w http.ResponseWriter) (ssmdriver.Documents, bool) {
+	d, ok := h.store.(ssmdriver.Documents)
 	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"UnsupportedOperationException", "this driver does not support SSM documents")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support SSM documents"))
 	}
 
 	return d, ok
@@ -141,7 +139,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	d, err := store.CreateDocument(r.Context(), &ssmnative.CreateDocumentInput{
+	d, err := store.CreateDocument(r.Context(), &ssmdriver.CreateDocumentInput{
 		Name: req.Name, Content: req.Content, DisplayName: req.DisplayName, VersionName: req.VersionName,
 		DocumentType: req.DocumentType, DocumentFormat: req.DocumentFormat, TargetType: req.TargetType, Tags: tags,
 	})
@@ -162,8 +160,8 @@ type documentRefRequest struct {
 	DocumentFormat  string
 }
 
-func (q *documentRefRequest) ref() ssmnative.DocumentRef {
-	return ssmnative.DocumentRef{Name: q.Name, Version: q.DocumentVersion, VersionName: q.VersionName}
+func (q *documentRefRequest) ref() ssmdriver.DocumentRef {
+	return ssmdriver.DocumentRef{Name: q.Name, Version: q.DocumentVersion, VersionName: q.VersionName}
 }
 
 func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +222,7 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d, err := store.UpdateDocument(r.Context(), &ssmnative.UpdateDocumentInput{
+	d, err := store.UpdateDocument(r.Context(), &ssmdriver.UpdateDocumentInput{
 		Name: req.Name, Content: req.Content, DisplayName: req.DisplayName, VersionName: req.VersionName,
 		Version: req.DocumentVersion, DocumentFormat: req.DocumentFormat, TargetType: req.TargetType,
 	})
@@ -260,22 +258,22 @@ type listDocumentsRequest struct {
 		Key   string `json:"key"`
 		Value string `json:"value"`
 	}
-	Filters    []ssmnative.DocumentFilter
+	Filters    []ssmdriver.DocumentFilter
 	MaxResults int32
 	NextToken  string
 }
 
 // filters merges the legacy DocumentFilterList into the Filters shape. Real
 // SSM rejects a request that sends both.
-func (q *listDocumentsRequest) filters() ([]ssmnative.DocumentFilter, error) {
+func (q *listDocumentsRequest) filters() ([]ssmdriver.DocumentFilter, error) {
 	if len(q.DocumentFilterList) > 0 && len(q.Filters) > 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument,
 			"You can specify either DocumentFilterList or Filters, but not both.")
 	}
 
-	out := append([]ssmnative.DocumentFilter{}, q.Filters...)
+	out := append([]ssmdriver.DocumentFilter{}, q.Filters...)
 	for _, f := range q.DocumentFilterList {
-		out = append(out, ssmnative.DocumentFilter{Key: f.Key, Values: []string{f.Value}})
+		out = append(out, ssmdriver.DocumentFilter{Key: f.Key, Values: []string{f.Value}})
 	}
 
 	return out, nil
@@ -456,7 +454,7 @@ func (h *Handler) modifyDocumentPermission(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	err := store.ModifyDocumentPermission(r.Context(), &ssmnative.ModifyPermissionInput{
+	err := store.ModifyDocumentPermission(r.Context(), &ssmdriver.ModifyPermissionInput{
 		Name: req.Name, PermissionType: req.PermissionType, SharedDocumentVersion: req.SharedDocumentVersion,
 		AccountIDsToAdd: req.AccountIDsToAdd, AccountIDsToRemove: req.AccountIDsToRemove,
 	})

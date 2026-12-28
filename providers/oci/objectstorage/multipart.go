@@ -133,7 +133,7 @@ func (m *Mock) CompleteMultipartUpload(
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	bkt, obj, err := m.planCommit(bucket, key, uploadID, parts)
+	obj, err := m.planCommit(bucket, key, uploadID, parts)
 	if err != nil {
 		return err
 	}
@@ -144,39 +144,38 @@ func (m *Mock) CompleteMultipartUpload(
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.editObjects(ctx, bucket, func(bkt *bucketData) error {
+		storeObjectLocked(bkt, obj)
+		bkt.multiparts.Delete(uploadID)
 
-	storeObjectLocked(bkt, obj)
-	bkt.multiparts.Delete(uploadID)
-
-	return nil
+		return nil
+	}, key)
 }
 
 // planCommit assembles the object an upload commits to.
 func (m *Mock) planCommit(
 	bucket, key, uploadID string, parts []driver.UploadPart,
-) (*bucketData, *objectData, error) {
+) (*objectData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	mp, err := m.uploadLocked(bucket, key, uploadID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	data, partsMD5, err := assembleParts(mp, parts)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := retentionBlocksLocked(bkt, mp.object, m.opts.Clock.Now()); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	now := m.now()
@@ -195,7 +194,7 @@ func (m *Mock) planCommit(
 	}
 	stampVersionLocked(bkt, obj)
 
-	return bkt, obj, nil
+	return obj, nil
 }
 
 // assembleParts concatenates the named parts in ascending part-number order,

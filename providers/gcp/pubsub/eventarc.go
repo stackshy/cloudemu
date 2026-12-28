@@ -26,7 +26,7 @@ const (
 	minRetryDelay = time.Second
 )
 
-// triggerDeliverer is the Eventarc handler. It reports whether the trigger's
+// triggerDeliverer is Eventarc. It reports whether the trigger's
 // destination accepted the message.
 type triggerDeliverer = interface {
 	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool

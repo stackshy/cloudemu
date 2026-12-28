@@ -413,6 +413,19 @@ func (a *API) ListLayers(ctx context.Context) ([]driver.LayerVersion, error) {
 		func(ctx context.Context) ([]driver.LayerVersion, error) { return a.Mock.ListLayers(ctx) })
 }
 
+func (a *API) ListRuntimes(ctx context.Context) ([]driver.GCPRuntime, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRuntimes(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "ListRuntimes", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.GCPRuntime, error) { return a.Mock.ListRuntimes(ctx) })
+}
+
 func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.FunctionVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

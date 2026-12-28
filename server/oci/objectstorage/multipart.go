@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -25,7 +27,7 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 
 	uploadID := r.URL.Query().Get("uploadId")
 	if uploadID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "uploadId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "uploadId is required"))
 		return
 	}
 
@@ -51,7 +53,7 @@ func (h *Handler) createUpload(w http.ResponseWriter, r *http.Request, bucket st
 	}
 
 	if req.Object == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "object is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "object is required"))
 		return
 	}
 
@@ -96,7 +98,7 @@ func (h *Handler) listUploads(w http.ResponseWriter, r *http.Request, bucket str
 		})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(u uploadBody) string { return u.UploadID })
 }
 
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, object, uploadID string) {
@@ -104,8 +106,7 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, obj
 
 	partNum, err := strconv.Atoi(raw)
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"uploadPartNum must be an integer, got "+strconv.Quote(raw))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "uploadPartNum must be an integer, got "+strconv.Quote(raw)))
 
 		return
 	}
@@ -136,14 +137,9 @@ func (h *Handler) commitUpload(w http.ResponseWriter, r *http.Request, bucket, o
 	}
 
 	if len(req.PartsToExclude) > 0 {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"partsToExclude is not emulated; omit the parts from partsToCommit instead")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"partsToExclude is not emulated; omit the parts from partsToCommit instead"))
 
-		return
-	}
-
-	if len(req.PartsToCommit) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "partsToCommit is required")
 		return
 	}
 
@@ -151,8 +147,8 @@ func (h *Handler) commitUpload(w http.ResponseWriter, r *http.Request, bucket, o
 
 	for _, p := range req.PartsToCommit {
 		if p.ETag == "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"partsToCommit part "+strconv.Itoa(p.PartNum)+" needs the etag UploadPart returned")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+				"partsToCommit part "+strconv.Itoa(p.PartNum)+" needs the etag UploadPart returned"))
 
 			return
 		}
@@ -188,7 +184,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, bucket, obje
 		out = append(out, partBody{PartNumber: p.PartNumber, ETag: p.ETag, Size: p.Size})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(p partBody) string { return pagination.IntPosition(int64(p.PartNumber)) })
 }
 
 func (h *Handler) abortUpload(w http.ResponseWriter, r *http.Request, bucket, object, uploadID string) {

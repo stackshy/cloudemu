@@ -25,11 +25,10 @@ func (m *Mock) ListStorageAccountKeys(_ context.Context, account string) ([]driv
 		return cloneKeys(keys), nil
 	}
 
-	keys := []driver.AccountKey{
-		m.newAccountKey("key1"),
-		m.newAccountKey("key2"),
-	}
-	m.accountKeys.Set(account, keys)
+	// Of two first calls one pair is kept, and both return it.
+	m.accountKeys.SetIfAbsent(account, []driver.AccountKey{m.newAccountKey("key1"), m.newAccountKey("key2")})
+
+	keys, _ := m.accountKeys.Get(account)
 
 	return cloneKeys(keys), nil
 }
@@ -46,16 +45,21 @@ func (m *Mock) RegenerateStorageAccountKey(ctx context.Context, account, keyName
 		return nil, err
 	}
 
-	keys, _ := m.accountKeys.Get(account)
-	rotated := cloneKeys(keys)
+	next := m.newAccountKey(keyName)
 
-	for i := range rotated {
-		if rotated[i].KeyName == keyName {
-			rotated[i] = m.newAccountKey(keyName)
+	var rotated []driver.AccountKey
+
+	m.accountKeys.Update(account, func(keys []driver.AccountKey) []driver.AccountKey {
+		rotated = cloneKeys(keys)
+
+		for i := range rotated {
+			if rotated[i].KeyName == keyName {
+				rotated[i] = next
+			}
 		}
-	}
 
-	m.accountKeys.Set(account, rotated)
+		return rotated
+	})
 
 	return cloneKeys(rotated), nil
 }

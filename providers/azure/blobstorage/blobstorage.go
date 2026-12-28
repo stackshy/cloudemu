@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -45,9 +46,7 @@ const (
 var _ driver.Bucket = (*Mock)(nil)
 
 type blobObject struct {
-	Key string
-	// Data is empty when the StorageEngine holds the bytes; Size is always the
-	// size of the blob.
+	Key          string
 	Data         memstore.Body //clonegen:share
 	Size         int64
 	ContentType  string
@@ -202,12 +201,12 @@ type Mock struct {
 	// storage engine, so no engine call runs under accountMu and an account
 	// created again under the name cannot lose new bytes.
 	engineOps idempotency.Keys
-	// moveMu serializes every objects↔softDeleted transition (soft delete and
-	// Undelete) so a blob is atomically moved between the two stores: without
-	// one lock spanning both writes, a racing Delete and Undelete on the same
-	// blob can leave it in NEITHER store (permanent data loss). Held only
-	// across the two-store move, never while emitting metrics/events.
-	moveMu sync.Mutex
+	// recordMu serializes every change that adds, replaces, moves or removes the
+	// records of a blob: the live one, its versions, snapshots and soft-deleted
+	// copy. So a move between two of the stores is atomic, and the bodies a change
+	// leaves without a record are known exactly. It is never held for an engine
+	// call or while emitting metrics and events.
+	recordMu sync.Mutex
 	// bucketAttrs holds Azure storage-account attributes (SKU/kind/access tier/
 	// location/tags) per container, for the BucketAttributes discovery capability.
 	bucketAttrs *memstore.Store[driver.AccountAttributes]
@@ -263,7 +262,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(container string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, container string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -282,7 +281,7 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // metricUnit is the Azure Monitor unit of a storage account metric. Ingress
@@ -480,6 +479,7 @@ func (m *Mock) DeleteBucket(ctx context.Context, name string) (err error) {
 	}
 
 	m.containers.Delete(name)
+	storageengine.Retire(ctx, m.opts.StorageEngine, m.containerBodies(ctr)...)
 
 	return nil
 }
@@ -559,8 +559,14 @@ func (m *Mock) putBlockBlobInternal(
 	size := int64(len(data))
 	meta := maps.Clone(metadata)
 
+	body, err := m.newBody(ctx, bucket, key, data, contentType, meta)
+	if err != nil {
+		return nil, err
+	}
+
 	obj := &blobObject{
 		Key:          key,
+		Data:         body,
 		Size:         size,
 		ContentType:  contentType,
 		ETag:         fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -576,23 +582,9 @@ func (m *Mock) putBlockBlobInternal(
 		obj.AccessTier = props.AccessTier
 	}
 
-	if m.opts.StorageEngine != nil {
-		ref := m.engineRef(bucket, key)
+	m.storeBlob(ctx, ctr, obj)
 
-		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: meta,
-		}); err != nil {
-			return nil, err
-		}
-	} else {
-		obj.Data = memstore.NewBody(data)
-	}
-
-	m.carryOverLease(ctr, key, obj)
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(key, obj)
-
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
+	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
 	m.dispatchFunctionTrigger(ctx, obj, bucket)
 
@@ -608,9 +600,26 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", bucket)
 	}
 
+	obj, data, err := storageengine.Read(ctx, m.opts.StorageEngine, func() (*blobObject, memstore.Body, error) {
+		return onlineBlob(ctr, bucket, key)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricEgress: float64(obj.Size)})
+
+	return &driver.Object{
+		Info: objectInfo(obj),
+		Data: data,
+	}, nil
+}
+
+// onlineBlob returns a blob that can be read, and its body.
+func onlineBlob(ctr *containerMeta, bucket, key string) (*blobObject, memstore.Body, error) {
 	obj, ok := ctr.objects.Get(key)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", key, bucket)
+		return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", key, bucket)
 	}
 
 	// Get Blob doesn't support reading blob content while the blob's tier is
@@ -619,21 +628,11 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 	// List Blobs still succeed and report the Archive tier.
 	// https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 	if obj.AccessTier == accessTierArchive {
-		return nil, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobArchived,
+		return nil, memstore.Body{}, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonBlobArchived,
 			"This operation is not permitted on an archived blob.")
 	}
 
-	data, err := m.loadObjectData(ctx, bucket, obj)
-	if err != nil {
-		return nil, err
-	}
-
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricEgress: float64(obj.Size)})
-
-	return &driver.Object{
-		Info: objectInfo(obj),
-		Data: data,
-	}, nil
+	return obj, obj.Data, nil
 }
 
 // objectInfo renders a blobObject as a driver.ObjectInfo with cloned metadata.
@@ -659,23 +658,73 @@ func (m *Mock) engineRef(container, blob string) config.StorageRef {
 	return config.StorageRef{Namespace: "azure/blob/" + m.opts.AccountID + "/" + account, Bucket: name, Key: blob}
 }
 
-// loadObjectData returns the object's bytes: from the wired StorageEngine when
-// one is configured and the in-memory copy was dropped (Data is shorter than
-// Size), otherwise a copy of the in-memory bytes. Azure has a flat versioning flag with no version
-// history, so the engine reference carries no version.
-func (m *Mock) loadObjectData(ctx context.Context, bucket string, obj *blobObject) ([]byte, error) {
-	if m.opts.StorageEngine != nil && obj.Data.Len() != obj.Size {
-		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, m.engineRef(bucket, obj.Key))
-		if err != nil {
-			return nil, err
-		}
+// newBody returns the body of a blob about to be stored, in the storage engine
+// when one is configured.
+func (m *Mock) newBody(
+	ctx context.Context, container, blob string, data []byte, contentType string, metadata map[string]string,
+) (memstore.Body, error) {
+	ref := m.engineRef(container, blob)
 
-		if ok {
-			return data, nil
+	return storageengine.Store(ctx, m.opts.StorageEngine, config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: metadata,
+	})
+}
+
+// storeBlob makes obj the live blob of its name and records it as a version.
+func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
+	m.editBlob(ctx, ctr, obj.Key, func() {
+		m.carryOverLease(ctr, obj.Key, obj)
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(obj.Key, obj)
+	})
+}
+
+// editBlob runs fn, which changes the records of one blob name, under recordMu.
+// The bodies no record of the name uses after it leave the storage engine.
+func (m *Mock) editBlob(ctx context.Context, ctr *containerMeta, blob string, fn func()) {
+	storageengine.Retire(ctx, m.opts.StorageEngine, m.editRecords(ctr, blob, fn)...)
+}
+
+func (m *Mock) editRecords(ctr *containerMeta, blob string, fn func()) (gone []memstore.Body) {
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
+	if m.opts.StorageEngine == nil {
+		fn()
+
+		return nil
+	}
+
+	before := bodiesLocked(ctr, blob)
+
+	fn()
+
+	return storageengine.Dropped(before, bodiesLocked(ctr, blob))
+}
+
+// containerBodies returns the bodies of every blob in ctr.
+func (m *Mock) containerBodies(ctr *containerMeta) []memstore.Body {
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
+	return bodiesLocked(ctr, "")
+}
+
+// bodiesLocked returns the bodies of the live blob, its versions, its snapshots
+// and its soft-deleted copy; of every blob in ctr when blob is empty. The caller
+// holds recordMu.
+func bodiesLocked(ctr *containerMeta, blob string) []memstore.Body {
+	var out []memstore.Body
+
+	for _, records := range []*memstore.Store[*blobObject]{ctr.objects, ctr.versions, ctr.snapshots, ctr.softDeleted} {
+		for _, obj := range records.All() {
+			if blob == "" || obj.Key == blob {
+				out = append(out, obj.Data)
+			}
 		}
 	}
 
-	return obj.Data.Bytes(), nil
+	return out
 }
 
 // DeleteObject deletes a blob from a container.
@@ -701,20 +750,16 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	// Undelete can restore it within the retention window. The active byte purge
 	// below is skipped precisely because the bytes must survive.
 	if retentionDays, soft := m.softDeleteActive(bucket); soft {
-		m.softDeleteObject(ctr, key, retentionDays)
-		m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
+		m.editBlob(ctx, ctr, key, func() { m.softDeleteObject(ctr, key, retentionDays) })
+		m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1})
 		m.emitBlobDeleted(ctx, obj, bucket)
 
 		return nil
 	}
 
-	ctr.objects.Delete(key)
+	m.editBlob(ctx, ctr, key, func() { ctr.objects.Delete(key) })
 
-	// Best-effort byte purge: the in-memory delete already succeeded, so a
-	// backing cleanup failure must not fail an idempotent object delete.
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, m.engineRef(bucket, key))
-
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1})
+	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobDeleted(ctx, obj, bucket)
 
 	return nil
@@ -741,7 +786,7 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 // blob's metadata (the default Azure Copy Blob behavior when the request carries
 // no x-ms-meta-* headers).
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
-	_, err := m.copyBlobInternal(ctx, dstBucket, dstKey, src, nil, false)
+	_, err := m.copyBlobInternal(ctx, &driver.CopyObjectRequest{DstBucket: dstBucket, DstKey: dstKey, Src: src})
 
 	return err
 }
@@ -752,7 +797,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 // Content properties are always inherited from the source (Azure Copy Blob does
 // not let the caller override them).
 func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
-	info, err := m.copyBlobInternal(ctx, req.DstBucket, req.DstKey, req.Src, req.Metadata, req.ReplaceMetadata)
+	info, err := m.copyBlobInternal(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -760,20 +805,41 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 	return &driver.CopyObjectResult{ETag: info.ETag, LastModified: info.LastModified}, nil
 }
 
-// copyBlobInternal is the shared copy path for CopyObject and CopyObjectV2. When
-// replaceMeta is true the destination's metadata is exactly overrideMeta;
-// otherwise it inherits the source blob's metadata.
-func (m *Mock) copyBlobInternal(
-	ctx context.Context, dstBucket, dstKey string, src driver.CopySource, overrideMeta map[string]string, replaceMeta bool,
-) (*driver.ObjectInfo, error) {
-	srcCtr, ok := m.containers.Get(src.Bucket)
+// copySourceRecord returns the record a copy reads: the live blob, or the one
+// version or snapshot the request names.
+func (m *Mock) copySourceRecord(req *driver.CopyObjectRequest) (*blobObject, error) {
+	ctr, ok := m.containers.Get(req.Src.Bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "source container %q not found", src.Bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "source container %q not found", req.Src.Bucket)
 	}
 
-	srcObj, ok := srcCtr.objects.Get(src.Key)
+	records, key := ctr.objects, req.Src.Key
+
+	switch {
+	case req.SrcVersionID != "" && req.SrcSnapshot != "":
+		return nil, cerrors.New(cerrors.InvalidArgument, "a copy source is a version or a snapshot, not both")
+	case req.SrcVersionID != "":
+		records, key = ctr.versions, versionKey(key, req.SrcVersionID)
+	case req.SrcSnapshot != "":
+		records, key = ctr.snapshots, snapshotKey(key, req.SrcSnapshot)
+	}
+
+	obj, ok := records.Get(key)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "source blob %q not found", src.Key)
+		return nil, cerrors.Newf(cerrors.NotFound, "source blob %q not found", req.Src.Key)
+	}
+
+	return obj, nil
+}
+
+// copyBlobInternal is the shared copy path for CopyObject and CopyObjectV2. With
+// ReplaceMetadata the destination's metadata is exactly that of the request;
+// otherwise it inherits the source's metadata.
+func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectRequest) (*driver.ObjectInfo, error) {
+	dstBucket, dstKey := req.DstBucket, req.DstKey
+
+	if _, err := m.copySourceRecord(req); err != nil {
+		return nil, err
 	}
 
 	dstCtr, ok := m.containers.Get(dstBucket)
@@ -786,34 +852,35 @@ func (m *Mock) copyBlobInternal(
 		return nil, err
 	}
 
+	srcObj, body, err := storageengine.CopyRecord(ctx, m.opts.StorageEngine, m.engineRef(dstBucket, dstKey),
+		func() (*blobObject, memstore.Body, error) {
+			obj, err := m.copySourceRecord(req)
+			if err != nil {
+				return nil, memstore.Body{}, err
+			}
+
+			return obj, obj.Data, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+
 	meta := maps.Clone(srcObj.Metadata)
-	if replaceMeta {
-		meta = maps.Clone(overrideMeta)
+	if req.ReplaceMetadata {
+		meta = maps.Clone(req.Metadata)
 	}
 
 	dstObj := &blobObject{
-		Key: dstKey, Size: srcObj.Size, ContentType: srcObj.ContentType,
+		Key: dstKey, Data: body, Size: srcObj.Size, ContentType: srcObj.ContentType,
 		ETag: srcObj.ETag, LastModified: m.opts.Clock.Now().UTC().Format(blobTimeFormat),
 		Metadata: meta, BlobType: srcObj.BlobType, AccessTier: srcObj.AccessTier,
 		ContentEncoding: srcObj.ContentEncoding, ContentLanguage: srcObj.ContentLanguage,
 		ContentDisposition: srcObj.ContentDisposition, CacheControl: srcObj.CacheControl,
 	}
 
-	if m.opts.StorageEngine != nil {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			m.engineRef(dstBucket, dstKey),
-			m.engineRef(src.Bucket, src.Key)); err != nil {
-			return nil, err
-		}
-	} else {
-		dstObj.Data = srcObj.Data
-	}
+	m.storeBlob(ctx, dstCtr, dstObj)
 
-	m.carryOverLease(dstCtr, dstKey, dstObj)
-	m.recordVersion(dstCtr, dstObj)
-	dstCtr.objects.Set(dstKey, dstObj)
-
-	m.emitMetric(dstBucket, map[string]float64{metricTransactions: 1})
+	m.emitMetric(ctx, dstBucket, map[string]float64{metricTransactions: 1})
 	m.emitBlobCreatedAPI(ctx, dstObj, dstBucket, blobEventAPICopyBlob)
 	m.dispatchFunctionTrigger(ctx, dstObj, dstBucket)
 
@@ -1043,8 +1110,14 @@ func (m *Mock) CompleteMultipartUpload(
 
 	size := int64(len(data))
 
+	body, err := m.newBody(ctx, bucket, key, data, mp.contentType, nil)
+	if err != nil {
+		return err
+	}
+
 	obj := &blobObject{
 		Key:          key,
+		Data:         body,
 		Size:         size,
 		ContentType:  mp.contentType,
 		ETag:         fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -1052,24 +1125,14 @@ func (m *Mock) CompleteMultipartUpload(
 		Metadata:     make(map[string]string),
 	}
 
-	if m.opts.StorageEngine != nil {
-		ref := m.engineRef(bucket, key)
-
-		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: mp.contentType,
-		}); err != nil {
-			return err
-		}
-	} else {
-		obj.Data = memstore.NewBody(data)
-	}
-
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(key, obj)
+	m.editBlob(ctx, ctr, key, func() {
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(key, obj)
+	})
 
 	ctr.multiparts.Delete(uploadID)
 
-	m.emitMetric(bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
+	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 
 	return nil
 }

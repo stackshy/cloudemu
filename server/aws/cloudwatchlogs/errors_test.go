@@ -48,28 +48,28 @@ func TestErrorsGolden(t *testing.T) {
 		writeQueryErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonMalformedQuery, servetest.ErrorGoldenMessage).WithDetails(driver.QueryCompileError{}))
 	})
 	pair("awsjson.WriteError 400 InvalidOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidParameterException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 LimitExceededException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "LimitExceededException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceAlreadyExistsException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceAlreadyExistsException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 ServiceUnavailableException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "ServiceUnavailableException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorFields 400 MalformedQueryException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorFields(w, 400, "MalformedQueryException", servetest.ErrorGoldenMessage, nil)
+		awsjson.WriteErrorFields(w, errorTable().Reasons[codeMalformedQuery], servetest.ErrorGoldenMessage, nil)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

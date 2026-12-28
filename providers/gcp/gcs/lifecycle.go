@@ -10,7 +10,9 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // lifecycleRawStore mirrors the server-side capability the GCS wire handler
@@ -361,7 +363,7 @@ func conditionIsEvaluable(c *gcsLifecycleCondition) bool {
 // identifiers ("key#generation"), sorted. Live objects are left untouched (use
 // EvaluateLifecycle to report live expirations). The pass is Clock-driven for
 // deterministic tests.
-func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, error) {
+func (m *Mock) ApplyLifecycleGCS(ctx context.Context, bucket string) ([]string, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -379,15 +381,21 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 		return nil, nil
 	}
 
-	unlock := m.lockWrites(bucket)
-	defer unlock()
+	var (
+		deleted []string
+		gone    []memstore.Body
+	)
 
-	var deleted []string
+	unlock := m.lockWrites(bucket)
 
 	for _, key := range bkt.versions.Keys() {
 		liveExists := bkt.objects.Has(key)
-		deleted = append(deleted, m.pruneKeyVersions(bkt, key, liveExists, doc.Rule, now)...)
+		names, dropped := m.pruneKeyVersions(bkt, key, liveExists, doc.Rule, now)
+		deleted, gone = append(deleted, names...), append(gone, dropped...)
 	}
+
+	unlock()
+	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 
 	sort.Strings(deleted)
 
@@ -395,9 +403,11 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 }
 
 // pruneKeyVersions deletes the noncurrent versions of one key that match a
-// Delete rule, keeping the survivors in archival order. The caller holds the
-// record lock.
-func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, rules []gcsLifecycleRule, now time.Time) []string {
+// Delete rule, keeping the survivors in archival order. It returns their names and
+// the bodies nothing uses any more. The caller holds the record lock.
+func (m *Mock) pruneKeyVersions(
+	bkt *bucketMeta, key string, liveExists bool, rules []gcsLifecycleRule, now time.Time,
+) (deleted []string, gone []memstore.Body) {
 	versions, _ := bkt.versions.Get(key)
 	total := len(versions)
 
@@ -406,10 +416,7 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		live = 1
 	}
 
-	var (
-		kept    []*gcsObject
-		deleted []string
-	)
+	var kept []*gcsObject
 
 	for i, v := range versions {
 		// Versions newer than v: the archived ones after it (total-1-i) plus the
@@ -417,7 +424,7 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		newer := (total - 1 - i) + live
 		if noncurrentVersionMatches(v, rules, newer, now) {
 			deleted = append(deleted, key+"#"+strconv.FormatInt(v.Generation, 10))
-			m.softDelete(bkt, v)
+			gone = append(gone, m.softDelete(bkt, v)...)
 
 			continue
 		}
@@ -429,7 +436,7 @@ func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, ru
 		setChain(bkt.versions, key, kept)
 	}
 
-	return deleted
+	return deleted, gone
 }
 
 func noncurrentVersionMatches(obj *gcsObject, rules []gcsLifecycleRule, newer int, now time.Time) bool {

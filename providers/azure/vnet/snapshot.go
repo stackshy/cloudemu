@@ -171,5 +171,27 @@ func (m *Mock) restoreStores(snap *vnetSnapshot) error {
 		}
 	}
 
+	m.adoptSubnetNSGTags()
+
 	return nil
+}
+
+// adoptSubnetNSGTags moves the security group of a subnet out of the tag an
+// older build kept it in.
+func (m *Mock) adoptSubnetNSGTags() {
+	for _, id := range m.subnets.Keys() {
+		m.subnets.Update(id, func(s *subnetData) *subnetData {
+			nsgID, ok := s.Tags[subnetNSGTag]
+			if !ok {
+				return s
+			}
+
+			c := *s
+			c.Tags = copyTags(s.Tags)
+			delete(c.Tags, subnetNSGTag)
+			c.NetworkSecurityGroupID = nsgID
+
+			return &c
+		})
+	}
 }

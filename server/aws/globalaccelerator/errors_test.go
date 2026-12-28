@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -43,31 +42,31 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=AcceleratorNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "AcceleratorNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "AcceleratorNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=EndpointGroupNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "EndpointGroupNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "EndpointGroupNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ListenerNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ListenerNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ListenerNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidArgumentException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidArgumentException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidArgumentException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidPortRangeException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidPortRangeException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPortRangeException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=AcceleratorNotDisabledException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "AcceleratorNotDisabledException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "AcceleratorNotDisabledException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=AssociatedEndpointGroupFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "AssociatedEndpointGroupFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "AssociatedEndpointGroupFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=AssociatedListenerFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "AssociatedListenerFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "AssociatedListenerFoundException", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

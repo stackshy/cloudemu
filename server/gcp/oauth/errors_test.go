@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -44,19 +45,19 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeKeyError oauth.ErrAccountDisabled", func(w http.ResponseWriter, r *http.Request) { writeKeyError(w, ErrAccountDisabled) })
 	reason("writeKeyError oauth.ErrAccountNotFound", func(w http.ResponseWriter, r *http.Request) { writeKeyError(w, ErrAccountNotFound) })
 	pair("writeOAuthError 400 invalid_grant", func(w http.ResponseWriter, r *http.Request) {
-		writeOAuthError(w, 400, "invalid_grant", servetest.ErrorGoldenMessage)
+		oauth2.WriteError(w, "invalid_grant", servetest.ErrorGoldenMessage)
 	})
 	pair("writeOAuthError 400 invalid_request", func(w http.ResponseWriter, r *http.Request) {
-		writeOAuthError(w, 400, "invalid_request", servetest.ErrorGoldenMessage)
+		oauth2.WriteError(w, "invalid_request", servetest.ErrorGoldenMessage)
 	})
 	pair("writeOAuthError 400 unsupported_grant_type", func(w http.ResponseWriter, r *http.Request) {
-		writeOAuthError(w, 400, "unsupported_grant_type", servetest.ErrorGoldenMessage)
+		oauth2.WriteError(w, "unsupported_grant_type", servetest.ErrorGoldenMessage)
 	})
 	pair("writeOAuthError 401 unauthorized_client", func(w http.ResponseWriter, r *http.Request) {
-		writeOAuthError(w, 401, "unauthorized_client", servetest.ErrorGoldenMessage)
+		oauth2.WriteError(w, "unauthorized_client", servetest.ErrorGoldenMessage)
 	})
 	pair("writeOAuthError 500 server_error", func(w http.ResponseWriter, r *http.Request) {
-		writeOAuthError(w, 500, "server_error", servetest.ErrorGoldenMessage)
+		oauth2.WriteError(w, "server_error", servetest.ErrorGoldenMessage)
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

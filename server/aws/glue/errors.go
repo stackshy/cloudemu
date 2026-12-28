@@ -1,7 +1,6 @@
 package glue
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -19,20 +18,24 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: gluedriver.ExConcurrentModification},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: gluedriver.ExInternalService},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: gluedriver.ExResourceNumberLimit},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			gluedriver.ExAlreadyExists,
+			gluedriver.ExConcurrentModification,
+			gluedriver.ExConditionCheckFailure,
+			gluedriver.ExCrawlerNotRunning,
+			gluedriver.ExEntityNotFound,
+			gluedriver.ExInternalService,
+			gluedriver.ExInvalidInput,
+			gluedriver.ExResourceNumberLimit,
+			gluedriver.ExSchemaVersionParseNotFound,
+			gluedriver.ExVersionMismatch,
+		},
+	})})
 }
 
-// writeErr maps a driver error to the closest Glue JSON error type. Errors
-// tagged with a specific Glue exception (via driver.APIError) take precedence so
-// distinct exceptions like EntityNotFoundException / AlreadyExistsException /
-// InvalidInputException surface as themselves rather than a generic code map.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *gluedriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

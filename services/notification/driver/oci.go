@@ -19,6 +19,7 @@ type OCITopicDetails struct {
 	LifecycleState string
 	TimeCreated    string
 	Etag           string
+	DefinedTags    map[string]map[string]string
 }
 
 // OCIBackoffRetryPolicy is the retry schedule a delivery policy applies.
@@ -40,6 +41,7 @@ type OCISubscriptionSpec struct {
 	Endpoint      string
 	Metadata      string
 	FreeformTags  map[string]string
+	DefinedTags   map[string]map[string]string
 }
 
 // OCISubscriptionPatch carries the mutable fields of a subscription. A nil field
@@ -47,6 +49,7 @@ type OCISubscriptionSpec struct {
 type OCISubscriptionPatch struct {
 	DeliveryPolicy *OCIDeliveryPolicy
 	FreeformTags   map[string]string
+	DefinedTags    map[string]map[string]string
 	IfMatch        string
 }
 
@@ -67,6 +70,7 @@ type OCISubscription struct {
 	// has no channel to deliver it on, so it is readable here instead.
 	ConfirmationToken string
 	FreeformTags      map[string]string
+	DefinedTags       map[string]map[string]string
 }
 
 // OCIConfirmationResult is what ONS returns from ConfirmSubscription. The

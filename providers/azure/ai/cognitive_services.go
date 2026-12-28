@@ -41,7 +41,7 @@ func childPrefix(resourceGroup, account, childType string) string {
 // --- Deployments ---
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateDeployment(_ context.Context, cfg driver.DeploymentConfig) (*driver.Deployment, error) {
+func (m *Mock) CreateDeployment(ctx context.Context, cfg driver.DeploymentConfig) (*driver.Deployment, error) {
 	if err := m.requireAccount(cfg.ResourceGroup, cfg.Account); err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (m *Mock) CreateDeployment(_ context.Context, cfg driver.DeploymentConfig) 
 		CreatedAt:            m.now(),
 	}
 	m.deployments.Set(childKey(cfg.ResourceGroup, cfg.Account, "deployments", cfg.Name), d)
-	m.emitMetric("deployment/count", 1, map[string]string{"model": cfg.ModelName})
+	m.emitMetric(ctx, "deployment/count", 1, map[string]string{dimModel: cfg.ModelName})
 
 	out := *d
 

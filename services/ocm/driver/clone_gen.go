@@ -4,11 +4,24 @@ package driver
 
 import (
 	"maps"
+	"slices"
 )
 
 // Clone returns a deep copy of x.
 func (x Cluster) Clone() Cluster {
 	x.Properties = maps.Clone(x.Properties)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x IdentityProvider) Clone() IdentityProvider {
+	x.Settings = maps.Clone(x.Settings)
+	for k1, v2 := range x.Settings {
+		v2 = slices.Clone(v2)
+		x.Settings[k1] = v2
+	}
+	x.Users = slices.Clone(x.Users)
 
 	return x
 }

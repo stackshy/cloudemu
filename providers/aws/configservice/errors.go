@@ -12,10 +12,10 @@ const (
 	notFoundCode           = errors.NotFound
 )
 
-// tagged builds a driver.APIError carrying a specific Config exception name over
+// tagged builds an error with an exception name carrying a specific Config exception name over
 // a canonical cloudemu error (so HTTP status resolves via Unwrap).
 func tagged(exception string, code errors.Code, format string, args ...any) error {
-	return &driver.APIError{Exception: exception, Err: errors.Newf(code, format, args...)}
+	return errors.NewReasonf(code, exception, format, args...)
 }
 
 func noSuchConfigRule(name string) error {

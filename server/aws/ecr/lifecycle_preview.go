@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -45,7 +45,7 @@ func (h *Handler) startLifecyclePolicyPreview(w http.ResponseWriter, r *http.Req
 	if req.LifecyclePolicyText != "" {
 		parsed, err := parseLifecyclePolicyText(req.LifecyclePolicyText)
 		if err != nil {
-			awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 			return
 		}
 
@@ -99,9 +99,11 @@ func (h *Handler) getLifecyclePolicyPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	page, err := pagination.Paginate(results, req.NextToken, req.MaxResults)
+	page, err := pagination.KeyedPage(results, func(p crdriver.LifecyclePreviewResult) []string {
+		return []string{pagination.IntPosition(int64(p.AppliedRulePriority)), p.PushedAt, p.Digest}
+	}, pagination.Ascending, req.NextToken, req.MaxResults)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

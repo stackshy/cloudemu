@@ -22,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	lockdriver "github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
@@ -504,13 +505,13 @@ func TestConcurrentWriteDuringMove(t *testing.T) {
 
 	ctx, opts := t.Context(), armOpts(ts)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	mustDo(t, err)
 
-	resources, err := armresources.NewClient(subID, fakeCred{}, opts)
+	resources, err := armresources.NewClient(subID, sdkconfig.AzureCredential(), opts)
 	mustDo(t, err)
 
-	networks, err := armnetwork.NewVirtualNetworksClient(subID, fakeCred{}, opts)
+	networks, err := armnetwork.NewVirtualNetworksClient(subID, sdkconfig.AzureCredential(), opts)
 	mustDo(t, err)
 
 	network := armnetwork.VirtualNetwork{

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -57,12 +58,12 @@ func (h *Handler) putRow(w http.ResponseWriter, r *http.Request, tableID string)
 	dec.UseNumber()
 
 	if err := dec.Decode(&req); err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "invalid JSON: "+err.Error())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return
 	}
 
 	if len(req.Value) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "value is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "value is required"))
 		return
 	}
 
@@ -128,7 +129,7 @@ func (h *Handler) deleteRow(w http.ResponseWriter, r *http.Request, tableID stri
 func decodeKey(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
 	raw := r.URL.Query()["key"]
 	if len(raw) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "at least one key parameter is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "at least one key parameter is required"))
 		return nil, false
 	}
 
@@ -137,8 +138,7 @@ func decodeKey(w http.ResponseWriter, r *http.Request) (map[string]string, bool)
 	for _, pair := range raw {
 		column, value, found := strings.Cut(pair, ":")
 		if !found || column == "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"key "+pair+" is not a column:value pair")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "key "+pair+" is not a column:value pair"))
 
 			return nil, false
 		}

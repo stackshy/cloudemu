@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -35,74 +36,44 @@ func batchErr(msg string) error {
 // returns the multipart/mixed batch response the aztables client expects.
 func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
-	ops, table, err := parseBatch(w, r)
+	ops, table, err := parseBatch(w, r, account)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, cerrors.Message(err)))
 		return
 	}
 
 	if len(ops) == 0 {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "empty change set")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "empty change set"))
 		return
 	}
 
 	if len(ops) > maxBatchOps {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "change set exceeds 100 operations")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "change set exceeds 100 operations"))
 		return
-	}
-
-	if code, msg, ok := validateBatchPartitions(ops); !ok {
-		writeError(w, http.StatusBadRequest, code, msg)
-		return
-	}
-
-	// A path-style change set addresses its entities as /{account}/{table}(…).
-	if account != "" {
-		table = strings.TrimPrefix(table, account+"/")
 	}
 
 	results, applyErr := h.ts.ApplyBatch(r.Context(), tableKey(account, table), ops)
 	if applyErr != nil {
-		writeBatchFailure(w, applyErr)
+		switch cerrors.ReasonOf(applyErr) {
+		case driver.ReasonBatchPartitions, driver.ReasonBatchDuplicate:
+			writeErr(w, applyErr) // no op ran, so the batch itself is refused
+		default:
+			writeBatchFailure(w, applyErr)
+		}
+
 		return
 	}
 
 	writeBatchSuccess(w, ops, results)
 }
 
-// validateBatchPartitions enforces Azure's entity-group-transaction rules: every
-// operation must target the same PartitionKey, and an entity, identified by its
-// (PartitionKey, RowKey), may appear at most once. It returns the Azure error
-// code and message when a rule is violated. ops must be non-empty.
-func validateBatchPartitions(ops []driver.BatchOp) (code, msg string, ok bool) {
-	partition := ops[0].PartitionKey
-	seen := make(map[string]struct{}, len(ops))
-
-	for _, op := range ops {
-		if op.PartitionKey != partition {
-			return "CommandsInBatchActOnDifferentPartitions",
-				"all commands in a batch transaction must operate on the same partition key", false
-		}
-
-		key := op.PartitionKey + "\x00" + op.RowKey
-		if _, dup := seen[key]; dup {
-			return "InvalidDuplicateRow",
-				"an entity can appear only once in a batch transaction", false
-		}
-
-		seen[key] = struct{}{}
-	}
-
-	return "", "", true
-}
-
 // parseBatch decodes the multipart batch body into an ordered op list and the
 // (single) target table name.
-func parseBatch(w http.ResponseWriter, r *http.Request) ([]driver.BatchOp, string, error) {
+func parseBatch(w http.ResponseWriter, r *http.Request, account string) ([]driver.BatchOp, string, error) {
 	changeset, err := changesetReader(w, r)
 	if err != nil {
 		return nil, "", err
@@ -138,6 +109,11 @@ func parseBatch(w http.ResponseWriter, r *http.Request) ([]driver.BatchOp, strin
 		}
 
 		ops = append(ops, op)
+	}
+
+	// A path-style change set addresses its entities as /{account}/{table}(…).
+	if account != "" {
+		table = strings.TrimPrefix(table, account+"/")
 	}
 
 	return ops, table, nil
@@ -305,7 +281,7 @@ func writeBatchSuccess(w http.ResponseWriter, ops []driver.BatchOp, results []dr
 // single failed op as a 4xx sub-response (atomic: nothing was applied).
 func writeBatchFailure(w http.ResponseWriter, err error) {
 	failed, _ := cerrors.DetailOf[driver.BatchFailure](err)
-	e := errorEntry(err)
+	e := errorTable().Resolve(withReason(err))
 
 	cs := buildChangeset(func(cw *multipart.Writer) {
 		writeOpPart(cw, opErrorResponse(failed.Index, e.Status, e.Code, cerrors.Message(err)))

@@ -14,9 +14,7 @@ const cloudName = "oci"
 // authSignature is the scheme of every route: an OCI request signature.
 const authSignature server.AuthScheme = "oci-signature"
 
-// newGates returns OCI's adapters for the stages of the pipeline. The handlers
-// check the compartment of a call themselves, since a request names it in its
-// body or its query.
+// newGates returns OCI's adapters for the stages of the pipeline.
 func newGates(d *Drivers) server.Gates {
 	return server.Gates{
 		Cloud:       cloudName,
@@ -30,7 +28,7 @@ func newGates(d *Drivers) server.Gates {
 		Admit:      server.NoAdmission{},
 		Scope:      newScopeResolver(),
 		Authorize:  server.AuthorizationNotModeled{Deferral: "D1-def-authz"},
-		Containers: server.NoContainers{},
+		Containers: newContainerChecker(d),
 		Locks:      server.NoLocks{},
 		Audit:      server.NoAudit{Deferral: "D1-def-audit"},
 	}

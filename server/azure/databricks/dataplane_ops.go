@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -332,7 +334,7 @@ func (h *DataPlaneHandler) clusterLifecycle(w http.ResponseWriter, r *http.Reque
 	case actRestart:
 		err = h.dp.RestartCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	default:
-		dpError(w, http.StatusNotFound, "ENDPOINT_NOT_FOUND", "unknown cluster action: "+action)
+		dpWriteErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown cluster action: "+action))
 
 		return
 	}
@@ -381,7 +383,7 @@ func (h *DataPlaneHandler) createJob(w http.ResponseWriter, r *http.Request) {
 func (h *DataPlaneHandler) getJob(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.URL.Query().Get("job_id"), 10, 64)
 	if err != nil {
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "invalid job_id")
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, "invalid job_id"))
 
 		return
 	}
@@ -471,7 +473,7 @@ func (h *DataPlaneHandler) runJobNow(w http.ResponseWriter, r *http.Request) {
 
 func (h *DataPlaneHandler) servePermissions(w http.ResponseWriter, r *http.Request, parts []string) {
 	if len(parts) < minPermissionsSegs {
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "permissions path needs object type and id")
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, "permissions path needs object type and id"))
 
 		return
 	}
@@ -621,7 +623,7 @@ func readJobSettings(w http.ResponseWriter, r *http.Request) (raw []byte, name s
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		dpError(w, http.StatusBadRequest, "MALFORMED_REQUEST", "read body: "+err.Error())
+		dpWriteErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonDatabricksMalformedRequest, "read body: "+err.Error()))
 
 		return nil, "", false
 	}

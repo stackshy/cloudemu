@@ -29,23 +29,25 @@ type errorBody struct {
 }
 
 // writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType string, body errorBody) {
-	awsjson.WriteRESTError(w, status, errType, body.Message, body)
+func writeError(w http.ResponseWriter, e awsjson.Entry, body errorBody) {
+	awsjson.WriteRESTError(w, e, body.Message, body)
 }
 
-// writeErr writes err as CodeArtifact answers it: a tagged driver.APIError
-// names its exception and the resource.
+// errorTable holds the CodeArtifact exceptions, by code and by name.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors())
+}
+
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
 	body := errorBody{Message: cerrors.Message(err)}
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		body.ResourceID, body.ResourceType, body.Reason = apiErr.ResourceID, apiErr.ResourceType, apiErr.Reason
-		err = wire.WithReason(err, apiErr.Exception)
+	if d, ok := cerrors.DetailOf[driver.ResourceDetail](err); ok {
+		body.ResourceID, body.ResourceType, body.Reason = d.ResourceID, d.ResourceType, d.Reason
 	}
 
-	e := awsjson.ByType(awsjson.RESTErrors()).Resolve(err)
-	writeError(w, e.Status, e.Type, body)
+	writeError(w, errorTable().Resolve(err), body)
 }
 
 // writeErrNoNotFound is writeErr for an operation the API does not model
@@ -62,11 +64,11 @@ func writeErrNoNotFound(w http.ResponseWriter, err error) {
 }
 
 func writeValidation(w http.ResponseWriter, msg string) {
-	writeError(w, http.StatusBadRequest, driver.ExValidation, errorBody{Message: msg, Reason: driver.ReasonFieldValidationFailed})
+	writeError(w, errorTable().Reasons[driver.ExValidation], errorBody{Message: msg, Reason: driver.ReasonFieldValidationFailed})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExNotFound, errorBody{Message: "unsupported path: " + path})
+	writeError(w, errorTable().Reasons[driver.ExNotFound], errorBody{Message: "unsupported path: " + path})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {

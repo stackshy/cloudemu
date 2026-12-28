@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -17,8 +18,8 @@ const instanceTypeCompute = "compute"
 func (h *Handler) serveInstanceConfig(w http.ResponseWriter, r *http.Request, rt route) {
 	if rt.Sub == subActions {
 		if !strings.EqualFold(rt.Action, actionLaunch) {
-			ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-				"instance configuration action "+rt.Action+" is not emulated; use launch")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+				"instance configuration action "+rt.Action+" is not emulated; use launch"))
 
 			return
 		}
@@ -45,11 +46,7 @@ func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -76,15 +73,14 @@ func configLaunch(
 	w http.ResponseWriter, r *http.Request, details *instanceConfigurationDetails,
 ) (computedriver.OCILaunchSpec, bool) {
 	if details == nil || details.LaunchDetails == nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"instanceDetails.launchDetails is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceDetails.launchDetails is required"))
 
 		return computedriver.OCILaunchSpec{}, false
 	}
 
 	if details.InstanceType != "" && details.InstanceType != instanceTypeCompute {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"instance configuration type "+details.InstanceType+" is not emulated; use compute")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"instance configuration type "+details.InstanceType+" is not emulated; use compute"))
 
 		return computedriver.OCILaunchSpec{}, false
 	}
@@ -151,8 +147,8 @@ func (h *Handler) updateInstanceConfig(w http.ResponseWriter, r *http.Request, i
 	}
 
 	if req.InstanceDetails != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"instanceDetails cannot be updated; create a new instance configuration")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"instanceDetails cannot be updated; create a new instance configuration"))
 
 		return
 	}
@@ -209,10 +205,6 @@ func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id st
 	if req.LaunchDetails != nil {
 		overrides = toLaunchSpec(req.LaunchDetails)
 		compartmentID = firstNonEmpty(overrides.CompartmentID, compartmentID)
-	}
-
-	if !h.requireCompartment(w, r, compartmentID) {
-		return
 	}
 
 	overrides.CompartmentID = compartmentID

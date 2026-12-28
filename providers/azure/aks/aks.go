@@ -22,9 +22,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -176,7 +178,7 @@ func copyTaints(src []string) []string {
 }
 
 // emitClusterMetrics emits Microsoft.ContainerService/managedClusters metrics.
-func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, podCount float64) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, subscription, rg, cluster string, nodeCount, podCount float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -185,7 +187,7 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 	resourceID := driver.ClusterResourceID(subscription, rg, cluster)
 	dims := map[string]string{"resourceId": resourceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "cpu_usage",
 			Value: cpuMetricRunning * 100, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "memory_usage",
@@ -194,14 +196,16 @@ func (m *Mock) emitClusterMetrics(subscription, rg, cluster string, nodeCount, p
 			Value: nodeCount, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.ContainerService/managedClusters", MetricName: "pod_count",
 			Value: podCount, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // CreateOrUpdateCluster creates a new managed cluster or updates an existing
 // one. The semantics mirror Azure ARM PUT: full replace, idempotent on no-op.
 //
 //nolint:gocritic // input mirrors the public API surface; pointer would invite caller mutation.
-func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
+func (m *Mock) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error) {
 	if input.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
@@ -227,6 +231,11 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 	}
 
 	resolveClusterFields(&cluster, input, existing)
+
+	if err := resolveSignIn(&cluster, &input); err != nil {
+		return nil, err
+	}
+
 	cluster.UpdatedAt = now
 
 	// Reconcile inline pools by NAME: never wipe. A PUT that omits
@@ -243,20 +252,21 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input driver.ClusterInpu
 		if !ok {
 			uid, _ = m.k8sAPI.RegisterCluster()
 			m.k8sUIDs[key] = uid
-			m.k8sAPI.SetClusterOwner(uid, kubernetes.DistributionAKS, input.Name)
+			m.k8sAPI.SetClusterOwner(uid, k8sdriver.DistributionAKS, input.Name)
 		}
 
 		// A PUT that changes kubernetesVersion is an AKS upgrade, so /version
 		// follows it.
-		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionAKS, cluster.KubernetesVersion)
+		m.k8sAPI.SetClusterVersion(uid, k8sdriver.DistributionAKS, cluster.KubernetesVersion)
+		m.k8sAPI.SetClusterSignIn(uid, k8sdriver.SignIn{Entra: cluster.AADProfile != nil, NoLocalAccounts: cluster.DisableLocalAccounts})
 	}
 
 	m.clusters.Set(key, cluster)
 
-	m.emitClusterMetrics(input.Subscription, input.ResourceGroup, input.Name,
+	m.emitClusterMetrics(ctx, input.Subscription, input.ResourceGroup, input.Name,
 		float64(totalNodeCount(input.AgentPools)), podMetricRunning)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -596,7 +606,7 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*driver.ManagedCl
 		return nil, cerrors.Newf(cerrors.NotFound, "managed cluster %q not found in resource group %q", name, rg)
 	}
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -617,7 +627,7 @@ func (m *Mock) UpdateClusterTags(_ context.Context, rg, name string, tags map[st
 	cluster.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, cluster)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -699,7 +709,7 @@ func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]driv
 	out := make([]driver.ManagedCluster, 0, len(all))
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
-		out = append(out, c)
+		out = append(out, c.Clone())
 	}
 
 	sortClustersByName(out)
@@ -719,7 +729,7 @@ func (m *Mock) ListClusters(_ context.Context) ([]driver.ManagedCluster, error) 
 
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
-		out = append(out, c)
+		out = append(out, c.Clone())
 	}
 
 	sortClustersByName(out)
@@ -804,7 +814,7 @@ func (m *Mock) setClusterPower(rg, name, clusterState, poolState string) (*drive
 	m.clusters.Set(key, cluster)
 	m.setPoolsPowerState(rg, name, poolState)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -1074,13 +1084,8 @@ func (m *Mock) Kubeconfig(rg, name string) []byte {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if m.k8sAPI != nil {
-		key := clusterKey(rg, name)
-		if uid, ok := m.k8sUIDs[key]; ok {
-			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData())
-			}
-		}
+	if base, uid := m.dataPlaneLocked(rg, name); base != "" {
+		return kubernetes.RenderKubeconfig(base, uid, name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData())
 	}
 
 	// Even on the Wave-1 fallback path (no wired data plane), advertise the

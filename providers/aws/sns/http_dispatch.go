@@ -162,16 +162,16 @@ func (m *Mock) Close() error {
 
 // sendHTTP queues a delivery. It never blocks the caller or holds a provider
 // lock: when the queue is full the delivery is dropped and recorded as failed.
-func (m *Mock) sendHTTP(d *httpDelivery) {
-	m.enqueue(m.disp.get(), d)
+func (m *Mock) sendHTTP(ctx context.Context, d *httpDelivery) {
+	m.enqueue(ctx, m.disp.get(), d)
 }
 
-func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) bool {
+func (m *Mock) enqueue(ctx context.Context, disp *dispatcher, d *httpDelivery) bool {
 	if m.disp.pool.Submit(func(ctx context.Context) { m.attempt(ctx, disp, d) }) {
 		return true
 	}
 
-	m.recordOutcome(d, false)
+	m.recordOutcome(ctx, d, false)
 
 	return false
 }
@@ -180,15 +180,15 @@ func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) bool {
 // predecessor gave up. If the queue is full the slot is freed and, since the
 // rest of the endpoint's backlog would have nothing to release it, the backlog
 // is failed too.
-func (m *Mock) handOff(disp *dispatcher, next *httpDelivery) {
-	if m.enqueue(disp, next) {
+func (m *Mock) handOff(ctx context.Context, disp *dispatcher, next *httpDelivery) {
+	if m.enqueue(ctx, disp, next) {
 		return
 	}
 
 	disp.freeSlot(next.endpoint)
 
 	for _, d := range disp.drainBacklog(next.endpoint) {
-		m.recordOutcome(d, false)
+		m.recordOutcome(ctx, d, false)
 	}
 }
 
@@ -202,7 +202,7 @@ func (m *Mock) attempt(ctx context.Context, disp *dispatcher, d *httpDelivery) {
 
 	// A saturated endpoint doesn't get another worker; the delivery waits in
 	// that endpoint's backlog without holding one.
-	if !m.takeSlot(disp, d) {
+	if !m.takeSlot(ctx, disp, d) {
 		return
 	}
 
@@ -215,23 +215,23 @@ func (m *Mock) attempt(ctx context.Context, disp *dispatcher, d *httpDelivery) {
 	}
 
 	if next := disp.release(d.endpoint); next != nil {
-		m.handOff(disp, next)
+		m.handOff(ctx, disp, next)
 	}
 
 	switch {
 	case ok:
-		m.recordOutcome(d, true)
+		m.recordOutcome(ctx, d, true)
 	case retry && d.tries < httpDeliveryAttempts:
-		m.disp.pool.After(time.Duration(d.tries)*httpRetryDelay, func() { m.enqueue(disp, d) })
+		m.disp.pool.After(time.Duration(d.tries)*httpRetryDelay, func() { m.enqueue(ctx, disp, d) })
 	default:
-		m.recordOutcome(d, false)
+		m.recordOutcome(ctx, d, false)
 	}
 }
 
 // takeSlot gets d a concurrent-POST slot on its endpoint: the one handed to it
 // by release, or a free one. A saturated endpoint parks d in its backlog (or
 // drops it as failed when the backlog is full) and takeSlot reports false.
-func (m *Mock) takeSlot(disp *dispatcher, d *httpDelivery) bool {
+func (m *Mock) takeSlot(ctx context.Context, disp *dispatcher, d *httpDelivery) bool {
 	if d.slotHeld {
 		d.slotHeld = false
 
@@ -240,14 +240,14 @@ func (m *Mock) takeSlot(disp *dispatcher, d *httpDelivery) bool {
 
 	ok, parked := disp.acquire(d)
 	if !ok && !parked {
-		m.recordOutcome(d, false)
+		m.recordOutcome(ctx, d, false)
 	}
 
 	return ok
 }
 
 // recordOutcome emits the delivered/failed metric for a finished Notification.
-func (m *Mock) recordOutcome(d *httpDelivery, ok bool) {
+func (m *Mock) recordOutcome(ctx context.Context, d *httpDelivery, ok bool) {
 	if d.msgType != msgTypeNotification {
 		return
 	}
@@ -257,5 +257,5 @@ func (m *Mock) recordOutcome(d *httpDelivery, ok bool) {
 		metric = metricNotificationsFailed
 	}
 
-	m.emitMetric(metric, 1, "Count", map[string]string{keyTopicName: d.topicName})
+	m.emitMetric(ctx, metric, 1, "Count", map[string]string{keyTopicName: d.topicName})
 }

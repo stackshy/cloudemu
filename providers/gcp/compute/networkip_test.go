@@ -117,7 +117,7 @@ func TestMoveInstanceNICLeasesNewSubnet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &InstanceUpdateGCP{SubnetworkID: subB}); err != nil {
+	if err := m.MoveInstanceNICGCP(ctx, inst.ID, &driver.GCPInstanceUpdate{SubnetworkID: subB}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,5 +136,36 @@ func TestMoveInstanceNICLeasesNewSubnet(t *testing.T) {
 
 	if err := network.DeleteSubnet(ctx, subB); cerrors.GetCode(err) != cerrors.FailedPrecondition {
 		t.Fatalf("delete the new subnetwork: err %v, want FailedPrecondition", err)
+	}
+}
+
+// TestCustomNetworkNeedsSubnetwork: an instance that names a custom mode network
+// names the subnetwork too. An auto mode network has one per region.
+func TestCustomNetworkNeedsSubnetwork(t *testing.T) {
+	ctx := t.Context()
+	m, network, _, _ := newLeasedCompute(t)
+
+	for name, auto := range map[string]string{"custom": "false", "auto": "true"} {
+		if _, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.128.0.0/9", Tags: map[string]string{
+			gcpvpc.NetworkNameTag: name, netdriver.GCPAutoModeTag: auto,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run := func(networkID string) error {
+		_, err := m.RunInstances(ctx, driver.InstanceConfig{
+			ImageID: "debian-12", InstanceType: "e2-micro", NetworkID: networkID,
+		}, 1)
+
+		return err
+	}
+
+	if err := run("global/networks/custom"); !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != netdriver.ReasonGCPSubnetworkRequired {
+		t.Errorf("instance on a custom mode network without a subnetwork = %v", err)
+	}
+
+	if err := run("global/networks/auto"); err != nil {
+		t.Errorf("instance on an auto mode network: %v", err)
 	}
 }

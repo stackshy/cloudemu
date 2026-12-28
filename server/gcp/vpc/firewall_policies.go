@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/computeop"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -144,7 +145,7 @@ func (h *Handler) changePolicy(w http.ResponseWriter, r *http.Request, key netdr
 		var known bool
 
 		if known, err = h.changeAttachment(r, key, action, body); !known {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown action "+action)
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown action "+action))
 			return
 		}
 	}
@@ -232,7 +233,7 @@ func (h *Handler) serveOrg(w http.ResponseWriter, r *http.Request) {
 
 	const maxParts = 3
 	if len(parts) > maxParts {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown path"))
 		return
 	}
 
@@ -358,7 +359,7 @@ func (h *Handler) regionEffectiveFirewalls(w http.ResponseWriter, r *http.Reques
 
 	network := r.URL.Query().Get("network")
 	if network == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required parameter 'network' not specified")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required parameter 'network' not specified"))
 		return
 	}
 

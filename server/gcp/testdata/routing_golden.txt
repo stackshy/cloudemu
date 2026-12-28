@@ -2,8 +2,9 @@
 # the router picks for each request, after the /<api>.googleapis.com/ alias is
 # stripped. [empty] rows run on a fresh server, [seeded] rows on one holding a
 # resource of each colliding service (TestRoutingGolden seeds it through
-# ServeHTTP). Format: internal/servetest/routing.go. -update rewrites rows
-# without an expected-after value; those are pinned by hand.
+# ServeHTTP) and [grpc] rows are calls of the gRPC port. Format:
+# internal/servetest/routing.go. -update rewrites rows without an expected-after
+# value; those are pinned by hand.
 
 # clusters group: GKE, Managed Kafka (AlloyDB is not mounted beside GKE).
 [empty]
@@ -350,3 +351,11 @@ GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.fu
 # UNIMPLEMENTED.
 GET - /v1/projects/p1/frobs/x -> <nil>
 GET - /v1/projects/p1/locations/us-central1/frobs -> <nil>
+
+# Calls of the gRPC port, by service and method. The same path over HTTP is an
+# object of the Cloud Storage XML API.
+[grpc]
+POST - /google.bigtable.admin.v2.BigtableInstanceAdmin/CreateInstance -> *bigtableadmin.Handler
+POST - /google.bigtable.admin.v2.BigtableTableAdmin/CreateTable -> *bigtableadmin.Handler
+POST - /google.longrunning.Operations/GetOperation -> *bigtableadmin.Handler
+POST - /google.bigtable.v2.Bigtable/MutateRow -> <nil>

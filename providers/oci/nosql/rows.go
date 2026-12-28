@@ -29,7 +29,7 @@ const (
 )
 
 // PutItem writes a row, replacing any row with the same primary key.
-func (m *Mock) PutItem(_ context.Context, table string, item map[string]any) error {
+func (m *Mock) PutItem(ctx context.Context, table string, item map[string]any) error {
 	m.mu.Lock()
 
 	t, err := m.lookup("", table)
@@ -41,7 +41,7 @@ func (m *Mock) PutItem(_ context.Context, table string, item map[string]any) err
 	m.putRow(t, item, nil)
 	m.mu.Unlock()
 
-	m.emitMetric("WriteUnits", 1, table)
+	m.emitMetric(ctx, "WriteUnits", 1, table)
 
 	return nil
 }
@@ -80,7 +80,7 @@ func (m *Mock) expiryOf(t *tableData, ttlDays *int) int64 {
 }
 
 // GetItem returns a row by primary key.
-func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map[string]any, error) {
+func (m *Mock) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	m.mu.RLock()
 
 	t, err := m.lookup("", table)
@@ -102,7 +102,7 @@ func (m *Mock) GetItem(_ context.Context, table string, key map[string]any) (map
 		return nil, cerrors.New(cerrors.NotFound, "row not found")
 	}
 
-	m.emitMetric("ReadUnits", 1, table)
+	m.emitMetric(ctx, "ReadUnits", 1, table)
 
 	return item, nil
 }
@@ -147,7 +147,7 @@ func (m *Mock) UpdateItem(_ context.Context, input driver.UpdateItemInput) (map[
 
 // DeleteItem removes a row by primary key. Deleting a row that is not there
 // is not an error, matching OCI's DeleteRow.
-func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) error {
+func (m *Mock) DeleteItem(ctx context.Context, table string, key map[string]any) error {
 	m.mu.Lock()
 
 	t, err := m.lookup("", table)
@@ -159,7 +159,7 @@ func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) e
 	t.items.Delete(itemKey(t, key))
 	m.mu.Unlock()
 
-	m.emitMetric("WriteUnits", 1, table)
+	m.emitMetric(ctx, "WriteUnits", 1, table)
 
 	return nil
 }
@@ -169,8 +169,8 @@ func (m *Mock) DeleteItem(_ context.Context, table string, key map[string]any) e
 // reads only the page.
 //
 //nolint:gocritic // hugeParam: the driver interface fixes the signature.
-func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(t *tableData) (*itemindex.Page, error) {
+func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(t *tableData) (*itemindex.Page, error) {
 		view, skField, err := viewNamed(t, input.IndexName)
 		if err != nil {
 			return nil, err
@@ -194,8 +194,8 @@ func (m *Mock) Query(_ context.Context, input driver.QueryInput) (*driver.QueryR
 // filters. It reads only the page.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
-	return m.readPage(input.Table, func(t *tableData) (*itemindex.Page, error) {
+func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	return m.readPage(ctx, input.Table, func(t *tableData) (*itemindex.Page, error) {
 		table := tableView(&t.Schema)
 
 		return &itemindex.Page{
@@ -206,13 +206,13 @@ func (m *Mock) Scan(_ context.Context, input driver.ScanInput) (*driver.QueryRes
 }
 
 // readPage reads the page that plan describes for a table and meters it.
-func (m *Mock) readPage(table string, plan func(t *tableData) (*itemindex.Page, error)) (*driver.QueryResult, error) {
+func (m *Mock) readPage(ctx context.Context, table string, plan func(t *tableData) (*itemindex.Page, error)) (*driver.QueryResult, error) {
 	res, err := m.readPageLocked(table, plan)
 	if err != nil {
 		return nil, err
 	}
 
-	m.emitMetric("ReadUnits", float64(len(res.Items)), table)
+	m.emitMetric(ctx, "ReadUnits", float64(len(res.Items)), table)
 
 	return res, nil
 }

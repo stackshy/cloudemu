@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -14,8 +15,7 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, s
 	switch r.Method {
 	case http.MethodPut:
 		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"PUT requires a role definition id")
+			writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "PUT requires a role definition id"))
 			return
 		}
 
@@ -29,15 +29,13 @@ func (h *Handler) serveRoleDefinitions(w http.ResponseWriter, r *http.Request, s
 		h.getRoleDefinition(w, r, scope, id)
 	case http.MethodDelete:
 		if id == "" {
-			writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-				"DELETE requires a role definition id")
+			writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "DELETE requires a role definition id"))
 			return
 		}
 
 		h.deleteRoleDefinition(w, r, id)
 	default:
-		writeARMError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"unsupported verb on roleDefinitions: "+r.Method)
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported verb on roleDefinitions: "+r.Method))
 	}
 }
 

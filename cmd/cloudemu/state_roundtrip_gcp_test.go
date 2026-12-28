@@ -66,6 +66,7 @@ func gcpRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "gcp/gcs/bucket+object", Create: gcsCreate, Read: gcsRead, Check: gcsCheck, Want: gcsWant()},
 		{Name: "gcp/project/delete-requested", Create: projectDeletedCreate, Read: projectDeletedRead, Want: projectDeletedWant()},
+		{Name: "gcp/resourcemanager/lien", Create: lienCreate, Read: lienRead, Want: lienWant()},
 		{Name: "gcp/pubsub/topic+subscription", Create: pubsubCreate, Read: pubsubRead, Want: pubsubWant()},
 		{Name: "gcp/pubsub/schema", Create: schemaCreate, Read: schemaRead, Check: schemaCheck, Want: schemaWant()},
 		{
@@ -1975,6 +1976,55 @@ func projectDeletedRead(ctx context.Context, e *servetest.Env, r servetest.Ref) 
 	obs := servetest.Observed{}
 
 	return obs, observe(obs, "project", p)
+}
+
+const lienProject = "rt-lien-project"
+
+func lienCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	svc, err := crm.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := gcpEnsureProject(ctx, e.Inst, lienProject); err != nil {
+		return nil, err
+	}
+
+	l, err := svc.Liens.Create(&crm.Lien{
+		Parent: "projects/" + lienProject, Restrictions: []string{"resourcemanager.projects.delete"}, Reason: "rt reason", Origin: "rt origin",
+	}).Context(ctx).Do()
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"lien": l.Name}, nil
+}
+
+func lienWant() servetest.Observed {
+	return servetest.Observed{
+		"lien.origin":         `"rt origin"`,
+		"lien.reason":         `"rt reason"`,
+		"lien.restrictions.0": `"resourcemanager.projects.delete"`,
+		"delete.status":       "400",
+	}
+}
+
+// lienRead reads the lien and tries to delete its project, which must stay.
+func lienRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	svc, err := crm.NewService(ctx, gcpOpts(e.Inst, "/")...)
+	if err != nil {
+		return nil, err
+	}
+
+	l, err := svc.Liens.Get(r["lien"]).Context(ctx).Do()
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	_, err = svc.Projects.Delete("projects/" + lienProject).Context(ctx).Do()
+	obs := servetest.Observed{"delete.status": strconv.Itoa(httpStatusOf(err))}
+
+	return obs, observe(obs, "lien", l)
 }
 
 // snOpCreate connects a network and keeps the name of the connect operation.

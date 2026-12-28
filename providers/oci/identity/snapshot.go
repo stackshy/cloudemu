@@ -149,7 +149,23 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
+	m.activateCompartments()
+
 	return nil
+}
+
+// activateCompartments sets the state of the compartments that were saved
+// before they had one: every compartment was active then. Callers hold m.mu.
+func (m *Mock) activateCompartments() {
+	for _, id := range m.compartments.Keys() {
+		m.compartments.Update(id, func(c *compartment) *compartment {
+			if c.State == "" {
+				c.State = scope.StateActive
+			}
+
+			return c
+		})
+	}
 }
 
 // restorePolicies reinstates each policy under its original OCID, re-deriving the

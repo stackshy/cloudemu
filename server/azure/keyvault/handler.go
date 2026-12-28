@@ -6,8 +6,8 @@
 //
 // Key Vault uses challenge-based auth: the SDK's first request carries no
 // Authorization header and expects a 401 with a WWW-Authenticate challenge
-// before retrying with a bearer token. The handler serves that challenge and
-// accepts any token. Point clients at the server with
+// before retrying with a bearer token. The authenticate stage sends that
+// challenge. Point clients at the server with
 // DisableChallengeResourceVerification since the emulated vault's host is not
 // under vault.azure.net.
 //
@@ -32,6 +32,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -65,8 +66,11 @@ func New(s secretsdriver.Secrets) *Handler {
 // Routes declares the secret collections on a vault host and, on the bare host, under
 // the vault name.
 func (*Handler) Routes() []server.Route {
-	return server.WithCodec(azurearm.DataPlane(errorTable("SecretNotFound")), vaultRoutes(pathPrefix, deletedPrefix))
+	return server.WithCodec(azurearm.DataPlane(errorTable("SecretNotFound")).WithChallenge(challenge), vaultRoutes(pathPrefix, deletedPrefix))
 }
+
+// AuthScheme is how the callers of a vault sign in.
+const AuthScheme server.AuthScheme = "azure-key-vault"
 
 // vaultRoutes declares the data-plane collections under prefixes. The REST
 // reference marks api-version as required on each of them.
@@ -76,18 +80,24 @@ func vaultRoutes(prefixes ...string) []server.Route {
 	for _, p := range prefixes {
 		routes = append(routes,
 			server.Route{
-				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, APIVersion: server.APIVersionPresent,
-				Match: server.Match{Hosts: vaultHosts(), Template: p + "/**"},
+				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, Auth: AuthScheme,
+				APIVersion: server.APIVersionPresent,
+				Match:      server.Match{Hosts: vaultHosts(), Template: p + "/**"},
 			},
 			server.Route{
-				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, APIVersion: server.APIVersionPresent,
-				Match: server.Match{Template: "/{vault}" + p + "/**"}, Owns: ownsVaultPath,
+				Service: vaultProviderName, DataPlane: scope.DataPlaneKeyVault, Auth: AuthScheme,
+				APIVersion: server.APIVersionPresent,
+				Match:      server.Match{Template: "/{vault}" + p + "/**"}, Owns: ownsVaultPath,
 			},
 		)
 	}
 
 	return routes
 }
+
+// challenge sends a caller without a token to Microsoft Entra ID for one for
+// Key Vault. The SDKs read the resource from it.
+const challenge = `Bearer authorization="https://login.microsoftonline.com/common", resource="https://vault.azure.net"`
 
 // vaultHosts are the router host patterns of the vault endpoints.
 func vaultHosts() []string {
@@ -142,19 +152,15 @@ func softDeletedFunc(kv any) func(string) bool {
 func serveDataPlane(
 	w http.ResponseWriter, r *http.Request, path string, backendUnavailable bool, unavailableMsg string, routes dataPlaneRoutes,
 ) {
-	if bearerChallenge(w, r) {
-		return
-	}
-
 	if backendUnavailable {
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", unavailableMsg)
+		writeCErr(w, cerrors.New(cerrors.Internal, unavailableMsg))
 		return
 	}
 
 	// A soft-deleted vault has no data plane: on real Azure its DNS name stops
 	// resolving. The closest HTTP answer is a 404 VaultNotFound.
 	if routes.softDeleted != nil && routes.softDeleted(vaultFromRequest(r)) {
-		writeErr(w, http.StatusNotFound, "VaultNotFound", "The vault '"+vaultFromRequest(r)+"' is deleted.")
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeVaultNotFound, "The vault '"+vaultFromRequest(r)+"' is deleted."))
 		return
 	}
 
@@ -174,7 +180,7 @@ func (h *Handler) routeSecrets(w http.ResponseWriter, r *http.Request, tail stri
 	case tail == restoreSeg && r.Method == http.MethodPost:
 		h.restoreSecret(w, r)
 	case tail == "":
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	default:
 		h.routeNamedSecret(w, r, tail)
 	}
@@ -194,13 +200,13 @@ func (h *Handler) routeNamedSecret(w http.ResponseWriter, r *http.Request, tail 
 	case sub == backupSeg && r.Method == http.MethodPost:
 		h.backupSecret(w, r, name)
 	case strings.Contains(sub, "/"):
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	case r.Method == http.MethodGet:
 		h.getSecret(w, r, name, sub)
 	case r.Method == http.MethodPatch:
 		h.updateSecret(w, r, name, sub)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -217,7 +223,7 @@ func (h *Handler) routeBareSecret(w http.ResponseWriter, r *http.Request, name s
 		// UpdateSecret with an empty version targets the current version.
 		h.updateSecret(w, r, name, "")
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -231,7 +237,7 @@ func (h *Handler) routeDeleted(w http.ResponseWriter, r *http.Request, tail stri
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 
 		return
 	}
@@ -246,7 +252,7 @@ func (h *Handler) routeDeleted(w http.ResponseWriter, r *http.Request, tail stri
 	case sub == recoverSeg && r.Method == http.MethodPost:
 		h.recoverDeletedSecret(w, r, name)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -317,19 +323,4 @@ func vaultFromRequest(r *http.Request) string {
 	vault, _ := vaultScope(r)
 
 	return vault
-}
-
-// bearerChallenge answers an unauthenticated request with the Key Vault bearer
-// challenge and reports whether it handled the request. Key Vault SDKs expect a
-// 401 with a WWW-Authenticate header before retrying with a token.
-func bearerChallenge(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get("Authorization") != "" {
-		return false
-	}
-
-	w.Header().Set("WWW-Authenticate",
-		`Bearer authorization="https://login.microsoftonline.com/common", resource="https://vault.azure.net"`)
-	writeErr(w, http.StatusUnauthorized, "Unauthorized", "bearer token required")
-
-	return true
 }

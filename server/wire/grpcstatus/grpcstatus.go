@@ -33,6 +33,19 @@ func Errors() wire.Table[Entry] {
 	}}
 }
 
+// CodeOf returns the cerrors code errs answers with the gRPC code c, the reverse
+// of Resolve. The first in the order of cerrors.Codes() wins where two share c, and a
+// code no entry has is Internal.
+func CodeOf(errs wire.Table[Entry], c codes.Code) cerrors.Code {
+	for _, code := range cerrors.Codes() {
+		if errs.Codes[code].Code == c {
+			return code
+		}
+	}
+
+	return cerrors.Internal
+}
+
 // FromError returns the status error errs holds for err, with cerrors.Message
 // as its message. A nil error stays nil.
 func FromError(errs wire.Table[Entry], err error) error {

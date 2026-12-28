@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -21,11 +22,30 @@ func openshiftBase(t *testing.T) string {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	addUsers(t, api, uid, "any-password", "developer", "alice")
+
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	return ts.URL + "/k8s/" + uid
+}
+
+// addUsers gives cluster uid an htpasswd identity provider with these users.
+func addUsers(t *testing.T, api *kubernetes.APIServer, uid, password string, users ...string) {
+	t.Helper()
+
+	hash, err := kubernetes.HashPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hashes := map[string]string{}
+	for _, u := range users {
+		hashes[u] = hash
+	}
+
+	api.PutHTPasswdProvider(uid, "test-users", "", hashes)
 }
 
 // TestOpenShift_ConfigGroupInDiscovery asserts an OpenShift cluster advertises
@@ -1446,8 +1466,8 @@ func TestOpenShift_ProjectsBackedByNamespaces(t *testing.T) {
 
 	mustDecode(t, resp.Body, &list)
 
-	if len(list.Items) != 4 {
-		t.Errorf("project list has %d items, want the 4 system projects", len(list.Items))
+	if len(list.Items) != 5 {
+		t.Errorf("project list has %d items, want the 4 system projects and openshift-config", len(list.Items))
 	}
 }
 
@@ -1593,7 +1613,7 @@ func TestOpenShift_SetInfrastructurePlatform(t *testing.T) {
 	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
-	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	base := ts.URL + "/k8s/" + uid
 
 	if p, spec, _ := getInfrastructure(t, base); p != "None" || spec != "None" {

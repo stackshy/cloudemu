@@ -3,6 +3,7 @@ package archguard
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"path"
@@ -282,10 +283,116 @@ func providerDir(f *ast.File, name string) (string, bool) {
 	return "", false
 }
 
+// TestGuardWiringSelectsRawMocks keeps the wiring between the services of a
+// cloud below the interceptors: in the package of a provider factory
+// (providers/<cloud>/*.go) an intercepted method of a service is taken from
+// its .Mock, in a call and as a function value. CheckWiringUsesRawMocks walks
+// what the mocks hold and cannot see into a closure or through the provider
+// pointer, which discovery adapters and taggers are made of.
+func TestGuardWiringSelectsRawMocks(t *testing.T) {
+	s := repo(t)
+
+	for _, factory := range factoryFiles() {
+		f, err := s.parse(factory)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		intercepted := map[string]map[string]bool{}
+
+		for field, dir := range driverscan.ProviderMockDirsByField(s.root, f, driverscan.ImportAliases(f)) {
+			rel, err := filepath.Rel(s.root, dir)
+			if err != nil || !filepath.IsAbs(dir) {
+				rel = dir
+			}
+
+			if m := apiMethods(t, s, filepath.ToSlash(rel)); len(m) > 0 {
+				intercepted[field] = m
+			}
+		}
+
+		if len(intercepted) == 0 {
+			t.Fatalf("%s: no field of the provider has an intercepted method", factory)
+		}
+
+		cloud := path.Dir(factory) + "/"
+
+		for _, rel := range prodFiles(s.files, []string{cloud}) {
+			if path.Dir(rel)+"/" != cloud {
+				continue
+			}
+
+			f, err := s.parse(rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, p := range wiringProblems(s.fset, f, intercepted) {
+				t.Error(p)
+			}
+		}
+	}
+}
+
+// wiringProblems returns the selections <provider>.<field>.<method> of f whose
+// method runs the interceptors.
+func wiringProblems(fset *token.FileSet, f *ast.File, intercepted map[string]map[string]bool) []string {
+	var out []string
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		method, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		if field, ok := method.X.(*ast.SelectorExpr); ok && intercepted[field.Sel.Name][method.Sel.Name] {
+			out = append(out, fmt.Sprintf("%s: %s.%s runs the interceptors: one service calls another through its raw mock, %s.Mock.%s, "+
+				"so one caller request runs the chain once", fset.Position(n.Pos()), field.Sel.Name, method.Sel.Name,
+				field.Sel.Name, method.Sel.Name))
+		}
+
+		return true
+	})
+
+	return out
+}
+
+func TestWiringSelectsRawMocksCatches(t *testing.T) {
+	t.Parallel()
+
+	fset := token.NewFileSet()
+
+	f, err := parser.ParseFile(fset, "wiring.go", `package aws
+
+func wire(p *Provider, d discovery) {
+	d.p.ECS.ListClusters(ctx)
+	d.p.ECS.Mock.ListClusters(ctx)
+	tag(func() error { return p.ACM.AddTagsToCertificate(ctx, arn, nil) })
+	store(p.ACM.AddTagsToCertificate)
+	p.ACM.SetMonitoring(nil)
+}`, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := wiringProblems(fset, f, map[string]map[string]bool{"ECS": {"ListClusters": true}, "ACM": {"AddTagsToCertificate": true}})
+
+	want := []string{"wiring.go:4:2: ECS.ListClusters", "wiring.go:6:28: ACM.AddTagsToCertificate", "wiring.go:7:8: ACM.AddTagsToCertificate"}
+	if len(got) != len(want) {
+		t.Fatalf("problems = %q, want %d", got, len(want))
+	}
+
+	for i := range want {
+		if !strings.HasPrefix(got[i], want[i]) {
+			t.Errorf("problem %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
 // TestGuardServerWiringPassesAPI keeps the server on the providers' APIs, so
 // every driver call it makes runs the interceptors. No non-test file in
 // server/** or cmd/** selects .Mock from a value, except the serverkit sites
-// that seed state and resolve identities, which must never be recorded or
+// that seed state, which must never be recorded or
 // injected (allow lines). No non-test file in server/** calls a constructor
 // of a provider package: a handler that builds its own store bypasses the
 // provider's chain and its snapshot. Ratchet testdata/server_wiring.txt,

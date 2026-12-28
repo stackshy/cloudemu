@@ -67,7 +67,7 @@ func metricSumAndCount(
 func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name: strp("metrics-cluster"),
 		Instances: &driver.JobFlowInstancesConfig{
 			InstanceGroups: []driver.InstanceGroupConfigInput{
@@ -126,7 +126,7 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name: strp("master-only"),
 		Instances: &driver.JobFlowInstancesConfig{
 			InstanceCount:      i32p(1),
@@ -177,13 +177,13 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 }
 
 func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
-	mNoMon := New(&config.Options{})
+	mNoMon := New(config.NewOptions())
 	if mNoMon.Tick(context.Background(), time.Now()) {
 		t.Fatal("Tick without monitoring must be a no-op")
 	}
 
 	m, _, fc := tickRig()
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:      strp("term"),
 		Instances: &driver.JobFlowInstancesConfig{InstanceCount: i32p(1), MasterInstanceType: strp("m5.xlarge")},
 	})
@@ -195,7 +195,7 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 		t.Fatal("first Tick must publish")
 	}
 
-	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
+	if err := m.TerminateJobFlows(t.Context(), []string{c.ID}); err != nil {
 		t.Fatalf("TerminateJobFlows: %v", err)
 	}
 
@@ -216,7 +216,7 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:         strp("yarn-cluster"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
@@ -266,7 +266,7 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 	m, cw, fc := tickRig()
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name:         strp("auto-term-metrics"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
@@ -292,7 +292,7 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 		}
 	}
 
-	if err := m.RemoveAutoTerminationPolicy(c.ID); err != nil {
+	if err := m.RemoveAutoTerminationPolicy(t.Context(), c.ID); err != nil {
 		t.Fatalf("RemoveAutoTerminationPolicy: %v", err)
 	}
 

@@ -98,7 +98,7 @@ func TestDriversFromProviderBuildsServer(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests?compartmentId=ocid1.compartment.oc1..abc")
+	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests?compartmentId=" + config.DefaultTenancyOCID)
 	require.NoError(t, err)
 
 	defer resp.Body.Close()

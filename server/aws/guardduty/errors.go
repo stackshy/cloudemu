@@ -2,7 +2,6 @@ package guardduty
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -23,11 +22,6 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, errorBody{Type: errType, Message: msg})
-}
-
 // errorTable holds the GuardDuty exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/guardduty/latest/APIReference/API_CreateDetector.html
 func errorTable() wire.Table[awsjson.Entry] {
@@ -36,26 +30,24 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: driver.ExInternal},
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: driver.ExBadRequest},
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExBadRequest},
+		awsjson.ReasonUnknownPath:      {Status: http.StatusNotFound, Type: driver.ExBadRequest},
 	}}))
 }
 
 // writeErr writes err as GuardDuty answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		err = wire.WithReason(err, apiErr.Exception)
-	}
-
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExBadRequest, "unsupported path: "+path)
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, driver.ExBadRequest, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // writeJSON writes a 200 restJson1 success body.
@@ -71,7 +63,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func readBody(w http.ResponseWriter, r *http.Request) (body []byte, ok bool) {
 	b, err := readAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExBadRequest, "read body: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 
 		return nil, false
 	}

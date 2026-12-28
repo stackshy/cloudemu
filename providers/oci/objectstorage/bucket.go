@@ -5,7 +5,6 @@ import (
 	"maps"
 	"sort"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -94,60 +93,6 @@ func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
 
 	m.buckets.Delete(bkt.Name)
 	m.buckets.Set(newName, moved)
-}
-
-// bucketMovesLocked lists the byte moves that put a bucket's objects under
-// newName and the objects in seeded (name to version id) under that version.
-// Callers hold mu.
-func (m *Mock) bucketMovesLocked(bkt *bucketData, newName string, seeded map[string]string) []engineMove {
-	var moves []engineMove
-
-	for _, ref := range engineRefsLocked(bkt) {
-		version := ref.Version
-		if next, ok := seeded[ref.Key]; ok {
-			version = next
-		}
-
-		mv := engineMove{from: m.engineRef(bkt.Name, ref.Key, ref.Version), to: m.engineRef(newName, ref.Key, version)}
-		if mv.from != mv.to {
-			moves = append(moves, mv)
-		}
-	}
-
-	return moves
-}
-
-// engineRefsLocked lists every engine reference a bucket's current objects and
-// stored versions occupy, each once. Callers hold mu.
-func engineRefsLocked(bkt *bucketData) []config.StorageRef {
-	seen := make(map[config.StorageRef]bool)
-
-	var refs []config.StorageRef
-
-	add := func(key, version string) {
-		ref := config.StorageRef{Key: key, Version: version}
-		if !seen[ref] {
-			seen[ref] = true
-
-			refs = append(refs, ref)
-		}
-	}
-
-	for _, name := range bkt.objects.Keys() {
-		if obj, ok := bkt.objects.Get(name); ok {
-			add(name, obj.VersionID)
-		}
-	}
-
-	for name, chain := range bkt.versions.All() {
-		for _, v := range chain {
-			if !v.deleteMarker {
-				add(name, v.versionID)
-			}
-		}
-	}
-
-	return refs
 }
 
 // CreateBucketWith creates a bucket with OCI's bucket settings, recording the
@@ -255,70 +200,34 @@ func (m *Mock) UpdateBucket(ctx context.Context, name string, upd driver.OCIBuck
 
 	upd = upd.Clone() // the bucket keeps the maps
 
-	return m.changeBucket(ctx, name, &upd, func(bkt *bucketData) error { return m.checkUpdateLocked(bkt, &upd) })
+	return m.changeBucket(name, &upd, func(bkt *bucketData) error { return m.checkUpdateLocked(bkt, &upd) })
 }
 
-// changeBucket applies an update to a bucket: it checks it, moves the object
-// bytes a rename or a new versioning state re-addresses, and then changes the
-// bucket in one step. The caller holds the keys of the old and the new name.
-func (m *Mock) changeBucket(
-	ctx context.Context, name string, upd *driver.OCIBucketUpdate, check func(*bucketData) error,
-) (*driver.OCIBucket, error) {
-	seeded, moves, err := m.planBucketChange(name, upd, check)
-	if err != nil {
-		return nil, err
-	}
-
-	err = m.moveBytes(ctx, moves)
-	if err != nil {
-		return nil, err
-	}
-
-	out, err := m.commitBucketChange(name, upd, seeded)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range moves {
-		m.purge(ctx, moves[i].from)
-	}
-
-	return out, nil
-}
-
-// planBucketChange checks an update and returns the version ids it gives to
-// objects without history and the byte moves it needs.
-func (m *Mock) planBucketChange(
-	name string, upd *driver.OCIBucketUpdate, check func(*bucketData) error,
-) (seeded map[string]string, moves []engineMove, err error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// changeBucket applies an update to a bucket once check allows it. Object bytes
+// stay where they are. The caller holds the keys of the old and the new name.
+func (m *Mock) changeBucket(name string, upd *driver.OCIBucketUpdate, check func(*bucketData) error) (*driver.OCIBucket, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	bkt, err := m.bucketLocked(name)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := check(bkt); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
+	var seeded map[string]string
 	if upd.Versioning != nil && *upd.Versioning == VersioningEnabled {
 		seeded = seedVersionsLocked(bkt)
 	}
 
-	newName := name
-	if upd.Name != nil {
-		newName = *upd.Name
-	}
-
-	return seeded, m.bucketMovesLocked(bkt, newName, seeded), nil
+	return m.commitBucketChange(name, upd, seeded)
 }
 
+// commitBucketChange is changeBucket after its check. Callers hold mu.
 func (m *Mock) commitBucketChange(name string, upd *driver.OCIBucketUpdate, seeded map[string]string) (*driver.OCIBucket, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if renamed(name, upd) {
 		bkt, err := m.bucketLocked(name)
 		if err != nil {

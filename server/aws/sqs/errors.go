@@ -17,6 +17,17 @@ const (
 	errQueryCodeOverLimit        = "OverLimit;Sender"
 )
 
+// Error types that stand for one kind of bad request.
+const (
+	codeEmptyBatchRequest     = "EmptyBatchRequest"
+	codeTooManyBatchEntries   = "TooManyEntriesInBatchRequest"
+	codeBatchIDsNotDistinct   = "BatchEntryIdsNotDistinct"
+	codeInvalidAttributeName  = "InvalidAttributeName"
+	codeInvalidAttributeValue = "InvalidAttributeValue"
+	codeInvalidReceiptHandle  = "ReceiptHandleIsInvalid"
+	codeUnknownOperation      = "UnknownOperationException"
+)
+
 // errorTable holds the SQS errors that differ from the shared ones.
 // https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessage.html#API_SendMessage_Errors
 func errorTable() wire.Table[awsjson.Entry] {
@@ -34,9 +45,15 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "OverLimit", QueryCode: errQueryCodeOverLimit},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalError"},
 	}, Reasons: map[string]awsjson.Entry{
-		mqdriver.ReasonMissingParameter:       {Status: http.StatusBadRequest, Type: mqdriver.ReasonMissingParameter},
-		mqdriver.ReasonInvalidMessageContents: {Status: http.StatusBadRequest, Type: mqdriver.ReasonInvalidMessageContents},
-	}})
+		codeEmptyBatchRequest:   {Status: http.StatusBadRequest, Type: codeEmptyBatchRequest, QueryCode: errQueryCodeEmptyBatchRequest},
+		codeTooManyBatchEntries: {Status: http.StatusBadRequest, Type: codeTooManyBatchEntries, QueryCode: errQueryCodeTooManyBatchEntries},
+		codeBatchIDsNotDistinct: {Status: http.StatusBadRequest, Type: codeBatchIDsNotDistinct, QueryCode: errQueryCodeBatchIDsNotDistinct},
+	}}).With(wire.Table[awsjson.Entry]{Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			mqdriver.ReasonMissingParameter, mqdriver.ReasonInvalidMessageContents,
+			codeInvalidAttributeName, codeInvalidAttributeValue, codeInvalidReceiptHandle, codeUnknownOperation,
+		},
+	})})
 }
 
 // moveTaskErrorTable holds the errors of the message move operations, whose

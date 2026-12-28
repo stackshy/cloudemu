@@ -45,6 +45,12 @@ type GCPFunctions interface {
 	Gen1Metadata(ctx context.Context, name string) (*Gen1Metadata, error)
 	// ListGen1Metadata returns the stored metadata, ordered by name.
 	ListGen1Metadata(ctx context.Context) ([]Gen1Metadata, error)
+
+	// ValidateGen1Function applies the rules of a 1st gen create to the runtime
+	// and the trigger, before any source is staged or fetched.
+	ValidateGen1Function(runtime string, trigger Gen1Trigger) error
+	// ListRuntimes lists the language runtimes of both generations.
+	ListRuntimes(ctx context.Context) ([]GCPRuntime, error)
 }
 
 // Gen2Function is a 2nd gen function. The service fills in Name, Environment,
@@ -234,4 +240,22 @@ type FunctionOperationDetail struct {
 type FunctionGen1Result struct {
 	Info     FunctionInfo `json:"info"`
 	Metadata Gen1Metadata `json:"metadata"`
+}
+
+// Gen1Trigger describes the trigger of a 1st gen function. Event holds the
+// eventTrigger of an event-driven function and is nil for an HTTP one.
+type Gen1Trigger struct {
+	HTTPS bool
+	Event *Gen1EventTrigger
+}
+
+// GCPRuntime is one language runtime available to one generation of functions.
+// The dates are zero when Google has not published them.
+type GCPRuntime struct {
+	Name             string
+	DisplayName      string
+	Environment      string
+	Stage            string
+	DeprecationDate  time.Time
+	DecommissionDate time.Time
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
@@ -24,7 +25,7 @@ func synapseFactory(t *testing.T, p *azureprovider.Provider) *armsynapse.ClientF
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, rgName)
 
-	f, err := armsynapse.NewClientFactory(subID, fakeCred{}, clientOpts(ts))
+	f, err := armsynapse.NewClientFactory(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

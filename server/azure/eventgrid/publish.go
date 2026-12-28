@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -43,19 +44,38 @@ func NewPublishHandler(b ebdriver.EventBus) *PublishHandler {
 	return p
 }
 
-// topicKeys returns the shared access keys of topic, or none when the bus keeps
-// no keys.
-func (p *PublishHandler) topicKeys(ctx context.Context, topic string) ([]string, error) {
-	if p.keys == nil {
-		return nil, nil
+// AuthScheme is how the callers of an Event Grid endpoint sign in.
+const AuthScheme server.AuthScheme = "azure-event-grid"
+
+// AccessKeys returns the shared access keys publishers to topic sign with.
+// checked is false when the bus keeps no keys or has no such topic.
+func (p *PublishHandler) AccessKeys(ctx context.Context, topic string) (keys []string, checked bool, err error) {
+	if p.keys == nil || topic == "" {
+		return nil, false, nil
+	}
+
+	_, err = p.bus.GetEventBus(ctx, topic)
+	if cerrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+
+	if err != nil {
+		return nil, true, err
 	}
 
 	k, err := p.keys.TopicKeys(ctx, topic)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 
-	return []string{k.Key1, k.Key2}, nil
+	return []string{k.Key1, k.Key2}, true, nil
+}
+
+// LocalAuthDisabled reports whether topic takes Entra tokens only.
+func (p *PublishHandler) LocalAuthDisabled(ctx context.Context, topic string) bool {
+	info, err := p.bus.GetEventBus(ctx, topic)
+
+	return err == nil && info.DisableLocalAuth
 }
 
 // claims accepts POST requests to the /api/events publish path.
@@ -66,7 +86,7 @@ func (*PublishHandler) claims(r *http.Request) bool {
 // Routes declares the event publish path.
 func (p *PublishHandler) Routes() []server.Route {
 	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
-		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid, Auth: AuthScheme,
 		Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
 	}})
 }
@@ -85,13 +105,13 @@ func hostResource(r *http.Request) string {
 	return req.DataPlane.Key
 }
 
-// ServeHTTP authenticates the publisher, decodes the batch in the topic's input
+// ServeHTTP decodes the batch in the topic's input
 // schema and publishes it to the topic named by the request Host.
 func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	topic := hostResource(r)
 	if topic == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
-			"publish host must be {topic}.{region}-1.eventgrid.azure.net")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequest,
+			"publish host must be {topic}.{region}-1.eventgrid.azure.net"))
 
 		return
 	}
@@ -100,24 +120,13 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	info, err := p.bus.GetEventBus(ctx, topic)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
-		return
-	}
-
-	keys, err := p.topicKeys(ctx, topic)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	if p.keys != nil && !publishAuthorized(r, keys, time.Now()) {
-		writePublishUnauthorized(w)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The topic "+topic+" was not found."))
 		return
 	}
 
 	if strings.EqualFold(info.PublicNetworkAccess, "Disabled") {
-		azurearm.WriteError(w, http.StatusForbidden, "Forbidden", "Publishing to "+topic+
-			" is rejected because public network access is disabled for the topic.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.PermissionDenied, azurearm.ReasonForbidden, "Publishing to "+topic+
+			" is rejected because public network access is disabled for the topic."))
 
 		return
 	}
@@ -129,7 +138,7 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	events, msg := decodePublishedEvents(info.InputSchema, body, topic)
 	if msg != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, msg))
 		return
 	}
 
@@ -141,25 +150,18 @@ func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// writePublishUnauthorized answers a publish request that carries no valid
-// credential, with Event Grid's message.
-func writePublishUnauthorized(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusUnauthorized, "Unauthorized",
-		"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key.")
-}
-
 // readPublishBody reads at most maxPublishBytes. A larger batch is answered 413,
 // as Event Grid does for a batch over 1 MB.
 func readPublishBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "could not read the request body")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "could not read the request body"))
 		return nil, false
 	}
 
 	if len(body) > maxPublishBytes {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge",
-			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonRequestEntityTooLarge,
+			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded."))
 
 		return nil, false
 	}

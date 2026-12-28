@@ -80,7 +80,7 @@ func TestBucketConfigConcurrentWithSnapshot(t *testing.T) {
 			_ = m.PutBucketPolicy(ctx, bucket, driver.BucketPolicy{Version: v})
 			_ = m.PutCORSConfig(ctx, bucket, driver.CORSConfig{})
 			_ = m.PutEncryptionConfig(ctx, bucket, driver.EncryptionConfig{Algorithm: v})
-			_ = m.PutBucketNotification(ctx, bucket, []BucketNotification{{ID: v}})
+			_ = m.PutBucketNotification(ctx, bucket, []driver.BucketNotification{{ID: v}})
 		})
 		wg.Go(func() {
 			_, _ = m.GetBucketTagging(ctx, bucket)

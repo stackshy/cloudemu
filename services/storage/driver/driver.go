@@ -298,6 +298,7 @@ const (
 	BlobReasonInvalidBlobType                       = "InvalidBlobType"
 	BlobReasonInvalidBlockList                      = "InvalidBlockList"
 	BlobReasonInvalidHeaderValue                    = "InvalidHeaderValue"
+	BlobReasonInvalidOperation                      = "InvalidOperation"
 	BlobReasonInvalidPageRange                      = "InvalidPageRange"
 	BlobReasonLeaseAlreadyPresent                   = "LeaseAlreadyPresent"
 	BlobReasonLeaseIDMismatchWithBlobOperation      = "LeaseIdMismatchWithBlobOperation"
@@ -529,6 +530,10 @@ type AzureBlobExtensions interface {
 	// whether the caller must still delete the base blob itself via
 	// Bucket.DeleteObject (false only for mode "only").
 	DeleteBlobSnapshots(ctx context.Context, container, blob, mode string) (deleteBaseBlob bool, err error)
+	// DeleteBlobSnapshot removes one snapshot and nothing else (Delete Blob,
+	// ?snapshot=…). mode is x-ms-delete-snapshots, which only a request for the
+	// base blob may carry: with one, it fails with BlobReasonInvalidOperation.
+	DeleteBlobSnapshot(ctx context.Context, container, blob, snapshot, mode string) error
 
 	// SetContainerAccessPolicy sets a container's public access level and
 	// stored access policies (Set Container ACL,
@@ -1076,6 +1081,8 @@ type CopyObjectRequest struct {
 	Src       CopySource
 	// SrcVersionID selects a specific source version ("" = current version).
 	SrcVersionID string
+	// SrcSnapshot selects a snapshot of the source blob (Azure only).
+	SrcSnapshot string
 	// ReplaceMetadata is true for x-amz-metadata-directive: REPLACE. The
 	// destination takes Metadata and ContentType from the request instead of
 	// inheriting the source object's.
@@ -1569,6 +1576,10 @@ type GCSExtensions interface {
 	// (Notifications: delete).
 	DeleteNotificationConfig(ctx context.Context, bucket, id string) error
 }
+
+// GCSPayloadFormatJSON is the payload format that sends the object resource as the
+// message data. The other one, NONE, sends attributes only.
+const GCSPayloadFormatJSON = "JSON_API_V1"
 
 // GCSNotificationConfig is one bucket Pub/Sub notification configuration: which
 // Pub/Sub topic receives events, which object-change event types fire, and the

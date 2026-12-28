@@ -16,6 +16,12 @@ type Entry struct {
 	QueryCode string
 }
 
+// Reasons returns the entries of the reasons that are exception names
+// themselves, listed by the status they answer with.
+func Reasons(types map[int][]string) map[string]Entry {
+	return wire.Reasons(types, func(status int, name string) Entry { return Entry{Status: status, Type: name} })
+}
+
 // Names that answer more than one error.
 const (
 	typeConflict          = "ConflictException"
@@ -75,9 +81,9 @@ func WriteCErr(w http.ResponseWriter, errs wire.Table[Entry], err error) {
 	e := errs.Resolve(err)
 
 	if e.QueryCode != "" {
-		WriteErrorQueryCompat(w, e.Status, e.Type, e.QueryCode, cerrors.Message(err))
+		writeErrorQueryCompat(w, e, cerrors.Message(err))
 		return
 	}
 
-	WriteError(w, e.Status, e.Type, cerrors.Message(err))
+	WriteErrorFields(w, e, cerrors.Message(err), nil)
 }

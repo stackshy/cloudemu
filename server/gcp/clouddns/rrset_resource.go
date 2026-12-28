@@ -61,8 +61,8 @@ func (h *Handler) existingRRSet(w http.ResponseWriter, r *http.Request, id strin
 	rec, err := h.dns.GetRecord(r.Context(), id, rt.rrName, rt.rrType)
 	if err != nil {
 		if cerrors.IsNotFound(err) {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound",
-				"The 'parameters.name' resource named '"+rt.rrName+"' of type '"+rt.rrType+"' does not exist.")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
+				"The 'parameters.name' resource named '"+rt.rrName+"' of type '"+rt.rrType+"' does not exist."))
 		} else {
 			gcprest.WriteCErr(w, err)
 		}

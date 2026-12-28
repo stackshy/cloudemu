@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -149,7 +150,7 @@ func (m *Mock) CreateExportTask(ctx context.Context, in *driver.CreateExportTask
 	m.exports.Set(task.ID, task)
 	m.exportMu.Unlock()
 
-	m.flushExports(ctx)
+	lifecycle.Defer(ctx, m.flushExports)
 
 	return task.ID, nil
 }

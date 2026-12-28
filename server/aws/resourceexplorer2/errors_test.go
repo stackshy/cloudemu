@@ -40,16 +40,16 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 404, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 409 ConflictException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 409, "ConflictException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

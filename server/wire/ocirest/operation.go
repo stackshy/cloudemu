@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -61,6 +62,26 @@ func WorkRequest(op *opdriver.Operation) WorkRequestBody {
 		TimeStarted:     op.Started.UTC().Format(time.RFC3339),
 		TimeFinished:    op.Ended.UTC().Format(time.RFC3339),
 	}
+}
+
+// WorkRequestError is why a work request failed.
+type WorkRequestError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Timestamp string `json:"timestamp"`
+}
+
+// WorkRequestErrors renders the errors of op, an empty list unless it failed.
+func WorkRequestErrors(op *opdriver.Operation) []WorkRequestError {
+	if op.Err == nil {
+		return []WorkRequestError{}
+	}
+
+	return []WorkRequestError{{
+		Code:      Errors().Resolve(cerrors.New(op.Err.Code, op.Err.Message)).Code,
+		Message:   op.Err.Message,
+		Timestamp: op.Ended.UTC().Format(time.RFC3339),
+	}}
 }
 
 func workRequestStatus(op *opdriver.Operation) string {

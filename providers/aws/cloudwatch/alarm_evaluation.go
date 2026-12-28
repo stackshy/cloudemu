@@ -33,8 +33,8 @@ type alarmNotice struct {
 // retention, and reports whether it changed any state. It has the Tickable
 // signature of the shared scheduler seam. Reads already evaluate lazily, so
 // nothing has to call it.
-func (m *Mock) Tick(_ context.Context, now time.Time) bool {
-	changed := m.evaluateDue(context.Background(), now)
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	changed := m.evaluateDue(ctx, now)
 
 	return m.metrics.Compact(now) || changed
 }
@@ -340,7 +340,7 @@ func (m *Mock) publish(ctx context.Context, notices ...*alarmNotice) {
 		m.emitEvent(ctx, n.event)
 
 		for _, arn := range n.topics {
-			_ = m.sns.PublishExternal(context.Background(), arn, n.message)
+			_ = m.sns.PublishExternal(ctx, arn, n.message)
 		}
 	}
 }

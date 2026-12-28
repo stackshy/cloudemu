@@ -681,6 +681,17 @@ func (h *hookedIAM) ListAccessKeys(ctx context.Context, user string) ([]iamdrive
 	return keys, err
 }
 
+func (h *hookedIAM) SigningKeys(ctx context.Context, account string) (iamdriver.SigningKeys, bool) {
+	keys, ok := h.Mock.SigningKeys(ctx, account)
+
+	if hook := h.onListed; hook != nil {
+		h.onListed = nil
+		hook()
+	}
+
+	return keys, ok
+}
+
 func (h *hookedIAM) GetUser(ctx context.Context, name string) (*iamdriver.UserInfo, error) {
 	if err := h.getErr; err != nil {
 		h.getErr = nil

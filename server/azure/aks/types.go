@@ -67,6 +67,8 @@ type armManagedClusterProperties struct {
 	EnableRBAC               *bool                 `json:"enableRBAC,omitempty"`
 	NetworkProfile           *armNetworkProfile    `json:"networkProfile,omitempty"`
 	OIDCIssuerProfile        *armOIDCIssuerProfile `json:"oidcIssuerProfile,omitempty"`
+	AADProfile               *armAADProfile        `json:"aadProfile,omitempty"`
+	DisableLocalAccounts     *bool                 `json:"disableLocalAccounts,omitempty"`
 }
 
 // armOIDCIssuerProfile mirrors armcontainerservice.ManagedClusterOIDCIssuerProfile.
@@ -246,7 +248,7 @@ type armList[T any] struct {
 // shape returned by the SDK. Pools are listed inline under
 // properties.agentPoolProfiles for parity with the real API.
 func toARMCluster(c *driver.ManagedCluster, pools []driver.AgentPool, subscription string) armManagedCluster {
-	enableRBAC := c.EnableRBAC
+	enableRBAC, disableLocalAccounts := c.EnableRBAC, c.DisableLocalAccounts
 	out := armManagedCluster{
 		ID:       driver.ClusterResourceID(subscription, c.ResourceGroup, c.Name),
 		Name:     c.Name,
@@ -266,6 +268,8 @@ func toARMCluster(c *driver.ManagedCluster, pools []driver.AgentPool, subscripti
 			EnableRBAC:               &enableRBAC,
 			NetworkProfile:           toNetworkProfile(&c.NetworkProfile),
 			OIDCIssuerProfile:        toOIDCIssuerProfile(c),
+			AADProfile:               toAADProfile(c.AADProfile),
+			DisableLocalAccounts:     &disableLocalAccounts,
 		},
 	}
 

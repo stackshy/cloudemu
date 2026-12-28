@@ -28,10 +28,6 @@ func (h *Handler) createInternetGateway(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	enabled := req.IsEnabled == nil || *req.IsEnabled
 
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
@@ -177,10 +173,6 @@ func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	blocked := req.BlockTraffic != nil && *req.BlockTraffic
 
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
@@ -315,7 +307,7 @@ func decodeGateway(w http.ResponseWriter, r *http.Request) (gatewayRequest, bool
 	}
 
 	if r.Method == http.MethodPost && req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return req, false
 	}
 

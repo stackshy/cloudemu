@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -53,10 +54,10 @@ func TestConcurrentWriteDuringDelete(t *testing.T) {
 
 	ctx, opts := t.Context(), armOpts(ts)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	mustDo(t, err)
 
-	networks, err := armnetwork.NewVirtualNetworksClient(subID, fakeCred{}, opts)
+	networks, err := armnetwork.NewVirtualNetworksClient(subID, sdkconfig.AzureCredential(), opts)
 	mustDo(t, err)
 
 	_, err = groups.CreateOrUpdate(ctx, "busy", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)

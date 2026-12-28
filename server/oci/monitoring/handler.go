@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -52,14 +53,6 @@ const (
 const (
 	subPathParts     = 2
 	alarmActionParts = 3
-)
-
-// OCI error codes this handler raises itself.
-const (
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeInvalidParameter = "InvalidParameter"
 )
 
 // Extras is the OCI-only surface the portable monitoring driver cannot
@@ -118,8 +111,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.mon == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"monitoring driver does not support OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "monitoring driver does not support OCI compartments"))
 
 		return
 	}
@@ -192,8 +184,7 @@ func (*Handler) serveAlarmAction(w http.ResponseWriter, r *http.Request, rest []
 		return
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		"alarm "+actionDimensionStates+" is not supported by this emulator")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "alarm "+actionDimensionStates+" is not supported by this emulator"))
 }
 
 func (h *Handler) serveAlarmCollection(w http.ResponseWriter, r *http.Request) {
@@ -265,11 +256,12 @@ func pageOf(r *http.Request, total int) (start, end int, next string) {
 }
 
 func writeNotFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown monitoring path "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown monitoring path "+r.URL.Path))
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }
 
 // timestamp renders a time the way OCI does, and omits a zero one.

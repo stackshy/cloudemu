@@ -1,9 +1,9 @@
 package emr
 
 import (
-	"fmt"
 	"regexp"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -24,7 +24,7 @@ const (
 var releaseLabelPattern = regexp.MustCompile(`^emr-\d+\.\d+\.\d+$`)
 
 func validationErrorf(format string, args ...any) error {
-	return &driver.ValidationError{Message: fmt.Sprintf(format, args...)}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, format, args...)
 }
 
 // validateRunJobFlow checks the fields RunJobFlow needs before a driver.Cluster is

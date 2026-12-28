@@ -182,6 +182,19 @@ func (a *API) AssociateRouteTable(ctx context.Context, routeTableID string, subn
 		})
 }
 
+func (a *API) Attach(ctx context.Context, arg1 *driver.Attachment) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Attach(ctx, arg1)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "Attach", CanFail: true},
+		func() map[string]any { return map[string]any{"a": arg1} },
+		func(ctx context.Context) error { return a.Mock.Attach(ctx, arg1) })
+}
+
 func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1032,6 +1045,19 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.moveGCPFirewallPolicyOperation(ctx, key, parent)
 		})
+}
+
+func (a *API) PacketRules(ctx context.Context, arg1 *driver.Attachment) ([]driver.RuleLayer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PacketRules(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "PacketRules", CanFail: true},
+		func() map[string]any { return map[string]any{"a": arg1} },
+		func(ctx context.Context) ([]driver.RuleLayer, error) { return a.Mock.PacketRules(ctx, arg1) })
 }
 
 func (a *API) PatchGCPFirewall(ctx context.Context, name string, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {

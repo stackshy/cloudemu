@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // The codes of a missing resource. The first is also the error reason that
@@ -15,6 +16,9 @@ const (
 	CodeNoSuchBucket = "NoSuchBucket"
 	codeNoSuchKey    = "NoSuchKey"
 )
+
+// ReasonRange is a read past the end of the object.
+const ReasonRange = "requestedRangeNotSatisfiable"
 
 // Entry is how the XML API answers one error.
 type Entry struct {
@@ -41,15 +45,17 @@ func Errors() wire.Table[Entry] {
 			cerrors.Aborted:            entryOf(http.StatusConflict),
 		},
 		Reasons: map[string]Entry{
-			CodeNoSuchBucket: {http.StatusNotFound, CodeNoSuchBucket},
+			CodeNoSuchBucket:               {http.StatusNotFound, CodeNoSuchBucket},
+			ReasonRange:                    entryOf(http.StatusRequestedRangeNotSatisfiable),
+			gcprest.ReasonMethodNotAllowed: entryOf(http.StatusMethodNotAllowed),
 		},
 	}
 }
 
-func entryOf(status int) Entry { return Entry{status, CodeOf(status)} }
+func entryOf(status int) Entry { return Entry{status, codeOf(status)} }
 
-// CodeOf is the XML API's error code for a status without a more precise one.
-func CodeOf(status int) string {
+// codeOf is the XML API's error code for a status without a more precise one.
+func codeOf(status int) string {
 	switch status {
 	case http.StatusBadRequest:
 		return "InvalidArgument"
@@ -78,14 +84,10 @@ type xmlError struct {
 	Message string   `xml:"Message"`
 }
 
-// WriteError writes an <Error> document.
-func WriteError(w http.ResponseWriter, status int, code, msg string) {
-	wire.NoteError(w, code, msg)
-	wire.WriteXML(w, status, xmlError{Code: code, Message: msg})
-}
-
 // WriteCErr writes the XML API's answer for err.
 func WriteCErr(w http.ResponseWriter, err error) {
-	e := Errors().Resolve(err)
-	WriteError(w, e.Status, e.Code, cerrors.Message(err))
+	e, msg := Errors().Resolve(err), cerrors.Message(err)
+
+	wire.NoteError(w, e.Code, msg)
+	wire.WriteXML(w, e.Status, xmlError{Code: e.Code, Message: msg})
 }

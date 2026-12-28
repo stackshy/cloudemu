@@ -26,6 +26,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -142,7 +143,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, armOpts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), armOpts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}

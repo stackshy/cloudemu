@@ -7,7 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -44,45 +44,45 @@ func TestErrorsGolden(t *testing.T) {
 	codes("Handler.indexResult", func(w http.ResponseWriter, r *http.Request, err error) { new(Handler).indexResult(w, nil, err) })
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("Handler.indexResult APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).indexResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		new(Handler).indexResult(w, nil, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.indexResult APIError{Err=AlreadyExists Exception=ResourceAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).indexResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ResourceAlreadyExistsException"})
+		new(Handler).indexResult(w, nil, cerrors.NewReason(cerrors.AlreadyExists, "ResourceAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.indexResult APIError{Err=InvalidArgument Exception=InvalidPaginationTokenException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).indexResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidPaginationTokenException"})
+		new(Handler).indexResult(w, nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPaginationTokenException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.indexResult APIError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).indexResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		new(Handler).indexResult(w, nil, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("Handler.indexResult APIError{Err=ResourceExhausted Exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		new(Handler).indexResult(w, nil, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "LimitExceededException"})
+		new(Handler).indexResult(w, nil, cerrors.NewReason(cerrors.ResourceExhausted, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ResourceAlreadyExistsException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ResourceAlreadyExistsException"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ResourceAlreadyExistsException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=InvalidPaginationTokenException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "InvalidPaginationTokenException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPaginationTokenException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=LimitExceededException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "LimitExceededException"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "LimitExceededException", servetest.ErrorGoldenMessage))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
 	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

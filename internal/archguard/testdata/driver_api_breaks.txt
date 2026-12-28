@@ -50,6 +50,32 @@ services/databricks/driver.DataPlane.UpdatePermissions(context.Context, string, 
 services/devcenter/driver.DevCenters.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/digitaltwins/driver.DigitalTwins.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/elasticsan/driver.ElasticSans.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
+services/emr/driver.EMR.AddInstanceGroups(string, []InstanceGroupConfigInput) (*Cluster, []string, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.AddJobFlowSteps(string, []StepConfig) ([]string, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.AddTags(string, []TagInput) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.CancelSteps(string, []string) ([]CancelStepsInfo, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.CreateSecurityConfiguration(string, string) (time.Time, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.DeleteSecurityConfiguration(string) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.DescribeCluster(string) (*Cluster, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.DescribeSecurityConfiguration(string) (*SecurityConfig, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.DescribeStep(string, string) (*Step, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.GetAutoTerminationPolicy(string) (AutoTerminationPolicy, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListBootstrapActions(string) ([]BootstrapAction, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListClusters(ClusterFilter) []*Cluster	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListInstanceGroups(string) ([]*InstanceGroup, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListInstances(string, InstanceFilter) ([]*Instance, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListSecurityConfigurations() []SecurityConfigurationSummary	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ListSteps(string, StepFilter) ([]*Step, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.ModifyInstanceGroups([]InstanceGroupModifyInput) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.PutAutoTerminationPolicy(string, *AutoTerminationPolicy) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.RemoveAutoTerminationPolicy(string) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.RemoveTags(string, []string) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.RunJobFlow(*RunJobFlowInput) (*Cluster, error)	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.SetKeepJobFlowAliveWhenNoSteps([]string, bool) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.SetTerminationProtection([]string, bool) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.SetUnhealthyNodeReplacement([]string, bool) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.SetVisibleToAllUsers([]string, bool) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
+services/emr/driver.EMR.TerminateJobFlows([]string) error	OWNER-DECISIONS 23	DEF-driver-aws-emr
 services/eventbus/driver.EventGrid.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/eventhub/driver.Namespaces.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35
 services/healthcareapis/driver.HealthcareAPIs.PurgeResourceGroup(context.Context, string, string) error	OD-8	WS3-35

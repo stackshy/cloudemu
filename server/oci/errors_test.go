@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
@@ -25,7 +26,7 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("ocirest.WriteError 401 NotAuthenticated", func(w http.ResponseWriter, r *http.Request) {
-		ocirest.WriteError(w, r, 401, "NotAuthenticated", servetest.ErrorGoldenMessage)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unauthenticated, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", flag.Lookup("update").Value.String() == "true", cases)

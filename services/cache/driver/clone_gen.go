@@ -3,8 +3,16 @@
 package driver
 
 import (
+	"maps"
 	"slices"
 )
+
+// Clone returns a deep copy of x.
+func (x ElastiCacheParameterGroup) Clone() ElastiCacheParameterGroup {
+	x.Overrides = maps.Clone(x.Overrides)
+
+	return x
+}
 
 // Clone returns a deep copy of x.
 func (x ReplicationGroup) Clone() ReplicationGroup {

@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -95,12 +96,12 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized FCM path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized FCM path"))
 		return
 	}
 
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported FCM operation")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported FCM operation"))
 		return
 	}
 

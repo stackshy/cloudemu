@@ -30,3 +30,15 @@ provider "google" {
   compute_custom_endpoint          = "${var.endpoint}/compute/v1/"
   pubsub_custom_endpoint           = "${var.endpoint}/v1/"
 }
+
+# The project resource adds /v1/ to the endpoint and the lien resource does not:
+# the provider strips the version of an https endpoint only.
+provider "google" {
+  alias = "liens"
+
+  project      = "cloudemu-local"
+  region       = "us-central1"
+  access_token = "cloudemu"
+
+  resource_manager_custom_endpoint = "${var.endpoint}/v1/"
+}

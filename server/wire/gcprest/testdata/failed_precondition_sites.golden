@@ -69,9 +69,8 @@ providers/gcp/compute ModifyInstance | FailedPrecondition |  | 400 failedPrecond
 providers/gcp/compute SetCommonInstanceMetadataGCP | FailedPrecondition | conditionNotMet | 412 conditionNotMet | common instance metadata fingerprint does not match
 providers/gcp/compute SetDiskAutoDeleteGCP | FailedPrecondition |  | 400 failedPrecondition | disk %q is not attached to instance %q
 providers/gcp/compute SimulateMaintenanceEventGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be running to simulate a maintenance event.
-providers/gcp/compute UpdateStoppedInstanceGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be stopped before its %s can be changed.
 providers/gcp/compute transitionInstances | FailedPrecondition |  | 400 failedPrecondition | cannot %s instance %q: %v
-providers/gcp/compute var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+providers/gcp/compute updateStopped | FailedPrecondition |  | 400 failedPrecondition | The instance must be stopped before its %s can be changed.
 providers/gcp/datacatalog DeleteTagTemplate | FailedPrecondition |  | 400 failedPrecondition | tag template %q still has %d dependent tag(s); set force=true to delete
 providers/gcp/datacatalog DeleteTagTemplateField | FailedPrecondition |  | 400 failedPrecondition | cannot delete the last field of a tag template
 providers/gcp/datafusion restartAllowed | FailedPrecondition |  | 400 failedPrecondition | instance is in state %s and cannot be restarted (must be ACTIVE)
@@ -122,8 +121,9 @@ providers/gcp/pubsub SeekToSnapshot | FailedPrecondition |  | 400 failedPrecondi
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | a schema revision the topic is pinned to has been deleted
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | the topic's schema has been deleted
 providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+providers/gcp/resourcemanager CheckDelete | FailedPrecondition | ProjectHasLien | 400 failedPrecondition | A lien to prevent deletion was placed on the project%s. Remove the lien to allow deletion.
 providers/gcp/resourcemanager UndeleteProject | FailedPrecondition |  | 400 failedPrecondition | project ... is not in DELETE_REQUESTED state
-providers/gcp/resourcemanager change | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
+providers/gcp/resourcemanager notActive | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
 providers/gcp/secretmanager DeleteSecretWithEtag | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
 providers/gcp/secretmanager DestroySecretVersion | FailedPrecondition |  | 400 failedPrecondition | version %q is already destroyed
 providers/gcp/secretmanager GetSecretValue | FailedPrecondition |  | 400 failedPrecondition | Secret Version %q is in %s state.
@@ -151,19 +151,34 @@ providers/gcp/vpc PatchGCPSubnet | FailedPrecondition | conditionNotMet | 412 co
 providers/gcp/vpc ReleaseAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is still associated
 providers/gcp/vpc SetGCPAddressLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
 providers/gcp/vpc SetGCPNetResourceLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
+providers/gcp/vpc ValidateRestored | FailedPrecondition |  | 400 failedPrecondition | subnet IPs leased to a resource that does not exist: %s
 providers/gcp/vpc checkFingerprint | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
 providers/gcp/vpc networkInUse | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource '%s' is already being used by '%s'
 providers/gcp/vpc releaseAddress | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The address resource '%s' is already being used by '%s'
 providers/gcp/vpc settlePeering | FailedPrecondition |  | 400 failedPrecondition | peering %q is in state %q, expected %q
 server/gcp/cloudsql restoreInstance | FailedPrecondition |  | table of server/gcp/cloudsql | backend does not support restoreBackup
+server/gcp/compute deleteDisk | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The disk resource '...' is already being used by '...'
+server/gcp/compute setMachineType | FailedPrecondition | stateNotMet | 400 conditionNotMet | Instance ... must be stopped before the machine type can be changed.
+server/gcp/compute setScheduling | FailedPrecondition | stateNotMet | 400 conditionNotMet | Instance ... must be stopped before its preemptibility or provisioning model can be changed.
+server/gcp/compute updateShieldedInstanceConfig | FailedPrecondition | stateNotMet | 400 conditionNotMet | Instance ... must be stopped before its shielded instance config can be changed.
 server/gcp/compute validateDiskSources | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q is already attached to another instance
+server/gcp/compute writeConditionNotMet | Aborted | conditionNotMet | 412 conditionNotMet | ... does not match; the resource was modified concurrently
 server/gcp/eventarc deleteTrigger | Aborted |  | 409 aborted | etag mismatch for '%s'
 server/gcp/eventarc patchTrigger | Aborted |  | 409 aborted | etag mismatch for '%s'
 server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationMatch
 server/gcp/gcs checkBucketMetagenerationPrecondition | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: ifMetagenerationNotMatch
+server/gcp/loadbalancer deleteBackendBucket | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
+server/gcp/loadbalancer deleteBackendService | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The backend_service resource '...' is already being used by '...'
+server/gcp/loadbalancer deleteGCPResource | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
 server/gcp/loadbalancer var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | stale fingerprint
+server/gcp/loadbalancer writeConditionNotMet | Aborted | conditionNotMet | 412 conditionNotMet | ...
+server/gcp/vpc checkSubnetPatch | Aborted | conditionNotMet | 412 conditionNotMet | Precondition Failed
+server/gcp/vpc deleteAddress | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The address resource '...' is already being used by '...'
+server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | ...
+server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource 'projects/.../global/networks/...' is already being used by '...'
 services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
-services/iam/driver Unwrap | Aborted |  | 409 aborted | role %s was modified since it was read
+services/compute/driver var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+services/iam/driver StaleRevision | Aborted | staleRevision | 409 aborted | role %s was modified since it was read
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is disabled
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is in an invalid state for this operation
 services/networking/driver AzureNICInUse | FailedPrecondition | NicInUse | 400 failedPrecondition | network interface %s is used by existing resource %s
@@ -175,6 +190,8 @@ services/resourcediscovery tagS3 | FailedPrecondition |  | 400 failedPreconditio
 services/resourceiam/driver StaleEtag | Aborted |  | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
 services/resourcemanager/driver CheckProject | FailedPrecondition | ProjectPendingDeletion | 400 failedPrecondition | Project '%s' has been deleted.
 services/securesourcemanager/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current branch rule; re-read and retry
+services/storage/driver CheckPublicAccess | FailedPrecondition | PublicAccessNotPermitted | 400 failedPrecondition | Public access is not permitted on this storage account.
+services/storage/driver CheckRead | FailedPrecondition | conditionNotMet | 412 conditionNotMet | ...
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Object restore is already in progress
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | This action is not allowed against this storage tier.
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Versioning must be 'Enabled' on the bucket to apply a Object Lock configuration

@@ -64,7 +64,7 @@ func writeQueryErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	awsjson.WriteErrorFields(w, http.StatusBadRequest, "MalformedQueryException", cerrors.Message(err), map[string]any{
+	awsjson.WriteErrorFields(w, errorTable().Reasons[codeMalformedQuery], cerrors.Message(err), map[string]any{
 		"queryCompileError": map[string]any{
 			"location": map[string]int{"startCharOffset": at.Start, "endCharOffset": at.End},
 			"message":  cerrors.Message(err),
@@ -110,9 +110,8 @@ func (h *Handler) getQueryResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxItems < 0 || req.MaxItems > maxQueryResultsPage {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
-			"1 validation error detected: Value at 'maxItems' failed to satisfy constraint: "+
-				"Member must have value between 0 and 10000")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'maxItems' failed to satisfy constraint: "+
+			"Member must have value between 0 and 10000"))
 
 		return
 	}
@@ -207,9 +206,8 @@ func (h *Handler) describeQueries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxResults < 0 || req.MaxResults > maxDescribeQueries {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
-			"1 validation error detected: Value at 'maxResults' failed to satisfy constraint: "+
-				"Member must have value between 1 and 1000")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'maxResults' failed to satisfy constraint: "+
+			"Member must have value between 1 and 1000"))
 
 		return
 	}
@@ -295,8 +293,7 @@ func (h *Handler) getLogGroupFields(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if (req.LogGroupName == "") == (req.LogGroupIdentifier == "") {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
-			"exactly one of logGroupName or logGroupIdentifier must be specified")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "exactly one of logGroupName or logGroupIdentifier must be specified"))
 
 		return
 	}

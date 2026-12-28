@@ -18,6 +18,8 @@ var (
 
 //nolint:gocritic // cfg matches the driver signature.
 func (m *Mock) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallConfig) (*nfdriver.Firewall, error) {
+	zones := m.resolveZones(ctx, cfg.SubnetIDs...)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -48,7 +50,7 @@ func (m *Mock) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallCo
 			continue
 		}
 
-		if err := m.assignSubnet(ctx, fw, s, cfg.SubnetIPTypes[s]); err != nil {
+		if err := m.assignSubnet(fw, s, cfg.SubnetIPTypes[s], zones[s]); err != nil {
 			return nil, err
 		}
 
@@ -330,6 +332,13 @@ func (m *Mock) AssociateSubnets(
 	subnets []nfdriver.SubnetMapping,
 	updateToken string,
 ) (*nfdriver.Firewall, error) {
+	ids := make([]string, len(subnets))
+	for i := range subnets {
+		ids[i] = subnets[i].SubnetID
+	}
+
+	zones := m.resolveZones(ctx, ids...)
+
 	return m.mutateFirewall(firewallName, updateToken, func(fw *nfdriver.Firewall) error {
 		if err := subnetOpAllowed(fw); err != nil {
 			return err
@@ -354,7 +363,7 @@ func (m *Mock) AssociateSubnets(
 				continue
 			}
 
-			if err := m.assignSubnet(ctx, fw, s.SubnetID, s.IPAddressType); err != nil {
+			if err := m.assignSubnet(fw, s.SubnetID, s.IPAddressType, zones[s.SubnetID]); err != nil {
 				return err
 			}
 

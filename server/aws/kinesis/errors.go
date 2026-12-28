@@ -1,7 +1,6 @@
 package kinesis
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -20,7 +19,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: kinesisdriver.ExInvalidArgument},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: typeResourceInUse},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: typeResourceInUse},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			kinesisdriver.ExExpiredIterator,
+			kinesisdriver.ExInvalidArgument,
+			kinesisdriver.ExLimitExceeded,
+			kinesisdriver.ExValidation,
+		},
+	})})
 }
 
 // streamErrorTable holds the exceptions of the SubscribeToShard event stream,
@@ -31,15 +37,8 @@ func streamErrorTable() wire.Table[awsjson.Entry] {
 	}})
 }
 
-// writeErr maps a driver error to the closest Kinesis JSON error type, honoring
-// a tagged driver.APIError exception when present.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *kinesisdriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

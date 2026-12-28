@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -216,13 +217,8 @@ func snapshotChains(chains map[string][]*gcsObject, bodies *snapshot.Bodies) map
 // Shared by the current-object and archived-version paths so both carry
 // identical fields.
 func objectToSnapshot(obj *gcsObject, bodies *snapshot.Bodies) *objectSnapshot {
-	var body *snapshot.BodyRef
-	if !obj.offloaded() {
-		body = bodies.Ref(obj.Data)
-	}
-
 	return &objectSnapshot{
-		Key: obj.Key, Body: body, Size: obj.Size,
+		Key: obj.Key, Body: bodies.Ref(obj.Data), Size: obj.Size,
 		ContentType: obj.ContentType, LastModified: obj.LastModified,
 		Created: obj.Created, Metadata: obj.Metadata, Tags: obj.Tags,
 		Generation: obj.Generation, Metageneration: obj.Metageneration,
@@ -250,7 +246,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.notifGen.Store(snap.NotifGen)
 
 	for name, bs := range snap.Buckets {
-		bkt, err := restoreBucket(seg, bs)
+		bkt, err := restoreBucket(&seg, bs)
 		if err != nil {
 			return fmt.Errorf("gcs: bucket %s: %w", name, err)
 		}
@@ -263,14 +259,14 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.hmacKeys.Set(id, &cp)
 	}
 
-	if err := m.resumables.restore(seg, snap.ResumableUploads); err != nil {
+	if err := m.resumables.restore(&seg, snap.ResumableUploads); err != nil {
 		return fmt.Errorf("gcs: %w", err)
 	}
 
 	return nil
 }
 
-func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
+func restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error) {
 	s := &bucketSettings{
 		versioning: bs.Versioning, versioningSet: bs.VersioningSet,
 		lifecycle: bs.Lifecycle, gcsLifecycleRaw: bs.LifecycleRaw, policy: bs.Policy, corsConfig: bs.CORS,
@@ -291,7 +287,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 	bkt.Name, bkt.Region, bkt.Project, bkt.CreatedAt = bs.Name, bs.Region, bs.Project, bs.CreatedAt
 
 	for key, os := range bs.Objects {
-		obj, err := snapshotToObject(seg, os)
+		obj, err := snapshotToObject(seg, bkt, os)
 		if err != nil {
 			return nil, err
 		}
@@ -301,7 +297,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 
 	for key, chain := range bs.Versions {
 		for _, os := range chain {
-			obj, err := snapshotToObject(seg, os)
+			obj, err := snapshotToObject(seg, bkt, os)
 			if err != nil {
 				return nil, err
 			}
@@ -312,7 +308,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 
 	for _, chain := range bs.SoftDeleted {
 		for _, os := range chain {
-			obj, err := snapshotToObject(seg, os)
+			obj, err := snapshotToObject(seg, bkt, os)
 			if err != nil {
 				return nil, err
 			}
@@ -324,7 +320,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot) (*bucketMeta, error
 	return bkt, restoreMultiparts(seg, bkt, bs)
 }
 
-func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
+func restoreMultiparts(seg *snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot) error {
 	for id, mp := range bs.Multiparts {
 		parts, err := seg.Pieces(mp.Parts)
 		if err != nil {
@@ -342,7 +338,7 @@ func restoreMultiparts(seg snapshot.Segment, bkt *bucketMeta, bs *bucketSnapshot
 // snapshotToObject reconstructs a stored gcsObject from its serialized form. An
 // object whose bytes were left out of the snapshot comes back empty, with the
 // checksums of no bytes.
-func snapshotToObject(seg snapshot.Segment, os *objectSnapshot) (*gcsObject, error) {
+func snapshotToObject(seg *snapshot.Segment, bkt *bucketMeta, os *objectSnapshot) (*gcsObject, error) {
 	obj := &gcsObject{
 		Key: os.Key, Size: os.Size, ContentType: os.ContentType,
 		LastModified: os.LastModified, Created: os.Created,
@@ -360,6 +356,11 @@ func snapshotToObject(seg snapshot.Segment, os *objectSnapshot) (*gcsObject, err
 	}
 
 	if os.Body == nil {
+		// An older build saved no ref for bytes in the StorageEngine.
+		if obj.Size > 0 {
+			obj.Data = memstore.StoredBody(memstore.StoredRef(bkt.engineRef(os.Key)), obj.Size)
+		}
+
 		return obj, nil
 	}
 

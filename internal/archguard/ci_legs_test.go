@@ -758,6 +758,9 @@ var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 const (
 	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...`
 	lintBaseRef = "${{ github.base_ref }}"
+	// unusedCommand finds dead code in the whole module: the changed line is
+	// the one that dropped the last caller, not the function without one.
+	unusedCommand = `"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=9m ./...`
 )
 
 // realUserPackages are the packages a Real-user mode step runs whole.
@@ -808,9 +811,13 @@ var reportOnly = regexp.MustCompile(`\|\|\s*(echo|true|:)\b`)
 func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	var out []string
 
+	if !hasPlainStep(wf.Jobs[jobByName(wf, "Lint")], unusedCommand, "") {
+		out = append(out, fmt.Sprintf("the Lint job must run %s: --new-from-rev misses code that lost its last caller", unusedCommand))
+	}
+
 	for id, j := range wf.Jobs {
 		for _, st := range j.Steps {
-			lint := lintRun.MatchString(st.Run)
+			lint := lintRun.MatchString(st.Run) && strings.TrimSpace(st.Run) != unusedCommand
 			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE_REF"] != lintBaseRef) {
 				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE_REF set to %s: other flags or packages would let "+
 					"findings pass", id, st.Name, lintCommand, lintBaseRef))
@@ -827,7 +834,7 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	}
 
 	if !slices.ContainsFunc(wf.Jobs[jobByName(wf, "Lint")].Steps, func(st ciStep) bool {
-		return lintRun.MatchString(st.Run) && st.WorkingDirectory == ""
+		return strings.TrimSpace(st.Run) == lintCommand && st.WorkingDirectory == ""
 	}) {
 		out = append(out, "the Lint job must lint the root module, from the root of the repository")
 	}
@@ -1144,6 +1151,11 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " --issues-exit-code=0 ./...", 1) })
 			})
 		}, "must run exactly"},
+		"lint-no-dead-code-run": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--enable-only=unused", func(st *ciStep) { st.Run = "true" })
+			})
+		}, "misses code that lost its last caller"},
 		"lint-one-directory": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " ./server/...", 1) })

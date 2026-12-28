@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 const (
@@ -38,7 +38,7 @@ const (
 func EKSTokenVerifier(iam iamdriver.IAM, sessions iamdriver.Sessions, accountID string, clock config.Clock) kubeserver.Verifier {
 	resolver, _ := iam.(iamdriver.AccessKeyResolver)
 
-	return func(r *http.Request, cluster k8s.ClusterCredentials, token string) bool {
+	return func(r *http.Request, cluster k8sdriver.ClusterCredentials, token string) bool {
 		req, signedAt, ok := eksPresignedRequest(r.Context(), token, cluster.Name)
 		if !ok {
 			return false

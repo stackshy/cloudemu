@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -65,7 +66,7 @@ func (h *Handler) callQuery(r *http.Request, method, id string, q url.Values, bo
 	rec := httptest.NewRecorder()
 
 	if h.router == nil {
-		azurearm.WriteError(rec, http.StatusNotImplemented, codeNotImplemented, "the deployments handler has no ARM router")
+		azurearm.WriteCErr(rec, cerrors.New(cerrors.Unimplemented, "the deployments handler has no ARM router"))
 		return rec
 	}
 
@@ -135,12 +136,4 @@ func operationID(rt *route, resourceID string) string {
 	_, _ = h.Write([]byte(strings.ToLower(rt.sub + "/" + rt.rg + "/" + rt.name + "/" + resourceID)))
 
 	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
-}
-
-func apiVersion(r *http.Request) string {
-	if v := r.URL.Query().Get(apiVersionParam); v != "" {
-		return v
-	}
-
-	return groupAPIVersion
 }

@@ -108,12 +108,12 @@ func (m *Mock) SetLambdaInvoker(i LambdaInvoker) {
 	m.lambda = i
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/Logs", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})

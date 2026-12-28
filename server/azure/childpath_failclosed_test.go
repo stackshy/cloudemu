@@ -23,7 +23,8 @@ import (
 const (
 	cpSub = "sub-cp"
 	cpRG  = "rg1"
-	cpAPI = "?api-version=2023-01-01"
+	// Newer than any known version: every resource type takes it.
+	cpAPI = "?api-version=2099-01-01"
 	// cpChildBody would move the parent to another region if a child write
 	// ever reached the parent's createOrUpdate.
 	cpChildBody = `{"location":"centralus","tags":{"moved":"yes"},"properties":{}}`
@@ -386,7 +387,7 @@ func TestChildPathExtensionNotImplemented(t *testing.T) {
 		}
 
 		_, before := c.get(row.parent)
-		ext := row.parent + "/providers/Microsoft.Security/zz/x"
+		ext := row.parent + "/providers/Microsoft.Security/assessments/x"
 
 		for _, m := range []string{http.MethodPut, http.MethodGet, http.MethodDelete} {
 			if code, out := c.do(m, ext, cpChildBody); code != http.StatusNotImplemented {

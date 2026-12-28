@@ -3,6 +3,7 @@ package appinsights
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
@@ -25,7 +26,7 @@ func (h *Handler) serveBillingFeatures(w http.ResponseWriter, r *http.Request, r
 	case http.MethodPut:
 		h.putBillingFeatures(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 

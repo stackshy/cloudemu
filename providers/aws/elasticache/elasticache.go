@@ -225,7 +225,7 @@ type Mock struct {
 	caches            *memstore.Store[*cacheData]
 	subnetGroups      *memstore.Store[driver.SubnetGroup]
 	replicationGroups *memstore.Store[driver.ReplicationGroup]
-	parameterGroups   *memstore.Store[ParameterGroup]
+	parameterGroups   *memstore.Store[driver.ElastiCacheParameterGroup]
 	snapshots         *memstore.Store[driver.Snapshot]
 	subnetResolver    SubnetResolver
 	sgResolver        SecurityGroupResolver
@@ -253,27 +253,13 @@ type Mock struct {
 	serverlessSettle *settle.Set
 }
 
-// ParameterGroup is an ElastiCache cache parameter group, a named, engine-family
-// set of engine parameters. The emulator stores its identity plus any user
-// overrides (name→value) applied via ModifyCacheParameterGroup, so IaC that
-// creates a group, sets `parameter { … }` blocks, and reads them back on refresh
-// converges. The engine-family defaults themselves are synthesized on demand
-// (see defaultCacheParameters); Overrides holds only the parameters the user has
-// changed from their default.
-type ParameterGroup struct {
-	Name        string
-	Family      string
-	Description string
-	Overrides   map[string]string
-}
-
 // New creates a new ElastiCache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:            memstore.New[*cacheData](),
 		subnetGroups:      memstore.New[driver.SubnetGroup](),
 		replicationGroups: memstore.New[driver.ReplicationGroup](),
-		parameterGroups:   memstore.New[ParameterGroup](),
+		parameterGroups:   memstore.New[driver.ElastiCacheParameterGroup](),
 		snapshots:         memstore.New[driver.Snapshot](),
 		cacheSettle:       settle.NewSet(),
 		rgSettle:          settle.NewSet(),
@@ -330,7 +316,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	}
 
 	out := m.commitCache(&info)
-	m.emitClusterMetrics(info.Name, true)
+	m.emitClusterMetrics(ctx, info.Name, true)
 
 	return out, nil
 }
@@ -630,7 +616,7 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 // nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
 // the original two-argument call working. Duplicates are ignored and an id the
 // cluster does not have is an InvalidParameterValue.
-func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
+func (m *Mock) RebootCache(ctx context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 
 	cd, err := m.mutableCache(name)
@@ -653,7 +639,7 @@ func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*
 	m.recordReboot(name, nodes)
 	m.mu.Unlock()
 
-	m.emitClusterMetrics(name, true)
+	m.emitClusterMetrics(ctx, name, true)
 
 	return &result, nil
 }
@@ -701,7 +687,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 
 	// Monitoring is another service, so the stopped-node readings go out with mu
 	// released.
-	m.emitClusterMetrics(name, false)
+	m.emitClusterMetrics(ctx, name, false)
 
 	return nil
 }
@@ -898,7 +884,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 }
 
 // Set stores a value in the cache with an optional TTL.
-func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
+func (m *Mock) Set(ctx context.Context, cacheName, key string, value []byte, ttl time.Duration) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -918,13 +904,13 @@ func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl t
 
 	cd.items.Set(key, item)
 
-	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
 
 // Get retrieves a value from the cache.
-func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, error) {
+func (m *Mock) Get(ctx context.Context, cacheName, key string) (*driver.Item, error) {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -932,7 +918,7 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitDataMetric("CacheMisses", 1, cacheName)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
@@ -941,12 +927,12 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 	now := m.opts.Clock.Now()
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
-		m.emitDataMetric("CacheMisses", 1, cacheName)
+		m.emitDataMetric(ctx, "CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitDataMetric("CacheHits", 1, cacheName)
+	m.emitDataMetric(ctx, "CacheHits", 1, cacheName)
 
 	data := make([]byte, len(item.Value))
 	copy(data, item.Value)
@@ -965,7 +951,7 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 }
 
 // Delete removes a value from the cache.
-func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
+func (m *Mock) Delete(ctx context.Context, cacheName, key string) error {
 	cd, ok := m.caches.Get(cacheName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", cacheName)
@@ -975,7 +961,7 @@ func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
+	m.emitDataMetric(ctx, "CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }

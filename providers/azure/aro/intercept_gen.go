@@ -41,6 +41,21 @@ func (a *API) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInp
 		})
 }
 
+func (a *API) Credentials(ctx context.Context, subscription string, rg string, name string) (*driver.Credentials, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Credentials(ctx, subscription, rg, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "aro", Native: a.native, Operation: "Credentials", CanFail: true},
+		func() map[string]any { return map[string]any{"subscription": subscription, "rg": rg, "name": name} },
+		func(ctx context.Context) (*driver.Credentials, error) {
+			return a.Mock.Credentials(ctx, subscription, rg, name)
+		})
+}
+
 func (a *API) DeleteCluster(ctx context.Context, subscription string, rg string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

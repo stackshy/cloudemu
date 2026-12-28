@@ -8,8 +8,6 @@ import (
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 )
 
-const apiVersion = "2023-03-02-preview"
-
 func (*Handler) clusterID(rp *azurearm.ResourcePath, name string) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceType, name)
 }

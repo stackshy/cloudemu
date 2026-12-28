@@ -3,7 +3,7 @@ package eks
 import (
 	"net/http"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // Access entry JSON shapes. Field names match the aws-sdk-go-v2 EKS client.

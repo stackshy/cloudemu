@@ -10,7 +10,7 @@ import (
 )
 
 //nolint:gocritic // cfg matches the driver signature; copied on entry.
-func (m *Mock) UploadModel(_ context.Context, cfg driver.ModelConfig) (*driver.Operation, *driver.Model, error) {
+func (m *Mock) UploadModel(ctx context.Context, cfg driver.ModelConfig) (*driver.Operation, *driver.Model, error) {
 	now := m.now()
 	name := m.resName(cfg.Location, "models", m.newID())
 	model := &driver.Model{
@@ -26,7 +26,7 @@ func (m *Mock) UploadModel(_ context.Context, cfg driver.ModelConfig) (*driver.O
 		UpdateTime:     now,
 	}
 	m.models.Set(name, model)
-	m.emitMetric("model/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "model/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	return m.doneOp(cfg.Location, name, "UploadModel", model), model.Clone(), nil
 }

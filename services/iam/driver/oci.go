@@ -43,6 +43,8 @@ type OCIUpdate struct {
 
 // OCIPrincipalSpec describes a compartment-scoped user or group to create.
 type OCIPrincipalSpec struct {
+	// ID is the OCID a seed gives the principal. Empty makes a new one.
+	ID            string
 	CompartmentID string
 	Name          string
 	Description   string
@@ -87,6 +89,8 @@ type OCICompartmentInfo struct {
 	TimeCreated    string
 	LifecycleState string
 	FreeformTags   map[string]string
+	// DeleteFailure is why the work request of a DeleteCompartment failed.
+	DeleteFailure string
 }
 
 // OCIDynamicGroupSpec describes a dynamic group to create. A dynamic group grants

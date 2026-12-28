@@ -6,17 +6,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-)
-
-// Real ARM error codes for the two classes of subnet CIDR violation: a prefix
-// outside the vnet's address space, and a prefix overlapping a sibling subnet.
-// Both answer HTTP 400.
-const (
-	netcfgSubnetRangeOutsideVnetCode = "NetcfgSubnetRangeOutsideVnet"
-	netcfgSubnetRangesOverlapCode    = "NetcfgSubnetRangesOverlap"
 )
 
 // validateSubnetCIDR checks a candidate subnet prefix the way real ARM does
@@ -32,7 +23,7 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if !cidrWithinAny(candidate, h.vnetAddressPrefixesByID(ctx, vpcID)) {
-		return armCodeError(netcfgSubnetRangeOutsideVnetCode,
+		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangeOutsideVnet,
 			"Subnet '"+subnetName+"' is not valid because its IP address range is outside the IP address range of the virtual network.")
 	}
 
@@ -42,7 +33,7 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if overlapsSiblingSubnet(candidate, subs, vpcID, subnetName) {
-		return armCodeError(netcfgSubnetRangesOverlapCode,
+		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangesOverlap,
 			"Subnet '"+subnetName+"' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.")
 	}
 
@@ -86,44 +77,6 @@ func overlapsSiblingSubnet(candidate *net.IPNet, subs []netdriver.SubnetInfo, vp
 	}
 
 	return false
-}
-
-// armCodeErr is a plain error carrying the ARM code and message of a
-// subnet CIDR violation; the server layer maps it to the wire response via
-// writeSubnetValidationError since cerrors has no ARM-code-carrying variant.
-type armCodeErr struct {
-	code string
-	msg  string
-}
-
-func (e *armCodeErr) Error() string { return e.msg }
-
-func armCodeError(code, msg string) error {
-	return &armCodeErr{code: code, msg: msg}
-}
-
-// codeVnetAddressSpacesOverlap answers a refused peering and a refused rule.
-const codeVnetAddressSpacesOverlap = "VnetAddressSpacesOverlap"
-
-// ruleErrorTable holds the ARM codes of the network rule violations.
-func ruleErrorTable() wire.Table[azurearm.Entry] {
-	return azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
-		netdriver.AzureReasonSecurityRuleInvalidPriority: {Status: http.StatusBadRequest, Code: "SecurityRuleInvalidPriority"},
-		netdriver.AzureReasonSecurityRuleConflict:        {Status: http.StatusBadRequest, Code: "SecurityRuleConflict"},
-		netdriver.AzureReasonVnetAddressSpacesOverlap:    {Status: http.StatusBadRequest, Code: codeVnetAddressSpacesOverlap},
-	}})
-}
-
-// writeARMCodeError renders an armCodeErr as the real ARM 400 with its
-// specific code, falling back to the generic canonical-error mapping for
-// anything else (so callers can pass any validation error straight through).
-func writeARMCodeError(w http.ResponseWriter, err error) {
-	if se, ok := err.(*armCodeErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
-		azurearm.WriteError(w, http.StatusBadRequest, se.code, se.msg)
-		return
-	}
-
-	azurearm.WriteCErrFrom(w, ruleErrorTable(), err)
 }
 
 // vnetAddressPrefixesByID returns the full address-space prefix list for the
@@ -210,7 +163,7 @@ func (h *Handler) checkIPAddressAvailability(w http.ResponseWriter, r *http.Requ
 
 	ip := net.ParseIP(ipAddress).To4()
 	if ip == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "invalid ipAddress query parameter")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid ipAddress query parameter"))
 		return
 	}
 
@@ -407,7 +360,7 @@ func (h *Handler) validateSubnetsInSpace(ctx context.Context, rg, vnetName strin
 		}
 
 		if !cidrWithinAny(candidate, prefixes) {
-			return armCodeError(netcfgSubnetRangeOutsideVnetCode, "Subnet '"+k.name+
+			return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangeOutsideVnet, "Subnet '"+k.name+
 				"' is not valid because its IP address range is outside the IP address range of virtual network '"+vnetName+"'.")
 		}
 	}

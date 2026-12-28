@@ -20,9 +20,9 @@
 //	GET    .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Get maintenance cfg
 //	DELETE .../managedClusters/{name}/maintenanceConfigurations/{cfg}                                              : Delete maintenance cfg
 //	GET    .../managedClusters/{name}/maintenanceConfigurations                                                    : List maintenance cfgs
-//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Stub kubeconfig
-//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Stub kubeconfig
+//	POST   .../managedClusters/{name}/listClusterAdminCredential                                                   : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterUserCredential                                                    : Kubeconfig
+//	POST   .../managedClusters/{name}/listClusterMonitoringUserCredential                                          : Kubeconfig
 //	POST   .../managedClusters/{name}/rotateClusterCertificates                                                    : Cert rotation no-op
 //	POST   .../managedClusters/{name}/start                                                                        : Start cluster
 //	POST   .../managedClusters/{name}/stop                                                                         : Stop cluster
@@ -41,6 +41,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
@@ -74,7 +75,7 @@ type Backend interface {
 	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
 	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
 
-	Kubeconfig(rg, name string) []byte
+	ListClusterCredentials(ctx context.Context, rg, name string, role driver.CredentialRole, format string) ([]byte, error)
 }
 
 // Handler serves Microsoft.ContainerService ARM requests against an AKS Backend.
@@ -113,7 +114,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -148,8 +149,7 @@ func (h *Handler) serveClusterSubResource(w http.ResponseWriter, r *http.Request
 	case rp.SubResource == "":
 		h.serveCluster(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"AKS sub-resource not implemented: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "AKS sub-resource not implemented: "+rp.SubResource))
 	}
 }
 
@@ -254,5 +254,5 @@ func (h *Handler) serveRotateCertificates(w http.ResponseWriter, r *http.Request
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

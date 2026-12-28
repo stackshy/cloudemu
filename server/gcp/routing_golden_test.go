@@ -83,7 +83,8 @@ func TestRoutingGolden(t *testing.T) {
 	seeded := goldenServer()
 	goldenSeed(t, seeded)
 
-	servers := map[string]*server.Server{"empty": goldenServer(), "seeded": seeded}
+	empty := goldenServer()
+	servers := map[string]*server.Server{"empty": empty, "seeded": seeded, "grpc": empty}
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		srv, ok := servers[row.Section]
@@ -91,7 +92,13 @@ func TestRoutingGolden(t *testing.T) {
 			t.Fatalf("%s: unknown scenario %q", row.Name(), row.Section)
 		}
 
-		return winner(srv, row.Request())
+		r := row.Request()
+		if row.Section == "grpc" {
+			service, method, _ := strings.Cut(strings.TrimPrefix(row.Target, "/"), "/")
+			r = r.WithContext(server.WithGRPCCall(r.Context(), server.GRPCCall{Service: service, Method: method}))
+		}
+
+		return winner(srv, r)
 	})
 
 	servetest.CheckRoutingCoverage(t, rows, gcpserver.Handlers(goldenDrivers()))

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -17,12 +18,12 @@ func (h *Handler) copyObject(
 	w http.ResponseWriter, r *http.Request, srcBucket, srcKey string, tail []string, rewrite bool,
 ) {
 	if len(tail) < pathBOObj || tail[0] != "b" || tail[2] != "o" {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed copy target")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed copy target"))
 		return
 	}
 
 	if h.rewriter == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "copy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "copy not supported"))
 		return
 	}
 
@@ -40,8 +41,6 @@ func (h *Handler) copyObject(
 		return
 	}
 
-	prev, replaced := h.objectResourceForEvent(r, req.DstBucket, req.DstKey, nil)
-
 	res, err := h.rewriter.RewriteObjectGCS(r.Context(), req)
 	if err != nil {
 		writeErr(w, err)
@@ -53,14 +52,13 @@ func (h *Handler) copyObject(
 		return
 	}
 
-	h.finishCopy(w, r, req, res, rewrite, &prev, replaced)
+	h.finishCopy(w, r, req, res, rewrite)
 }
 
-// finishCopy applies the destination ACL, answers with the new object and
-// emits its events.
+// finishCopy applies the destination ACL, answers with the new object.
 func (h *Handler) finishCopy(
 	w http.ResponseWriter, r *http.Request, req *storagedriver.GCSRewriteRequest,
-	res *storagedriver.GCSRewriteResult, rewrite bool, prev *objectResource, replaced bool,
+	res *storagedriver.GCSRewriteResult, rewrite bool,
 ) {
 	t := aclTarget{bucket: req.DstBucket, scope: aclScopeObject, object: req.DstKey}
 	if aclErr := h.applyACLRequest(r.Context(), t, r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
@@ -80,8 +78,6 @@ func (h *Handler) finishCopy(
 	} else {
 		writeJSON(w, http.StatusOK, resource)
 	}
-
-	h.emitWritten(r, req.DstBucket, &resource, prev, replaced)
 }
 
 // rewriteResponse builds the storage#rewriteResponse body; resource is nil
@@ -137,7 +133,7 @@ func decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GC
 		if token := q.Get("rewriteToken"); token != "" {
 			gen, offset, ok := decodeRewriteToken(token)
 			if !ok {
-				writeError(w, http.StatusBadRequest, "invalid", "Invalid rewrite token")
+				writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid rewrite token"))
 				return false
 			}
 
@@ -161,7 +157,7 @@ func decodeRewriteBody(w http.ResponseWriter, r *http.Request, req *storagedrive
 
 	var meta uploadMetadata
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		writeError(w, http.StatusBadRequest, "parseError", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonParseError, err.Error()))
 		return false
 	}
 

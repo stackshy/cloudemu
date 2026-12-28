@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -22,22 +24,22 @@ const (
 func (h *Handler) setBlobImmutabilityPolicy(w http.ResponseWriter, r *http.Request, container, blob string) {
 	ext, ok := h.bucket.(storagedriver.AzureImmutableBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob immutability policies are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob immutability policies are not supported"))
 		return
 	}
 
 	untilRaw := r.Header.Get(headerImmutabilityUntil)
 	if untilRaw == "" {
-		writeError(w, http.StatusBadRequest, "MissingRequiredHeader",
-			"x-ms-immutability-policy-until-date is required")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonMissingRequiredHeader,
+			"x-ms-immutability-policy-until-date is required"))
 
 		return
 	}
 
 	until, err := http.ParseTime(strings.TrimSpace(untilRaw))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue",
-			"x-ms-immutability-policy-until-date must be an RFC1123 date")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue,
+			"x-ms-immutability-policy-until-date must be an RFC1123 date"))
 
 		return
 	}
@@ -60,7 +62,7 @@ func (h *Handler) setBlobImmutabilityPolicy(w http.ResponseWriter, r *http.Reque
 func (h *Handler) deleteBlobImmutabilityPolicy(w http.ResponseWriter, r *http.Request, container, blob string) {
 	ext, ok := h.bucket.(storagedriver.AzureImmutableBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob immutability policies are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob immutability policies are not supported"))
 		return
 	}
 
@@ -77,13 +79,13 @@ func (h *Handler) deleteBlobImmutabilityPolicy(w http.ResponseWriter, r *http.Re
 func (h *Handler) setBlobLegalHold(w http.ResponseWriter, r *http.Request, container, blob string) {
 	ext, ok := h.bucket.(storagedriver.AzureImmutableBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob legal hold is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob legal hold is not supported"))
 		return
 	}
 
 	hold, err := strconv.ParseBool(strings.TrimSpace(r.Header.Get(headerLegalHold)))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "x-ms-legal-hold must be true or false")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, "x-ms-legal-hold must be true or false"))
 		return
 	}
 

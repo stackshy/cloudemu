@@ -1,51 +1,90 @@
 # Real engines
 
-By default nothing real runs: resources are in-memory API state. Real engines make selected resources do real work, while everything else stays in memory.
+Normally CloudEmu only pretends to run things. You can create a Postgres database, but nothing answers on its port. With a real engine, something does: you get a Postgres you can query, a Redis you can write to and Lambda functions that run your code.
 
-## From Docker or the CLI
-
-The `ghcr.io/stackshy/cloudemu:engines` image (and the `cloudemu-server` binary in [contrib/server](../contrib/server)) accepts engine flags:
-
-```bash
+```sh
 docker run --rm -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:engines \
   --host 0.0.0.0 --functions=subprocess --cache=redis
 ```
 
-| Flag | Env | Effect | Needs Docker |
-|---|---|---|---|
-| `--functions=subprocess` | `CLOUDEMU_FUNCTIONS` | Lambda, Azure Functions and Cloud Functions run your Python or Node code | No |
-| `--cache=redis` | `CLOUDEMU_CACHE` | Caches serve the Redis protocol | No |
-| `--db=postgres\|mysql\|both` | `CLOUDEMU_DB` | Managed databases run on real Postgres or MySQL | MySQL only |
-| `--compute=docker` | `CLOUDEMU_COMPUTE` | VMs run their boot scripts in containers | Yes |
-| `--containers=docker` | `CLOUDEMU_CONTAINERS` | ECS, Azure Container Instances and Cloud Run run real containers | Yes |
-| `--storage=localfs` | `CLOUDEMU_STORAGE` | Object storage keeps bytes on disk (`--storage-dir`); add `--persist` to keep buckets and objects across restarts | No |
-| `--all-real` | | All of the above | Yes |
+Upload a Python or Node function to Lambda and invoke it. The answer comes from your code.
 
-All engines default to `off`. The startup banner prints each engine as `real`, `off`, or `fell-back-to-memory` when a Docker-backed engine is selected but no Docker socket is available; the server still starts in that case. Mount the socket with `-v /var/run/docker.sock:/var/run/docker.sock` for Docker-backed engines. The image includes `python3` and `nodejs`.
+## Pick your engines
 
-`--storage=localfs` keeps each account's objects apart, so an S3 and a GCS bucket of the same name never share a file: `<storage-dir>/ns/<namespace>/buckets/<bucket>/`, where the namespace is `aws/s3/<account>`, `azure/blob/<subscription>/<account>`, `gcp/gcs/<project>` or `oci/objectstorage/<namespace>` with `/` written as `%2F`. Below it, every object is one file, `current/<key>` or `versions/<key>/<version>`. In these names each byte other than `a-z`, `0-9`, `-`, `_` and `.` is written as `%XX` (`Reports/q3.txt` is `%52eports%2Fq3.txt`), and a name longer than 255 bytes is `~` and the SHA-256 of the key, so keys such as `p/q` and `p//q`, or `X` and `x`, never share a file. A storage directory of an older build is not read; start with an empty one.
+All of them are off until you ask. These three run on their own:
 
-Known issue: `--db=postgres` fails inside the Docker image because Postgres refuses to initialize as root ([#1819](https://github.com/stackshy/cloudemu/issues/1819)).
+- `--functions=subprocess` runs the code of Lambda, Azure Functions and Cloud Functions, in Python or Node.
+- `--cache=redis` puts a Redis behind your caches.
+- `--db=postgres` puts a Postgres behind your databases.
+
+These need Docker:
+
+- `--db=mysql` gives you MySQL, and `--db=both` gives you Postgres and MySQL.
+- `--containers=docker` runs the containers of ECS, Azure Container Instances and Cloud Run.
+- `--compute=docker` runs the boot script of each virtual machine in a container.
+
+With `--storage=localfs`, the objects in your buckets are files on your disk, in `--storage-dir`. And `--all-real` turns on everything, with Postgres as the database.
+
+Each one also has a variable: `CLOUDEMU_FUNCTIONS`, `CLOUDEMU_CACHE`, `CLOUDEMU_DB`, `CLOUDEMU_CONTAINERS`, `CLOUDEMU_COMPUTE` and `CLOUDEMU_STORAGE`. All flags of [`cloudemu serve`](standalone-server-reference.md) work here too.
+
+For the engines that need Docker, give the container your Docker socket:
+
+```sh
+docker run --rm -p 4566-4570:4566-4570 -v /var/run/docker.sock:/var/run/docker.sock \
+  -e CLOUDEMU_DB=mysql -e CLOUDEMU_CONTAINERS=docker ghcr.io/stackshy/cloudemu:engines
+```
+
+At the start the server prints what you got: `real`, `off` or `fell-back-to-memory`. The last one means there was no Docker, and the server went on without it.
+
+## Connect to a database or cache
+
+Create the database as usual, ask for its endpoint and connect with the user and password you chose. The address is always on `127.0.0.1`. **For the Docker image that means inside the container**, so a program on your machine can't reach the Postgres or Redis in there. Run the server on your machine instead:
+
+```sh
+git clone https://github.com/stackshy/cloudemu && cd cloudemu/contrib/server
+go run . --db=postgres --cache=redis
+```
+
+Postgres listens on port 5432, so stop your own if it runs there. Don't run the server as root, because Postgres refuses to start then. Redis speaks no TLS.
 
 ## Restore and restart
 
-A snapshot holds the resources, not the data inside an engine. After a restore, a rewind, `cloudemu snapshot load` or a start with `--persist`, serve starts what the state needs:
+[Saved states](persistence.md) and snapshots hold your resources, but not what is inside an engine. After a restart you have the same database with the same user and password, and it's empty.
 
-- Databases and caches run again and are empty. The master user, its password and the database name are the ones they had. The snapshot holds the password, so keep the file private.
-- Functions get their stored code. A snapshot without object bytes (`--persist-metadata-only`) has no code; invoking such a function fails until you deploy it again.
-- VMs boot again with their boot script. Running ECS tasks and Azure container groups with restart policy `Always` start again. Containers that ran to completion, Cloud Run jobs included, do not.
+- Caches are empty too.
+- Functions have their code again, unless you saved with `--persist-metadata-only`. Then you have to deploy them again.
+- Virtual machines run their boot script again.
+- ECS tasks that were running start again, and so do Azure container groups with the restart policy `Always`. Containers that had finished stay finished.
 
-The host and port of a resource can change, so read them again. A resource that does not start stays in the state, and the answer names it under `warnings`.
+An address can change, so ask for the endpoint again. If something doesn't start, it stays in the state and you find it under `warnings` in the answer to the restore.
+
+The password of a database is in the saved file. Keep that file private.
 
 ## From Go
 
-Wire engines in with `config.With<X>Engine(...)`:
+The engines are separate modules, so your project only gets the ones it uses. [contrib/realengine](../contrib/realengine) has those that work without Docker, and [contrib/dockerengine](../contrib/dockerengine) the others.
 
-- [contrib/realengine](../contrib/realengine): no Docker. Embedded Postgres, miniredis, and `python3` / `node` for function code.
-- [contrib/dockerengine](../contrib/dockerengine): MySQL, VM boot scripts, ECS / ACI / Cloud Run containers and the Azure Functions host.
+```go
+db := postgres.New(0) // 0 means port 5432
+defer db.Close()
 
-You own the engines you pass in: `Provider.Close()` never closes them, so close each one yourself when you are done.
-Under `serve` the server owns them. `POST /_cloudemu/reset` empties them (drops the provisioned databases, stops the
-caches and containers, removes deployed functions) and keeps them running; shutdown closes them once, after the final save.
-After `persist.Apply` or a mock's `Restore`, call `ReconcileEngines(ctx)` (`config.EngineReconciler`) on the services that
-have it to start their resources.
+cloud := cloudemu.NewAWS(config.WithDatabaseEngine(db))
+```
+
+Close each engine yourself. `cloud.Close()` leaves it running.
+
+If you load a saved state from Go, call `ReconcileEngines(ctx)` on the services that have it. That starts the databases and containers in the state.
+
+## Files on disk
+
+With `--storage=localfs`, every write of an object is a new file:
+
+```
+<storage-dir>/ns/<account>/buckets/<bucket>/versions/<key>/<version>
+```
+
+`<account>` is `aws/s3/<account>`, `azure/blob/<subscription>/<account>`, `gcp/gcs/<project>` or `oci/objectstorage/<namespace>`, written as one name. Every character except `a-z`, `0-9`, `-`, `_` and `.` becomes `%XX`, so `Reports/q3.txt` is the file `%52eports%2Fq3.txt`. A key that gets longer than 255 bytes becomes `~` and its SHA-256.
+
+`<version>` is random and has nothing to do with the version ID you see in the cloud. Because no file is ever written twice, a saved state still finds the bytes it had when you saved it. The file goes away when no object and no saved state needs it. After a crash, a reset or a rewind, a few files can stay behind.
+
+Add `--persist` to find the buckets again after a restart. A storage directory from an older version is not read, so start with an empty one.

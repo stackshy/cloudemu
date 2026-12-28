@@ -239,13 +239,13 @@ func azureUnknownProvider(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	resp, err = rawCall(ctx, inst, http.MethodPut, armURL(inst, rg+"/providers/Microsoft.Frob/things/x", "2023-01-01"),
+	resp, err = rawCall(ctx, inst, http.MethodPut, armURL(inst, rg+"/providers/Microsoft.Quantum/workspaces/x", "2025-12-15-preview"),
 		`{"location":"eastus"}`, armHeaders())
 	if err != nil {
 		return err
 	}
 
-	if err := resp.want("PUT Microsoft.Frob/things", http.StatusNotImplemented); err != nil {
+	if err := resp.want("PUT Microsoft.Quantum/workspaces", http.StatusNotImplemented); err != nil {
 		return err
 	}
 

@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -17,7 +19,7 @@ import (
 func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, account, container string) {
 	page, ok := h.bucket.(storagedriver.AzureFindBlobsByTags)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "find blobs by tags is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "find blobs by tags is not supported"))
 		return
 	}
 
@@ -25,8 +27,8 @@ func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, accoun
 
 	whereContainer, match, parseOK := parseTagQuery(where)
 	if !parseOK {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue",
-			"the ?where tag query is malformed or uses an unsupported operator")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue,
+			"the ?where tag query is malformed or uses an unsupported operator"))
 		return
 	}
 

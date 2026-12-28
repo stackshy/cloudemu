@@ -19,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	pubsubprov "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	pubsubsrv "github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // fakeTrigger records the attempts it receives. It rejects every message
@@ -83,7 +84,7 @@ func newTriggerEnv(t *testing.T, fake *fakeTrigger) *triggerEnv {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { _ = ps.Close() })
 
-	h.SetTriggerDeliverer(fake)
+	ps.SetTriggerDeliverer(fake)
 
 	e := &triggerEnv{
 		ps: ps, h: h, srv: srv, fake: fake,
@@ -206,7 +207,8 @@ func TestTriggerMessageRoutedFlag(t *testing.T) {
 	e.publish(t, `{"messages":[{"data":"aGk=","attributes":{"ce-type":"com.example.created","ce-id":"1"}}]}`)
 	waitAttempts(t, fake, 1)
 
-	e.h.PublishEvent(context.Background(), e.topic, []byte("{}"), map[string]string{"ce-type": "x"})
+	e.ps.PublishEvent(context.Background(), project, "trig",
+		&mqdriver.PubSubMessage{Data: "{}", Attributes: map[string]string{"ce-type": "x"}, Routed: true})
 	waitAttempts(t, fake, 2)
 
 	if got := fake.routedFlags(); !reflect.DeepEqual(got, []bool{false, true}) {
@@ -257,7 +259,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	fake := &fakeTrigger{}
-	h.SetTriggerDeliverer(fake)
+	ps.SetTriggerDeliverer(fake)
 
 	topic := "projects/" + project + "/topics/trig"
 	sub := "projects/" + project + "/subscriptions/trig-sub"

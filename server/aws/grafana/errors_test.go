@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
@@ -43,99 +44,99 @@ func TestErrorsGolden(t *testing.T) {
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=\"api key\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "api key"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "api key"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=\"service account token\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "service account token"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account token"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=\"service account\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "service account"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account"}))
 	})
 	reason("writeErr APIError{Err=NotFound Exception=ResourceNotFoundException ResourceType=workspace}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage), Exception: "ResourceNotFoundException", ResourceType: "workspace"})
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "ResourceNotFoundException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "workspace"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=\"api key\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "api key"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "api key"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=\"service account token\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "service account token"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account token"}))
 	})
 	reason("writeErr APIError{Err=AlreadyExists Exception=ConflictException ResourceType=\"service account\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "service account"})
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=authenticationProviders}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "authenticationProviders"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "authenticationProviders"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=configuration}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "configuration"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "configuration"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=grafanaVersion}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "grafanaVersion"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "grafanaVersion"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=id}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "id"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "id"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=licenseType}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "licenseType"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "licenseType"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=resourceArn}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "resourceArn"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "resourceArn"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "samlConfiguration"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "samlConfiguration"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.idpMetadata}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "samlConfiguration.idpMetadata"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "samlConfiguration.idpMetadata"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.idpMetadata.url}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "samlConfiguration.idpMetadata.url"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "samlConfiguration.idpMetadata.url"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=samlConfiguration.loginValidityDuration}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "samlConfiguration.loginValidityDuration"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "samlConfiguration.loginValidityDuration"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=secondsToLive}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "secondsToLive"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "secondsToLive"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=tags}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "tags"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "tags"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=updateInstructionBatch}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "updateInstructionBatch"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "updateInstructionBatch"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=users}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "users"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "users"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=workspaceId}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "workspaceId"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "workspaceId"}))
 	})
 	reason("writeErr APIError{Err=InvalidArgument Exception=ValidationException Field=workspaceName}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage), Exception: "ValidationException", Field: "workspaceName"})
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{Field: "workspaceName"}))
 	})
 	reason("writeErr APIError{Err=FailedPrecondition Exception=ConflictException ResourceType=workspace}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage), Exception: "ConflictException", ResourceType: "workspace"})
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "ConflictException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "workspace"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=\"api key\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "api key"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "api key"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=\"service account token\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "service account token"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account token"}))
 	})
 	reason("writeErr APIError{Err=ResourceExhausted Exception=ServiceQuotaExceededException ResourceType=\"service account\"}", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, &driver.APIError{Err: cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage), Exception: "ServiceQuotaExceededException", ResourceType: "service account"})
+		writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage).WithDetails(driver.ErrorDetail{ResourceType: "service account"}))
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
 	pair("writeError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErrorBody 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeErrorBody(w, 400, "ValidationException", new(errorBody))
+		writeValidation(w, new(errorBody))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

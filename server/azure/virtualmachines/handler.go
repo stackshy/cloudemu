@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -122,7 +123,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -331,5 +332,5 @@ func (h *Handler) serveBootDiagnostics(w http.ResponseWriter, r *http.Request, r
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "not implemented: "+what)
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+what))
 }

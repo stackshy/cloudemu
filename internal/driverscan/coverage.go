@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -38,6 +39,23 @@ func NoContextMethods(root, dir string) ([]Method, error) {
 	}
 
 	return out, nil
+}
+
+// OperationsOutsideDriver returns the methods of dir the chain wraps that no
+// interface of the driver packages dir imports declares, sorted by name. root
+// is the module root those imports resolve under.
+func OperationsOutsideDriver(root, dir string) ([]Method, error) {
+	methods, err := InterceptableMethods(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	ops, err := importedOperations(root, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(methods, func(m Method) bool { return ops[m.Name] }), nil
 }
 
 // importedOperations returns the names of the operations in every interface

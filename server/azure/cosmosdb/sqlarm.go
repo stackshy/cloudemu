@@ -279,7 +279,7 @@ func (a *ARMHandler) createOrUpdateContainer(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
 	if !a.h.databaseExists(rp.ResourceName, db) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", "sql database "+db+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "sql database "+db+" not found"))
 		return
 	}
 
@@ -290,14 +290,14 @@ func (a *ARMHandler) createOrUpdateContainer(
 
 	res := body.resourceOrNil()
 	if res == nil || res.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource.id is required")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required"))
 		return
 	}
 
 	// The stored name is the one in the URL path, so check it as well as the
 	// body id: a client can send a valid body id with an invalid path name.
 	if !validResourceID(res.ID) || !validResourceID(container) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, invalidResourceIDMessage))
 		return
 	}
 

@@ -22,6 +22,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
@@ -90,7 +91,7 @@ func isListCallbackURL(rp *azurearm.ResourcePath) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -121,13 +122,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -216,7 +217,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // properties.state and answer 200 with an empty body.
 func (h *Handler) action(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -237,7 +238,7 @@ func (h *Handler) action(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // armlogic WorkflowTriggerCallbackURL shape.
 func (h *Handler) listCallbackURL(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -257,7 +258,7 @@ func (h *Handler) listCallbackURL(w http.ResponseWriter, r *http.Request, rp *az
 // returned in one page. $filter is not honored (a documented non-goal).
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -286,12 +287,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 		top = max(len(items), 1)
 	}
 
-	// The store returns a stable order (lowercased ARM id), which the offset
-	// token requires.
-	page, err := pagination.Paginate(items, r.URL.Query().Get(skipTokenParam), top)
+	page, err := pagination.KeyedPage(items,
+		func(wf driver.Workflow) []string { return []string{strings.ToLower(wf.ARMID())} },
+		pagination.Ascending, r.URL.Query().Get(skipTokenParam), top)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidQueryParam,
-			"The value of query parameter '"+skipTokenParam+"' is invalid.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidQueryParameterValue,
+			"The value of query parameter '"+skipTokenParam+"' is invalid."))
 		return
 	}
 
@@ -317,8 +318,8 @@ func parseTop(w http.ResponseWriter, r *http.Request) (int, bool) {
 
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidQueryParam,
-			"The value '"+raw+"' of query parameter '"+topParam+"' is invalid.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidQueryParameterValue,
+			"The value '"+raw+"' of query parameter '"+topParam+"' is invalid."))
 		return 0, false
 	}
 
@@ -350,7 +351,7 @@ func nextPageLink(r *http.Request, token string) string {
 // shared cerrors mapping.
 func writeErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, driver.ErrInvalidDefinition) {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidRequestContent))
 		return
 	}
 
@@ -363,7 +364,7 @@ func writeErr(w http.ResponseWriter, err error) {
 func decodeOptionalJSON(w http.ResponseWriter, r *http.Request) (*workflowRequest, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, azurearm.MaxBodyBytes))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return nil, false
 	}
 
@@ -373,7 +374,7 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request) (*workflowReques
 
 	var req workflowRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return nil, false
 	}
 

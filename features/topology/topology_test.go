@@ -129,7 +129,8 @@ func TestPortInRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := portInRange(tt.port, tt.fromPort, tt.toPort)
+			packet := traffic{port: tt.port, protocol: "tcp"}
+			result := packet.portMatches(&netdriver.PacketRule{Protocol: "tcp", FromPort: tt.fromPort, ToPort: tt.toPort})
 			assert.Equal(t, tt.expected, result)
 		})
 	}
@@ -170,7 +171,8 @@ func TestProtocolMatches(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := protocolMatches(tt.ruleProtocol, tt.queryProtocol)
+			packet := traffic{port: 80, protocol: tt.queryProtocol}
+			result := packet.portMatches(&netdriver.PacketRule{Protocol: netdriver.PacketProtocol(tt.ruleProtocol)})
 			assert.Equal(t, tt.expected, result)
 		})
 	}
@@ -357,69 +359,72 @@ func TestEvaluateSecurityGroupsReferencedGroupDenied(t *testing.T) {
 	assert.Contains(t, verdict.Reason, "no ingress rule")
 }
 
-// matchRules must honor each populated selector (CIDR, IPv6CIDR,
+// A security group rule must honor each populated selector (CIDR, IPv6CIDR,
 // ReferencedGroupID), never match on an empty/unpopulated selector, and treat
-// an unresolvable prefix-list rule as non-matching (documented limitation).
+// a rule with an unknown prefix list as non-matching.
 func TestRuleSelectorMatching(t *testing.T) {
 	tests := []struct {
 		name  string
 		rule  netdriver.SecurityRule
-		src   ruleSource
+		src   netdriver.Attachment
 		match bool
 	}{
 		{
 			name:  "IPv4 CIDR matches",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.0.0.0/16"},
-			src:   ruleSource{ip: "10.0.1.5"},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5"},
 			match: true,
 		},
 		{
 			name:  "IPv4 CIDR outside range",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.0.0.0/16"},
-			src:   ruleSource{ip: "192.168.1.1"},
+			src:   netdriver.Attachment{PrivateIP: "192.168.1.1"},
 			match: false,
 		},
 		{
 			name:  "IPv6 CIDR matches IPv6 source",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/32"},
-			src:   ruleSource{ip: "2001:db8::1"},
+			src:   netdriver.Attachment{PrivateIP: "2001:db8::1"},
 			match: true,
 		},
 		{
 			name:  "IPv6 CIDR does not match outside source",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/32"},
-			src:   ruleSource{ip: "2001:dead::1"},
+			src:   netdriver.Attachment{PrivateIP: "2001:dead::1"},
 			match: false,
 		},
 		{
 			name:  "referenced group matches member",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, ReferencedGroupID: "sg-app"},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-app", "sg-shared"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-app", "sg-shared"}},
 			match: true,
 		},
 		{
 			name:  "referenced group does not match non-member",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, ReferencedGroupID: "sg-app"},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-other"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-other"}},
 			match: false,
 		},
 		{
 			name:  "empty selector never matches",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443},
-			src:   ruleSource{ip: "10.0.1.5", groupIDs: []string{"sg-app"}},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5", SecurityGroupIDs: []string{"sg-app"}},
 			match: false,
 		},
 		{
 			name:  "prefix-list rule is unresolvable and does not match",
 			rule:  netdriver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, PrefixListID: "pl-1234"},
-			src:   ruleSource{ip: "10.0.1.5"},
+			src:   netdriver.Attachment{PrivateIP: "10.0.1.5"},
 			match: false,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			match := matchRules([]netdriver.SecurityRule{tt.rule}, "sg-test", 443, "tcp", tt.src)
+			group := &netdriver.SecurityGroupInfo{ID: "sg-test", IngressRules: []netdriver.SecurityRule{tt.rule}}
+			packet := traffic{port: 443, protocol: "tcp", peer: &tt.src}
+
+			match := packet.match(packet.firstMatch(netdriver.SecurityGroupRules(group, nil)))
 			if tt.match {
 				require.NotNil(t, match)
 				assert.Equal(t, "sg-test", match.GroupID)

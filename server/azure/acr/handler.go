@@ -7,10 +7,8 @@
 //
 // ACR has no "create repository" data-plane call. Repositories appear when an
 // image is pushed, so this handler is list/get/delete oriented. ACR uses
-// challenge-based bearer auth (see auth.go): the mock accepts any credential,
-// but it completes the 401/oauth2 round trip for real, because
-// azcontainerregistry's Client always probes with the request body stripped
-// before it will send a body-bearing request (PATCH) for real.
+// challenge-based bearer auth (see tokens.go). Without --enforce-auth any
+// credential is accepted.
 //
 // Coverage:
 //
@@ -47,6 +45,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -92,53 +91,42 @@ func (h *Handler) Routes() []server.Route {
 	}}
 
 	return server.WithCodec(codec, []server.Route{
-		{Service: armProviderName, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
-		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
-		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
-		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
+		{Service: armProviderName, Auth: AuthScheme, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
+		{Service: armProviderName, Auth: AuthScheme, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
+		{Service: armProviderName, Auth: AuthScheme, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
+		{Service: armProviderName, Auth: AuthScheme, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
 		// The token POST, when no Entra ID token handler takes it.
-		{Service: armProviderName, Owns: isTokenPath},
+		{Service: armProviderName, Auth: AuthScheme, Owns: isTokenPath},
 	})
 }
 
 // isTokenPath reports whether r is addressed to /oauth2/token.
 func isTokenPath(r *http.Request) bool { return r.URL.Path == oauthTokenPath }
 
-// isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is
-// the registry's: on a server with an Entra ID token handler a POST there is
-// that handler's.
+// isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is the
+// registry's. Microsoft Entra ID has a token endpoint of the same path, so a
+// POST is the registry's only with the service field its clients send.
 func isRegistryTokenRequest(r *http.Request) bool {
-	return r.Method != http.MethodPost && isTokenPath(r)
+	return isTokenPath(r) && (r.Method != http.MethodPost || tokenForm(r).Get("service") != "")
 }
 
 // ServeHTTP routes on the path tail and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case oauthExchangePath:
-		serveOAuthExchange(w, r)
+		h.serveOAuthExchange(w, r)
 		return
 	case oauthTokenPath:
-		serveOAuthToken(w, r)
+		h.serveOAuthToken(w, r)
 		return
 	}
 
 	if repo, reference, ok := parseV2ManifestPath(r.URL.Path); ok {
-		if r.Header.Get("Authorization") == "" {
-			challenge(w, repo)
-			return
-		}
-
 		h.serveV2Manifest(w, r, repo, reference)
-
 		return
 	}
 
 	tail := strings.TrimPrefix(r.URL.Path, pathPrefix)
-
-	if r.Header.Get("Authorization") == "" {
-		challenge(w, repoFromTail(tail))
-		return
-	}
 
 	if tail == catalogSeg {
 		if r.Method == http.MethodGet {
@@ -146,7 +134,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 
 		return
 	}
@@ -216,7 +204,7 @@ func (h *Handler) serveRepository(w http.ResponseWriter, r *http.Request, repo s
 	case http.MethodDelete:
 		h.deleteRepository(w, r, repo)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 	}
 }
 
@@ -227,7 +215,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, repo, tag st
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 
 		return
 	}
@@ -240,7 +228,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, repo, tag st
 	case http.MethodDelete:
 		h.deleteTag(w, r, repo, tag)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 	}
 }
 
@@ -251,7 +239,7 @@ func (h *Handler) serveManifests(w http.ResponseWriter, r *http.Request, repo, d
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 
 		return
 	}
@@ -262,11 +250,6 @@ func (h *Handler) serveManifests(w http.ResponseWriter, r *http.Request, repo, d
 	case http.MethodPatch:
 		h.updateManifestProperties(w, r, repo, digest)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 	}
-}
-
-// writeErr emits an ACR-style error body with the given HTTP status.
-func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	distribution.WriteError(w, status, code, msg)
 }

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
 	nftypes "github.com/aws/aws-sdk-go-v2/service/networkfirewall/types"
 	"github.com/stretchr/testify/require"
@@ -16,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -37,9 +36,7 @@ func newPageStack(t *testing.T) *pageStack {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{NetworkFirewall: cloudemu.NewAWS(config.WithClock(clock)).NetworkFirewall}))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(bg, awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	s := &pageStack{c: networkfirewall.NewFromConfig(cfg, func(o *networkfirewall.Options) { o.BaseEndpoint = aws.String(ts.URL) }), clock: clock}
 	s.pol = s.policy(t, "pol-main")

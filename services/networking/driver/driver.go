@@ -51,6 +51,8 @@ type SubnetConfig struct {
 	CIDRBlock        string
 	AvailabilityZone string
 	Tags             map[string]string
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
+	NetworkSecurityGroupID string
 }
 
 // SubnetInfo describes a subnet.
@@ -80,6 +82,8 @@ type SubnetInfo struct {
 	// CreatedAt is when the subnet was created (GCP creationTimestamp).
 	// Providers that don't track it leave it zero.
 	CreatedAt time.Time
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet (Azure).
+	NetworkSecurityGroupID string
 }
 
 // SecurityGroupConfig describes a security group to create.

@@ -136,7 +136,8 @@ func (w *waitTimers) stop() {
 // Wait blocks until the task is answered, timeout elapses, heartbeats stop for
 // heartbeat, or ctx is canceled (the execution was stopped). A callback task's
 // heartbeat clock starts at once; an activity task's starts when a worker picks
-// it up (TimeoutSeconds, by contrast, runs from scheduling).
+// it up (TimeoutSeconds, by contrast, runs from scheduling). The write scope of
+// ctx is parked until then.
 func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration) asl.TaskOutcome {
 	w := &waitTimers{heartbeat: heartbeat}
 	defer w.stop()
@@ -150,10 +151,15 @@ func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration
 		w.startHeartbeat()
 	}
 
+	resume := snapshot.Park(ctx)
+	defer resume()
+
 	for {
 		select {
 		case out := <-t.done:
+			resume()
 			t.m.closeToken(t.token, t.execArn)
+
 			return out
 		case <-pickedUp:
 			pickedUp = nil
@@ -162,10 +168,13 @@ func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration
 		case <-t.beat:
 			w.renew()
 		case <-w.timeoutC():
+			resume()
 			return t.expire(timeoutCause)
 		case <-w.beatC():
+			resume()
 			return t.expire(heartbeatCause)
 		case <-ctx.Done():
+			resume()
 			return t.expire("")
 		}
 	}

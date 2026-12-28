@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -56,7 +57,7 @@ func newRegServer(t *testing.T, opts ...config.Option) (*httptest.Server, *armno
 		Cloud: myCloud, Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, clientOpts)
+	cf, err := armnotificationhubs.NewClientFactory(testSub, sdkconfig.AzureCredential(), clientOpts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

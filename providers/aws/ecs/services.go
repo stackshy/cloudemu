@@ -137,7 +137,7 @@ func (m *Mock) CreateService(ctx context.Context, in driver.CreateServiceInput) 
 	}
 
 	m.emitServiceSteadyState(ctx, svc)
-	m.publishClusterMetrics(cluster)
+	m.publishClusterMetrics(ctx, cluster)
 
 	out := *svc.Clone()
 
@@ -737,7 +737,7 @@ func (m *Mock) updateManagedService(
 
 	m.publish(ctx, &events)
 	m.emitServiceUpdateEvents(ctx, &updated, deployed, redeployed)
-	m.publishClusterMetrics(cluster)
+	m.publishClusterMetrics(ctx, cluster)
 
 	out := *updated.Clone()
 
@@ -877,7 +877,7 @@ func (m *Mock) updateExternalService(ctx context.Context, svc *driver.Service, i
 
 	m.publish(ctx, &events)
 
-	m.publishClusterMetrics(cluster)
+	m.publishClusterMetrics(ctx, cluster)
 
 	return out, nil
 }
@@ -1130,7 +1130,7 @@ func (m *Mock) DeleteService(ctx context.Context, cluster, service string, force
 	unlock()
 
 	m.publish(ctx, &events)
-	m.publishClusterMetrics(want)
+	m.publishClusterMetrics(ctx, want)
 
 	out := *updated.Clone()
 

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -68,16 +69,8 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -85,6 +78,7 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 		Name:        req.Name,
 		DisplayName: req.Description,
 		Tags:        req.FreeformTags,
+		DefinedTags: req.DefinedTags,
 		Scope:       scope.Scope{Compartment: req.CompartmentID},
 	})
 	if err != nil {
@@ -162,11 +156,7 @@ func (h *Handler) updateTopic(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
-	info, err := h.extras.UpdateTopicAttributes(r.Context(), id, req.Description, req.FreeformTags, ifMatch(r))
+	info, err := h.extras.UpdateTopicAttributes(r.Context(), id, req.Description, req.FreeformTags, req.DefinedTags, ifMatch(r))
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -202,11 +192,7 @@ func (h *Handler) changeTopicCompartment(w http.ResponseWriter, r *http.Request,
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -233,7 +219,6 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 		LifecycleState: notifdriver.OCIStateActive,
 		Description:    info.DisplayName,
 		FreeformTags:   info.Tags,
-		DefinedTags:    definedTags{},
 	}
 
 	if out.FreeformTags == nil {
@@ -245,6 +230,11 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 		out.TimeCreated = details.TimeCreated
 		out.Etag = details.Etag
 		out.ShortTopicID = details.ShortTopicID
+		out.DefinedTags = details.DefinedTags
+	}
+
+	if out.DefinedTags == nil {
+		out.DefinedTags = definedTags{}
 	}
 
 	return out
@@ -274,15 +264,13 @@ func sortSpec(w http.ResponseWriter, r *http.Request) (order [2]string, ok bool)
 	by, dir := query.Get("sortBy"), query.Get("sortOrder")
 
 	if by != "" && by != sortByTimeCreated && by != sortByLifecycleState {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"sortBy must be "+sortByTimeCreated+" or "+sortByLifecycleState)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortBy must be "+sortByTimeCreated+" or "+sortByLifecycleState))
 
 		return order, false
 	}
 
 	if dir != "" && dir != sortOrderAsc && dir != sortOrderDesc {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"sortOrder must be "+sortOrderAsc+" or "+sortOrderDesc)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortOrder must be "+sortOrderAsc+" or "+sortOrderDesc))
 
 		return order, false
 	}
@@ -324,8 +312,8 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bo
 	if token := ocirest.Page(r); token != "" {
 		n, err := strconv.Atoi(token)
 		if err != nil || n < 0 {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"page "+strconv.Quote(token)+" is not a page token this listing issued")
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+				"page "+strconv.Quote(token)+" is not a page token this listing issued"))
 
 			return nil, false
 		}

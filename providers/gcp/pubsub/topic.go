@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -214,7 +215,7 @@ func (m *Mock) PublishMessages(ctx context.Context, topic string, msgs []driver.
 		return driver.PubSubTopicLog{}, err
 	}
 
-	added := m.AppendMessages(t.Project, topic, msgs)
+	added := m.AppendMessages(t.Project, topic, withDepth(ctx, msgs))
 
 	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, t.Project, topic, &added) })
 
@@ -226,11 +227,38 @@ func (m *Mock) PublishMessages(ctx context.Context, topic string, msgs []driver.
 //
 //cloudemu:nointercept other services publish through it; the client publish is PublishMessages
 func (m *Mock) PublishEvent(ctx context.Context, project, topic string, msg *driver.PubSubMessage) driver.PubSubMessage {
-	added := m.AppendMessages(project, topic, []driver.PubSubMessage{*msg})
+	if project == "" {
+		project = m.opts.ProjectID
+	}
+
+	added := m.AppendMessages(project, topic, withDepth(ctx, []driver.PubSubMessage{*msg}))
 
 	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, project, topic, &added) })
 
 	return added.Messages[0]
+}
+
+// withDepth stamps the delivery depth of ctx on the messages that have none, so
+// a destination that publishes back to its own topic stops at the limit.
+func withDepth(ctx context.Context, msgs []driver.PubSubMessage) []driver.PubSubMessage {
+	out := slices.Clone(msgs)
+	for i := range out {
+		if out[i].Depth == 0 {
+			out[i].Depth = recursionguard.Depth(ctx)
+		}
+	}
+
+	return out
+}
+
+// PublishIncident publishes a Cloud Monitoring incident to the topic of a
+// notification channel, a resource name or a bare topic id.
+//
+//cloudemu:nointercept Cloud Monitoring publishes through it; the client publish is PublishMessages
+func (m *Mock) PublishIncident(ctx context.Context, topic string, data []byte) {
+	project, name := resourceRef(m.opts.ProjectID, topic)
+
+	m.PublishEvent(ctx, project, name, &driver.PubSubMessage{Data: string(data)})
 }
 
 // AppendMessages adds messages to a topic's log, stamped with an id and the

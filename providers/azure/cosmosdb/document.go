@@ -57,7 +57,7 @@ func (m *Mock) write(ctx context.Context, name string, plan func(td *tableData) 
 	}
 
 	lifecycle.Defer(ctx, func(ctx context.Context) {
-		m.emitMetric(name, map[string]float64{metricRequests: 1, metricRequestUnits: float64(max(1, len(stored)))})
+		m.emitMetric(ctx, name, map[string]float64{metricRequests: 1, metricRequestUnits: float64(max(1, len(stored)))})
 
 		for _, doc := range stored {
 			m.dispatchFunctionTrigger(ctx, name, doc)
@@ -155,7 +155,7 @@ func (m *Mock) existing(td *tableData, key, ifMatch string) (map[string]any, err
 }
 
 func preconditionFailed() error {
-	return cerrors.NewReason(cerrors.FailedPrecondition, driver.CosmosPreconditionFailed,
+	return cerrors.NewReason(cerrors.Aborted, driver.CosmosPreconditionFailed,
 		"One of the specified pre-condition is not met.")
 }
 

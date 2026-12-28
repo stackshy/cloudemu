@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,13 +25,6 @@ const (
 	clusterName = "testadxcluster"
 	dbName      = "telemetry"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -94,7 +87,7 @@ func TestSDKKustoLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -102,7 +95,7 @@ func TestSDKKustoLifecycle(t *testing.T) {
 	createCluster(t, ctx, clusters)
 	assertClusterListed(t, ctx, clusters)
 
-	databases, err := armkusto.NewDatabasesClient(subID, fakeCred{}, clientOpts(ts))
+	databases, err := armkusto.NewDatabasesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewDatabasesClient: %v", err)
 	}
@@ -125,7 +118,7 @@ func TestSDKKustoClusterComputedDefaults(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -200,7 +193,7 @@ func TestSDKKustoClusterExplicitPropertiesPreserved(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}

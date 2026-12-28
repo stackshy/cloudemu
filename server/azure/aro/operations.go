@@ -4,14 +4,9 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
-
-// kubeadminPassword is the fixed kubeadmin password listAdminCredentials
-// returns. The emulator does not check it.
-const kubeadminPassword = "cloudemu-kubeadmin" //nolint:gosec // G101 false positive: a static emulator placeholder
 
 func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body armOpenShiftCluster
@@ -121,42 +116,4 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armOpenShiftCluster]{Value: out})
-}
-
-// listAdminCredentials returns the admin kubeconfig (base64-encoded by the
-// []byte field), pointing at the cluster's OpenShift data plane when wired.
-func (h *Handler) listAdminCredentials(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, err := h.be.GetCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	kubeconfig := h.be.Kubeconfig(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	azurearm.WriteJSON(w, http.StatusOK, armAdminKubeconfig{Kubeconfig: kubeconfig})
-}
-
-// listCredentials returns the kubeadmin username/password. cloudemu is
-// unauthenticated, so the password is a stable placeholder — the credential
-// exists so `az aro list-credentials` round-trips.
-func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, err := h.be.GetCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, armCredentials{
-		KubeadminUsername: "kubeadmin",
-		KubeadminPassword: kubeadminPassword,
-	})
-}
-
-// writeErr renders a provider error: a change to an immutable property is 400
-// PropertyChangeNotAllowed (the ARO RP code); anything else maps as usual.
-func writeErr(w http.ResponseWriter, err error) {
-	azurearm.WriteCErrFrom(w, azurearm.Errors().With(wire.Table[azurearm.Entry]{Reasons: map[string]azurearm.Entry{
-		driver.ReasonPropertyChangeNotAllowed: {Status: http.StatusBadRequest, Code: "PropertyChangeNotAllowed"},
-	}}), err)
 }

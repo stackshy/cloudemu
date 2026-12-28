@@ -88,7 +88,7 @@ func (m *Mock) DeleteTableVersion(_ context.Context, catalogID, dbName, tblName,
 // BatchDeleteTableVersion deletes several versions, collecting per-version
 // errors. Version IDs are validated (non-empty) before any delete.
 func (m *Mock) BatchDeleteTableVersion(
-	_ context.Context, catalogID, dbName, tblName string, ids []string,
+	ctx context.Context, catalogID, dbName, tblName string, ids []string,
 ) ([]driver.BatchError, error) {
 	for _, id := range ids {
 		if id == "" {
@@ -99,7 +99,7 @@ func (m *Mock) BatchDeleteTableVersion(
 	var errs []driver.BatchError
 
 	for _, id := range ids {
-		if err := m.DeleteTableVersion(context.Background(), catalogID, dbName, tblName, id); err != nil {
+		if err := m.DeleteTableVersion(ctx, catalogID, dbName, tblName, id); err != nil {
 			errs = append(errs, driver.BatchError{
 				Values: []string{id}, ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})

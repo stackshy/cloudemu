@@ -227,6 +227,7 @@ func kafkaWant() servetest.Observed {
 		"clusterV1.ClusterInfo.ClientAuthentication.Sasl.Scram.Enabled":                             `true`,
 		"cluster.ClusterInfo.Provisioned.CurrentBrokerSoftwareInfo.ConfigurationRevision":           `2`,
 		"cluster.ClusterInfo.Provisioned.EnhancedMonitoring":                                        `"PER_BROKER"`,
+		"cluster.ClusterInfo.Provisioned.ClientAuthentication.Sasl.Scram.Enabled":                   `true`,
 		"cluster.ClusterInfo.Provisioned.NumberOfBrokerNodes":                                       `3`,
 		"cluster.ClusterInfo.Tags.env":                                                              `"prod"`,
 		"config.LatestRevision.Description":                                                         `"second"`,
@@ -699,13 +700,9 @@ func eventBridgeCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, er
 
 	rule, err := c.PutRule(ctx, &eventbridge.PutRuleInput{
 		Name: aws.String(ebRowRule), EventBusName: name, EventPattern: aws.String(ebRowPattern),
-		Description: aws.String("round trip rule"), State: ebtypes.RuleStateDisabled,
+		Description: aws.String("round trip rule"), State: ebtypes.RuleStateDisabled, Tags: tags,
 	})
 	if err != nil {
-		return nil, err
-	}
-
-	if _, err = c.TagResource(ctx, &eventbridge.TagResourceInput{ResourceARN: rule.RuleArn, Tags: tags}); err != nil {
 		return nil, err
 	}
 
@@ -893,7 +890,7 @@ func sfnCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	return servetest.Ref{
-		"machine": aws.ToString(sm.StateMachineArn), "alias": aws.ToString(alias.StateMachineAliasArn), "activity": aws.ToString(act.ActivityArn),
+		"machine": aws.ToString(sm.StateMachineArn), "version": aws.ToString(sm.StateMachineVersionArn), "alias": aws.ToString(alias.StateMachineAliasArn), "activity": aws.ToString(act.ActivityArn),
 		"execution": aws.ToString(ex.ExecutionArn),
 	}, sfnWait(ctx, c, ex.ExecutionArn)
 }
@@ -930,6 +927,8 @@ func sfnWant() servetest.Observed {
 		"machine.LoggingConfiguration.Level":   `"ALL"`,
 		"machine.TracingConfiguration.Enabled": `true`,
 		"tags.Tags.0.Value":                    `"prod"`,
+		"version.Definition":                   quoted(sfnRowDefinition),
+		"version.LoggingConfiguration.Level":   `"ALL"`,
 	}
 }
 
@@ -940,6 +939,7 @@ func sfnRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.
 
 	return obs, errors.Join(
 		awsGet(ctx, obs, "machine", c.DescribeStateMachine, &sfn.DescribeStateMachineInput{StateMachineArn: machine}),
+		awsGet(ctx, obs, "version", c.DescribeStateMachine, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(r["version"])}),
 		awsGet(ctx, obs, "versions", c.ListStateMachineVersions, &sfn.ListStateMachineVersionsInput{StateMachineArn: machine}),
 		awsGet(ctx, obs, "tags", c.ListTagsForResource, &sfn.ListTagsForResourceInput{ResourceArn: machine}),
 		awsGet(ctx, obs, "alias", c.DescribeStateMachineAlias,
@@ -1026,6 +1026,7 @@ func transferCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 		IdentityProviderType: transfertypes.IdentityProviderTypeServiceManaged, LoggingRole: aws.String(rowRoleARN),
 		Protocols:          []transfertypes.Protocol{transfertypes.ProtocolSftp},
 		SecurityPolicyName: aws.String("TransferSecurityPolicy-2024-01"), Tags: tags,
+		PreAuthenticationLoginBanner: aws.String("before login"), PostAuthenticationLoginBanner: aws.String("after login"),
 	})
 	if err != nil {
 		return nil, err
@@ -1052,14 +1053,16 @@ func transferCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 
 func transferWant() servetest.Observed {
 	return servetest.Observed{
-		"server.Server.LoggingRole":                  quoted(rowRoleARN),
-		"server.Server.SecurityPolicyName":           `"TransferSecurityPolicy-2024-01"`,
-		"server.Server.Tags.0.Value":                 `"prod"`,
-		"server.Server.UserCount":                    `1`,
-		"user.User.HomeDirectoryMappings.0.Target":   `"/rt-bucket/home"`,
-		"user.User.PosixProfile.Gid":                 `1001`,
-		"user.User.SshPublicKeys.0.SshPublicKeyBody": quoted(transferRowKey),
-		"user.User.Tags.0.Value":                     `"prod"`,
+		"server.Server.LoggingRole":                   quoted(rowRoleARN),
+		"server.Server.PreAuthenticationLoginBanner":  `"before login"`,
+		"server.Server.PostAuthenticationLoginBanner": `"after login"`,
+		"server.Server.SecurityPolicyName":            `"TransferSecurityPolicy-2024-01"`,
+		"server.Server.Tags.0.Value":                  `"prod"`,
+		"server.Server.UserCount":                     `1`,
+		"user.User.HomeDirectoryMappings.0.Target":    `"/rt-bucket/home"`,
+		"user.User.PosixProfile.Gid":                  `1001`,
+		"user.User.SshPublicKeys.0.SshPublicKeyBody":  quoted(transferRowKey),
+		"user.User.Tags.0.Value":                      `"prod"`,
 	}
 }
 

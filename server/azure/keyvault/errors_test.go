@@ -60,67 +60,67 @@ func TestErrorsGolden(t *testing.T) {
 		writeKeyErr(w, cerrors.NewReason(cerrors.AlreadyExists, secretsdriver.AzureReasonDeletedButRecoverable, "deleted but recoverable"))
 	})
 	pair("azurearm.WriteError 400 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "BadRequest", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 InvalidPath", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "InvalidPath", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 400 VaultNameNotValid", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 400, "VaultNameNotValid", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonVaultNameNotValid, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 InvalidResourceType", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "InvalidResourceType", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 404 ResourceNotFound", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 404, "ResourceNotFound", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 405 MethodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 405, "MethodNotAllowed", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "Conflict", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteError 409 ConflictError", func(w http.ResponseWriter, r *http.Request) {
-		azurearm.WriteError(w, 409, "ConflictError", servetest.ErrorGoldenMessage)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflictError, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 400 BadParameter", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 400, "BadParameter", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 401 Unauthorized", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 401, "Unauthorized", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.Unauthenticated, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 403 Forbidden", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 403, "Forbidden", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 CertificateIssuerNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "CertificateIssuerNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeIssuerNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 CertificateNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "CertificateNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeCertificateNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 ContactsNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "ContactsNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeContactsNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 KeyNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "KeyNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeKeyNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 NotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "NotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeObjectNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 SecretNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "SecretNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 404 VaultNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 404, "VaultNotFound", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeVaultNotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 405 BadRequest", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 405, "BadRequest", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 409 Conflict", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 409, "Conflict", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeErr 500 InternalServerError", func(w http.ResponseWriter, r *http.Request) {
-		writeErr(w, 500, "InternalServerError", servetest.ErrorGoldenMessage)
+		writeCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("azurearm.WriteDataPlaneError 409 Conflict ObjectIsDeletedButRecoverable", func(w http.ResponseWriter, r *http.Request) {
 		e := azurearm.DataPlaneEntry{Status: 409, Code: "Conflict", Inner: "ObjectIsDeletedButRecoverable"}

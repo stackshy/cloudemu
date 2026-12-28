@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -123,7 +124,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // emitInstanceMetrics pushes a representative datapoint set on the
 // Microsoft.DBforMySQL/flexibleServers namespace, matching the metric names
 // that real Azure Monitor surfaces for MySQL Flex.
-func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readOps, writeOps float64) {
+func (m *Mock) emitInstanceMetrics(ctx context.Context, instanceID string, cpuPct, connections, readOps, writeOps float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -131,7 +132,7 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readO
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"resourceId": m.armResourceID(instanceID)}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "cpu_percent",
 			Value: cpuPct, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "active_connections",
@@ -142,7 +143,9 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readO
 			Value: readOps, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "iops",
 			Value: writeOps, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 func (m *Mock) armResourceID(instanceID string) string {
@@ -204,7 +207,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	out.State = m.settleState(cfg.ID, out.State)
 
 	release()
-	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, cfg.ID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return &out, nil
 }
@@ -592,19 +595,19 @@ func (m *Mock) deleteChildren(server string) {
 }
 
 // StartInstance moves a stopped server back to runnable.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable,
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable,
 		cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning, "start")
 }
 
 // StopInstance moves a runnable server to stopped.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped,
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped,
 		cpuMetricStopped, 0, 0, 0, "stop")
 }
 
 // RebootInstance restarts a running server.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -625,12 +628,12 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
-	m.emitInstanceMetrics(id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, conns, readOps, writeOps float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, conns, readOps, writeOps float64, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -655,7 +658,7 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns, readOps, writ
 	// new terminal state is observed immediately.
 	m.instSettle.Clear(id)
 
-	m.emitInstanceMetrics(id, cpu, conns, readOps, writeOps)
+	m.emitInstanceMetrics(ctx, id, cpu, conns, readOps, writeOps)
 
 	return nil
 }
@@ -783,7 +786,7 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new server name is required")
@@ -840,7 +843,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	m.instSettle.Begin(input.NewInstanceID, rdsdriver.StateCreating, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitInstanceMetrics(input.NewInstanceID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, input.NewInstanceID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	out := inst
 	out.State = m.settleState(input.NewInstanceID, out.State)

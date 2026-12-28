@@ -29,6 +29,11 @@ func (x *workspaceData) Clone() *workspaceData {
 		v6 = v6.Clone()
 		c.IntegrationRuntimes[k5] = v6
 	}
+	c.FirewallRules = maps.Clone(c.FirewallRules)
+	for k7, v8 := range c.FirewallRules {
+		v8 = v8.Clone()
+		c.FirewallRules[k7] = v8
+	}
 
 	return &c
 }

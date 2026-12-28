@@ -17,6 +17,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -158,7 +159,7 @@ func TestTagsAtTagsScopeRejected(t *testing.T) {
 	opts := armClientOptions(&httptest.Server{URL: "https://arm.test"})
 	opts.Transport = inProcess{srv}
 
-	client, err := armresources.NewTagsClient(testSub, fakeCred{}, opts)
+	client, err := armresources.NewTagsClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

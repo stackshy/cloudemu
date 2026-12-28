@@ -189,3 +189,29 @@ func TestIssuerConcurrent(t *testing.T) {
 
 	wg.Wait()
 }
+
+// TestVerifyTokenForOneApplication: a service with its own application takes no
+// token for another one, not even for the Resource Manager.
+func TestVerifyTokenForOneApplication(t *testing.T) {
+	const app = "6dae42f8-4368-4678-94ff-3960e28e3630"
+
+	clock := config.NewFakeClock(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC))
+	issuer := NewIssuer(clock)
+
+	for audience, accepted := range map[string]bool{
+		app: true, "spn:" + app: true, "SPN": false, "https://management.azure.com": false, "": false,
+	} {
+		token := issuer.IssueToken(driver.AzureTokenGrant{Tenant: "t", Audience: audience}).Token
+
+		if _, err := issuer.VerifyTokenFor(token, app); (err == nil) != accepted {
+			t.Errorf("audience %q: %v, want accepted %v", audience, err, accepted)
+		}
+	}
+
+	token := issuer.IssueToken(driver.AzureTokenGrant{Tenant: "t", Audience: app}).Token
+	clock.Advance(2 * time.Hour)
+
+	if _, err := issuer.VerifyTokenFor(token, app); err == nil {
+		t.Error("an expired token was accepted")
+	}
+}

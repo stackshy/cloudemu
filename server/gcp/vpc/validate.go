@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -51,7 +52,7 @@ func writeInvalidField(w http.ResponseWriter, field, value, detail string) {
 		msg += " " + detail
 	}
 
-	gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 }
 
 // checkResourceName writes the real name-validation error and returns false
@@ -59,7 +60,7 @@ func writeInvalidField(w http.ResponseWriter, field, value, detail string) {
 // existing "name required" answer.
 func checkResourceName(w http.ResponseWriter, name string) bool {
 	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
 		return false
 	}
 

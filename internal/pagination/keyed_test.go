@@ -264,3 +264,26 @@ func TestIntPositionSortsAsTheNumber(t *testing.T) {
 		assert.Less(t, IntPosition(nums[i-1]), IntPosition(nums[i]), "%d < %d", nums[i-1], nums[i])
 	}
 }
+
+func TestKeyedPage(t *testing.T) {
+	items := make([]sortedItem, 0, 150)
+	for i := range 150 {
+		items = append(items, sortedItem{name: "x", at: 149 - i})
+	}
+
+	page, err := KeyedPage(items, itemPos, Ascending, "", 0)
+	require.NoError(t, err)
+	assert.Len(t, page.Items, 100, "no size is the default page")
+	assert.Equal(t, 0, page.Items[0].at)
+	assert.True(t, page.HasMore)
+
+	page, err = KeyedPage(items, itemPos, Ascending, page.NextPageToken, 100)
+	require.NoError(t, err)
+	assert.Len(t, page.Items, 50)
+	assert.Equal(t, 100, page.Items[0].at)
+	assert.False(t, page.HasMore)
+	assert.Empty(t, page.NextPageToken)
+
+	_, err = KeyedPage(items, itemPos, Ascending, EncodeToken(1), 1)
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+}

@@ -6,30 +6,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
-
-// Parameter is one entry in a cache parameter group's detailed parameter list,
-// as returned by DescribeCacheParameters. Source is "system" for an
-// engine-default value and "user" once the parameter has been modified via
-// ModifyCacheParameterGroup.
-type Parameter struct {
-	Name                 string
-	Value                string
-	Source               string
-	DataType             string
-	AllowedValues        string
-	IsModifiable         bool
-	MinimumEngineVersion string
-	Description          string
-}
-
-// ParameterUpdate is one name→value pair from a ModifyCacheParameterGroup /
-// ResetCacheParameterGroup ParameterNameValues list. For a reset the Value is
-// ignored. Only the Name identifies the parameter to restore to its default.
-type ParameterUpdate struct {
-	Name  string
-	Value string
-}
 
 const (
 	paramSourceSystem = "system"
@@ -43,7 +21,7 @@ const (
 // full real list of hundreds. It is the representative subset IaC reads and the
 // parameters commonly set through Terraform (notably maxmemory-policy for
 // Redis). Every entry carries Source "system".
-func defaultCacheParameters(family string) []Parameter {
+func defaultCacheParameters(family string) []cachedriver.ElastiCacheParameter {
 	if isMemcachedFamily(family) {
 		return memcachedDefaultParameters()
 	}
@@ -63,10 +41,10 @@ func isMemcachedFamily(family string) bool {
 const maxmemoryPolicyAllowed = "volatile-lru,allkeys-lru,volatile-lfu,allkeys-lfu," +
 	"volatile-random,allkeys-random,volatile-ttl,noeviction"
 
-func redisDefaultParameters() []Parameter {
+func redisDefaultParameters() []cachedriver.ElastiCacheParameter {
 	const minVer = "5.0.0"
 
-	return []Parameter{
+	return []cachedriver.ElastiCacheParameter{
 		{Name: "maxmemory-policy", Value: "volatile-lru", DataType: "string", AllowedValues: maxmemoryPolicyAllowed,
 			IsModifiable: true, MinimumEngineVersion: minVer, Description: "Max memory policy."},
 		{Name: "maxmemory-samples", Value: "3", DataType: "integer", AllowedValues: "1-",
@@ -92,10 +70,10 @@ func redisDefaultParameters() []Parameter {
 	}
 }
 
-func memcachedDefaultParameters() []Parameter {
+func memcachedDefaultParameters() []cachedriver.ElastiCacheParameter {
 	const minVer = "1.4.14"
 
-	return []Parameter{
+	return []cachedriver.ElastiCacheParameter{
 		{Name: "max_item_size", Value: "1048576", DataType: "integer", AllowedValues: "1024-1048576",
 			IsModifiable: true, MinimumEngineVersion: minVer, Description: "Maximum size of a stored item, in bytes."},
 		{Name: "maxconns_fast", Value: "0", DataType: "boolean", AllowedValues: "0,1",
@@ -116,10 +94,10 @@ func memcachedDefaultParameters() []Parameter {
 }
 
 // defaultParameterIndex builds a name→Parameter lookup of a family's defaults.
-func defaultParameterIndex(family string) map[string]Parameter {
+func defaultParameterIndex(family string) map[string]cachedriver.ElastiCacheParameter {
 	defaults := defaultCacheParameters(family)
 
-	idx := make(map[string]Parameter, len(defaults))
+	idx := make(map[string]cachedriver.ElastiCacheParameter, len(defaults))
 	for _, p := range defaults {
 		idx[p.Name] = p
 	}
@@ -133,7 +111,7 @@ func defaultParameterIndex(family string) map[string]Parameter {
 // narrows the result to "user" (only modified parameters) or "system" /
 // "engine-default" (only unmodified defaults). A missing group reports
 // CacheParameterGroupNotFound.
-func (m *Mock) DescribeCacheParameters(_ context.Context, name, source string) ([]Parameter, error) {
+func (m *Mock) DescribeCacheParameters(_ context.Context, name, source string) ([]cachedriver.ElastiCacheParameter, error) {
 	m.mu.Lock()
 	pg, ok := m.lookupParameterGroup(name)
 	m.mu.Unlock()
@@ -144,7 +122,7 @@ func (m *Mock) DescribeCacheParameters(_ context.Context, name, source string) (
 
 	defaults := defaultCacheParameters(pg.Family)
 
-	out := make([]Parameter, 0, len(defaults))
+	out := make([]cachedriver.ElastiCacheParameter, 0, len(defaults))
 
 	for _, p := range defaults {
 		if v, overridden := pg.Overrides[p.Name]; overridden {
@@ -184,7 +162,7 @@ func matchesParameterSource(filter, paramSource string) bool {
 // parameter group. Each name must be a known parameter for the group's family
 // and be modifiable; otherwise InvalidParameterValue is returned and no override
 // is applied. A missing group reports CacheParameterGroupNotFound.
-func (m *Mock) ModifyCacheParameterGroup(_ context.Context, name string, updates []ParameterUpdate) error {
+func (m *Mock) ModifyCacheParameterGroup(_ context.Context, name string, updates []cachedriver.ElastiCacheParameterUpdate) error {
 	if err := rejectDefaultGroupChange(name); err != nil {
 		return err
 	}
@@ -235,7 +213,7 @@ func (m *Mock) ResetCacheParameterGroup(_ context.Context, name string, resetAll
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	found, err := m.parameterGroups.Mutate(name, func(pg *ParameterGroup) error {
+	found, err := m.parameterGroups.Mutate(name, func(pg *cachedriver.ElastiCacheParameterGroup) error {
 		if resetAll {
 			pg.Overrides = nil
 

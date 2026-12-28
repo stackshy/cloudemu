@@ -177,6 +177,9 @@
         "name": "ListAgentPools"
       },
       {
+        "name": "ListClusterCredentials"
+      },
+      {
         "name": "ListClusters"
       },
       {
@@ -1853,6 +1856,9 @@
     "operations": [
       {
         "name": "CreateOrUpdateCluster"
+      },
+      {
+        "name": "Credentials"
       },
       {
         "name": "DeleteCluster"
@@ -4472,6 +4478,15 @@
         ]
       },
       {
+        "name": "ReplicationGroupSettingsChecker",
+        "doc": "ReplicationGroupSettingsChecker checks a settings change of a replication",
+        "operations": [
+          {
+            "name": "CheckReplicationGroupSettings"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroups",
         "doc": "ReplicationGroups is an OPTIONAL capability, discovered by type assertion.",
         "operations": [
@@ -6581,6 +6596,169 @@
         ]
       },
       {
+        "name": "GCPDisks",
+        "doc": "GCPDisks grows disks and attaches them with their auto-delete flag.",
+        "operations": [
+          {
+            "name": "AttachDiskGCP",
+            "doc": "AttachDiskGCP attaches a disk to an instance as device."
+          },
+          {
+            "name": "ResizeVolumeGCP",
+            "doc": "ResizeVolumeGCP grows a disk."
+          },
+          {
+            "name": "SetDiskAutoDeleteGCP",
+            "doc": "SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance."
+          }
+        ]
+      },
+      {
+        "name": "GCPImages",
+        "doc": "GCPImages is what Compute Engine adds to images: families and deprecation.",
+        "operations": [
+          {
+            "name": "DeprecateImageGCP",
+            "doc": "DeprecateImageGCP sets or clears an image's deprecation status."
+          },
+          {
+            "name": "ImageFromFamilyGCP",
+            "doc": "ImageFromFamilyGCP returns the newest image of a family that is not deprecated."
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceGroupManagers",
+        "doc": "GCPInstanceGroupManagers manages managed instance groups. scope is the zone",
+        "operations": [
+          {
+            "name": "AllInstanceGroupManagersGCP",
+            "doc": "AllInstanceGroupManagersGCP returns the groups of every zone and region."
+          },
+          {
+            "name": "CreateInstanceGroupManagerGCP",
+            "doc": "CreateInstanceGroupManagerGCP stores a group whose templates exist."
+          },
+          {
+            "name": "DeleteInstanceGroupManagerGCP",
+            "doc": "DeleteInstanceGroupManagerGCP deletes a group. An absent one is no error."
+          },
+          {
+            "name": "GetInstanceGroupManagerGCP",
+            "doc": "GetInstanceGroupManagerGCP returns a group by name."
+          },
+          {
+            "name": "ListInstanceGroupManagersGCP",
+            "doc": "ListInstanceGroupManagersGCP returns the groups of one zone or region."
+          },
+          {
+            "name": "ResizeInstanceGroupManagerGCP",
+            "doc": "ResizeInstanceGroupManagerGCP sets the target size of a group."
+          },
+          {
+            "name": "UpdateInstanceGroupManagerGCP",
+            "doc": "UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit"
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceTemplates",
+        "doc": "GCPInstanceTemplates manages instance templates, which never change once",
+        "operations": [
+          {
+            "name": "AllInstanceTemplatesGCP",
+            "doc": "AllInstanceTemplatesGCP returns the templates of every scope, global first."
+          },
+          {
+            "name": "CreateInstanceTemplateGCP",
+            "doc": "CreateInstanceTemplateGCP stores a template."
+          },
+          {
+            "name": "DeleteInstanceTemplateGCP",
+            "doc": "DeleteInstanceTemplateGCP deletes a template no instance group uses."
+          },
+          {
+            "name": "GetInstanceTemplateGCP",
+            "doc": "GetInstanceTemplateGCP returns a template by name."
+          },
+          {
+            "name": "ListInstanceTemplatesGCP",
+            "doc": "ListInstanceTemplatesGCP returns the templates of one scope, by name."
+          }
+        ]
+      },
+      {
+        "name": "GCPInstances",
+        "doc": "GCPInstances changes instances in the ways only Compute Engine offers.",
+        "operations": [
+          {
+            "name": "MoveInstanceNICGCP",
+            "doc": "MoveInstanceNICGCP moves a stopped instance's interface to another subnetwork."
+          },
+          {
+            "name": "MutateInstanceGCP",
+            "doc": "MutateInstanceGCP merges set into the tags of an instance in any state,"
+          },
+          {
+            "name": "RemoveInstance",
+            "doc": "RemoveInstance deletes an instance and leaves no terminated record."
+          },
+          {
+            "name": "ResumeInstancesGCP",
+            "doc": "ResumeInstancesGCP resumes suspended instances."
+          },
+          {
+            "name": "SimulateMaintenanceEventGCP",
+            "doc": "SimulateMaintenanceEventGCP simulates a host maintenance event."
+          },
+          {
+            "name": "SuspendInstancesGCP",
+            "doc": "SuspendInstancesGCP suspends running instances."
+          },
+          {
+            "name": "UpdateInstanceGCP",
+            "doc": "UpdateInstanceGCP applies a change that is allowed in any state."
+          },
+          {
+            "name": "UpdateStoppedInstanceGCP",
+            "doc": "UpdateStoppedInstanceGCP applies a change allowed only on a stopped"
+          }
+        ]
+      },
+      {
+        "name": "GCPProjects",
+        "doc": "GCPProjects holds the Compute Engine settings of a project.",
+        "operations": [
+          {
+            "name": "GetProjectSettingsGCP",
+            "doc": "GetProjectSettingsGCP returns the settings; a project never written has the defaults."
+          },
+          {
+            "name": "SetCommonInstanceMetadataGCP",
+            "doc": "SetCommonInstanceMetadataGCP replaces the common instance metadata. A"
+          },
+          {
+            "name": "SetDefaultNetworkTierGCP",
+            "doc": "SetDefaultNetworkTierGCP sets the default network tier."
+          }
+        ]
+      },
+      {
+        "name": "GCPResourceLabels",
+        "doc": "GCPResourceLabels changes the labels of disks, images and snapshots: set is",
+        "operations": [
+          {
+            "name": "SetImageLabelsGCP"
+          },
+          {
+            "name": "SetSnapshotLabelsGCP"
+          },
+          {
+            "name": "SetVolumeLabelsGCP"
+          }
+        ]
+      },
+      {
         "name": "IamInstanceProfileAssociator",
         "doc": "IamInstanceProfileAssociator is an optional AWS-only capability for attaching",
         "operations": [
@@ -7459,6 +7637,25 @@
         ]
       },
       {
+        "name": "AzureRegistryTokens",
+        "doc": "AzureRegistryTokens issues and checks the tokens of an Azure container registry: a",
+        "operations": [
+          {
+            "name": "IssueAccessToken"
+          },
+          {
+            "name": "IssueRefreshToken"
+          },
+          {
+            "name": "VerifyAccessToken"
+          },
+          {
+            "name": "VerifyRefreshToken",
+            "doc": "VerifyRefreshToken and VerifyAccessToken return who a token acts as. A"
+          }
+        ]
+      },
+      {
         "name": "AzureRepositoryWriter",
         "doc": "AzureRepositoryWriter is the Azure-specific ACR data-plane surface for",
         "operations": [
@@ -7482,6 +7679,20 @@
           },
           {
             "name": "UpdateTagAttributes"
+          }
+        ]
+      },
+      {
+        "name": "RegistryCredentials",
+        "doc": "RegistryCredentials issues and checks the credentials of an ECR registry. It",
+        "operations": [
+          {
+            "name": "AuthenticateToken",
+            "doc": "AuthenticateToken returns who a password acts as. A password the registry"
+          },
+          {
+            "name": "GetAuthorizationToken",
+            "doc": "GetAuthorizationToken returns a token that acts as holder for 12 hours."
           }
         ]
       }
@@ -9781,25 +9992,30 @@
   },
   {
     "service": "eks",
-    "interface": "provider-native",
+    "interface": "EKS",
     "operations": [
       {
         "name": "AssociateAccessPolicy"
       },
       {
-        "name": "CreateAccessEntry"
+        "name": "CreateAccessEntry",
+        "doc": "Access entries"
       },
       {
-        "name": "CreateAddon"
+        "name": "CreateAddon",
+        "doc": "Add-ons"
       },
       {
-        "name": "CreateCluster"
+        "name": "CreateCluster",
+        "doc": "Clusters"
       },
       {
-        "name": "CreateFargateProfile"
+        "name": "CreateFargateProfile",
+        "doc": "Fargate profiles"
       },
       {
-        "name": "CreateNodegroup"
+        "name": "CreateNodegroup",
+        "doc": "Node groups"
       },
       {
         "name": "DeleteAccessEntry"
@@ -9826,7 +10042,8 @@
         "name": "DescribeAddonConfiguration"
       },
       {
-        "name": "DescribeAddonVersions"
+        "name": "DescribeAddonVersions",
+        "doc": "Add-on catalog"
       },
       {
         "name": "DescribeCluster"
@@ -9838,22 +10055,18 @@
         "name": "DescribeNodegroup"
       },
       {
-        "name": "DescribeUpdate"
+        "name": "DescribeUpdate",
+        "doc": "Updates"
       },
       {
         "name": "DisassociateAccessPolicy"
       },
       {
-        "name": "EKSException"
-      },
-      {
-        "name": "Error"
-      },
-      {
         "name": "ListAccessEntries"
       },
       {
-        "name": "ListAccessPolicies"
+        "name": "ListAccessPolicies",
+        "doc": "Access policies"
       },
       {
         "name": "ListAddons"
@@ -9871,19 +10084,7 @@
         "name": "ListNodegroups"
       },
       {
-        "name": "ListResourceTags"
-      },
-      {
         "name": "ListUpdates"
-      },
-      {
-        "name": "TagResource"
-      },
-      {
-        "name": "UntagResource"
-      },
-      {
-        "name": "Unwrap"
       },
       {
         "name": "UpdateAccessEntry"
@@ -10150,6 +10351,18 @@
             "doc": "DeleteDomainTopic deletes a topic of a domain."
           },
           {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with its topics."
+          },
+          {
+            "name": "DeleteNamespaceSubscription",
+            "doc": "DeleteNamespaceSubscription deletes an event subscription with its queue."
+          },
+          {
+            "name": "DeleteNamespaceTopic",
+            "doc": "DeleteNamespaceTopic deletes a topic with its subscriptions and events."
+          },
+          {
             "name": "DeleteScopedSubscription",
             "doc": "DeleteScopedSubscription deletes an event subscription."
           },
@@ -10178,6 +10391,18 @@
             "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
           },
           {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNamespaceSubscription",
+            "doc": "GetNamespaceSubscription returns one event subscription."
+          },
+          {
+            "name": "GetNamespaceTopic",
+            "doc": "GetNamespaceTopic returns one topic."
+          },
+          {
             "name": "GetScopedSubscription",
             "doc": "GetScopedSubscription returns one event subscription."
           },
@@ -10198,6 +10423,18 @@
             "doc": "ListDomains returns a resource group's domains, or a subscription's when"
           },
           {
+            "name": "ListNamespaceSubscriptions",
+            "doc": "ListNamespaceSubscriptions returns a topic's event subscriptions ordered"
+          },
+          {
+            "name": "ListNamespaceTopics",
+            "doc": "ListNamespaceTopics returns a namespace's topics ordered by name."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a"
+          },
+          {
             "name": "ListScopedSubscriptions",
             "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
           },
@@ -10214,12 +10451,36 @@
             "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
           },
           {
+            "name": "NamespaceKeys",
+            "doc": "NamespaceKeys returns the shared access keys of a namespace."
+          },
+          {
+            "name": "NamespaceKeysByName",
+            "doc": "NamespaceKeysByName returns the keys that authorize a data-plane call."
+          },
+          {
             "name": "PublishResourceEvents",
             "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
           },
           {
+            "name": "PublishToNamespaceTopic",
+            "doc": "PublishToNamespaceTopic queues events on every subscription of the topic"
+          },
+          {
             "name": "PutDomainTopic",
             "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates a namespace, or replaces the settings of an existing"
+          },
+          {
+            "name": "PutNamespaceSubscription",
+            "doc": "PutNamespaceSubscription creates an event subscription of a topic, or"
+          },
+          {
+            "name": "PutNamespaceTopic",
+            "doc": "PutNamespaceTopic creates a topic or replaces its properties."
           },
           {
             "name": "PutScopedSubscription",
@@ -10230,16 +10491,32 @@
             "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
           },
           {
+            "name": "ReceiveFromNamespaceSubscription",
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+          },
+          {
             "name": "RegenerateDomainKey",
             "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "RegenerateNamespaceKey",
+            "doc": "RegenerateNamespaceKey rotates key1 or key2 and returns both keys."
           },
           {
             "name": "RegenerateTopicKey",
             "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
           },
           {
+            "name": "SetEventBusTags",
+            "doc": "SetEventBusTags replaces a topic's tags; an empty map clears them."
+          },
+          {
             "name": "SetSystemTopicTags",
             "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          },
+          {
+            "name": "SettleNamespaceEvents",
+            "doc": "SettleNamespaceEvents applies one of the EventGridSettle actions to the"
           },
           {
             "name": "TopicKeys",
@@ -10302,6 +10579,90 @@
           {
             "name": "UpdateDomain",
             "doc": "UpdateDomain changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "EventGridNamespaceQueues",
+        "doc": "EventGridNamespaceQueues is the data plane of a namespace, which addresses it",
+        "operations": [
+          {
+            "name": "NamespaceKeysByName",
+            "doc": "NamespaceKeysByName returns the keys that authorize a data-plane call."
+          },
+          {
+            "name": "PublishToNamespaceTopic",
+            "doc": "PublishToNamespaceTopic queues events on every subscription of the topic"
+          },
+          {
+            "name": "ReceiveFromNamespaceSubscription",
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+          },
+          {
+            "name": "SettleNamespaceEvents",
+            "doc": "SettleNamespaceEvents applies one of the EventGridSettle actions to the"
+          }
+        ]
+      },
+      {
+        "name": "EventGridNamespaces",
+        "doc": "EventGridNamespaces manages Azure Event Grid namespaces (the v2 resource)",
+        "operations": [
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with its topics."
+          },
+          {
+            "name": "DeleteNamespaceSubscription",
+            "doc": "DeleteNamespaceSubscription deletes an event subscription with its queue."
+          },
+          {
+            "name": "DeleteNamespaceTopic",
+            "doc": "DeleteNamespaceTopic deletes a topic with its subscriptions and events."
+          },
+          {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNamespaceSubscription",
+            "doc": "GetNamespaceSubscription returns one event subscription."
+          },
+          {
+            "name": "GetNamespaceTopic",
+            "doc": "GetNamespaceTopic returns one topic."
+          },
+          {
+            "name": "ListNamespaceSubscriptions",
+            "doc": "ListNamespaceSubscriptions returns a topic's event subscriptions ordered"
+          },
+          {
+            "name": "ListNamespaceTopics",
+            "doc": "ListNamespaceTopics returns a namespace's topics ordered by name."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a"
+          },
+          {
+            "name": "NamespaceKeys",
+            "doc": "NamespaceKeys returns the shared access keys of a namespace."
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates a namespace, or replaces the settings of an existing"
+          },
+          {
+            "name": "PutNamespaceSubscription",
+            "doc": "PutNamespaceSubscription creates an event subscription of a topic, or"
+          },
+          {
+            "name": "PutNamespaceTopic",
+            "doc": "PutNamespaceTopic creates a topic or replaces its properties."
+          },
+          {
+            "name": "RegenerateNamespaceKey",
+            "doc": "RegenerateNamespaceKey rotates key1 or key2 and returns both keys."
           }
         ]
       },
@@ -10402,6 +10763,16 @@
           {
             "name": "TopicKeys",
             "doc": "TopicKeys returns the shared access keys of a topic."
+          }
+        ]
+      },
+      {
+        "name": "EventGridTopicTags",
+        "doc": "EventGridTopicTags replaces the tags of an Azure Event Grid topic. An",
+        "operations": [
+          {
+            "name": "SetEventBusTags",
+            "doc": "SetEventBusTags replaces a topic's tags; an empty map clears them."
           }
         ]
       },
@@ -10813,7 +11184,7 @@
   },
   {
     "service": "gke",
-    "interface": "provider-native",
+    "interface": "GKE",
     "operations": [
       {
         "name": "CancelOperation"
@@ -10855,7 +11226,8 @@
         "name": "HasClusters"
       },
       {
-        "name": "HasOperation"
+        "name": "HasOperation",
+        "doc": "Route probes: they pick the service that answers a shared path."
       },
       {
         "name": "ListClusters"
@@ -10919,9 +11291,6 @@
       },
       {
         "name": "UpdateNodePool"
-      },
-      {
-        "name": "Zones"
       }
     ],
     "providers": {
@@ -12696,6 +13065,10 @@
           {
             "name": "VerifyToken",
             "doc": "VerifyToken checks a bearer token sent to ownHost, the request's host."
+          },
+          {
+            "name": "VerifyTokenFor",
+            "doc": "VerifyTokenFor is VerifyToken for a service that takes only tokens for"
           }
         ]
       },
@@ -12760,6 +13133,16 @@
           },
           {
             "name": "UserDisabled"
+          }
+        ]
+      },
+      {
+        "name": "GCPSigningKeys",
+        "doc": "GCPSigningKeys is the lookup the auth gate makes before a request runs: the",
+        "operations": [
+          {
+            "name": "SigningKeys",
+            "doc": "SigningKeys returns the keys of a service account, disabled ones"
           }
         ]
       },
@@ -13741,6 +14124,22 @@
         "name": "UpdateStreamWarmThroughput"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "ShardSubscription",
+        "doc": "ShardSubscription is an open enhanced fan-out subscription. Its first event",
+        "operations": [
+          {
+            "name": "Close",
+            "doc": "Close ends the subscription. It is safe to call more than once."
+          },
+          {
+            "name": "Next",
+            "doc": "Next waits for the next event: new records, a heartbeat of an idle shard"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Kinesis"
     }
@@ -14266,6 +14665,9 @@
         "name": "MacVerify"
       },
       {
+        "name": "Purge"
+      },
+      {
         "name": "RestoreCryptoKeyVersion"
       },
       {
@@ -14647,6 +15049,16 @@
           },
           {
             "name": "ListGCPNetworkEndpoints"
+          }
+        ]
+      },
+      {
+        "name": "GCPSSLPolicyCatalog",
+        "doc": "GCPSSLPolicyCatalog is an OPTIONAL, type-asserted capability implemented only",
+        "operations": [
+          {
+            "name": "ListSSLPolicyFeatures",
+            "doc": "ListSSLPolicyFeatures returns the cipher suites a custom SSL policy may list"
           }
         ]
       },
@@ -15206,6 +15618,15 @@
           {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          }
+        ]
+      },
+      {
+        "name": "GCPAuditSink",
+        "doc": "GCPAuditSink is the Cloud Logging backend as the server reports requests to",
+        "operations": [
+          {
+            "name": "RecordAuditEntry"
           }
         ]
       },
@@ -16489,6 +16910,10 @@
             "name": "GCPList"
           },
           {
+            "name": "GCPListOrder",
+            "doc": "GCPListOrder returns the place of each resource GCPList lists, by name, in"
+          },
+          {
             "name": "GCPListTimeSeries"
           },
           {
@@ -17392,6 +17817,19 @@
         ]
       },
       {
+        "name": "AzureSecurityGroupLinks",
+        "doc": "AzureSecurityGroupLinks is implemented by the Azure networking provider.",
+        "operations": [
+          {
+            "name": "ListAzureEffectiveNSGs"
+          },
+          {
+            "name": "SetAzureSubnetNSG",
+            "doc": "SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; \"\" removes it."
+          }
+        ]
+      },
+      {
         "name": "ClientVPN",
         "doc": "ClientVPN is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
@@ -18029,6 +18467,20 @@
         ]
       },
       {
+        "name": "PacketRules",
+        "doc": "PacketRules is implemented by a networking provider that says which packet",
+        "operations": [
+          {
+            "name": "Attach",
+            "doc": "Attach fills the fields of a that networking owns."
+          },
+          {
+            "name": "PacketRules",
+            "doc": "PacketRules returns the layers of an attachment that Attach has filled, the"
+          }
+        ]
+      },
+      {
         "name": "PrefixLists",
         "doc": "PrefixLists is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
@@ -18425,10 +18877,28 @@
         "name": "CreateCluster"
       },
       {
+        "name": "CreateHTPasswdUser"
+      },
+      {
+        "name": "CreateIdentityProvider"
+      },
+      {
         "name": "DeleteCluster"
       },
       {
+        "name": "DeleteHTPasswdUser"
+      },
+      {
+        "name": "DeleteIdentityProvider"
+      },
+      {
         "name": "GetCluster"
+      },
+      {
+        "name": "GetHTPasswdUser"
+      },
+      {
+        "name": "GetIdentityProvider"
       },
       {
         "name": "Kubeconfig"
@@ -18437,7 +18907,59 @@
         "name": "ListClusters"
       },
       {
+        "name": "ListHTPasswdUsers"
+      },
+      {
+        "name": "ListIdentityProviders"
+      },
+      {
         "name": "MintToken"
+      },
+      {
+        "name": "UpdateHTPasswdUser"
+      },
+      {
+        "name": "VerifyOfflineToken",
+        "doc": "VerifyOfflineToken reports whether token is one `rosa login` can exchange"
+      },
+      {
+        "name": "VerifyToken",
+        "doc": "VerifyToken reports whether id is the id of an access token that was"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "IdentityProviders",
+        "doc": "IdentityProviders is where the users of a cluster come from.",
+        "operations": [
+          {
+            "name": "CreateHTPasswdUser"
+          },
+          {
+            "name": "CreateIdentityProvider"
+          },
+          {
+            "name": "DeleteHTPasswdUser"
+          },
+          {
+            "name": "DeleteIdentityProvider"
+          },
+          {
+            "name": "GetHTPasswdUser"
+          },
+          {
+            "name": "GetIdentityProvider"
+          },
+          {
+            "name": "ListHTPasswdUsers"
+          },
+          {
+            "name": "ListIdentityProviders"
+          },
+          {
+            "name": "UpdateHTPasswdUser"
+          }
+        ]
       }
     ],
     "providers": {}
@@ -20501,22 +21023,36 @@
     "interface": "ResourceManager",
     "operations": [
       {
+        "name": "CreateLien",
+        "doc": "CreateLien puts a lien on the project in.Parent names."
+      },
+      {
         "name": "CreateProject",
         "doc": "CreateProject registers an ACTIVE project. The id stays reserved after"
       },
       {
+        "name": "DeleteLien"
+      },
+      {
         "name": "DeleteProject",
-        "doc": "DeleteProject moves the project to DELETE_REQUESTED. It is idempotent."
+        "doc": "DeleteProject moves the project to DELETE_REQUESTED. It is idempotent. A"
       },
       {
         "name": "GetAncestry",
         "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
+        "name": "GetLien"
+      },
+      {
         "name": "GetOperation"
       },
       {
         "name": "GetProject"
+      },
+      {
+        "name": "ListLiens",
+        "doc": "ListLiens returns the liens of the project parent names, oldest first."
       },
       {
         "name": "ListProjects",
@@ -21082,6 +21618,32 @@
           {
             "name": "RegisterForDeployment",
             "doc": "RegisterForDeployment registers a namespace a template deployment uses."
+          }
+        ]
+      },
+      {
+        "name": "Catalog",
+        "doc": "Catalog is what Azure publishes about its resource providers: their types",
+        "operations": [
+          {
+            "name": "CheckAPIVersion",
+            "doc": "CheckAPIVersion refuses a request for a type with an api-version Azure"
+          },
+          {
+            "name": "GetProvider",
+            "doc": "GetProvider returns one resource provider, false when Azure has none of"
+          },
+          {
+            "name": "InitialState",
+            "doc": "InitialState returns the spelling Azure uses for a namespace and the state"
+          },
+          {
+            "name": "LatestAPIVersion",
+            "doc": "LatestAPIVersion returns the newest stable api-version of a full type,"
+          },
+          {
+            "name": "ListProviders",
+            "doc": "ListProviders returns every resource provider, ordered by namespace."
           }
         ]
       }
@@ -23288,12 +23850,20 @@
             "doc": "ListGen2Functions returns every 2nd gen function, ordered by name."
           },
           {
+            "name": "ListRuntimes",
+            "doc": "ListRuntimes lists the language runtimes of both generations."
+          },
+          {
             "name": "PutGen1Metadata",
             "doc": "PutGen1Metadata is the last step of a 1st gen create. It fills in what the"
           },
           {
             "name": "UpdateGen2Function",
             "doc": "UpdateGen2Function merges fn into the function under mask and redeploys"
+          },
+          {
+            "name": "ValidateGen1Function",
+            "doc": "ValidateGen1Function applies the rules of a 1st gen create to the runtime"
           }
         ]
       },
@@ -24514,6 +25084,10 @@
             "doc": "CreateBlobSnapshot captures an immutable snapshot (Snapshot Blob,"
           },
           {
+            "name": "DeleteBlobSnapshot",
+            "doc": "DeleteBlobSnapshot removes one snapshot and nothing else (Delete Blob,"
+          },
+          {
             "name": "DeleteBlobSnapshots",
             "doc": "DeleteBlobSnapshots applies the Azure delete-snapshots directive"
           },
@@ -25520,6 +26094,10 @@
         "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
       },
       {
+        "name": "CreateOrUpdateFirewallRule",
+        "doc": "CreateOrUpdateFirewallRule creates or replaces a rule and reports"
+      },
+      {
         "name": "CreateOrUpdateIntegrationRuntime",
         "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
       },
@@ -25536,6 +26114,10 @@
         "doc": "DeleteBigDataPool deletes a Spark pool."
       },
       {
+        "name": "DeleteFirewallRule",
+        "doc": "DeleteFirewallRule deletes a rule."
+      },
+      {
         "name": "DeleteIntegrationRuntime",
         "doc": "DeleteIntegrationRuntime deletes an integration runtime."
       },
@@ -25550,6 +26132,10 @@
       {
         "name": "GetBigDataPool",
         "doc": "GetBigDataPool returns one Spark pool."
+      },
+      {
+        "name": "GetFirewallRule",
+        "doc": "GetFirewallRule returns one rule."
       },
       {
         "name": "GetIntegrationRuntime",
@@ -25572,6 +26158,10 @@
         "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
       },
       {
+        "name": "ListFirewallRules",
+        "doc": "ListFirewallRules returns the rules of a workspace, ordered by name."
+      },
+      {
         "name": "ListIntegrationRuntimes",
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
@@ -25586,6 +26176,10 @@
       {
         "name": "PauseSQLPool",
         "doc": "PauseSQLPool pauses a SQL pool."
+      },
+      {
+        "name": "ReplaceAllFirewallRules",
+        "doc": "ReplaceAllFirewallRules replaces every rule of a workspace by rules,"
       },
       {
         "name": "ResumeSQLPool",
@@ -25640,6 +26234,32 @@
           {
             "name": "ListBigDataPools",
             "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "FirewallRules",
+        "doc": "FirewallRules manages the IP firewall rules of a workspace: the public",
+        "operations": [
+          {
+            "name": "CreateOrUpdateFirewallRule",
+            "doc": "CreateOrUpdateFirewallRule creates or replaces a rule and reports"
+          },
+          {
+            "name": "DeleteFirewallRule",
+            "doc": "DeleteFirewallRule deletes a rule."
+          },
+          {
+            "name": "GetFirewallRule",
+            "doc": "GetFirewallRule returns one rule."
+          },
+          {
+            "name": "ListFirewallRules",
+            "doc": "ListFirewallRules returns the rules of a workspace, ordered by name."
+          },
+          {
+            "name": "ReplaceAllFirewallRules",
+            "doc": "ReplaceAllFirewallRules replaces every rule of a workspace by rules,"
           }
         ]
       },

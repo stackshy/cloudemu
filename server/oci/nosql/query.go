@@ -3,6 +3,7 @@ package nosql
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
@@ -17,7 +18,7 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, rt route) {
 
 		return
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown query sub-resource "+rt.ID)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown query sub-resource "+rt.ID))
 		return
 	}
 
@@ -39,12 +40,12 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.Statement == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "statement is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "statement is required"))
 		return
 	}
 

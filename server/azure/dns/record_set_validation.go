@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -15,7 +16,7 @@ func writeAddressError(w http.ResponseWriter, err error) bool {
 		return false
 	}
 
-	azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+	azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonBadRequest))
 
 	return true
 }

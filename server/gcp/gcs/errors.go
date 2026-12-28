@@ -11,7 +11,10 @@ import (
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-const reasonConflict = "conflict"
+const (
+	reasonConflict   = "conflict"
+	reasonParseError = "parseError"
+)
 
 // errorTable holds the answers of the JSON API that differ from the shared ones.
 // Cloud Storage refuses to delete a bucket in use with 409, not 412.
@@ -22,6 +25,7 @@ func errorTable() wire.Table[gcprest.Entry] {
 
 	for status, names := range map[int][]string{
 		http.StatusBadRequest: {
+			reasonParseError,
 			storagedriver.GCSReasonEncryptedWithCustomerKey,
 			storagedriver.GCSReasonNotEncryptedWithCustomerKey,
 			storagedriver.GCSReasonCustomerKeyIncorrect,
@@ -34,7 +38,8 @@ func errorTable() wire.Table[gcprest.Entry] {
 			storagedriver.GCSReasonRetentionPolicyNotMet,
 			storagedriver.GCSReasonObjectUnderActiveHold,
 		},
-		http.StatusConflict: {storagedriver.GCSReasonNotEmpty},
+		http.StatusRequestedRangeNotSatisfiable: {gcsxml.ReasonRange},
+		http.StatusConflict:                     {storagedriver.GCSReasonNotEmpty},
 		http.StatusPreconditionFailed: {
 			storagedriver.GCSReasonConditionNotMet,
 			storagedriver.GCSReasonSoftDeletePolicyNotSet,
@@ -56,29 +61,15 @@ func errorTable() wire.Table[gcprest.Entry] {
 	})
 }
 
-func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	gcprest.WriteError(gcprest.Legacy(w), status, reason, msg)
-}
-
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.HTTP, e.Reason, cerrors.Message(err))
+	gcprest.WriteCErrFrom(gcprest.Legacy(w), errorTable(), err)
 }
 
 // isXMLRequest reports whether r is for the XML API, which serves
 // /{bucket}/{object}. Everything else is the JSON API.
 func isXMLRequest(r *http.Request) bool { return !strings.HasPrefix(r.URL.Path, jsonAPIPrefix) }
 
-// writeReadError writes an error of an object read, which both APIs serve.
-func writeReadError(w http.ResponseWriter, r *http.Request, status int, reason, msg string) {
-	if isXMLRequest(r) {
-		gcsxml.WriteError(w, status, gcsxml.CodeOf(status), msg)
-		return
-	}
-
-	writeError(w, status, reason, msg)
-}
-
+// writeReadErr writes an error of an object read, which both APIs serve.
 func writeReadErr(w http.ResponseWriter, r *http.Request, err error) {
 	if isXMLRequest(r) {
 		gcsxml.WriteCErr(w, err)

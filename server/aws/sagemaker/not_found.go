@@ -63,5 +63,5 @@ func notFoundValidation(err error) string {
 }
 
 func writeNotFoundAsValidation(w http.ResponseWriter, err error) {
-	awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", notFoundValidation(err))
+	awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, notFoundValidation(err)))
 }

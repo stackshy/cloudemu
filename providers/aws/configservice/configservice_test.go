@@ -85,8 +85,8 @@ func TestStartRecorderWithoutChannelFails(t *testing.T) {
 
 	err := m.StartConfigurationRecorder(context.Background(), "default")
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoAvailableDeliveryChannel {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoAvailableDeliveryChannel {
 		t.Fatalf("want NoAvailableDeliveryChannelException, got %v", err)
 	}
 }
@@ -99,8 +99,8 @@ func TestSecondDistinctRecorderRejected(t *testing.T) {
 		Name: "other", RoleARN: "arn:aws:iam::123456789012:role/config",
 	})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExMaxNumberOfConfigurationRecordersExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExMaxNumberOfConfigurationRecordersExceeded {
 		t.Fatalf("want MaxNumberOfConfigurationRecordersExceededException, got %v", err)
 	}
 }
@@ -111,8 +111,8 @@ func TestSecondDistinctChannelRejected(t *testing.T) {
 
 	err := m.PutDeliveryChannel(context.Background(), driver.DeliveryChannel{Name: "other", S3BucketName: "b"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExMaxNumberOfDeliveryChannelsExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExMaxNumberOfDeliveryChannelsExceeded {
 		t.Fatalf("want MaxNumberOfDeliveryChannelsExceededException, got %v", err)
 	}
 }
@@ -122,8 +122,8 @@ func TestDescribeMissingRecorder(t *testing.T) {
 
 	_, err := m.DescribeConfigurationRecorders(context.Background(), []string{"nope"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoSuchConfigurationRecorder {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoSuchConfigurationRecorder {
 		t.Fatalf("want NoSuchConfigurationRecorderException, got %v", err)
 	}
 }
@@ -182,8 +182,8 @@ func TestPutEvaluationsUnknownToken(t *testing.T) {
 
 	_, err := m.PutEvaluations(context.Background(), "ghost", nil, false)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidResultToken {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidResultToken {
 		t.Fatalf("want InvalidResultTokenException, got %v", err)
 	}
 }
@@ -194,8 +194,8 @@ func TestInvalidNextToken(t *testing.T) {
 
 	_, _, err := m.ListConfigurationRecorders(context.Background(), driver.Page{NextToken: "not-a-number"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidNextToken {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidNextToken {
 		t.Fatalf("want InvalidNextTokenException, got %v", err)
 	}
 }
@@ -382,8 +382,8 @@ func TestRemediationValidatesBeforeMutate(t *testing.T) {
 		{ConfigRuleName: "ghost", TargetID: "AWS-Doc", TargetType: "SSM_DOCUMENT"},
 	})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoSuchConfigRule {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoSuchConfigRule {
 		t.Fatalf("want NoSuchConfigRuleException, got %v", err)
 	}
 
@@ -396,12 +396,12 @@ func TestRemediationValidatesBeforeMutate(t *testing.T) {
 func apiException(t *testing.T, err error) string {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("want *driver.APIError, got %v", err)
+		t.Fatalf("want *cerrors.Error, got %v", err)
 	}
 
-	return apiErr.Exception
+	return apiErr.Reason
 }
 
 // TestConcurrentRecorderCreateRaceDistinctNames stresses the single-recorder cap

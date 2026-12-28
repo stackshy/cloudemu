@@ -234,10 +234,10 @@ func (m *Mock) storeEvents(
 	})
 
 	dims := map[string]string{"LogGroupName": groupName}
-	m.emitMetric("IncomingLogEvents", float64(len(events)), "Count", dims)
-	m.emitMetric("IncomingBytes", float64(totalBytes), "Bytes", dims)
+	m.emitMetric(ctx, "IncomingLogEvents", float64(len(events)), "Count", dims)
+	m.emitMetric(ctx, "IncomingBytes", float64(totalBytes), "Bytes", dims)
 
-	m.evaluateMetricFilters(g, events)
+	m.evaluateMetricFilters(ctx, g, events)
 	m.deliverToSubscriptions(ctx, g, streamName, copied)
 	m.publishLiveTail(groupName, streamName, copied)
 

@@ -101,7 +101,7 @@ func signedURLKeyChange(w http.ResponseWriter, r *http.Request, action string) f
 	if action == actionDeleteSignedURLKey {
 		name := r.URL.Query().Get("keyName")
 		if name == "" {
-			gcprest.WriteError(w, http.StatusBadRequest, "required", "Required parameter 'keyName' is missing.")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required parameter 'keyName' is missing."))
 			return nil
 		}
 
@@ -230,7 +230,7 @@ func stripClientKeyNames(body map[string]any) {
 func (h *Handler) backendServiceSignedURLKey(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 
@@ -317,7 +317,7 @@ type cacheInvalidationRule struct {
 func (h *Handler) invalidateURLMapCache(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 

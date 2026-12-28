@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -40,31 +41,31 @@ func TestErrorsGolden(t *testing.T) {
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
 	pair("notImplemented", func(w http.ResponseWriter, r *http.Request) { notImplemented(w) })
 	pair("writeError 400 BadRequestException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "BadRequestException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 ForbiddenException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "ForbiddenException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, "ForbiddenException", servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 NotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "NotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 BadRequestException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "BadRequestException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 ConflictException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "ConflictException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 413 BadRequestException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 413, "BadRequestException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonImportTooLarge, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 413 RequestEntityTooLargeException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 413, "RequestEntityTooLargeException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, awsjson.ReasonTooLarge, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 ApiGatewayException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "ApiGatewayException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 502 ApiGatewayException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 502, "ApiGatewayException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Internal, "ApiGatewayException", servetest.ErrorGoldenMessage))
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

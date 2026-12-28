@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -27,8 +28,8 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 	// INVALID_ARGUMENT. Defaulting a missing format to DOCKER (as this handler
 	// once did) masked that client error.
 	if !isKnownFormat(string(body.Format)) {
-		gcprest.WriteError(w, http.StatusBadRequest, "required",
-			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
+			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)"))
 
 		return
 	}
@@ -144,10 +145,12 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request, rt *r
 
 	repos = filterRepositories(rt, repos, r.URL.Query().Get("filter"))
 
-	page, err := pagination.PaginateSorted(repos, repoLess(rt, r.URL.Query().Get("orderBy")),
+	pos, order := repoOrder(rt, r.URL.Query().Get("orderBy"))
+
+	page, err := pagination.KeyedPage(repos, pos, order,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return
 	}
 
@@ -216,26 +219,22 @@ func nameMatches(full, want string) bool {
 	return full == want
 }
 
-// repoLess builds the less func for the v1 List `orderBy` query param. Supported
+// repoOrder returns the order for the v1 List `orderBy` query param. Supported
 // keys are name (default), createTime, updateTime, each with an optional " desc".
 // createTime/updateTime are only second-granular, so equal primary keys fall back
-// to the unique repository name, giving a total order that is stable across calls
-// (m.repos.All() has randomized map iteration order) and safe for offset paging.
-func repoLess(rt *route, orderBy string) func(a, b crdriver.Repository) bool {
+// to the unique repository name.
+func repoOrder(rt *route, orderBy string) (pos func(crdriver.Repository) []string, order func(a, b []string) int) {
 	field, desc := parseOrderBy(orderBy)
 
-	return func(a, b crdriver.Repository) bool {
-		ka, kb := repoSortKey(rt, field, &a), repoSortKey(rt, field, &b)
-		if ka == kb {
-			ka, kb = repoName(a.Name), repoName(b.Name)
-		}
-
-		if desc {
-			return ka > kb
-		}
-
-		return ka < kb
+	pos = func(r crdriver.Repository) []string {
+		return []string{repoSortKey(rt, field, &r), repoName(r.Name)}
 	}
+
+	if desc {
+		return pos, pagination.Descending
+	}
+
+	return pos, pagination.Ascending
 }
 
 // parseOrderBy splits an orderBy clause into its field and descending flag.
@@ -270,7 +269,7 @@ func repoSortKey(rt *route, field string, r *crdriver.Repository) string {
 func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *route) {
 	updater, ok := h.registry.(repositoryUpdater)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "repository patch unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "repository patch unsupported"))
 		return
 	}
 
@@ -427,11 +426,11 @@ func (h *Handler) listDockerImages(w http.ResponseWriter, r *http.Request, rt *r
 func paginateImages(
 	w http.ResponseWriter, r *http.Request, images []crdriver.ImageDetail,
 ) (pagination.Page[crdriver.ImageDetail], bool) {
-	page, err := pagination.PaginateSorted(images,
-		func(a, b crdriver.ImageDetail) bool { return a.Digest < b.Digest },
+	page, err := pagination.KeyedPage(images,
+		func(v crdriver.ImageDetail) []string { return []string{v.Digest} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return page, false
 	}
 

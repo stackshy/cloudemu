@@ -17,10 +17,6 @@ func errorTable() wire.Table[azurestorage.Entry] {
 	}})
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	azurestorage.WriteError(w, status, code, msg)
-}
-
 // writeErr maps CloudEmu canonical errors to Azure Queue HTTP errors.
 func writeErr(w http.ResponseWriter, err error) {
 	azurestorage.WriteCErr(w, errorTable(), err)

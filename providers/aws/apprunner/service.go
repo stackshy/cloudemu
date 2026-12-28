@@ -114,7 +114,7 @@ func (m *Mock) CreateService(ctx context.Context, in *driver.CreateServiceInput)
 	m.services.Set(arn, svc)
 	m.beginOperation(arn)
 	m.createLogGroups(ctx, &svc)
-	m.publishServiceMetrics(&svc)
+	m.publishServiceMetrics(ctx, &svc)
 
 	return m.serviceResult(&svc), nil
 }

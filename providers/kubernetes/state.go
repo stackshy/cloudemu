@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // ClusterState is the in-memory backing store for one Kubernetes cluster's
@@ -166,7 +167,7 @@ type ClusterState struct {
 	// flavor selects the served API surface. FlavorOpenShift additionally
 	// registers the *.openshift.io groups and seeds the OpenShift identity
 	// singletons; FlavorKubernetes (the default) serves only upstream groups.
-	flavor Flavor
+	flavor k8sdriver.Flavor
 
 	// oauthTokens maps a minted OAuth access token to the username it was
 	// issued for, so `oc whoami` (GET users/~) can resolve the caller. Only
@@ -178,8 +179,10 @@ type ClusterState struct {
 	// created the cluster and its name there (SetClusterOwner). All three pick
 	// how the authenticate stage treats a request. Guarded by mu.
 	token        string
-	distribution Distribution
+	distribution k8sdriver.Distribution
 	name         string
+	// signIn is how the users of an AKS cluster sign in. Guarded by mu.
+	signIn k8sdriver.SignIn
 
 	// Per-resource Watch broadcasters. Writes publish on them and
 	// APIServer.Watch subscribes.
@@ -205,7 +208,7 @@ const firstClusterIPOffset uint32 = 1
 // cluster.
 func newClusterState(
 	clock config.Clock, admissionEnabled bool, admissionClient outbound.Client, lifecycleProgression bool, nodeCount int,
-	flavor Flavor,
+	flavor k8sdriver.Flavor,
 ) *ClusterState {
 	if admissionClient == nil {
 		admissionClient = outbound.New(defaultAdmissionTimeout, outbound.WithMaxResponseBytes(maxAdmissionResponse))
@@ -218,7 +221,7 @@ func newClusterState(
 	// OpenShift is a superset: it serves the upstream groups plus the
 	// *.openshift.io groups. Kubernetes clusters get only the upstream set.
 	defs := registeredResources()
-	if flavor == FlavorOpenShift {
+	if flavor == k8sdriver.FlavorOpenShift {
 		defs = concat(defs, openshiftRegistryDefs())
 	}
 
@@ -246,7 +249,7 @@ func newClusterState(
 		admissionClient:      admissionClient,
 		oauthTokens:          make(map[string]string),
 		token:                newClusterToken(),
-		distribution:         DistributionUpstream,
+		distribution:         k8sdriver.DistributionUpstream,
 		wNamespaces:          newBroadcaster(),
 		wConfigMaps:          newBroadcaster(),
 		wPods:                newBroadcaster(),
@@ -290,7 +293,7 @@ func newClusterState(
 
 	// OpenShift-flavored clusters boot with the identity singletons a real
 	// cluster always has (ClusterVersion "version", Infrastructure "cluster").
-	if flavor == FlavorOpenShift {
+	if flavor == k8sdriver.FlavorOpenShift {
 		s.seedOpenShiftSingletonsLocked()
 		s.backfillProjectsLocked()
 	}

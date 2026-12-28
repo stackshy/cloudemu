@@ -102,6 +102,7 @@ func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscription
 		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
 		Etag:           idgen.GenerateID("etag-"),
 		FreeformTags:   maps.Clone(spec.FreeformTags),
+		DefinedTags:    cloneDefinedTags(spec.DefinedTags),
 	}
 
 	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
@@ -198,6 +199,10 @@ func (m *Mock) UpdateSubscription(_ context.Context, id string, patch driver.OCI
 
 		if patch.FreeformTags != nil {
 			sub.FreeformTags = maps.Clone(patch.FreeformTags)
+		}
+
+		if patch.DefinedTags != nil {
+			sub.DefinedTags = cloneDefinedTags(patch.DefinedTags)
 		}
 
 		return nil

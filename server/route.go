@@ -56,7 +56,7 @@ type Route struct {
 	Auth AuthScheme
 	// APIVersion says which api-version an Azure route asks for.
 	APIVersion APIVersionRule
-	// Mount hands the requests under Match.PathPrefix to another server. They
+	// Mount hands the requests under Match.PathPrefix or Match.Template to another server. They
 	// go through that server's stages, and through none of this one: neither
 	// its normalizers nor its gates see them. See Mounted.
 	Mount *Server
@@ -125,6 +125,9 @@ type Match struct {
 	// ARM is the innermost /providers/{namespace}/{type} pair of an Azure
 	// Resource Manager path.
 	ARM *ARMType
+	// GRPCService is the full name of a gRPC service. The route takes the calls
+	// of that service and no HTTP request (see GRPCCall).
+	GRPCService string
 	// Methods are the HTTP methods the route serves; empty serves every method.
 	Methods []string
 	// Query lists URL query parameters the request must carry. An empty value

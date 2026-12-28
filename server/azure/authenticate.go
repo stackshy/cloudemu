@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -20,7 +21,16 @@ import (
 // Azure audience, an un-expired "exp" on the provider's clock and a principal
 // claim) and NOT the signature. It only reads the Authorization header, so the
 // request body is left untouched for the handler.
-type bearerAuthenticator struct{ tokens iamdriver.AzureTokens }
+type bearerAuthenticator struct {
+	tokens iamdriver.AzureTokens
+	// audiences are the resources of a service that has its own: a token for
+	// another Azure service is refused there. Such a token may also name the
+	// host the request was sent to.
+	audiences []string
+	// token is the token to check when the caller sends it elsewhere than in
+	// a Bearer header.
+	token string
+}
 
 func newBearerAuthenticator(tokens iamdriver.AzureTokens) bearerAuthenticator {
 	return bearerAuthenticator{tokens: tokens}
@@ -32,7 +42,11 @@ func (bearerAuthenticator) Scope(*http.Request, *server.Call) error { return nil
 
 // Authenticate implements server.Authenticator.
 func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
-	token, ok := bearerToken(r)
+	token, ok := a.token, a.token != ""
+	if !ok {
+		token, ok = bearerToken(r)
+	}
+
 	if !ok {
 		// Storage tells a request with no credentials from one with a scheme
 		// it does not accept.
@@ -44,7 +58,13 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, reason, "Request is missing a Bearer authentication token")
 	}
 
-	p, err := a.tokens.VerifyToken(token, r.Host)
+	host := r.Host
+
+	p, err := a.tokens.VerifyToken(token, host)
+	if err == nil && len(a.audiences) > 0 {
+		err = checkAudience(a.tokens, token, append(slices.Clone(a.audiences), "https://"+host)...)
+	}
+
 	if err != nil {
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, azurestorage.ReasonBadToken, cerrors.Message(err))
 	}
@@ -52,6 +72,22 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 	ctx := authctx.WithAzurePrincipal(r.Context(), authctx.AzurePrincipal{ObjectID: p.ObjectID, AppID: p.AppID, TenantID: p.TenantID})
 
 	return authctx.WithCaller(ctx, callerOf(p.ObjectID, p.AppID)), nil
+}
+
+// checkAudience reports whether token is for one of the resources audiences,
+// with or without a slash at the end.
+func checkAudience(tokens iamdriver.AzureTokens, token string, audiences ...string) error {
+	var err error
+
+	for _, aud := range audiences {
+		for _, form := range []string{aud, aud + "/"} {
+			if _, err = tokens.VerifyTokenFor(token, form); err == nil {
+				return nil
+			}
+		}
+	}
+
+	return err
 }
 
 // callerOf is the caller behind a token: the signed-in user, or the
@@ -81,4 +117,17 @@ func bearerToken(r *http.Request) (string, bool) {
 	}
 
 	return token, true
+}
+
+// handlerAs returns the handler of c as a T, with the property overlay around
+// it taken off.
+func handlerAs[T any](c *server.Call) (h T, ok bool) {
+	inner := c.Handler
+	if o, wrapped := inner.(*overlayHandler); wrapped {
+		inner = o.Handler
+	}
+
+	h, ok = inner.(T)
+
+	return h, ok
 }

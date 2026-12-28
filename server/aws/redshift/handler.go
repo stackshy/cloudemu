@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -73,20 +72,20 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 type clusterGroupManager interface {
 	CreateClusterParameterGroup(
 		ctx context.Context, name, family, description string, tags map[string]string,
-	) (*redshiftprovider.ParameterGroup, error)
-	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
+	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftParameterGroup, error)
 	DeleteClusterParameterGroup(ctx context.Context, name string) error
 	ModifyClusterParameterGroup(
 		ctx context.Context, name string, params []rdbdriver.Parameter,
-	) (*redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
 	DescribeClusterParameters(ctx context.Context, name string) ([]rdbdriver.Parameter, error)
 	ResetClusterParameterGroup(
 		ctx context.Context, name string, paramNames []string, resetAll bool,
-	) (*redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
 	CreateClusterSubnetGroup(
 		ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
-	) (*redshiftprovider.SubnetGroup, error)
-	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]redshiftprovider.SubnetGroup, error)
+	) (*rdbdriver.RedshiftSubnetGroup, error)
+	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftSubnetGroup, error)
 	DeleteClusterSubnetGroup(ctx context.Context, name string) error
 }
 

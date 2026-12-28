@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
@@ -34,7 +35,7 @@ func writeKMSErr(w http.ResponseWriter, err error) {
 var resourceIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
 
 func invalidArg(w http.ResponseWriter, msg string) {
-	gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 }
 
 // maskHas reports whether an update mask names any of the given field aliases.

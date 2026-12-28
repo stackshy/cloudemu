@@ -323,6 +323,7 @@ func ociTopicCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 		CreateTopicDetails: ons.CreateTopicDetails{
 			Name: common.String("rt-topic"), CompartmentId: tenancy, Description: common.String("round trip topic"),
 			FreeformTags: map[string]string{"env": "prod"},
+			DefinedTags:  map[string]map[string]interface{}{"ops": {"tier": "gold"}},
 		},
 		RequestMetadata: ociNoRetry(),
 	})
@@ -334,6 +335,7 @@ func ociTopicCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 		CreateSubscriptionDetails: ons.CreateSubscriptionDetails{
 			TopicId: topic.TopicId, CompartmentId: tenancy, Protocol: common.String("EMAIL"), Endpoint: common.String("rt@example.com"),
 			FreeformTags: map[string]string{"kind": "mail"},
+			DefinedTags:  map[string]map[string]interface{}{"ops": {"tier": "mail"}},
 		},
 		RequestMetadata: ociNoRetry(),
 	})
@@ -356,12 +358,14 @@ func ociTopicCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error
 
 func ociTopicWant() servetest.Observed {
 	return servetest.Observed{
-		"subscription.endpoint":          `"rt@example.com"`,
-		"subscription.freeformTags.kind": `"mail"`,
-		"subscription.lifecycleState":    `"PENDING"`,
-		"subscription.protocol":          `"EMAIL"`,
-		"topic.description":              `"round trip topic"`,
-		"topic.freeformTags.env":         `"prod"`,
+		"subscription.definedTags.ops.tier": `"mail"`,
+		"subscription.endpoint":             `"rt@example.com"`,
+		"subscription.freeformTags.kind":    `"mail"`,
+		"subscription.lifecycleState":       `"PENDING"`,
+		"subscription.protocol":             `"EMAIL"`,
+		"topic.definedTags.ops.tier":        `"gold"`,
+		"topic.description":                 `"round trip topic"`,
+		"topic.freeformTags.env":            `"prod"`,
 	}
 }
 

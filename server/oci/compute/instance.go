@@ -30,7 +30,7 @@ const preemptionTerminate = "TERMINATE"
 // on the resource itself as POST /instances/{id}?action=…, not under /actions.
 func (h *Handler) serveInstance(w http.ResponseWriter, r *http.Request, rt route) {
 	if rt.Sub != "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 		return
 	}
 
@@ -56,21 +56,17 @@ func (h *Handler) launchInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.Shape == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "shape is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "shape is required"))
 		return
 	}
 
 	if problem := h.launchProblem(&req); problem != "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, problem)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, problem))
 		return
 	}
 
@@ -78,8 +74,7 @@ func (h *Handler) launchInstance(w http.ResponseWriter, r *http.Request) {
 
 	imageID := firstNonEmpty(req.ImageID, source.ID)
 	if imageID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"imageId or sourceDetails is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "imageId or sourceDetails is required"))
 
 		return
 	}
@@ -313,7 +308,7 @@ func sortInstances(w http.ResponseWriter, r *http.Request, items []instanceRespo
 	case sortByDisplayName:
 		less = func(a, b *instanceResponse) bool { return a.DisplayName < b.DisplayName }
 	default:
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "sortBy must be TIMECREATED or DISPLAYNAME")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortBy must be TIMECREATED or DISPLAYNAME"))
 		return false
 	}
 
@@ -323,7 +318,7 @@ func sortInstances(w http.ResponseWriter, r *http.Request, items []instanceRespo
 	case sortDesc:
 		sort.SliceStable(items, func(i, j int) bool { return less(&items[j], &items[i]) })
 	default:
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "sortOrder must be ASC or DESC")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortOrder must be ASC or DESC"))
 		return false
 	}
 
@@ -397,7 +392,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, id stri
 	}
 
 	if problem := h.updateShapeProblem(inst.InstanceType, &req); problem != "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, problem)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, problem))
 		return
 	}
 
@@ -492,14 +487,14 @@ func (h *Handler) applyInstanceDetails(id string, req *updateInstanceRequest) er
 func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, id string) {
 	action := strings.ToUpper(r.URL.Query().Get("action"))
 	if action == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "action is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "action is required"))
 		return
 	}
 
 	run, ok := h.actionFor(action)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"instance action "+action+" is not emulated; use START, STOP, SOFTSTOP, RESET or SOFTRESET")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"instance action "+action+" is not emulated; use START, STOP, SOFTSTOP, RESET or SOFTRESET"))
 
 		return
 	}

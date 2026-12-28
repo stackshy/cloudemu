@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -52,49 +51,49 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeReceiptErr driver.ErrMissingMessageGroupID", func(w http.ResponseWriter, r *http.Request) { writeReceiptErr(w, driver.ErrMissingMessageGroupID) })
 	reason("writeReceiptErr driver.ErrMissingParameter", func(w http.ResponseWriter, r *http.Request) { writeReceiptErr(w, driver.ErrMissingParameter) })
 	pair("awsjson.WriteError 400 InvalidAttributeName", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidAttributeName", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidAttributeName", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidAttributeValue", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidAttributeValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidAttributeValue", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidMessageContents", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidMessageContents", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidMessageContents", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 InvalidParameterValue", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "InvalidParameterValue", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterValue", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 MissingParameter", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "MissingParameter", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ReceiptHandleIsInvalid", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ReceiptHandleIsInvalid", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ReceiptHandleIsInvalid", servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeMoveTaskErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 400 UnknownOperationException", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 400, "UnknownOperationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeUnknownOperation, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteError 500 InternalError", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteError(w, 500, "InternalError", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 BatchEntryIdsNotDistinct AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "BatchEntryIdsNotDistinct", "AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeBatchIDsNotDistinct, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 EmptyBatchRequest AWS.SimpleQueueService.EmptyBatchRequest;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "EmptyBatchRequest", "AWS.SimpleQueueService.EmptyBatchRequest;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeEmptyBatchRequest, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 QueueDoesNotExist AWS.SimpleQueueService.NonExistentQueue;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "QueueDoesNotExist", "AWS.SimpleQueueService.NonExistentQueue;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 QueueNameExists QueueAlreadyExists;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "QueueNameExists", "QueueAlreadyExists;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 TooManyEntriesInBatchRequest AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "TooManyEntriesInBatchRequest", "AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeTooManyBatchEntries, servetest.ErrorGoldenMessage))
 	})
 	pair("awsjson.WriteErrorQueryCompat 400 UnsupportedOperation AWS.SimpleQueueService.UnsupportedOperation;Sender", func(w http.ResponseWriter, r *http.Request) {
-		awsjson.WriteErrorQueryCompat(w, 400, "UnsupportedOperation", "AWS.SimpleQueueService.UnsupportedOperation;Sender", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.FailedPrecondition, servetest.ErrorGoldenMessage))
 	})
 	pair("writeQueryError 400 Sender InvalidAction", func(w http.ResponseWriter, r *http.Request) {
 		writeQueryErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))

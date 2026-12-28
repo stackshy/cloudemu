@@ -2,7 +2,6 @@ package eks
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // requireInvalidArg fails unless err is InvalidArgument and mentions want.
@@ -37,12 +36,7 @@ func requireInvalidArg(t *testing.T, err error, want string) {
 func requireException(t *testing.T, err error, exception, want string) {
 	t.Helper()
 
-	var ex interface{ EKSException() string }
-	if !errors.As(err, &ex) {
-		t.Fatalf("expected %s, got %v", exception, err)
-	}
-
-	if name := ex.EKSException(); name != exception {
+	if name := cerrors.ReasonOf(err); name != exception {
 		t.Fatalf("exception = %s, want %s (%v)", name, exception, err)
 	}
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/services/aks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
@@ -70,7 +71,7 @@ func TestKubeconfig_RealURLWhenWired(t *testing.T) {
 		t.Fatalf("kubeconfig missing the cluster token %q:\n%s", token, kc)
 	}
 
-	if creds, _ := api.Credentials(uid); creds.Distribution != kubernetes.DistributionAKS || creds.Name != "c1" {
+	if creds, _ := api.Credentials(uid); creds.Distribution != k8sdriver.DistributionAKS || creds.Name != "c1" {
 		t.Fatalf("cluster owner = %+v, want AKS c1", creds)
 	}
 }

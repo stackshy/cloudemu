@@ -336,6 +336,32 @@ func (a *API) GetWebhook(ctx context.Context, rg string, registry string, name s
 		})
 }
 
+func (a *API) IssueAccessToken(ctx context.Context, holder driver.AzureTokenHolder) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.IssueAccessToken(ctx, holder)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "IssueAccessToken", CanFail: true},
+		func() map[string]any { return map[string]any{"holder": holder} },
+		func(ctx context.Context) (string, error) { return a.Mock.IssueAccessToken(ctx, holder) })
+}
+
+func (a *API) IssueRefreshToken(ctx context.Context, holder driver.AzureTokenHolder) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.IssueRefreshToken(ctx, holder)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "IssueRefreshToken", CanFail: true},
+		func() map[string]any { return map[string]any{"holder": holder} },
+		func(ctx context.Context) (string, error) { return a.Mock.IssueRefreshToken(ctx, holder) })
+}
+
 func (a *API) ListImages(ctx context.Context, repository string) ([]driver.ImageDetail, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

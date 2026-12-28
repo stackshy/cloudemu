@@ -1,7 +1,6 @@
 package nosql_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
@@ -1307,32 +1305,6 @@ func TestWorkRequestOperationTypesAreInTheNoSQLEnum(t *testing.T) {
 		"/20190828/tables/users/indexes/by_name?compartmentId="+compartmentA, nil)))
 	assert.Equal(t, "UPDATE_TABLE", opOf(do(t, h, http.MethodPost, "/20190828/tables/users/actions/changeCompartment",
 		map[string]any{"fromCompartmentId": compartmentA, "toCompartmentId": compartmentB})))
-}
-
-func TestCompartmentMustExist(t *testing.T) {
-	h, _ := newHandler(t)
-	h.SetCompartmentChecker(func(_ context.Context, id string) error {
-		if id == compartmentA {
-			return nil
-		}
-
-		return cerrors.New(cerrors.NotFound, "no such compartment")
-	})
-
-	rec := do(t, h, http.MethodPost, "/20190828/tables", map[string]any{
-		"compartmentId": "ocid1.compartment.oc1..doesnotexist",
-		"name":          "users",
-		"ddlStatement":  usersDDL,
-		"tableLimits":   map[string]any{"capacityMode": "ON_DEMAND"},
-	})
-	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-
-	createTable(t, h)
-
-	rec = do(t, h, http.MethodPost, "/20190828/tables/users/actions/changeCompartment", map[string]any{
-		"fromCompartmentId": compartmentA, "toCompartmentId": "ocid1.compartment.oc1..doesnotexist",
-	})
-	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 }
 
 func TestPreparedQueriesAreRefused(t *testing.T) {

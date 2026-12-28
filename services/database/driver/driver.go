@@ -340,6 +340,9 @@ type AccountAttributes struct {
 	// DisableKeyBasedMetadataWriteAccess mirrors the ARM property of the same
 	// name: when true, account keys cannot change databases or containers.
 	DisableKeyBasedMetadataWriteAccess bool
+	// DisableLocalAuth mirrors the ARM property of the same name: when true,
+	// the data plane takes Entra tokens only and refuses the account keys.
+	DisableLocalAuth bool
 	// PublicNetworkAccess mirrors the ARM property of the same name (Enabled /
 	// Disabled). Empty means the account uses Azure's Enabled default.
 	PublicNetworkAccess string

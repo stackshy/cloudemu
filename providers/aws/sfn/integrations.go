@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	stderrors "errors"
 	"fmt"
 	"reflect"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -73,12 +74,23 @@ func (m *Mock) integrations() asl.Integrations { return &integrations{m: m} }
 
 type integrations struct{ m *Mock }
 
+// taskCall returns the ctx of one call a task makes into a service, and the
+// function that ends the call and runs its side effects. Without it the
+// effects would wait for the end of the execution, or run under a lock of the
+// called service in a background run.
+func taskCall(ctx context.Context) (scoped context.Context, done func()) {
+	return lifecycle.Boundary(lifecycle.WithoutBoundary(ctx))
+}
+
 func (i *integrations) NewCallback(spec asl.CallbackSpec) asl.PendingTask {
 	return i.m.newPending(spec)
 }
 
 // CallService runs one request-response integration call.
 func (i *integrations) CallService(ctx context.Context, c asl.ServiceCall) (any, *asl.CallError) {
+	ctx, done := taskCall(ctx)
+	defer done()
+
 	switch c.Service {
 	case svcSQS:
 		return i.m.sqsCall(ctx, &c)
@@ -100,6 +112,9 @@ func (i *integrations) StartExecution(ctx context.Context, arn, name, input stri
 			Cause: "nested states:startExecution exceeded the maximum recursion depth"}
 	}
 
+	ctx, done := taskCall(ctx)
+	defer done()
+
 	exec, err := i.m.StartExecution(recursionguard.WithDepth(ctx, depth+1),
 		driver.StartExecutionInput{StateMachineArn: arn, Name: name, Input: input})
 	if err != nil {
@@ -112,6 +127,9 @@ func (i *integrations) StartExecution(ctx context.Context, arn, name, input stri
 // StopExecution aborts a child execution on behalf of a parent that was stopped
 // or timed out while waiting on it (.sync).
 func (i *integrations) StopExecution(ctx context.Context, arn, errCode, cause string) {
+	ctx, done := taskCall(ctx)
+	defer done()
+
 	_, _ = i.m.StopExecution(ctx, arn, errCode, cause)
 }
 
@@ -124,10 +142,8 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 	}
 
 	if run := i.m.runs.get(ed.gen); run != nil {
-		select {
-		case <-run.done:
-		case <-ctx.Done():
-			return asl.ChildOutcome{}, ctx.Err()
+		if waitErr := awaitRun(ctx, run); waitErr != nil {
+			return asl.ChildOutcome{}, waitErr
 		}
 	}
 
@@ -144,12 +160,24 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 	}, nil
 }
 
+// awaitRun waits until run ended, with the write scope of ctx parked.
+func awaitRun(ctx context.Context, run *runHandle) error {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-run.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // sfnCallError maps a Step Functions API error to the StepFunctions.<Name>Exception
 // error name an integration reports.
 func sfnCallError(err error) *asl.CallError {
-	var api *driver.APIError
-	if stderrors.As(err, &api) {
-		return &asl.CallError{Code: "StepFunctions." + exceptionName(api.Exception), Cause: api.Error()}
+	if ex := cerrors.ReasonOf(err); ex != "" {
+		return &asl.CallError{Code: "StepFunctions." + exceptionName(ex), Cause: err.Error()}
 	}
 
 	return &asl.CallError{Code: "States.TaskFailed", Cause: err.Error()}

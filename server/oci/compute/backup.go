@@ -35,8 +35,7 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, boot bool
 	}
 
 	if volumeID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			backupSourceField(boot)+" is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, backupSourceField(boot)+" is required"))
 
 		return
 	}
@@ -85,8 +84,7 @@ func (h *Handler) getBackup(w http.ResponseWriter, r *http.Request, id string, b
 	}
 
 	if h.isBootBackup(id) != boot {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"backup "+id+" is not a "+backupCollection(boot)+" member")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "backup "+id+" is not a "+backupCollection(boot)+" member"))
 
 		return
 	}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -38,7 +39,7 @@ func (h *Handler) createDynamicGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.TrimSpace(body.MatchingRule) == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "matchingRule is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "matchingRule is required"))
 		return
 	}
 

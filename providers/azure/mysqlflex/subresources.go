@@ -437,7 +437,7 @@ func (m *Mock) ListConfigurations(_ context.Context, server string) ([]rdsdriver
 // be running and have an active standby (HighAvailability enabled): real
 // Azure rejects a forced failover on a server with no standby to fail over to.
 // It stays available afterwards.
-func (m *Mock) FailoverInstance(_ context.Context, id string) error {
+func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -456,7 +456,7 @@ func (m *Mock) FailoverInstance(_ context.Context, id string) error {
 			"MySQL Flexible Server %q has no standby to fail over to; high availability is not enabled", id)
 	}
 
-	m.emitInstanceMetrics(id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return nil
 }

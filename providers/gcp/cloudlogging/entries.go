@@ -118,6 +118,13 @@ type pendingEntry struct {
 	entry         driver.GCPLogEntry
 }
 
+// RecordAuditEntry stores one Cloud Audit Log entry of a served request.
+//
+//cloudemu:nointercept the sink the server reports every request to; no Cloud Logging operation
+func (m *Mock) RecordAuditEntry(ctx context.Context, e *driver.GCPLogEntry) error {
+	return m.WriteEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
+}
+
 // WriteEntries validates and stores a batch. Without PartialSuccess one bad
 // entry rejects the whole request.
 func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
@@ -296,9 +303,7 @@ func truncateLabels(in map[string]string) map[string]string {
 
 func newInsertID() string {
 	b := make([]byte, insertIDBytes)
-	if _, err := rand.Read(b); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 36)
-	}
+	_, _ = rand.Read(b) // never fails
 
 	return hex.EncodeToString(b)
 }

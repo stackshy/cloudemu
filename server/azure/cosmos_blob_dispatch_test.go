@@ -29,6 +29,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -57,7 +58,7 @@ func newSharedStack(t *testing.T) *sharedStack {
 		},
 	}
 
-	armc, err := armcosmos.NewDatabaseAccountsClient("sub-1", fakeCred{}, &arm.ClientOptions{
+	armc, err := armcosmos.NewDatabaseAccountsClient("sub-1", sdkconfig.AzureCredential(), &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud:     myCloud,
 			Transport: ts.Client(),

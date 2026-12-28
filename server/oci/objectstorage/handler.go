@@ -83,13 +83,7 @@ const (
 
 // Error codes the handler raises itself.
 const (
-	codeInvalidParameter = "InvalidParameter"
-	codeIfMatchFailed    = "IfMatchFailed"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNotAuthorized    = "NotAuthenticated"
-	codeInvalidRange     = "InvalidRange"
+	codeIfMatchFailed = "IfMatchFailed"
 )
 
 // Extras is the OCI-only surface the portable storage driver cannot express:
@@ -158,11 +152,6 @@ type Handler struct {
 	store     driver.Bucket
 	extras    Extras
 	versioned driver.VersionedBucket
-
-	// checkCompartment fails when a compartment OCID does not exist. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns an Object Storage handler. work records the asynchronous copy;
@@ -172,19 +161,6 @@ func New(b driver.Bucket) *Handler {
 	versioned, _ := b.(driver.VersionedBucket)
 
 	return &Handler{store: b, extras: extras, versioned: versioned}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a bucket created
-// in, or moved to, a compartment that does not exist is rejected with
-// 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
-// skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Object Storage path.
@@ -300,13 +276,13 @@ func parseNamespaced(rt route, rem string) (route, bool) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed Object Storage path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed Object Storage path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired storage driver does not implement OCI namespaces and compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired storage driver does not implement OCI namespaces and compartments"))
 
 		return
 	}
@@ -344,7 +320,7 @@ func (h *Handler) namespaceOK(w http.ResponseWriter, r *http.Request, namespace 
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "namespace "+namespace+" not found")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "namespace "+namespace+" not found"))
 
 	return false
 }
@@ -399,7 +375,7 @@ func (h *Handler) serveBucket(w http.ResponseWriter, r *http.Request, rt *route)
 	case subReplicationPolicies, subReplicationSources:
 		notEmulated(w, r, "replication is not emulated; CloudEmu runs a single region")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Sub))
 	}
 }
 
@@ -431,17 +407,17 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 	case actionMakeWritable:
 		notEmulated(w, r, "makeBucketWritable is not emulated; replication never makes a bucket read-only here")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Rest)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Rest))
 	}
 }
 
 func notEmulated(w http.ResponseWriter, r *http.Request, msg string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, msg)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, msg))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-		r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }
 
 // errVersioningUnsupported reports a driver that keeps no version history.

@@ -120,7 +120,8 @@ func (*Handler) listMetricsConfigurations(w http.ResponseWriter, r *http.Request
 
 	token := r.URL.Query().Get("continuation-token")
 
-	page, err := pagination.Paginate(configs, token, metricsPageSize)
+	page, err := pagination.KeyedPage(configs,
+		func(c driver.MetricsConfiguration) []string { return []string{c.ID} }, pagination.Ascending, token, metricsPageSize)
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "The continuation token provided is incorrect"))
 		return

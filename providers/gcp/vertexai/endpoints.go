@@ -11,7 +11,7 @@ import (
 )
 
 //nolint:gocritic // cfg is passed by value to match the by-value Create* convention across the driver.
-func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*driver.Operation, *driver.Endpoint, error) {
+func (m *Mock) CreateEndpoint(ctx context.Context, cfg driver.EndpointConfig) (*driver.Operation, *driver.Endpoint, error) {
 	now := m.now()
 	// Endpoints carry a client-chosen numeric id (endpointId query param); the
 	// server assigns one only when the caller omits it. Terraform reads the
@@ -29,7 +29,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		Etag:         m.newEtag(),
 	}
 	m.endpoints.Set(name, ep)
-	m.emitMetric("endpoint/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "endpoint/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	return m.doneOp(cfg.Location, name, "CreateEndpoint", ep), ep.Clone(), nil
 }
@@ -184,7 +184,7 @@ func (m *Mock) UndeployModel(_ context.Context, endpoint, deployedModelID string
 // deterministic and adequate for exercising client serialization.
 //
 
-func (m *Mock) Predict(_ context.Context, req driver.PredictRequest) (*driver.PredictResponse, error) {
+func (m *Mock) Predict(ctx context.Context, req driver.PredictRequest) (*driver.PredictResponse, error) {
 	ep, ok := m.endpoints.Get(req.Endpoint)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", req.Endpoint)
@@ -197,7 +197,7 @@ func (m *Mock) Predict(_ context.Context, req driver.PredictRequest) (*driver.Pr
 			"Endpoint %q does not have any deployed models", req.Endpoint)
 	}
 
-	m.emitMetric("prediction/count", float64(len(req.Instances)), map[string]string{"endpoint": req.Endpoint})
+	m.emitMetric(ctx, "prediction/count", float64(len(req.Instances)), map[string]string{dimEndpoint: req.Endpoint})
 
 	resp := &driver.PredictResponse{
 		Predictions:      append([]any{}, req.Instances...),
@@ -209,12 +209,12 @@ func (m *Mock) Predict(_ context.Context, req driver.PredictRequest) (*driver.Pr
 	return resp, nil
 }
 
-func (m *Mock) RawPredict(_ context.Context, endpoint string, body []byte) ([]byte, error) {
+func (m *Mock) RawPredict(ctx context.Context, endpoint string, body []byte) ([]byte, error) {
 	if !m.endpoints.Has(endpoint) {
 		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", endpoint)
 	}
 
-	m.emitMetric("prediction/count", 1, map[string]string{"endpoint": endpoint})
+	m.emitMetric(ctx, "prediction/count", 1, map[string]string{dimEndpoint: endpoint})
 
 	out := make([]byte, len(body))
 	copy(out, body)

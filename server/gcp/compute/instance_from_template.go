@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // paramSourceTemplate is the instances.insert query parameter naming the
@@ -32,7 +34,7 @@ func (h *Handler) decodeInsert(
 		return false
 	}
 
-	properties, ok := h.templateProperties(w, rp.Project, ref)
+	properties, ok := h.templateProperties(w, r, rp.Project, ref)
 	if !ok {
 		return false
 	}
@@ -47,7 +49,7 @@ func (h *Handler) decodeInsert(
 	}
 
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -79,8 +81,8 @@ func mergePatchValue(target, patch any) any {
 
 // templateProperties returns the properties of the global or regional template
 // ref names, writing the error when there is none.
-func (h *Handler) templateProperties(w http.ResponseWriter, project, ref string) (map[string]any, bool) {
-	backend, ok := h.compute.(templateBackend)
+func (h *Handler) templateProperties(w http.ResponseWriter, r *http.Request, project, ref string) (map[string]any, bool) {
+	backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
 	if !ok {
 		writeNotImplemented(w, paramSourceTemplate)
 		return nil, false
@@ -88,9 +90,14 @@ func (h *Handler) templateProperties(w http.ResponseWriter, project, ref string)
 
 	tr := parseTemplateRef(project, ref)
 
-	t, found := findTemplate(backend, tr.project, tr.region, tr.name)
-	if !found {
+	t, err := findTemplate(r.Context(), backend, tr.project, tr.region, tr.name)
+	if cerrors.IsNotFound(err) {
 		writeResourceNotFound(w, templatePath(tr.project, tr.region, tr.name))
+		return nil, false
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return nil, false
 	}
 

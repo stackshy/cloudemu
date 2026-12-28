@@ -238,7 +238,8 @@ func TestAzureHandlerStateSurvivesRestore(t *testing.T) {
 		comp   = rg + "/providers/Microsoft.Insights/components/ai1"
 		lock   = rg + "/providers/Microsoft.Authorization/locks/lk1"
 		tagsAt = sub + "/providers/Microsoft.Resources/tags/default"
-		apiVer = "?api-version=2020-02-02"
+		// Newer than any known version: every resource type takes it.
+		apiVer = "?api-version=2099-01-01"
 	)
 
 	putRG := wireCall{http.MethodPut, rg + apiVer, `{"location":"eastus"}`}
@@ -361,10 +362,11 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 // before the restore and from one built afterwards.
 func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 	const (
-		subID  = "00000000-0000-0000-0000-0000000000ae"
-		sub    = "/subscriptions/" + subID
-		rg     = sub + "/resourceGroups/rg1"
-		apiVer = "?api-version=2023-05-01"
+		subID = "00000000-0000-0000-0000-0000000000ae"
+		sub   = "/subscriptions/" + subID
+		rg    = sub + "/resourceGroups/rg1"
+		// Newer than any known version: every resource type takes it.
+		apiVer = "?api-version=2099-01-01"
 		prov   = rg + "/providers/"
 		diag   = prov + "Microsoft.Storage/storageAccounts/sa1/providers/microsoft.insights/diagnosticSettings/ds1"
 	)
@@ -562,9 +564,10 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 // with the messages in their stores.
 func TestServiceBusSurvivesRestore(t *testing.T) {
 	const (
-		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ab/resourceGroups/rg1"
-		ns     = rg + "/providers/Microsoft.ServiceBus/namespaces/sbpersist"
-		apiVer = "?api-version=2024-01-01"
+		rg = "/subscriptions/00000000-0000-0000-0000-0000000000ab/resourceGroups/rg1"
+		ns = rg + "/providers/Microsoft.ServiceBus/namespaces/sbpersist"
+		// Newer than any known version: every resource type takes it.
+		apiVer = "?api-version=2099-01-01"
 	)
 
 	src := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-0000000000ab"))
@@ -606,7 +609,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 		synAPI = "?api-version=2021-06-01"
 	)
 
-	putRG := wireCall{http.MethodPut, rg + ehAPI, `{"location":"eastus"}`}
+	putRG := wireCall{http.MethodPut, rg + "?api-version=2021-04-01", `{"location":"eastus"}`}
 
 	src := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-0000000000ae"))
 	srcSrv := azureserver.NewFromProvider(src)
@@ -622,6 +625,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 		{http.MethodPost, ws + "/sqlPools/dw/pause" + synAPI, ``},
 		{http.MethodPut, ws + "/bigDataPools/spark" + synAPI, `{"location":"eastus","properties":{"nodeCount":3}}`},
 		{http.MethodPut, ws + "/integrationRuntimes/ir" + synAPI, `{"properties":{"type":"Managed"}}`},
+		{http.MethodPut, ws + "/firewallRules/fw" + synAPI, `{"properties":{"startIpAddress":"10.0.0.1","endIpAddress":"10.0.0.2"}}`},
 	})
 
 	dst := cloudemu.NewAzure()
@@ -633,6 +637,7 @@ func TestAzureEventHubSynapseSurviveRestore(t *testing.T) {
 		ns + ehAPI, ns + "/eventhubs/hub" + ehAPI, ns + "/eventhubs/hub/consumergroups/cg" + ehAPI,
 		ns + "/authorizationRules/send" + ehAPI,
 		ws + synAPI, ws + "/sqlPools/dw" + synAPI, ws + "/bigDataPools/spark" + synAPI, ws + "/integrationRuntimes/ir" + synAPI,
+		ws + "/firewallRules/fw" + synAPI,
 	})
 
 	keys := wireCall{method: http.MethodPost, path: ns + "/authorizationRules/send/listKeys" + ehAPI}

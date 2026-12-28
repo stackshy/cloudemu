@@ -12,7 +12,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -32,7 +31,7 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
 		return
 	}
 
@@ -95,7 +94,7 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 ) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 
@@ -150,7 +149,7 @@ func (h *Handler) validateBackendServicePatch(ctx context.Context, rp gcprest.Re
 // applyBackendServicePatch merges req onto tg and bumps its generation. It
 // reports true, leaving tg untouched, when req carries a stale fingerprint.
 func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
-	if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
+	if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
 		return true
 	}
 
@@ -333,8 +332,8 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 	// it here would orphan the dependent (a dangling listener, or a url-map whose
 	// service no longer resolves).
 	if ref := h.backendServiceInUse(r.Context(), rp, rp.ResourceName, tg.ARN); ref != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
-			"The backend_service resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+			"The backend_service resource '"+rp.ResourceName+"' is already being used by '"+ref+"'"))
 
 		return
 	}
@@ -360,7 +359,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
 		return
 	}
 
@@ -1143,21 +1142,21 @@ func fingerprintOf(name string) string {
 // Reserved tag keys carry the GCP forwarding-rule fields the driver's load
 // balancer can't model.
 const (
-	frPortRangeTag   = providerlb.RulePortRangeTag
-	frProtocolTag    = providerlb.RuleProtocolTag
-	frSchemeTag      = providerlb.RuleSchemeTag
-	frIPAddressTag   = providerlb.RuleIPAddressTag
+	frPortRangeTag   = lbdriver.GCPRulePortRangeTag
+	frProtocolTag    = lbdriver.GCPRuleProtocolTag
+	frSchemeTag      = lbdriver.GCPRuleSchemeTag
+	frIPAddressTag   = lbdriver.GCPRuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
-	frSubnetworkTag  = providerlb.RuleSubnetworkTag
+	frSubnetworkTag  = lbdriver.GCPRuleSubnetworkTag
 	// frNameTag/frScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	frNameTag  = providerlb.RuleNameTag
-	frScopeTag = providerlb.RuleScopeTag
+	frNameTag  = lbdriver.GCPRuleNameTag
+	frScopeTag = lbdriver.GCPRuleScopeTag
 	// frProjectTag carries the project that owns the rule, read by the
 	// provider when it leases the rule's subnet IP.
-	frProjectTag = providerlb.RuleProjectTag
+	frProjectTag = lbdriver.GCPRuleProjectTag
 )
 
 // createdStamp is the provider's creation time in RFC3339.
@@ -1262,7 +1261,7 @@ func tagOrDefault(tags map[string]string, key, def string) string {
 func conflictIfExists(w http.ResponseWriter, findErr error, msg string) bool {
 	switch {
 	case findErr == nil:
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", msg)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, msg))
 		return true
 	case !cerrors.IsNotFound(findErr):
 		gcprest.WriteCErr(w, findErr)

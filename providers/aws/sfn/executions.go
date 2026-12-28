@@ -134,7 +134,12 @@ func (m *Mock) lambdaInvoker() asl.LambdaInvoker {
 		return nil
 	}
 
-	return m.lambdaSync.InvokeSync
+	return func(ctx context.Context, functionARN string, payload []byte) (output []byte, functionError string, err error) {
+		ctx, done := taskCall(ctx)
+		defer done()
+
+		return m.lambdaSync.InvokeSync(ctx, functionARN, payload)
+	}
 }
 
 // interpret parses and runs a definition. A definition accepted at create time
@@ -625,10 +630,11 @@ func (m *Mock) redrive(ctx context.Context, arn string) (out driver.Execution, b
 	}
 
 	out = started.exec
+	spec.input.InvokeLambda, spec.input.Integrations = m.lambdaInvoker(), m.integrations()
 
 	if parks {
 		spec.input.SettleBase = 0
-		awaitParked(ctx, m.launch(ctx, started, h, spec, redrivenPrefix))
+		awaitParked(ctx, m.launch(started, h, spec, redrivenPrefix))
 
 		return out, true, nil
 	}
@@ -641,7 +647,7 @@ func (m *Mock) redrive(ctx context.Context, arn string) (out driver.Execution, b
 }
 
 // redriveSpec checks that ed can be redriven at now and returns the run that
-// resumes it.
+// resumes it, without the callbacks into other services.
 func (m *Mock) redriveSpec(ed *execData, now time.Time) (*runSpec, error) {
 	observed := observedExec(&ed.exec, ed.settle, now).Status
 	if status, reason := driver.ExecutionRedriveStatus(observed); status != driver.RedriveStatusRedrivable {
@@ -662,7 +668,6 @@ func (m *Mock) redriveSpec(ed *execData, now time.Time) (*runSpec, error) {
 	return &runSpec{definition: definition, input: asl.RunInput{
 		Input: ed.exec.Input, ExecArn: ed.exec.ARN, ExecName: ed.exec.Name, SMArn: ed.exec.StateMachineArn,
 		SMName: smName, RoleArn: roleArn, StartTime: ed.exec.StartDate, ResumeTime: now, SettleBase: settle.DefaultExecutionSettle,
-		InvokeLambda: m.lambdaInvoker(), Integrations: m.integrations(),
 		Redrive: true, ResumeAt: ed.exec.FailedState, ResumeInput: ed.exec.FailedStateInput, ResumePartial: ed.exec.FailedStatePartial,
 		PrevHistory: append([]driver.HistoryEvent(nil), ed.exec.History...),
 	}}, nil
@@ -722,13 +727,13 @@ func (m *Mock) redriveInline(ctx context.Context, ed *execData, h *runHandle, sp
 	return out, ok
 }
 
-func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn string) (*driver.StateMachine, error) {
+func (m *Mock) DescribeStateMachineForExecution(ctx context.Context, executionArn string) (*driver.StateMachine, error) {
 	ed, err := m.getExec(executionArn)
 	if err != nil {
 		return nil, err
 	}
 
-	return m.DescribeStateMachine(context.Background(), ed.exec.StateMachineArn)
+	return m.DescribeStateMachine(ctx, ed.exec.StateMachineArn)
 }
 
 // redriveExitWait bounds how long a redrive waits for the stopped run's

@@ -43,6 +43,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/topology"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -60,9 +61,11 @@ import (
 	bigtableadmingrpc "github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
-	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // errEnginesInBaseOptions is returned when Config.BaseOptions carries an
@@ -204,6 +207,11 @@ type App struct {
 	// engines are the raw engines from Config.Engines. Each provider set uses
 	// them through its own view, providerSet.engineSet.
 	engines Engines
+	// reaper stands before engines.Storage and keeps the bytes that a saved
+	// state still names. Nil without a storage engine.
+	reaper *storageengine.Reaper
+	// releaseSaved lets go of the bytes the state directory names.
+	releaseSaved func(context.Context)
 
 	// gate holds the write scope of every request, gRPC call, seed and tick.
 	// It runs on the options clock and is in baseOpts, so background work in
@@ -285,6 +293,12 @@ type providerSet struct {
 	awsMux *awsserver.RegionSet
 	// engineSet is the set's view of the engines, closed with the set.
 	engineSet *engineSet
+	// stored names the storage engine bodies of the state the set was filled
+	// with.
+	stored []memstore.StoredRef
+	// gcpServer is the server behind the GCP port, whose gates the gRPC calls
+	// run too (see currentGCPServer). Nil when GCP is not selected.
+	gcpServer *server.Server
 	// gcpBigtable is the GCP bigtable Admin store. The gRPC BigtableAdmin servers
 	// resolve it per-RPC through currentBigtableAdmin so they always target the
 	// live store, exactly as the REST handler reads the current handler from its
@@ -336,6 +350,10 @@ func New(cfg *Config) (*App, error) {
 		current:       make(map[string]*admin.Backend, len(cfg.Providers)),
 		providerSet:   &providerSet{},
 	}
+	if cfg.Engines.Storage != nil {
+		a.reaper = storageengine.NewReaper(cfg.Engines.Storage)
+	}
+
 	if cfg.Persist {
 		a.flusher = a.newFlusher()
 		gate.SetOwnedDone(a.markDirty)
@@ -657,7 +675,7 @@ func (a *App) buildProvider(
 				Closer: mux,
 				Seed: &seed.Target{
 					Storage: base.S3.Mock, Database: base.DynamoDB.Mock, Secrets: base.SecretsManager.Mock, Compute: base.EC2.Mock,
-					IAM: base.IAM.Mock,
+					IAM: base.IAM.Mock, OCM: base.OCM,
 				},
 			},
 			mux: mux,
@@ -665,9 +683,10 @@ func (a *App) buildProvider(
 	case providerGCP:
 		cloud, d := a.newGCP(k8s, opts)
 		set.gcpBigtable = d.Bigtable
+		set.gcpServer = gcpserver.New(d)
 
 		return a.wholeCloud(cloud, &Backend{
-			Handler:   gcpserver.New(d),
+			Handler:   set.gcpServer,
 			Topology:  topology.New(cloud.GCE, cloud.VPC, cloud.CloudDNS),
 			Inventory: oneInventory(cloud.ResourceDiscovery),
 			Seed: &seed.Target{
@@ -698,6 +717,7 @@ func (a *App) buildProvider(
 			Seed: &seed.Target{
 				Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
 				Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
+				OCIUsers: cloud.Identity,
 			},
 		})
 	}
@@ -759,6 +779,7 @@ func (a *App) newAzure(k8s kubeFront, opts []config.Option) (*azureprovider.Prov
 
 	d := azureserver.DriversFrom(cloud)
 	d.K8sServer = k8s.server
+	d.K8sVerifiers = k8s.verifiers
 
 	return cloud, d
 }
@@ -786,7 +807,7 @@ func (a *App) buildAWSMux(k8s kubeFront, opts []config.Option) *awsserver.Region
 
 	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
 	// endpoint (rosa is AWS-only). OCM is one of the AWS global services, so
-	// one handler serves every region, and it shares the data plane so
+	// one server answers on every region, and it shares the data plane so
 	// rosa-created clusters yield a working oc kubeconfig.
 	base.OCM.SetK8sAPI(k8s.api)
 
@@ -794,16 +815,18 @@ func (a *App) buildAWSMux(k8s kubeFront, opts []config.Option) *awsserver.Region
 	// session. Registered here, not when a region is first built, so a restored
 	// cluster takes them before any AWS call.
 	if a.cfg.EnforceAuth {
-		k8s.verifiers.Register(kubernetes.DistributionEKS,
+		k8s.verifiers.Register(k8sdriver.DistributionEKS,
 			awsserver.EKSTokenVerifier(base.IAM, base.STS, base.AccountID, base.Clock))
 	}
 
-	return awsserver.NewRegionSet(base, newAWSBuild(k8s, ocmserver.New(base.OCM)))
+	ocm := openshift.NewServer(base.OCM, base.Clock, openshift.Access{EnforceAuth: a.cfg.EnforceAuth, AdminToken: a.adminToken})
+
+	return awsserver.NewRegionSet(base, newAWSBuild(k8s, ocm))
 }
 
 // newAWSBuild returns how the drivers of one region are made. Every region
-// shares the OCM handler and the Kubernetes data plane.
-func newAWSBuild(k8s kubeFront, ocmHandler *ocmserver.Handler) func(*awsprovider.Provider) awsserver.Drivers {
+// shares the OCM server and the Kubernetes data plane.
+func newAWSBuild(k8s kubeFront, ocm *server.Server) func(*awsprovider.Provider) awsserver.Drivers {
 	return func(prov *awsprovider.Provider) awsserver.Drivers {
 		// The control-plane EKS mock needs the data-plane reference separately from
 		// the server's path routing, or it advertises the sentinel endpoint.
@@ -811,11 +834,7 @@ func newAWSBuild(k8s kubeFront, ocmHandler *ocmserver.Handler) func(*awsprovider
 
 		d := awsserver.DriversFrom(prov)
 		d.K8sServer = k8s.server
-		d.OCM = ocmHandler
-		// Identity lookups and the auth gate read the raw IAM mock: they are
-		// not caller requests, so interceptors never record, fail or
-		// throttle them.
-		d.Authorizer = prov.IAM.Mock
+		d.OCM = ocm
 
 		return d
 	}
@@ -1224,9 +1243,8 @@ func (a *App) buildServers() ([]listenerServer, endpointSet, error) {
 	}
 
 	// Optional GCP gRPC transport on its own TCP port (off unless the port is
-	// set), served beside the REST endpoints. It carries only the health and
-	// reflection services for now; the foundation the emulator-env-var gRPC
-	// services (BIGTABLE_EMULATOR_HOST etc.) are layered on next.
+	// set), served beside the REST endpoints: the Bigtable admin API, health and
+	// reflection.
 	if a.cfg.GCPGRPCPort != "" {
 		addr := net.JoinHostPort(a.cfg.Host, a.cfg.GCPGRPCPort)
 		gs := cgrpc.New(a.grpcOptions()...)
@@ -1262,6 +1280,15 @@ func (a *App) currentBigtableAdmin() btdriver.Admin {
 	defer a.rebuildMu.Unlock()
 
 	return a.gcpBigtable
+}
+
+// currentGCPServer returns the live server of the GCP port, like
+// currentBigtableAdmin, so a call after a reset meets the new gates.
+func (a *App) currentGCPServer() *server.Server {
+	a.rebuildMu.Lock()
+	defer a.rebuildMu.Unlock()
+
+	return a.gcpServer
 }
 
 // shutdown gracefully stops the servers, writes the persistence snapshot after

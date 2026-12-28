@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/outbound"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // PathPrefix is the URL segment that namespaces every cluster's data plane.
@@ -111,14 +112,14 @@ func (s *APIServer) Clock() config.Clock {
 // server URL: kubeconfig "server" becomes "<base>/k8s/<uid>".
 // This is what the EKS/AKS/GKE control planes call.
 func (s *APIServer) RegisterCluster() (string, *ClusterState) {
-	return s.RegisterClusterWithFlavor(FlavorKubernetes)
+	return s.RegisterClusterWithFlavor(k8sdriver.FlavorKubernetes)
 }
 
 // RegisterClusterWithFlavor allocates fresh state for a new cluster of the given
 // flavor. FlavorOpenShift additionally serves the *.openshift.io groups and
 // seeds the OpenShift identity singletons — the ROSA/ARO control planes call
 // this to back an OpenShift cluster with the same shared data plane.
-func (s *APIServer) RegisterClusterWithFlavor(flavor Flavor) (string, *ClusterState) {
+func (s *APIServer) RegisterClusterWithFlavor(flavor k8sdriver.Flavor) (string, *ClusterState) {
 	uid := newUID()
 
 	s.mu.Lock()

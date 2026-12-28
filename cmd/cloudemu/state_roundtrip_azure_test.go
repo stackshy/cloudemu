@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,7 @@ func azureRows() []servetest.Case {
 		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
 		{Name: "azure/virtualmachines/network", Create: azVMNetCreate, Read: azVMNetRead, Want: azVMNetWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
+		{Name: "azure/vnet/subnet-nsg", Create: azSubnetNSGCreate, Read: azSubnetNSGRead, Want: azSubnetNSGWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
 		{Name: "azure/monitor/metrics", Create: azMetricsCreate, Read: azMetricsRead, Check: azMetricsCheck, Want: azMetricsWant()},
@@ -107,6 +109,7 @@ func azureRows() []servetest.Case {
 			Want: azSynapseWant(),
 		},
 		{Name: "azure/synapse/msi-sql-control", Create: azSQLControlCreate, Read: azSQLControlRead, Want: azSQLControlWant()},
+		{Name: "azure/synapse/firewall-rule", Create: azFirewallRuleCreate, Read: azFirewallRuleRead, Want: azFirewallRuleWant()},
 		{Name: "azure/deployments/what-if", Create: azWhatIfCreate, Read: azOperationRead, Want: azWhatIfWant()},
 		{Name: "azure/managedcassandra/invoke-command", Create: azInvokeCreate, Read: azOperationRead, Want: azInvokeWant()},
 		{
@@ -2217,6 +2220,79 @@ func azSQLControlRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 }
 
 const (
+	fwRuleGroup     = "rt-rg-synapse-fw"
+	fwRuleWorkspace = "rtfwrulews"
+	fwRuleName      = "rt-office"
+)
+
+// azFirewallRuleCreate makes a workspace that lets one address range in.
+func azFirewallRuleCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, fwRuleGroup, nil); err != nil {
+		return nil, err
+	}
+
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	ws, err := f.NewWorkspacesClient().BeginCreateOrUpdate(ctx, fwRuleGroup, fwRuleWorkspace,
+		armsynapse.Workspace{Location: to.Ptr(azLocation)}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := ws.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	rule, err := f.NewIPFirewallRulesClient().BeginCreateOrUpdate(ctx, fwRuleGroup, fwRuleWorkspace, fwRuleName,
+		armsynapse.IPFirewallRuleInfo{Properties: &armsynapse.IPFirewallRuleProperties{
+			StartIPAddress: to.Ptr("10.1.0.1"), EndIPAddress: to.Ptr("10.1.0.20"),
+		}}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := rule.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": fwRuleGroup, "workspace": fwRuleWorkspace, "rule": fwRuleName}, nil
+}
+
+// azFirewallRuleWant is what azFirewallRuleCreate wrote, as azFirewallRuleRead
+// reports it.
+func azFirewallRuleWant() servetest.Observed {
+	return servetest.Observed{
+		"list.value.0.name":              `"rt-office"`,
+		"rule.name":                      `"rt-office"`,
+		"rule.properties.endIpAddress":   `"10.1.0.20"`,
+		"rule.properties.startIpAddress": `"10.1.0.1"`,
+	}
+}
+
+func azFirewallRuleRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	f, err := armsynapse.NewClientFactory(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	c := f.NewIPFirewallRulesClient()
+
+	return observeAll([]modelRead{
+		{"rule", func() (any, error) {
+			v, err := c.Get(ctx, r["group"], r["workspace"], r["rule"], nil)
+			return v.IPFirewallRuleInfo, err
+		}},
+		{"list", func() (any, error) {
+			v, err := c.NewListByWorkspacePager(r["group"], r["workspace"], nil).NextPage(ctx)
+			return v.IPFirewallRuleInfoListResult, err
+		}},
+	})
+}
+
+const (
 	vnetGroup  = "rt-rg-vnet"
 	vnetName   = "rt-vnet"
 	vnetSubnet = "rt-subnet"
@@ -3156,4 +3232,84 @@ func azVMNetRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servet
 		"vm.nic": vm.Properties.NetworkProfile.NetworkInterfaces[0].ID, "nic.vm": nic.Properties.VirtualMachine.ID,
 		"nic.subnet": conf.Subnet.ID, "nic.ip": conf.PrivateIPAddress,
 	}, nil
+}
+
+const subnetNSGGroup, subnetNSGVNet, subnetNSGName = "rt-subnet-nsg", "rt-nsg-vnet", "rt-nsg"
+
+// azSubnetNSGCreate puts a network security group on a subnet.
+func azSubnetNSGCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, subnetNSGGroup, nil); err != nil {
+		return nil, err
+	}
+
+	nsgID, err := azureDenyNSG(ctx, e.Inst, subnetNSGGroup, subnetNSGName, "22")
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateOrUpdate(ctx, subnetNSGGroup, subnetNSGVNet, armnetwork.VirtualNetwork{
+		Location: to.Ptr(azLocation),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.31.0.0/16")}},
+			Subnets: []*armnetwork.Subnet{{
+				Name: to.Ptr(vnetSubnet),
+				Properties: &armnetwork.SubnetPropertiesFormat{
+					AddressPrefix: to.Ptr("10.31.1.0/24"), NetworkSecurityGroup: &armnetwork.SecurityGroup{ID: nsgID},
+				},
+			}},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": subnetNSGGroup, "vnet": subnetNSGVNet, "subnet": vnetSubnet}, nil
+}
+
+func azSubnetNSGWant() servetest.Observed {
+	return servetest.Observed{"nsg": subnetNSGName, "subnets": vnetSubnet}
+}
+
+// azSubnetNSGRead reads the association from both sides.
+func azSubnetNSGRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	sc, err := armnetwork.NewSubnetsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := sc.Get(ctx, r["group"], r["vnet"], r["subnet"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	gc, err := armnetwork.NewSecurityGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	g, err := gc.Get(ctx, r["group"], subnetNSGName, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	out := servetest.Observed{"nsg": "", "subnets": ""}
+
+	if s.Properties.NetworkSecurityGroup != nil {
+		out["nsg"] = path.Base(deref(s.Properties.NetworkSecurityGroup.ID))
+	}
+
+	for _, sub := range g.Properties.Subnets {
+		out["subnets"] += path.Base(deref(sub.ID))
+	}
+
+	return out, nil
 }

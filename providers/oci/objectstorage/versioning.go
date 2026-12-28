@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // newVersionID mints an object version id. OCI version ids are opaque UUIDs.
@@ -47,29 +48,22 @@ func (m *Mock) changeVersioning(ctx context.Context, bucket, status string, chec
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	seeded, moves, err := m.planBucketChange(bucket, &driver.OCIBucketUpdate{Versioning: &status}, check)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	bkt, err := m.bucketLocked(bucket)
 	if err != nil {
 		return err
 	}
 
-	if err := m.moveBytes(ctx, moves); err != nil {
+	if err := check(bkt); err != nil {
 		return err
 	}
 
-	if err := m.commitVersioning(bucket, status, seeded); err != nil {
-		return err
+	var seeded map[string]string
+	if status == VersioningEnabled {
+		seeded = seedVersionsLocked(bkt)
 	}
-
-	for i := range moves {
-		m.purge(ctx, moves[i].from)
-	}
-
-	return nil
-}
-
-func (m *Mock) commitVersioning(bucket, status string, seeded map[string]string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
 		bkt.Versioning = status
@@ -273,12 +267,12 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 	release := m.bucketOps.ShareKey(ctx, bucket)
 	defer release()
 
-	info, inMemory, err := m.versionRecord(bucket, key, versionID)
+	info, body, err := m.versionRecord(bucket, key, versionID)
 	if err != nil {
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), inMemory, info.Size)
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, body)
 	if err != nil {
 		return nil, err
 	}
@@ -286,8 +280,7 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 	return &driver.Object{Info: info, Data: data}, nil
 }
 
-// versionRecord returns a stored version's info and its bytes when they are on
-// the heap.
+// versionRecord returns a stored version's info and body.
 func (m *Mock) versionRecord(bucket, key, versionID string) (driver.ObjectInfo, memstore.Body, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -360,29 +353,24 @@ func (m *Mock) DeleteObjectIf(
 	release := m.bucketOps.HoldKeys(ctx, bucket)
 	defer release()
 
-	deletedVersionID, deleteMarker, err = m.deleteRecord(bucket, key, versionID, ifMatch)
+	err = m.editObjects(ctx, bucket, func(bkt *bucketData) (editErr error) {
+		deletedVersionID, deleteMarker, editErr = m.deleteRecordLocked(bkt, key, versionID, ifMatch)
+
+		return editErr
+	}, key)
 	if err != nil {
 		return "", false, err
 	}
-
-	m.purgeDeleted(ctx, bucket, key, deletedVersionID, deleteMarker)
 
 	return deletedVersionID, deleteMarker, nil
 }
 
-// deleteRecord removes one version's record, or the current object's when
+// deleteRecordLocked removes one version's record, or the current object's when
 // versionID is empty, once the preconditions and retention rules allow it.
-func (m *Mock) deleteRecord(
-	bucket, key, versionID, ifMatch string,
+// Callers hold mu.
+func (m *Mock) deleteRecordLocked(
+	bkt *bucketData, key, versionID, ifMatch string,
 ) (deletedVersionID string, deleteMarker bool, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return "", false, err
-	}
-
 	if ifMatch != "" {
 		if matchErr := checkETag(targetETagLocked(bkt, key, versionID), ifMatch, ""); matchErr != nil {
 			return "", false, matchErr
@@ -396,7 +384,7 @@ func (m *Mock) deleteRecord(
 	if versionID == "" {
 		vid, marker, existed := m.deleteCurrentLocked(bkt, key)
 		if !existed {
-			return "", false, objectNotFound(bucket, key)
+			return "", false, objectNotFound(bkt.Name, key)
 		}
 
 		return vid, marker, nil

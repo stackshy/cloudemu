@@ -296,7 +296,7 @@ func checkIfMatch(currentETag, ifMatch string) error {
 	}
 
 	if ifMatch != currentETag {
-		return errors.New(errors.FailedPrecondition, "the update condition specified in the request was not satisfied")
+		return errors.New(errors.Aborted, "the update condition specified in the request was not satisfied")
 	}
 
 	return nil
@@ -357,7 +357,7 @@ func coerceEDMTypes(e driver.Entity) {
 }
 
 // QueryEntities returns a page of entities matching opts, ordered by
-// (PartitionKey, RowKey), honoring the OData $filter, a partition restriction,
+// (PartitionKey, RowKey), honoring the OData $filter, a partition or key restriction,
 // $top, $select and a continuation position.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
@@ -410,7 +410,7 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 		pk := asString(se.props["PartitionKey"])
 		rk := asString(se.props["RowKey"])
 
-		if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		if !inScope(opts, pk, rk) {
 			continue
 		}
 
@@ -435,6 +435,15 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 	return res
 }
 
+// inScope reports whether opts asks for the entity with these keys at all.
+func inScope(opts *driver.QueryOptions, pk, rk string) bool {
+	if opts.PartitionKey != "" && pk != opts.PartitionKey {
+		return false
+	}
+
+	return opts.Within == nil || opts.Within.Contains(pk, rk)
+}
+
 // afterContinuation reports whether (pk, rk) sorts at or after the continuation
 // position. An empty continuation admits everything.
 func afterContinuation(pk, rk, nextPK, nextRK string) bool {
@@ -451,6 +460,10 @@ func afterContinuation(pk, rk, nextPK, nextRK string) bool {
 
 // ApplyBatch atomically applies an entity group transaction.
 func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp) ([]driver.BatchResult, error) {
+	if err := checkBatchEntities(ops); err != nil {
+		return nil, err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return nil, err
@@ -479,6 +492,29 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 	}
 
 	return results, nil
+}
+
+// checkBatchEntities enforces the rules of an entity group transaction: every op
+// targets the same partition, and an entity appears at most once.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/performing-entity-group-transactions
+func checkBatchEntities(ops []driver.BatchOp) error {
+	seen := make(map[string]struct{}, len(ops))
+
+	for i := range ops {
+		if ops[i].PartitionKey != ops[0].PartitionKey {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchPartitions,
+				"all commands in a batch transaction must operate on the same partition key")
+		}
+
+		if _, dup := seen[ops[i].RowKey]; dup {
+			return errors.NewReason(errors.InvalidArgument, driver.ReasonBatchDuplicate,
+				"an entity can appear only once in a batch transaction")
+		}
+
+		seen[ops[i].RowKey] = struct{}{}
+	}
+
+	return nil
 }
 
 // applyOp applies a single batch op; td.mu must be held.

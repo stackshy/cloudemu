@@ -1,7 +1,6 @@
 package route53resolver
 
 import (
-	stderrors "errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -18,19 +17,19 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "InvalidRequestException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceErrorException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: driver.ExceptionConflict},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			driver.ExceptionConflict,
+			driver.ExceptionInvalidNextToken,
+			driver.ExceptionResourceInUse,
+			driver.ExceptionValidation,
+		},
+	})})
 }
 
 // writeErr maps a canonical cloudemu error to the closest Route 53 Resolver
 // exception. The service uses AWS JSON 1.1, so the SDK keys off the "__type"
 // body written by awsjson.WriteError to select the typed error.
 func writeErr(w http.ResponseWriter, err error) {
-	var typed *driver.TypedError
-	if stderrors.As(err, &typed) {
-		awsjson.WriteError(w, http.StatusBadRequest, typed.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

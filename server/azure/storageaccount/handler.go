@@ -181,7 +181,7 @@ func (h *Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -199,7 +199,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.deleteAccount(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -312,8 +312,7 @@ func (h *Handler) serveBlobServiceRoute(w http.ResponseWriter, r *http.Request, 
 	case strings.EqualFold(tail[2], "containers") && len(tail) == containerItemDepth:
 		h.serveContainer(w, r, rp, tail[3])
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"the sub-resource '"+strings.Join(tail[2:], "/")+"' is not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "the sub-resource '"+strings.Join(tail[2:], "/")+"' is not supported"))
 	}
 }
 
@@ -369,7 +368,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 // listKeys serves POST .../storageAccounts/{name}/listKeys.
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if h.keys == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "key management not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "key management not supported"))
 		return
 	}
 
@@ -385,7 +384,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 // regenerateKey serves POST .../storageAccounts/{name}/regenerateKey.
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if h.keys == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "key management not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "key management not supported"))
 		return
 	}
 
@@ -411,7 +410,7 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 // account of that name already exists here.
 func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -465,18 +464,19 @@ var validSKUNames = map[string]bool{ //nolint:gochecknoglobals // immutable look
 }
 
 // skuError validates the sku of a storage account create-or-update: the sku
-// is required, and its name must be one Azure knows. It returns an empty code
+// is required, and its name must be one Azure knows. It returns nil
 // when the sku is acceptable.
-func skuError(sku *armSKU) (code, msg string) {
+func skuError(sku *armSKU) error {
 	if sku == nil || sku.Name == "" {
-		return "MissingRequiredParameter", "Required parameter sku is missing (null)."
+		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingRequiredParameter, "Required parameter sku is missing (null).")
 	}
 
 	if !validSKUNames[sku.Name] {
-		return "InvalidSkuName", "The sku name '" + sku.Name + "' is not a valid storage account sku."
+		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidSkuName,
+			"The sku name '"+sku.Name+"' is not a valid storage account sku.")
 	}
 
-	return "", ""
+	return nil
 }
 
 // isLowerAlnum reports whether s consists only of lower-case ASCII letters and
@@ -510,7 +510,7 @@ func toARMKeyList(keys []storagedriver.AccountKey) armKeyList {
 // containers are never listed here.
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -555,12 +555,12 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 	name := rp.ResourceName
 
 	if msg, ok := accountNameError(name); !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "AccountNameInvalid", msg)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonAccountNameInvalid, msg))
 		return
 	}
 
-	if code, msg := skuError(body.SKU); code != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, code, msg)
+	if err := skuError(body.SKU); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -645,8 +645,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	}
 
 	if body.SKU != nil && body.SKU.Name != "" {
-		if code, msg := skuError(body.SKU); code != "" {
-			azurearm.WriteError(w, http.StatusBadRequest, code, msg)
+		if err := skuError(body.SKU); err != nil {
+			azurearm.WriteCErr(w, err)
 			return
 		}
 	}
@@ -872,7 +872,7 @@ func (h *Handler) requireAccounts(w http.ResponseWriter) bool {
 		return true
 	}
 
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "storage accounts not supported")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "storage accounts not supported"))
 
 	return false
 }
@@ -892,9 +892,8 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	}
 
 	if err != nil || !inScope(&a, rp) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"The Resource '"+providerName+"/"+resourceType+"/"+rp.ResourceName+
-				"' under resource group '"+rp.ResourceGroup+"' was not found.")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+providerName+"/"+resourceType+"/"+rp.ResourceName+
+			"' under resource group '"+rp.ResourceGroup+"' was not found."))
 
 		return storagedriver.StorageAccountRef{}, false
 	}
@@ -923,14 +922,14 @@ func writeCreateError(w http.ResponseWriter, err error, name, subscription strin
 	// no caller owns.
 	if owner.ResourceGroup == "" ||
 		(owner.Subscription != "" && subscription != "" && !strings.EqualFold(owner.Subscription, subscription)) {
-		azurearm.WriteError(w, http.StatusConflict, "StorageAccountAlreadyTaken",
-			"The storage account named "+name+" is already taken.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonStorageAccountAlreadyTaken,
+			"The storage account named "+name+" is already taken."))
 
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusConflict, "StorageAccountInAnotherResourceGroup",
-		"The account "+name+" is already in another resource group in this subscription.")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonStorageAccountInAnotherResourceGroup,
+		"The account "+name+" is already in another resource group in this subscription."))
 }
 
 // accountNameTaken reports whether a storage account of that name exists.

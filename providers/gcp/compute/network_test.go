@@ -27,7 +27,7 @@ func newDefaultNetCompute(t *testing.T) (*Mock, *gcpvpc.Mock) {
 func launch(m *Mock, cfg *driver.InstanceConfig) (driver.Instance, error) {
 	cfg.ImageID, cfg.InstanceType = "debian-12", "e2-micro"
 	if cfg.Tags == nil {
-		cfg.Tags = map[string]string{NameTag: "vm", gcpZoneTagKey: "europe-west1-b"}
+		cfg.Tags = map[string]string{driver.GCPNameTag: "vm", gcpZoneTagKey: "europe-west1-b"}
 	}
 
 	insts, err := m.RunInstances(context.Background(), *cfg, 1)
@@ -150,7 +150,7 @@ func TestNetworkTagsSurviveUpdate(t *testing.T) {
 
 	tags[0] = "changed"
 
-	if err := m.UpdateInstanceGCP(ctx, inst.ID, &InstanceUpdateGCP{Set: map[string]string{"env": "dev"}}); err != nil {
+	if err := m.UpdateInstanceGCP(ctx, inst.ID, &driver.GCPInstanceUpdate{Set: map[string]string{"env": "dev"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -164,8 +164,8 @@ func TestNetworkTagsSurviveUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.UpdateStoppedInstanceGCP(ctx, inst.ID, "service account", &InstanceUpdateGCP{
-		NetworkTags: &[]string{"db"}, ServiceAccount: &ServiceAccountGCP{},
+	if err := m.UpdateStoppedInstanceGCP(ctx, inst.ID, "service account", &driver.GCPInstanceUpdate{
+		NetworkTags: &[]string{"db"}, ServiceAccount: &driver.GCPServiceAccount{},
 	}); err != nil {
 		t.Fatal(err)
 	}

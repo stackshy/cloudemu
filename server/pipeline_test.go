@@ -494,7 +494,15 @@ func TestMountRunsItsOwnStages(t *testing.T) {
 		return out
 	})
 
-	out := MustNew(g, Mounted("in", "/m/", inner, in))
+	out := MustNew(g, Mounted("in", inner, in, Match{PathPrefix: "/m/"}, Match{Template: "/t/{id}/end"}))
+
+	if _, r, _ := out.Resolve(httptest.NewRequest(http.MethodGet, "/t/x/end", http.NoBody)); r != nil {
+		t.Errorf("the mounted server resolves /t/x/end to its route %+v, want none", r.Match)
+	}
+
+	if rec := do(out, t.Context(), http.MethodGet, "/t/x"); rec.Code == http.StatusTeapot || len(outer.steps) == 0 {
+		t.Errorf("/t/x: status %d, outer stages %v, want the outer server's answer", rec.Code, outer.steps)
+	}
 
 	for name, h := range map[string]http.Handler{"outside": out, "sub-request": out.Internal()} {
 		outer.steps, inner.steps = nil, nil

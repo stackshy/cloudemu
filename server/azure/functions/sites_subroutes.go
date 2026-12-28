@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -42,8 +43,7 @@ const (
 func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	store, ok := h.siteStore()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"function-app sub-resources not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "function-app sub-resources not supported by this backend"))
 
 		return
 	}
@@ -64,7 +64,7 @@ func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, r
 	case subResourcePublishingPolicies:
 		servePublishingPolicies(w, r, rp, store)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported sub-resource"))
 	}
 }
 
@@ -77,7 +77,7 @@ func (*Handler) serveSiteState(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, state string,
 ) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "start/stop requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "start/stop requires POST"))
 		return
 	}
 
@@ -121,7 +121,7 @@ func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 
 	var req stringDictionary
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
@@ -145,7 +145,7 @@ func (*Handler) serveHostKeys(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	if rp.SubResourceName != hostNameDefault || rp.SubResourceAction != actionListKeys || r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported host route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported host route"))
 		return
 	}
 
@@ -165,7 +165,7 @@ func (*Handler) serveHostKeys(
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) serveRestart(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "restart requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "restart requires POST"))
 		return
 	}
 

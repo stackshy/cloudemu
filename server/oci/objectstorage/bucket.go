@@ -3,6 +3,7 @@ package objectstorage
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -40,17 +41,8 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "name is required")
-		return
-	}
-
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -104,7 +96,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(b bucketSummaryBody) string { return b.Name })
 }
 
 // serveBucketItem serves GET/HEAD/POST/DELETE on one bucket.
@@ -153,13 +145,9 @@ func (h *Handler) updateBucket(w http.ResponseWriter, r *http.Request, bucket st
 	}
 
 	if req.Namespace != "" && req.Namespace != h.extras.Namespace() {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"moving a bucket to another namespace is not emulated; namespace must be "+h.extras.Namespace())
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+			"moving a bucket to another namespace is not emulated; namespace must be "+h.extras.Namespace()))
 
-		return
-	}
-
-	if req.CompartmentID != nil && !h.requireCompartment(w, r, *req.CompartmentID) {
 		return
 	}
 

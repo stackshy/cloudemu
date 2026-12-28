@@ -3,7 +3,6 @@
 package ocirest
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -48,15 +47,15 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	json.NewEncoder(w).Encode(v) //nolint:errcheck // best-effort response
 }
 
-// WriteError writes an OCI error response.
-func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
-	wire.NoteError(w, code, message)
+// writeError writes the answer e.
+func writeError(w http.ResponseWriter, r *http.Request, e Entry, message string) {
+	wire.NoteError(w, e.Code, message)
 	w.Header().Set("Content-Type", "application/json")
 	setRequestID(w, r)
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 
 	json.NewEncoder(w).Encode(ErrorBody{ //nolint:errcheck // best-effort response
-		Code:    code,
+		Code:    e.Code,
 		Message: message,
 	})
 }
@@ -69,8 +68,22 @@ type Entry struct {
 
 // OCI codes that answer more than one error.
 const (
+	codeInvalidParameter        = "InvalidParameter"
+	codeNotAuthenticated        = "NotAuthenticated"
 	codeNotAuthorizedOrNotFound = "NotAuthorizedOrNotFound"
 	codeTooManyRequests         = "TooManyRequests"
+)
+
+// Reasons of a request OCI refuses with an answer of its own.
+const (
+	ReasonIfMatchFailed    = "IfMatchFailed"
+	ReasonInvalidRange     = "InvalidRange"
+	ReasonMethodNotAllowed = "MethodNotAllowed"
+	// ReasonNotAuthenticated is a signed URL that does not grant the call, a 403.
+	ReasonNotAuthenticated = "URLNotAuthenticated"
+	// ReasonNotFound is a path with nothing behind it.
+	ReasonNotFound = "NotFound"
+	ReasonTooLarge = "RequestTooLarge"
 )
 
 // Errors holds the OCI answer of every cerrors code.
@@ -83,7 +96,7 @@ func Errors() wire.Table[Entry] {
 	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
 		cerrors.NotFound:           {http.StatusNotFound, codeNotAuthorizedOrNotFound},
 		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
-		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameter"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidParameter},
 		cerrors.FailedPrecondition: {http.StatusConflict, "IncorrectState"},
 		cerrors.PermissionDenied:   {http.StatusNotFound, codeNotAuthorizedOrNotFound},
 		cerrors.Throttled:          {http.StatusTooManyRequests, codeTooManyRequests},
@@ -91,8 +104,15 @@ func Errors() wire.Table[Entry] {
 		cerrors.Unimplemented:      {http.StatusNotImplemented, "NotImplemented"},
 		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeTooManyRequests},
 		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
-		cerrors.Unauthenticated:    {http.StatusUnauthorized, "NotAuthenticated"},
+		cerrors.Unauthenticated:    {http.StatusUnauthorized, codeNotAuthenticated},
 		cerrors.Aborted:            {http.StatusPreconditionFailed, "NoEtagMatch"},
+	}, Reasons: map[string]Entry{
+		ReasonMethodNotAllowed: {http.StatusMethodNotAllowed, ReasonMethodNotAllowed},
+		ReasonNotFound:         {http.StatusNotFound, ReasonNotFound},
+		ReasonNotAuthenticated: {http.StatusForbidden, codeNotAuthenticated},
+		ReasonIfMatchFailed:    {http.StatusPreconditionFailed, ReasonIfMatchFailed},
+		ReasonInvalidRange:     {http.StatusRequestedRangeNotSatisfiable, ReasonInvalidRange},
+		ReasonTooLarge:         {http.StatusRequestEntityTooLarge, codeInvalidParameter},
 	}}
 }
 
@@ -104,15 +124,14 @@ func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
 // WriteDriverErrorFrom maps a driver error as errs answers it: the shared
 // answers with the service's own ones.
 func WriteDriverErrorFrom(w http.ResponseWriter, r *http.Request, errs wire.Table[Entry], err error) {
-	e := errs.Resolve(err)
-	WriteError(w, r, e.Status, e.Code, cerrors.Message(err))
+	writeError(w, r, errs.Resolve(err), cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v, writing an error response and
 // returning false if it cannot be decoded.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "invalid JSON: "+err.Error())
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -130,38 +149,11 @@ func CompartmentID(r *http.Request) string {
 func RequireCompartmentID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := CompartmentID(r)
 	if id == "" {
-		WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "compartmentId is required")
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return "", false
 	}
 
 	return id, true
-}
-
-// CompartmentLookup returns an error when a compartment does not exist, or
-// when the lookup itself fails.
-type CompartmentLookup func(ctx context.Context, id string) error
-
-// RequireCompartment reports whether the compartment id exists. A missing one
-// is answered with OCI's 404 NotAuthorizedOrNotFound, and a lookup that failed
-// for another reason with its own error. A nil check, or an empty id, allows
-// the request.
-func RequireCompartment(w http.ResponseWriter, r *http.Request, check CompartmentLookup, id string) bool {
-	if check == nil || id == "" {
-		return true
-	}
-
-	err := check(r.Context(), id)
-	if err == nil {
-		return true
-	}
-
-	if cerrors.IsNotFound(err) {
-		err = cerrors.New(cerrors.NotFound, id+" not found")
-	}
-
-	WriteDriverError(w, r, err)
-
-	return false
 }
 
 // Limit returns the limit query parameter, falling back to DefaultLimit when

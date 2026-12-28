@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
@@ -135,7 +136,7 @@ func claimsRequest(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	segs := splitPath(strings.TrimPrefix(r.URL.Path, apiPrefix))
 	if len(segs) == 0 {
-		writeError(w, http.StatusBadRequest, exceptionClient, "unsupported path: "+r.URL.Path)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 
 		return
 	}
@@ -147,7 +148,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusBadRequest, exceptionClient, "method not allowed: "+r.Method)
+		writeErr(w, cerrors.New(cerrors.NotFound, "method not allowed: "+r.Method))
 
 		return
 	}
@@ -166,7 +167,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, op stri
 		return
 	}
 
-	writeError(w, http.StatusBadRequest, exceptionClient, "unsupported operation: "+op)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported operation: "+op))
 }
 
 // serveComputeEnvironmentOp handles the compute-environment operations, or

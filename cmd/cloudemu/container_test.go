@@ -24,9 +24,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/oracle/oci-go-sdk/v65/common"
+	"github.com/oracle/oci-go-sdk/v65/core"
+	"github.com/oracle/oci-go-sdk/v65/identity"
+	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/pubsub/v1"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -44,6 +49,11 @@ func TestServeContainers(t *testing.T) {
 		{Name: "azure/container/vm-missing-nic", Run: azureVMMissingNIC},
 		{Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject},
 		{Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion},
+		{Name: "gcp/container/lien", Run: gcpLien},
+		{
+			Name: "oci/container/non-empty-compartment", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)},
+			Run: ociNonEmptyCompartment,
+		},
 	})
 }
 
@@ -573,4 +583,133 @@ func gcpPendingDeletion(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// gcpLien: a lien keeps its project from being deleted.
+func gcpLien(t *testing.T, inst *servetest.Instance) error {
+	const project = "g44-lien"
+
+	ctx := t.Context()
+
+	if err := gcpEnsureProject(ctx, inst, project); err != nil {
+		return err
+	}
+
+	svc, err := crmv1.NewService(ctx, gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	lien, err := svc.Liens.Create(&crmv1.Lien{
+		Parent: "projects/" + project, Restrictions: []string{"resourcemanager.projects.delete"}, Reason: "keep", Origin: "row",
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("create the lien: %w", err)
+	}
+
+	_, err = svc.Projects.Delete(project).Context(ctx).Do()
+	if err := wantAPIError("delete a project with a lien", err, http.StatusBadRequest, ""); err != nil {
+		return err
+	}
+
+	if !strings.Contains(err.Error(), "Remove the lien to allow deletion") {
+		return fmt.Errorf("%w: delete a project with a lien: %w", errUnexpected, err)
+	}
+
+	if _, err := svc.Liens.Delete(lien.Name).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("delete the lien: %w", err)
+	}
+
+	if _, err := svc.Projects.Delete(project).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("delete the project without a lien: %w", err)
+	}
+
+	return nil
+}
+
+// ociNonEmptyCompartment: the delete of a compartment that holds a VCN is
+// accepted and fails, so the compartment is ACTIVE and the VCN reachable. It
+// goes once the VCN is deleted.
+func ociNonEmptyCompartment(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	iam, err := ociIdentity(inst)
+	if err != nil {
+		return err
+	}
+
+	net, err := ociNetwork(inst)
+	if err != nil {
+		return err
+	}
+
+	id, vcn, err := ociCompartmentWithVCN(ctx, inst, "g34-net")
+	if err != nil {
+		return err
+	}
+
+	deleteIn := func(want identity.CompartmentLifecycleStateEnum) error {
+		req := identity.DeleteCompartmentRequest{CompartmentId: &id, RequestMetadata: ociNoRetry()}
+		if _, err := iam.DeleteCompartment(ctx, req); err != nil {
+			return fmt.Errorf("delete the compartment: %w", err)
+		}
+
+		got, err := iam.GetCompartment(ctx, identity.GetCompartmentRequest{CompartmentId: &id, RequestMetadata: ociNoRetry()})
+		if err != nil {
+			return fmt.Errorf("get the compartment: %w", err)
+		}
+
+		if got.LifecycleState != want {
+			return fmt.Errorf("%w: the compartment is %s, want %s", errUnexpected, got.LifecycleState, want)
+		}
+
+		return nil
+	}
+
+	if err := deleteIn(identity.CompartmentLifecycleStateActive); err != nil {
+		return err
+	}
+
+	if _, err := net.GetVcn(ctx, core.GetVcnRequest{VcnId: &vcn, RequestMetadata: ociNoRetry()}); err != nil {
+		return fmt.Errorf("get the VCN after the failed delete: %w", err)
+	}
+
+	if _, err := net.DeleteVcn(ctx, core.DeleteVcnRequest{VcnId: &vcn, RequestMetadata: ociNoRetry()}); err != nil {
+		return fmt.Errorf("delete the VCN: %w", err)
+	}
+
+	return deleteIn(identity.CompartmentLifecycleStateDeleted)
+}
+
+// ociCompartmentWithVCN creates a compartment and a VCN in it.
+func ociCompartmentWithVCN(ctx context.Context, inst *servetest.Instance, name string) (compartment, vcn string, err error) {
+	iam, err := ociIdentity(inst)
+	if err != nil {
+		return "", "", err
+	}
+
+	net, err := ociNetwork(inst)
+	if err != nil {
+		return "", "", err
+	}
+
+	made, err := iam.CreateCompartment(ctx, identity.CreateCompartmentRequest{
+		CreateCompartmentDetails: identity.CreateCompartmentDetails{
+			CompartmentId: common.String(config.DefaultTenancyOCID), Name: &name, Description: common.String("holds a VCN"),
+		},
+		RequestMetadata: ociNoRetry(),
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("create the compartment: %w", err)
+	}
+
+	in, err := net.CreateVcn(ctx, core.CreateVcnRequest{
+		CreateVcnDetails: core.CreateVcnDetails{CompartmentId: made.Id, CidrBlock: common.String("10.91.0.0/16")},
+		RequestMetadata:  ociNoRetry(),
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("create the VCN: %w", err)
+	}
+
+	return *made.Id, *in.Id, nil
 }

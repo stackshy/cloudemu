@@ -112,7 +112,7 @@ func (m *Mock) ListBlueprints(_ context.Context, page driver.TablePagination) ([
 // BatchGetBlueprints returns the found blueprints and the missing names.
 //
 //nolint:dupl // near-identical CRUD/batch bodies per resource; separate is clearer than reflection
-func (m *Mock) BatchGetBlueprints(_ context.Context, names []string) ([]driver.Blueprint, []string, error) {
+func (m *Mock) BatchGetBlueprints(ctx context.Context, names []string) ([]driver.Blueprint, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d blueprints", maxBatchGet)
 	}
@@ -122,7 +122,7 @@ func (m *Mock) BatchGetBlueprints(_ context.Context, names []string) ([]driver.B
 	var notFound []string
 
 	for _, n := range names {
-		b, err := m.GetBlueprint(context.Background(), n)
+		b, err := m.GetBlueprint(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

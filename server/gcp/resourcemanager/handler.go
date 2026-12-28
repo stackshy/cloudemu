@@ -7,6 +7,7 @@
 //	v3: POST/GET /v3/projects, GET /v3/projects:search,
 //	    GET/PATCH/DELETE /v3/projects/{p}, POST /v3/projects/{p}:{undelete|move},
 //	    GET /v3/operations/{op}
+//	liens: POST/GET /v{1,3}/liens, GET/DELETE /v{1,3}/liens/{lien}
 //	IAM: POST /v{1,3}/projects/{p}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //	     POST /v1/organizations/{org}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //
@@ -30,6 +31,7 @@ import (
 	"regexp"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -72,7 +74,7 @@ const (
 // route is a parsed request path.
 type route struct {
 	version string // versionV1 or versionV3
-	coll    string // projects, organizations or operations
+	coll    string // projects, organizations, liens or operations
 	id      string // resource id, or the operation name
 	verb    string // custom verb after ':' (empty for plain CRUD)
 }
@@ -95,6 +97,8 @@ func parse(p string) (route, bool) {
 		return parseTail(versionV1, projectsColl, strings.TrimPrefix(p, v1Projects+"/"))
 	case strings.HasPrefix(p, v3Projects+"/"):
 		return parseTail(versionV3, projectsColl, strings.TrimPrefix(p, v3Projects+"/"))
+	case strings.HasPrefix(p, v1Liens), strings.HasPrefix(p, v3Liens):
+		return parseLien(p)
 	case strings.HasPrefix(p, orgsPrefix):
 		return parseTail(versionV1, orgsColl, strings.TrimPrefix(p, orgsPrefix))
 	}
@@ -139,6 +143,10 @@ func (h *Handler) Routes() []server.Route {
 		v3Projects+":"+searchVerb,
 		v3Projects+"/{project}",
 		orgsPrefix+"{organization}",
+		v1Liens,
+		v1Liens+"/{lien}",
+		v3Liens,
+		v3Liens+"/{lien}",
 	),
 		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
 	))
@@ -160,6 +168,8 @@ func (rt route) served(method string) bool {
 		return method == http.MethodPost && gcpiam.IsVerb(rt.verb)
 	case rt.coll == opsColl:
 		return method == http.MethodGet && (rt.version == versionV1 || v3OpRe.MatchString(rt.id))
+	case rt.coll == liensColl:
+		return true
 	case rt.verb == searchVerb:
 		return method == http.MethodGet
 	case rt.verb == "":
@@ -193,6 +203,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		gcpiam.Serve(w, r, rt.verb, rt.coll+"/"+rt.id, h.iam)
 	case rt.coll == opsColl:
 		h.getOperation(w, r, rt)
+	case rt.coll == liensColl:
+		h.serveLiens(w, r, rt)
 	case rt.version == versionV1:
 		h.serveV1(w, r, rt)
 	default:
@@ -200,10 +212,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func writeAPIError(w http.ResponseWriter, e *apiError) {
-	gcprest.WriteError(w, e.status, e.reason, e.msg)
-}
-
 func methodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

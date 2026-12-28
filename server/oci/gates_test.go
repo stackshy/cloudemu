@@ -16,7 +16,7 @@ func TestGuardStagesPerCloudOCI(t *testing.T) {
 		server.StageAdmit:        "server.NoAdmission",
 		server.StageScope:        "oci.scopeResolver",
 		server.StageAuthorize:    "server.AuthorizationNotModeled",
-		server.StageContainers:   "server.NoContainers",
+		server.StageContainers:   "oci.containerChecker",
 		server.StageLocks:        "server.NoLocks",
 		"audit":                  "server.NoAudit",
 	})

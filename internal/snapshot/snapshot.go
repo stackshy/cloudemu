@@ -29,6 +29,10 @@ type Options struct {
 	// generation of a service, named <provider key>/<service>, already. It is
 	// not frozen then.
 	Unchanged func(service string, s Versioned, generation uint64) bool
+	// LoadStored reads a body out of the storage engine, for a destination
+	// that takes the bytes along, such as a bundle. When it is nil the snapshot
+	// says where the bytes are and needs the same engine on restore.
+	LoadStored func(ctx context.Context, ref memstore.StoredRef) ([]byte, error)
 }
 
 // Snapshottable is implemented by every service that owns durable state.
@@ -54,6 +58,14 @@ type Versioned interface {
 	Generation() uint64
 }
 
+// Validator is a service that can tell whether the state it was restored with
+// fits what the other services hold: a cluster and its data plane, a leased IP
+// and its holder. A restore asks after every service loaded and before the new
+// state serves, so an error, which names both sides, refuses the restore.
+type Validator interface {
+	ValidateRestored(ctx context.Context) error
+}
+
 // Segment is the encoded state of one service.
 type Segment struct {
 	// State has no white space between its tokens when it comes from Encode or a
@@ -63,6 +75,9 @@ type Segment struct {
 	Bodies BodySource
 	// Digests names the chunks State refers to, sorted. Encode sets it.
 	Digests []string
+	// Stored names the bodies State leaves in the storage engine. Encode sets
+	// it.
+	Stored []memstore.StoredRef
 }
 
 // Decode reads State into the value v points to, as memstore.Decode does.

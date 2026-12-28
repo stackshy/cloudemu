@@ -54,7 +54,7 @@ func (m *Mock) CreateCacheSubnetGroup(
 	defer m.mu.Unlock()
 
 	if !m.subnetGroups.SetIfAbsent(cfg.Name, sg) {
-		return nil, newFault(cerrors.AlreadyExists, FaultCacheSubnetGroupAlreadyExists,
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultCacheSubnetGroupAlreadyExists,
 			"cache subnet group %q already exists", cfg.Name)
 	}
 
@@ -101,7 +101,7 @@ func (m *Mock) DeleteCacheSubnetGroup(_ context.Context, name string) error {
 	defer m.mu.Unlock()
 
 	if user, inUse := m.subnetGroupUser(name); inUse {
-		return newFault(cerrors.FailedPrecondition, FaultCacheSubnetGroupInUse,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultCacheSubnetGroupInUse,
 			"cache subnet group %q is in use by %q", name, user)
 	}
 
@@ -167,7 +167,7 @@ func (m *Mock) resolveVPCID(ctx context.Context, subnetIDs []string) (string, er
 
 	subnets, err := m.subnetResolver.DescribeSubnets(ctx, subnetIDs)
 	if cerrors.IsNotFound(err) {
-		return "", newFault(cerrors.InvalidArgument, FaultInvalidSubnet, "%s", cerrors.Message(err))
+		return "", newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidSubnet, "%s", cerrors.Message(err))
 	}
 
 	if err != nil {
@@ -181,7 +181,7 @@ func (m *Mock) resolveVPCID(ctx context.Context, subnetIDs []string) (string, er
 		case vpcID == "":
 			vpcID = subnets[i].VPCID
 		case subnets[i].VPCID != vpcID:
-			return "", newFault(cerrors.InvalidArgument, FaultInvalidSubnet,
+			return "", newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidSubnet,
 				"subnets %s and %s are in different VPCs; a cache subnet group's subnets must all be in one VPC",
 				subnets[0].ID, subnets[i].ID)
 		}

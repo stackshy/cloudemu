@@ -39,6 +39,38 @@ func (a *API) CreateCluster(ctx context.Context, input driver.ClusterInput) (*dr
 		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.CreateCluster(ctx, input) })
 }
 
+func (a *API) CreateHTPasswdUser(ctx context.Context, clusterID string, providerID string, in driver.HTPasswdUserInput) (*driver.HTPasswdUser, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateHTPasswdUser(ctx, clusterID, providerID, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "CreateHTPasswdUser", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "providerID": providerID, "in": in}
+		},
+		func(ctx context.Context) (*driver.HTPasswdUser, error) {
+			return a.Mock.CreateHTPasswdUser(ctx, clusterID, providerID, in)
+		})
+}
+
+func (a *API) CreateIdentityProvider(ctx context.Context, clusterID string, in *driver.IdentityProviderInput) (*driver.IdentityProvider, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateIdentityProvider(ctx, clusterID, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "CreateIdentityProvider", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "in": in} },
+		func(ctx context.Context) (*driver.IdentityProvider, error) {
+			return a.Mock.CreateIdentityProvider(ctx, clusterID, in)
+		})
+}
+
 func (a *API) DeleteCluster(ctx context.Context, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -52,6 +84,34 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, id) })
 }
 
+func (a *API) DeleteHTPasswdUser(ctx context.Context, clusterID string, providerID string, userID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteHTPasswdUser(ctx, clusterID, providerID, userID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "DeleteHTPasswdUser", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "providerID": providerID, "userID": userID}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteHTPasswdUser(ctx, clusterID, providerID, userID) })
+}
+
+func (a *API) DeleteIdentityProvider(ctx context.Context, clusterID string, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteIdentityProvider(ctx, clusterID, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "DeleteIdentityProvider", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "id": id} },
+		func(ctx context.Context) error { return a.Mock.DeleteIdentityProvider(ctx, clusterID, id) })
+}
+
 func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -63,6 +123,38 @@ func (a *API) GetCluster(ctx context.Context, id string) (*driver.Cluster, error
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "GetCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.GetCluster(ctx, id) })
+}
+
+func (a *API) GetHTPasswdUser(ctx context.Context, clusterID string, providerID string, userID string) (*driver.HTPasswdUser, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetHTPasswdUser(ctx, clusterID, providerID, userID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "GetHTPasswdUser", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "providerID": providerID, "userID": userID}
+		},
+		func(ctx context.Context) (*driver.HTPasswdUser, error) {
+			return a.Mock.GetHTPasswdUser(ctx, clusterID, providerID, userID)
+		})
+}
+
+func (a *API) GetIdentityProvider(ctx context.Context, clusterID string, id string) (*driver.IdentityProvider, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetIdentityProvider(ctx, clusterID, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "GetIdentityProvider", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "id": id} },
+		func(ctx context.Context) (*driver.IdentityProvider, error) {
+			return a.Mock.GetIdentityProvider(ctx, clusterID, id)
+		})
 }
 
 func (a *API) Kubeconfig(ctx context.Context, id string) ([]byte, error) {
@@ -89,4 +181,51 @@ func (a *API) ListClusters(ctx context.Context) []driver.Cluster {
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "ListClusters"},
 		nil,
 		func(ctx context.Context) []driver.Cluster { return a.Mock.ListClusters(ctx) })
+}
+
+func (a *API) ListHTPasswdUsers(ctx context.Context, clusterID string, providerID string) ([]driver.HTPasswdUser, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListHTPasswdUsers(ctx, clusterID, providerID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "ListHTPasswdUsers", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "providerID": providerID} },
+		func(ctx context.Context) ([]driver.HTPasswdUser, error) {
+			return a.Mock.ListHTPasswdUsers(ctx, clusterID, providerID)
+		})
+}
+
+func (a *API) ListIdentityProviders(ctx context.Context, clusterID string) ([]driver.IdentityProvider, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListIdentityProviders(ctx, clusterID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "ListIdentityProviders", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID} },
+		func(ctx context.Context) ([]driver.IdentityProvider, error) {
+			return a.Mock.ListIdentityProviders(ctx, clusterID)
+		})
+}
+
+func (a *API) UpdateHTPasswdUser(ctx context.Context, clusterID string, providerID string, userID string, in driver.HTPasswdUserInput) (*driver.HTPasswdUser, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateHTPasswdUser(ctx, clusterID, providerID, userID, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "ocm", Native: a.native, Operation: "UpdateHTPasswdUser", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "providerID": providerID, "userID": userID, "in": in}
+		},
+		func(ctx context.Context) (*driver.HTPasswdUser, error) {
+			return a.Mock.UpdateHTPasswdUser(ctx, clusterID, providerID, userID, in)
+		})
 }

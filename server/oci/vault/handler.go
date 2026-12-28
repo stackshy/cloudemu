@@ -101,15 +101,6 @@ const (
 	actionDisable           = "disable"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNoEtagMatch      = "NoEtagMatch"
-)
-
 // maxPathSegments is /{version}/secrets/{id}/versions/{n}/actions/{action}.
 const maxPathSegments = 7
 
@@ -134,9 +125,8 @@ const (
 
 // Handler serves OCI Vault against a secrets driver.
 type Handler struct {
-	extras           Extras
-	checkCompartment ocirest.CompartmentLookup
-	endpointDomain   string
+	extras         Extras
+	endpointDomain string
 }
 
 // SetEndpointDomain opts in to per-vault endpoint hosts: with a domain such as
@@ -145,18 +135,6 @@ type Handler struct {
 // vault. Empty, the default, reports the emulator's own address, which always
 // resolves.
 func (h *Handler) SetEndpointDomain(domain string) { h.endpointDomain = domain }
-
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
-
-// requireCompartment reports whether compartmentID exists; if not, or if the
-// check itself fails, it writes the error and returns false. A nil checker
-// allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
-}
 
 // New returns a Vault handler. The portable driver is taken so registration
 // matches every other service, but OCI addresses vaults, keys and secrets in
@@ -218,13 +196,12 @@ func (*Handler) Routes() []server.Route {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed vault path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed vault path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired secrets driver does not implement OCI Vault")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired secrets driver does not implement OCI Vault"))
 
 		return
 	}
@@ -275,7 +252,7 @@ func isAction(rt route) bool {
 // NoEtagMatch.
 func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
 	if cerrors.ReasonOf(err) == secretsdriver.OCINoEtagMatch {
-		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, cerrors.Message(err)))
 		return
 	}
 
@@ -290,17 +267,17 @@ func setEtag(w http.ResponseWriter, etag string) { w.Header().Set("ETag", etag) 
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // notFound reports a path shape the handler claims but does not serve.
 func notFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "no such vault resource")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "no such vault resource"))
 }
 
 // unknownAction reports an action a collection does not define.
 func unknownAction(w http.ResponseWriter, r *http.Request, action string) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+action)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+action))
 }
 
 // decodeDeletion reads a scheduleDeletion body, which OCI allows to be absent.
@@ -325,7 +302,7 @@ func (h *Handler) changeCompartment(
 	move func(ctx context.Context, id, compartmentID, ifMatch string) (string, error),
 ) {
 	compartmentID, ok := decodeCompartmentMove(w, r)
-	if !ok || !h.requireCompartment(w, r, compartmentID) {
+	if !ok {
 		return
 	}
 
@@ -349,7 +326,7 @@ func decodeCompartmentMove(w http.ResponseWriter, r *http.Request) (string, bool
 	}
 
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return "", false
 	}
 
@@ -364,8 +341,8 @@ func rejectDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags)
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
+		"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"))
 
 	return false
 }
@@ -377,7 +354,7 @@ func rejectUnmodelled(w http.ResponseWriter, r *http.Request, field string, give
 		return true
 	}
 
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, field+" is not emulated")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, field+" is not emulated"))
 
 	return false
 }
@@ -420,8 +397,7 @@ func writeList[T, R any](w http.ResponseWriter, r *http.Request, items []T, rend
 func versionNumber(w http.ResponseWriter, r *http.Request, raw string) (int64, bool) {
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 1 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"secretVersionNumber "+raw+" is not a version number")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "secretVersionNumber "+raw+" is not a version number"))
 
 		return 0, false
 	}

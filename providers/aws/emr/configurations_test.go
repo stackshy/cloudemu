@@ -23,7 +23,7 @@ func hadoopEnv(key, value string) []driver.Configuration {
 func masterGroup(t *testing.T, m *emr.Mock, cluster string) *driver.InstanceGroup {
 	t.Helper()
 
-	groups, err := m.ListInstanceGroups(cluster)
+	groups, err := m.ListInstanceGroups(t.Context(), cluster)
 	if err != nil || len(groups) != 1 {
 		t.Fatalf("ListInstanceGroups = %+v, %v; want one group", groups, err)
 	}
@@ -32,10 +32,10 @@ func masterGroup(t *testing.T, m *emr.Mock, cluster string) *driver.InstanceGrou
 }
 
 func TestInstanceGroupConfigurations(t *testing.T) {
-	m, ctx := emr.New(&config.Options{}), context.Background()
+	m, ctx := emr.New(config.NewOptions()), context.Background()
 	sent := hadoopEnv("a", "1")
 
-	c, err := m.RunJobFlow(&driver.RunJobFlowInput{Name: ptr("groups"), Instances: &driver.JobFlowInstancesConfig{
+	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{Name: ptr("groups"), Instances: &driver.JobFlowInstancesConfig{
 		InstanceGroups: []driver.InstanceGroupConfigInput{{
 			InstanceRole: "MASTER", InstanceType: ptr("m5.xlarge"), InstanceCount: ptr(int32(1)), Configurations: sent,
 		}},
@@ -56,7 +56,7 @@ func TestInstanceGroupConfigurations(t *testing.T) {
 		InstanceGroupID: &g.ID, ReconfigurationType: "MERGE",
 		Configurations: append(hadoopEnv("b", "2"), driver.Configuration{Classification: "yarn-site"}),
 	}
-	if err := m.ModifyInstanceGroups([]driver.InstanceGroupModifyInput{merge}); err != nil {
+	if err := m.ModifyInstanceGroups(t.Context(), []driver.InstanceGroupModifyInput{merge}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,14 +75,14 @@ func TestInstanceGroupConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restored := emr.New(&config.Options{})
+	restored := emr.New(config.NewOptions())
 	if err := restored.Restore(ctx, seg); err != nil {
 		t.Fatal(err)
 	}
 
 	// A merge after the restore starts from the restored configurations.
 	merge.Configurations = hadoopEnv("b", "3")
-	if err := restored.ModifyInstanceGroups([]driver.InstanceGroupModifyInput{merge}); err != nil {
+	if err := restored.ModifyInstanceGroups(t.Context(), []driver.InstanceGroupModifyInput{merge}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +93,7 @@ func TestInstanceGroupConfigurations(t *testing.T) {
 	}
 
 	merge.ReconfigurationType = ""
-	if err := restored.ModifyInstanceGroups([]driver.InstanceGroupModifyInput{merge}); err != nil {
+	if err := restored.ModifyInstanceGroups(t.Context(), []driver.InstanceGroupModifyInput{merge}); err != nil {
 		t.Fatal(err)
 	}
 

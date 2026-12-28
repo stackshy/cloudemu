@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -81,8 +82,7 @@ func (h *Handler) prefixCap() (netdriver.AzurePublicIPPrefixes, bool) {
 func (h *Handler) routePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.prefixCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"public IP prefixes are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "public IP prefixes are not supported by this networking driver"))
 
 		return
 	}
@@ -106,7 +106,7 @@ func (h *Handler) routePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp
 	case http.MethodDelete:
 		h.deletePublicIPPrefix(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -115,7 +115,7 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -164,7 +164,7 @@ func (h *Handler) patchPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp
 			return svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		},
 		func() {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound", "public IP prefix "+rp.ResourceName+" not found")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "public IP prefix "+rp.ResourceName+" not found"))
 		})
 	if ok {
 		azurearm.WriteJSON(w, http.StatusOK, h.publicIPPrefixResponse(r.Context(), stored, rp))
@@ -177,8 +177,7 @@ func (h *Handler) getPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp a
 ) {
 	prefix, ok := svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"public IP prefix "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "public IP prefix "+rp.ResourceName+" not found"))
 
 		return
 	}

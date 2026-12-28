@@ -53,7 +53,7 @@ type exportedDocument struct {
 // complete immediately.
 func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *adminPath, verb string) {
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

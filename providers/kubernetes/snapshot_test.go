@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // clusterStatePersistedFields lists the ClusterState fields whose state a
@@ -32,6 +33,7 @@ var clusterStatePersistedFields = map[string]struct{}{
 	"token":           {}, // kubeconfig bearer token (clusterSnapshot.Token)
 	"distribution":    {}, // owning cloud (clusterSnapshot.Distribution)
 	"name":            {}, // owning cloud's cluster name (clusterSnapshot.Name)
+	"signIn":          {}, // Entra and local accounts (clusterSnapshot.SignIn)
 	"namespaces":      {}, // typed store (clusterSnapshot.Namespaces)
 	"configMaps":      {}, // typed store (clusterSnapshot.ConfigMaps)
 	"pods":            {}, // typed store (clusterSnapshot.Pods)
@@ -176,7 +178,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
@@ -195,7 +197,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 		t.Fatalf("restored cluster not found under original UID %s", uid)
 	}
 
-	if cs.flavor != FlavorOpenShift {
+	if cs.flavor != k8sdriver.FlavorOpenShift {
 		t.Fatalf("restored flavor = %v, want FlavorOpenShift", cs.flavor)
 	}
 
@@ -416,8 +418,8 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
-	token := src.MintOAuthToken(uid, "alice")
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	token, _ := src.mintOAuthToken(uid, loginProvider{name: "test"}, "alice")
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
@@ -441,14 +443,14 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 // other create, so a client that lists and then watches users does not miss it.
 func TestMintOAuthTokenPublishesUser(t *testing.T) {
 	api := NewAPIServer()
-	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	users := cs.reg.getStore(apiGroupOSUser, "v1", "users")
 	sub := users.watch.subscribe("")
 
 	defer close(sub.done)
 
-	api.MintOAuthToken(uid, "bob")
+	_, _ = api.mintOAuthToken(uid, loginProvider{name: "test"}, "bob")
 
 	cs.mu.RLock()
 	u := users.items[objKey("", "bob")]
@@ -476,7 +478,7 @@ func TestMintOAuthTokenPublishesUser(t *testing.T) {
 // projects` would stay empty.
 func TestRestoreKeepsProjects(t *testing.T) {
 	src := NewAPIServer()
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{})
 	if err != nil {

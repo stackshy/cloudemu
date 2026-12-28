@@ -7,8 +7,6 @@
 package oci
 
 import (
-	"context"
-
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
@@ -22,7 +20,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
-	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -126,8 +123,6 @@ func assemble(d Drivers) *server.Server {
 //
 //nolint:gocritic,gocyclo // Drivers is all interface fields, passed by value like New's; one if-per-driver grows with the bundle.
 func handlers(d Drivers) []server.Handler {
-	checker := compartmentChecker(d.Identity)
-
 	var hs []server.Handler
 
 	// First so it owns every work request poll uniformly, rather than a
@@ -146,21 +141,18 @@ func handlers(d Drivers) []server.Handler {
 
 	if d.Logging != nil {
 		logHandler := ocilogging.New(d.Logging)
-		logHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, logHandler)
 	}
 
 	if d.ObjectStorage != nil {
 		osHandler := objectstorage.New(d.ObjectStorage)
-		osHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, osHandler)
 	}
 
 	if d.VCN != nil {
 		vcnHandler := vcn.New(d.VCN)
-		vcnHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, vcnHandler)
 	}
@@ -168,21 +160,18 @@ func handlers(d Drivers) []server.Handler {
 	// Compute shares VCN's /20160918 prefix; the two claim disjoint collections.
 	if d.Compute != nil {
 		computeHandler := compute.New(d.Compute)
-		computeHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, computeHandler)
 	}
 
 	if d.Notifications != nil {
 		notifHandler := notifications.New(d.Notifications)
-		notifHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, notifHandler)
 	}
 
 	if d.NoSQL != nil {
 		nosqlHandler := nosql.New(d.NoSQL)
-		nosqlHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, nosqlHandler)
 	}
@@ -190,27 +179,11 @@ func handlers(d Drivers) []server.Handler {
 	if d.Vault != nil {
 		vaultHandler := vault.New(d.Vault)
 		vaultHandler.SetEndpointDomain(d.KMSEndpointDomain)
-		vaultHandler.SetCompartmentChecker(checker)
 
 		hs = append(hs, vaultHandler)
 	}
 
 	return hs
-}
-
-// compartmentChecker looks a compartment up in the wired Identity service, or
-// is nil when there is none to ask, which handlers take as "skip the check".
-func compartmentChecker(id iamdriver.IAM) ocirest.CompartmentLookup {
-	comps, ok := id.(identity.Compartments)
-	if !ok {
-		return nil
-	}
-
-	return func(ctx context.Context, compartmentID string) error {
-		_, err := comps.GetCompartment(ctx, compartmentID)
-
-		return err
-	}
 }
 
 // options turns the bundle's clock and identity fields into config options,

@@ -238,3 +238,43 @@ func toNSGInfo(nsg *nsgData) driver.SecurityGroupInfo {
 		Tags:         copyTags(nsg.Tags),
 	}
 }
+
+var _ driver.PacketRules = (*Mock)(nil)
+
+// Attach implements driver.PacketRules. The compute service names the subnet,
+// the network security groups and the subnet's security lists of its instances.
+func (m *Mock) Attach(_ context.Context, a *driver.Attachment) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if sub, ok := m.subnets.Get(a.SubnetID); ok {
+		a.VPCID = sub.VCNID
+	}
+
+	return nil
+}
+
+// PacketRules returns one layer: a packet passes when a rule of any network
+// security group or security list allows it.
+func (m *Mock) PacketRules(_ context.Context, a *driver.Attachment) ([]driver.RuleLayer, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	layer := driver.RuleLayer{Name: "security rule", Stateful: true}
+
+	for _, id := range a.SecurityGroupIDs {
+		if nsg, ok := m.nsgs.Get(id); ok {
+			info := toNSGInfo(nsg)
+			layer.Rules = append(layer.Rules, driver.SecurityGroupRules(&info, nil)...)
+
+			continue
+		}
+
+		if sl, ok := m.securityLists.Get(id); ok {
+			info := toSecurityListInfo(sl)
+			layer.Rules = append(layer.Rules, driver.NetworkACLRules(&info)...)
+		}
+	}
+
+	return []driver.RuleLayer{layer}, nil
+}

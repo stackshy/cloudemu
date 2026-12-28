@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -48,7 +47,7 @@ func (h *Handler) putLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 
 	policy, err := parseLifecyclePolicyText(req.LifecyclePolicyText)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
@@ -109,14 +108,14 @@ func (h *Handler) writeLifecyclePolicyResult(
 			return
 		}
 
-		awsjson.WriteError(w, http.StatusBadRequest, "LifecyclePolicyNotFoundException", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, "LifecyclePolicyNotFoundException"))
 
 		return
 	}
 
 	text, err := marshalLifecyclePolicyText(policy)
 	if err != nil {
-		awsjson.WriteError(w, http.StatusInternalServerError, "ServerException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

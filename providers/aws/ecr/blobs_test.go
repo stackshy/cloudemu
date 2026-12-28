@@ -26,9 +26,7 @@ func requireException(t *testing.T, err error, exc string) {
 
 	require.Error(t, err)
 
-	var ex interface{ ECRException() string }
-	require.ErrorAs(t, err, &ex)
-	assert.Equal(t, exc, ex.ECRException())
+	assert.Equal(t, exc, cerrors.ReasonOf(err))
 }
 
 func TestLayerUploadSession(t *testing.T) {

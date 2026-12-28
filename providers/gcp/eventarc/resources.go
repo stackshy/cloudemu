@@ -133,7 +133,7 @@ func (m *Mock) CreateEventarcResource(
 		return nil, errors.Newf(errors.InvalidArgument, "%s cannot be created", ref.Kind)
 	}
 
-	if !ValidResourceID(ref.ID) {
+	if !driver.ValidEventarcID(ref.ID) {
 		return nil, errors.Newf(errors.InvalidArgument, "invalid resource id %q", ref.ID)
 	}
 
@@ -181,7 +181,7 @@ func (m *Mock) newResource(ref driver.EventarcRef, spec map[string]any) *driver.
 // custom events is usable at once.
 func initChannel(res *driver.EventarcResource) {
 	res.PubsubTopic = "projects/" + res.Ref.Project + "/topics/" +
-		TransportName("channel-"+res.Ref.Location+"-"+res.Ref.ID, res.UID)
+		driver.EventarcTransportName("channel-"+res.Ref.Location+"-"+res.Ref.ID, res.UID)
 	res.State = channelActive
 
 	if str(res.Spec, fieldProvider) != "" {
@@ -539,39 +539,4 @@ func etagOf(res *driver.EventarcResource) string {
 	sum := sha256.Sum256(append(b, res.UID+res.UpdateTime...))
 
 	return fmt.Sprintf("%x", sum[:etagBytes])
-}
-
-const (
-	maxResourceIDLen = 63
-	suffixModulus    = 1000
-)
-
-// ValidResourceID reports whether id can name an Eventarc resource: a letter
-// followed by letters, digits or hyphens, at most 63 characters, not ending in
-// a hyphen.
-func ValidResourceID(id string) bool {
-	if id == "" || len(id) > maxResourceIDLen || strings.HasSuffix(id, "-") {
-		return false
-	}
-
-	for i, c := range id {
-		if !isLetter(c) && (i == 0 || (c != '-' && (c < '0' || c > '9'))) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func isLetter(c rune) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-// TransportName builds the id of a Pub/Sub topic or subscription Eventarc
-// manages: "eventarc-<base>-<3 digits>", the digits derived from the owner uid.
-func TransportName(base, uid string) string {
-	sum := sha256.Sum256([]byte(uid))
-	n := (int(sum[0])<<8 | int(sum[1])) % suffixModulus
-
-	return fmt.Sprintf("eventarc-%s-%03d", base, n)
 }

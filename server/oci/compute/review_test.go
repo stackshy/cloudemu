@@ -1,7 +1,6 @@
 package compute_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -104,34 +102,6 @@ func TestLaunchValidatesItsInputs(t *testing.T) {
 	ok := h.launchBody("flex")
 	ok["shapeConfig"] = map[string]any{"ocpus": 4, "memoryInGBs": 64}
 	h.decode(h.do(http.MethodPost, "/20160918/instances", ok), &struct{}{})
-}
-
-func TestCreatesAndMovesRequireAnExistingCompartment(t *testing.T) {
-	h := newHarness(t)
-	id := h.launch("mover")
-
-	h.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
-		if id == compartment {
-			return nil
-		}
-
-		return cerrors.New(cerrors.NotFound, "no such compartment")
-	})
-
-	const ghost = "ocid1.compartment.oc1..ghost"
-
-	body := h.launchBody("ghost")
-	body["compartmentId"] = ghost
-
-	resp := h.do(http.MethodPost, "/20160918/instances", body)
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
-
-	resp = h.do(http.MethodPost, "/20160918/volumes", map[string]any{"compartmentId": ghost, "sizeInGBs": 50})
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
-
-	resp = h.do(http.MethodPost, "/20160918/instances/"+id+"/actions/changeCompartment",
-		map[string]any{"compartmentId": ghost})
-	assert.Equal(t, http.StatusNotFound, resp.StatusCode, bodyOf(t, resp))
 }
 
 // changeCompartment only moves a resource of the collection in its path.

@@ -61,8 +61,9 @@ func (m *Mock) addMountTarget(
 
 	// A One Zone file system only takes a mount target in its own zone.
 	if zone := fd.fs.AvailabilityZoneName; zone != "" && azName != zone {
-		return driver.MountTarget{}, &driver.ResourceError{Kind: driver.KindAvailabilityZone, Err: errors.Newf(errors.InvalidArgument,
-			"subnet %q is in %s but file system %q is in %s", in.SubnetID, azName, fd.fs.FileSystemID, zone)}
+		return driver.MountTarget{}, errors.Newf(errors.InvalidArgument,
+			"subnet %q is in %s but file system %q is in %s", in.SubnetID, azName, fd.fs.FileSystemID, zone).
+			WithDetails(driver.ErrorDetails{Kind: driver.KindAvailabilityZone})
 	}
 
 	// EFS allows one mount target per Availability Zone. When the subnet's AZ is

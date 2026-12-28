@@ -59,7 +59,7 @@ func TestRestoreKeepsETagSequence(t *testing.T) {
 
 	cfg.TTL = 1200
 
-	if _, _, err := dst.UpsertRecordAtomic(ctx, cfg, first.ETag, ""); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match after restore: err=%v, want FailedPrecondition", err)
+	if _, _, err := dst.UpsertRecordAtomic(ctx, cfg, first.ETag, ""); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match after restore: err=%v, want Aborted", err)
 	}
 }

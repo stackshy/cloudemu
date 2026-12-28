@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
@@ -31,7 +32,7 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := policyToJSON(p)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -48,7 +49,7 @@ func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, rt route) {
 
 	raw, err := policyToJSON(p)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -63,11 +64,11 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b acmdriver.Policy) bool { return a.Number < b.Number },
+	page, err := pagination.KeyedPage(all,
+		func(v acmdriver.Policy) []string { return []string{v.Number} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -76,7 +77,7 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 	for i := range page.Items {
 		raw, mErr := policyToJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -105,7 +106,7 @@ func (h *Handler) patchPolicy(w http.ResponseWriter, r *http.Request, rt route) 
 
 	raw, err := policyToJSON(p)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -136,7 +137,7 @@ func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rt route, 
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", col.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
 		return
 	}
 
@@ -161,7 +162,7 @@ func (*Handler) getChild(w http.ResponseWriter, r *http.Request, rt route, col *
 
 	raw, err := col.toChildJSON(ch)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -176,11 +177,11 @@ func (*Handler) listChildren(w http.ResponseWriter, r *http.Request, rt route, c
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b acmdriver.Child) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v acmdriver.Child) []string { return []string{v.ID} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -189,7 +190,7 @@ func (*Handler) listChildren(w http.ResponseWriter, r *http.Request, rt route, c
 	for i := range page.Items {
 		raw, mErr := col.toChildJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -284,7 +285,7 @@ func (h *Handler) renderOpResponse(op *acmdriver.Operation) (json.RawMessage, er
 func (h *Handler) writeChildOperation(w http.ResponseWriter, col *childColl, op *acmdriver.Operation, ch *acmdriver.Child) {
 	raw, err := col.toChildJSON(ch)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -84,21 +85,13 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
 	if req.TopicID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "topicId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "topicId is required"))
 		return
 	}
 
@@ -109,6 +102,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 		Endpoint:      req.Endpoint,
 		Metadata:      req.Metadata,
 		FreeformTags:  req.FreeformTags,
+		DefinedTags:   req.DefinedTags,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -170,13 +164,10 @@ func (h *Handler) updateSubscription(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	if !refuseDefinedTags(w, r, req.DefinedTags) {
-		return
-	}
-
 	sub, err := h.extras.UpdateSubscription(r.Context(), id, notifdriver.OCISubscriptionPatch{
 		DeliveryPolicy: toDriverPolicy(req.DeliveryPolicy),
 		FreeformTags:   req.FreeformTags,
+		DefinedTags:    req.DefinedTags,
 		IfMatch:        ifMatch(r),
 	})
 	if err != nil {
@@ -280,10 +271,6 @@ func (h *Handler) changeSubscriptionCompartment(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	if err := h.extras.ChangeSubscriptionCompartment(r.Context(), id, req.CompartmentID, ifMatch(r)); err != nil {
 		writeError(w, r, err)
 		return
@@ -301,10 +288,10 @@ func tokenParams(w http.ResponseWriter, r *http.Request) (token, protocol string
 
 	switch {
 	case token == "":
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "token is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "token is required"))
 		return "", "", false
 	case protocol == "":
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "protocol is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "protocol is required"))
 		return "", "", false
 	}
 
@@ -360,11 +347,15 @@ func subscriptionBase(sub *notifdriver.OCISubscription) subscriptionFields {
 		Metadata:       sub.Metadata,
 		Etag:           sub.Etag,
 		FreeformTags:   sub.FreeformTags,
-		DefinedTags:    definedTags{},
+		DefinedTags:    sub.DefinedTags,
 	}
 
 	if out.FreeformTags == nil {
 		out.FreeformTags = map[string]string{}
+	}
+
+	if out.DefinedTags == nil {
+		out.DefinedTags = definedTags{}
 	}
 
 	if sub.LifecycleState == notifdriver.OCIStatePending {

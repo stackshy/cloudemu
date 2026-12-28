@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appsync"
@@ -15,9 +16,9 @@ import (
 )
 
 func exceptionOf(err error) string {
-	var ae *driver.APIError
+	var ae *cerrors.Error
 	if errors.As(err, &ae) {
-		return ae.Exception
+		return ae.Reason
 	}
 
 	return ""

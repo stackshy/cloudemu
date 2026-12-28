@@ -1,7 +1,6 @@
 package acm
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -16,20 +15,20 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "ResourceInUseException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
-	}})
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			acmdriver.ExInvalidArn,
+			acmdriver.ExInvalidDomainValidationOptions,
+			acmdriver.ExInvalidParameter,
+			acmdriver.ExInvalidState,
+			acmdriver.ExRequestInProgress,
+			acmdriver.ExTooManyTags,
+		},
+	})})
 }
 
-// writeErr maps a driver error to the closest ACM JSON error type. Errors
-// tagged with a specific ACM exception (via driver.APIError) take precedence so
-// distinct exceptions like InvalidArnException / InvalidParameterException /
-// InvalidStateException surface as themselves rather than a generic code map.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *acmdriver.APIError
-	if errors.As(err, &apiErr) {
-		awsjson.WriteError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
-
-		return
-	}
-
 	awsjson.WriteCErr(w, errorTable(), err)
 }

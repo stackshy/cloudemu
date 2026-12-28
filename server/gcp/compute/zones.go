@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -285,8 +286,7 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 
 //nolint:gocritic // rp is a request-scoped value
 func scopeNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found"))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {

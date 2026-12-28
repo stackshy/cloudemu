@@ -60,8 +60,8 @@ func loadAllServices(t *testing.T) map[string]*Service {
 // TestProviderNativeServicesSynthesized is the guarantee behind this whole
 // generator step: services implemented only as a wire handler plus a provider
 // mock (no services/<name>/driver interface) still surface in coverage, so
-// llms.txt readers don't wrongly conclude they are unsupported. The Kubernetes
-// trio (EKS/AKS/GKE) is the canonical case.
+// llms.txt readers don't wrongly conclude they are unsupported. AKS is the
+// canonical case; EKS and GKE have a driver, and are listed by it.
 func TestProviderNativeServicesSynthesized(t *testing.T) {
 	services := loadAllServices(t)
 
@@ -69,9 +69,7 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		prov, native string
 		wantOps      bool
 	}{
-		"eks":         {"aws", "EKS", true},
 		"aks":         {"azure", "AKS", true},
-		"gke":         {"gcp", "GKE", true},
 		"sts":         {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
 		"rds":         {"aws", "RDS", true},
 		"redshift":    {"", "", false}, // Redshift is the relationaldb native, not a synth service
@@ -103,6 +101,13 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 
 		if want.wantOps && len(svc.Operations) == 0 {
 			t.Errorf("%s has 0 operations; expected the backing mock's surface", name)
+		}
+	}
+
+	for name, want := range map[string]struct{ prov, iface string }{"eks": {"aws", "EKS"}, "gke": {"gcp", "GKE"}} {
+		svc, ok := services[name]
+		if !ok || svc.Interface != want.iface || svc.Providers[want.prov] != want.iface || len(svc.Operations) == 0 {
+			t.Errorf("%s = %+v, want the operations of its driver under %s", name, svc, want.prov)
 		}
 	}
 }

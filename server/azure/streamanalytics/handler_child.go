@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
@@ -35,7 +36,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	case http.MethodDelete:
 		h.deleteChild(w, r, rp, kind)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -43,7 +44,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 // RetrieveDefaultDefinition (functions only).
 func (h *Handler) serveChildAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -53,13 +54,13 @@ func (h *Handler) serveChildAction(w http.ResponseWriter, r *http.Request, rp *a
 	case actionRetrieveDefaults:
 		h.retrieveDefaultDefinition(w, r, rp, kind)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+rp.SubResourceAction)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResourceAction))
 	}
 }
 
 func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -131,7 +132,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rp *azurea
 
 func (h *Handler) listChildren(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -168,8 +169,8 @@ func (h *Handler) retrieveDefaultDefinition(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string,
 ) {
 	if kind != driver.KindFunctions {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"retrieveDefaultDefinition is only valid on functions")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"retrieveDefaultDefinition is only valid on functions"))
 		return
 	}
 

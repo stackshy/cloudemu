@@ -19,8 +19,8 @@ import (
 func wantException(t *testing.T, err error, exception string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != exception {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != exception {
 		t.Fatalf("err = %v, want %s", err, exception)
 	}
 }
@@ -676,8 +676,8 @@ func TestTagLimitAndActiveGatingUnderAsyncSettle(t *testing.T) {
 
 	err := m.AddTagsToStream(ctx, "s", "", tags)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExLimitExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExLimitExceeded {
 		t.Fatalf("51 tags = %v, want LimitExceededException", err)
 	}
 }

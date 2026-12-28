@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -65,12 +67,12 @@ func TestUnregisteredNamespaceRefusesWrites(t *testing.T) {
 	ctx := context.Background()
 	ts, opts := fullServer(t)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
 	require.NoError(t, err)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	_, err = client.Unregister(ctx, "Microsoft.Network", nil)
@@ -94,14 +96,14 @@ func TestFirstUseRegistersNamespace(t *testing.T) {
 	ctx := context.Background()
 	ts, opts := fullServer(t)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	before, err := client.Get(ctx, "Microsoft.ManagedIdentity", nil)
 	require.NoError(t, err)
 	require.Equal(t, "NotRegistered", *before.RegistrationState)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
 	require.NoError(t, err)
@@ -126,13 +128,14 @@ func TestProviderResourceTypesAndTenantScope(t *testing.T) {
 	ctx := context.Background()
 	_, opts := fullServer(t)
 
-	types, err := armresources.NewProviderResourceTypesClient(subID, fakeCred{}, opts)
+	types, err := armresources.NewProviderResourceTypesClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	list, err := types.List(ctx, "Microsoft.Storage", nil)
 	require.NoError(t, err)
-	require.NotEmpty(t, list.Value)
-	assert.Equal(t, "storageAccounts", *list.Value[0].ResourceType)
+	assert.True(t, slices.ContainsFunc(list.Value, func(rt *armresources.ProviderResourceType) bool {
+		return *rt.ResourceType == "storageAccounts"
+	}))
 
 	_, err = types.List(ctx, "Microsoft.Nope", nil)
 
@@ -140,7 +143,7 @@ func TestProviderResourceTypesAndTenantScope(t *testing.T) {
 	require.True(t, errors.As(err, &re))
 	assert.Equal(t, "InvalidResourceNamespace", re.ErrorCode)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	tenant, err := client.GetAtTenantScope(ctx, "Microsoft.Storage", nil)
@@ -181,12 +184,12 @@ func TestDeploymentRegistersTemplateProviders(t *testing.T) {
 	ctx := context.Background()
 	ts, opts := fullServer(t)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
 	require.NoError(t, err)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	_, err = client.Unregister(ctx, "Microsoft.Network", nil)
@@ -195,7 +198,7 @@ func TestDeploymentRegistersTemplateProviders(t *testing.T) {
 	code, _ := putVNet(t, ts, "direct")
 	require.Equal(t, http.StatusConflict, code)
 
-	deps, err := armresources.NewDeploymentsClient(subID, fakeCred{}, opts)
+	deps, err := armresources.NewDeploymentsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	template := map[string]any{
@@ -227,7 +230,7 @@ func TestUnregisterRefusedWhileResourcesExist(t *testing.T) {
 	ctx := context.Background()
 	ts, opts := fullServer(t)
 
-	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
 	require.NoError(t, err)
@@ -235,7 +238,7 @@ func TestUnregisterRefusedWhileResourcesExist(t *testing.T) {
 	code, body := putVNet(t, ts, "inuse")
 	require.Less(t, code, http.StatusMultipleChoices, body)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	_, err = client.Unregister(ctx, "Microsoft.Network", nil)
@@ -255,7 +258,7 @@ func TestUnregisterRefusedWhileResourcesExist(t *testing.T) {
 func TestResourcesProviderListsDeployments(t *testing.T) {
 	_, opts := fullServer(t)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	p, err := client.Get(context.Background(), "Microsoft.Resources", nil)
@@ -273,7 +276,7 @@ func TestResourcesProviderListsDeployments(t *testing.T) {
 func TestContainerAppsTypesAreListed(t *testing.T) {
 	_, opts := fullServer(t)
 
-	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	client, err := armresources.NewProvidersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	app, err := client.Get(context.Background(), "Microsoft.App", nil)

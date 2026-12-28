@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	"github.com/stackshy/cloudemu/v2/server/azure/cosmosdb"
 )
@@ -65,10 +66,10 @@ func newMongoEnvWith(t *testing.T, cosmos cosmosdb.Backend) mongoEnv {
 		},
 	}
 
-	mongoClient, err := armcosmos.NewMongoDBResourcesClient("sub-1", armFakeCred{}, opts)
+	mongoClient, err := armcosmos.NewMongoDBResourcesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", armFakeCred{}, opts)
+	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return mongoEnv{mongo: mongoClient, acct: acctClient, ts: ts}

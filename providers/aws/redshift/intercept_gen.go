@@ -39,7 +39,7 @@ func (a *API) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (*
 		func(ctx context.Context) (*rdbdriver.Cluster, error) { return a.Mock.CreateCluster(ctx, cfg) })
 }
 
-func (a *API) CreateClusterParameterGroup(ctx context.Context, name string, family string, description string, tags map[string]string) (*ParameterGroup, error) {
+func (a *API) CreateClusterParameterGroup(ctx context.Context, name string, family string, description string, tags map[string]string) (*rdbdriver.RedshiftParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -51,7 +51,7 @@ func (a *API) CreateClusterParameterGroup(ctx context.Context, name string, fami
 		func() map[string]any {
 			return map[string]any{"name": name, "family": family, "description": description, "tags": tags}
 		},
-		func(ctx context.Context) (*ParameterGroup, error) {
+		func(ctx context.Context) (*rdbdriver.RedshiftParameterGroup, error) {
 			return a.Mock.CreateClusterParameterGroup(ctx, name, family, description, tags)
 		})
 }
@@ -71,7 +71,7 @@ func (a *API) CreateClusterSnapshot(ctx context.Context, cfg rdbdriver.ClusterSn
 		})
 }
 
-func (a *API) CreateClusterSubnetGroup(ctx context.Context, name string, description string, subnetIDs []string, tags map[string]string) (*SubnetGroup, error) {
+func (a *API) CreateClusterSubnetGroup(ctx context.Context, name string, description string, subnetIDs []string, tags map[string]string) (*rdbdriver.RedshiftSubnetGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -83,12 +83,12 @@ func (a *API) CreateClusterSubnetGroup(ctx context.Context, name string, descrip
 		func() map[string]any {
 			return map[string]any{"name": name, "description": description, "subnetIDs": subnetIDs, "tags": tags}
 		},
-		func(ctx context.Context) (*SubnetGroup, error) {
+		func(ctx context.Context) (*rdbdriver.RedshiftSubnetGroup, error) {
 			return a.Mock.CreateClusterSubnetGroup(ctx, name, description, subnetIDs, tags)
 		})
 }
 
-func (a *API) CreateEventSubscription(ctx context.Context, cfg EventSubscriptionConfig) (*EventSubscription, error) {
+func (a *API) CreateEventSubscription(ctx context.Context, cfg rdbdriver.RedshiftEventSubscriptionConfig) (*rdbdriver.RedshiftEventSubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -98,7 +98,9 @@ func (a *API) CreateEventSubscription(ctx context.Context, cfg EventSubscription
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateEventSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*EventSubscription, error) { return a.Mock.CreateEventSubscription(ctx, cfg) })
+		func(ctx context.Context) (*rdbdriver.RedshiftEventSubscription, error) {
+			return a.Mock.CreateEventSubscription(ctx, cfg)
+		})
 }
 
 func (a *API) CreateInstance(ctx context.Context, arg1 rdbdriver.InstanceConfig) (*rdbdriver.Instance, error) {
@@ -244,7 +246,7 @@ func (a *API) DeleteTags(ctx context.Context, resourceName string, keys []string
 		func(ctx context.Context) error { return a.Mock.DeleteTags(ctx, resourceName, keys) })
 }
 
-func (a *API) DescribeClusterParameterGroups(ctx context.Context, names []string) ([]ParameterGroup, error) {
+func (a *API) DescribeClusterParameterGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -254,7 +256,7 @@ func (a *API) DescribeClusterParameterGroups(ctx context.Context, names []string
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeClusterParameterGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"names": names} },
-		func(ctx context.Context) ([]ParameterGroup, error) {
+		func(ctx context.Context) ([]rdbdriver.RedshiftParameterGroup, error) {
 			return a.Mock.DescribeClusterParameterGroups(ctx, names)
 		})
 }
@@ -289,7 +291,7 @@ func (a *API) DescribeClusterSnapshots(ctx context.Context, ids []string, cluste
 		})
 }
 
-func (a *API) DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]SubnetGroup, error) {
+func (a *API) DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftSubnetGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -299,7 +301,7 @@ func (a *API) DescribeClusterSubnetGroups(ctx context.Context, names []string) (
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeClusterSubnetGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"names": names} },
-		func(ctx context.Context) ([]SubnetGroup, error) {
+		func(ctx context.Context) ([]rdbdriver.RedshiftSubnetGroup, error) {
 			return a.Mock.DescribeClusterSubnetGroups(ctx, names)
 		})
 }
@@ -317,7 +319,7 @@ func (a *API) DescribeClusters(ctx context.Context, ids []string) ([]rdbdriver.C
 		func(ctx context.Context) ([]rdbdriver.Cluster, error) { return a.Mock.DescribeClusters(ctx, ids) })
 }
 
-func (a *API) DescribeEventSubscriptions(ctx context.Context, name string) ([]EventSubscription, error) {
+func (a *API) DescribeEventSubscriptions(ctx context.Context, name string) ([]rdbdriver.RedshiftEventSubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -327,7 +329,7 @@ func (a *API) DescribeEventSubscriptions(ctx context.Context, name string) ([]Ev
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeEventSubscriptions", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) ([]EventSubscription, error) {
+		func(ctx context.Context) ([]rdbdriver.RedshiftEventSubscription, error) {
 			return a.Mock.DescribeEventSubscriptions(ctx, name)
 		})
 }
@@ -418,7 +420,7 @@ func (a *API) ModifyClusterIamRoles(ctx context.Context, id string, add []string
 		})
 }
 
-func (a *API) ModifyClusterParameterGroup(ctx context.Context, name string, params []rdbdriver.Parameter) (*ParameterGroup, error) {
+func (a *API) ModifyClusterParameterGroup(ctx context.Context, name string, params []rdbdriver.Parameter) (*rdbdriver.RedshiftParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -428,7 +430,7 @@ func (a *API) ModifyClusterParameterGroup(ctx context.Context, name string, para
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyClusterParameterGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "params": params} },
-		func(ctx context.Context) (*ParameterGroup, error) {
+		func(ctx context.Context) (*rdbdriver.RedshiftParameterGroup, error) {
 			return a.Mock.ModifyClusterParameterGroup(ctx, name, params)
 		})
 }
@@ -448,7 +450,7 @@ func (a *API) ModifyClusterSnapshot(ctx context.Context, id string, retention *i
 		})
 }
 
-func (a *API) ModifyEventSubscription(ctx context.Context, name string, in ModifyEventSubscriptionInput) (*EventSubscription, error) {
+func (a *API) ModifyEventSubscription(ctx context.Context, name string, in rdbdriver.ModifyRedshiftEventSubscriptionInput) (*rdbdriver.RedshiftEventSubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -458,7 +460,7 @@ func (a *API) ModifyEventSubscription(ctx context.Context, name string, in Modif
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyEventSubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "in": in} },
-		func(ctx context.Context) (*EventSubscription, error) {
+		func(ctx context.Context) (*rdbdriver.RedshiftEventSubscription, error) {
 			return a.Mock.ModifyEventSubscription(ctx, name, in)
 		})
 }
@@ -515,7 +517,7 @@ func (a *API) RebootInstance(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.RebootInstance(ctx, id) })
 }
 
-func (a *API) ResetClusterParameterGroup(ctx context.Context, name string, paramNames []string, resetAll bool) (*ParameterGroup, error) {
+func (a *API) ResetClusterParameterGroup(ctx context.Context, name string, paramNames []string, resetAll bool) (*rdbdriver.RedshiftParameterGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -527,7 +529,7 @@ func (a *API) ResetClusterParameterGroup(ctx context.Context, name string, param
 		func() map[string]any {
 			return map[string]any{"name": name, "paramNames": paramNames, "resetAll": resetAll}
 		},
-		func(ctx context.Context) (*ParameterGroup, error) {
+		func(ctx context.Context) (*rdbdriver.RedshiftParameterGroup, error) {
 			return a.Mock.ResetClusterParameterGroup(ctx, name, paramNames, resetAll)
 		})
 }

@@ -46,6 +46,10 @@ func TestServeManagementEvents(t *testing.T) {
 		{Name: "azure/audit/tags-api-one-operation", Run: azureAuditTagsAPI},
 		{Name: "azure/audit/extension-names", Run: azureAuditExtensionNames},
 		{Name: "gcp/audit/status", Run: gcpAuditStatus},
+		{
+			Name: "gcp/audit/grpc-create-table", Opts: []servetest.Option{servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)},
+			Run: gcpAuditGRPCCreateTable,
+		},
 	})
 }
 
@@ -511,3 +515,40 @@ func gcpAuditStatus(t *testing.T, inst *servetest.Instance) error {
 
 // codeAlreadyExists is google.rpc.Code ALREADY_EXISTS.
 const codeAlreadyExists = 6
+
+// gcpAuditGRPCCreateTable: a table created over gRPC is in Cloud Audit Logs
+// under the method name of the Bigtable admin API.
+func gcpAuditGRPCCreateTable(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], "", "audit-instance"); err != nil {
+		return err
+	}
+
+	if err := createBigtableTable(ctx, inst, "", "audit-instance", "audit-table"); err != nil {
+		return err
+	}
+
+	lg, err := logging.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP], nil, "")...)
+	if err != nil {
+		return err
+	}
+
+	const method = "google.bigtable.admin.v2.BigtableTableAdmin.CreateTable"
+
+	list, err := lg.Entries.List(&logging.ListLogEntriesRequest{
+		ResourceNames: []string{"projects/" + defaultProject},
+		Filter:        `logName="projects/` + defaultProject + `/logs/cloudaudit.googleapis.com%2Factivity"`,
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("list audit entries: %w", err)
+	}
+
+	for _, e := range list.Entries {
+		if strings.Contains(string(e.ProtoPayload), method) {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: no entry of %s among %d audit entries", errUnexpected, method, len(list.Entries))
+}

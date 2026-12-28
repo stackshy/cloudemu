@@ -3,6 +3,7 @@ package kusto
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
@@ -19,7 +20,7 @@ func (h *Handler) serveDatabase(w http.ResponseWriter, r *http.Request, kp kusto
 		existed, err := h.kusto.DeleteDatabase(r.Context(), kp.ref(), dbName)
 		writeDeleted(w, existed, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -68,7 +69,7 @@ func (h *Handler) getDatabase(w http.ResponseWriter, r *http.Request, kp kustoPa
 
 func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, kp kustoPath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
@@ -60,7 +61,7 @@ func (m *Mock) takeFinishedCrawl(stored *crawlerData, force bool) (started, comp
 // the cancel window closes.
 func (m *Mock) flushCrawl(ctx context.Context, cd *crawlerData, name string, force bool) {
 	if started, completed, ok := m.takeFinishedCrawl(cd, force); ok {
-		m.emitCrawlSucceeded(ctx, name, started, completed)
+		lifecycle.Defer(ctx, func(ctx context.Context) { m.emitCrawlSucceeded(ctx, name, started, completed) })
 	}
 }
 
@@ -232,7 +233,7 @@ func (m *Mock) StartCrawler(ctx context.Context, name string) error {
 		return err
 	}
 
-	m.emitCrawlStarted(ctx, name, at)
+	lifecycle.Defer(ctx, func(ctx context.Context) { m.emitCrawlStarted(ctx, name, at) })
 
 	return nil
 }
@@ -295,7 +296,7 @@ func (m *Mock) StopCrawler(ctx context.Context, name string) error {
 // BatchGetCrawlers returns the found crawlers and the names that did not exist.
 //
 //nolint:dupl // near-identical CRUD/batch bodies per resource; separate is clearer than reflection
-func (m *Mock) BatchGetCrawlers(_ context.Context, names []string) ([]driver.Crawler, []string, error) {
+func (m *Mock) BatchGetCrawlers(ctx context.Context, names []string) ([]driver.Crawler, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d crawlers", maxBatchGet)
 	}
@@ -305,7 +306,7 @@ func (m *Mock) BatchGetCrawlers(_ context.Context, names []string) ([]driver.Cra
 	var notFound []string
 
 	for _, n := range names {
-		c, err := m.GetCrawler(context.Background(), n)
+		c, err := m.GetCrawler(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

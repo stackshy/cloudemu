@@ -88,7 +88,7 @@ const (
 //nolint:gocritic // rp is a request-scoped value; pointer chain isn't worth the noise
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -99,7 +99,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	}
 
 	if ae := h.precheckVM(r.Context(), rp, &req); ae != nil {
-		azurearm.WriteError(w, ae.status, ae.code, ae.message)
+		azurearm.WriteCErr(w, ae)
 		return
 	}
 
@@ -135,8 +135,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		// A VM's availability set is fixed at create: moving it needs a
 		// delete and recreate.
 		if !strings.EqualFold(existing.Tags[availabilitySetTag], cfg.Tags[availabilitySetTag]) {
-			azurearm.WriteError(w, http.StatusConflict, "PropertyChangeNotAllowed",
-				"Changing property 'availabilitySet.id' is not allowed.")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed,
+				"Changing property 'availabilitySet.id' is not allowed."))
 
 			return
 		}
@@ -163,7 +163,7 @@ func (h *Handler) createNew(
 	}
 
 	if len(instances) == 0 {
-		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", "driver returned zero instances")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "driver returned zero instances"))
 		return
 	}
 
@@ -191,7 +191,7 @@ func (h *Handler) createNew(
 // and the availability-set and proximity-placement-group references.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *armError {
+func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *cerrors.Error {
 	if ae := validateVMBody(&req.Properties); ae != nil {
 		return ae
 	}
@@ -1003,8 +1003,8 @@ func (h *Handler) generalize(w http.ResponseWriter, r *http.Request, rp azurearm
 	// generalized; generalizing a running (or otherwise not-stopped) VM is
 	// rejected with OperationNotAllowed / 409 Conflict.
 	if power := powerCode(inst); power != powerCodeStopped && power != powerCodeDeallocated {
-		azurearm.WriteError(w, http.StatusConflict, "OperationNotAllowed",
-			"the virtual machine must be stopped or deallocated before it can be generalized")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
+			"the virtual machine must be stopped or deallocated before it can be generalized"))
 
 		return
 	}
@@ -1037,8 +1037,8 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	}
 
 	if !inst.Generalized {
-		azurearm.WriteError(w, http.StatusConflict, "OperationNotAllowed",
-			"the virtual machine must be generalized before it can be captured")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
+			"the virtual machine must be generalized before it can be captured"))
 
 		return
 	}
@@ -1115,7 +1115,7 @@ func (h *Handler) serialConsoleLog(w http.ResponseWriter, r *http.Request, rp az
 
 	reader, ok := h.compute.(computedriver.ConsoleReader)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "boot diagnostics not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "boot diagnostics not supported"))
 		return
 	}
 

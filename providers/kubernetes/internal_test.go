@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func TestMergeRFC7396(t *testing.T) {
@@ -101,7 +102,7 @@ func TestPatchTyped_BadContentType(t *testing.T) {
 // MODIFIED event (it already sees the new Build's ADDED).
 func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 	api := NewAPIServer()
-	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	if _, err := api.Do(context.Background(), uid, Request{
 		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",

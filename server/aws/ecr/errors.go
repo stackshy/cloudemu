@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -10,7 +9,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
+// Exceptions that answer more than one error.
+const (
+	excLimitExceeded = "LimitExceededException"
+)
+
 const codeServiceUnavailable = "ServiceUnavailable"
+
+// codeServer as a reason answers a feature the provider does not have.
+const codeServer = "ServerException"
 
 // errorTable holds the ECR API answers: every caller fault is a 400.
 // https://docs.aws.amazon.com/AmazonECR/latest/APIReference/CommonErrors.html
@@ -22,35 +29,46 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: "RepositoryNotEmptyException"},
 		cerrors.PermissionDenied:   {Status: http.StatusBadRequest, Type: "AccessDeniedException"},
 		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: "ThrottlingException"},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ServerException"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: codeServer},
 		cerrors.Unimplemented:      {Status: http.StatusBadRequest, Type: "UnknownOperationException"},
-		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "LimitExceededException"},
+		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: excLimitExceeded},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: codeServiceUnavailable},
 		cerrors.Unauthenticated:    {Status: http.StatusBadRequest, Type: "UnrecognizedClientException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
-	}}
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			"EmptyUploadException",
+			"ImageTagAlreadyExistsException",
+			"LayerAlreadyExistsException",
+			"LayerInaccessibleException",
+			"LifecyclePolicyNotFoundException",
+			"LifecyclePolicyPreviewInProgressException",
+			"LifecyclePolicyPreviewNotFoundException",
+			excLimitExceeded,
+			"PullThroughCacheRuleAlreadyExistsException",
+			"PullThroughCacheRuleNotFoundException",
+			"RegistryPolicyNotFoundException",
+			"RepositoryPolicyNotFoundException",
+			"ScanNotFoundException",
+			"TemplateAlreadyExistsException",
+			"TemplateNotFoundException",
+			excDigestMismatch,
+			excImageAlreadyExists,
+			excImageNotFound,
+			excInvalidLayer,
+			excInvalidLayerPart,
+			excLayersNotFound,
+			excRepositoryNotFound,
+			excUploadNotFound,
+			codeServer,
+		},
+	})}
 }
 
 // writeErr writes err as the ECR API answers it. A provider error may name an
 // exception its code does not tell, such as ScanNotFoundException.
 func writeErr(w http.ResponseWriter, err error) {
-	if exc := exceptionOf(err); exc != "" {
-		awsjson.WriteError(w, http.StatusBadRequest, exc, cerrors.Message(err))
-		return
-	}
-
-	e := errorTable().Resolve(err)
-	awsjson.WriteError(w, e.Status, e.Type, cerrors.Message(err))
-}
-
-// exceptionOf is the ECR exception name the provider tagged err with, or "".
-func exceptionOf(err error) string {
-	var ex interface{ ECRException() string }
-	if errors.As(err, &ex) {
-		return ex.ECRException()
-	}
-
-	return ""
+	awsjson.WriteCErr(w, errorTable(), err)
 }
 
 // registryErrors holds the registry v2 answers to the exceptions the provider
@@ -69,12 +87,20 @@ func registryErrors() wire.Table[distribution.Entry] {
 			excDigestMismatch:     {Status: http.StatusBadRequest, Code: distribution.CodeDigestInvalid},
 			excInvalidLayerPart:   {Status: http.StatusRequestedRangeNotSatisfiable, Code: distribution.CodeBlobUploadInvalid},
 		},
-	})
+	}).With(wire.Table[distribution.Entry]{Reasons: distribution.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			distribution.CodeBlobUploadInvalid, distribution.CodeDigestInvalid, distribution.CodeManifestBlobUnknown,
+			distribution.CodePaginationInvalid, distribution.CodeTagInvalid, distribution.CodeUnknown,
+		},
+		// The referrers API answers UNSUPPORTED with a 404: clients then use the tag schema.
+		http.StatusNotFound:              {distribution.CodeManifestUnknown, distribution.CodeUnsupported},
+		http.StatusRequestEntityTooLarge: {distribution.CodeSizeInvalid},
+	})})
 }
 
 // writeBackendErr writes a provider error as the registry answers it.
 func writeBackendErr(w http.ResponseWriter, err error) {
-	distribution.WriteCErr(w, registryErrors(), wire.WithReason(err, exceptionOf(err)))
+	distribution.WriteCErr(w, registryErrors(), err)
 }
 
 // s3Entry is how S3 answers a request for a layer's presigned URL.

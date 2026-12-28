@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -171,18 +174,28 @@ func pathOrRoot(p string) string {
 
 // KeyPaths lists every key path of a JSON document with its JSON type, one
 // "<path> <type>" per path, sorted and unique: the layout of a snapshot
-// without its values. Array elements are "[]". A key made only of letters is
-// a field name and stays; any other key (an id, a name, an ARN) is "*", so
-// two exports of the same rows give the same list.
+// without its values. Array elements are "[]". A field name stays; any other
+// key (an id, a name, an ARN) is "*", so two exports of the same rows give the
+// same list. A field name has only letters. A random id can have only letters
+// too, but then all of one case, so a key of one case also has to be a word of
+// the repository's Go source.
 func KeyPaths(b []byte) ([]string, error) {
 	v, err := decodeJSON(b)
 	if err != nil {
 		return nil, err
 	}
 
+	fields := map[string]bool{}
+
+	collectFieldNames(v, fields)
+
+	if err := markSourceWords(fields); err != nil {
+		return nil, err
+	}
+
 	set := map[string]bool{}
 
-	keyPaths("", v, set)
+	keyPaths("", v, fields, set)
 
 	out := make([]string, 0, len(set))
 	for p := range set {
@@ -194,38 +207,102 @@ func KeyPaths(b []byte) ([]string, error) {
 	return out, nil
 }
 
-func keyPaths(path string, v any, set map[string]bool) {
+func keyPaths(path string, v any, fields, set map[string]bool) {
 	set[pathOrRoot(path)+" "+jsonType(v)] = true
 
 	switch vv := v.(type) {
 	case map[string]any:
 		for k, e := range vv {
-			if !fieldName(k) {
+			if !fields[k] {
 				k = "*"
 			}
 
-			keyPaths(path+"/"+k, e, set)
+			keyPaths(path+"/"+k, e, fields, set)
 		}
 	case []any:
 		for _, e := range vv {
-			keyPaths(path+"/[]", e, set)
+			keyPaths(path+"/[]", e, fields, set)
 		}
 	}
 }
 
-func fieldName(k string) bool {
-	if k == "" {
-		return false
+// collectFieldNames adds every key of v made only of letters: true for a key
+// that mixes cases, which is a field name, and false for a key of one case.
+func collectFieldNames(v any, fields map[string]bool) {
+	switch vv := v.(type) {
+	case map[string]any:
+		for k, e := range vv {
+			if lettersOnly(k) {
+				fields[k] = k != strings.ToLower(k) && k != strings.ToUpper(k)
+			}
+
+			collectFieldNames(e, fields)
+		}
+	case []any:
+		for _, e := range vv {
+			collectFieldNames(e, fields)
+		}
+	}
+}
+
+// markSourceWords sets each entry of words that a Go file of the repository
+// has as a whole word.
+func markSourceWords(words map[string]bool) error {
+	root, err := RepoRoot()
+	if err != nil {
+		return err
 	}
 
-	for _, r := range k {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && path != root && strings.HasPrefix(d.Name(), "."):
+			return filepath.SkipDir
+		case d.IsDir() || filepath.Ext(path) != ".go":
+			return nil
+		}
+
+		src, err := os.ReadFile(path) //nolint:gosec // a source file of the repository
+		if err != nil {
+			return err
+		}
+
+		markWords(src, words)
+
+		return nil
+	})
+}
+
+// markWords sets each entry of words that src has between two bytes that are
+// neither a letter nor a digit.
+func markWords(src []byte, words map[string]bool) {
+	start := 0
+
+	for i := 0; i <= len(src); i++ {
+		if i < len(src) && (isLetter(src[i]) || src[i] >= '0' && src[i] <= '9') {
+			continue
+		}
+
+		if found, wanted := words[string(src[start:i])]; wanted && !found {
+			words[string(src[start:i])] = true
+		}
+
+		start = i + 1
+	}
+}
+
+func lettersOnly(k string) bool {
+	for i := range len(k) {
+		if !isLetter(k[i]) {
 			return false
 		}
 	}
 
-	return true
+	return k != ""
 }
+
+func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // FreshClusterCA returns the saved state of a new Kubernetes cluster CA. The
 // golden state holds no private key, so a test puts this in the place of its
