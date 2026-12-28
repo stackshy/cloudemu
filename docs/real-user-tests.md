@@ -2,7 +2,14 @@
 
 A unit test that calls our own code can pass while the real SDK fails. So CloudEmu is also tested the way people use it: with real SDKs, real CLIs and real Terraform, against the `cloudemu serve` binary and the Docker image.
 
-This page is for contributors who write or debug those tests. The commands to run them are in [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-real-user-suite).
+This page is for you if you write such a test, or if one of them failed. To run a single one, build the binary first. Otherwise every run builds it again:
+
+```bash
+go build -o /tmp/cloudemu ./cmd/cloudemu
+CLOUDEMU_BIN=/tmp/cloudemu go test -count=1 -run 'TestServeStateRoundTrip//aws/s3/bucket' ./cmd/cloudemu
+```
+
+The other commands are in [CONTRIBUTING.md](../CONTRIBUTING.md#run-the-real-user-suite), and all the settings are [at the end](#settings).
 
 ## Where they are
 
@@ -15,32 +22,9 @@ This page is for contributors who write or debug those tests. The commands to ru
 
 A test calls `servetest.Start` and gets a running server. Everything stays on 127.0.0.1. The server gets a temporary home directory and nothing from your shell but `PATH`. CLI tests use fake credentials, their own config folders and a proxy that does not exist, so a mistake cannot reach a real cloud. The tests run on Linux and macOS.
 
-## Settings
-
-All of them are optional.
-
-| Variable | What it does |
-|---|---|
-| `CLOUDEMU_BIN` | use this binary. Without it the tests build one |
-| `CLOUDEMU_IMAGE` | run the tests against this Docker image. CLI commands on your machine still use `CLOUDEMU_BIN` |
-| `CLOUDEMU_ENGINES_IMAGE` | the image with the real engines, for the tests that need it |
-| `CLOUDEMU_LEG` | run one part only: `aws`, `azure`, `gcp` or `other` |
-| `CLOUDEMU_TF_LEG` | the same for Terraform: `aws`, `azure`, `gcp`, `k8s` or `oci`. Add `-inprocess` or `-serve` to run one backend |
-| `CLOUDEMU_PORT_BASE`, `CLOUDEMU_PORT_COUNT` | use a fixed range of ports |
-| `CLOUDEMU_REQUIRE_TOOLS` | fail when one of these tools is missing instead of skipping: `docker,aws,kubectl,az,gcloud,tofu` |
-| `CLOUDEMU_HEAVY=1` | also run the heavy tests |
-| `CLOUDEMU_SCALE=1` | use the large sizes in the scale tests |
-| `CLOUDEMU_DOCKER_MODES=all` | run every save and restore mode on the image. By default it runs three |
-| `CLOUDEMU_SERVE_RACE=1` | build the server with the race detector |
-| `CLOUDEMU_SERVE=guards` | start only the servers that the guard tests need. The Test job in CI uses it |
-
 ## Names and legs
 
-A test case, or row, is named `<cloud>/<service>/<resource>`, for example `aws/s3/bucket`. Rows that belong to no cloud start with `serve/`, `cli/` or `library/`. A name is used once. To run one row in every mode, leave the first part empty:
-
-```bash
-go test -run 'TestServeStateRoundTrip//aws/s3/bucket' ./cmd/cloudemu
-```
+A test case, or row, is named `<cloud>/<service>/<resource>`, for example `aws/s3/bucket`. Rows that belong to no cloud start with `serve/`, `cli/` or `library/`. A name is used once. The empty part between the two slashes in the command at the top stands for the mode, so that one row runs in every mode.
 
 CI splits the tests into four legs that run side by side: `aws`, `azure`, `gcp` and `other`. The name of the row picks the leg. OCI, Kubernetes, OpenShift and tests that use several clouds go to `other`. If the name does not say it, pass `servetest.WithLeg`.
 
@@ -127,3 +111,22 @@ go run ./internal/servetest/runcheck -update results
 A row cannot be dropped from a list to get green. See [test removals](architecture-rules.md#owner-approved-test-removals).
 
 Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed and a small fixed set.
+
+## Settings
+
+All of them are optional.
+
+| Variable | What it does |
+|---|---|
+| `CLOUDEMU_BIN` | use this binary. Without it the tests build one |
+| `CLOUDEMU_IMAGE` | run the tests against this Docker image. CLI commands on your machine still use `CLOUDEMU_BIN` |
+| `CLOUDEMU_ENGINES_IMAGE` | the image with the real engines, for the tests that need it |
+| `CLOUDEMU_LEG` | run one part only: `aws`, `azure`, `gcp` or `other` |
+| `CLOUDEMU_TF_LEG` | the same for Terraform: `aws`, `azure`, `gcp`, `k8s` or `oci`. Add `-inprocess` or `-serve` to run one backend |
+| `CLOUDEMU_PORT_BASE`, `CLOUDEMU_PORT_COUNT` | use a fixed range of ports |
+| `CLOUDEMU_REQUIRE_TOOLS` | fail when one of these tools is missing instead of skipping: `docker,aws,kubectl,az,gcloud,tofu` |
+| `CLOUDEMU_HEAVY=1` | also run the heavy tests |
+| `CLOUDEMU_SCALE=1` | use the large sizes in the scale tests |
+| `CLOUDEMU_DOCKER_MODES=all` | run every save and restore mode on the image. By default it runs three |
+| `CLOUDEMU_SERVE_RACE=1` | build the server with the race detector |
+| `CLOUDEMU_SERVE=guards` | start only the servers that the guard tests need. The Test job in CI uses it |
