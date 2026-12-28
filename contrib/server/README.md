@@ -11,7 +11,7 @@ This page is about running and building it. [Real engines](../../docs/real-engin
 The image is `ghcr.io/stackshy/cloudemu:engines`. This one has a real Postgres and a real Redis:
 
 ```bash
-docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 \
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 5432:5432 -p 6379:6379 \
   -e CLOUDEMU_DB=postgres -e CLOUDEMU_CACHE=redis \
   ghcr.io/stackshy/cloudemu:engines
 ```
@@ -43,7 +43,7 @@ cd contrib/server
 go run . --db=postgres --cache=redis
 ```
 
-Here a program on your machine can reach the databases too. In a container they listen only inside of it. Some other combinations:
+Postgres and Redis listen where `--host` says, so here only your machine can reach them. Some other combinations:
 
 ```bash
 go run . --functions=subprocess                          # run Lambda code with your python3 or node

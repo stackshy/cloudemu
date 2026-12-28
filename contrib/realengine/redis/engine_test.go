@@ -58,6 +58,37 @@ func TestRedisProvisionRoundTrip(t *testing.T) {
 	}
 }
 
+// TestRedisOnAllAddresses: caches of an engine open to other hosts get
+// neighboring ports from 6379 upwards and a loopback endpoint, so a container
+// can publish them.
+func TestRedisOnAllAddresses(t *testing.T) {
+	eng := redisengine.NewOn("0.0.0.0")
+	t.Cleanup(func() { _ = eng.Close() })
+
+	ctx := context.Background()
+	last := 0
+
+	for _, id := range []string{"c1", "c2"} {
+		res, err := eng.Provision(ctx, config.CacheProvisionRequest{CacheID: id, Engine: "redis"})
+		if err != nil {
+			t.Fatalf("Provision: %v", err)
+		}
+
+		if res.Host != "127.0.0.1" || res.Port < 6379 || res.Port > 6478 || res.Port <= last {
+			t.Errorf("%s: endpoint %s:%d, want 127.0.0.1 and the next port from 6379 (last was %d)", id, res.Host, res.Port, last)
+		}
+
+		last = res.Port
+
+		rdb := redis.NewClient(&redis.Options{Addr: fmt.Sprintf("%s:%d", res.Host, res.Port)})
+		if err := rdb.Ping(ctx).Err(); err != nil {
+			t.Errorf("%s: PING: %v", id, err)
+		}
+
+		_ = rdb.Close()
+	}
+}
+
 // TestRedisResetEngineEmptiesAndStaysUsable checks that ResetEngine stops
 // every cache server, so no key survives, and that the engine still
 // provisions afterwards.

@@ -13,12 +13,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/lib/pq"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtaddr"
 )
 
 const (
@@ -46,22 +48,29 @@ const (
 // server. Each provisioned instance becomes its own database (and login role)
 // inside that server. Safe for concurrent use within a process.
 type Postgres struct {
-	port int
+	listen rtaddr.Listen
+	port   int
 
 	mu      sync.Mutex
 	pg      *embeddedpostgres.EmbeddedPostgres
 	started bool
+	hbaFile string            // client rules of a server open to other hosts
 	dbs     map[string]string // instanceID -> database name
 }
 
-// New returns a Postgres engine that listens on port (0 = default). The
-// server starts lazily on the first Provision.
-func New(port int) *Postgres {
+// New returns a Postgres engine that listens on port (0 = default) of the
+// loopback interface. The server starts lazily on the first Provision.
+func New(port int) *Postgres { return NewOn("", port) }
+
+// NewOn is New for a server that also listens on host: an address of this
+// machine, or 0.0.0.0 for all of them, which a published container port needs.
+// Clients from elsewhere log in with the credentials of their instance.
+func NewOn(host string, port int) *Postgres {
 	if port == 0 {
 		port = defaultPort
 	}
 
-	return &Postgres{port: port, dbs: map[string]string{}}
+	return &Postgres{listen: rtaddr.New(host), port: port, dbs: map[string]string{}}
 }
 
 // Provision creates a login role and database for the instance (making its
@@ -96,7 +105,7 @@ func (p *Postgres) Provision(ctx context.Context, req config.ProvisionRequest) (
 
 	p.dbs[req.InstanceID] = dbName
 
-	return config.ProvisionResult{Host: "127.0.0.1", Port: p.port}, nil
+	return config.ProvisionResult{Host: p.listen.Endpoint(), Port: p.port}, nil
 }
 
 // Deprovision drops the database backing the instance. No-op if unknown.
@@ -178,7 +187,55 @@ func (p *Postgres) Close() error {
 
 	p.started = false
 
-	return p.pg.Stop()
+	return errors.Join(p.pg.Stop(), p.removeHBA())
+}
+
+// hbaRules are the client rules of a server open to other hosts. The defaults
+// admit only loopback. The engine's own superuser has a well-known password, so
+// it stays local.
+const hbaRules = `local all all password
+host all all 127.0.0.1/32 password
+host all all ::1/128 password
+host all ` + adminUser + ` all reject
+host all all all scram-sha-256
+`
+
+// startParameters opens the server to the hosts of p.listen. It returns nil for
+// a loopback server, which runs with the defaults.
+func (p *Postgres) startParameters() (map[string]string, error) {
+	if p.listen.Loopback() {
+		return nil, nil
+	}
+
+	f, err := os.CreateTemp("", "cloudemu-pg-hba-*.conf")
+	if err != nil {
+		return nil, err
+	}
+
+	p.hbaFile = f.Name()
+	_, err = f.WriteString(hbaRules)
+
+	if err = errors.Join(err, f.Close()); err != nil {
+		return nil, errors.Join(err, p.removeHBA())
+	}
+
+	addresses := "*"
+	if !p.listen.All() {
+		addresses = "127.0.0.1," + p.listen.Endpoint()
+	}
+
+	return map[string]string{"listen_addresses": addresses, "hba_file": p.hbaFile}, nil
+}
+
+func (p *Postgres) removeHBA() error {
+	if p.hbaFile == "" {
+		return nil
+	}
+
+	name := p.hbaFile
+	p.hbaFile = ""
+
+	return os.Remove(name)
 }
 
 func (p *Postgres) ensureStarted() error {
@@ -186,15 +243,21 @@ func (p *Postgres) ensureStarted() error {
 		return nil
 	}
 
+	params, err := p.startParameters()
+	if err != nil {
+		return fmt.Errorf("start embedded postgres: %w", err)
+	}
+
 	pg := embeddedpostgres.NewDatabase(
 		embeddedpostgres.DefaultConfig().
 			Port(uint32(p.port)). //nolint:gosec // port is a small in-range int
 			Username(adminUser).
 			Password(adminPassword).
-			Database(adminDB),
+			Database(adminDB).
+			StartParameters(params),
 	)
 	if err := pg.Start(); err != nil {
-		return fmt.Errorf("start embedded postgres: %w", err)
+		return fmt.Errorf("start embedded postgres: %w", errors.Join(err, p.removeHBA()))
 	}
 
 	p.pg = pg

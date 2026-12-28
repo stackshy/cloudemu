@@ -38,12 +38,24 @@ At the start the server prints what you got: `real`, `off` or `fell-back-to-memo
 
 ## Connect to a database or cache
 
-Create the database as usual, ask for its endpoint and connect with the user and password you chose. The address is always on `127.0.0.1`. **For the Docker image that means inside the container**, so a program on your machine can't reach the Postgres or Redis in there. Run the server on your machine instead:
+Create the database as usual, ask for its endpoint and connect with the user and password you chose. The address is `127.0.0.1`. With the Docker image, publish the ports of the engines too, under the same number:
+
+```sh
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 5432:5432 -p 6379:6379 \
+  -e CLOUDEMU_DB=postgres -e CLOUDEMU_CACHE=redis \
+  ghcr.io/stackshy/cloudemu:engines
+```
+
+The first cache gets port 6379, the next one 6380 and so on. For three caches, publish `-p 6379-6381:6379-6381`. Another container in the same Docker network uses the name of the CloudEmu container instead of `127.0.0.1`.
+
+You can also run the server on your machine, from source:
 
 ```sh
 git clone https://github.com/stackshy/cloudemu && cd cloudemu/contrib/server
 go run . --db=postgres --cache=redis
 ```
+
+Then only your machine can connect, and each cache has a random port. With `--host 0.0.0.0` the databases are open to your network as well, as in the image.
 
 Postgres listens on port 5432, so stop your own if it runs there. Don't run the server as root, because Postgres refuses to start then. Redis speaks no TLS.
 

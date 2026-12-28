@@ -39,11 +39,13 @@ It stands behind RDS and Aurora on AWS, PostgreSQL Flexible Server on Azure, and
 
 `postgres.New(0)` listens on 5432. Azure and GCP never tell a client the port, so clients expect that one. Only one server can have it. On AWS the endpoint contains the port, so any port works.
 
+`New` listens on `127.0.0.1` only. `postgres.NewOn("0.0.0.0", 0)` also takes connections from other machines and from outside a container.
+
 All your instances live in one Postgres server. Each is a database, and each master user is a role. If two instances use the same user name, they share the role, and the password of the newer one counts. This matters most on Cloud SQL, where the user is always `postgres`.
 
 ## Redis
 
-It stands behind ElastiCache, Azure Cache for Redis and Memorystore, and it is [miniredis](https://github.com/alicebob/miniredis). It speaks no TLS, so turn TLS off in your client. On Azure, `sslPort` leads to the same plain port.
+It stands behind ElastiCache, Azure Cache for Redis and Memorystore, and it is [miniredis](https://github.com/alicebob/miniredis). `redis.New()` gives each cache a random port on `127.0.0.1`. `redis.NewOn("0.0.0.0")` listens everywhere and hands out the ports from 6379 upwards. It speaks no TLS, so turn TLS off in your client. On Azure, `sslPort` leads to the same plain port.
 
 ## Functions
 
