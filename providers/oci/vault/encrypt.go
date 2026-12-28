@@ -16,6 +16,7 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -45,6 +46,14 @@ const maxAssociatedData = 4096
 // Encrypt seals a plaintext: AES-GCM under an AES key, RSA-OAEP under an RSA
 // one. The associated data is bound to the ciphertext.
 func (m *Mock) Encrypt(_ context.Context, in *driver.OCIEncryptInput) (*driver.OCIEncryptedData, error) {
+	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+		return nil, err
+	}
+
+	if in.Plaintext == nil {
+		return nil, required("plaintext")
+	}
+
 	aad, err := encodeAssociatedData(in.AssociatedData)
 	if err != nil {
 		return nil, err
@@ -73,6 +82,14 @@ func (m *Mock) Encrypt(_ context.Context, in *driver.OCIEncryptInput) (*driver.O
 // Decrypt opens a ciphertext Encrypt or GenerateDataKey produced, under the key
 // version it was sealed with.
 func (m *Mock) Decrypt(_ context.Context, in *driver.OCIDecryptInput) (*driver.OCIDecryptedData, error) {
+	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+		return nil, err
+	}
+
+	if in.Ciphertext == nil {
+		return nil, required("ciphertext")
+	}
+
 	aad, err := encodeAssociatedData(in.AssociatedData)
 	if err != nil {
 		return nil, err
@@ -123,6 +140,18 @@ func (m *Mock) sealingKey(in *driver.OCIDecryptInput) (ck *cryptoKey, algorithm 
 // GenerateDataKey generates an AES data encryption key and seals it under an
 // AES master encryption key. Decrypt recovers it from the ciphertext.
 func (m *Mock) GenerateDataKey(_ context.Context, in *driver.OCIDataKeyInput) (*driver.OCIDataKey, error) {
+	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+		return nil, err
+	}
+
+	if in.Shape == (driver.OCIKeyShape{}) {
+		return nil, required("keyShape")
+	}
+
+	if in.IncludePlaintext == nil {
+		return nil, required("includePlaintextKey")
+	}
+
 	if in.Shape.Algorithm != AlgorithmAES {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"keyShape.algorithm %q is not %s, the only one a data encryption key can have",
@@ -155,7 +184,12 @@ func (m *Mock) GenerateDataKey(_ context.Context, in *driver.OCIDataKeyInput) (*
 		return nil, err
 	}
 
-	return &driver.OCIDataKey{Plaintext: plaintext, Ciphertext: ciphertext}, nil
+	out := &driver.OCIDataKey{Ciphertext: ciphertext}
+	if *in.IncludePlaintext {
+		out.Plaintext = plaintext
+	}
+
+	return out, nil
 }
 
 // versionOf reports whether a key has the given version.

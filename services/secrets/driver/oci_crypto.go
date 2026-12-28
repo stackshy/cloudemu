@@ -46,6 +46,8 @@ type OCIDataKeyInput struct {
 	KeyID          string
 	Shape          OCIKeyShape
 	AssociatedData map[string]string
+	// IncludePlaintext asks for the key in the clear as well. It is required.
+	IncludePlaintext *bool
 }
 
 // OCIDataKey is a data encryption key, in the clear and sealed under its master

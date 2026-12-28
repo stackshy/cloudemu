@@ -38,15 +38,17 @@ func TestVaultOperationsRunTheInterceptorChain(t *testing.T) {
 	fault := &vaultFault{}
 	api := oci.New(config.WithInterceptors(fault)).Vault
 
-	v, err := api.CreateVault(ctx, &driver.OCIVaultSpec{DisplayName: "v"})
+	v, err := api.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: "c", DisplayName: "v"})
 	require.NoError(t, err)
 
 	k, err := api.CreateKey(ctx, &driver.OCIKeySpec{
-		VaultID: v.ID, DisplayName: "k", Shape: driver.OCIKeyShape{Algorithm: vault.AlgorithmAES, Length: 32},
+		CompartmentID: "c", VaultID: v.ID, DisplayName: "k", Shape: driver.OCIKeyShape{Algorithm: vault.AlgorithmAES, Length: 32},
 	})
 	require.NoError(t, err)
 
-	s, err := api.CreateOCISecret(ctx, &driver.OCISecretSpec{VaultID: v.ID, KeyID: k.ID, Name: "s"})
+	s, err := api.CreateOCISecret(ctx, &driver.OCISecretSpec{
+		CompartmentID: "c", VaultID: v.ID, KeyID: k.ID, Name: "s", Content: []byte("v"),
+	})
 	require.NoError(t, err)
 
 	calls := []struct {
@@ -57,7 +59,11 @@ func TestVaultOperationsRunTheInterceptorChain(t *testing.T) {
 		{"UpdateVault", func() error { _, err := api.UpdateVault(ctx, v.ID, driver.OCIVaultUpdate{}); return err }},
 		{"GetKey", func() error { _, err := api.GetKey(ctx, k.ID); return err }},
 		{"CreateKeyVersion", func() error { _, err := api.CreateKeyVersion(ctx, k.ID); return err }},
-		{"Encrypt", func() error { _, err := api.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID}); return err }},
+		{"Encrypt", func() error {
+			_, err := api.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
+
+			return err
+		}},
 		{"GetOCISecret", func() error { _, err := api.GetOCISecret(ctx, s.ID); return err }},
 		{"UpdateOCISecret", func() error { _, err := api.UpdateOCISecret(ctx, s.ID, &driver.OCISecretUpdate{}); return err }},
 		{"GetSecretBundle", func() error { _, err := api.GetSecretBundle(ctx, s.ID, driver.OCIBundleSelector{}); return err }},

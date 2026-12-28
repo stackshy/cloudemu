@@ -4,10 +4,12 @@ import (
 	"net"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
+
+// fieldDefinedTags is a request field the provider refuses.
+const fieldDefinedTags = "definedTags"
 
 // serveVaults routes the vault collection.
 func (h *Handler) serveVaults(w http.ResponseWriter, r *http.Request, rt route) {
@@ -72,31 +74,15 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validVaultRequest(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	info, err := h.extras.CreateVault(r.Context(), &secretsdriver.OCIVaultSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   deref(req.DisplayName),
 		VaultType:     req.VaultType,
+		Unsupported:   req.unsupported(),
 		FreeformTags:  req.FreeformTags,
 	})
 
 	h.writeVault(w, r, info, err)
-}
-
-// validVaultRequest refuses the vault inputs CloudEmu does not model.
-func validVaultRequest(w http.ResponseWriter, r *http.Request, req *vaultRequest) bool {
-	return rejectDefinedTags(w, r, req.DefinedTags) &&
-		rejectUnmodelled(w, r, "restoreFromFile", req.RestoreFromFile != nil) &&
-		rejectUnmodelled(w, r, "restoreFromObjectStore", req.RestoreFromObjectStore != nil) &&
-		rejectUnmodelled(w, r, "externalKeyManagerMetadata", req.ExternalKeyManagerMetadata != nil)
 }
 
 func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request) {
@@ -132,14 +118,11 @@ func (h *Handler) updateVault(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	if !validVaultRequest(w, r, &req) {
-		return
-	}
-
 	info, err := h.extras.UpdateVault(r.Context(), id, secretsdriver.OCIVaultUpdate{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
+		Unsupported:  req.unsupported(),
 	})
 
 	h.writeVault(w, r, info, err)
@@ -222,12 +205,24 @@ func (h *Handler) toVaultResponse(r *http.Request, info *secretsdriver.OCIVaultI
 	}
 }
 
-// deref reads an optional string field, which is absent rather than empty when
-// an update leaves it alone.
-func deref(s *string) string {
-	if s == nil {
-		return ""
+// deref reads an optional field, which is absent rather than empty when an
+// update leaves it alone.
+func deref[T any](v *T) T {
+	if v == nil {
+		var zero T
+
+		return zero
 	}
 
-	return *s
+	return *v
+}
+
+// unsupported names the fields of the request that CloudEmu does not model.
+func (req *vaultRequest) unsupported() []string {
+	return given(
+		field{fieldDefinedTags, len(req.DefinedTags) > 0},
+		field{"restoreFromFile", req.RestoreFromFile != nil},
+		field{"restoreFromObjectStore", req.RestoreFromObjectStore != nil},
+		field{"externalKeyManagerMetadata", req.ExternalKeyManagerMetadata != nil},
+	)
 }

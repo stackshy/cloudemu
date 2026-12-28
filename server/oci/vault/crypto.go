@@ -44,7 +44,11 @@ func (h *Handler) serveCrypto(w http.ResponseWriter, r *http.Request, rt route) 
 func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request) {
 	var req encryptRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if !h.servesKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -76,7 +80,11 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request) {
 	var req decryptRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if !h.servesKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -109,24 +117,19 @@ func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) generateDataKey(w http.ResponseWriter, r *http.Request) {
 	var req generateKeyRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.KeyShape == nil {
-		missingField(w, r, "keyShape")
-		return
-	}
-
-	if req.IncludePlaintextKey == nil {
-		missingField(w, r, "includePlaintextKey")
+	if !h.servesKey(w, r, req.KeyID) {
 		return
 	}
 
 	out, err := h.extras.GenerateDataKey(r.Context(), &secretsdriver.OCIDataKeyInput{
-		KeyID:          req.KeyID,
-		Shape:          toProviderShape(*req.KeyShape),
-		AssociatedData: req.AssociatedData,
+		KeyID:            req.KeyID,
+		Shape:            deref(toProviderShape(req.KeyShape)),
+		AssociatedData:   req.AssociatedData,
+		IncludePlaintext: req.IncludePlaintextKey,
 	})
 	if err != nil {
 		writeDriverError(w, r, err)
@@ -135,7 +138,7 @@ func (h *Handler) generateDataKey(w http.ResponseWriter, r *http.Request) {
 
 	resp := generatedKeyResponse{Ciphertext: encode(out.Ciphertext)}
 
-	if *req.IncludePlaintextKey {
+	if out.Plaintext != nil {
 		resp.Plaintext = encode(out.Plaintext)
 		resp.PlaintextChecksum = checksum(out.Plaintext)
 	}
@@ -147,6 +150,10 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 	var req signRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if !h.servesKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -178,8 +185,12 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.servesKey(w, r, req.KeyID) {
+		return
+	}
+
 	in, ok := h.toSignInput(w, r, &req.signRequest)
-	if !ok || !requireField(w, r, "keyVersionId", req.KeyVersionID) {
+	if !ok {
 		return
 	}
 
@@ -197,13 +208,8 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 	ocirest.WriteJSON(w, r, http.StatusOK, verifiedDataResponse{IsSignatureValid: valid})
 }
 
-// toSignInput checks the fields sign and verify share.
+// toSignInput reads the fields sign and verify share.
 func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*secretsdriver.OCISignInput, bool) {
-	if !h.requireKey(w, r, req.KeyID) ||
-		!requireField(w, r, "signingAlgorithm", req.SigningAlgorithm) {
-		return nil, false
-	}
-
 	message, ok := decodeField(w, r, "message", req.Message)
 	if !ok {
 		return nil, false
@@ -218,49 +224,10 @@ func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signR
 	}, true
 }
 
-// requireKey checks that a request names a key, and one the host it came in on
-// serves. An unknown key is left for the operation to report.
-func (h *Handler) requireKey(w http.ResponseWriter, r *http.Request, keyID string) bool {
-	if !requireField(w, r, "keyId", keyID) {
-		return false
-	}
-
-	label, ok := endpointLabelOf(r.Host, h.endpointDomain)
-	if !ok {
-		return true
-	}
-
-	keyVault, found := h.extras.KeyVaultID(r.Context(), keyID)
-	if !found {
-		return true
-	}
-
-	if vaultID, found := h.extras.VaultIDByLabel(r.Context(), label); !found || vaultID != keyVault {
-		writeDriverError(w, r, cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID))
-		return false
-	}
-
-	return true
-}
-
-func missingField(w http.ResponseWriter, r *http.Request, name string) {
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, name+" is required"))
-}
-
-func requireField(w http.ResponseWriter, r *http.Request, name, value string) bool {
-	if value == "" {
-		missingField(w, r, name)
-		return false
-	}
-
-	return true
-}
-
-// decodeField reads a required base64 field.
+// decodeField reads a base64 field. An absent one is nil.
 func decodeField(w http.ResponseWriter, r *http.Request, name string, value *string) ([]byte, bool) {
 	if value == nil {
-		missingField(w, r, name)
-		return nil, false
+		return nil, true
 	}
 
 	raw, err := base64.StdEncoding.DecodeString(*value)
@@ -277,4 +244,26 @@ func encode(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 // checksum is the CRC-32 of a plaintext, in decimal.
 func checksum(b []byte) string {
 	return strconv.FormatUint(uint64(crc32.ChecksumIEEE(b)), 10)
+}
+
+// servesKey reports whether the vault endpoint the request came in on serves
+// the key, and answers the request if it does not. The shared endpoint serves
+// every key. The provider answers for a missing or unknown key.
+func (h *Handler) servesKey(w http.ResponseWriter, r *http.Request, keyID string) bool {
+	label, ok := endpointLabelOf(r.Host, h.endpointDomain)
+	if !ok {
+		return true
+	}
+
+	keyVault, found := h.extras.KeyVaultID(r.Context(), keyID)
+	if !found {
+		return true
+	}
+
+	if vaultID, found := h.extras.VaultIDByLabel(r.Context(), label); !found || vaultID != keyVault {
+		writeDriverError(w, r, cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID))
+		return false
+	}
+
+	return true
 }
