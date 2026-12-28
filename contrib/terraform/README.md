@@ -15,7 +15,7 @@ Your code needs only an empty `provider "aws" {}` block. The script writes the e
 
 It uses your `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or your `AWS_PROFILE`, if you set them. That's what you need with `--enforce-auth`. Otherwise it logs in as `test` / `test`. No secret goes into the file.
 
-The [Terraform page](../../docs/terraform.md) shows how to write the provider block yourself, and how to use Azure and Google Cloud.
+The [Terraform page](../../docs/connect.md#terraform) shows how to write the provider block yourself, and how to use Azure and Google Cloud.
 
 ## Run the tests
 

@@ -26,8 +26,8 @@ func TestShapeCountsElements(t *testing.T) {
 }
 
 // TestShapeIgnoresLeafValues: ids, times and other values differ between two
-// fresh providers, so they do not count. The price is the known limit in
-// docs/persistence.md: a renamed tag value in a default resource is not seen.
+// fresh providers, so they do not count. The price is a known limit: a renamed
+// tag value in a default resource is not seen.
 func TestShapeIgnoresLeafValues(t *testing.T) {
 	const other = `{"azs":["b","c"],"vpcs":{"vpc-9":{"cidr":"10.0.0.0/8","default":false,"tags":{"Name":"renamed"}}}}`
 

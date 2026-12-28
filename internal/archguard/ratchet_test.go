@@ -38,7 +38,7 @@ const (
 	classAllow = "allow"
 )
 
-// classDrift is a site that predates a rule docs/STRUCTURE.md brings in line
+// classDrift is a site that predates a rule docs/architecture.md brings in line
 // over time (its section 7). Like an allow line it has issue "-" and a
 // reason, but like debt it only shrinks: TestGuardRatchetsOnlyShrink fails a
 // new drift line.

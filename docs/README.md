@@ -1,20 +1,13 @@
 # CloudEmu documentation
 
-I want to ...
+New here? Read [Getting started](getting-started.md). It takes five minutes.
 
-- [start it and connect my app](getting-started.md). New here? This is the page.
-- [run it as a server](server.md): install, test data, resets, and every flag.
-- [use it inside a Go test](go-tests.md): real SDK clients, without a container.
-- [run Terraform or the Azure CLI](terraform.md) against it.
-- [deploy to a cluster](kubernetes.md) with `kubectl` and Helm.
-- [see what it can do](services.md): the services of each cloud, and where they differ from the real ones.
-- [look up one operation](coverage/README.md): the full list, made from the code.
-- [try alarms, failures and more](features.md): break S3 on purpose, ask why A can't reach B, estimate the cost.
-- [keep my data](persistence.md) over a restart, or go back to a saved state.
-- [test my IAM policies](auth.md): check credentials and permissions.
-- [run real databases, functions and containers](real-engines.md) behind it.
-- [update to a new version](breaking-changes.md): what to change.
+After that, pick what you need:
 
-## Change CloudEmu
+- [Connect your code](connect.md): AWS, Azure, Google Cloud and Oracle Cloud SDKs, Terraform, `kubectl`, Go tests
+- [Run the server](server.md): start it, load test data, keep your data, run real databases
+- [Services](services.md): what works, how services react to each other, and what isn't real
+- [Features](features.md): outages, alarms, network checks, costs and IAM policies
+- [Every operation](coverage/README.md): the full list, made from the code
 
-Read [CONTRIBUTING](../CONTRIBUTING.md) first. Then: [how it works and the rules](architecture.md), [how to add an operation](architecture-details.md), [where a file goes](STRUCTURE.md), [how to test](contributing/testing.md) and [how to add an Oracle Cloud service](contributing/oci.md).
+Do you want to change CloudEmu? Start with [CONTRIBUTING](../CONTRIBUTING.md), then read [How CloudEmu works](architecture.md).

@@ -25,7 +25,7 @@ Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu
 
 ## Find your way around
 
-[Architecture](docs/architecture.md) explains how CloudEmu works on one page. If you add an operation, [Architecture details](docs/architecture-details.md#adding-an-operation) takes you through it file by file. [Structure](docs/STRUCTURE.md) says where a new file goes and what to call it.
+[How CloudEmu works](docs/architecture.md) explains the parts and the rules on one page. It also takes you through [adding an operation](docs/architecture.md#add-an-operation), file by file.
 
 Before a bigger change, such as a new service, tell us your plan in an issue. That saves you from writing code we can't merge.
 

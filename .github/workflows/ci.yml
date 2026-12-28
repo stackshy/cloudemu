@@ -1692,9 +1692,9 @@ jobs:
       # directories under providers/ and server/, the contract's top-level
       # list, nothing at a moved package path, no misc, common, e2e_ or audit_
       # file, and a same-named wire file for each provider file; the last two
-      # are drift ratchets that only shrink (docs/STRUCTURE.md,
+      # are drift ratchets that only shrink (docs/architecture.md,
       # internal/archguard/RULES.md).
-      - name: naming & layout convention (docs/STRUCTURE.md)
+      - name: naming & layout convention (docs/architecture.md)
         run: go test -count=1 -run TestGuardStructure ./internal/archguard
 
   format:
