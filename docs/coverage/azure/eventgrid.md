@@ -69,13 +69,14 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `PutNamespaceTopic`: PutNamespaceTopic creates a topic or replaces its properties.
 - `PutScopedSubscription`: PutScopedSubscription creates or replaces an event subscription.
 - `PutSystemTopicSubscription`: PutSystemTopicSubscription creates or replaces an event subscription. From
-- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events.
+- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,
 - `RegenerateDomainKey`: RegenerateDomainKey rotates key1 or key2 and returns both keys.
 - `RegenerateNamespaceKey`: RegenerateNamespaceKey rotates key1 or key2 and returns both keys.
 - `RegenerateTopicKey`: RegenerateTopicKey rotates key1 or key2 and returns both keys.
 - `SetEventBusTags`: SetEventBusTags replaces a topic's tags; an empty map clears them.
 - `SetSystemTopicTags`: SetSystemTopicTags replaces the tags of a system topic.
 - `SettleNamespaceEvents`: SettleNamespaceEvents applies one of the EventGridSettle actions to the
+- `SubscriptionURL`: SubscriptionURL returns the endpoint in the properties of an event
 - `TopicKeys`: TopicKeys returns the shared access keys of a topic.
 - `UpdateDomain`: UpdateDomain changes only the fields the input sets.
 - `UpdateScopedSubscription`: UpdateScopedSubscription merges patch into the properties.
@@ -102,7 +103,7 @@ EventGridNamespaceQueues is the data plane of a namespace, which addresses it
 
 - `NamespaceKeysByName`: NamespaceKeysByName returns the keys that authorize a data-plane call.
 - `PublishToNamespaceTopic`: PublishToNamespaceTopic queues events on every subscription of the topic
-- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events.
+- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,
 - `SettleNamespaceEvents`: SettleNamespaceEvents applies one of the EventGridSettle actions to the
 
 ### EventGridNamespaces
@@ -140,6 +141,7 @@ EventGridScopedSubscriptions manages Azure event subscriptions created as an
 - `ListScopedSubscriptions`: ListScopedSubscriptions returns the event subscriptions of a resource. For
 - `MoveScopedSubscriptions`: MoveScopedSubscriptions moves the event subscriptions of a resource that
 - `PutScopedSubscription`: PutScopedSubscription creates or replaces an event subscription.
+- `SubscriptionURL`: SubscriptionURL returns the endpoint in the properties of an event
 - `UpdateScopedSubscription`: UpdateScopedSubscription merges patch into the properties.
 
 ### EventGridSystemTopics

@@ -34,10 +34,27 @@ This page lists what CloudEmu can do for CosmosDB on Azure. In Go, it is the int
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### CosmosAccounts
+
+CosmosAccounts keeps the records of Cosmos DB accounts and checks their names,
+
+- `AccountNameExists`: AccountNameExists answers not found for a name no account has.
+- `AccountTables`: AccountTables lists the accounts, without the containers that share the
+- `CheckAccount`: CheckAccount refuses a name that is no registered account.
+- `CheckAccountName`: CheckAccountName refuses the name of an account another subscription or
+- `CheckAccountScope`: CheckAccountScope answers not found for an account that is not in in.
+- `RegenerateAccountKey`: RegenerateAccountKey replaces one of the four keys of an account. kind is
+- `SetTableAttributes`
+- `TableAttributes`
+- `UpdateTableAttributes`: UpdateTableAttributes changes a record in one step, so that no concurrent
+
 ### CosmosDocuments
 
 CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and
 
+- `CheckDocumentSize`: CheckDocumentSize refuses a document body of more than
+- `CheckNewDocument`: CheckNewDocument refuses a document without an id, or whose partition key
+- `CheckReplacement`: CheckReplacement refuses a document that would move to another partition.
 - `DeleteDocument`: DeleteDocument returns the document it deleted.
 - `PatchDocument`: PatchDocument applies the operations in order, or none when one fails.
 - `WriteDocument`: WriteDocument stores doc and returns it as stored. created reports that no
@@ -46,10 +63,19 @@ CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and
 
 CosmosMeta is the Cosmos resource state beside the item tables: databases,
 
+- `CheckContainerID`
+- `CheckDatabase`: CheckDatabase answers not found for a database that is not recorded.
+- `CheckDatabaseID`: CheckDatabaseID and CheckContainerID refuse a missing or invalid id.
+- `CheckOffer`: CheckOffer answers not found for a resource without its own throughput.
+- `CheckResourceNames`: CheckResourceNames checks the id in the body of an ARM request and the
+- `CheckScriptID`: CheckScriptID refuses a replace whose body names another script.
+- `CheckScriptResource`: CheckScriptResource refuses an ARM write without a script (nil) or with
+- `CheckThroughput`: CheckThroughput refuses an update that sets no throughput; o is nil when
 - `ContainerSettings`
 - `ContainerUpdatedAt`
 - `DatabaseExists`
 - `DatabaseKeys`
+- `DatabaseTaken`: DatabaseTaken is the refusal of a database that RegisterDatabase found.
 - `DatabaseUpdatedAt`
 - `DeleteContainer`
 - `DeleteDatabase`

@@ -8206,9 +8206,61 @@
         ]
       },
       {
+        "name": "CosmosAccounts",
+        "doc": "CosmosAccounts keeps the records of Cosmos DB accounts and checks their names,",
+        "operations": [
+          {
+            "name": "AccountNameExists",
+            "doc": "AccountNameExists answers not found for a name no account has."
+          },
+          {
+            "name": "AccountTables",
+            "doc": "AccountTables lists the accounts, without the containers that share the"
+          },
+          {
+            "name": "CheckAccount",
+            "doc": "CheckAccount refuses a name that is no registered account."
+          },
+          {
+            "name": "CheckAccountName",
+            "doc": "CheckAccountName refuses the name of an account another subscription or"
+          },
+          {
+            "name": "CheckAccountScope",
+            "doc": "CheckAccountScope answers not found for an account that is not in in."
+          },
+          {
+            "name": "RegenerateAccountKey",
+            "doc": "RegenerateAccountKey replaces one of the four keys of an account. kind is"
+          },
+          {
+            "name": "SetTableAttributes"
+          },
+          {
+            "name": "TableAttributes"
+          },
+          {
+            "name": "UpdateTableAttributes",
+            "doc": "UpdateTableAttributes changes a record in one step, so that no concurrent"
+          }
+        ]
+      },
+      {
         "name": "CosmosDocuments",
         "doc": "CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and",
         "operations": [
+          {
+            "name": "CheckDocumentSize",
+            "doc": "CheckDocumentSize refuses a document body of more than"
+          },
+          {
+            "name": "CheckNewDocument",
+            "doc": "CheckNewDocument refuses a document without an id, or whose partition key"
+          },
+          {
+            "name": "CheckReplacement",
+            "doc": "CheckReplacement refuses a document that would move to another partition."
+          },
           {
             "name": "DeleteDocument",
             "doc": "DeleteDocument returns the document it deleted."
@@ -8228,6 +8280,37 @@
         "doc": "CosmosMeta is the Cosmos resource state beside the item tables: databases,",
         "operations": [
           {
+            "name": "CheckContainerID"
+          },
+          {
+            "name": "CheckDatabase",
+            "doc": "CheckDatabase answers not found for a database that is not recorded."
+          },
+          {
+            "name": "CheckDatabaseID",
+            "doc": "CheckDatabaseID and CheckContainerID refuse a missing or invalid id."
+          },
+          {
+            "name": "CheckOffer",
+            "doc": "CheckOffer answers not found for a resource without its own throughput."
+          },
+          {
+            "name": "CheckResourceNames",
+            "doc": "CheckResourceNames checks the id in the body of an ARM request and the"
+          },
+          {
+            "name": "CheckScriptID",
+            "doc": "CheckScriptID refuses a replace whose body names another script."
+          },
+          {
+            "name": "CheckScriptResource",
+            "doc": "CheckScriptResource refuses an ARM write without a script (nil) or with"
+          },
+          {
+            "name": "CheckThroughput",
+            "doc": "CheckThroughput refuses an update that sets no throughput; o is nil when"
+          },
+          {
             "name": "ContainerSettings"
           },
           {
@@ -8238,6 +8321,10 @@
           },
           {
             "name": "DatabaseKeys"
+          },
+          {
+            "name": "DatabaseTaken",
+            "doc": "DatabaseTaken is the refusal of a database that RegisterDatabase found."
           },
           {
             "name": "DatabaseUpdatedAt"
@@ -10720,7 +10807,7 @@
           },
           {
             "name": "ReceiveFromNamespaceSubscription",
-            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,"
           },
           {
             "name": "RegenerateDomainKey",
@@ -10745,6 +10832,10 @@
           {
             "name": "SettleNamespaceEvents",
             "doc": "SettleNamespaceEvents applies one of the EventGridSettle actions to the"
+          },
+          {
+            "name": "SubscriptionURL",
+            "doc": "SubscriptionURL returns the endpoint in the properties of an event"
           },
           {
             "name": "TopicKeys",
@@ -10824,7 +10915,7 @@
           },
           {
             "name": "ReceiveFromNamespaceSubscription",
-            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events."
+            "doc": "ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,"
           },
           {
             "name": "SettleNamespaceEvents",
@@ -10931,6 +11022,10 @@
           {
             "name": "PutScopedSubscription",
             "doc": "PutScopedSubscription creates or replaces an event subscription."
+          },
+          {
+            "name": "SubscriptionURL",
+            "doc": "SubscriptionURL returns the endpoint in the properties of an event"
           },
           {
             "name": "UpdateScopedSubscription",
