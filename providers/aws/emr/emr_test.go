@@ -70,7 +70,7 @@ func TestClusterAndStepsLifecycle(t *testing.T) {
 }
 
 func TestProtectionAndSecurityConfiguration(t *testing.T) {
-	m := emr.New(&config.Options{})
+	m := emr.New(config.NewOptions())
 	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{Name: ptr("protected"), Instances: &driver.JobFlowInstancesConfig{TerminationProtected: ptr(true)}})
 	if err != nil {
 		t.Fatal(err)

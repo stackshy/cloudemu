@@ -12,7 +12,7 @@ import (
 )
 
 func TestHandlerUsesSuppliedDriver(t *testing.T) {
-	m := backend.New(&config.Options{})
+	m := backend.New(config.NewOptions())
 	name := "shared"
 	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{Name: &name, Instances: &driver.JobFlowInstancesConfig{}})
 	if err != nil {

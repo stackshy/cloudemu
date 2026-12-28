@@ -32,7 +32,7 @@ func masterGroup(t *testing.T, m *emr.Mock, cluster string) *driver.InstanceGrou
 }
 
 func TestInstanceGroupConfigurations(t *testing.T) {
-	m, ctx := emr.New(&config.Options{}), context.Background()
+	m, ctx := emr.New(config.NewOptions()), context.Background()
 	sent := hadoopEnv("a", "1")
 
 	c, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{Name: ptr("groups"), Instances: &driver.JobFlowInstancesConfig{
@@ -75,7 +75,7 @@ func TestInstanceGroupConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restored := emr.New(&config.Options{})
+	restored := emr.New(config.NewOptions())
 	if err := restored.Restore(ctx, seg); err != nil {
 		t.Fatal(err)
 	}

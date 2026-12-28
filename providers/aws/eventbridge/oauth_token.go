@@ -77,7 +77,7 @@ type tokenResponse struct {
 // the client credentials grant when there is none. A failed fetch deauthorizes
 // the connection. No lock is held while the token endpoint is called.
 func (m *Mock) oauthToken(ctx context.Context, conn *driver.Connection) (string, error) {
-	if token, ok := m.tokens.get(conn.ARN, time.Now()); ok {
+	if token, ok := m.tokens.get(conn.ARN, m.opts.Clock.Now()); ok {
 		return token, nil
 	}
 
@@ -122,7 +122,7 @@ func (m *Mock) fetchOAuthToken(ctx context.Context, o *driver.ConnectionOAuth) (
 
 	tok := cachedToken{value: tr.AccessToken}
 	if tr.ExpiresIn > 0 {
-		tok.expires = time.Now().Add(time.Duration(tr.ExpiresIn) * time.Second)
+		tok.expires = m.opts.Clock.Now().Add(time.Duration(tr.ExpiresIn) * time.Second)
 	}
 
 	return tok, nil

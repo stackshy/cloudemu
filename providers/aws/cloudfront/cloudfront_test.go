@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudfront"
@@ -277,5 +278,14 @@ func TestCreateDistributionWithTags(t *testing.T) {
 
 	if tags["env"] != "prod" {
 		t.Errorf("tags = %v, want env=prod", tags)
+	}
+}
+
+func TestLastModifiedTimeUsesClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	d := createSample(t, cloudfront.New(config.NewOptions(config.WithClock(fc))), "ref-1", true)
+
+	if !d.LastModifiedTime.Equal(fc.Now()) {
+		t.Fatalf("LastModifiedTime = %v, want %v", d.LastModifiedTime, fc.Now())
 	}
 }

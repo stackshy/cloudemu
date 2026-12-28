@@ -222,7 +222,7 @@ func ptrBool(v bool) *bool { return &v }
 func ptrInt64(v int64) *int64 { return &v }
 
 func TestInstanceCountUpperBound(t *testing.T) {
-	m := New(&config.Options{AccountID: "123456789012", Region: "us-east-1"})
+	m := New(config.NewOptions())
 
 	// RunJobFlow: uniform InstanceCount above 2001 (1 master + 2000 core) must fail before allocation.
 	if _, err := m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{

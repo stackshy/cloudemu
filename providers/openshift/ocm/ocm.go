@@ -75,11 +75,7 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 }
 
 func (m *Mock) now() time.Time {
-	if m.opts != nil && m.opts.Clock != nil {
-		return m.opts.Clock.Now().UTC()
-	}
-
-	return time.Now().UTC()
+	return m.opts.Clock.Now().UTC()
 }
 
 // clusterNameRE is the ROSA cluster name rule: a lowercase DNS label of at most

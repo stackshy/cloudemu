@@ -77,17 +77,12 @@ type Mock struct {
 	lastSample map[string]time.Time
 }
 
-// New returns an empty EMR backend. A nil clock falls back to the real clock.
+// New returns an empty EMR backend.
 func New(opts *config.Options) *Mock {
-	accountID, region, clock := opts.AccountID, opts.Region, opts.Clock
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
 	return &Mock{
-		clock:      clock,
-		accountID:  accountID,
-		region:     region,
+		clock:      opts.Clock,
+		accountID:  opts.AccountID,
+		region:     opts.Region,
 		clusters:   memstore.New[*driver.Cluster](),
 		groups:     memstore.New[*driver.InstanceGroup](),
 		secConfig:  memstore.New[*driver.SecurityConfig](),

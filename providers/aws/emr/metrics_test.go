@@ -177,7 +177,7 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 }
 
 func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
-	mNoMon := New(&config.Options{})
+	mNoMon := New(config.NewOptions())
 	if mNoMon.Tick(context.Background(), time.Now()) {
 		t.Fatal("Tick without monitoring must be a no-op")
 	}

@@ -674,3 +674,34 @@ func (r *failureMetrics) names() []string {
 
 	return append([]string(nil), r.list...)
 }
+
+func TestRetrySpacingUsesClock(t *testing.T) {
+	e := newRecordingEndpoint(t, http.StatusInternalServerError)
+	f := newDeliveryFixture(t, apiKeyConnection(), e.URL, "POST", driver.Target{RetryPolicy: `{"MaximumRetryAttempts":2}`})
+	c := &waitClock{Clock: config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))}
+	f.m.opts.Clock = c
+
+	f.put(t, `{}`)
+
+	assert.Len(t, e.requests(), 3)
+	assert.Len(t, c.waited(), 2, "one wait on the clock before each retry")
+}
+
+// TestOAuthTokenExpiryUsesClock: a cached token is used until its expires_in
+// has passed on the provider clock.
+func TestOAuthTokenExpiryUsesClock(t *testing.T) {
+	tokens, calls := oauthServer(t, http.StatusOK)
+	e := newRecordingEndpoint(t, http.StatusOK)
+	f := newDeliveryFixture(t, oauthConnection(tokens.URL), e.URL, "POST", driver.Target{})
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	f.m.opts.Clock = fc
+
+	f.put(t, `{}`)
+	fc.Advance(59 * time.Minute)
+	f.put(t, `{}`)
+	assert.Equal(t, int32(1), calls.Load(), "the token is still valid")
+
+	fc.Advance(time.Minute)
+	f.put(t, `{}`)
+	assert.Equal(t, int32(2), calls.Load(), "the token expired after an hour")
+}
