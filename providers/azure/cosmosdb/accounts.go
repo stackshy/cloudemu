@@ -110,6 +110,7 @@ func (m *Mock) RegenerateAccountKey(ctx context.Context, name, kind string) erro
 	_, err := m.UpdateTableAttributes(ctx, name, func(cur driver.AccountAttributes) driver.AccountAttributes {
 		next := make(map[string]int, len(cur.KeyVersions)+1)
 		maps.Copy(next, cur.KeyVersions)
+
 		next[role]++
 
 		updated := cur

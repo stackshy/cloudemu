@@ -329,7 +329,9 @@ const (
 func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.AccountAttributes, error) {
 	a, ok := m.bucketAttrs.Get(bucket)
 	if !ok {
-		return driver.AccountAttributes{SKU: defaultAccountSKU, Kind: defaultAccountKind, AccessTier: accessTierHot, Location: defaultAccountLocation}, nil
+		return driver.AccountAttributes{
+			SKU: defaultAccountSKU, Kind: defaultAccountKind, AccessTier: accessTierHot, Location: defaultAccountLocation,
+		}, nil
 	}
 
 	if a.SKU == "" {
