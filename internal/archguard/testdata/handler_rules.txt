@@ -101,7 +101,6 @@ server/gcp/cloudids	debt	G1	G1-def-server-rules	2
 server/gcp/cloudlogging	debt	G1	G1-def-server-rules	3
 server/gcp/cloudrun	debt	G1	G1-def-server-rules	7
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	5
-server/gcp/cloudtasks	debt	G1	G1-def-server-rules	2
 server/gcp/compute	debt	G1	G1-def-server-rules	84
 server/gcp/eventarc	debt	G1	G1-def-server-rules	29
 server/gcp/fcm	debt	G1	G1-def-server-rules	4
