@@ -10,6 +10,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -210,6 +211,12 @@ func (p *plan) outputs() string {
 	}
 
 	fmt.Fprintf(&b, "tests=%s\n", strings.Join(paths(p.Tests), " "))
+	fmt.Fprintf(&b, "realuser=%t\n", len(p.Legs) > 0)
+
+	// No cloud is an answer too: an empty line would mean all of them.
+	if !full {
+		fmt.Fprintf(&b, "clouds=%s\n", cmp.Or(strings.Join(p.Clouds, " "), "none"))
+	}
 
 	shards := maxShards
 	if !full {

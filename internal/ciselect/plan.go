@@ -16,13 +16,16 @@ const guards = "internal/archguard"
 // coverage writes and checks the generated pages.
 const coverage = "internal/coveragegen"
 
+// harness holds the real-user harness.
+const harness = "internal/servetest"
+
 // markdown is the suffix of a page.
 const markdown = ".md"
 
 // documentReaders are the readers that check documents. They run when only
 // documents changed.
 func documentReaders() []string {
-	return []string{guards, coverage, "internal/servetest"}
+	return []string{guards, coverage, harness}
 }
 
 // serveDir is the server the real-user and Terraform jobs run.
@@ -70,7 +73,7 @@ func everything(file string) bool {
 func readers() []string {
 	return []string{
 		serveDir, guards, "internal/clonegen", coverage, "internal/gcpenumgen",
-		"internal/interceptgen", "internal/servetest", "internal/servetest/runcheck", "persist", "server/aws", "server/gcp",
+		"internal/interceptgen", harness, harness + "/runcheck", "persist", "server/aws", "server/gcp",
 		"server/serverkit", "server/wire/azurearm", "server/wire/gcpenum", "server/wire/gcprest",
 	}
 }
@@ -92,6 +95,8 @@ type plan struct {
 	Tests, Race []string
 	// Legs are the Real-user legs, Terraform the legs of that job.
 	Legs, Terraform []string
+	// Clouds are the clouds whose code the server is built from changed.
+	Clouds []string
 	// Contrib are the contrib modules whose job runs.
 	Contrib []string
 }
@@ -250,7 +255,7 @@ func ownTest(file string) bool {
 // testOnly adds the real-user legs for a changed test file of the packages that
 // hold their tests.
 func (h *hits) testOnly(dir string) {
-	if dir == serveDir || under(dir, "internal/servetest") {
+	if dir == serveDir || under(dir, harness) {
 		h.every()
 	}
 }
@@ -294,7 +299,7 @@ func (h *hits) serve(dir string, g *graph) {
 
 // testCode reports a package the real-user tests themselves are made of.
 func testCode(dir string) bool {
-	return dir == serveDir || under(dir, "internal/servetest") || under(dir, "internal/sdkconfig")
+	return dir == serveDir || under(dir, harness) || under(dir, "internal/sdkconfig")
 }
 
 // cloudOf returns the cloud a package belongs to, "" for shared code.
@@ -348,6 +353,12 @@ func (h *hits) addContrib(file, rest string, contrib map[string][]*graph) string
 // plan turns the hits into the jobs to run.
 func (h *hits) plan(graphs []*graph) plan {
 	p := plan{Code: h.code, Tests: h.selected(graphs[len(graphs)-1]), Race: slices.Sorted(maps.Keys(h.race))}
+
+	for _, c := range clouds() {
+		if h.clouds[c] {
+			p.Clouds = append(p.Clouds, c)
+		}
+	}
 
 	switch {
 	case len(h.clouds) > 0:

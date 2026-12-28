@@ -153,7 +153,7 @@ func TestReadersAreListed(t *testing.T) {
 // TestOutputs holds the lines ci.yml reads.
 func TestOutputs(t *testing.T) {
 	got := (&plan{Code: true, Tests: []string{".", "a"}, Legs: []string{"aws"}, Contrib: []string{"server"}}).outputs()
-	for _, want := range []string{"everything=false\n", "root=true\n", "tests=./ ./a\n", "shards=[1]\n", `legs=["aws"]` + "\n", "terraform_legs=[]\n",
+	for _, want := range []string{"everything=false\n", "root=true\n", "tests=./ ./a\n", "realuser=true\n", "clouds=none\n", "shards=[1]\n", `legs=["aws"]` + "\n", "terraform_legs=[]\n",
 		"contrib_server=true\n", "contrib_terraform=false\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("outputs lack %q:\n%s", want, got)
@@ -161,7 +161,7 @@ func TestOutputs(t *testing.T) {
 	}
 
 	full := all("x")
-	if got := full.outputs(); !strings.Contains(got, "everything=true\nroot=true\ncode=true\ntests=\nshards=[1,2,3,4,5,6]\n") {
+	if got := full.outputs(); !strings.Contains(got, "everything=true\nroot=true\ncode=true\ntests=\nrealuser=true\nshards=[1,2,3,4,5,6]\n") {
 		t.Errorf("a full run prints\n%s", got)
 	}
 }

@@ -5,6 +5,9 @@ name: Security
 # weekly (so newly-disclosed CVEs are caught even without a push).
 on:
   pull_request:
+    # A change of only documents has nothing to scan. Anything else is scanned
+    # whole: a finding can sit in code the change only calls.
+    paths-ignore: ["**.md", "docs/**"]
   push:
     branches: [master]
   schedule:

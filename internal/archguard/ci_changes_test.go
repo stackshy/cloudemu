@@ -2,8 +2,11 @@ package archguard
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -58,8 +61,89 @@ func TestGuardChangesClassifier(t *testing.T) {
 
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
-	for _, p := range checkClassifier(t, wf, classifyCases()) {
+	for _, p := range append(checkClassifier(t, wf, classifyCases()), checkSelection(wf)...) {
 		t.Error(p)
+	}
+}
+
+// selectedMatrix is a matrix the selection may shorten: its default is the
+// whole list.
+var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|shards|terraform_legs) \|\| '(\[[^']*\])'\) \}\}$`)
+
+const (
+	selectRun = `go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"`
+	// selectIf leaves the selection out, so everything runs, on a push, every
+	// night and on a pull request to master.
+	selectIf = "github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'"
+)
+
+// checkSelection wants the step that picks what a pull request can break to run
+// on a pull request to development only, to fail the job when it fails, and
+// its outputs to reach the jobs, with the classifier's answer when it did not
+// run. An output without one is empty then, which runs everything.
+func checkSelection(wf ciWorkflow) []string {
+	var out []string
+
+	j := wf.Jobs[jobByName(wf, changesJobName)]
+
+	i := slices.IndexFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "internal/ciselect") })
+	if i < 0 {
+		return []string{"no step of the changes job runs internal/ciselect"}
+	}
+
+	if st := j.Steps[i]; strings.TrimSpace(st.Run) != selectRun || st.If != selectIf || truthy(st.ContinueOnError) ||
+		st.Env["BASE_SHA"] != "${{ github.event.pull_request.base.sha }}" || st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha }}" {
+		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
+	}
+
+	want := map[string]string{"root": "${{ steps.classify.outputs.root }}", "realuser": "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}"}
+
+	for _, name := range []string{"tests", "clouds", "shards", "legs", "terraform_legs"} {
+		want[name] = "${{ steps.select.outputs." + name + " }}"
+	}
+
+	for _, name := range contribGateJobs() {
+		want[name] = "${{ steps.select.outputs." + name + " || steps.classify.outputs." + name + " }}"
+	}
+
+	want["contrib_terraform"] = "${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}"
+
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if j.Outputs[name] != want[name] {
+			out = append(out, fmt.Sprintf("the output %s of the changes job must be %s, got %q", name, want[name], j.Outputs[name]))
+		}
+	}
+
+	return out
+}
+
+// TestSelectionCatches proves checkSelection on breaks of the workflow.
+func TestSelectionCatches(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(repo(t).root, ciFile)
+
+	for name, tc := range map[string]struct {
+		mutate func(j *ciJob)
+		want   string
+	}{
+		"also-to-master": {func(j *ciJob) {
+			editRunSteps(j, "ciselect", func(st *ciStep) { st.If = "github.event_name == 'pull_request'" })
+		}, "the selection must run"},
+		"failure-ignored": {func(j *ciJob) {
+			editRunSteps(j, "ciselect", func(st *ciStep) { st.Run += " || true" })
+		}, "the selection must run"},
+		"legs-fixed":      {func(j *ciJob) { j.Outputs["legs"] = `["aws"]` }, "the output legs"},
+		"skip-by-default": {func(j *ciJob) { j.Outputs["realuser"] = "${{ steps.select.outputs.realuser || 'false' }}" }, "the output realuser"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wf := readCI(t, path)
+			editJob(&wf, changesJobName, tc.mutate)
+
+			if p := checkSelection(wf); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
 	}
 }
 

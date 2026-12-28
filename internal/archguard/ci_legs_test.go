@@ -1,6 +1,7 @@
 package archguard
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -34,6 +35,7 @@ type ciJob struct {
 	ContinueOnError any               `yaml:"continue-on-error"`
 	Defaults        any               `yaml:"defaults"`
 	Env             map[string]string `yaml:"env"`
+	Outputs         map[string]string `yaml:"outputs"`
 	Strategy        struct {
 		Matrix map[string]any `yaml:"matrix"`
 	} `yaml:"strategy"`
@@ -930,6 +932,15 @@ func runs(j ciJob) string {
 
 func matrixValues(v any) []string {
 	list, _ := v.([]any)
+
+	// The selection picks some of the values, or none of its outputs is set and
+	// the whole list runs. checkSelection holds the outputs.
+	if text, ok := v.(string); ok {
+		if m := selectedMatrix.FindStringSubmatch(text); m != nil {
+			_ = json.Unmarshal([]byte(m[1]), &list)
+		}
+	}
+
 	out := make([]string, 0, len(list))
 
 	for _, e := range list {
