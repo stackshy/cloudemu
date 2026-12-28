@@ -130,12 +130,9 @@ func (c *collection) injectComputed(m map[string]json.RawMessage, r *cdriver.Res
 // value (output-only in the TF schema); the requirement is an identity
 // round-trip.
 func pipelineCondition(updateTime time.Time) map[string]any {
-	stamp := formatTime(updateTime)
+	ready := map[string]any{"status": true, updateTimeField: formatTime(updateTime)}
 
-	return map[string]any{
-		"pipelineReadyCondition":  map[string]any{"status": true, updateTimeField: stamp},
-		"targetsPresentCondition": map[string]any{"status": true, updateTimeField: stamp},
-	}
+	return map[string]any{"pipelineReadyCondition": ready, "targetsPresentCondition": ready}
 }
 
 // responseAny wraps a resource JSON object as a google.protobuf.Any (adding the
