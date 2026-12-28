@@ -42,7 +42,6 @@ server/aws/sts	debt	G1	G1-def-server-rules	8
 server/aws/vpclattice	debt	G1	G1-def-server-rules
 server/aws/wafv2	debt	G1	G1-def-server-rules	3
 server/azure/aad	debt	G1	G1-def-server-rules
-server/azure/batch	debt	G1	G1-def-server-rules
 server/azure/blobstorage	debt	G1	G1-def-server-rules	4
 server/azure/cache	debt	G1	G1-def-server-rules
 server/azure/cosmosdb	debt	G1	G1-def-server-rules	2
@@ -61,7 +60,6 @@ server/azure/loadbalancer	debt	G1	G1-def-server-rules	16
 server/azure/logic	debt	G1	G1-def-server-rules
 server/azure/monitor	debt	G1	G1-def-server-rules	4
 server/azure/notificationhubs	debt	G1	G1-def-server-rules
-server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/queue	debt	G1	G1-def-server-rules	3
 server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
 server/azure/snapshots	debt	G1	G1-def-server-rules	7

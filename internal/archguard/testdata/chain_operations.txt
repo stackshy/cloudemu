@@ -366,20 +366,6 @@ server/azure/aro:GetCluster	debt	H1	H1-def-driverless-providers	3
 server/azure/aro:ListClusters	debt	H1	H1-def-driverless-providers
 server/azure/aro:ListClustersByResourceGroup	debt	H1	H1-def-driverless-providers
 server/azure/aro:UpdateCluster	debt	H1	H1-def-driverless-providers
-server/azure/batch:AccountExists	debt	H1	H1-def-driverless-providers
-server/azure/batch:CreateOrUpdateAccount	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:CreateOrUpdatePool	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:DeleteAccount	debt	H1	H1-def-driverless-providers
-server/azure/batch:DeletePool	debt	H1	H1-def-driverless-providers
-server/azure/batch:GetAccount	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:GetPool	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:ListAccountsByResourceGroup	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListAccountsBySubscription	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListKeys	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListPoolsByAccount	debt	H1	H1-def-driverless-providers
-server/azure/batch:RegenerateKey	debt	H1	H1-def-driverless-providers
-server/azure/batch:Resize	debt	H1	H1-def-driverless-providers
-server/azure/batch:StopResize	debt	H1	H1-def-driverless-providers
 server/azure/chaosstudio:CreateOrUpdate	debt	H1	H1-def-driverless-providers	2
 server/azure/chaosstudio:Delete	debt	H1	H1-def-driverless-providers
 server/azure/chaosstudio:Get	debt	H1	H1-def-driverless-providers	2

@@ -11,7 +11,6 @@
 package batch
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -36,38 +35,13 @@ const (
 	actionDisableAutoScl = "disableAutoScale"
 )
 
-// Store is the minimal batch backend the handler needs. *batch.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateAccount(
-		ctx context.Context, sub, rg, name, location string, in *driver.AccountInput,
-	) (driver.Account, bool, error)
-	GetAccount(ctx context.Context, sub, rg, name string) (driver.Account, error)
-	DeleteAccount(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAccountsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Account, error)
-	ListAccountsBySubscription(ctx context.Context, sub string) ([]driver.Account, error)
-	ListKeys(ctx context.Context, sub, rg, name string) (driver.AccountKeys, error)
-	RegenerateKey(ctx context.Context, sub, rg, name, keyName string) (driver.AccountKeys, error)
-	AccountExists(ctx context.Context, sub, rg, name string) bool
-
-	CreateOrUpdatePool(
-		ctx context.Context, sub, rg, account, name string, in *driver.PoolInput,
-	) (driver.Pool, bool, error)
-	GetPool(ctx context.Context, sub, rg, account, name string) (driver.Pool, error)
-	DeletePool(ctx context.Context, sub, rg, account, name string) (bool, error)
-	ListPoolsByAccount(ctx context.Context, sub, rg, account string) ([]driver.Pool, error)
-	Resize(
-		ctx context.Context, sub, rg, account, name string, targetDedicated, targetLowPriority *int,
-	) (driver.Pool, error)
-	StopResize(ctx context.Context, sub, rg, account, name string) (driver.Pool, error)
-}
-
 // Handler serves Microsoft.Batch/batchAccounts (and nested pools) ARM requests.
 type Handler struct {
-	store Store
+	store driver.Batch
 }
 
 // New returns a batch handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Batch) *Handler {
 	return &Handler{store: store}
 }
 
@@ -313,8 +287,8 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 // syncAutoStorageKeys is a no-op action that returns 204 No Content, matching a
 // real successful synchronize on an account whose auto-storage is unset.
 func (h *Handler) syncAutoStorageKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if !h.store.AccountExists(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "batch account "+rp.ResourceName+" not found"))
+	if err := h.store.SyncAutoStorageKeys(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

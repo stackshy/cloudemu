@@ -111,6 +111,7 @@ import (
 	appconfigdriver "github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 	azureaidriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	batchdriver "github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 	azuresearchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
@@ -265,7 +266,7 @@ type Drivers struct {
 	MongoCluster mongodriver.MongoClusters
 	// Batch serves Microsoft.Batch/batchAccounts plus its nested pools child
 	// resource and the account-key / pool-resize actions.
-	Batch batchsrv.Store
+	Batch batchdriver.Batch
 	// StreamAnalytics serves Microsoft.StreamAnalytics/streamingjobs plus its
 	// nested transformation/inputs/outputs/functions child resources and the
 	// job start/stop/scale actions.
@@ -647,10 +648,6 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	// cascade.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
-
-		if vnetHandler != nil {
-			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
-		}
 	}
 
 	if d.BlobStorage != nil {

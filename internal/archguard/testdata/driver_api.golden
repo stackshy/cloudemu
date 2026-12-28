@@ -516,6 +516,20 @@ services/azureai/driver.MachineLearning.RestartCompute(context.Context, string, 
 services/azureai/driver.MachineLearning.StartCompute(context.Context, string, string, string) error
 services/azureai/driver.MachineLearning.StopCompute(context.Context, string, string, string) error
 services/azureai/driver.MachineLearning.UpdateMLWorkspace(context.Context, string, string, MLWorkspaceUpdate) (*MLWorkspace, error)
+services/azurebatch/driver.Batch.CreateOrUpdateAccount(context.Context, string, string, string, string, *AccountInput) (Account, bool, error)
+services/azurebatch/driver.Batch.CreateOrUpdatePool(context.Context, string, string, string, string, *PoolInput) (Pool, bool, error)
+services/azurebatch/driver.Batch.DeleteAccount(context.Context, string, string, string) (bool, error)
+services/azurebatch/driver.Batch.DeletePool(context.Context, string, string, string, string) (bool, error)
+services/azurebatch/driver.Batch.GetAccount(context.Context, string, string, string) (Account, error)
+services/azurebatch/driver.Batch.GetPool(context.Context, string, string, string, string) (Pool, error)
+services/azurebatch/driver.Batch.ListAccountsByResourceGroup(context.Context, string, string) ([]Account, error)
+services/azurebatch/driver.Batch.ListAccountsBySubscription(context.Context, string) ([]Account, error)
+services/azurebatch/driver.Batch.ListKeys(context.Context, string, string, string) (AccountKeys, error)
+services/azurebatch/driver.Batch.ListPoolsByAccount(context.Context, string, string, string) ([]Pool, error)
+services/azurebatch/driver.Batch.RegenerateKey(context.Context, string, string, string, string) (AccountKeys, error)
+services/azurebatch/driver.Batch.Resize(context.Context, string, string, string, string, *int, *int) (Pool, error)
+services/azurebatch/driver.Batch.StopResize(context.Context, string, string, string, string) (Pool, error)
+services/azurebatch/driver.Batch.SyncAutoStorageKeys(context.Context, string, string, string) error
 services/azurefirewall/driver.AzureFirewalls.CreateOrUpdateAzureFirewall(context.Context, string, string, AzureFirewall) (*AzureFirewall, bool, error)
 services/azurefirewall/driver.AzureFirewalls.CreateOrUpdateFirewallPolicy(context.Context, string, string, FirewallPolicy) (*FirewallPolicy, bool, error)
 services/azurefirewall/driver.AzureFirewalls.CreateOrUpdateRuleCollectionGroup(context.Context, string, string, string, RuleCollectionGroup) (*RuleCollectionGroup, bool, error)

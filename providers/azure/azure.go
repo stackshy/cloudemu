@@ -558,6 +558,7 @@ func wireCrossService(p *Provider) {
 	p.VNet.SetVMPower(p.VirtualMachines.Mock)
 	p.VNet.SetLoadBalancers(p.LB.Mock)
 	p.VNet.SetPrivateDNS(p.PrivateDNS.Mock)
+	p.PrivateDNS.SetNetworks(p.VNet.Mock)
 	p.LB.SetNetworkInterfaces(p.VNet.Mock)
 	p.BlobStorage.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.CosmosDB.SetMonitoring(p.Monitor.Mock.AutoMetrics())
