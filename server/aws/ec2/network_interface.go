@@ -424,7 +424,7 @@ func toNetworkInterfaceXML(e *netdriver.NetworkInterface, groupNames map[string]
 }
 
 func writeENIErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidNetworkInterfaceID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeInvalidNetworkInterfaceID, "DependencyViolation")
 }
 
 // networkInterfaces reports whether the configured driver models interfaces.

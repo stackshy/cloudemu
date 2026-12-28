@@ -319,7 +319,7 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 // unknown allocation -> InvalidAllocationID.NotFound.
 func writeAssociateAddressErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "network interface") {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidNetworkInterfaceID.NotFound", cerrors.Message(err)))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidNetworkInterfaceID, cerrors.Message(err)))
 		return
 	}
 

@@ -190,3 +190,22 @@ func TestNetworkInterfaceKeepsSecurityGroups(t *testing.T) {
 	requireNoError(t, restored.Restore(ctx, data))
 	want(restored, "sg-3")
 }
+
+// TestNetworkInterfaceTags: tags can be added and removed after the create.
+func TestNetworkInterfaceTags(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	eni, err := m.CreateNetworkInterface(ctx, mkSubnet(t, m), "app", nil, map[string]string{"a": "1"})
+	requireNoError(t, err)
+
+	requireNoError(t, m.UpdateResourceTags(ctx, eni.ID, map[string]string{"b": "2"}))
+	requireNoError(t, m.RemoveResourceTags(ctx, eni.ID, []string{"a"}))
+
+	got, err := m.DescribeNetworkInterfaces(ctx, []string{eni.ID})
+	requireNoError(t, err)
+
+	if len(got[0].Tags) != 1 || got[0].Tags["b"] != "2" {
+		t.Errorf("tags = %v, want only b=2", got[0].Tags)
+	}
+}
