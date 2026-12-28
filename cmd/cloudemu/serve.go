@@ -34,7 +34,7 @@ func runServe(args []string) error {
 
 	fs := newServeFlagSet(&c)
 	if err := fs.Parse(args); err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
 	if err := serveflags.RejectArgs(fs); err != nil {
