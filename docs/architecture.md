@@ -76,4 +76,4 @@ The driver is not in the picture because it is only an agreement: the handler ca
 - [Architecture details](architecture-details.md): how to add an operation step by step, and how saving, locks and background work are done
 - [Structure and naming](STRUCTURE.md): where files go and what they are called
 - [Architecture rules](architecture-rules.md): what the tests check, for when one of them fails
-- [Testing like a real user](real-user-tests.md): the tests with real SDKs, CLIs and Terraform
+- [Testing like a real user](contributing/testing.md): the tests with real SDKs, CLIs and Terraform

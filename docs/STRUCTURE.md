@@ -166,4 +166,4 @@ And their helpers and data:
 - `testdata/errors.golden` next to a handler has the expected error answers. For the real-user tests they are in `cmd/cloudemu/testdata/errors/<row>.golden`.
 - `persist/testdata/snapshot_keys.golden` has the expected snapshot keys.
 
-[Testing like a real user](real-user-tests.md) explains how to write and run them.
+[Testing like a real user](contributing/testing.md) explains how to write and run them.

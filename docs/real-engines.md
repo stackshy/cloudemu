@@ -25,7 +25,7 @@ These need Docker:
 
 With `--storage=localfs`, the objects in your buckets are files on your disk, in `--storage-dir`. And `--all-real` turns on everything, with Postgres as the database.
 
-Each one also has a variable: `CLOUDEMU_FUNCTIONS`, `CLOUDEMU_CACHE`, `CLOUDEMU_DB`, `CLOUDEMU_CONTAINERS`, `CLOUDEMU_COMPUTE` and `CLOUDEMU_STORAGE`. All flags of [`cloudemu serve`](standalone-server-reference.md) work here too.
+Each one also has a variable: `CLOUDEMU_FUNCTIONS`, `CLOUDEMU_CACHE`, `CLOUDEMU_DB`, `CLOUDEMU_CONTAINERS`, `CLOUDEMU_COMPUTE` and `CLOUDEMU_STORAGE`. All flags of [`cloudemu serve`](server.md#every-flag) work here too.
 
 For the engines that need Docker, give the container your Docker socket:
 

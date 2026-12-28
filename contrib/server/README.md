@@ -64,7 +64,7 @@ You can use a flag or a variable. The flag wins.
 - `--compute` or `CLOUDEMU_COMPUTE`: `docker`
 - `--storage` or `CLOUDEMU_STORAGE`: `localfs`. The files go to `--storage-dir`, or to a temporary directory if you don't name one. With `--persist` you have to name one.
 
-All the flags of `cloudemu serve` work as well, for ports, saving, seeds and access. They're in the [server reference](../../docs/standalone-server-reference.md). For `--enforce-auth`, see [Auth and IAM](../../docs/auth.md).
+All the flags of `cloudemu serve` work as well, for ports, saving, seeds and access. They're in the [list of flags](../../docs/server.md#every-flag). For `--enforce-auth`, see [Auth and IAM](../../docs/auth.md).
 
 ## Did my engine start?
 
