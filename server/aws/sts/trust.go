@@ -88,7 +88,25 @@ func (h *Handler) boundaryAllows(r *http.Request, ev *awsauthz.Evaluation, actio
 		Principal: ev.Principal.UserName, Action: action, Resource: resource, ResourceKnown: true, Context: ev.CondCtx,
 	})
 
-	return d == iamdriver.DecisionAllowed
+	return d == iamdriver.DecisionAllowed && h.sessionAllows(r, ev, action, resource)
+}
+
+// sessionAllows reports whether the caller's own session policies allow action
+// on the role. A trust policy that names the role ARN does not grant past them.
+func (h *Handler) sessionAllows(r *http.Request, ev *awsauthz.Evaluation, action, resource string) bool {
+	p := &ev.Principal
+	if p.SessionPolicy == "" && p.SessionPolicyARNs == "" {
+		return true
+	}
+
+	if h.sessionPolicies == nil {
+		return false
+	}
+
+	return h.sessionPolicies.EvaluateSessionPolicy(r.Context(), &iamdriver.SessionPolicyRequest{
+		Policy: p.SessionPolicy, PolicyARNs: p.SessionPolicyARNs,
+		EvalRequest: iamdriver.EvalRequest{Action: action, Resource: resource, ResourceKnown: true, Context: ev.CondCtx},
+	}) == iamdriver.DecisionAllowed
 }
 
 // requestedRole returns the role RoleArn names. It must be a role of this

@@ -788,8 +788,23 @@ func (m *Mock) ListAttachedRolePolicies(_ context.Context, roleName string) ([]s
 }
 
 type policyDoc struct {
-	Version   string            `json:"Version"`
-	Statement []policyStatement `json:"Statement"`
+	Version   string        `json:"Version"`
+	Statement statementList `json:"Statement"`
+}
+
+// statementList is the Statement of a policy document: a list, or a single
+// statement without one.
+type statementList []policyStatement
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (l *statementList) UnmarshalJSON(b []byte) error {
+	if !strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+		return json.Unmarshal(b, (*[]policyStatement)(l))
+	}
+
+	*l = make(statementList, 1)
+
+	return json.Unmarshal(b, &(*l)[0])
 }
 
 type policyStatement struct {

@@ -27,6 +27,10 @@ const (
 // never a predictable credential. It also drops the sessions that expired long
 // ago.
 func (m *Mock) IssueSession(_ context.Context, lifetime time.Duration, owner driver.SessionOwner) (*driver.Session, error) {
+	if err := checkSessionPolicies(&owner); err != nil {
+		return nil, err
+	}
+
 	if lifetime <= 0 {
 		lifetime = defaultLifetime
 	}

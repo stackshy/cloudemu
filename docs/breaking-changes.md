@@ -107,6 +107,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - **OCI** needs requests signed with an API key that a user uploaded, or the admin token.
 - **Kubernetes** needs the token from the cluster's kubeconfig, or the admin token. For EKS and GKE, get a token the normal way, such as `aws eks get-token`; the fixed cluster token does not work there. Download old kubeconfigs again.
 - **AWS access keys** set to `Inactive` are refused with `InvalidClientTokenId`. Set the key back to `Active` to use it.
+- **AWS session policies** count: a session from `AssumeRole` or `GetFederationToken` with `Policy` or `PolicyArns` can do only what both its role or user and that policy allow.
 - **ECR** takes the user `AWS` and the password from `GetAuthorizationToken`, which is valid for 12 hours. A SigV4 signature no longer works for the registry. The caller needs IAM permission for the ECR actions, such as `ecr:PutImage`.
 - **SQS and other query calls** are checked as the action of their own service, so SQS needs `sqs:SendMessage`.
 - **ROSA** (the OpenShift Cluster Manager API) takes the admin token or an access token from its token endpoint, not an AWS signature. Seed offline tokens with `ocmOfflineTokens`.
