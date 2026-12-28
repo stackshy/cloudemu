@@ -46,13 +46,13 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 			Fingerprint: fingerprint(strings.Join(inst.NetworkTags, ",")),
 		},
 		Metadata:   metadataResponse(metaItems),
-		Scheduling: decodeScheduling(inst.Tags),
+		Scheduling: computedriver.GCPSchedulingOf(inst.Tags),
 		// The client's serviceAccounts[] round-trip exactly. An instance inserted
 		// without them has none: the compute API attaches no default account
 		// (gcloud and the console add one client-side), so Terraform with no
 		// service_account block must read back an empty list.
 		ServiceAccounts:        serviceAccounts(inst),
-		ShieldedInstanceConfig: decodeShieldedConfig(inst.Tags),
+		ShieldedInstanceConfig: computedriver.GCPShieldedConfigOf(inst.Tags),
 	}
 
 	if resp.Status == statusRunning {
@@ -77,7 +77,7 @@ func zoneLink(host, project, zone, resourceType, name string) string {
 // materializeInsertDisks), so a disks.resize after instance creation is
 // reflected on the next instances.get rather than the stale insert-time value.
 func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance, host, project, zone, instanceName string) []attachedDisk {
-	disks := decodeDisks(inst.Tags)
+	disks := computedriver.GCPDisksOf(inst.Tags)
 	if len(disks) == 0 {
 		return nil
 	}
@@ -91,14 +91,6 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 
 		if d.DeviceName == "" {
 			d.DeviceName = deviceNameFor(d.Boot, instanceName, i)
-		}
-
-		if d.Type == "" {
-			d.Type = "PERSISTENT"
-		}
-
-		if d.Mode == "" {
-			d.Mode = "READ_WRITE"
 		}
 
 		if d.DiskSizeGb == "" {
@@ -115,10 +107,6 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 
 		// initializeParams is input only.
 		d.InitializeParams = nil
-
-		if d.Interface == "" {
-			d.Interface = "SCSI"
-		}
 
 		out = append(out, d)
 	}
@@ -137,7 +125,7 @@ func (h *Handler) currentDiskSizeGb(ctx context.Context, source, zone string) (s
 		return "", false
 	}
 
-	vol, err := findDiskByName(ctx, h.compute, name, zone)
+	vol, err := h.gce.FindDiskGCP(ctx, name, zone)
 	if err != nil {
 		return "", false
 	}
@@ -166,7 +154,7 @@ func diskSizeFor(d *attachedDisk) string {
 func instanceNICs(inst *computedriver.Instance, host, project, zone string) []networkInterface {
 	network := qualifyNetwork(host, project, inst.NetworkID)
 	subnet := qualifySubnetwork(host, project, zone, inst.SubnetworkID)
-	accessConfigs := decodeAccessConfigs(inst.Tags)
+	accessConfigs := computedriver.GCPAccessConfigsOf(inst.Tags)
 
 	if network == "" && subnet == "" && inst.PrivateIP == "" && len(accessConfigs) == 0 {
 		return nil
@@ -176,24 +164,19 @@ func instanceNICs(inst *computedriver.Instance, host, project, zone string) []ne
 		accessConfigs[i].Kind = "compute#accessConfig"
 	}
 
-	extras := decodeNICExtras(inst.Tags)
-	stack := extras.StackType
-
-	if stack == "" {
-		stack = "IPV4_ONLY"
-	}
+	extras := computedriver.GCPNICSettingsOf(inst.Tags)
 
 	return []networkInterface{{
 		Name:          nicName,
 		Network:       network,
 		Subnetwork:    subnet,
 		NetworkIP:     inst.PrivateIP,
-		StackType:     stack,
+		StackType:     extras.StackType,
 		AliasIPRanges: extras.AliasIPRanges,
 		AccessConfigs: accessConfigs,
 		// Changes with the interface, so updateNetworkInterface can detect a
 		// stale read. Host independent: only the resource names are hashed.
-		Fingerprint: fingerprint(lastSegment(network), lastSegment(subnet), inst.PrivateIP, stack,
+		Fingerprint: fingerprint(lastSegment(network), lastSegment(subnet), inst.PrivateIP, extras.StackType,
 			string(extras.AliasIPRanges), encodeJSON(accessConfigs)),
 	}}
 }

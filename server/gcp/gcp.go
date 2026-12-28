@@ -589,11 +589,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		lbH.SetIAMStore(d.ResourceIAM)
 		lbH.SetNetworking(d.Networking)
 
-		if d.Storage != nil {
-			// backendBuckets reject a bucketName naming no existing GCS bucket.
-			lbH.SetBucketLister(d.Storage)
-		}
-
 		hs = append(hs, lbH)
 	}
 

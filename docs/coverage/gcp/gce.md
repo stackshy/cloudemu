@@ -80,6 +80,20 @@ GCPInstanceGroupManagers manages managed instance groups. scope is the zone
 - `ResizeInstanceGroupManagerGCP`: ResizeInstanceGroupManagerGCP sets the target size of a group.
 - `UpdateInstanceGroupManagerGCP`: UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit
 
+### GCPInstanceSettings
+
+GCPInstanceSettings changes one setting of an instance, each checked under
+
+- `AddAccessConfigGCP`
+- `DeleteAccessConfigGCP`
+- `DetachDeviceGCP`: DetachDeviceGCP detaches the disk an instance has as device.
+- `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
+- `SetDeviceAutoDeleteGCP`
+- `SetMachineTypeGCP`
+- `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
+- `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.
+- `UpdateShieldedConfigGCP`
+
 ### GCPInstanceTemplates
 
 GCPInstanceTemplates manages instance templates, which never change once
@@ -118,6 +132,22 @@ GCPResourceLabels changes the labels of disks, images and snapshots: set is
 - `SetImageLabelsGCP`
 - `SetSnapshotLabelsGCP`
 - `SetVolumeLabelsGCP`
+
+### GCPResources
+
+GCPResources finds Compute Engine resources by name and checks new ones. A
+
+- `CheckMachineTypeGCP`: CheckMachineTypeGCP takes a machine type as a bare name or a URL.
+- `FindDiskGCP`
+- `FindImageGCP`
+- `FindInstanceGCP`
+- `FindSnapshotGCP`
+- `NewDiskGCP`
+- `NewImageGCP`
+- `NewInstanceDiskGCP`: NewInstanceDiskGCP is the disk that initializeParams of d describe.
+- `NewInstanceGCP`
+- `NewSnapshotGCP`
+- `NormalizeSchedulingGCP`: NormalizeSchedulingGCP checks a scheduling block and fills its defaults;
 
 ### InstanceResolver
 

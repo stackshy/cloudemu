@@ -1349,6 +1349,15 @@ services/compute/driver.GCPInstanceGroupManagers.GetInstanceGroupManagerGCP(cont
 services/compute/driver.GCPInstanceGroupManagers.ListInstanceGroupManagersGCP(context.Context, string, string) ([]GCPInstanceGroupManager, error)
 services/compute/driver.GCPInstanceGroupManagers.ResizeInstanceGroupManagerGCP(context.Context, string, string, string, int) error
 services/compute/driver.GCPInstanceGroupManagers.UpdateInstanceGroupManagerGCP(context.Context, string, string, string, func(GCPInstanceGroupManager) (GCPInstanceGroupManager, error)) error
+services/compute/driver.GCPInstanceSettings.AddAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
+services/compute/driver.GCPInstanceSettings.DeleteAccessConfigGCP(context.Context, string, string) error
+services/compute/driver.GCPInstanceSettings.DetachDeviceGCP(context.Context, string, string) error
+services/compute/driver.GCPInstanceSettings.RenameInstanceGCP(context.Context, string, string, string) error
+services/compute/driver.GCPInstanceSettings.SetDeviceAutoDeleteGCP(context.Context, string, string, bool) error
+services/compute/driver.GCPInstanceSettings.SetMachineTypeGCP(context.Context, string, string) error
+services/compute/driver.GCPInstanceSettings.SetSchedulingGCP(context.Context, string, json.RawMessage) error
+services/compute/driver.GCPInstanceSettings.UpdateAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
+services/compute/driver.GCPInstanceSettings.UpdateShieldedConfigGCP(context.Context, string, *GCPShieldedConfig) error
 services/compute/driver.GCPInstanceTemplates.AllInstanceTemplatesGCP(context.Context, string) ([]GCPInstanceTemplate, error)
 services/compute/driver.GCPInstanceTemplates.CreateInstanceTemplateGCP(context.Context, GCPInstanceTemplate) error
 services/compute/driver.GCPInstanceTemplates.DeleteInstanceTemplateGCP(context.Context, string, string, string) error
@@ -1368,6 +1377,17 @@ services/compute/driver.GCPProjects.SetDefaultNetworkTierGCP(context.Context, st
 services/compute/driver.GCPResourceLabels.SetImageLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetSnapshotLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetVolumeLabelsGCP(context.Context, string, map[string]string, []string) error
+services/compute/driver.GCPResources.CheckMachineTypeGCP(context.Context, string, string) error
+services/compute/driver.GCPResources.FindDiskGCP(context.Context, string, string) (*VolumeInfo, error)
+services/compute/driver.GCPResources.FindImageGCP(context.Context, string) (*ImageInfo, error)
+services/compute/driver.GCPResources.FindInstanceGCP(context.Context, string, string) (*Instance, error)
+services/compute/driver.GCPResources.FindSnapshotGCP(context.Context, string) (*SnapshotInfo, error)
+services/compute/driver.GCPResources.NewDiskGCP(context.Context, *GCPNewDisk) (*VolumeConfig, error)
+services/compute/driver.GCPResources.NewImageGCP(context.Context, *GCPNewImage) (*ImageConfig, error)
+services/compute/driver.GCPResources.NewInstanceDiskGCP(context.Context, string, string, *GCPAttachedDisk) (*VolumeConfig, error)
+services/compute/driver.GCPResources.NewInstanceGCP(context.Context, *GCPNewInstance) (*InstanceConfig, error)
+services/compute/driver.GCPResources.NewSnapshotGCP(context.Context, *GCPNewSnapshot) (*SnapshotConfig, error)
+services/compute/driver.GCPResources.NormalizeSchedulingGCP(context.Context, *GCPScheduling) (*GCPScheduling, error)
 services/compute/driver.IamInstanceProfileAssociator.AssociateIamInstanceProfile(context.Context, string, string, string) (*IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DescribeIamInstanceProfileAssociations(context.Context, DescribeIamInstanceProfileAssociationsInput) ([]IamInstanceProfileAssociation, error)
 services/compute/driver.IamInstanceProfileAssociator.DisassociateIamInstanceProfile(context.Context, string) (*IamInstanceProfileAssociation, error)
@@ -2964,6 +2984,21 @@ services/loadbalancer/driver.GCPComputeResourceStore.ListGCPResources(context.Co
 services/loadbalancer/driver.GCPComputeResourceStore.PutGCPResource(context.Context, GCPResource) error
 services/loadbalancer/driver.GCPComputeResourceStore.UpdateGCPResource(context.Context, string, string, string, func(*GCPResource)) error
 services/loadbalancer/driver.GCPForwardingRulePatcher.PatchGCPForwardingRule(context.Context, string, func(*LBInfo) error) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPBackendServicePatch(context.Context, string, string, *GCPBackendServiceRefs) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPCachePath(context.Context, string, []string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPPoolBackup(context.Context, string, string, *float64) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPReferences(context.Context, string, string, map[string]any) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPRuleAttachment(context.Context, string, string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPRuleTarget(context.Context, string, string, string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPSecurityPolicy(context.Context, string, string, string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPStorageBucket(context.Context, string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckGCPUnused(context.Context, string, string, string) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckNewGCPBackendService(context.Context, string, string, *GCPBackendServiceRefs) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckNewGCPForwardingRule(context.Context, string, string, *GCPForwardingRuleRefs) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckNewGCPResource(context.Context, string, string, map[string]any) error
+services/loadbalancer/driver.GCPLoadBalancingChecks.CheckRuleBackendGCP(context.Context, string, string) (*TargetGroupInfo, error)
+services/loadbalancer/driver.GCPLoadBalancingChecks.FindGCPBackendService(context.Context, string, string) (*TargetGroupInfo, error)
+services/loadbalancer/driver.GCPLoadBalancingChecks.FindGCPForwardingRule(context.Context, string, string) (*LBInfo, error)
 services/loadbalancer/driver.GCPNetworkEndpointStore.AttachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.DetachGCPNetworkEndpoints(context.Context, string, string, []map[string]any) error
 services/loadbalancer/driver.GCPNetworkEndpointStore.ListGCPNetworkEndpoints(context.Context, string, string) ([]map[string]any, error)
@@ -2980,6 +3015,8 @@ services/loadbalancer/driver.GCPServiceAttachmentStore.GetGCPServiceAttachment(c
 services/loadbalancer/driver.GCPServiceAttachmentStore.InsertGCPServiceAttachment(context.Context, GCPResource) error
 services/loadbalancer/driver.GCPServiceAttachmentStore.ListGCPServiceAttachments(context.Context, string) ([]GCPResource, error)
 services/loadbalancer/driver.GCPServiceAttachmentStore.UpdateGCPServiceAttachment(context.Context, string, string, func(*GCPResource) error) error
+services/loadbalancer/driver.GCPSignedURLKeys.AddGCPSignedURLKey(context.Context, string, string, string, GCPSignedURLKey) error
+services/loadbalancer/driver.GCPSignedURLKeys.DeleteGCPSignedURLKey(context.Context, string, string, string, string) error
 services/loadbalancer/driver.IPAddressTypeSetter.SetIPAddressType(context.Context, string, string) (string, error)
 services/loadbalancer/driver.LBAttributeUpdater.UpdateLBAttributes(context.Context, string, func(*LBAttributes)) (*LBAttributes, error)
 services/loadbalancer/driver.LBNetworkModifier.SetSecurityGroups(context.Context, string, []string) error
@@ -3624,8 +3661,23 @@ services/networking/driver.GCPNetResourceStore.PutGCPNetResource(context.Context
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyAssociation(context.Context, GCPNetKey, string) error
 services/networking/driver.GCPNetResourceStore.RemoveGCPPolicyRule(context.Context, GCPPolicyRuleRef) error
 services/networking/driver.GCPNetResourceStore.SetGCPNetResourceLabels(context.Context, GCPNetKey, map[string]string, string) error
+services/networking/driver.GCPNetworkChecks.CheckNewRouteGCP(context.Context, string, json.RawMessage) error
+services/networking/driver.GCPNetworkChecks.CheckNewRouterGCP(context.Context, GCPNetKey, json.RawMessage) error
+services/networking/driver.GCPNetworkChecks.CheckRouterGCP(context.Context, json.RawMessage) error
+services/networking/driver.GCPNetworkChecks.ExternalIPGCP(context.Context, string, string) string
+services/networking/driver.GCPNetworkChecks.NewAddressGCP(context.Context, *GCPAddress) (json.RawMessage, error)
 services/networking/driver.GCPNetworkLookup embeds SubnetIPs
 services/networking/driver.GCPNetworkLookup.ResolveGCPInterface(context.Context, *GCPInterface) (*GCPMembership, error)
+services/networking/driver.GCPNetworks.CheckConnectorRangeGCP(context.Context, string, string) error
+services/networking/driver.GCPNetworks.CheckNetworkPatchGCP(context.Context, string, *GCPNetworkSettings) error
+services/networking/driver.GCPNetworks.CheckNetworkUnusedGCP(context.Context, string) error
+services/networking/driver.GCPNetworks.CheckSubnetworkExpansionGCP(context.Context, string, string) error
+services/networking/driver.GCPNetworks.CheckSubnetworkPatchGCP(context.Context, string, string, []GCPSecondaryRange) error
+services/networking/driver.GCPNetworks.FindNetworkGCP(context.Context, string) (*VPCInfo, error)
+services/networking/driver.GCPNetworks.FindSubnetworkGCP(context.Context, string, string) (*SubnetInfo, error)
+services/networking/driver.GCPNetworks.NewNetworkGCP(context.Context, *GCPNewNetwork) (*VPCConfig, error)
+services/networking/driver.GCPNetworks.NewSubnetworkGCP(context.Context, *GCPNewSubnetwork) (*SubnetConfig, error)
+services/networking/driver.GCPNetworks.SwitchToCustomModeGCP(context.Context, string) error
 services/networking/driver.GCPPeerings.AddGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
 services/networking/driver.GCPPeerings.ListGCPPeerings(context.Context, string, string) ([]GCPNetworkPeering, error)
 services/networking/driver.GCPPeerings.RemoveGCPPeering(context.Context, string, string, string) error

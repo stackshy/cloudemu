@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // paramSourceTemplate is the instances.insert query parameter naming the
@@ -82,20 +81,9 @@ func mergePatchValue(target, patch any) any {
 // templateProperties returns the properties of the global or regional template
 // ref names, writing the error when there is none.
 func (h *Handler) templateProperties(w http.ResponseWriter, r *http.Request, project, ref string) (map[string]any, bool) {
-	backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
-	if !ok {
-		writeNotImplemented(w, paramSourceTemplate)
-		return nil, false
-	}
-
 	tr := parseTemplateRef(project, ref)
 
-	t, err := findTemplate(r.Context(), backend, tr.project, tr.region, tr.name)
-	if cerrors.IsNotFound(err) {
-		writeResourceNotFound(w, templatePath(tr.project, tr.region, tr.name))
-		return nil, false
-	}
-
+	t, err := h.gce.GetInstanceTemplateGCP(r.Context(), tr.project, tr.region, tr.name)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return nil, false

@@ -35,7 +35,13 @@ func (m *Mock) orDefault(project string) string {
 //cloudemu:operation compute
 func (m *Mock) CreateInstanceGroupManagerGCP(_ context.Context, igm driver.GCPInstanceGroupManager) error {
 	if igm.Name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "instance group manager name is required")
+		return cerrors.New(cerrors.InvalidArgument, "instance group manager name required")
+	}
+
+	// A caller of the Go API can leave the body and the template out.
+	if len(igm.Spec) > 0 && igm.InstanceTemplate == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonRequired,
+			"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate")
 	}
 
 	if igm.Scope() == "" {

@@ -43,6 +43,24 @@ func (a *API) AddGCPSecurityPolicyRule(ctx context.Context, scope string, policy
 		})
 }
 
+func (a *API) AddGCPSignedURLKey(ctx context.Context, collection string, scope string, name string, key driver.GCPSignedURLKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AddGCPSignedURLKey(ctx, collection, scope, name, key)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "AddGCPSignedURLKey", CanFail: true, OpKind: "compute"},
+		func() map[string]any {
+			return map[string]any{"collection": collection, "scope": scope, "name": name, "key": key}
+		},
+		func(ctx context.Context) error { return a.Mock.AddGCPSignedURLKey(ctx, collection, scope, name, key) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.addGCPSignedURLKeyOperation(ctx, collection, scope, name, key)
+		})
+}
+
 func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group string, endpoints []map[string]any) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -56,6 +74,177 @@ func (a *API) AttachGCPNetworkEndpoints(ctx context.Context, scope string, group
 		func(ctx context.Context) error { return a.Mock.AttachGCPNetworkEndpoints(ctx, scope, group, endpoints) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.attachGCPNetworkEndpointsOperation(ctx, scope, group, endpoints)
+		})
+}
+
+func (a *API) CheckGCPBackendServicePatch(ctx context.Context, scope string, name string, refs *driver.GCPBackendServiceRefs) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPBackendServicePatch(ctx, scope, name, refs)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPBackendServicePatch", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name, "refs": refs} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPBackendServicePatch(ctx, scope, name, refs) })
+}
+
+func (a *API) CheckGCPCachePath(ctx context.Context, path string, cacheTags []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPCachePath(ctx, path, cacheTags)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPCachePath", CanFail: true},
+		func() map[string]any { return map[string]any{"path": path, "cacheTags": cacheTags} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPCachePath(ctx, path, cacheTags) })
+}
+
+func (a *API) CheckGCPPoolBackup(ctx context.Context, scope string, target string, ratio *float64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPPoolBackup(ctx, scope, target, ratio)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPPoolBackup", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "target": target, "ratio": ratio} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPPoolBackup(ctx, scope, target, ratio) })
+}
+
+func (a *API) CheckGCPReferences(ctx context.Context, collection string, scope string, body map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPReferences(ctx, collection, scope, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPReferences", CanFail: true},
+		func() map[string]any { return map[string]any{"collection": collection, "scope": scope, "body": body} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPReferences(ctx, collection, scope, body) })
+}
+
+func (a *API) CheckGCPRuleAttachment(ctx context.Context, scope string, target string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPRuleAttachment(ctx, scope, target)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPRuleAttachment", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "target": target} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPRuleAttachment(ctx, scope, target) })
+}
+
+func (a *API) CheckGCPRuleTarget(ctx context.Context, scope string, name string, target string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPRuleTarget(ctx, scope, name, target)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPRuleTarget", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name, "target": target} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPRuleTarget(ctx, scope, name, target) })
+}
+
+func (a *API) CheckGCPSecurityPolicy(ctx context.Context, scope string, ref string, policyType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPSecurityPolicy(ctx, scope, ref, policyType)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPSecurityPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "ref": ref, "policyType": policyType} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPSecurityPolicy(ctx, scope, ref, policyType) })
+}
+
+func (a *API) CheckGCPStorageBucket(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPStorageBucket(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPStorageBucket", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPStorageBucket(ctx, name) })
+}
+
+func (a *API) CheckGCPUnused(ctx context.Context, collection string, scope string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGCPUnused(ctx, collection, scope, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckGCPUnused", CanFail: true},
+		func() map[string]any { return map[string]any{"collection": collection, "scope": scope, "name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckGCPUnused(ctx, collection, scope, name) })
+}
+
+func (a *API) CheckNewGCPBackendService(ctx context.Context, scope string, name string, refs *driver.GCPBackendServiceRefs) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewGCPBackendService(ctx, scope, name, refs)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckNewGCPBackendService", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name, "refs": refs} },
+		func(ctx context.Context) error { return a.Mock.CheckNewGCPBackendService(ctx, scope, name, refs) })
+}
+
+func (a *API) CheckNewGCPForwardingRule(ctx context.Context, scope string, name string, rule *driver.GCPForwardingRuleRefs) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewGCPForwardingRule(ctx, scope, name, rule)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckNewGCPForwardingRule", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name, "rule": rule} },
+		func(ctx context.Context) error { return a.Mock.CheckNewGCPForwardingRule(ctx, scope, name, rule) })
+}
+
+func (a *API) CheckNewGCPResource(ctx context.Context, collection string, scope string, body map[string]any) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewGCPResource(ctx, collection, scope, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckNewGCPResource", CanFail: true},
+		func() map[string]any { return map[string]any{"collection": collection, "scope": scope, "body": body} },
+		func(ctx context.Context) error { return a.Mock.CheckNewGCPResource(ctx, collection, scope, body) })
+}
+
+func (a *API) CheckRuleBackendGCP(ctx context.Context, scope string, ref string) (*driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckRuleBackendGCP(ctx, scope, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "CheckRuleBackendGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "ref": ref} },
+		func(ctx context.Context) (*driver.TargetGroupInfo, error) {
+			return a.Mock.CheckRuleBackendGCP(ctx, scope, ref)
 		})
 }
 
@@ -177,6 +366,26 @@ func (a *API) DeleteGCPServiceAttachment(ctx context.Context, region string, nam
 		func(ctx context.Context) error { return a.Mock.DeleteGCPServiceAttachment(ctx, region, name) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.deleteGCPServiceAttachmentOperation(ctx, region, name)
+		})
+}
+
+func (a *API) DeleteGCPSignedURLKey(ctx context.Context, collection string, scope string, name string, keyName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteGCPSignedURLKey(ctx, collection, scope, name, keyName)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DeleteGCPSignedURLKey", CanFail: true, OpKind: "compute"},
+		func() map[string]any {
+			return map[string]any{"collection": collection, "scope": scope, "name": name, "keyName": keyName}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteGCPSignedURLKey(ctx, collection, scope, name, keyName)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteGCPSignedURLKeyOperation(ctx, collection, scope, name, keyName)
 		})
 }
 
@@ -346,6 +555,36 @@ func (a *API) DisconnectGCPServiceAttachment(ctx context.Context, region string,
 		},
 		func(ctx context.Context) error {
 			return a.Mock.DisconnectGCPServiceAttachment(ctx, region, name, pscConnectionID)
+		})
+}
+
+func (a *API) FindGCPBackendService(ctx context.Context, scope string, name string) (*driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindGCPBackendService(ctx, scope, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "FindGCPBackendService", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name} },
+		func(ctx context.Context) (*driver.TargetGroupInfo, error) {
+			return a.Mock.FindGCPBackendService(ctx, scope, name)
+		})
+}
+
+func (a *API) FindGCPForwardingRule(ctx context.Context, scope string, name string) (*driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindGCPForwardingRule(ctx, scope, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "FindGCPForwardingRule", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "name": name} },
+		func(ctx context.Context) (*driver.LBInfo, error) {
+			return a.Mock.FindGCPForwardingRule(ctx, scope, name)
 		})
 }
 

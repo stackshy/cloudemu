@@ -105,7 +105,8 @@ type GCPNetResourceStore interface {
 	// CreateGCPNetResource validates body, fills the server-assigned fields and
 	// stores it. An organization firewall policy is given a numeric name.
 	CreateGCPNetResource(ctx context.Context, key GCPNetKey, body json.RawMessage) (*GCPNetResource, error)
-	// PutGCPNetResource stores body as given, replacing any resource under key.
+	// PutGCPNetResource stores body, replacing any resource under key. The
+	// NATs of a router get the idle timeouts they leave out.
 	// It is how Cloud Routers and routes, whose rules live in the wire layer,
 	// are kept with the rest of the provider state.
 	PutGCPNetResource(ctx context.Context, key GCPNetKey, body json.RawMessage) error

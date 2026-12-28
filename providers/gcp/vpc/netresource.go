@@ -250,6 +250,10 @@ func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body j
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
 
+	if key.Collection == driver.GCPColRouters {
+		fillNATTimeouts(obj)
+	}
+
 	obj[fieldCreated] = m.nowStamp()
 
 	if prior, ok := m.netResources.Get(netStoreKey(key)); ok {

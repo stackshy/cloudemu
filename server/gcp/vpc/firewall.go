@@ -18,7 +18,7 @@ func (h *Handler) insertFirewall(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	var req firewallRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) || !checkResourceName(w, req.Name) {
+	if !gcprest.DecodeJSON(w, r, &req) {
 		return
 	}
 

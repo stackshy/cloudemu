@@ -37,7 +37,7 @@ func (h *Handler) instanceTarget(
 		return nil, nil, false
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return nil, nil, false
@@ -148,32 +148,13 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	if err := computedriver.ValidateGCPResourceName(body.Name); err != nil {
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	if body.CurrentName != rp.ResourceName {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'currentName': '"+body.CurrentName+"'. Must match the instance's current name."))
-
-		return
-	}
-
-	if existing, err := findInZone(r.Context(), h.compute, body.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+body.Name+"' already exists"))
-
-		return
-	}
-
-	inst, updater, ok := h.instanceTarget(w, r, rp)
-	if !ok {
-		return
-	}
-
-	err := updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "name",
-		&computedriver.GCPInstanceUpdate{Set: map[string]string{gcpNameTag: body.Name}})
+	err = h.gce.RenameInstanceGCP(r.Context(), inst.ID, body.CurrentName, body.Name)
 	if err == nil {
 		h.dropPolicy(r.Context(), rp)
 	}
@@ -224,27 +205,7 @@ func (h *Handler) updateAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	configs := decodeAccessConfigs(inst.Tags)
-	name := body.Name
-
-	if name == "" {
-		name = accessConfigDefaultName
-	}
-
-	for i := range configs {
-		if configs[i].Name != name {
-			continue
-		}
-
-		configs[i].SetPublicPtr = body.SetPublicPtr
-		configs[i].PublicPtrDomainName = body.PublicPtrDomainName
-
-		h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(configs)}, nil, "")
-
-		return
-	}
-
-	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no accessConfig named "+name))
+	h.finishInstanceOp(w, r, h.gce.UpdateAccessConfigGCP(r.Context(), inst.ID, &body))
 }
 
 // nicTarget resolves the instance of a network interface verb; the emulator
@@ -254,7 +215,7 @@ func (h *Handler) updateAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 func (h *Handler) nicTarget(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 ) (*computedriver.Instance, bool) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return nil, false
@@ -298,7 +259,7 @@ func (h *Handler) updateNetworkInterface(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	extras := decodeNICExtras(inst.Tags)
+	extras := computedriver.GCPNICSettingsOf(inst.Tags)
 	if body.AliasIPRanges != nil {
 		extras.AliasIPRanges = body.AliasIPRanges
 	}
@@ -379,7 +340,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	change, err := planInstanceUpdate(inst, &current, &req.instanceRequest, rp)
+	change, err := h.planInstanceUpdate(r.Context(), inst, &current, &req.instanceRequest, rp)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -460,8 +421,8 @@ func (h *Handler) applyInstanceUpdate(
 // into the record changes it asks for.
 //
 //nolint:gocritic // rp is a request-scoped value
-func planInstanceUpdate(
-	inst *computedriver.Instance, current *instanceResponse, req *instanceRequest, rp gcprest.ResourcePath,
+func (h *Handler) planInstanceUpdate(
+	ctx context.Context, inst *computedriver.Instance, current *instanceResponse, req *instanceRequest, rp gcprest.ResourcePath,
 ) (*instanceChange, error) {
 	change := &instanceChange{update: computedriver.GCPInstanceUpdate{Set: map[string]string{}}}
 
@@ -469,11 +430,11 @@ func planInstanceUpdate(
 		return nil, err
 	}
 
-	if err := planMachineAndCPU(change, inst, req, rp); err != nil {
+	if err := h.planMachineAndCPU(ctx, change, inst, req, rp); err != nil {
 		return nil, err
 	}
 
-	if err := planSchedulingAndShielded(change, inst, req); err != nil {
+	if err := h.planSchedulingAndShielded(ctx, change, inst, req); err != nil {
 		return nil, err
 	}
 
@@ -483,11 +444,11 @@ func planInstanceUpdate(
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func planMachineAndCPU(
-	change *instanceChange, inst *computedriver.Instance, req *instanceRequest, rp gcprest.ResourcePath,
+func (h *Handler) planMachineAndCPU(
+	ctx context.Context, change *instanceChange, inst *computedriver.Instance, req *instanceRequest, rp gcprest.ResourcePath,
 ) error {
-	if t := machineTypeShort(req.MachineType); t != "" && t != inst.InstanceType {
-		if err := checkMachineType(t, rp.Project, rp.ScopeName); err != nil {
+	if t := lastSegment(req.MachineType); t != "" && t != inst.InstanceType {
+		if err := h.gce.CheckMachineTypeGCP(ctx, rp.ScopeName, t); err != nil {
 			return err
 		}
 
@@ -515,17 +476,19 @@ func planMachineAndCPU(
 
 // planSchedulingAndShielded replaces both blocks, an omitted one with the
 // defaults. Any difference from the current block needs a restart.
-func planSchedulingAndShielded(change *instanceChange, inst *computedriver.Instance, req *instanceRequest) error {
-	sched, err := normalizeScheduling(req.Scheduling)
+func (h *Handler) planSchedulingAndShielded(
+	ctx context.Context, change *instanceChange, inst *computedriver.Instance, req *instanceRequest,
+) error {
+	sched, err := h.gce.NormalizeSchedulingGCP(ctx, withoutNullAffinities(req.Scheduling))
 	if err != nil {
 		return err
 	}
 
-	shielded := normalizeShielded(nil, req.ShieldedInstanceConfig)
+	shielded := req.ShieldedInstanceConfig.WithDefaults()
 
 	change.restart = change.restart ||
-		encodeJSON(sched) != encodeJSON(decodeScheduling(inst.Tags)) ||
-		!reflect.DeepEqual(decodeShieldedConfig(inst.Tags), shielded)
+		encodeJSON(sched) != encodeJSON(computedriver.GCPSchedulingOf(inst.Tags)) ||
+		!reflect.DeepEqual(computedriver.GCPShieldedConfigOf(inst.Tags), shielded)
 	change.update.Set[keyScheduling] = encodeJSON(sched)
 	change.update.Set[keyShielded] = encodeJSON(shielded)
 

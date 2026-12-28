@@ -26,6 +26,9 @@ import (
 var (
 	_ driver.Compute       = (*Mock)(nil)
 	_ driver.ConsoleReader = (*Mock)(nil)
+
+	_ driver.GCPResources        = (*Mock)(nil)
+	_ driver.GCPInstanceSettings = (*Mock)(nil)
 )
 
 const (
@@ -661,6 +664,18 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 //
 //cloudemu:operation compute
 func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
+	inst, ok := m.instances.Get(instanceID)
+	if ok && inst.Tags[driver.GCPDeletionProtectionTag] == tagTrue {
+		return cerrors.Newf(cerrors.InvalidArgument, "The instance '%s' has deletionProtection field set to true,"+
+			" please set it to false before performing this operation.", inst.Tags[driver.GCPNameTag])
+	}
+
+	return m.removeInstance(ctx, instanceID)
+}
+
+// removeInstance deletes an instance, a protected one too: deleting a project
+// takes everything in it.
+func (m *Mock) removeInstance(ctx context.Context, instanceID string) error {
 	if !m.instances.Has(instanceID) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
@@ -906,24 +921,27 @@ func (m *Mock) DescribeVolumes(ctx context.Context, ids []string) ([]driver.Volu
 	return describeScoped(ctx, m, m.volumes, ids, func(v *driver.VolumeInfo) map[string]string { return v.Tags }), nil
 }
 
-// ResizeVolumeGCP grows the disk to sizeGb (a no-op when already that large).
-// GCP forbids shrinking, so the wire handler rejects smaller sizes before this
-// is reached. GCP-specific; reached via a type assertion from the GCE handler.
+// ResizeVolumeGCP grows the disk to sizeGb. A disk never shrinks.
 //
 //cloudemu:operation compute
 func (m *Mock) ResizeVolumeGCP(_ context.Context, volumeID string, sizeGb int) error {
+	var opErr error
+
 	if !m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
-		clone := *old
-		if sizeGb > clone.Size {
-			clone.Size = sizeGb
+		if sizeGb < old.Size {
+			opErr = cerrors.New(cerrors.InvalidArgument, "disk size cannot be reduced")
+			return old
 		}
+
+		clone := *old
+		clone.Size = sizeGb
 
 		return &clone
 	}) {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	return nil
+	return opErr
 }
 
 //

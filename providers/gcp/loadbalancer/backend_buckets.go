@@ -23,6 +23,14 @@ func (m *Mock) InsertGCPBackendBucket(ctx context.Context, res driver.GCPResourc
 	res.Collection = driver.GCPBackendBucketCollection
 	res.Scope = backendBucketScope
 
+	if err := checkName(res.Name); err != nil {
+		return err
+	}
+
+	if err := m.CheckGCPStorageBucket(ctx, str(res.Body, "bucketName")); err != nil {
+		return err
+	}
+
 	if err := checkBackendBucket(res.Body); err != nil {
 		return err
 	}

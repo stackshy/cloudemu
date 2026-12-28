@@ -106,19 +106,6 @@ func (s *addressStore) delete(ctx context.Context, project, scope, name string) 
 	return s.store.DeleteGCPAddress(ctx, project, scope, name)
 }
 
-// allocIP hands out the next IP from the provider's synthetic reserved range.
-// Real GCP allocates an address at reservation time; a caller reading back
-// status RESERVED with an actual IP is what unblocks PSA/VPC-peering range setup.
-func (s *addressStore) allocIP(ctx context.Context) string {
-	if s.store == nil {
-		return ""
-	}
-
-	ip, _ := s.store.AllocateGCPAddressIP(ctx)
-
-	return ip
-}
-
 // scopeOf keys an address by the scope it was reserved in, so a global
 // address and a regional one of the same name stay distinct.
 //
@@ -192,31 +179,16 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if h.addresses.store == nil {
-		writeAddressErr(w, errAddressesUnsupported)
+	filled, err := h.gce.NewAddressGCP(r.Context(), &netdriver.GCPAddress{
+		Project: rp.Project, Scope: scopeOf(rp), Name: named.Name, Body: raw,
+	})
+	if err != nil {
+		writeAddressErr(w, err)
 		return
 	}
 
-	if _, exists := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), named.Name); exists {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, "address "+named.Name+" already exists"))
-
-		return
-	}
-
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "address body must be a JSON object"))
-		return
-	}
-
-	if !checkAddressBody(w, named.Name, body) {
-		return
-	}
-
-	h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body)
-
-	err := h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
-		h.enrichAddress(r.Context(), body, rp, hostOf(r), named.Name))
+	err = h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
+		enrichAddress(filled, rp, hostOf(r), named.Name))
 	if err != nil {
 		writeAddressErr(w, err)
 		return
@@ -225,27 +197,27 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-// enrichAddress fills the server-assigned fields real GCP stamps on a reserved
-// address: kind, id, status=RESERVED, an allocated IP, selfLink, region and
-// creationTimestamp, while preserving everything the caller sent (purpose,
-// prefixLength, addressType, …). Without this a Get reads back all-empty.
+// enrichAddress adds the fields that name the address and its place to a body
+// the provider filled: kind, id, status, selfLink, region and the self link of
+// its subnetwork.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) enrichAddress(ctx context.Context, body map[string]any, rp gcprest.ResourcePath,
-	host, name string,
-) json.RawMessage {
+func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+		return raw
+	}
+
+	if subnetRef := internalSubnet(rp, body); subnetRef != "" {
+		region, subnet := subnetRefParts(subnetRef, rp.ScopeName)
+		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
+			resourceSubnetworks, subnet)
+	}
+
 	body["kind"] = "compute#address"
 	body["id"] = numericID(rp.Project + "/" + scopeOf(rp) + "/" + name)
 	body["status"] = "RESERVED"
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, name)
-
-	// labelFingerprint and creationTimestamp are stamped by the provider on
-	// insert, as is the IP of an internal address leased in its subnetwork and
-	// the range of a VPC_PEERING address.
-	if addr, ok := body["address"].(string); (!ok || addr == "") && internalSubnet(rp, body) == "" &&
-		body["purpose"] != purposeVPCPeering {
-		body["address"] = h.addresses.allocIP(ctx)
-	}
 
 	if rp.Scope == gcprest.ScopeRegions {
 		body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName

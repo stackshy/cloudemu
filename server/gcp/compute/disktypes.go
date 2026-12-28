@@ -119,9 +119,9 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 func diskTypeScopeKnown(rp *gcprest.ResourcePath) bool {
 	switch rp.Scope {
 	case gcprest.ScopeZones:
-		return zoneKnown(rp.ScopeName)
+		return computedriver.KnownGCPZone(rp.ScopeName)
 	case gcprest.ScopeRegions:
-		_, ok := findRegion(rp.ScopeName)
+		_, ok := computedriver.FindGCPRegion(rp.ScopeName)
 		return ok
 	}
 
@@ -164,10 +164,11 @@ func listDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePa
 //nolint:gocritic // rp is a request-scoped value
 func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostFromRequest(r)
-	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(computedriver.GCPZonalDiskTypes()))
+	zones := len(computedriver.GCPRegions()) * avgZonesPerRegion
+	all := make([]gcplist.Scoped[diskTypeResponse], 0, zones*len(computedriver.GCPZonalDiskTypes()))
 
-	for _, region := range regionCatalog {
-		for _, zone := range region.zoneNames() {
+	for _, region := range computedriver.GCPRegions() {
+		for _, zone := range region.ZoneNames() {
 			zonal := zonalDiskTypes()
 
 			for i := range zonal {
@@ -180,8 +181,8 @@ func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 		for i := range regionalDiskTypes {
 			all = append(all, gcplist.Scoped[diskTypeResponse]{
-				Scope: gcprest.ScopeRegions + "/" + region.name,
-				Item:  toDiskTypeResponse(&regionalDiskTypes[i], rp.Project, gcprest.ScopeRegions, region.name, host),
+				Scope: gcprest.ScopeRegions + "/" + region.Name,
+				Item:  toDiskTypeResponse(&regionalDiskTypes[i], rp.Project, gcprest.ScopeRegions, region.Name, host),
 			})
 		}
 	}

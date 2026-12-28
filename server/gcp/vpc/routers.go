@@ -78,11 +78,8 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if !checkResourceName(w, req.Name) || !h.checkRouterNetwork(w, r, body) {
-		return
-	}
-
-	if err := h.routers.checkFree(r.Context(), rp.Project, rp.ScopeName, req.Name, kindRouter); err != nil {
+	key := h.routers.key(rp.Project, rp.ScopeName, req.Name)
+	if err := h.gce.CheckNewRouterGCP(r.Context(), key, body); err != nil {
 		writeNetError(w, err)
 		return
 	}
@@ -172,7 +169,12 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	body, _, ok := decodeRouter(w, r)
-	if !ok || !h.checkRouterNetwork(w, r, body) {
+	if !ok {
+		return
+	}
+
+	if err := h.gce.CheckRouterGCP(r.Context(), body); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
@@ -183,28 +185,6 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// checkRouterNetwork requires the router's network and that it exists.
-func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, body json.RawMessage) bool {
-	var b struct {
-		Network string `json:"network"`
-	}
-
-	_ = json.Unmarshal(body, &b)
-
-	if b.Network == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
-			"Required field 'resource.network' not specified"))
-		return false
-	}
-
-	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -223,17 +203,6 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
-
-// NAT idle-timeout defaults real Compute stamps on every nat block that omits
-// them. A caller (Terraform's google_compute_router_nat, gcloud) reads these
-// back, so filling them is what stops a create from perpetually diffing against
-// an empty read.
-const (
-	natUDPIdleTimeoutDefault            = 30
-	natTCPEstablishedIdleTimeoutDefault = 1200
-	natTCPTransitoryIdleTimeoutDefault  = 30
-	natICMPIdleTimeoutDefault           = 30
-)
 
 // mergeRouterPatch overlays the caller's patch onto the prior stored body at
 // the top level (patch fields win), reproducing real Compute's partial-PATCH
@@ -263,13 +232,10 @@ func mergeRouterPatch(prior, patch json.RawMessage) json.RawMessage {
 }
 
 // enrichRouter stamps the server-assigned fields (kind, id, selfLink, region)
-// real Compute returns on a router, and fills the NAT idle-timeout defaults on
-// each nat block, while preserving everything the caller sent (bgp, nats,
-// interfaces). Without selfLink a Get returns a body the Terraform
+// real Compute returns on a router, while preserving everything the caller sent
+// (bgp, nats, interfaces). Without selfLink a Get returns a body the Terraform
 // google_compute_router provider dereferences unconditionally, crashing its
-// Read; without the timeout defaults a google_compute_router_nat create never
-// stops diffing. The provider keeps the original creationTimestamp across a
-// read-modify-write (adding a NAT).
+// Read. The provider fills the NAT timeouts and keeps the creationTimestamp.
 //
 //nolint:gocritic // rp is a request-scoped value
 func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
@@ -284,7 +250,6 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
-	applyNatDefaults(body)
 	dropNullElements(body)
 
 	enriched, err := json.Marshal(body)
@@ -317,40 +282,6 @@ func dropNullElements(v any) any {
 	}
 
 	return v
-}
-
-// applyNatDefaults fills the idle-timeout fields real Compute defaults on each
-// nat block that omits them, leaving any caller-supplied value untouched.
-func applyNatDefaults(body map[string]any) {
-	nats, ok := body["nats"].([]any)
-	if !ok {
-		return
-	}
-
-	for _, n := range nats {
-		nat, ok := n.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		setDefaultInt(nat, "udpIdleTimeoutSec", natUDPIdleTimeoutDefault)
-		setDefaultInt(nat, "tcpEstablishedIdleTimeoutSec", natTCPEstablishedIdleTimeoutDefault)
-		setDefaultInt(nat, "tcpTransitoryIdleTimeoutSec", natTCPTransitoryIdleTimeoutDefault)
-		setDefaultInt(nat, "icmpIdleTimeoutSec", natICMPIdleTimeoutDefault)
-	}
-}
-
-// setDefaultInt assigns v to m[key] only when the key is absent or holds the
-// zero value, so a caller that sent an explicit timeout keeps it.
-func setDefaultInt(m map[string]any, key string, v int) {
-	switch cur := m[key].(type) {
-	case nil:
-		m[key] = v
-	case float64:
-		if cur == 0 {
-			m[key] = v
-		}
-	}
 }
 
 // decodeRouter reads the request body once, returning both the raw bytes to

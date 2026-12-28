@@ -16,6 +16,7 @@ services/cloudrun/driver.CloudRun.DeleteService	allow	-	the server deletes with 
 services/cloudrun/driver.CloudRun.RegisterHandler	allow	-	a Go function as the function body: it exists only in process
 services/cloudrun/driver.CloudRun.RunJob	allow	-	the server runs a job with RunJobWithOptions
 services/composer/driver.Composer.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/compute/driver.GCPDisks.SetDiskAutoDeleteGCP	allow	-	the server names the device, with SetDeviceAutoDeleteGCP
 services/compute/driver.InstanceResolver.ResolveInstance	allow	-	features/topology looks an instance up with it
 services/containerregistry/driver.ContainerRegistry.EvaluateLifecyclePolicy	drift	-	no image expires by its lifecycle policy; the server only previews one (no unit yet: reported with DR-serve-parity-guards)
 services/containerregistry/driver.ContainerRegistry.TagImage	allow	-	the cloud tags an image by pushing its manifest again, which the server does with PutImage
@@ -70,6 +71,8 @@ services/networking/driver.AzureNetworkTagReplacer.ReplaceNATGatewayTags	allow	-
 services/networking/driver.AzureNetworkTagReplacer.ReplaceNetworkInterfaceTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
 services/networking/driver.AzureNetworkTagReplacer.ReplaceSecurityGroupTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
 services/networking/driver.AzureNetworkTagReplacer.ReplaceVPCTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.GCPAddressStore.AllocateGCPAddressIP	allow	-	NewAddressGCP, which the server calls, takes the address with it
+services/networking/driver.GCPNetResourceStore.GCPNetworkUser	allow	-	the server asks with CheckNetworkUnusedGCP
 services/networking/driver.GCPNetworkLookup.ResolveGCPInterface	allow	-	the compute provider resolves the network of an interface with it
 services/networking/driver.IPAMMetrics.IpamMetrics	allow	-	the CloudWatch provider reads the pool metrics with it
 services/networking/driver.Networking.GetFlowLogRecords	drift	-	serve does not deliver flow log records to the log group or bucket of the flow log (no unit yet: reported with DR-serve-parity-guards)

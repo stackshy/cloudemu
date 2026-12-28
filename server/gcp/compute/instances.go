@@ -11,7 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // statusTerminated is GCP Compute's status for stopped/terminated instances.
@@ -35,37 +34,38 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !checkZone(w, rp.Project, rp.ScopeName) {
-		return
-	}
-
 	var req instanceRequest
 
 	if !h.decodeInsert(w, r, rp, &req) {
 		return
 	}
 
-	if !h.prepareInsert(w, r, rp, &req) {
+	emails, scopes := accountFields(req.ServiceAccounts)
+
+	cfg, err := h.gce.NewInstanceGCP(r.Context(), &computedriver.GCPNewInstance{
+		InstanceConfig: computedriver.InstanceConfig{
+			ImageID:      bootImage(req.Disks),
+			InstanceType: req.MachineType,
+			NetworkID:    firstNetwork(req.NetworkInterfaces),
+			SubnetworkID: firstSubnet(req.NetworkInterfaces),
+			Tags:         insertTags(&req),
+			UserData:     startupScript(req.Metadata),
+			PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
+			NetworkTags:  req.Tags.Items,
+
+			ServiceAccounts:      emails,
+			ServiceAccountScopes: scopes,
+		},
+		Name: req.Name, Zone: rp.ScopeName, Labels: req.Labels, Hostname: req.Hostname, MinCPUPlatform: req.MinCPUPlatform,
+		DeletionProtection: req.DeletionProtection, Disks: req.Disks, AccessConfigs: firstAccessConfigs(req.NetworkInterfaces),
+		Scheduling: withoutNullAffinities(req.Scheduling), Shielded: req.ShieldedInstanceConfig,
+	})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	emails, scopes := accountFields(req.ServiceAccounts)
-
-	cfg := computedriver.InstanceConfig{
-		ImageID:      bootImage(req.Disks),
-		InstanceType: machineTypeShort(req.MachineType),
-		NetworkID:    firstNetwork(req.NetworkInterfaces),
-		SubnetworkID: firstSubnet(req.NetworkInterfaces),
-		Tags:         insertTags(&req, rp.ScopeName),
-		UserData:     startupScript(req.Metadata),
-		PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
-		NetworkTags:  req.Tags.Items,
-
-		ServiceAccounts:      emails,
-		ServiceAccountScopes: scopes,
-	}
-
-	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
+	instances, err := h.compute.RunInstances(r.Context(), *cfg, 1)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -85,88 +85,6 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
-}
-
-// prepareInsert runs every check of an insert body before anything is created,
-// filling the scheduling and shielded defaults. It writes the error and returns
-// false when the request is refused.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) prepareInsert(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, req *instanceRequest,
-) bool {
-	if req.Name == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instance name required"))
-		return false
-	}
-
-	// Real GCP rejects a duplicate name in the same zone with 409 alreadyExists.
-	if existing, err := findInZone(r.Context(), h.compute, req.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists"))
-
-		return false
-	}
-
-	// Pre-flight the disks that reference an existing disk by source, BEFORE any
-	// instance/disk is created: real GCP creates NO instance when a referenced
-	// disk source is missing or already attached, so a retry with the same name
-	// still succeeds. Validating up front (rather than rolling back after) keeps
-	// the store free of orphaned instances or half-materialized disks.
-	if err := h.validateDiskSources(r.Context(), req.Disks, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	if err := h.validateInsert(r.Context(), req, rp.Project, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	sched, err := normalizeScheduling(req.Scheduling)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	req.Scheduling = sched
-	req.ShieldedInstanceConfig = normalizeShielded(nil, req.ShieldedInstanceConfig)
-
-	return true
-}
-
-// driverVolumeInUse is the driver VolumeInfo.State value for an attached disk.
-const driverVolumeInUse = "in-use"
-
-// validateDiskSources pre-flights the source-referenced disks[] entries before
-// the instance is created: a source that names a missing disk fails with 404,
-// and one that names an already-attached disk fails with a precondition error;
-// in both cases leaving no instance or disk behind, matching real GCP. Entries
-// with initializeParams create a fresh disk during materialization and need no
-// pre-flight. Skipped when the driver is not a GCE mock (materialization is a
-// no-op there anyway).
-func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk, zone string) error {
-	if _, ok := h.compute.(computedriver.GCPDisks); !ok {
-		return nil
-	}
-
-	for i := range disks {
-		if disks[i].InitializeParams != nil || disks[i].Source == "" {
-			continue
-		}
-
-		vol, err := findDiskByName(ctx, h.compute, lastSegment(disks[i].Source), zone)
-		if err != nil {
-			return err
-		}
-
-		if vol.State == driverVolumeInUse {
-			return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse,
-				"disk %q is already attached to another instance", lastSegment(disks[i].Source))
-		}
-	}
-
-	return nil
 }
 
 // materializeInsertDisks turns each entry in the instance's disks[] into a real
@@ -240,7 +158,7 @@ func (h *Handler) diskVolumeID(
 	ctx context.Context, diskName string, d *attachedDisk, rp gcprest.ResourcePath,
 ) (string, error) {
 	if d.InitializeParams == nil && d.Source != "" {
-		vol, err := findDiskByName(ctx, h.compute, lastSegment(d.Source), rp.ScopeName)
+		vol, err := h.gce.FindDiskGCP(ctx, lastSegment(d.Source), rp.ScopeName)
 		if err != nil {
 			return "", err
 		}
@@ -248,19 +166,12 @@ func (h *Handler) diskVolumeID(
 		return vol.ID, nil
 	}
 
-	size, err := h.initializeDiskSize(ctx, d, rp.Project)
+	cfg, err := h.gce.NewInstanceDiskGCP(ctx, diskName, rp.ScopeName, d)
 	if err != nil {
 		return "", err
 	}
 
-	cfg := computedriver.VolumeConfig{
-		Size:             size,
-		VolumeType:       initializeDiskType(d),
-		AvailabilityZone: rp.ScopeName,
-		Tags:             mergeDiskTags(nil, diskName, initializeSourceImage(d)),
-	}
-
-	vol, err := h.compute.CreateVolume(ctx, cfg)
+	vol, err := h.compute.CreateVolume(ctx, *cfg)
 	if err != nil {
 		return "", err
 	}
@@ -288,47 +199,11 @@ func insertDiskName(d *attachedDisk, instanceName string, index int) string {
 	return instanceName + "-disk-" + strconv.Itoa(index)
 }
 
-// initializeDiskSize is the size of a disk created with an instance: the
-// requested one, else the source image's, else the disk type's default.
-func (h *Handler) initializeDiskSize(ctx context.Context, d *attachedDisk, project string) (int, error) {
-	requested := atoiOrZero(d.DiskSizeGb)
-	if d.InitializeParams != nil && atoiOrZero(d.InitializeParams.DiskSizeGb) > 0 {
-		requested = atoiOrZero(d.InitializeParams.DiskSizeGb)
-	}
-
-	source := initializeSourceImage(d)
-
-	imageGb, err := h.sourceImageSizeGb(ctx, project, source)
-	if err != nil {
-		return 0, err
-	}
-
-	return diskSizeFromSource(requested, imageGb, source != "", initializeDiskType(d))
-}
-
-// initializeDiskType resolves the disk type (e.g. "pd-ssd") from initializeParams.
-func initializeDiskType(d *attachedDisk) string {
-	if d.InitializeParams != nil && d.InitializeParams.DiskType != "" {
-		return lastSegment(d.InitializeParams.DiskType)
-	}
-
-	return lastSegment(d.Type)
-}
-
-// initializeSourceImage resolves the source image a fresh disk is created from.
-func initializeSourceImage(d *attachedDisk) string {
-	if d.InitializeParams != nil {
-		return d.InitializeParams.SourceImage
-	}
-
-	return ""
-}
-
 // getInstance handles GET .../instances/{name}.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -415,19 +290,9 @@ func (h *Handler) aggregatedListInstances(w http.ResponseWriter, r *http.Request
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// Real GCP refuses to delete an instance with deletionProtection set,
-	// returning 400 until the caller clears it (setDeletionProtection or a
-	// fresh instances.update).
-	if deletionProtection(inst.Tags) {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "The instance '"+rp.ResourceName+"' has deletionProtection field set to true,"+
-			" please set it to false before performing this operation."))
-
 		return
 	}
 
@@ -477,7 +342,7 @@ func (h *Handler) action(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	op func(ctx context.Context, ids []string) error,
 ) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -495,7 +360,7 @@ func (h *Handler) action(
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSerialPortOutput(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -534,42 +399,17 @@ func startupScript(md metadataBlock) string {
 	return ""
 }
 
-// insertTags builds the driver tag map from the GCP insert body: the user
-// labels, plus the internal keys that round-trip GCP-specific state (name,
-// disks, metadata, launch zone).
-func insertTags(req *instanceRequest, zone string) map[string]string {
+// insertTags holds the parts of an insert body the driver has no place for.
+func insertTags(req *instanceRequest) map[string]string {
 	out := make(map[string]string, internalTagCap)
 
-	for k, v := range req.Labels {
-		out[k] = v
-	}
-
-	out[gcpNameTag] = req.Name
-	out[keyZone] = zone
-
-	if req.DeletionProtection {
-		out[keyDeletionProtection] = tagValueTrue
-	}
-
-	putInsertBlocks(out, req)
-
-	return out
-}
-
-// putInsertBlocks stores the JSON blocks of an insert body that are present.
-func putInsertBlocks(out map[string]string, req *instanceRequest) {
-	acs := accessConfigsFor(req.NetworkInterfaces, req.Name)
 	blocks := []struct {
 		key     string
 		present bool
 		value   any
 	}{
-		{keyDisks, len(req.Disks) > 0, req.Disks},
 		{keyMetadata, len(req.Metadata.Items) > 0, req.Metadata.Items},
-		{keyAccessConfigs, len(acs) > 0, acs},
 		{keyExtras, req.instanceExtras != (instanceExtras{}), req.instanceExtras},
-		{keyScheduling, req.Scheduling != nil, req.Scheduling},
-		{keyShielded, req.ShieldedInstanceConfig != nil, req.ShieldedInstanceConfig},
 	}
 
 	for _, b := range blocks {
@@ -577,6 +417,8 @@ func putInsertBlocks(out map[string]string, req *instanceRequest) {
 			out[b.key] = encodeJSON(b.value)
 		}
 	}
+
+	return out
 }
 
 // deletionProtection reports whether the instance was created (or later set,
@@ -585,91 +427,16 @@ func deletionProtection(tags map[string]string) bool {
 	return tags[keyDeletionProtection] == tagValueTrue
 }
 
-// accessConfig field defaults GCP stamps on an external-IP mapping.
-const (
-	accessConfigOneToOneNAT = "ONE_TO_ONE_NAT"
-	accessConfigDefaultName = "External NAT"
-	accessConfigNetworkTier = "PREMIUM"
-)
-
-// accessConfigsFor extracts the external-IP accessConfigs off the instance's
-// network interfaces (CloudEmu models a single nic0, so the first NIC that
-// carries them), filling GCP's server-side defaults. An accessConfig with no
-// natIP is given a synthesized ephemeral external IP (mirroring GCP assigning
-// one); an explicit natIP (a reserved google_compute_address) is preserved so
-// that address reads back IN_USE while this instance holds it.
-func accessConfigsFor(nics []networkInterface, instanceName string) []accessConfig {
+// firstAccessConfigs returns the external IPs of the first interface that has
+// any; an instance here has one interface.
+func firstAccessConfigs(nics []networkInterface) []accessConfig {
 	for i := range nics {
-		if len(nics[i].AccessConfigs) == 0 {
-			continue
+		if len(nics[i].AccessConfigs) > 0 {
+			return nics[i].AccessConfigs
 		}
-
-		out := make([]accessConfig, 0, len(nics[i].AccessConfigs))
-
-		for j := range nics[i].AccessConfigs {
-			out = append(out, fillAccessConfigDefaults(&nics[i].AccessConfigs[j], instanceName, j))
-		}
-
-		return out
 	}
 
 	return nil
-}
-
-// fillAccessConfigDefaults stamps GCP's server-side defaults onto an
-// accessConfig the caller may have left partially filled: type, name, and
-// network tier default to GCP's standard external-IP values, and a missing
-// natIP is synthesized as an ephemeral external IP (mirroring GCP auto-
-// assigning one) seeded on instanceName+index so repeated reads are stable.
-// An explicit natIP (a reserved google_compute_address) is preserved so that
-// address reads back IN_USE while this instance holds it. Shared by
-// instances.insert (accessConfigsFor) and instances.addAccessConfig. Takes ac
-// by pointer only to avoid copying the (small but not tiny) struct; it never
-// mutates through the caller's copy, since the filled-in value is returned.
-func fillAccessConfigDefaults(ac *accessConfig, instanceName string, index int) accessConfig {
-	filled := *ac
-
-	if filled.Type == "" {
-		filled.Type = accessConfigOneToOneNAT
-	}
-
-	if filled.Name == "" {
-		filled.Name = accessConfigDefaultName
-	}
-
-	if filled.NetworkTier == "" {
-		filled.NetworkTier = accessConfigNetworkTier
-	}
-
-	if filled.NatIP == "" {
-		filled.NatIP = ephemeralExternalIP(instanceName, index)
-	}
-
-	return filled
-}
-
-// findInZone looks up an instance by GCP name, scoped to zone. An instance with
-// no recorded zone (created directly through the driver) matches any zone so
-// non-wire callers stay visible.
-func findInZone(
-	ctx context.Context, c computedriver.Compute, name, zone string,
-) (*computedriver.Instance, error) {
-	instances, err := c.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range instances {
-		if tagOr(instances[i].Tags, gcpNameTag, "") != name {
-			continue
-		}
-
-		if instanceInZone(&instances[i], zone) {
-			return &instances[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "instance %s not found", name)
 }
 
 // instanceInZone reports whether inst belongs to zone. An instance with no
@@ -693,16 +460,6 @@ func bootImage(disks []attachedDisk) string {
 	}
 
 	return ""
-}
-
-// machineTypeShort trims the URL prefix off a machineType so we store
-// "n1-standard-1" rather than the full self-link.
-func machineTypeShort(s string) string {
-	if i := strings.LastIndex(s, "/"); i >= 0 {
-		return s[i+1:]
-	}
-
-	return s
 }
 
 func firstSubnet(nics []networkInterface) string {

@@ -15,7 +15,7 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 			continue
 		}
 
-		if err := m.RemoveInstance(ctx, id); err != nil && !cerrors.IsNotFound(err) {
+		if err := m.removeInstance(ctx, id); err != nil && !cerrors.IsNotFound(err) {
 			return err
 		}
 	}

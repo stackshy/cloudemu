@@ -41,9 +41,6 @@ func TestErrorsGolden(t *testing.T) {
 	codes("Handler.finishInstanceOp", func(w http.ResponseWriter, r *http.Request, err error) {
 		new(Handler).finishInstanceOp(w, r, err)
 	})
-	codes("conflictIfExists", func(w http.ResponseWriter, r *http.Request, err error) {
-		conflictIfExists(w, err, servetest.ErrorGoldenMessage)
-	})
 	codes("writeStateErr", func(w http.ResponseWriter, r *http.Request, err error) { writeStateErr(w, err) })
 	pair("gcprest.WriteError 400 conditionNotMet", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet, servetest.ErrorGoldenMessage))
@@ -79,7 +76,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeImageFamilyNotFound", func(w http.ResponseWriter, r *http.Request) { writeImageFamilyNotFound(w, gcprest.ResourcePath{}) })
 	pair("writeNotImplemented", func(w http.ResponseWriter, r *http.Request) { writeNotImplemented(w, "what") })
 	pair("writeOperationNotFound", func(w http.ResponseWriter, r *http.Request) { writeOperationNotFound(w, "name") })
-	pair("writeResourceNotFound", func(w http.ResponseWriter, r *http.Request) { writeResourceNotFound(w, "path") })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

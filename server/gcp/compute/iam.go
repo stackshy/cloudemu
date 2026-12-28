@@ -4,10 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // SetIAMStore makes the handler keep instance, disk, image, snapshot and
@@ -42,24 +40,17 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath) func() error {
 	switch rp.ResourceType {
 	case resourceInstances:
-		return func() error { _, err := findInZone(ctx, h.compute, rp.ResourceName, rp.ScopeName); return err }
+		return func() error { _, err := h.gce.FindInstanceGCP(ctx, rp.ResourceName, rp.ScopeName); return err }
 	case resourceDisks:
-		return func() error { _, err := findDiskByName(ctx, h.compute, rp.ResourceName, rp.ScopeName); return err }
+		return func() error { _, err := h.gce.FindDiskGCP(ctx, rp.ResourceName, rp.ScopeName); return err }
 	case resourceImages:
-		return func() error { _, err := findImageByName(ctx, h.compute, rp.ResourceName); return err }
+		return func() error { _, err := h.gce.FindImageGCP(ctx, rp.ResourceName); return err }
 	case resourceSnapshots:
-		return func() error { _, err := findSnapshotByName(ctx, h.compute, rp.ResourceName); return err }
+		return func() error { _, err := h.gce.FindSnapshotGCP(ctx, rp.ResourceName); return err }
 	case resourceTemplates:
 		return func() error {
-			backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
-			if ok {
-				_, err := findTemplate(ctx, backend, rp.Project, templateRegion(&rp), rp.ResourceName)
-				if !cerrors.IsNotFound(err) {
-					return err
-				}
-			}
-
-			return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", gcpiam.ComputeName(rp))
+			_, err := h.gce.GetInstanceTemplateGCP(ctx, rp.Project, templateRegion(&rp), rp.ResourceName)
+			return err
 		}
 	}
 

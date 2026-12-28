@@ -98,6 +98,7 @@ type Mock struct {
 	rangeMu sync.Mutex
 	// leaseHolders are set while the provider is built.
 	leaseHolders []LeaseHolder
+	instances    instanceLister
 	opts         *config.Options
 }
 

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -23,8 +22,6 @@ const (
 	pscTargetAllAPIs = "all-apis"
 	pscTargetVPCSC   = "vpc-sc"
 
-	pscServiceAttachmentsSegment = "/serviceAttachments/"
-
 	// pscStatusAccepted is the connection status of a Google APIs bundle
 	// endpoint: there is no producer to decide it. A service-attachment
 	// endpoint's status comes from the attachment (GCPServiceAttachmentStore).
@@ -39,43 +36,7 @@ func isGoogleAPIsBundle(target string) bool {
 // isPSCTarget reports whether a forwarding rule with this target is a PSC
 // consumer rule.
 func isPSCTarget(target string) bool {
-	return isGoogleAPIsBundle(target) || strings.Contains(target, pscServiceAttachmentsSegment)
-}
-
-// validatePSCTarget checks the fields GCP constrains on a Private Service
-// Connect consumer rule; a rule whose target is not a PSC target passes:
-//
-//   - a Google APIs bundle (all-apis / vpc-sc) is only valid on a global rule;
-//   - the consumer VPC must be named: the endpoint is an internal address in
-//     that network, so a PSC rule without `network` is refused;
-//   - loadBalancingScheme must be empty — a PSC endpoint is not a load
-//     balancer, and GCP refuses any explicit scheme (EXTERNAL, INTERNAL, …).
-//
-//nolint:gocritic // rp is a request-scoped value
-func validatePSCTarget(rp gcprest.ResourcePath, req *forwardingRuleRequest) error {
-	if !isPSCTarget(req.Target) {
-		return nil
-	}
-
-	if isGoogleAPIsBundle(req.Target) && rp.Scope != gcprest.ScopeGlobal {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.target': '%s'. A Google APIs bundle target is only valid on a global forwarding rule.",
-			req.Target)
-	}
-
-	if req.Network == "" {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.network': ''. A network must be specified for a Private Service Connect forwarding rule.")
-	}
-
-	if req.LoadBalancingScheme != "" {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.loadBalancingScheme': '%s'. "+
-				"The load balancing scheme must be empty for a Private Service Connect forwarding rule.",
-			req.LoadBalancingScheme)
-	}
-
-	return nil
+	return isGoogleAPIsBundle(target) || strings.Contains(target, lbdriver.GCPAttachmentSegment)
 }
 
 // pscInternalIP derives the stable internal (RFC 1918) address a PSC consumer
@@ -116,7 +77,7 @@ func (h *Handler) applyPSCFields(ctx context.Context, out *forwardingRuleRespons
 		return
 	}
 
-	if region, name, parsed := attachmentRef(target); parsed {
+	if region, name, parsed := lbdriver.ParseGCPAttachmentRef(target); parsed {
 		out.PscConnectionStatus = store.GCPPSCConnectionStatus(attachmentCtx(ctx, target), region, name, out.PscConnectionID)
 	}
 }
@@ -133,7 +94,7 @@ func (h *Handler) connectPSCEndpoint(ctx context.Context, rp gcprest.ResourcePat
 		return nil
 	}
 
-	region, name, parsed := attachmentRef(req.Target)
+	region, name, parsed := lbdriver.ParseGCPAttachmentRef(req.Target)
 	if !parsed {
 		return nil
 	}
@@ -154,7 +115,7 @@ func (h *Handler) disconnectPSCEndpoint(ctx context.Context, lb *lbdriver.LBInfo
 		return
 	}
 
-	if region, name, parsed := attachmentRef(lb.Tags[frTargetTag]); parsed {
+	if region, name, parsed := lbdriver.ParseGCPAttachmentRef(lb.Tags[frTargetTag]); parsed {
 		_ = store.DisconnectGCPServiceAttachment(attachmentCtx(ctx, lb.Tags[frTargetTag]), region, name, pscConnectionID(lb))
 	}
 }

@@ -2,10 +2,7 @@ package loadbalancer
 
 import (
 	"math"
-	"regexp"
-	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -21,33 +18,6 @@ const (
 	fieldService        = "service"
 	fieldDefaultService = "defaultService"
 )
-
-// rfc1035Name is the compute resource-name grammar: 1-63 characters, a
-// lowercase letter first, then lowercase letters, digits or dashes, not ending
-// in a dash.
-var rfc1035Name = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
-
-// urlMapServiceFields are the url-map members that name a backend service or
-// backend bucket.
-//
-//nolint:gochecknoglobals // immutable lookup table, not mutable state
-var urlMapServiceFields = map[string]bool{fieldService: true, fieldDefaultService: true}
-
-// isBackendBucketRef reports whether ref is a backendBuckets self-link or
-// relative path (full URL or "projects/{p}/global/backendBuckets/{name}").
-func isBackendBucketRef(ref string) bool {
-	return strings.Contains(ref, "/"+resourceBackendBuckets+"/")
-}
-
-// validateRFC1035Name rejects a missing or malformed resource name.
-func validateRFC1035Name(name string) error {
-	if !rfc1035Name.MatchString(name) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'", name)
-	}
-
-	return nil
-}
 
 // applyBackendBucketDefaults fills cdnPolicy.cacheMode with the documented
 // default (CACHE_ALL_STATIC) when Cloud CDN is enabled or a cdnPolicy is given
