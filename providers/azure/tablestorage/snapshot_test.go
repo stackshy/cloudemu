@@ -98,22 +98,22 @@ func TestTableStorageSnapshotKeepsTablesAndEntities(t *testing.T) {
 // the restored mock stands still or is behind.
 func TestTableStorageSnapshotKeepsLastTS(t *testing.T) {
 	src := newMock(t)
-	if err := src.CreateTable(t.Context(), "t"); err != nil {
+	if err := src.CreateTable(t.Context(), "tbl"); err != nil {
 		t.Fatalf("CreateTable: %v", err)
 	}
 
-	seed(t, src, "t", "p", "kept", nil)
-	seed(t, src, "t", "p", "deleted", nil)
+	seed(t, src, "tbl", "p", "kept", nil)
+	seed(t, src, "tbl", "p", "deleted", nil)
 
-	last := mustGet(t, src, "t", "p", "deleted")
-	if err := src.DeleteEntity(t.Context(), "t", "p", "deleted", ""); err != nil {
+	last := mustGet(t, src, "tbl", "p", "deleted")
+	if err := src.DeleteEntity(t.Context(), "tbl", "p", "deleted", ""); err != nil {
 		t.Fatalf("DeleteEntity: %v", err)
 	}
 
 	dst := restored(t, src, config.NewFakeClock(time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)))
-	seed(t, dst, "t", "p", "new", nil)
+	seed(t, dst, "tbl", "p", "new", nil)
 
-	got := mustGet(t, dst, "t", "p", "new")
+	got := mustGet(t, dst, "tbl", "p", "new")
 
 	if !timestampOf(t, got).After(timestampOf(t, last)) {
 		t.Errorf("Timestamp after restore = %v, want later than %v", got[timestampProp], last[timestampProp])
@@ -142,7 +142,7 @@ func timestampOf(t *testing.T, e driver.Entity) time.Time {
 func TestTableStorageRestoreRejectsBadState(t *testing.T) {
 	for name, state := range map[string]string{
 		"not json":     `{`,
-		"bad property": `{"tables":{"t":{"entities":{"k":{"properties":{"n":"x"},"types":{"n":"int64"}}}}}}`,
+		"bad property": `{"tables":{"tbl":{"entities":{"k":{"properties":{"n":"x"},"types":{"n":"int64"}}}}}}`,
 	} {
 		m := newMock(t)
 		if err := m.CreateTable(t.Context(), "before"); err != nil {
@@ -162,18 +162,18 @@ func TestTableStorageRestoreRejectsBadState(t *testing.T) {
 // TestTableStorageSnapshotDuringWrites takes snapshots while entities change.
 func TestTableStorageSnapshotDuringWrites(t *testing.T) {
 	src := newMock(t)
-	if err := src.CreateTable(t.Context(), "t"); err != nil {
+	if err := src.CreateTable(t.Context(), "tbl"); err != nil {
 		t.Fatalf("CreateTable: %v", err)
 	}
 
-	seed(t, src, "t", "p", "r", nil)
+	seed(t, src, "tbl", "p", "r", nil)
 
 	done := make(chan error, 1)
 
 	go func() {
 		for n := range 200 {
 			e := driver.Entity{"PartitionKey": "p", "RowKey": "r", "N": n}
-			if _, err := src.UpdateEntity(t.Context(), "t", "p", "r", e, driver.UpdateModeMerge, ""); err != nil {
+			if _, err := src.UpdateEntity(t.Context(), "tbl", "p", "r", e, driver.UpdateModeMerge, ""); err != nil {
 				done <- err
 				return
 			}

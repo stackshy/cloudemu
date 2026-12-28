@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -103,6 +104,10 @@ func (m *Mock) CreateTable(_ context.Context, name string) error {
 		return errors.New(errors.InvalidArgument, "table name is required")
 	}
 
+	if _, table := storagedriver.SplitAzureContainerKey(name); !storagedriver.ValidAzureTableName(table) {
+		return errors.NewReason(errors.InvalidArgument, "InvalidResourceName", "The specified resource name contains invalid characters.")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -111,6 +116,22 @@ func (m *Mock) CreateTable(_ context.Context, name string) error {
 	}
 
 	m.tables[name] = &tableData{entities: make(map[string]*storedEntity)}
+
+	return nil
+}
+
+// CheckTable returns ErrTableNotFound unless the table exists.
+func (m *Mock) CheckTable(_ context.Context, name string) error {
+	_, err := m.table(name)
+
+	return err
+}
+
+// CheckTableACL refuses Get and Set Table ACL on a missing table.
+func (m *Mock) CheckTableACL(_ context.Context, name string) error {
+	if _, err := m.table(name); err != nil {
+		return errors.NewReason(errors.NotFound, "TableNotFound", "The table specified does not exist.")
+	}
 
 	return nil
 }
@@ -458,8 +479,19 @@ func afterContinuation(pk, rk, nextPK, nextRK string) bool {
 	return rk >= nextRK
 }
 
+// maxBatchOps is the Table service limit of operations per change set.
+const maxBatchOps = 100
+
 // ApplyBatch atomically applies an entity group transaction.
 func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp) ([]driver.BatchResult, error) {
+	if len(ops) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "empty change set")
+	}
+
+	if len(ops) > maxBatchOps {
+		return nil, errors.New(errors.InvalidArgument, "change set exceeds 100 operations")
+	}
+
 	if err := checkBatchEntities(ops); err != nil {
 		return nil, err
 	}

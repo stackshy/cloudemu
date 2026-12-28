@@ -2,6 +2,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -987,6 +988,8 @@ func buildReceivedMessage(msg *sbMessage, visibilityTimeout int, now time.Time) 
 	for k, v := range msg.SystemProps {
 		sysProps[k] = v
 	}
+
+	sysProps["ContentType"] = cmp.Or(sysProps["ContentType"], "application/octet-stream")
 
 	return driver.Message{
 		MessageID:        msg.ID,

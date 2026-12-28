@@ -1,0 +1,37 @@
+== create a table with an invalid name
+400 InvalidResourceName
+{"odata.error":{"code":"InvalidResourceName","message":{"lang":"en-US","value":"The specified resource name contains invalid characters."}}}
+== create a table with a short name
+400 InvalidResourceName
+{"odata.error":{"code":"InvalidResourceName","message":{"lang":"en-US","value":"The specified resource name contains invalid characters."}}}
+== create a table
+201 application/json;odata=minimalmetadata;streaming=true;charset=utf-8
+{"TableName":"people","odata.metadata":"https://acct.table.core.windows.net/$metadata#Tables/@Element"}
+== create the table again
+409 TableAlreadyExists
+{"odata.error":{"code":"TableAlreadyExists","message":{"lang":"en-US","value":"table \"people\" already exists"}}}
+== get the table
+200 application/json;odata=minimalmetadata;streaming=true;charset=utf-8
+{"TableName":"people","odata.metadata":"https://acct.table.core.windows.net/$metadata#Tables/@Element"}
+== get a missing table
+404 TableNotFound
+{"odata.error":{"code":"TableNotFound","message":{"lang":"en-US","value":"the table specified does not exist"}}}
+== access policies of a missing table
+404 TableNotFound
+{"odata.error":{"code":"TableNotFound","message":{"lang":"en-US","value":"The table specified does not exist."}}}
+== access policies
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<SignedIdentifiers></SignedIdentifiers>
+== set the access policies of a missing table
+404 TableNotFound
+{"odata.error":{"code":"TableNotFound","message":{"lang":"en-US","value":"The table specified does not exist."}}}
+== an empty batch
+400 InvalidInput
+{"odata.error":{"code":"InvalidInput","message":{"lang":"en-US","value":"empty change set"}}}
+== a batch of 101 operations
+400 InvalidInput
+{"odata.error":{"code":"InvalidInput","message":{"lang":"en-US","value":"change set exceeds 100 operations"}}}
+== a batch over two partitions
+400 CommandsInBatchActOnDifferentPartitions
+{"odata.error":{"code":"CommandsInBatchActOnDifferentPartitions","message":{"lang":"en-US","value":"all commands in a batch transaction must operate on the same partition key"}}}

@@ -22,10 +22,6 @@ func (h *Handler) serviceOp(w http.ResponseWriter, r *http.Request, account stri
 		return
 	}
 
-	if account == "" {
-		account = storagedriver.AzureDefaultStorageAccount
-	}
-
 	current, err := cfg.BlobServiceProperties(r.Context(), account)
 	if err != nil {
 		writeErr(w, err)

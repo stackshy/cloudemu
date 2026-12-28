@@ -2,12 +2,14 @@ package servicebus
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // Compile-time check that Mock implements the Azure-specific queue surface.
@@ -118,6 +120,14 @@ func (m *Mock) PeekMessages(_ context.Context, queueURL string, maxMessages int)
 func (m *Mock) UpdateMessage(
 	_ context.Context, queueURL, messageID, popReceipt string, visibilityTimeout int, body *string,
 ) (driver.AzureUpdateMessageResult, error) {
+	if err := m.CheckPopReceipt(popReceipt); err != nil {
+		return driver.AzureUpdateMessageResult{}, err
+	}
+
+	if err := checkStorageVisibility(visibilityTimeout); err != nil {
+		return driver.AzureUpdateMessageResult{}, err
+	}
+
 	qd, ok := m.queues.Get(queueURL)
 	if !ok {
 		return driver.AzureUpdateMessageResult{}, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
@@ -183,4 +193,93 @@ func (m *Mock) SetQueueMetadata(_ context.Context, queueURL string, metadata map
 	}
 
 	return m.editQueue(queueURL, func(qd *queueData) { qd.metadata = meta })
+}
+
+const (
+	// storageMessageTTL is how long a Queue Storage message lives when its
+	// request names no time.
+	storageMessageTTL = 7 * secondsPerDay
+	// maxStorageVisibility is the longest a Queue Storage message stays hidden.
+	maxStorageVisibility = 7 * secondsPerDay
+	neverExpires         = -1
+
+	reasonOutOfRangeParameter = "OutOfRangeQueryParameterValue"
+)
+
+// StorageQueueURL returns the URL of the queue stored under name.
+//
+//cloudemu:nointercept a lookup before every queue operation; no Azure operation
+func (m *Mock) StorageQueueURL(name string) (string, error) {
+	for url, qd := range m.queues.All() {
+		if qd.info.Name == name {
+			return url, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
+}
+
+// CheckStorageQueueName refuses a name Queue Storage does not allow. Service
+// Bus queues, which this mock holds too, have other names.
+//
+//cloudemu:nointercept a check of Create Queue; no Azure operation
+func (*Mock) CheckStorageQueueName(name string) error {
+	_, queue := storagedriver.SplitAzureContainerKey(name)
+
+	switch {
+	case storagedriver.ValidAzureQueueName(queue):
+		return nil
+	case !storagedriver.AzureStorageNameLengthOK(queue):
+		return cerrors.NewReason(cerrors.InvalidArgument, "OutOfRangeInput",
+			"The specified resource name length is not within the permissible limits.")
+	default:
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidResourceName",
+			"The specified resource name contains invalid characters.")
+	}
+}
+
+// CheckStorageQueueAgain judges a create of a queue that exists.
+//
+//cloudemu:nointercept a check of Create Queue; no Azure operation
+func (m *Mock) CheckStorageQueueAgain(queueURL string, metadata map[string]string) error {
+	if qd, ok := m.queues.Get(queueURL); ok && maps.Equal(metadata, qd.metadata) {
+		return nil
+	}
+
+	return cerrors.New(cerrors.AlreadyExists, "The specified queue already exists.")
+}
+
+// CheckPopReceipt refuses a message request without a pop receipt.
+//
+//cloudemu:nointercept a check of Delete Message; no Azure operation
+func (*Mock) CheckPopReceipt(popReceipt string) error {
+	if popReceipt == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "popreceipt is required")
+	}
+
+	return nil
+}
+
+// StorageMessageTTL returns the time to live of a message whose request named
+// ttl.
+//
+//cloudemu:nointercept a check of Put Message; no Azure operation
+func (*Mock) StorageMessageTTL(ttl *int) (int, error) {
+	if ttl == nil {
+		return storageMessageTTL, nil
+	}
+
+	if *ttl != neverExpires && *ttl < 1 {
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, reasonOutOfRangeParameter, "messagettl is out of range")
+	}
+
+	return *ttl, nil
+}
+
+func checkStorageVisibility(seconds int) error {
+	if seconds < 0 || seconds > maxStorageVisibility {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonOutOfRangeParameter, "visibilitytimeout is out of range")
+	}
+
+	return nil
 }

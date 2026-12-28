@@ -45,7 +45,7 @@ server/azure/aad	debt	G1	G1-def-server-rules
 server/azure/applicationgateway	debt	G1	G1-def-server-rules
 server/azure/bastion	debt	G1	G1-def-server-rules
 server/azure/batch	debt	G1	G1-def-server-rules
-server/azure/blobstorage	debt	G1	G1-def-server-rules	20
+server/azure/blobstorage	debt	G1	G1-def-server-rules	4
 server/azure/cache	debt	G1	G1-def-server-rules
 server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosaccount	debt	G1	G1-def-server-rules	11
@@ -68,16 +68,15 @@ server/azure/monitor	debt	G1	G1-def-server-rules	6
 server/azure/notificationhubs	debt	G1	G1-def-server-rules
 server/azure/privatedns	debt	G1	G1-def-server-rules
 server/azure/providers	debt	G1	G1-def-server-rules
-server/azure/queue	debt	G1	G1-def-server-rules	13
+server/azure/queue	debt	G1	G1-def-server-rules	3
 server/azure/resourcegraph	debt	G1	G1-def-server-rules	8
 server/azure/resourcegroups	debt	G1	G1-def-server-rules	4
-server/azure/servicebus	debt	G1	G1-def-server-rules	5
 server/azure/snapshots	debt	G1	G1-def-server-rules	7
 server/azure/sql	debt	G1	G1-def-server-rules
 server/azure/sshpublickeys	debt	G1	G1-def-server-rules	3
-server/azure/storageaccount	debt	G1	G1-def-server-rules	23
+server/azure/storageaccount	debt	G1	G1-def-server-rules	2
 server/azure/synapse	debt	G1	G1-def-server-rules
-server/azure/tablestorage	debt	G1	G1-def-server-rules	7
+server/azure/tablestorage	debt	G1	G1-def-server-rules
 server/azure/tags	debt	G1	G1-def-server-rules	2
 server/azure/virtualmachines	debt	G1	G1-def-server-rules	60
 server/azure/vnet	debt	G1	G1-def-server-rules	73

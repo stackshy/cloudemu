@@ -2,6 +2,7 @@
 package blobstorage
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -315,13 +316,16 @@ func (m *Mock) SetBucketAttributes(name string, attrs driver.AccountAttributes) 
 	m.bucketAttrs.Set(name, attrs)
 }
 
+// defaultAccountLocation is the region of an account created without one.
+const defaultAccountLocation = "eastus"
+
 // BucketAttributes implements the storage BucketAttributes optional capability,
 // returning the seeded attributes or the real-Azure defaults (Standard_LRS /
 // StorageV2 / Hot) so a cost discoverer always sees a priceable SKU.
 func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.AccountAttributes, error) {
 	a, ok := m.bucketAttrs.Get(bucket)
 	if !ok {
-		return driver.AccountAttributes{SKU: "Standard_LRS", Kind: "StorageV2", AccessTier: "Hot"}, nil
+		return driver.AccountAttributes{SKU: "Standard_LRS", Kind: "StorageV2", AccessTier: "Hot", Location: defaultAccountLocation}, nil
 	}
 
 	if a.SKU == "" {
@@ -334,6 +338,10 @@ func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.Accoun
 
 	if a.AccessTier == "" {
 		a.AccessTier = "Hot"
+	}
+
+	if a.Location == "" {
+		a.Location = defaultAccountLocation
 	}
 
 	return a, nil
@@ -364,7 +372,7 @@ func (m *Mock) UpdateBucketAttributes(
 // properties for the account wholesale, matching real Azure's Set Blob
 // Service Properties, which takes a complete properties document each call.
 func (m *Mock) SetBlobServiceProperties(_ context.Context, account string, props driver.BlobServiceProperties) error {
-	m.blobServiceProps.Set(account, props)
+	m.blobServiceProps.Set(cmp.Or(account, driver.AzureDefaultStorageAccount), props)
 
 	return nil
 }
@@ -374,7 +382,7 @@ func (m *Mock) SetBlobServiceProperties(_ context.Context, account string, props
 // features disabled) for an account that never had properties set, matching
 // real Azure's defaults for a freshly created account.
 func (m *Mock) BlobServiceProperties(_ context.Context, account string) (driver.BlobServiceProperties, error) {
-	props, _ := m.blobServiceProps.Get(account)
+	props, _ := m.blobServiceProps.Get(cmp.Or(account, driver.AzureDefaultStorageAccount))
 
 	return props, nil
 }
@@ -556,6 +564,7 @@ func (m *Mock) putBlockBlobInternal(
 		return nil, invalidTierError(props.AccessTier)
 	}
 
+	contentType = cmp.Or(contentType, octetStream)
 	size := int64(len(data))
 	meta := maps.Clone(metadata)
 
@@ -635,12 +644,17 @@ func onlineBlob(ctr *containerMeta, bucket, key string) (*blobObject, memstore.B
 	return obj, obj.Data, nil
 }
 
+// blobTypeOf returns the type of a blob; one that names none is a block blob.
+func blobTypeOf(obj *blobObject) string {
+	return cmp.Or(obj.BlobType, blobTypeBlock)
+}
+
 // objectInfo renders a blobObject as a driver.ObjectInfo with cloned metadata.
 func objectInfo(obj *blobObject) driver.ObjectInfo {
 	return driver.ObjectInfo{
 		Key: obj.Key, Size: obj.Size, ContentType: obj.ContentType,
 		ETag: obj.ETag, LastModified: obj.LastModified, Metadata: maps.Clone(obj.Metadata),
-		BlobType: obj.BlobType, AccessTier: obj.AccessTier, VersionID: obj.VersionID,
+		BlobType: blobTypeOf(obj), AccessTier: obj.AccessTier, VersionID: obj.VersionID,
 		CacheControl: obj.CacheControl, ContentEncoding: obj.ContentEncoding,
 		ContentDisposition: obj.ContentDisposition, ContentLanguage: obj.ContentLanguage,
 	}
@@ -837,6 +851,10 @@ func (m *Mock) copySourceRecord(req *driver.CopyObjectRequest) (*blobObject, err
 // otherwise it inherits the source's metadata.
 func (m *Mock) copyBlobInternal(ctx context.Context, req *driver.CopyObjectRequest) (*driver.ObjectInfo, error) {
 	dstBucket, dstKey := req.DstBucket, req.DstKey
+
+	if req.Src.Bucket == "" || req.Src.Key == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "invalid x-ms-copy-source")
+	}
 
 	if _, err := m.copySourceRecord(req); err != nil {
 		return nil, err

@@ -3346,14 +3346,17 @@ services/messagequeue/driver.AzureAuthorizationRules.GetAuthorizationRule(contex
 services/messagequeue/driver.AzureAuthorizationRules.ListAuthorizationRules(context.Context, *AzureAuthorizationScope) ([]AzureAuthorizationRule, error)
 services/messagequeue/driver.AzureAuthorizationRules.PutAuthorizationRule(context.Context, *AzureAuthorizationScope, string, []string) (*AzureAuthorizationRule, error)
 services/messagequeue/driver.AzureAuthorizationRules.RegenerateAuthorizationKey(context.Context, *AzureAuthorizationScope, string, string, string) (*AzureAuthorizationRule, error)
+services/messagequeue/driver.AzureEntityResolver.CheckTopicReceive() error
 services/messagequeue/driver.AzureEntityResolver.HasNamespace(string) bool
 services/messagequeue/driver.AzureEntityResolver.ResolveQueue(string, string) (AzureEntityEndpoint, bool)
+services/messagequeue/driver.AzureEntityResolver.ResolveSessionEntity(string, string, string) (AzureEntityEndpoint, error)
 services/messagequeue/driver.AzureEntityResolver.ResolveSubscription(string, string, string) (AzureEntityEndpoint, bool)
 services/messagequeue/driver.AzureEntityResolver.ResolveTopic(string, string) (int64, bool)
 services/messagequeue/driver.AzureNamespaceQueues.DeleteNamespaceQueue(context.Context, AzureNamespaceRef, string) (bool, error)
 services/messagequeue/driver.AzureNamespaceQueues.GetNamespaceQueue(context.Context, AzureNamespaceRef, string) (*AzureQueue, error)
 services/messagequeue/driver.AzureNamespaceQueues.ListNamespaceQueues(context.Context, AzureNamespaceRef) ([]AzureQueue, error)
 services/messagequeue/driver.AzureNamespaceQueues.PutNamespaceQueue(context.Context, AzureNamespaceRef, string, *AzureQueueSettings) (*AzureQueue, error)
+services/messagequeue/driver.AzureNamespaces.CheckDisasterRecoveryConfig(context.Context, AzureNamespaceRef, string) error
 services/messagequeue/driver.AzureNamespaces.CheckNamespaceName(context.Context, string) (*AzureNameAvailability, error)
 services/messagequeue/driver.AzureNamespaces.DeleteNamespace(context.Context, AzureNamespaceRef) (bool, error)
 services/messagequeue/driver.AzureNamespaces.GetNamespace(context.Context, AzureNamespaceRef) (*AzureNamespace, error)
@@ -3361,10 +3364,15 @@ services/messagequeue/driver.AzureNamespaces.ListNamespaces(context.Context, str
 services/messagequeue/driver.AzureNamespaces.PutNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, bool, error)
 services/messagequeue/driver.AzureNamespaces.SetNetworkRuleSet(context.Context, AzureNamespaceRef, *AzureNetworkRuleSet) (*AzureNamespace, error)
 services/messagequeue/driver.AzureNamespaces.UpdateNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, error)
+services/messagequeue/driver.AzureQueueStorage.CheckPopReceipt(string) error
+services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueAgain(string, map[string]string) error
+services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueName(string) error
 services/messagequeue/driver.AzureQueueStorage.DequeueMessages(context.Context, string, int, int) ([]Message, error)
 services/messagequeue/driver.AzureQueueStorage.GetQueueMetadata(context.Context, string) (AzureQueueMetadata, error)
 services/messagequeue/driver.AzureQueueStorage.PeekMessages(context.Context, string, int) ([]AzureQueueMessage, error)
 services/messagequeue/driver.AzureQueueStorage.SetQueueMetadata(context.Context, string, map[string]string) error
+services/messagequeue/driver.AzureQueueStorage.StorageMessageTTL(*int) (int, error)
+services/messagequeue/driver.AzureQueueStorage.StorageQueueURL(string) (string, error)
 services/messagequeue/driver.AzureQueueStorage.UpdateMessage(context.Context, string, string, string, int, *string) (AzureUpdateMessageResult, error)
 services/messagequeue/driver.AzureSessionQueue.GetSessionState(context.Context, string, string) (string, error)
 services/messagequeue/driver.AzureSessionQueue.ReceiveSession(context.Context, string, string, string, int, int, bool) (string, []Message, error)
@@ -5031,7 +5039,12 @@ services/storage/driver.AzureBlobExtensions.AcquireLease(context.Context, string
 services/storage/driver.AzureBlobExtensions.AppendBlock(context.Context, string, string, []byte) (int64, int, *ObjectInfo, error)
 services/storage/driver.AzureBlobExtensions.BreakLease(context.Context, string, string, *int32) (int32, error)
 services/storage/driver.AzureBlobExtensions.ChangeLease(context.Context, string, string, string, string) (*BlobLeaseResult, error)
+services/storage/driver.AzureBlobExtensions.CheckAccessLevel(string) error
 services/storage/driver.AzureBlobExtensions.CheckBlobLease(context.Context, string, string, string) error
+services/storage/driver.AzureBlobExtensions.CheckContainer(string) error
+services/storage/driver.AzureBlobExtensions.CheckContainerName(string) error
+services/storage/driver.AzureBlobExtensions.CheckReadConditions(*AzureBlobConditions, *ObjectInfo) (bool, error)
+services/storage/driver.AzureBlobExtensions.CheckWriteConditions(*AzureBlobConditions, *ObjectInfo, bool) error
 services/storage/driver.AzureBlobExtensions.CommitBlockList(context.Context, string, string, []BlockListEntry, string, *BlobProperties, map[string]string) (*ObjectInfo, error)
 services/storage/driver.AzureBlobExtensions.ContainerAccessPolicy(context.Context, string) (string, []SignedIdentifier, error)
 services/storage/driver.AzureBlobExtensions.ContainerMetadata(context.Context, string) (map[string]string, error)
@@ -5075,6 +5088,15 @@ services/storage/driver.AzureSoftDeleteBlob.ListDeletedBlobs(context.Context, st
 services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled(context.Context) (bool, error)
 services/storage/driver.AzureSoftDeleteBlob.UndeleteBlob(context.Context, string, string) error
 services/storage/driver.AzureStorageAccountMover.MoveStorageAccount(context.Context, string, string, string) error
+services/storage/driver.AzureStorageAccounts.CheckAccountSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckContainerResource(string) error
+services/storage/driver.AzureStorageAccounts.CheckManagementPolicy(string) error
+services/storage/driver.AzureStorageAccounts.CheckManagementPolicyName(string, string) error
+services/storage/driver.AzureStorageAccounts.CheckQueueResource(string) error
+services/storage/driver.AzureStorageAccounts.CheckServiceSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckStorageAccountName(string) error
+services/storage/driver.AzureStorageAccounts.CheckStorageAccountSKU(string) error
+services/storage/driver.AzureStorageAccounts.CheckTableResource(string) error
 services/storage/driver.AzureStorageAccounts.ContainerEncryptionScope(context.Context, string) (ContainerEncryptionScope, error)
 services/storage/driver.AzureStorageAccounts.CreateStorageAccount(context.Context, StorageAccountRef) (bool, error)
 services/storage/driver.AzureStorageAccounts.DeleteStorageAccount(context.Context, string) error
@@ -5082,7 +5104,9 @@ services/storage/driver.AzureStorageAccounts.ForceDeleteContainer(context.Contex
 services/storage/driver.AzureStorageAccounts.GetStorageAccount(context.Context, string) (StorageAccountRef, error)
 services/storage/driver.AzureStorageAccounts.ListAccountContainers(context.Context, string) ([]BucketInfo, error)
 services/storage/driver.AzureStorageAccounts.ListStorageAccounts(context.Context) ([]StorageAccountRef, error)
+services/storage/driver.AzureStorageAccounts.SASKey([]AccountKey, string) (string, error)
 services/storage/driver.AzureStorageAccounts.SetContainerEncryptionScope(context.Context, string, ContainerEncryptionScope) error
+services/storage/driver.AzureStorageAccounts.StorageAccountInScope(*StorageAccountRef) (StorageAccountRef, error)
 services/storage/driver.AzureVersionedBlob.DeleteBlobVersion(context.Context, string, string, string) error
 services/storage/driver.AzureVersionedBlob.GetBlobVersion(context.Context, string, string, string) (*Object, error)
 services/storage/driver.AzureVersionedBlob.HeadBlobVersion(context.Context, string, string, string) (*ObjectInfo, error)
@@ -5249,6 +5273,8 @@ services/synapse/driver.Workspaces.GetWorkspace(context.Context, WorkspaceRef) (
 services/synapse/driver.Workspaces.ListWorkspaces(context.Context, string, string) ([]Workspace, error)
 services/synapse/driver.Workspaces.UpdateWorkspace(context.Context, WorkspaceRef, *WorkspaceInput) (*Workspace, error)
 services/tablestorage/driver.TableStorage.ApplyBatch(context.Context, string, []BatchOp) ([]BatchResult, error)
+services/tablestorage/driver.TableStorage.CheckTable(context.Context, string) error
+services/tablestorage/driver.TableStorage.CheckTableACL(context.Context, string) error
 services/tablestorage/driver.TableStorage.CreateTable(context.Context, string) error
 services/tablestorage/driver.TableStorage.DeleteEntity(context.Context, string, string, string, string) error
 services/tablestorage/driver.TableStorage.DeleteTable(context.Context, string) error

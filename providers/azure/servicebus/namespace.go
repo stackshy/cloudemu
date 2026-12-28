@@ -241,6 +241,11 @@ func (m *Mock) GetNamespace(_ context.Context, ref driver.AzureNamespaceRef) (*d
 	return ns.namespace(), nil
 }
 
+// CheckDisasterRecoveryConfig finds none: geo-DR pairings are not modeled.
+func (*Mock) CheckDisasterRecoveryConfig(_ context.Context, _ driver.AzureNamespaceRef, name string) error {
+	return cerrors.New(cerrors.NotFound, "disaster recovery config not found: "+name)
+}
+
 // ListNamespaces lists the namespaces of a subscription, or of one resource
 // group when resourceGroup is set, by name.
 func (m *Mock) ListNamespaces(_ context.Context, subscription, resourceGroup string) ([]driver.AzureNamespace, error) {
