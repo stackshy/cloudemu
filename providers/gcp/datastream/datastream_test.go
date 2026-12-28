@@ -194,6 +194,16 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+func TestInvalidIDRejected(t *testing.T) {
+	m := newMock(t)
+
+	_, _, err := m.CreateConnectionProfile(context.Background(),
+		&dsdriver.Config{Project: "p", Location: "l", ID: "BAD_ID"})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("invalid id err = %v, want InvalidArgument", err)
+	}
+}
+
 func TestMissingIDRejected(t *testing.T) {
 	m := newMock(t)
 
