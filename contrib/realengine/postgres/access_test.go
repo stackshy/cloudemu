@@ -139,6 +139,32 @@ func TestPostgresReservedUsers(t *testing.T) {
 	}
 }
 
+// TestPostgresPortInUse: the engine doesn't start when another server answers at
+// the address that clients are told.
+func TestPostgresPortInUse(t *testing.T) {
+	addr := networkAddress(t)
+
+	for _, tc := range []struct{ host, taken string }{
+		{"", "127.0.0.1"},
+		{"0.0.0.0", "127.0.0.1"},
+		{addr, "127.0.0.1"},
+		{addr, addr},
+	} {
+		other, err := net.Listen("tcp", net.JoinHostPort(tc.taken, "0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		eng := postgres.NewOn(tc.host, other.Addr().(*net.TCPAddr).Port)
+		if _, err := eng.Provision(t.Context(), config.ProvisionRequest{InstanceID: "db1", Username: "admin", Password: "pw"}); err == nil {
+			t.Errorf("listening on %q while another server has the port on %s", tc.host, tc.taken)
+		}
+
+		_ = eng.Close()
+		_ = other.Close()
+	}
+}
+
 func provision(t *testing.T, eng *postgres.Postgres, req config.ProvisionRequest) config.ProvisionResult {
 	t.Helper()
 

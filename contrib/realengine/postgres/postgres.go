@@ -252,6 +252,10 @@ func (p *Postgres) ensureStarted() error {
 		return nil
 	}
 
+	if err := p.listen.CheckFree(p.port); err != nil {
+		return fmt.Errorf("start embedded postgres: %w", err)
+	}
+
 	params, err := p.startParameters()
 	if err != nil {
 		return fmt.Errorf("start embedded postgres: %w", err)

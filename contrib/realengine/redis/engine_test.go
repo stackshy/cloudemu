@@ -3,6 +3,7 @@ package redis_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -86,6 +87,29 @@ func TestRedisOnAllAddresses(t *testing.T) {
 		}
 
 		_ = rdb.Close()
+	}
+}
+
+// TestRedisLeavesOtherServersAlone: when something else holds a port on
+// 127.0.0.1, as a Redis of the user does, the cache takes the next port.
+func TestRedisLeavesOtherServersAlone(t *testing.T) {
+	const port = 6379
+
+	// The port may be in use already, which is the same case.
+	if other, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+		t.Cleanup(func() { _ = other.Close() })
+	}
+
+	eng := redisengine.NewOn("0.0.0.0")
+	t.Cleanup(func() { _ = eng.Close() })
+
+	res, err := eng.Provision(t.Context(), config.CacheProvisionRequest{CacheID: "c1", Engine: "redis"})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if res.Port == port {
+		t.Errorf("the endpoint is port %d, which belongs to another server", port)
 	}
 }
 

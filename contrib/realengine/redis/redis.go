@@ -113,6 +113,12 @@ func (r *Redis) start(token string) (*miniredis.Miniredis, error) {
 	var errs error
 
 	for port := firstPort; port < firstPort+maxPorts; port++ {
+		if err := r.listen.CheckFree(port); err != nil {
+			errs = err
+
+			continue
+		}
+
 		srv := miniredis.NewMiniRedis()
 		srv.RequireAuth(token)
 
