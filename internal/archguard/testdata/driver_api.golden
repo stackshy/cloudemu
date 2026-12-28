@@ -3963,6 +3963,7 @@ services/networking/driver.VPNConnections.DescribeVPNConnections(context.Context
 services/networking/driver.VPNConnections.DescribeVPNGateways(context.Context, []string) ([]VPNGateway, error)
 services/networking/driver.VPNConnections.DetachVPNGateway(context.Context, string, string) error
 services/networking/driver.VPNConnections.ModifyVPNConnection(context.Context, string, string, string) (*VPNConnection, error)
+services/notification/driver.AzureNotificationHubs.CheckParent(context.Context, string, scope.Scope) error
 services/notification/driver.AzureNotificationHubs.CreateRegistration(context.Context, string, AzureRegistration) (AzureRegistration, error)
 services/notification/driver.AzureNotificationHubs.DeleteRegistration(context.Context, string, string) error
 services/notification/driver.AzureNotificationHubs.DeleteSASRule(context.Context, string, string) error
@@ -3970,6 +3971,7 @@ services/notification/driver.AzureNotificationHubs.GetNamespaceMeta(context.Cont
 services/notification/driver.AzureNotificationHubs.GetPnsCredentials(context.Context, string) (string, error)
 services/notification/driver.AzureNotificationHubs.GetRegistration(context.Context, string, string) (AzureRegistration, error)
 services/notification/driver.AzureNotificationHubs.GetSASRule(context.Context, string, string) (AzureSASRule, error)
+services/notification/driver.AzureNotificationHubs.GetTopicInScope(context.Context, string, scope.Scope) (*TopicInfo, error)
 services/notification/driver.AzureNotificationHubs.ListRegistrations(context.Context, string) ([]AzureRegistration, error)
 services/notification/driver.AzureNotificationHubs.ListSASRules(context.Context, string) (map[string]AzureSASRule, error)
 services/notification/driver.AzureNotificationHubs.PutSASRule(context.Context, string, string, AzureSASRule) (AzureSASRule, error)

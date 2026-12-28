@@ -27,6 +27,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckParent(ctx context.Context, name string, filter scope.Scope) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckParent(ctx, name, filter)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "CheckParent", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "filter": filter} },
+		func(ctx context.Context) error { return a.Mock.CheckParent(ctx, name, filter) })
+}
+
 func (a *API) CreateRegistration(ctx context.Context, hubKey string, reg driver.AzureRegistration) (driver.AzureRegistration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -163,6 +176,19 @@ func (a *API) GetTopic(ctx context.Context, id string) (*driver.TopicInfo, error
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "GetTopic", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.TopicInfo, error) { return a.Mock.GetTopic(ctx, id) })
+}
+
+func (a *API) GetTopicInScope(ctx context.Context, name string, filter scope.Scope) (*driver.TopicInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTopicInScope(ctx, name, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "GetTopicInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "filter": filter} },
+		func(ctx context.Context) (*driver.TopicInfo, error) { return a.Mock.GetTopicInScope(ctx, name, filter) })
 }
 
 func (a *API) ListRegistrations(ctx context.Context, hubKey string) ([]driver.AzureRegistration, error) {
