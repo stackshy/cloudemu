@@ -90,7 +90,7 @@ func TestGCPCloudSQLCloneIsIsolated(t *testing.T) {
 	eng := postgres.New(0)
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithDatabaseEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("my-project"), config.WithDatabaseEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudSQL: cloud.CloudSQL}))
 	t.Cleanup(ts.Close)
 

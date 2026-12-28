@@ -24,6 +24,7 @@ type functionURLManager interface {
 // functionURLManager.
 type functionURLResolver interface {
 	ResolveFunctionURL(ctx context.Context, host string) (*sdrv.FunctionURLConfig, error)
+	ResolveFunctionURLRequest(ctx context.Context, host string) (*sdrv.FunctionURLRequest, error)
 }
 
 // corsJSON is the AWS Cors shape shared by the Function URL request and response.

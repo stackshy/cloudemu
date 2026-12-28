@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appsync"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
@@ -138,7 +140,7 @@ func TestFunctionValidationAndSnapshot(t *testing.T) {
 		t.Fatalf("js function = %+v, %v", f, err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

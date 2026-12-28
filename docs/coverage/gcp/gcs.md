@@ -47,6 +47,14 @@ GCP's `storage` service · portable interface `driver.Bucket` · [GCP index](./R
 
 Discovered by type assertion; only some providers implement these.
 
+### BucketUsage
+
+BucketUsage is an optional capability: how many bytes a bucket stores, for
+
+| Operation | Description |
+| --- | --- |
+| `StoredBytes` | StoredBytes returns the bytes the cloud bills for storage in bucket, per |
+
 ### GCSExtensions
 
 GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
@@ -69,6 +77,17 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 | `SetBucketAttrsGCS` | SetBucketAttrsGCS records the bucket's location and default storage class |
 | `TouchBucket` | TouchBucket bumps the bucket's metageneration and updated timestamp, |
 | `UpdateObjectGCS` | UpdateObjectGCS mutates an existing object's system properties and/or |
+
+### ResumableUploads
+
+ResumableUploads holds objects sent in several requests over a session.
+
+| Operation | Description |
+| --- | --- |
+| `AppendResumableUpload` | AppendResumableUpload adds data and returns how many bytes the session holds. |
+| `CancelResumableUpload` | CancelResumableUpload closes the session and drops its bytes. |
+| `StartResumableUpload` | StartResumableUpload opens a session and returns its ID. |
+| `TakeResumableUpload` | TakeResumableUpload closes the session and returns the object and its bytes. |
 
 ## Not in scope
 

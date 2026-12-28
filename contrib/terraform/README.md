@@ -12,7 +12,7 @@ an import of each destroyed object (which must fail with "Cannot import
 non-existent remote object"). The load-bearing assertion is that every plan
 reports **no changes**. A change means a read did not round-trip what was
 written (a "perpetual diff"). The steps and backends are described in
-[docs/architecture.md](../../docs/architecture.md#terraform).
+[docs/real-user-tests.md](../../docs/real-user-tests.md#terraform).
 
 ## Point your own Terraform at CloudEmu
 
@@ -111,6 +111,9 @@ needs it:
   strips IPv4 and IPv6 defaults, and a v4-only VPC has no IPv6 one). ENIs don't
   yet model security-group membership, so `DeleteSecurityGroup` has no in-use
   dependency check — fine until instances/ENIs enter a fixture.
+- **Lambda layers** — `aws_lambda_layer_version` and an `aws_lambda_function`
+  that imports it round-trip. The row skips the import step: the provider cannot
+  read back `filename`, and a changed `filename` replaces the layer version.
 - **S3** — the base `aws_s3_bucket` round-trips. The standalone config resources
   (`aws_s3_bucket_policy`, `_public_access_block`, `_cors_configuration`,
   `_server_side_encryption_configuration`, `_lifecycle_configuration`) are **not**

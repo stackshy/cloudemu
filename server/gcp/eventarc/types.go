@@ -87,16 +87,6 @@ type listTriggersResponse struct {
 	NextPageToken string        `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON is a google.longrunning.Operation. Eventarc's create and delete
-// are async; the mock returns a completed operation immediately with the
-// resulting resource in Response (create) or nil (delete).
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Response any             `json:"response,omitempty"`
-}
-
 // triggerResourceName builds the fully-qualified Eventarc trigger name.
 func triggerResourceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/triggers/" + id

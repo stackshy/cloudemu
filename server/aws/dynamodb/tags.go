@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 type tagJSON struct {
@@ -126,7 +127,7 @@ func (h *Handler) listTagsOfResource(w http.ResponseWriter, r *http.Request) {
 
 	page, perr := pageTags(out, req.NextToken, listTagsPageSize)
 	if perr != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "Invalid NextToken")
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "Invalid NextToken")
 		return
 	}
 

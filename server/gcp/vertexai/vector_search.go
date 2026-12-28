@@ -173,7 +173,7 @@ func (h *Handler) removeDatapoints(w http.ResponseWriter, r *http.Request, index
 func indexEndpointJSON(e *driver.IndexEndpoint) map[string]any {
 	dis := make([]map[string]any, 0, len(e.DeployedIndexes))
 	for _, d := range e.DeployedIndexes {
-		dis = append(dis, map[string]any{"id": d.ID, "index": d.Index})
+		dis = append(dis, deployedIndexJSON(&d))
 	}
 
 	return map[string]any{
@@ -311,11 +311,14 @@ func (h *Handler) deployIndex(w http.ResponseWriter, r *http.Request, indexEndpo
 	var deployed map[string]any
 
 	if n := len(ie.DeployedIndexes); n > 0 {
-		d := ie.DeployedIndexes[n-1]
-		deployed = map[string]any{"id": d.ID, "index": d.Index}
+		deployed = deployedIndexJSON(&ie.DeployedIndexes[n-1])
 	}
 
-	writeResourceOp(w, op, map[string]any{"deployedIndex": deployed}, "DeployIndexResponse")
+	writeResourceOp(w, op, map[string]any{deployedIndexField: deployed}, "DeployIndexResponse")
+}
+
+func deployedIndexJSON(d *driver.DeployedIndex) map[string]any {
+	return map[string]any{idField: d.ID, "index": d.Index}
 }
 
 func (h *Handler) undeployIndex(w http.ResponseWriter, r *http.Request, indexEndpoint string) {
@@ -376,5 +379,5 @@ func (h *Handler) findNeighbors(w http.ResponseWriter, r *http.Request, indexEnd
 		})
 	}
 
-	writeJSON(w, map[string]any{"nearestNeighbors": []map[string]any{{"id": "0", "neighbors": nn}}})
+	writeJSON(w, map[string]any{"nearestNeighbors": []map[string]any{{idField: "0", "neighbors": nn}}})
 }

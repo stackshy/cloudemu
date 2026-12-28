@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -160,7 +162,7 @@ func TestPatchedForwardingRuleSurvivesSnapshot(t *testing.T) {
 		t.Fatalf("patch: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

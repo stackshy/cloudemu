@@ -7,7 +7,7 @@ cloudemu wires services together the way the cloud does, so event-driven flows r
 | Flow | Notes |
 |---|---|
 | S3 event notifications to SQS, SNS and Lambda | Configured with `PutBucketNotificationConfiguration` |
-| SNS fan-out to SQS and Lambda | HTTP and email subscriptions are accepted but nothing is sent |
+| SNS to SQS, Lambda and HTTP endpoints | An HTTP endpoint has to confirm its subscription first, as on AWS. Email and SMS subscriptions are accepted but nothing is sent |
 | EventBridge rules to SQS, SNS, Lambda and Step Functions | API destinations make real outbound HTTP calls, with OAuth connections |
 | Lambda event source mappings | SQS, Kinesis and DynamoDB Streams. Async invokes route to DLQs and OnSuccess/OnFailure destinations |
 | Step Functions | Executes ASL: Choice, Map, Parallel, Retry/Catch and intrinsic functions. Task states invoke Lambda |

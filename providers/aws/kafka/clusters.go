@@ -213,9 +213,7 @@ func (m *Mock) DescribeCluster(_ context.Context, arn string) (*driver.Cluster, 
 		return nil, err
 	}
 
-	cd.mu.RLock()
 	out := m.observedClusterLocked(cd)
-	cd.mu.RUnlock()
 
 	return &out, nil
 }
@@ -228,17 +226,13 @@ func (m *Mock) visibleClusters() []driver.Cluster {
 	all := make([]driver.Cluster, 0, len(vals))
 
 	for _, cd := range vals {
-		cd.mu.RLock()
 		arn := cd.cluster.ClusterARN
-		cd.mu.RUnlock()
 
 		if m.reapIfGone(arn, cd) {
 			continue
 		}
 
-		cd.mu.RLock()
 		snap := m.observedClusterLocked(cd)
-		cd.mu.RUnlock()
 
 		all = append(all, snap)
 	}
@@ -284,31 +278,38 @@ func (m *Mock) DeleteCluster(_ context.Context, arn, currentVersion string) (arn
 		return "", "", err
 	}
 
-	cd.mu.Lock()
+	var (
+		name           string
+		async, already bool
+	)
 
-	if cd.cluster.State == driver.ClusterStateDeleting {
-		cd.mu.Unlock()
+	err = m.editCluster(cd, func(cd *clusterData) error {
+		if cd.cluster.State == driver.ClusterStateDeleting {
+			already = true
 
-		return arn, driver.ClusterStateDeleting, nil
+			return nil
+		}
+
+		// Honor the optimistic-concurrency version: a stale currentVersion is a 400.
+		if currentVersion != "" && cd.cluster.CurrentVersion != currentVersion {
+			return badRequest("currentVersion %q does not match cluster version %q",
+				currentVersion, cd.cluster.CurrentVersion)
+		}
+
+		name = cd.cluster.ClusterName
+		cd.cluster.State = driver.ClusterStateDeleting
+		// A delete supersedes any still-open CREATING window.
+		cd.readyAt = time.Time{}
+		cd.deleteAt = m.settleUntil(clusterDeleteSettle)
+		async = !cd.deleteAt.IsZero()
+
+		return nil
+	})
+	if err != nil {
+		return "", "", err
 	}
 
-	// Honor the optimistic-concurrency version: a stale currentVersion is a 400.
-	if currentVersion != "" && cd.cluster.CurrentVersion != currentVersion {
-		cd.mu.Unlock()
-
-		return "", "", badRequest("currentVersion %q does not match cluster version %q",
-			currentVersion, cd.cluster.CurrentVersion)
-	}
-
-	name := cd.cluster.ClusterName
-	cd.cluster.State = driver.ClusterStateDeleting
-	// A delete supersedes any still-open CREATING window.
-	cd.readyAt = time.Time{}
-	cd.deleteAt = m.settleUntil(clusterDeleteSettle)
-	async := !cd.deleteAt.IsZero()
-	cd.mu.Unlock()
-
-	if async {
+	if already || async {
 		return arn, driver.ClusterStateDeleting, nil
 	}
 
@@ -328,9 +329,7 @@ func (m *Mock) GetBootstrapBrokers(_ context.Context, arn string) (map[string]st
 		return nil, err
 	}
 
-	cd.mu.RLock()
 	name := cd.cluster.ClusterName
-	cd.mu.RUnlock()
 
 	host := "b-1." + name + ".kafka." + m.opts.Region + ".amazonaws.com"
 

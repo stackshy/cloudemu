@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // sqlSnapshot is the full serialized state of the Azure SQL mock. Every store
 // holds a fully-exported rdsdriver value, so each round-trips through the
@@ -33,15 +33,18 @@ type sqlSnapshot struct {
 	ConnPolicies     json.RawMessage `json:"connectionPolicies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Azure SQL holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap sqlSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *sqlSnapshot) error {
@@ -80,9 +83,9 @@ func (m *Mock) snapshotStores(snap *sqlSnapshot) error {
 
 // Restore rebuilds every store under its original keys, so a restored database's
 // "server/name" identity and its server cross-reference still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sqlSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sql: parse snapshot: %w", err)
 	}
 
@@ -116,8 +119,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			return fmt.Errorf("sql: restore store: %w", err)
 		}
 	}
-
-	m.migrateManagedInstanceScopes()
 
 	return nil
 }

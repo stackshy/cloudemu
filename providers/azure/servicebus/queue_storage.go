@@ -2,6 +2,7 @@ package servicebus
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,30 +42,7 @@ func (m *Mock) DequeueMessages(
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
-	maxMsgs := clampQueueStorageMessages(maxMessages)
-
-	visTimeout := visibilityTimeout
-	if visTimeout == 0 {
-		visTimeout = qd.visibilityTimeout
-	}
-
-	now := m.opts.Clock.Now()
-	results, toRemove := m.collectVisibleMessages(qd, maxMsgs, visTimeout, now, nil)
-
-	removeByIndices(qd, toRemove)
-
-	if results == nil {
-		results = []driver.Message{}
-	}
-
-	m.emitMetric(qd.info.Name, map[string]float64{
-		"OutgoingMessages": float64(len(results)), "ActiveMessages": float64(len(qd.messages)),
-	})
-
-	return results, nil
+	return m.receive(qd, clampQueueStorageMessages(maxMessages), visibilityTimeout, nil), nil
 }
 
 // computeExpiry resolves a message's absolute expiration time from the
@@ -88,24 +66,6 @@ func isMessageExpired(msg *sbMessage, now time.Time) bool {
 	return !msg.ExpiresAt.IsZero() && !msg.ExpiresAt.After(now)
 }
 
-// removeExpiredMessages drops messages whose per-message TTL has elapsed,
-// mirroring the lazy TTL reaping the Cosmos DB mock performs on read
-// (isItemExpired): an expired message is simply never surfaced to Peek
-// Messages rather than actively swept by a background job.
-func removeExpiredMessages(messages []*sbMessage, now time.Time) []*sbMessage {
-	kept := messages[:0]
-
-	for _, msg := range messages {
-		if isMessageExpired(msg, now) {
-			continue
-		}
-
-		kept = append(kept, msg)
-	}
-
-	return kept
-}
-
 // PeekMessages returns up to maxMessages visible messages without changing
 // their visibility or issuing pop receipts (Azure Peek Messages).
 func (m *Mock) PeekMessages(_ context.Context, queueURL string, maxMessages int) ([]driver.AzureQueueMessage, error) {
@@ -114,17 +74,24 @@ func (m *Mock) PeekMessages(_ context.Context, queueURL string, maxMessages int)
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	limit := clampQueueStorageMessages(maxMessages)
 	now := m.opts.Clock.Now()
 
-	qd.messages = removeExpiredMessages(qd.messages, now)
+	var messages []*sbMessage
+
+	// Expired messages are dropped on read, like the lazy TTL of Cosmos DB,
+	// rather than swept by a background job.
+	_ = qd.rt.Mutate(func(r *queueRuntime) error {
+		r.ownMessages()
+		r.messages = slices.DeleteFunc(r.messages, func(msg *sbMessage) bool { return isMessageExpired(msg, now) })
+		messages = r.messages
+
+		return nil
+	})
 
 	out := make([]driver.AzureQueueMessage, 0, limit)
 
-	for _, msg := range qd.messages {
+	for _, msg := range messages {
 		if len(out) >= limit {
 			break
 		}
@@ -156,32 +123,35 @@ func (m *Mock) UpdateMessage(
 		return driver.AzureUpdateMessageResult{}, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
+	var result driver.AzureUpdateMessageResult
 
-	for _, msg := range qd.messages {
-		if msg.ID != messageID || msg.ReceiptHandle != popReceipt {
-			continue
+	err := qd.rt.Mutate(func(r *queueRuntime) error {
+		i := slices.IndexFunc(r.messages, func(msg *sbMessage) bool {
+			return msg.ID == messageID && msg.ReceiptHandle == popReceipt
+		})
+		if i < 0 {
+			return cerrors.Newf(
+				cerrors.NotFound, "message %q with the specified pop receipt was not found", messageID,
+			)
 		}
 
-		now := m.opts.Clock.Now()
+		r.ownMessages()
 
-		if body != nil {
-			msg.Body = *body
-		}
+		msg := r.updateMessage(i, func(msg *sbMessage) {
+			if body != nil {
+				msg.Body = *body
+			}
 
-		msg.VisibleAt = now.Add(seconds(visibilityTimeout))
-		msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
+			msg.VisibleAt = m.opts.Clock.Now().Add(seconds(visibilityTimeout))
+			msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
+		})
 
-		return driver.AzureUpdateMessageResult{
-			PopReceipt:      msg.ReceiptHandle,
-			TimeNextVisible: msg.VisibleAt,
-		}, nil
-	}
+		result = driver.AzureUpdateMessageResult{PopReceipt: msg.ReceiptHandle, TimeNextVisible: msg.VisibleAt}
 
-	return driver.AzureUpdateMessageResult{}, cerrors.Newf(
-		cerrors.NotFound, "message %q with the specified pop receipt was not found", messageID,
-	)
+		return nil
+	})
+
+	return result, err
 }
 
 // GetQueueMetadata reports the approximate visible-message count and the queue's
@@ -192,13 +162,10 @@ func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.Azur
 		return driver.AzureQueueMetadata{}, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	// x-ms-approximate-messages-count reflects the total messages in the queue,
 	// counting both visible and invisible (in-flight) messages; it ignores
 	// message visibility. See Get Queue Metadata (Azure Queue Storage) docs.
-	count := len(qd.messages)
+	count := len(qd.rt.Load().messages)
 
 	meta := make(map[string]string, len(qd.metadata))
 	for k, v := range qd.metadata {
@@ -210,20 +177,10 @@ func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.Azur
 
 // SetQueueMetadata replaces the queue's user metadata (Azure Set Queue Metadata).
 func (m *Mock) SetQueueMetadata(_ context.Context, queueURL string, metadata map[string]string) error {
-	qd, ok := m.queues.Get(queueURL)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
-	}
-
-	qd.mu.Lock()
-	defer qd.mu.Unlock()
-
 	meta := make(map[string]string, len(metadata))
 	for k, v := range metadata {
 		meta[k] = v
 	}
 
-	qd.metadata = meta
-
-	return nil
+	return m.editQueue(queueURL, func(qd *queueData) { qd.metadata = meta })
 }

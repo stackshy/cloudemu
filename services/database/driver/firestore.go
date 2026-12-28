@@ -1,0 +1,128 @@
+package driver
+
+import (
+	"context"
+	"time"
+)
+
+// FirestoreDocument names a document inside one database: the full path of its
+// collection ("cities" or "cities/SF/landmarks") and its id.
+type FirestoreDocument struct {
+	Collection string
+	ID         string
+}
+
+// FirestorePrecondition is what must hold for a document before it is written.
+// A nil member is not checked.
+type FirestorePrecondition struct {
+	Exists     *bool
+	UpdateTime *time.Time
+}
+
+// FirestoreTransformOp is the kind of a field transform.
+type FirestoreTransformOp int
+
+// Field transform kinds. The zero value is a kind the service does not know,
+// which a write skips.
+const (
+	FirestoreServerTime FirestoreTransformOp = iota + 1
+	FirestoreIncrement
+	FirestoreMaximum
+	FirestoreMinimum
+	FirestoreAppendMissing
+	FirestoreRemoveAll
+)
+
+// FirestoreTransform computes one field from its stored value. Operand is the
+// number of an increment, maximum or minimum; Elements the values an array
+// transform adds or removes.
+type FirestoreTransform struct {
+	Path     []string // field path, one entry per nested map
+	Op       FirestoreTransformOp
+	Operand  any
+	Elements []any
+}
+
+// FirestoreWriteKind is what a write does to its document.
+type FirestoreWriteKind int
+
+// Write kinds.
+const (
+	FirestoreUpdate FirestoreWriteKind = iota
+	FirestoreDelete
+	FirestoreTransformOnly
+)
+
+// FirestoreWrite is one write of a commit. An update with a nil Mask replaces
+// the document; with a Mask it changes the listed field paths, removing those
+// Fields does not have, and keeps the rest.
+type FirestoreWrite struct {
+	FirestoreDocument
+	Kind         FirestoreWriteKind
+	Fields       map[string]any
+	Mask         [][]string
+	Transforms   []FirestoreTransform
+	Precondition *FirestorePrecondition
+}
+
+// FirestoreCommit is a set of writes applied together. Transaction is the
+// token of the transaction it ends, or "".
+type FirestoreCommit struct {
+	Project     string
+	Database    string
+	Transaction string
+	Writes      []FirestoreWrite
+}
+
+// FirestoreWriteResult is the outcome of one write. Item is the stored
+// document, nil after a delete. Err is set only by BatchWrite, whose writes
+// fail one by one.
+type FirestoreWriteResult struct {
+	Item             map[string]any
+	TransformResults []any
+	Err              error
+}
+
+// FirestoreCommitResult is the outcome of a commit, one result per write.
+// CommitTime is the update time of every document it wrote.
+type FirestoreCommitResult struct {
+	CommitTime time.Time
+	Results    []FirestoreWriteResult
+}
+
+// FirestoreRead asks for documents by name, inside Transaction when it is set.
+type FirestoreRead struct {
+	Project     string
+	Database    string
+	Transaction string
+	Documents   []FirestoreDocument
+}
+
+// FirestoreReadResult holds one item per requested document, nil for a missing
+// one.
+type FirestoreReadResult struct {
+	Items    []map[string]any
+	ReadTime time.Time
+}
+
+// FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
+// (like Backuper): the document writes and transactions of the Firestore API.
+// Only the GCP Firestore mock implements it, so it stays off the cross-cloud
+// Database interface.
+type FirestoreDocuments interface {
+	// BeginTransaction opens a transaction on a database and returns its token.
+	BeginTransaction(ctx context.Context, project, database string) (string, error)
+	// RollbackTransaction drops an open transaction. An unknown token is ignored.
+	RollbackTransaction(ctx context.Context, transaction string) error
+	// ReadDocuments reads documents at one point in time. Inside a transaction
+	// it records what it read, for Commit to check.
+	ReadDocuments(ctx context.Context, read FirestoreRead) (*FirestoreReadResult, error)
+	// Commit applies every write or none. It fails with Aborted when a document
+	// its transaction read has changed since; the transaction ends either way.
+	Commit(ctx context.Context, commit FirestoreCommit) (*FirestoreCommitResult, error)
+	// BatchWrite applies each write on its own and reports each outcome.
+	BatchWrite(ctx context.Context, project, database string, writes []FirestoreWrite) (*FirestoreCommitResult, error)
+	// ReadTime is the time of a read made now: never before a commit already
+	// visible.
+	ReadTime() time.Time
+}

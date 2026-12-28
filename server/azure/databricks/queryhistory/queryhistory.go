@@ -1,12 +1,8 @@
 // Package queryhistory implements the Databricks SQL query-history data-plane
 // REST API (the /api/2.0/sql/history/queries surface) as a server.Handler.
 //
-// The in-memory backend does not execute SQL, so there is no query activity to
-// record: the endpoint returns an empty result set. That is enough for the
-// real github.com/databricks/databricks-sdk-go WorkspaceClient's
-// w.QueryHistory.List to succeed (it previously failed with "no handler
-// registered for this request"), which unblocks tools that probe query history
-// for idle/orphaned-warehouse detection.
+// Tools read it with the real databricks-sdk-go WorkspaceClient
+// (w.QueryHistory.List) to find idle warehouses.
 //
 // Covered endpoint:
 //
@@ -17,6 +13,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Path segment positions after splitting on "/": [api, ver, sql, history, queries].
@@ -29,15 +31,17 @@ const (
 )
 
 // Handler serves the Databricks SQL query-history endpoint.
-type Handler struct{}
+type Handler struct {
+	dp driver.QueryHistory
+}
 
-// New returns a query-history handler.
-func New() *Handler { return &Handler{} }
+// New returns a query-history handler over dp.
+func New(dp driver.QueryHistory) *Handler { return &Handler{dp: dp} }
 
-// Matches claims exactly /api/{ver}/sql/history/queries. Requiring the exact
+// claims accepts exactly /api/{ver}/sql/history/queries. Requiring the exact
 // segment count keeps any future sub-resource (e.g. .../queries/{id}) from
 // being swallowed and served an empty list instead of a 501.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) != minSegs || parts[idxAPI] != "api" {
 		return false
@@ -46,25 +50,51 @@ func (*Handler) Matches(r *http.Request) bool {
 	return parts[idxSQL] == "sql" && parts[idxHistory] == "history" && parts[idxQueries] == "queries"
 }
 
-// listResponse mirrors sql.ListQueriesResponse.
-type listResponse struct {
-	Res           []any  `json:"res"`
-	HasNextPage   bool   `json:"has_next_page"`
-	NextPageToken string `json:"next_page_token,omitempty"`
+// Routes declares the query history API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/sql/history/queries"}, Owns: h.claims,
+	}})
 }
 
-// ServeHTTP returns an empty query-history page. Real Databricks records
-// executed queries; the in-memory backend runs none, so the list is empty.
-func (*Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// listResponse mirrors sql.ListQueriesResponse.
+type listResponse struct {
+	Res         []queryInfo `json:"res"`
+	HasNextPage bool        `json:"has_next_page"`
+}
+
+// queryInfo mirrors sql.QueryInfo.
+type queryInfo struct {
+	QueryID     string `json:"query_id"`
+	WarehouseID string `json:"warehouse_id"`
+	QueryText   string `json:"query_text"`
+	Status      string `json:"status"`
+}
+
+// ServeHTTP returns the query history of the workspace in one page.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "INVALID_PARAMETER_VALUE", "method not allowed")
 
 		return
 	}
 
+	queries, err := h.dp.ListSQLQueries(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	res := make([]queryInfo, 0, len(queries))
+	for _, q := range queries {
+		res = append(res, queryInfo{QueryID: q.ID, WarehouseID: q.WarehouseID, QueryText: q.Text, Status: q.Status})
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(listResponse{Res: []any{}, HasNextPage: false})
+	_ = json.NewEncoder(w).Encode(listResponse{Res: res})
 }
 
 func splitPath(p string) []string {

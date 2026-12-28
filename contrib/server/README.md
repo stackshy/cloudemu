@@ -130,7 +130,9 @@ Flags override the environment variable.
 | `--all-real`   | —                      | —                          | postgres + redis + subprocess + docker compute + docker containers + localfs storage |
 
 `--storage-dir` sets the root directory for `--storage=localfs` (default: a
-temporary directory).
+temporary directory). With `--persist` it is required: a temporary directory is
+gone after a restart, while the state file still points at its objects. The
+layout is in [Real engines](../../docs/real-engines.md).
 
 ### Startup MODE banner & docker-socket degrade
 
@@ -176,9 +178,10 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--oci-port`          | `4571`                                   | OCI endpoint (HTTP; only bound when `oci` is in `--providers`) |
 | `--k8s-port`          | `4570`                                   | shared Kubernetes data-plane (HTTPS); empty disables it |
 | `--account-id`        | `000000000000`                           | AWS/GCP/OCI account id                      |
-| `--azure-subscription`| `00000000-0000-0000-0000-000000000000`   | Azure subscription id (GUID)               |
+| `--azure-subscription`| `00000000-0000-0000-0000-000000000000`   | Azure subscription id that exists (GUID), repeatable |
 | `--region`            | `us-east-1`                              | default region                             |
 | `--project-id`        | `cloudemu-local`                         | GCP project id                             |
+| `--gcp-project`       | *(none)*                                 | another GCP project that exists from the start (repeatable) |
 | `--latency`           | `0`                                      | artificial latency added to every emulated call (e.g. `20ms`) |
 | `--tls-cert`          | *(self-signed)*                          | PEM cert file for the Azure HTTPS endpoint |
 | `--tls-key`           | *(self-signed)*                          | PEM key file matching `--tls-cert`         |
@@ -190,7 +193,7 @@ Flag names and defaults mirror `cloudemu serve`.
 | `--admin-token`       | *(random)*                               | with `--enforce-auth`, the bearer token for `/_cloudemu/*` (all but `health`). Unset: a random token is generated and printed once (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file`  | *(none)*                                 | with `--enforce-auth`, write the admin token to this file (mode 0600) instead of printing it (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
 | `--endpoints-file`    | *(none)*                                 | write the resolved endpoints as JSON to this path |
-| `--shutdown-timeout`  | `10s`                                    | grace period for in-flight requests        |
+| `--shutdown-timeout`  | `10s`                                    | time a stop has for open requests; with `--persist` the last 4 s of it (at most half) are kept for the final save |
 
 The OCI endpoint (`--providers` includes `oci`) and the shared Kubernetes
 data-plane (`--k8s-port`) are wired through the same `server/serverkit` assembly
@@ -327,8 +330,8 @@ At parity with `cloudemu serve`, these flags are threaded through to the shared
 |--------------------------|---------|--------------------------------------------------------------------|
 | `--admin`                | `true`  | mount the `/_cloudemu` control plane (`reset`, `health`, `seed`, `snapshot`) for test isolation |
 | `--persist`              | `false` | restore state from `--state-file` on startup and save it on shutdown (includes object bodies) |
-| `--state-file`           | *(none)*| path to the JSON state snapshot (**required** with `--persist`)     |
-| `--persist-metadata-only`| `false` | persist resource structure but omit object bodies (smaller snapshot)|
+| `--state-file`           | *(none)*| path to the state file; the state is in `<state-file>.d` next to it (**required** with `--persist`) |
+| `--persist-metadata-only`| `false` | persist resource structure but write no new object bodies (smaller state)|
 | `--init-dir`             | *(none)*| apply every `*.json` seed fixture in this directory on startup      |
 
 ```bash
@@ -351,6 +354,10 @@ The Azure endpoint serves HTTPS with an in-memory self-signed certificate
 (covering `localhost` and the loopback IPs); clients must trust it or skip
 verification.
 
-On `SIGINT`/`SIGTERM` the server drains in-flight requests, then closes each
-provider — cascading teardown to the wired engines so embedded Postgres,
-miniredis, and any Docker containers are freed.
+`POST /_cloudemu/reset` keeps the engines running and empties them: it drops the
+provisioned databases, stops the Redis servers and containers, and removes the
+deployed functions. The bytes of `--storage=localfs` stay.
+
+On `SIGINT`/`SIGTERM` the server drains in-flight requests, writes the final
+save, then closes each engine once, so embedded Postgres, miniredis and any
+Docker containers are freed.

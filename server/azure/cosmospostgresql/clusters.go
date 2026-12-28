@@ -172,33 +172,8 @@ func (*Handler) postClusterAction(
 		return
 	}
 
-	opID := rp.ResourceName + "-" + rp.SubResource
-	w.Header().Set("Location", asyncStatusURL(r, rp.Subscription, opID))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
-}
-
-// asyncStatusURL builds an operationStatuses URL for a synthetic operation id.
-func asyncStatusURL(r *http.Request, sub, opID string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/" + providerName + "/" + resourceLocations + "/global/" + subOperationStatuses + "/" + opID +
-		"?api-version=" + apiVersion
-}
-
-// operationStatus reports a completed LRO for the poll the SDK issues.
-func (*Handler) operationStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"status": "Succeeded"})
 }
 
 func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) {

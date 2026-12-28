@@ -5,8 +5,9 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Local peering gateways.
@@ -78,14 +79,13 @@ func (h *Handler) createLPG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateLocalPeeringGateway(r.Context(), req.VCNID,
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.extras.CreateLocalPeeringGateway(ctx, req.VCNID,
 		withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagRouteTable, req.RouteTableID))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toLPGResponse(info))
 }
@@ -103,7 +103,7 @@ func (h *Handler) listLPGs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	scopedList(h, w, r, compartmentID, infos,
-		func(g *vcnprovider.LocalPeeringGateway) (string, string) { return g.ID, g.VCNID },
+		func(g *netdriver.OCILocalPeeringGateway) (string, string) { return g.ID, g.VCNID },
 		h.toLPGResponse)
 }
 
@@ -153,7 +153,7 @@ func (h *Handler) deleteLPG(w http.ResponseWriter, r *http.Request, id string) {
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) findLPG(ctx context.Context, id string) (*vcnprovider.LocalPeeringGateway, error) {
+func (h *Handler) findLPG(ctx context.Context, id string) (*netdriver.OCILocalPeeringGateway, error) {
 	infos, err := h.extras.DescribeLocalPeeringGateways(ctx, []string{id})
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (h *Handler) findLPG(ctx context.Context, id string) (*vcnprovider.LocalPee
 	return &infos[0], nil
 }
 
-func (h *Handler) toLPGResponse(info *vcnprovider.LocalPeeringGateway) lpgResponse {
+func (h *Handler) toLPGResponse(info *netdriver.OCILocalPeeringGateway) lpgResponse {
 	out := lpgResponse{
 		ID:                        info.ID,
 		CompartmentID:             h.compartmentOf(info.ID),

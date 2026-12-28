@@ -17,6 +17,7 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -35,7 +36,7 @@ type notifEnv struct {
 func newNotifEnv(t *testing.T) *notifEnv {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		Storage:        cloud.GCS,
 		PubSub:         cloud.PubSub,
@@ -386,7 +387,7 @@ func TestNotificationInvokesFunction(t *testing.T) {
 // Pub/Sub wired) still serves object CRUD without panicking. notificationConfigs
 // is still served (backed by the storage driver), just never delivered.
 func TestNotificationNilPubSubStillUploads(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloud.GCS}))
 	t.Cleanup(ts.Close)
 

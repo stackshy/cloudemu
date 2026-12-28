@@ -6,8 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestSnapshotRestoreRoundTrip seeds a VCN, subnet, NSG, gateway and public IP,
@@ -36,9 +37,9 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// Move the subnet into a non-default compartment so the scopes store is
 	// exercised, not just the create-time default.
-	src.SetScope(subnet.ID, scope.Scope{Compartment: otherCompartment})
+	require.NoError(t, src.ChangeCompartment(t.Context(), subnet.ID, otherCompartment))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)
@@ -79,7 +80,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	ctx := t.Context()
 	src := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newMock(t)

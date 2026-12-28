@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -50,7 +52,7 @@ func TestModifyInstanceAppliesAtMaintenanceWindow(t *testing.T) {
 
 	// Before window start: Tick must not apply pending values.
 	fc.Advance(9 * time.Minute) // 04:59 UTC
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	got := describeOne(t, m, "db1")
 	assertEqual(t, "db.t3.micro", got.InstanceClass)
@@ -61,7 +63,7 @@ func TestModifyInstanceAppliesAtMaintenanceWindow(t *testing.T) {
 
 	// At window start (05:00 UTC): Tick applies pending values and clears queue.
 	fc.Advance(time.Minute)
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("expected Tick at window start to report work done")
 	}
 
@@ -98,12 +100,12 @@ func TestModifyInstanceAppliesOnWeekWrapWindow(t *testing.T) {
 
 	// 23:44 UTC: still pending.
 	fc.Advance(14 * time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, "15.4", describeOne(t, m, "wrap-db").EngineVersion)
 
 	// Jump to 23:50 UTC (inside week-wrapping window): must apply and switch default PG.
 	fc.Advance(6 * time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	got := describeOne(t, m, "wrap-db")
 	assertEqual(t, "16.2", got.EngineVersion)
@@ -154,12 +156,12 @@ func TestModifyClusterEngineVersionDeferredAndPropagatesAtWindow(t *testing.T) {
 
 	// Before window: still 15.4.
 	fc.Advance(10 * time.Minute) // 04:55 UTC
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, "15.4", describeOne(t, m, "cl-1").EngineVersion)
 
 	// At window start (05:00 UTC): cluster upgrades to 16.1 and propagates to cl-1.
 	fc.Advance(5 * time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	cls, err := m.DescribeClusters(ctx, []string{"cl"})
 	requireNoError(t, err)
@@ -246,7 +248,7 @@ func TestPendingModificationsMergeRescheduleCancelAndPassword(t *testing.T) {
 
 	// Rescheduled to 04:30 UTC: Tick at 04:30 UTC applies all pending changes.
 	fc.Advance(30 * time.Minute)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	got := describeOne(t, m, "merge-db")
 	assertEqual(t, "db.t3.large", got.InstanceClass)
@@ -302,14 +304,14 @@ func TestPendingMaintenanceRenameDeleteAndSnapshotRestore(t *testing.T) {
 	}
 
 	// Snapshot before window, restore into fresh mock, advance clock and Tick.
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored, fc2 := maintenanceRig(time.Date(2025, 1, 5, 4, 40, 0, 0, time.UTC))
 	requireNoError(t, restored.Restore(ctx, raw))
 
 	fc2.Advance(20 * time.Minute) // 05:00 UTC
-	if !restored.Tick(fc2.Now()) {
+	if !restored.Tick(context.Background(), fc2.Now()) {
 		t.Fatal("expected restored mock Tick in window to apply pending modification")
 	}
 
@@ -415,11 +417,11 @@ func TestPendingMaintenanceDeepCopyAndOptInErrors(t *testing.T) {
 
 	// Stopped instance is skipped at window start, then applied once started on next Tick.
 	fc.Advance(time.Hour)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, false, describeOne(t, m, "cp-db").MultiAZ)
 
 	requireNoError(t, m.StartInstance(ctx, "cp-db"))
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, true, describeOne(t, m, "cp-db").MultiAZ)
 }
 
@@ -541,11 +543,11 @@ func TestPendingMaintenanceImmediateApplyFiltersAndClusterGuards(t *testing.T) {
 
 	// Stopped cluster skipped during window Tick.
 	fc.Advance(2 * time.Hour)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, "15.4", describeOne(t, m, "imm-cl-1").EngineVersion)
 
 	requireNoError(t, m.StartCluster(ctx, "imm-cl"))
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, "16.1", describeOne(t, m, "imm-cl-1").EngineVersion)
 
 	got := describeOne(t, m, "imm-db")
@@ -653,7 +655,7 @@ func TestModifyDeferredValuesNotPendingMaintenanceActions(t *testing.T) {
 
 	// Deferred cluster EngineVersion still applies at PreferredMaintenanceWindow via Tick.
 	fc.Advance(15 * time.Minute) // 05:00 UTC
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("expected Tick at maintenance window start to apply deferred cluster EngineVersion")
 	}
 
@@ -756,12 +758,12 @@ func TestScheduleMaintenanceActionLifecycle(t *testing.T) {
 	requireNoError(t, err)
 
 	fc.Advance(14 * time.Minute) // 04:59 UTC
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("expected Tick before maintenance window not to apply action")
 	}
 
 	fc.Advance(1 * time.Minute) // 05:00 UTC
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("expected Tick at maintenance window start to apply action")
 	}
 
@@ -830,7 +832,7 @@ func TestScheduleMaintenanceActionErrorsAndSnapshot(t *testing.T) {
 		ctx, inst.ARN, maintActionCACertRotation, "Rotate CA cert", autoAfter, forced,
 	))
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2, _ := maintenanceRig(fc.Now())
@@ -995,7 +997,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		})
 		requireNoError(t, err)
 
-		if !m.Tick(fc.Now()) {
+		if !m.Tick(context.Background(), fc.Now()) {
 			t.Fatal("expected Tick inside current window with >=30m left to apply pending change")
 		}
 		assertEqual(t, "db.t3.large", describeOne(t, m, "win-db").InstanceClass)
@@ -1011,7 +1013,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		})
 		requireNoError(t, err)
 
-		if !m.Tick(fc.Now()) {
+		if !m.Tick(context.Background(), fc.Now()) {
 			t.Fatal("expected Tick after moving window to include now with >=30m left to apply")
 		}
 		assertEqual(t, 80, describeOne(t, m, "win-db").AllocatedStorage)
@@ -1022,7 +1024,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 			AllocatedStorage: 100,
 		})
 		requireNoError(t, err)
-		if m.Tick(fc.Now()) {
+		if m.Tick(context.Background(), fc.Now()) {
 			t.Fatal("expected Tick with <30m left in window NOT to apply")
 		}
 		assertEqual(t, 80, describeOne(t, m, "win-db").AllocatedStorage)
@@ -1033,7 +1035,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 			PreferredMaintenanceWindow: "sat:23:30-sun:00:30",
 		})
 		requireNoError(t, err)
-		if !m.Tick(fc.Now()) {
+		if !m.Tick(context.Background(), fc.Now()) {
 			t.Fatal("expected Tick on week-wrap window with exact 30m left to apply")
 		}
 		assertEqual(t, 100, describeOne(t, m, "win-db").AllocatedStorage)
@@ -1062,7 +1064,7 @@ func TestReviewRound4Regressions(t *testing.T) {
 		requireNoError(t, err)
 
 		fc.Set(forced)
-		if !m.Tick(fc.Now()) {
+		if !m.Tick(context.Background(), fc.Now()) {
 			t.Fatal("expected Tick at ForcedApplyDate after undo-opt-in to apply action")
 		}
 		actions, err := m.DescribePendingMaintenanceActions(ctx, rdsdriver.DescribePendingMaintenanceActionsInput{
@@ -1174,38 +1176,6 @@ func TestReviewRound4Regressions(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected overlap error on ModifyCluster")
 		}
-	})
-
-	t.Run("point9_restore_rebuilds_missing_pending_mod_schedule", func(t *testing.T) {
-		m, fc := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
-		ctx := context.Background()
-
-		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-			ID: "old-snap-db", Engine: "mysql", InstanceClass: "db.t3.micro",
-			PreferredMaintenanceWindow: "sun:05:00-sun:05:30",
-		})
-		requireNoError(t, err)
-
-		_, err = m.ModifyInstance(ctx, "old-snap-db", rdsdriver.ModifyInstanceInput{InstanceClass: "db.t3.large"})
-		requireNoError(t, err)
-
-		// Simulate an old state file that stored PendingModifiedValues without pendingModSchedule.
-		m.mu.Lock()
-		m.pendingModSchedule = map[string]*pendingModEntry{}
-		m.mu.Unlock()
-
-		raw, err := m.Snapshot(ctx, false)
-		requireNoError(t, err)
-
-		m2, fc2 := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
-		requireNoError(t, m2.Restore(ctx, raw))
-
-		fc2.Advance(15 * time.Minute) // 05:00 UTC
-		if !m2.Tick(fc2.Now()) {
-			t.Fatal("expected restored mock to rebuild pendingModSchedule and apply at maintenance window")
-		}
-		assertEqual(t, "db.t3.large", describeOne(t, m2, "old-snap-db").InstanceClass)
-		_ = fc
 	})
 }
 

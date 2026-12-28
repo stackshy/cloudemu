@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -75,7 +76,18 @@ func TestLibraryModifyInstanceChild(t *testing.T) {
 	az, gcp := NewAzure(), NewGCP()
 	azID := stoppedInstance(t, ctx, az.VirtualMachines)
 	gcpID := stoppedInstance(t, ctx, gcp.GCE)
-	targets := map[string]persist.Services{"azure": az.SnapshotServices(), "gcp": gcp.SnapshotServices()}
+
+	azServices, err := az.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gcpServices, err := gcp.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets := map[string]persist.Services{"azure": azServices, "gcp": gcpServices}
 
 	deadline := time.Now().Add(childDuration)
 
@@ -131,7 +143,7 @@ func childStep(ctx context.Context, n int, az computedriver.Compute, azID string
 			return fmt.Errorf("gcp DescribeInstances: %w", err)
 		}
 	default:
-		if _, err := persist.ExportAll(ctx, targets, persist.Options{}); err != nil {
+		if _, err := persisttest.Export(ctx, targets, persist.Options{}); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
 	}

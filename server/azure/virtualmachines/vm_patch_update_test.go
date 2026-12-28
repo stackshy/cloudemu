@@ -24,6 +24,7 @@ import (
 // dropped vmSize/tags entirely.
 func TestSDKVMPatchUpdateAppliesVMSizeAndReplacesTags(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 // ---- Managed Cluster ops ----
@@ -39,8 +39,8 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 	azurearm.WriteJSON(w, status, toARMCluster(cluster, pools, rp.Subscription))
 }
 
-func buildClusterInput(body *armManagedCluster, rp *azurearm.ResourcePath) aks.ClusterInput {
-	in := aks.ClusterInput{
+func buildClusterInput(body *armManagedCluster, rp *azurearm.ResourcePath) driver.ClusterInput {
+	in := driver.ClusterInput{
 		Subscription:  rp.Subscription,
 		ResourceGroup: rp.ResourceGroup,
 		Name:          rp.ResourceName,
@@ -94,12 +94,12 @@ func identityIDs(in map[string]*armUserAssignedValue) []string {
 // input, or nil when the caller omitted it (so the backend synthesizes the AKS
 // defaults). Only the modeled sub-keys are carried; an unmodeled sub-key the
 // caller set still round-trips through the property overlay.
-func networkProfileInput(np *armNetworkProfile) *aks.NetworkProfile {
+func networkProfileInput(np *armNetworkProfile) *driver.NetworkProfile {
 	if np == nil {
 		return nil
 	}
 
-	return &aks.NetworkProfile{
+	return &driver.NetworkProfile{
 		NetworkPlugin:   np.NetworkPlugin,
 		NetworkPolicy:   np.NetworkPolicy,
 		ServiceCidr:     np.ServiceCidr,
@@ -113,16 +113,16 @@ func networkProfileInput(np *armNetworkProfile) *aks.NetworkProfile {
 // inlineAgentPoolInputs maps the inline agentPoolProfiles submitted in a cluster
 // PUT onto driver inputs. It shares the advanced-field mapping with the
 // standalone agentPools path so both wire paths round-trip identically.
-func inlineAgentPoolInputs(profiles []armAgentPoolProfile) []aks.AgentPoolInput {
+func inlineAgentPoolInputs(profiles []armAgentPoolProfile) []driver.AgentPoolInput {
 	if len(profiles) == 0 {
 		return nil
 	}
 
-	out := make([]aks.AgentPoolInput, 0, len(profiles))
+	out := make([]driver.AgentPoolInput, 0, len(profiles))
 
 	for i := range profiles {
 		p := &profiles[i]
-		in := aks.AgentPoolInput{
+		in := driver.AgentPoolInput{
 			Name:             p.Name,
 			Count:            p.Count,
 			VMSize:           p.VMSize,
@@ -191,13 +191,12 @@ func writeIdempotentDelete(w http.ResponseWriter, err error) {
 }
 
 // postClusterAction is the shared body for start/stop. Both are long-running
-// actions whose SDK response type carries no fields, so a 202 +
-// Azure-AsyncOperation header pointing at a synthetic status endpoint is
-// enough for the poller to terminate once it observes Succeeded: no final
+// actions whose SDK response type carries no fields, so a 202 with
+// Azure-AsyncOperation is enough for the poller to terminate once it observes Succeeded: no final
 // GET or resource body is required.
 func postClusterAction(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
-	action func(ctx context.Context, rg, name string) (*aks.ManagedCluster, error),
+	action func(ctx context.Context, rg, name string) (*driver.ManagedCluster, error),
 ) {
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
@@ -209,42 +208,13 @@ func postClusterAction(
 		return
 	}
 
-	opID := rp.ResourceName + "-" + rp.SubResource
-	w.Header().Set("Azure-AsyncOperation", asyncStatusURL(r, rp.Subscription, opID))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
-}
-
-// asyncStatusURL builds a self-referential operationStatuses URL for a
-// synthetic operation id, so the request's own scheme/host works on both the
-// plain-HTTP and TLS listeners.
-func asyncStatusURL(r *http.Request, subscription, opID string) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName + "/" + resourceTypeLocations + "/eastus/" + subOperationStatuses + "/" + opID +
-		"?api-version=2025-02-01"
-}
-
-// operationStatus answers the LRO poll start/stop point at. The backend is
-// synchronous, so by the time the SDK polls, the action has already
-// completed; every poll reports Succeeded.
-func (*Handler) operationStatus(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"status": "Succeeded"})
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var (
-		clusters []aks.ManagedCluster
+		clusters []driver.ManagedCluster
 		err      error
 	)
 
@@ -277,7 +247,7 @@ func (h *Handler) createOrUpdateAgentPool(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	in := aks.AgentPoolInput{Name: rp.SubResourceName}
+	in := driver.AgentPoolInput{Name: rp.SubResourceName}
 	if body.Properties != nil {
 		in.Count = body.Properties.Count
 		in.VMSize = body.Properties.VMSize

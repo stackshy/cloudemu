@@ -91,6 +91,10 @@ type KVVaultInfo struct {
 // KVCreateModeRecover is the createMode that recovers a soft-deleted vault.
 const KVCreateModeRecover = "recover"
 
+// AzureReasonDeletedButRecoverable is the reason of a create whose name still
+// belongs to a soft-deleted object.
+const AzureReasonDeletedButRecoverable = "ObjectIsDeletedButRecoverable"
+
 // KVDeletedVault is a soft-deleted vault (Microsoft.KeyVault/deletedVaults),
 // held until it is recovered or purged. Vault.Properties carries the vault's
 // purge-protection setting.

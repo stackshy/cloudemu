@@ -88,6 +88,13 @@ opts := &arm.ClientOptions{
 client, _ := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
 ```
 
+A server built from `Drivers` like this one accepts any subscription id. To get
+the 404 `SubscriptionNotFound` ARM answers for an unknown subscription, set
+`Subscriptions: cp.Subscriptions` or build the server with
+`azureserver.NewFromProvider(cp)`, as `cloudemu serve` does. The subscriptions
+of `config.WithAccountID` and `config.WithAzureSubscriptions` exist from the
+start; `cp.Subscriptions.CreateSubscription(ctx, id)` adds one.
+
 ## Quick start (GCP)
 
 ```go
@@ -122,15 +129,19 @@ client, _ := gcpcompute.NewInstancesRESTClient(ctx, opts...)
 
 GCP resources are scoped to the project in the request path, as in real GCP, so
 the same name can exist in two projects. Pub/Sub, Secret Manager and IAM custom
-roles are scoped this way today. Resources created through the Go API,
-`--init-dir` seeds, and project-less state restored from an older snapshot
-belong to the configured project (`config.WithProjectID`, or `--project-id` on
-`cloudemu serve`, default `cloudemu-local`). Set it to the project your
-provider or SDK uses.
+roles are scoped this way today. Resources created through the Go API and
+`--init-dir` seeds belong to the configured project (`config.WithProjectID`,
+or `--project-id` on `cloudemu serve`, default `cloudemu-local`). Set it to the
+project your provider or SDK uses.
+
+A project has to exist, as in real GCP. That one and Google's public image
+projects do from the start. Name others with `config.WithGCPProjects("team-a")`
+or `--gcp-project team-a`, or create them through Resource Manager. A call in a
+project that does not exist, or that was deleted and not restored, is refused.
 
 ## Quick start (Databricks)
 
-The Azure server also speaks the `databricks-sdk-go` `WorkspaceClient` wire protocol. Wire the same `*databricks.Mock` into both `Databricks` (ARM workspace control plane) and `DatabricksDataPlane` (the `/api/2.x` workspace data plane).
+The Azure server also speaks the `databricks-sdk-go` `WorkspaceClient` wire protocol. Wire the same provider field (`cp.Databricks`) into both `Databricks` (ARM workspace control plane) and `DatabricksDataPlane` (the `/api/2.x` workspace data plane).
 
 ```go
 import (
@@ -160,6 +171,10 @@ w, _ := databricks.NewWorkspaceClient(&databricks.Config{
 // Real WorkspaceClient calls round-trip against the in-memory backend.
 w.InstancePools.Create(ctx, compute.CreateInstancePool{InstancePoolName: "pool-1"})
 ```
+
+Clusters, instance pools, jobs, runs, cluster policies, libraries, permissions, secrets, tokens, Git credentials, workspace files, DBFS files, repos, SQL warehouses, identities, pipelines and serving endpoints belong to one workspace. A request names its workspace by the host in `properties.workspaceUrl` (`adb-<id>.<n>.azuredatabricks.net`) or, on any other host, by the `X-Databricks-Azure-Workspace-Resource-Id` header. A named workspace that does not exist answers 404. A request that names none, as above, uses a default workspace that needs no ARM resource. Deleting a workspace deletes its data. In the Go API every `DataPlane` method takes `Workspace.WorkspaceID`, or `""` for the default workspace.
+
+Unity Catalog data belongs to a metastore, and a region has one. A new workspace joins the metastore of its region, so two workspaces of one region see the same catalogs and two of different regions do not. The first workspace of a region creates its metastore, `metastore_azure_<region>`; to name it yourself, create the metastore before the workspace. Deleting a workspace leaves the metastore and its catalogs in place.
 
 Region, credentials and tokens can be any dummy values. By default the server doesn't validate signatures or AAD tokens (see [Limitations](#limitations)).
 
@@ -250,7 +265,8 @@ The server is a small core with one plugin package per service under `server/`. 
 
 ```
 server/
-├── server.go                       # core: Handler interface + Server (~80 LOC)
+├── server.go                       # core: Handler interface + Server
+├── pipeline.go  gates.go           # the stages of a request and their adapters
 ├── wire/
 │   ├── wire.go                     # shared XML/JSON helpers
 │   ├── awsquery/                   # AWS query-protocol form decoder + XML envelope
@@ -286,31 +302,31 @@ Each handler implements a two-method interface:
 
 ```go
 type Handler interface {
-    Matches(r *http.Request) bool                    // detect by header/path/form
+    Routes() []server.Route                          // the requests it serves
     ServeHTTP(w http.ResponseWriter, r *http.Request)
 }
 ```
 
-`server.Server` goes through the registered handlers in order and dispatches to the first one that claims the request. A new service is one new package plus one `Register` call; the core doesn't change.
+`server.New` builds one router from the routes of all handlers and `server.Server` dispatches each request through it. A route matches on hosts, the SigV4 signing name, the `X-Amz-Target` prefix, the query `Version`, the ARM type, a path template, methods and query parameters, and the most specific route wins. `server.New` fails when two routes declare the same keys. A request no route claims gets the cloud's own not-implemented error. A new service is one new package plus one entry in its cloud's handler list; the core doesn't change.
 
 ### Protocol detection
 
-Each handler matches on a different signal, so dispatch within a provider is unambiguous:
+Each handler declares a different signal, so dispatch within a provider is unambiguous:
 
 | Handler | How it's detected |
 |---------|-------------------|
 | AWS DynamoDB | `X-Amz-Target: DynamoDB_20120810.*` header |
 | AWS SQS | `X-Amz-Target: AmazonSQS.*` header |
 | AWS MemoryDB | `X-Amz-Target: AmazonMemoryDB.*` header |
-| AWS Keyspaces | `X-Amz-Target: KeyspacesService.*` header, or `Smithy-Protocol: rpc-v2-cbor` on `/service/KeyspacesService/operation/*` (registered before CloudWatch) |
+| AWS Keyspaces | `X-Amz-Target: KeyspacesService.*` header, or `Smithy-Protocol: rpc-v2-cbor` on `/service/KeyspacesService/operation/*` |
 | AWS Lambda | URL prefix `/2015-03-31/functions` |
 | AWS EKS | URL prefix `/clusters` |
-| AWS RDS | Form-encoded POST whose `Action=` is a known RDS operation (registered before EC2) |
-| AWS Redshift | Form-encoded POST whose `Action=` is a known Redshift operation (registered before EC2) |
-| AWS EC2 | `Action=…` in URL query or `Content-Type: application/x-www-form-urlencoded` POST |
+| AWS RDS | Form-encoded POST whose `Action=` is a known RDS operation |
+| AWS Redshift | Form-encoded POST whose `Action=` is a known Redshift operation |
+| AWS EC2 | `Action=…` in URL query or `Content-Type: application/x-www-form-urlencoded` POST, unless signed for another service |
 | AWS CloudWatch | `Smithy-Protocol: rpc-v2-cbor` header (any other `/service/` path) |
 | AWS Bedrock | URL prefix `/foundation-models`, `/model-customization-jobs`, `/custom-models`, `/guardrails`, `/provisioned-model-throughput`, `/logging/modelinvocations`, `/tagResource`, `/untagResource`, `/listTagsForResource`, `/model-import-jobs`, `/model-copy-jobs`, `/evaluation-jobs`, `/evaluation-job/`, `/inference-profiles`, `/prompt-routers`, `/marketplace-model/endpoints`, `/automated-reasoning-policies`, `/create-foundation-model-agreement`, `/delete-foundation-model-agreement`, `/list-foundation-model-agreement-offers/`, `/foundation-model-availability/`, or bedrock-runtime `/model/{id}/{invoke,converse,converse-stream,invoke-with-response-stream,count-tokens}`, `/guardrail/{id}/version/{version}/apply`, and `/async-invoke` |
-| AWS Bedrock Agent | Runtime routes are registered before the control plane and the query-protocol fallback, so they match whatever the Content-Type (except the roots that are also valid S3 bucket names, `/sessions`, `/rerank` and `/optimize-prompt`, which are claimed only for requests signed for `bedrock` or unsigned JSON requests): `/agents/{id}/agentAliases/{a}/sessions/{s}/text` (InvokeAgent), POST `/agents/{sessionId}` without a trailing slash (InvokeInlineAgent), `/agents/{id}/agentAliases/{a}/memories`, `/knowledgebases/{id}/retrieve`, `/knowledgebases/{id}/datasources/{ds}/documents/{doc}/content`, `/retrieveAndGenerate[Stream]`, `/rerank`, `/generateQuery`, `/optimize-prompt`, `/agenticRetrieveStream`, `/sessions...`, `/flows/{id}/aliases/{a}[/executions...]`, `/flows/{id}/executions`, and `/tags/{bedrock session ARN}`. Everything else under `/agents`, `/knowledgebases`, `/flows`, `/prompts` is the control plane |
+| AWS Bedrock Agent | Runtime routes win over the control plane and the query-protocol fallback, so they match whatever the Content-Type (except the roots that are also valid S3 bucket names, `/sessions`, `/rerank` and `/optimize-prompt`, which are claimed only for requests signed for `bedrock` or unsigned JSON requests): `/agents/{id}/agentAliases/{a}/sessions/{s}/text` (InvokeAgent), POST `/agents/{sessionId}` without a trailing slash (InvokeInlineAgent), `/agents/{id}/agentAliases/{a}/memories`, `/knowledgebases/{id}/retrieve`, `/knowledgebases/{id}/datasources/{ds}/documents/{doc}/content`, `/retrieveAndGenerate[Stream]`, `/rerank`, `/generateQuery`, `/optimize-prompt`, `/agenticRetrieveStream`, `/sessions...`, `/flows/{id}/aliases/{a}[/executions...]`, `/flows/{id}/executions`, and `/tags/{bedrock session ARN}`. Everything else under `/agents`, `/knowledgebases`, `/flows`, `/prompts` is the control plane |
 | AWS S3 | Fallback (everything else REST-shaped) |
 | Azure (all ARM) | URL begins with `/subscriptions/{sub}` and matches `Microsoft.<Provider>/<Type>` |
 | Azure SQL | ARM provider `Microsoft.Sql` |
@@ -336,7 +352,7 @@ Each handler matches on a different signal, so dispatch within a provider is una
 | GCP GCS | Fallback (`/storage/v1/` and `/{bucket}/{object}` direct-media) |
 | **Kubernetes data plane** (shared across all 3 providers) | URL prefix `/k8s/{cluster-uid}/`. Registered on AWS, Azure, and GCP servers; cluster UID is the one minted by the matching control-plane handler on Create. |
 
-Registration order matters when handlers share a path prefix. `awsserver.New`, `azureserver.New` and `gcpserver.New` register the more specific handlers before the catch-alls (S3, Blob, GCS), so the first match is the right one.
+Services that share a path declare it as one route group, and the router asks the members in turn. The object stores (S3, Blob, GCS) declare catch-all routes, which the router tries last: a path-style storage URL can start with any bucket name. Handler order matters only for routes that are a plain predicate, such as the AWS query services.
 
 ## Coverage status
 
@@ -385,7 +401,7 @@ See [services.md §18](services.md#18-kubernetes) for the full resource list.
 
 AWS Bedrock covers the `bedrock` control plane (foundation models, customization jobs, custom models, guardrails with policy configs and versions, provisioned throughput, invocation logging, resource tagging, model import/copy/evaluation jobs, inference profiles, prompt routers, marketplace model endpoints, foundation-model agreements, and automated-reasoning policies) and the `bedrock-runtime` data plane (InvokeModel with family-aware response envelopes, Converse, streaming ConverseStream / InvokeModelWithResponseStream over `vnd.amazon.eventstream`, CountTokens, ApplyGuardrail, and async invoke).
 
-A separate AWS Bedrock Agent handler covers the `bedrock-agent` control plane (agents, knowledge bases, data sources, flows, prompts) and the `bedrock-agent-runtime` data plane (InvokeAgent streaming, Retrieve, RetrieveAndGenerate). Its runtime handler is registered before the control plane and only matches POST, so the two don't collide on the shared `/agents` and `/knowledgebases` roots. `bedrock-agent` covers only this core resource lifecycle and the runtime data plane. Agent versioning/aliases beyond basic create, action groups, and agent collaborators are not implemented yet.
+A separate AWS Bedrock Agent handler covers the `bedrock-agent` control plane (agents, knowledge bases, data sources, flows, prompts) and the `bedrock-agent-runtime` data plane (InvokeAgent streaming, Retrieve, RetrieveAndGenerate). Its runtime routes are more specific and only match POST, so the two don't collide on the shared `/agents` and `/knowledgebases` roots. `bedrock-agent` covers only this core resource lifecycle and the runtime data plane. Agent versioning/aliases beyond basic create, action groups, and agent collaborators are not implemented yet.
 
 Azure Databricks covers the `armdatabricks` ARM workspace resource and the `databricks-sdk-go` workspace data plane: clusters, instance pools, jobs and runs, cluster policies, libraries, permissions, secrets, tokens, git credentials, repos, DBFS, workspace notebooks/directories, SQL warehouses, pipelines, serving endpoints, SCIM identity, and Unity Catalog.
 
@@ -393,24 +409,41 @@ Bedrock caveats: long-running jobs (model customization, import and copy jobs; e
 
 ## Writing your own handler
 
-If you need a service we don't cover yet, implement the `server.Handler` interface in your own package and register it:
+If you need a service we don't cover yet, implement the `server.Handler` interface in your own package and build a server with it:
 
 ```go
 type MyHandler struct{ /* driver */ }
 
-func (*MyHandler) Matches(r *http.Request) bool {
-    // your detection logic
+func (*MyHandler) Routes() []server.Route {
+    return []server.Route{{Service: "myservice", Match: server.Match{Template: "/my/v1/things/{id?}"}}}
 }
 
 func (h *MyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
     // your logic
 }
 
-srv := server.New()
-srv.Register(&MyHandler{...})
+srv := server.MustNew(gates, &MyHandler{...})
 ```
 
-The `Handler` interface is the only contract; nothing needs to be registered in core CloudEmu. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
+`gates` is a `server.Gates`: the adapters behind the stages every request runs through (see [the request pipeline](architecture-details.md#request-pipeline)). There are no hooks to install on a server afterwards. For a server without authentication:
+
+```go
+gates := server.Gates{
+    Cloud: "aws", Clock: config.RealClock{}, Codec: myCodec{},
+    DefaultAuth:    "none",
+    Authenticators: map[server.AuthScheme]server.Authenticator{"none": myAuthenticator{}},
+    Admit:          server.NoAdmission{},
+    Scope:          myScope{},
+    Authorize:      server.AuthorizationNotModeled{Deferral: "D1-def-authz"},
+    Containers:     server.NoContainers{},
+    Locks:          server.NoLocks{},
+    Audit:          server.NoAudit{Deferral: "D1-def-audit"},
+}
+```
+
+An authenticator runs only when `EnforceAuth` is set.
+
+The `Handler` interface is the only contract; nothing needs to change in core CloudEmu. `server.New` returns an error instead of panicking when a gate is missing, a handler is nil or declares no routes, or two routes overlap. If the handler would be useful to others, a PR adding it under `server/<provider>/<service>` is welcome.
 
 ## Limitations
 

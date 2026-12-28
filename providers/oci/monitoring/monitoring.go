@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -50,7 +51,7 @@ const (
 type alarmRecord struct {
 	id             string
 	place          scope.Scope
-	spec           OCIAlarmSpec
+	spec           driver.OCIAlarmSpec
 	status         string
 	lifecycleState string
 	timeCreated    time.Time
@@ -64,19 +65,29 @@ type alarmRecord struct {
 
 // Mock is an in-memory mock implementation of the OCI Monitoring service.
 type Mock struct {
-	mu       sync.RWMutex
-	series   *memstore.Store[*metricSeries]
+	// mu makes an alarm's display-name check and the write after it one step.
+	mu sync.RWMutex
+	// evalMu makes reading an alarm's data and storing its new state one step,
+	// so a tick and a post cannot overwrite each other with an older answer.
+	evalMu   sync.Mutex
+	metrics  *metricstore.Store
 	alarms   *memstore.Store[*alarmRecord]
 	channels *memstore.Store[*driver.NotificationChannelInfo]
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Monitoring mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		series:   memstore.New[*metricSeries](),
-		alarms:   memstore.New[*alarmRecord](),
-		channels: memstore.New[*driver.NotificationChannelInfo](),
+		writes:   writes,
+		metrics:  metricstore.New(opts.Clock, metricstore.OCIMonitoringPolicy()),
+		alarms:   memstore.New[*alarmRecord](counted),
+		channels: memstore.New[*driver.NotificationChannelInfo](counted),
 		opts:     opts,
 	}
 }
@@ -92,7 +103,7 @@ func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) err
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*driver.MetricDataResult, error) {
-	metrics, err := m.SummarizeOCIMetrics(ctx, m.opts.CompartmentID, OCIMetricQuery{
+	metrics, err := m.SummarizeOCIMetrics(ctx, m.opts.CompartmentID, driver.OCIMetricQuery{
 		Namespace:  input.Namespace,
 		Query:      formatSelector(input.MetricName, input.Stat, input.Period, nil),
 		Dimensions: input.Dimensions,
@@ -109,7 +120,7 @@ func (m *Mock) GetMetricData(ctx context.Context, input driver.GetMetricInput) (
 // ListMetrics returns the metric names recorded under namespace in the default
 // compartment.
 func (m *Mock) ListMetrics(ctx context.Context, namespace string) ([]string, error) {
-	metrics, err := m.ListOCIMetrics(ctx, m.opts.CompartmentID, OCIMetricFilter{Namespace: namespace})
+	metrics, err := m.ListOCIMetrics(ctx, m.opts.CompartmentID, driver.OCIMetricFilter{Namespace: namespace})
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +151,7 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		return err
 	}
 
-	_, err = m.CreateOCIAlarm(ctx, OCIAlarmSpec{
+	_, err = m.CreateOCIAlarm(ctx, driver.OCIAlarmSpec{
 		DisplayName:     cfg.Name,
 		CompartmentID:   m.opts.CompartmentID,
 		Namespace:       cfg.Namespace,
@@ -215,7 +226,7 @@ func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.Alarm
 			continue
 		}
 
-		a := m.snapshot(rec)
+		a := rec.info()
 		if len(wanted) > 0 && !wanted[a.Spec.DisplayName] {
 			continue
 		}
@@ -233,7 +244,7 @@ func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) erro
 		return err
 	}
 
-	m.transition(a, ociStatus(state), reason)
+	m.transition(a.id, ociStatus(state), reason, m.opts.Clock.Now().UTC())
 
 	return nil
 }
@@ -256,7 +267,7 @@ func (m *Mock) CreateNotificationChannel(
 
 	m.channels.Set(ch.ID, ch)
 
-	return ch, nil
+	return ch.Clone(), nil
 }
 
 // DeleteNotificationChannel deletes the notification topic with the given OCID.
@@ -275,7 +286,7 @@ func (m *Mock) GetNotificationChannel(_ context.Context, id string) (*driver.Not
 		return nil, cerrors.Newf(cerrors.NotFound, "notification channel %q not found", id)
 	}
 
-	return ch, nil
+	return ch.Clone(), nil
 }
 
 // ListNotificationChannels returns every notification topic.
@@ -284,7 +295,7 @@ func (m *Mock) ListNotificationChannels(_ context.Context) ([]driver.Notificatio
 	out := make([]driver.NotificationChannelInfo, 0, len(all))
 
 	for _, ch := range all {
-		out = append(out, *ch)
+		out = append(out, *ch.Clone())
 	}
 
 	return out, nil
@@ -312,7 +323,7 @@ func (m *Mock) findByDisplayName(name string) (*alarmRecord, error) {
 	return rec, nil
 }
 
-func toAlarmInfo(a *OCIAlarm) driver.AlarmInfo {
+func toAlarmInfo(a *driver.OCIAlarm) driver.AlarmInfo {
 	cond, _ := parseQuery(a.Spec.Query)
 
 	return driver.AlarmInfo{

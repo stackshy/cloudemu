@@ -287,6 +287,7 @@ aws = cloudemu.NewAWS(
 | `WithRegion(region)` | `"us-east-1"` | Cloud region string |
 | `WithAccountID(id)` | `"123456789012"` | AWS account ID / Azure subscription ID |
 | `WithProjectID(id)` | `"mock-project"` | GCP project ID |
+| `WithGCPProjects(ids...)` | none | More GCP projects that exist from the start |
 | `WithLatency(d)` | `0` | Simulated latency added to all operations |
 
 ### Real-engine options (opt-in)

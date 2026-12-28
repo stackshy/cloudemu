@@ -13,16 +13,14 @@
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
-//
-// The /v2/ URL space is disjoint from the /v1/projects/ family (Firestore, IAM,
-// ...), /compute/v1/, and /dns/v1/, so registration order relative to them is
-// unconstrained. Registered before the GCS fallback for consistency.
 package cloudlogging
 
 import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -134,8 +132,8 @@ func parseBucketRoute(parent string, parts []string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims the logging.googleapis.com v2 URL space.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts the logging.googleapis.com v2 URL space.
+func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {
 	case entriesWrite, entriesList, resourceDescriptors:
 		return true
@@ -144,6 +142,22 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the Logging API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("logging", h.claims,
+		entriesWrite,
+		entriesList,
+		resourceDescriptors,
+
+		basePrefix+"{parentType}/{parent}/"+logsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+sinksCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+exclusionsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+metricsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+":"+verbCreateAsync,
+	))
 }
 
 // ServeHTTP routes on the path and method.

@@ -15,13 +15,13 @@
 package redisenterprise
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 )
 
 const (
@@ -32,42 +32,22 @@ const (
 	databaseArmType = clusterArmType + "/" + databaseSegment
 )
 
-// Store is the minimal redisEnterprise backend the handler needs.
-// *redisenterprise.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateCluster(
-		ctx context.Context, sub, rg, name, location string, in *redisenterprise.ClusterInput,
-	) (redisenterprise.Cluster, bool, error)
-	GetCluster(ctx context.Context, sub, rg, name string) (redisenterprise.Cluster, error)
-	DeleteCluster(ctx context.Context, sub, rg, name string) (bool, error)
-	ListClustersByResourceGroup(ctx context.Context, sub, rg string) ([]redisenterprise.Cluster, error)
-	ListClustersBySubscription(ctx context.Context, sub string) ([]redisenterprise.Cluster, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	CreateOrUpdateDatabase(
-		ctx context.Context, sub, rg, cluster, name string, in *redisenterprise.DatabaseInput,
-	) (redisenterprise.Database, bool, error)
-	GetDatabase(ctx context.Context, sub, rg, cluster, name string) (redisenterprise.Database, error)
-	DeleteDatabase(ctx context.Context, sub, rg, cluster, name string) (bool, error)
-	ListDatabasesByCluster(ctx context.Context, sub, rg, cluster string) ([]redisenterprise.Database, error)
-}
-
 // Handler serves Microsoft.Cache/redisEnterprise (and nested databases) ARM
 // requests.
 type Handler struct {
-	store Store
+	store driver.RedisEnterprise
 }
 
 // New returns a redisEnterprise handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.RedisEnterprise) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a redisEnterprise ARM URL. The provider and
+// claims reports whether r targets a redisEnterprise ARM URL. The provider and
 // type are matched case-insensitively; matching the redisEnterprise resource type
 // (not the shared Microsoft.Cache namespace) keeps this distinct from the standard
 // Azure Cache for Redis (Microsoft.Cache/redis) handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -75,6 +55,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, clusterType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, clusterType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -98,12 +83,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveCluster(w, r, &rp)
-}
-
-// PurgeResourceGroup deletes every redisEnterprise cluster and database under
-// sub/rg so a resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveCluster routes the top-level cluster surface.
@@ -254,7 +233,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	var (
-		items []redisenterprise.Cluster
+		items []driver.Cluster
 		err   error
 	)
 
@@ -410,8 +389,8 @@ func writeDatabaseErr(w http.ResponseWriter, err error) {
 // body. Pointer fields are carried through so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body merge on its
 // own.
-func clusterInputFromRequest(req *clusterRequest) redisenterprise.ClusterInput {
-	in := redisenterprise.ClusterInput{
+func clusterInputFromRequest(req *clusterRequest) driver.ClusterInput {
+	in := driver.ClusterInput{
 		Tags:     req.Tags,
 		Sku:      toDriverSku(req.Sku),
 		Zones:    req.Zones,
@@ -427,8 +406,8 @@ func clusterInputFromRequest(req *clusterRequest) redisenterprise.ClusterInput {
 
 // databaseInputFromRequest builds a database create/update Input from a request
 // body.
-func databaseInputFromRequest(req *databaseRequest) redisenterprise.DatabaseInput {
-	var in redisenterprise.DatabaseInput
+func databaseInputFromRequest(req *databaseRequest) driver.DatabaseInput {
+	var in driver.DatabaseInput
 
 	if req.Properties == nil {
 		return in

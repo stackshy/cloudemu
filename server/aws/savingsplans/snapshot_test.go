@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -66,13 +67,23 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 
 	id := aws.ToString(out.SavingsPlanId)
 
-	snap, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	srcServices, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persisttest.Save(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &snap); err != nil {
+	dstServices, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persisttest.Load(ctx, dstServices, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -81,9 +92,9 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 	}
 }
 
-// TestPlanIsAccountWide reads a plan through a provider of another region
-// that shares the account's global services, as the region mux builds it.
-func TestPlanIsAccountWide(t *testing.T) {
+// TestSavingsPlansCrossRegion reads a plan through a provider of another region
+// that shares the account's global services, as the RegionSet builds it.
+func TestSavingsPlansCrossRegion(t *testing.T) {
 	ctx := context.Background()
 	home := cloudemu.NewAWS()
 

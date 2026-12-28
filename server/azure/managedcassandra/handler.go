@@ -10,13 +10,9 @@
 package managedcassandra
 
 import (
-	"context"
-	"errors"
 	"net/http"
-	"sync"
-	"sync/atomic"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mcdriver "github.com/stackshy/cloudemu/v2/services/managedcassandra/driver"
 )
@@ -24,11 +20,6 @@ import (
 // Handler serves Microsoft.DocumentDB/cassandraClusters ARM requests.
 type Handler struct {
 	db mcdriver.ManagedCassandra
-
-	// invokeResults holds InvokeCommand outputs keyed by a synthetic operation
-	// id, consumed by the operationStatuses poll the SDK LRO issues.
-	invokeResults sync.Map // map[string]string
-	opCounter     atomic.Uint64
 }
 
 // New returns a Managed Cassandra handler backed by db.
@@ -36,30 +27,8 @@ func New(db mcdriver.ManagedCassandra) *Handler {
 	return &Handler{db: db}
 }
 
-// PurgeResourceGroup deletes every cluster in the resource group, with its
-// data centers, backing the resource-group cascade. Clusters record only their
-// resource group (single estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	clusters, err := h.db.ListClustersByResourceGroup(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for i := range clusters {
-		if err := h.db.DeleteCluster(ctx, clusters[i].ResourceGroup, clusters[i].Name); err != nil &&
-			!cerrors.IsNotFound(err) {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
-// Matches claims ARM Microsoft.DocumentDB/cassandraClusters paths, plus the
-// locations/operationStatuses paths its long-running actions poll.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM Microsoft.DocumentDB/cassandraClusters paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -69,8 +38,12 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	return rp.ResourceType == resourceType ||
-		(rp.ResourceType == resourceLocations && rp.SubResource == subOperationStatuses)
+	return rp.ResourceType == resourceType
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -78,12 +51,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll: .../locations/{loc}/operationStatuses/{id}.
-	if rp.ResourceType == resourceLocations {
-		h.operationStatus(w, r)
 		return
 	}
 

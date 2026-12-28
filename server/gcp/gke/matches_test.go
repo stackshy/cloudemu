@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	providergke "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gke "github.com/stackshy/cloudemu/v2/server/gcp/gke"
 )
 
@@ -21,7 +23,7 @@ func TestHandlerMatchesScopesOperationClaims(t *testing.T) {
 		config.WithRegion("us-central1"),
 		config.WithProjectID("demo"),
 	)
-	m := providergke.New(opts)
+	m := providergke.New(opts, operations.New(opts.Clock, operations.Limits{}))
 	h := gke.New(m)
 
 	_, op, err := m.CreateCluster(context.Background(), &providergke.CreateClusterInput{
@@ -49,8 +51,8 @@ func TestHandlerMatchesScopesOperationClaims(t *testing.T) {
 
 	for _, tc := range cases {
 		req, _ := http.NewRequest(tc.method, tc.path, http.NoBody)
-		if got := h.Matches(req); got != tc.want {
-			t.Errorf("%s: Matches(%s) = %v, want %v", tc.name, tc.path, got, tc.want)
+		if got := servetest.Claims(h, req); got != tc.want {
+			t.Errorf("%s: claims(%s) = %v, want %v", tc.name, tc.path, got, tc.want)
 		}
 	}
 }

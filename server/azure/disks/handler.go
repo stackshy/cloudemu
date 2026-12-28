@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -66,14 +67,19 @@ func New(c computedriver.Compute) *Handler {
 	return &Handler{compute: c}
 }
 
-// Matches returns true for ARM disks paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM disks paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && rp.ResourceType == resourceType
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on method and presence of a name segment.
@@ -335,7 +341,7 @@ func (h *Handler) writeDiskCreateResponse(
 		body.SKU = &diskSKU{Name: vol.VolumeType, Tier: req.SKU.Tier}
 	}
 
-	writeDiskAsync(w, r, rp.Subscription, "disk-create-"+rp.ResourceName, body)
+	writeDiskAsync(w, r, body)
 }
 
 // creationParams extracts the createOption and source resource id from the
@@ -427,7 +433,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeDiskAsync(w, r, rp.Subscription, "disk-delete-"+rp.ResourceName, nil)
+	writeDiskAsync(w, r, nil)
 }
 
 // findDiskByName looks up a volume by its ARM-tagged name.
@@ -452,31 +458,6 @@ func findDiskByName(ctx context.Context, c computedriver.Compute, resourceGroup,
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "disk %s not found", name)
-}
-
-// writeDiskAsync replies 202 + Azure-AsyncOperation header. Optionally
-// returns a JSON body for ops that the SDK reads (e.g. CreateOrUpdate body).
-func writeDiskAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Compute/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-
-	if body != nil {
-		azurearm.WriteJSON(w, http.StatusAccepted, body)
-		return
-	}
-
-	w.WriteHeader(http.StatusAccepted)
 }
 
 // toDiskResponse maps a driver VolumeInfo to an ARM disk JSON body.
@@ -685,4 +666,17 @@ func stripInternalDiskTags(in map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// writeDiskAsync answers 202 with the poll URLs of the operation, and body when
+// it is not nil.
+func writeDiskAsync(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body != nil {
+		azurearm.WriteJSON(w, http.StatusAccepted, body)
+		return
+	}
+
+	w.WriteHeader(http.StatusAccepted)
 }

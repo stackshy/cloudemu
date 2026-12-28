@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -39,7 +40,7 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 func newFactory(t *testing.T) *armcosmos.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 
@@ -376,7 +377,7 @@ func TestSDKTypedErrorsAndStart(t *testing.T) {
 }
 
 func TestMalformedBodyRejected(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 

@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
@@ -46,7 +47,7 @@ type changeTagsForResourceResponse struct {
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
 	tagger, ok := h.dns.(resourceTagger)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidInput", "tagging not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTaggingUnsupported, "tagging not supported"))
 		return
 	}
 
@@ -119,12 +120,12 @@ func (h *Handler) taggedResourceExists(w http.ResponseWriter, r *http.Request, a
 // resource id, or a method other than GET and POST.
 func (h *Handler) writeTagsFailure(w http.ResponseWriter, a *opArgs) {
 	if _, ok := h.dns.(resourceTagger); !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidInput", "tagging not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTaggingUnsupported, "tagging not supported"))
 		return
 	}
 
 	if a.id == "" {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "resource id is required")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "resource id is required"))
 		return
 	}
 

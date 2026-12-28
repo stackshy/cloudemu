@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -21,11 +19,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type ssmSnapshot struct {
 	Params map[string]*paramSnapshot `json:"params,omitempty"`
 	// CommandHistory holds every Run Command send.
-	CommandHistory json.RawMessage `json:"commandHistory,omitempty"`
-	// Commands is the per-invocation form older snapshots used. It is only
-	// read.
-	Commands json.RawMessage            `json:"commands,omitempty"`
-	Settings map[string]settingSnapshot `json:"settings,omitempty"`
+	CommandHistory json.RawMessage            `json:"commandHistory,omitempty"`
+	Settings       map[string]settingSnapshot `json:"settings,omitempty"`
 	// Documents holds the customer SSM documents keyed by name.
 	Documents map[string]*documentSnapshot `json:"documents,omitempty"`
 }
@@ -67,9 +62,9 @@ type versionSnapshot struct {
 	Policies       []policySnapshot `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SSM holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SSM holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ssmSnapshot{
 		Params: m.snapshotParams(), Settings: m.snapshotSettings(), Documents: m.snapshotDocuments(),
 	}
@@ -84,7 +79,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.CommandHistory = cmds
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotParams() map[string]*paramSnapshot {
@@ -95,7 +90,6 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 	out := make(map[string]*paramSnapshot, m.params.Len())
 
 	for name, p := range m.params.All() {
-		p.mu.RLock()
 		ps := &paramSnapshot{
 			Name: p.name, Description: p.description, Tier: p.tier,
 			Latest: p.latest, Tags: p.tags,
@@ -108,7 +102,6 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 				AllowedPattern: v.allowedPattern, Policies: snapshotPolicies(v.policies),
 			})
 		}
-		p.mu.RUnlock()
 
 		out[name] = ps
 	}
@@ -118,9 +111,9 @@ func (m *Mock) snapshotParams() map[string]*paramSnapshot {
 
 // Restore rebuilds the mock's state under the original identities: every
 // parameter name and version number is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ssmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ssm: parse snapshot: %w", err)
 	}
 
@@ -152,60 +145,20 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	return m.restoreCommands(snap.CommandHistory, snap.Commands)
+	return m.restoreCommands(snap.CommandHistory)
 }
 
-// legacyInvocation is one entry of the per-invocation command form older
-// snapshots used.
-type legacyInvocation struct {
-	CommandID    string
-	InstanceID   string
-	DocumentName string
-}
-
-// restoreCommands loads the command history, converting the older
-// per-invocation form into finished commands.
-func (m *Mock) restoreCommands(history, legacy json.RawMessage) error {
-	m.cmdMu.Lock()
-	defer m.cmdMu.Unlock()
-
-	if len(history) > 0 {
-		if err := m.commands.LoadSnapshot(history); err != nil {
-			return fmt.Errorf("ssm: restore commands: %w", err)
-		}
-	}
-
-	if len(legacy) == 0 {
+// restoreCommands loads the command history.
+func (m *Mock) restoreCommands(history json.RawMessage) error {
+	if len(history) == 0 {
 		return nil
 	}
 
-	var old map[string]legacyInvocation
-	if err := json.Unmarshal(legacy, &old); err != nil {
+	m.cmdMu.Lock()
+	defer m.cmdMu.Unlock()
+
+	if err := m.commands.LoadSnapshot(history); err != nil {
 		return fmt.Errorf("ssm: restore commands: %w", err)
-	}
-
-	keys := make([]string, 0, len(old))
-	for k := range old {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
-	for _, k := range keys {
-		inv := old[k]
-
-		rec, ok := m.commands.Get(inv.CommandID)
-		if !ok {
-			rec = &commandRecord{Command: ssmdriver.Command{
-				CommandID: inv.CommandID, DocumentName: inv.DocumentName, DocumentVersion: versionDefault,
-				RequestedDateTime: m.opts.Clock.Now(), MaxConcurrency: defaultMaxConcurrency,
-				MaxErrors: defaultMaxErrors, TimeoutSeconds: defaultCommandTimeout,
-			}}
-			m.commands.Set(inv.CommandID, rec)
-		}
-
-		rec.Command.InstanceIDs = append(rec.Command.InstanceIDs, inv.InstanceID)
-		rec.Invocations = append(rec.Invocations, &invocationRecord{InstanceID: inv.InstanceID, OutputWritten: true})
 	}
 
 	return nil

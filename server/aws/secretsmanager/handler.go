@@ -9,12 +9,12 @@ package secretsmanager
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -114,10 +114,12 @@ func New(s secretsdriver.Secrets) *Handler {
 	return h
 }
 
-// Matches returns true for Secrets Manager-shaped requests, identified by an
-// X-Amz-Target header of "secretsmanager.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "secretsmanager"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Secrets Manager operations based on X-Amz-Target.
@@ -130,7 +132,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown Secrets Manager operation: "+op)
 }
 
@@ -145,35 +147,6 @@ const (
 		"Check that the KMS key is available, enabled, and not in an invalid state."
 )
 
-// writeErr maps canonical cloudemu errors to Secrets Manager JSON error
-// responses. Secrets Manager returns errors as HTTP 400 with a "__type" body
-// the SDK maps to a typed exception.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case errors.Is(err, secretsdriver.ErrDecryptionFailure):
-		// A secret whose KMS key is disabled/pending deletion can't be read;
-		// real Secrets Manager answers the dedicated DecryptionFailure
-		// exception, not the generic FailedPrecondition mapping below.
-		wire.WriteJSONError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
-	case errors.Is(err, secretsdriver.ErrEncryptionFailure):
-		wire.WriteJSONError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceError", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "secretsmanager" }
+func (*Handler) IAMService() string { return signingName }

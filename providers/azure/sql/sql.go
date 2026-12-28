@@ -1,6 +1,6 @@
 // Package sql provides an in-memory mock of Microsoft.Sql (Azure SQL
 // Database). It implements relationaldb/driver.RelationalDB so the same
-// backend serves both the portable API (relationaldb.DB) and the SDK-compat
+// backend serves both the typed Go API and the SDK-compat
 // HTTP layer.
 //
 // Mapping into the relationaldb shape:
@@ -29,11 +29,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -61,6 +63,8 @@ var (
 
 // Mock is the in-memory Azure SQL implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
 	// clusters key = server name
@@ -103,26 +107,32 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure SQL mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		clusters:         memstore.New[rdsdriver.Cluster](),
-		instances:        memstore.New[rdsdriver.Instance](),
-		snapshots:        memstore.New[rdsdriver.Snapshot](),
-		firewallRules:    memstore.New[rdsdriver.FirewallRule](),
-		vnetRules:        memstore.New[rdsdriver.VNetRule](),
-		elasticPools:     memstore.New[rdsdriver.ElasticPool](),
-		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](),
-		aadAdmins:        memstore.New[rdsdriver.AADAdmin](),
-		databases:        memstore.New[rdsdriver.Database](),
-		tde:              memstore.New[rdsdriver.TransparentDataEncryption](),
-		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](),
-		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](),
-		connPolicies:     memstore.New[string](),
-		managedInstances: memstore.New[rdsdriver.ManagedInstance](),
-		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](),
+		writes:           writes,
+		clusters:         memstore.New[rdsdriver.Cluster](counted),
+		instances:        memstore.New[rdsdriver.Instance](counted),
+		snapshots:        memstore.New[rdsdriver.Snapshot](counted),
+		firewallRules:    memstore.New[rdsdriver.FirewallRule](counted),
+		vnetRules:        memstore.New[rdsdriver.VNetRule](counted),
+		elasticPools:     memstore.New[rdsdriver.ElasticPool](counted),
+		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](counted),
+		aadAdmins:        memstore.New[rdsdriver.AADAdmin](counted),
+		databases:        memstore.New[rdsdriver.Database](counted),
+		tde:              memstore.New[rdsdriver.TransparentDataEncryption](counted),
+		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](counted),
+		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](counted),
+		connPolicies:     memstore.New[string](counted),
+		managedInstances: memstore.New[rdsdriver.ManagedInstance](counted),
+		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](counted),
 		instSettle:       settle.NewSet(),
 		dbSettle:         settle.NewSet(),
 		opts:             opts,
@@ -421,7 +431,11 @@ func (m *Mock) ModifyInstance(
 }
 
 // DeleteInstance removes a database.
-func (m *Mock) DeleteInstance(_ context.Context, id string) error {
+func (m *Mock) DeleteInstance(ctx context.Context, id string) (err error) {
+	server, name := m.serverOf(id)
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -617,7 +631,10 @@ func (m *Mock) ModifyCluster(
 
 // DeleteCluster removes a server. Real Azure cascade-deletes child databases;
 // the mock matches that behavior so tests don't have to manually clean up.
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, id string) (err error) {
+	at := m.serverScope(id)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers", id)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -631,20 +648,20 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every logical server recorded under the resource
+// Purge deletes every logical server recorded under the resource
 // group, cascading to its databases, firewall and vnet rules, elastic pools,
 // failover groups, AAD admin, TDE and retention policies and connection
 // policy, and every managed instance with its databases. It backs the ARM
 // resource-group delete cascade. An unscoped server or instance is never
 // selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.purgeManagedInstancesLocked(subscription, resourceGroup)
+	m.purgeManagedInstancesLocked(in.Subscription, in.ResourceGroup)
 
 	for _, id := range m.clusters.Keys() {
-		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(subscription, resourceGroup) {
+		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.deleteClusterLocked(id, &cluster)
 		}
 	}

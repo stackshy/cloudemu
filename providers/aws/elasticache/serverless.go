@@ -10,7 +10,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -219,7 +218,7 @@ func (m *Mock) CreateServerlessCache(ctx context.Context, cfg *cachedriver.Serve
 		}
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	sc := m.buildServerless(cfg, name, engine, region)
 
 	m.serverless.Set(name, sc)

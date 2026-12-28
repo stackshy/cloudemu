@@ -62,10 +62,12 @@ func (m *Mock) flushOutputs(ctx context.Context, now time.Time) bool {
 
 	m.cmdMu.Lock()
 
-	for _, r := range m.commands.All() {
+	for id, r := range m.commands.All() {
 		if r.Command.OutputS3BucketName == "" {
 			continue
 		}
+
+		var done []int
 
 		for i, inv := range r.Invocations {
 			if inv.OutputWritten {
@@ -77,13 +79,23 @@ func (m *Mock) flushOutputs(ctx context.Context, now time.Time) bool {
 				continue
 			}
 
-			inv.OutputWritten = true
+			done = append(done, i)
 
 			for _, step := range r.Steps {
 				writes = append(writes, outputWrite{
 					bucket: r.Command.OutputS3BucketName, key: r.outputFolder(inv.InstanceID, step) + "/stdout",
 				})
 			}
+		}
+
+		if len(done) > 0 {
+			_, _ = m.commands.Mutate(id, func(p **commandRecord) error {
+				for _, i := range done {
+					(*p).Invocations[i].OutputWritten = true
+				}
+
+				return nil
+			})
 		}
 	}
 

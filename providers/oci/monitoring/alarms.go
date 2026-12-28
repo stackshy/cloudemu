@@ -7,48 +7,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// OCIAlarmSpec describes an OCI alarm, whose condition is a single query string
-// rather than the portable metric/threshold pair.
-type OCIAlarmSpec struct {
-	DisplayName                string
-	CompartmentID              string
-	MetricCompartmentID        string
-	Namespace                  string
-	ResourceGroup              string
-	Query                      string
-	Resolution                 string
-	PendingDuration            string
-	Severity                   string
-	Body                       string
-	MessageFormat              string
-	RepeatNotificationDuration string
-	Destinations               []string
-	FreeformTags               map[string]string
-	DefinedTags                map[string]map[string]any
-	IsEnabled                  bool
-}
-
-// OCIAlarm is a stored alarm with its generated identity and current status.
-type OCIAlarm struct {
-	ID             string
-	Spec           OCIAlarmSpec
-	Status         string // "FIRING", "OK" or "SUSPENDED"
-	LifecycleState string
-	TimeCreated    time.Time
-	TimeUpdated    time.Time
-	TimeTriggered  time.Time
-}
-
 // CreateOCIAlarm creates a compartment-scoped alarm and returns it.
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
-func (m *Mock) CreateOCIAlarm(_ context.Context, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (m *Mock) CreateOCIAlarm(_ context.Context, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
@@ -57,7 +27,7 @@ func (m *Mock) CreateOCIAlarm(_ context.Context, spec OCIAlarmSpec) (*OCIAlarm, 
 	rec := &alarmRecord{
 		id:             idgen.OCID("alarm", m.opts.Realm, m.opts.OCIRegion()),
 		place:          scope.Scope{Compartment: spec.CompartmentID},
-		spec:           spec,
+		spec:           spec.Clone(),
 		status:         StatusOK,
 		lifecycleState: lifecycleActive,
 		timeCreated:    now,
@@ -68,9 +38,7 @@ func (m *Mock) CreateOCIAlarm(_ context.Context, spec OCIAlarmSpec) (*OCIAlarm, 
 		return nil, err
 	}
 
-	m.evaluateAlarm(rec)
-
-	return m.snapshot(rec), nil
+	return m.evaluated(rec).info(), nil
 }
 
 // insertAlarm stores an alarm unless its compartment already holds its display
@@ -91,7 +59,7 @@ func (m *Mock) insertAlarm(rec *alarmRecord) error {
 }
 
 // checkNameFree reports a display name an alarm other than rec already holds in
-// rec's compartment. The caller holds m.mu, so specs are read directly.
+// rec's compartment. The caller holds m.mu until it has stored the name.
 func (m *Mock) checkNameFree(rec *alarmRecord, name string) error {
 	for _, other := range m.alarms.SortedValues() {
 		if other.id == rec.id || other.place.Compartment != rec.place.Compartment {
@@ -108,30 +76,30 @@ func (m *Mock) checkNameFree(rec *alarmRecord, name string) error {
 }
 
 // GetOCIAlarm returns the alarm with the given OCID.
-func (m *Mock) GetOCIAlarm(_ context.Context, id string) (*OCIAlarm, error) {
+func (m *Mock) GetOCIAlarm(_ context.Context, id string) (*driver.OCIAlarm, error) {
 	rec, ok := m.alarms.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "alarm %q not found", id)
+		return nil, alarmNotFound(id)
 	}
 
-	return m.snapshot(rec), nil
+	return rec.info(), nil
 }
 
 // ListOCIAlarms returns the alarms in a compartment, ordered by OCID.
-func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*OCIAlarm, error) {
+func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*driver.OCIAlarm, error) {
 	if compartmentID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
 	want := scope.Scope{Compartment: compartmentID}
-	out := make([]*OCIAlarm, 0)
+	out := make([]*driver.OCIAlarm, 0)
 
 	for _, rec := range m.alarms.SortedValues() {
 		if !rec.place.Matches(want) {
 			continue
 		}
 
-		out = append(out, m.snapshot(rec))
+		out = append(out, rec.info())
 	}
 
 	return out, nil
@@ -141,48 +109,61 @@ func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*OCIAla
 // create time, as it is in real OCI.
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
-func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec OCIAlarmSpec) (*OCIAlarm, error) {
+func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
 	rec, ok := m.alarms.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "alarm %q not found", id)
+		return nil, alarmNotFound(id)
 	}
 
-	spec.CompartmentID = m.specOf(rec).CompartmentID
+	spec.CompartmentID = rec.spec.CompartmentID
 	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
 
-	if err := m.applySpec(rec, &spec); err != nil {
+	updated, err := m.applySpec(rec, &spec)
+	if err != nil {
 		return nil, err
 	}
 
-	m.evaluateAlarm(rec)
-
-	return m.snapshot(rec), nil
+	return m.evaluated(updated).info(), nil
 }
 
 // applySpec replaces an alarm's definition under one lock, refusing a display
 // name another alarm in the compartment holds. That is the rule create
 // enforces, so an update cannot make the duplicate create refuses.
-func (m *Mock) applySpec(rec *alarmRecord, spec *OCIAlarmSpec) error {
+func (m *Mock) applySpec(rec *alarmRecord, spec *driver.OCIAlarmSpec) (*alarmRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.checkNameFree(rec, spec.DisplayName); err != nil {
-		return err
+		return nil, err
 	}
 
-	rec.spec = *spec
-	rec.timeUpdated = m.opts.Clock.Now().UTC()
-	rec.breachSince = time.Time{} // A new condition starts a new pending window.
+	var updated *alarmRecord
 
-	return nil
+	if !m.alarms.Update(rec.id, func(next *alarmRecord) *alarmRecord {
+		next.spec = spec.Clone()
+		next.timeUpdated = m.opts.Clock.Now().UTC()
+		next.breachSince = time.Time{} // A new condition starts a new pending window.
+		updated = next
+
+		return next
+	}) {
+		return nil, alarmNotFound(rec.id)
+	}
+
+	return updated, nil
+}
+
+// alarmNotFound reports an alarm OCID that names nothing.
+func alarmNotFound(id string) error {
+	return cerrors.Newf(cerrors.NotFound, "alarm %q not found", id)
 }
 
 // DeleteOCIAlarm deletes the alarm with the given OCID.
 func (m *Mock) DeleteOCIAlarm(_ context.Context, id string) error {
 	if !m.alarms.Delete(id) {
-		return cerrors.Newf(cerrors.NotFound, "alarm %q not found", id)
+		return alarmNotFound(id)
 	}
 
 	return nil
@@ -192,11 +173,8 @@ func (m *Mock) DeleteOCIAlarm(_ context.Context, id string) error {
 func (m *Mock) OCIAlarmHistory(_ context.Context, id string, limit int) ([]driver.AlarmHistoryEntry, error) {
 	rec, ok := m.alarms.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "alarm %q not found", id)
+		return nil, alarmNotFound(id)
 	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 
 	entries := append([]driver.AlarmHistoryEntry(nil), rec.history...)
 	if limit > 0 && len(entries) > limit {
@@ -206,97 +184,163 @@ func (m *Mock) OCIAlarmHistory(_ context.Context, id string, limit int) ([]drive
 	return entries, nil
 }
 
+// Tick evaluates every alarm at now and applies the metric retention, also to
+// series nothing reads. Real OCI evaluates an alarm once a minute, so its
+// pending duration passes without new data. It reports whether any of that
+// changed state.
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	now = now.UTC()
+	changed := false
+
+	for id := range m.alarms.All() {
+		if m.evaluate(id, now) {
+			changed = true
+		}
+	}
+
+	return m.metrics.Compact(now) || changed
+}
+
+// TickPhase runs the alarms after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
+
 // evaluateAlarms re-evaluates every alarm watching metrics in a compartment.
-func (m *Mock) evaluateAlarms(compartmentID string) {
-	for _, rec := range m.alarms.SortedValues() {
-		spec := m.specOf(rec)
-		if spec.MetricCompartmentID == compartmentID {
-			m.evaluate(rec, &spec)
+func (m *Mock) evaluateAlarms(compartmentID string, now time.Time) {
+	for id, rec := range m.alarms.All() {
+		if rec.spec.MetricCompartmentID == compartmentID {
+			m.evaluate(id, now)
 		}
 	}
 }
 
-// evaluateAlarm re-evaluates one alarm against its current definition.
-func (m *Mock) evaluateAlarm(rec *alarmRecord) {
-	spec := m.specOf(rec)
-	m.evaluate(rec, &spec)
+// evaluated re-evaluates one alarm and returns it as it is afterwards.
+func (m *Mock) evaluated(rec *alarmRecord) *alarmRecord {
+	m.evaluate(rec.id, m.opts.Clock.Now().UTC())
+
+	if cur, ok := m.alarms.Get(rec.id); ok {
+		return cur
+	}
+
+	return rec
 }
 
-// evaluate compares a spec's query against the samples in its window and records
-// any status change. The spec is passed in rather than read off rec because
-// PostMetricData evaluates outside m.mu, where a concurrent update races it.
-func (m *Mock) evaluate(rec *alarmRecord, spec *OCIAlarmSpec) {
+// evaluate compares an alarm's query against the data in its window at now and
+// records any status change. An alarm without data keeps its status. It reports
+// whether the alarm changed.
+func (m *Mock) evaluate(id string, now time.Time) bool {
+	m.evalMu.Lock()
+	defer m.evalMu.Unlock()
+
+	rec, ok := m.alarms.Get(id)
+	if !ok {
+		return false
+	}
+
+	if !rec.spec.IsEnabled {
+		return m.transition(id, StatusSuspended, "Alarm is disabled", now)
+	}
+
+	matched, known := m.queryMatches(&rec.spec, now)
+
+	switch {
+	case !known:
+		return false
+	case !matched:
+		cleared := m.clearBreach(id)
+
+		return m.transition(id, StatusOK, "Alarm query did not match", now) || cleared
+	case m.breaching(id, now, pendingOf(rec.spec.PendingDuration)):
+		return m.transition(id, StatusFiring, "Alarm query matched", now) || rec.breachSince.IsZero()
+	default:
+		return rec.breachSince.IsZero()
+	}
+}
+
+// queryMatches reports whether an alarm's condition holds at now. known is false
+// when its window has no data. The window ends with now and starts on a whole
+// minute, as the stored data does.
+func (m *Mock) queryMatches(spec *driver.OCIAlarmSpec, now time.Time) (matched, known bool) {
 	cond, err := parseQuery(spec.Query)
 	if err != nil {
-		return
+		return false, false
 	}
 
-	if !spec.IsEnabled {
-		m.transition(rec, StatusSuspended, "Alarm is disabled")
-		return
-	}
-
-	end := m.opts.Clock.Now().UTC()
-	filter := OCIMetricFilter{
+	interval := max(cond.interval, minResolution)
+	filter := driver.OCIMetricFilter{
 		Namespace:     spec.Namespace,
 		ResourceGroup: spec.ResourceGroup,
 		Name:          cond.metricName,
 	}
 
-	var values []float64
+	var data []driver.MetricDatum
 
 	for _, s := range m.selectSeries(spec.MetricCompartmentID, filter, cond.dimensions) {
-		values = append(values, valuesIn(m.pointsOf(s), end.Add(-cond.interval), end, true)...)
+		// The end of a read is exclusive.
+		data = append(data, m.metrics.Query(s.key, now.Add(-interval).Truncate(minResolution), now.Add(1), interval)...)
 	}
 
-	if len(values) == 0 {
-		return
-	}
+	value, known := alarmeval.StatValue(data, cond.stat)
 
-	if compare(computeStat(values, cond.stat), cond.threshold, cond.operator) {
-		if m.breaching(rec, end, pendingOf(spec.PendingDuration)) {
-			m.transition(rec, StatusFiring, "Alarm query matched")
-		}
-
-		return
-	}
-
-	m.clearBreach(rec)
-	m.transition(rec, StatusOK, "Alarm query did not match")
+	return known && compare(value, cond.threshold, cond.operator), known
 }
 
 // breaching records when a breach was first seen and reports whether it has
 // since persisted for the alarm's pending duration, which real OCI requires
 // before an alarm fires.
-func (m *Mock) breaching(rec *alarmRecord, now time.Time, pending time.Duration) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) breaching(id string, now time.Time, pending time.Duration) bool {
+	fires := false
 
-	if rec.breachSince.IsZero() {
-		rec.breachSince = now
-	}
+	m.alarms.Update(id, func(rec *alarmRecord) *alarmRecord {
+		if rec.breachSince.IsZero() {
+			rec.breachSince = now
+		}
 
-	return now.Sub(rec.breachSince) >= pending
+		fires = now.Sub(rec.breachSince) >= pending
+
+		return rec
+	})
+
+	return fires
 }
 
-// clearBreach forgets a breach the alarm has recovered from.
-func (m *Mock) clearBreach(rec *alarmRecord) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	rec.breachSince = time.Time{}
-}
-
-// transition records a status change and its history entry.
-func (m *Mock) transition(rec *alarmRecord, status, reason string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if rec.status == status {
-		return
+// clearBreach forgets a breach the alarm has recovered from. It reports whether
+// there was one.
+func (m *Mock) clearBreach(id string) bool {
+	if rec, ok := m.alarms.Get(id); !ok || rec.breachSince.IsZero() {
+		return false
 	}
 
-	now := m.opts.Clock.Now().UTC()
+	return m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
+		edit.breachSince = time.Time{}
+
+		return edit
+	})
+}
+
+// transition records a status change at now and its history entry. It reports
+// whether the status changed.
+func (m *Mock) transition(id, status, reason string, now time.Time) bool {
+	if rec, ok := m.alarms.Get(id); !ok || rec.status == status {
+		return false
+	}
+
+	changed := false
+
+	m.alarms.Update(id, func(edit *alarmRecord) *alarmRecord {
+		if edit.status != status {
+			edit.moveTo(status, reason, now)
+
+			changed = true
+		}
+
+		return edit
+	})
+
+	return changed
+}
+
+// moveTo changes an alarm's status at now and adds the history entry.
+func (rec *alarmRecord) moveTo(status, reason string, now time.Time) {
 	rec.history = append(rec.history, driver.AlarmHistoryEntry{
 		AlarmName: rec.spec.DisplayName,
 		Timestamp: now,
@@ -316,7 +360,7 @@ func (m *Mock) transition(rec *alarmRecord, status, reason string) {
 // lookupByName returns the alarm with a display name in a compartment.
 func (m *Mock) lookupByName(compartmentID, name string) *alarmRecord {
 	for _, rec := range m.alarms.SortedValues() {
-		if rec.place.Compartment == compartmentID && m.specOf(rec).DisplayName == name {
+		if rec.place.Compartment == compartmentID && rec.spec.DisplayName == name {
 			return rec
 		}
 	}
@@ -324,22 +368,11 @@ func (m *Mock) lookupByName(compartmentID, name string) *alarmRecord {
 	return nil
 }
 
-// specOf copies an alarm's definition out from under the mutation lock.
-func (m *Mock) specOf(rec *alarmRecord) OCIAlarmSpec {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return rec.spec
-}
-
-// snapshot copies an alarm out from under the mutation lock.
-func (m *Mock) snapshot(rec *alarmRecord) *OCIAlarm {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return &OCIAlarm{
+// info copies a stored alarm for a caller.
+func (rec *alarmRecord) info() *driver.OCIAlarm {
+	return &driver.OCIAlarm{
 		ID:             rec.id,
-		Spec:           rec.spec,
+		Spec:           rec.spec.Clone(),
 		Status:         rec.status,
 		LifecycleState: rec.lifecycleState,
 		TimeCreated:    rec.timeCreated,
@@ -349,7 +382,7 @@ func (m *Mock) snapshot(rec *alarmRecord) *OCIAlarm {
 }
 
 // validateSpec rejects an alarm OCI would reject and fills its defaults.
-func validateSpec(spec *OCIAlarmSpec) error {
+func validateSpec(spec *driver.OCIAlarmSpec) error {
 	switch {
 	case spec.DisplayName == "":
 		return cerrors.New(cerrors.InvalidArgument, "displayName is required")
@@ -371,7 +404,7 @@ func validateSpec(spec *OCIAlarmSpec) error {
 }
 
 // applyDefaults fills the alarm fields OCI supplies when a caller omits them.
-func applyDefaults(spec *OCIAlarmSpec) {
+func applyDefaults(spec *driver.OCIAlarmSpec) {
 	if spec.MetricCompartmentID == "" {
 		spec.MetricCompartmentID = spec.CompartmentID
 	}
@@ -390,7 +423,7 @@ func applyDefaults(spec *OCIAlarmSpec) {
 }
 
 // validateFields checks the alarm values OCI constrains to an enum or a format.
-func validateFields(spec *OCIAlarmSpec) error {
+func validateFields(spec *driver.OCIAlarmSpec) error {
 	if !slices.Contains(severities(), spec.Severity) {
 		return cerrors.Newf(cerrors.InvalidArgument, "severity %q must be one of %s",
 			spec.Severity, strings.Join(severities(), ", "))
@@ -424,8 +457,8 @@ func alarmDuration(raw string) time.Duration {
 }
 
 // pendingOf reads OCI's pendingDuration, an ISO-8601 duration such as PT5M. An
-// absent one fires on the first breach: this mock evaluates on PostMetricData
-// rather than on a timer, so OCI's PT1M default would never elapse on its own.
+// absent one fires on the first breach, so a program that uses the Go API without
+// ticks sees its alarm fire on the datapoint that breaches it.
 // An unreadable one never reaches here; validateFields rejects it at create.
 func pendingOf(raw string) time.Duration {
 	pending, _ := parsePending(raw)

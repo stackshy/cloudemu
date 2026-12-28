@@ -15,6 +15,80 @@ OCI's `secrets` service · portable interface `driver.Secrets` · [OCI index](./
 | `ListSecrets` |  |
 | `PutSecretValue` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### OCICrypto
+
+OCICrypto is an optional capability: the crypto endpoint of an OCI vault.
+
+| Operation | Description |
+| --- | --- |
+| `Decrypt` |  |
+| `Encrypt` |  |
+| `GenerateDataKey` |  |
+| `Sign` |  |
+| `Verify` | Verify reports whether signature is valid; a mismatch is not an error. |
+
+### OCIKeys
+
+OCIKeys is an optional capability: the master encryption keys of an OCI
+
+| Operation | Description |
+| --- | --- |
+| `CancelKeyDeletion` |  |
+| `CancelKeyVersionDeletion` |  |
+| `ChangeKeyCompartment` |  |
+| `CreateKey` |  |
+| `CreateKeyVersion` | CreateKeyVersion rotates a key: the new version becomes its current one. |
+| `DisableKey` |  |
+| `EnableKey` |  |
+| `GetKey` |  |
+| `GetKeyVersion` |  |
+| `KeyVaultID` | KeyVaultID returns the vault that holds a key. The wire layer uses it to |
+| `ListKeyVersions` |  |
+| `ListKeys` |  |
+| `ScheduleKeyDeletion` | ScheduleKeyDeletion schedules a key for deletion at the RFC 3339 time |
+| `ScheduleKeyVersionDeletion` |  |
+| `UpdateKey` |  |
+
+### OCISecrets
+
+OCISecrets is an optional capability: secrets as OCI Vault models them. The
+
+| Operation | Description |
+| --- | --- |
+| `CancelOCISecretDeletion` |  |
+| `CancelSecretVersionDeletion` |  |
+| `ChangeSecretCompartment` |  |
+| `CreateOCISecret` |  |
+| `GetOCISecret` |  |
+| `GetOCISecretVersion` |  |
+| `GetSecretBundle` | The secret-retrieval data plane, which reads secret values. |
+| `GetSecretBundleByName` |  |
+| `ListOCISecretVersions` |  |
+| `ListOCISecrets` | ListOCISecrets lists the secrets of a compartment. An empty vaultID or |
+| `ListSecretBundleVersions` |  |
+| `ScheduleOCISecretDeletion` | ScheduleOCISecretDeletion schedules a secret for deletion at the RFC |
+| `ScheduleSecretVersionDeletion` |  |
+| `UpdateOCISecret` |  |
+
+### OCIVaults
+
+OCIVaults is an optional capability: the vaults of OCI Vault, which the
+
+| Operation | Description |
+| --- | --- |
+| `CancelVaultDeletion` |  |
+| `ChangeVaultCompartment` |  |
+| `CreateVault` |  |
+| `GetVault` |  |
+| `ListVaults` |  |
+| `ScheduleVaultDeletion` | ScheduleVaultDeletion schedules the vault and its keys for deletion at |
+| `UpdateVault` |  |
+| `VaultIDByLabel` | VaultIDByLabel returns the vault whose OCIVaultInfo.EndpointLabel is |
+
 ## Not in scope
 
 - AWS Secrets Manager multi-Region replication (`CreateSecret` `AddReplicaRegions`, `ReplicateSecretToRegions`, `RemoveRegionsFromReplication`) is control-plane metadata on the primary secret: `DescribeSecret` reports each replica's Region, KMS key (`alias/aws/secretsmanager` when none was given), `InSync` status and `Replication succeeded` message, but no replica secret exists in the replica Region. Each Region's mock is independent (and `cloudemu serve` builds a Region's state only when that Region is first used), so the primary cannot write into it. Replication completes at once instead of passing through `InProgress`. Because no secret here is ever a replica, `StopReplicationToReplica` answers `InvalidRequestException` for an existing secret and `ForceOverwriteReplicaSecret` has nothing to overwrite. A replicated primary can't be deleted until its replicas are removed, as in AWS. A replica Region must have the shape of a Region code (`^([a-z]+-)+\d+$`, the API model's `RegionType` pattern); cloudemu has no list of real Regions, so a well-formed code that isn't a real Region is still accepted. The messages for a replica Region equal to the primary, a duplicate replica Region and removing a Region that isn't replicated are descriptive; the exception (`InvalidParameterException`) is unconfirmed against AWS.

@@ -24,26 +24,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcsxml"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
 	contentTypeJSON   = "application/json"
 	contentTypeBinary = "application/octet-stream"
+	serviceName       = "storage"
 	jsonAPIPrefix     = "/storage/v1/"
 	uploadAPIPrefix   = "/upload/storage/v1/"
 
@@ -60,13 +61,6 @@ const (
 
 	kindObjects = "storage#objects"
 	altMedia    = "media"
-
-	// statusResumeIncomplete (308) tells a resumable client the server has the
-	// bytes so far and expects more chunks.
-	statusResumeIncomplete = http.StatusPermanentRedirect
-
-	// rangeTotalUnknown marks a Content-Range whose total ("*") isn't yet known.
-	rangeTotalUnknown = -1
 
 	// maxPutBodyBytes caps single-request uploads. Real GCS supports up to
 	// 5 TiB but we use 5 GiB to mirror our S3 cap.
@@ -163,6 +157,9 @@ type Handler struct {
 	// object writes/deletes still succeed without Pub/Sub wired.
 	publisher TopicPublisher
 
+	// clock stamps a notification's eventTime.
+	clock config.Clock
+
 	// functionInvoker delivers an object-change event directly to every gen2
 	// Cloud Function whose Cloud Storage eventTrigger is bound to the bucket,
 	// the Eventarc-backed delivery a real gen2 storage trigger uses, independent
@@ -171,33 +168,14 @@ type Handler struct {
 	// no-op, so object writes/deletes still succeed without it wired.
 	functionInvoker FunctionInvoker
 
-	// resumable holds in-progress resumable-upload sessions keyed by upload id.
-	// A session buffers the object's bytes as Content-Range chunks arrive over
-	// successive requests, committed through the normal object-write path on the
-	// final chunk.
-	// This is a pure wire-protocol concern (Content-Range chunking, 308 replies,
-	// session URIs) with no analog in the portable driver, so it lives here.
-	resumableMu sync.Mutex
-	resumable   map[string]*resumableSession
+	// resumable is the optional capability holding resumable upload sessions;
+	// nil makes the resumable endpoints report not-implemented.
+	resumable storagedriver.ResumableUploads
 }
 
-// resumableSession is one in-progress resumable upload: the target and the
-// captured insert-time metadata plus the bytes accumulated so far.
-type resumableSession struct {
-	bucket      string
-	name        string
-	contentType string
-	metadata    map[string]string
-	attrs       *storagedriver.GCSObjectAttrs
-	// pre holds the write preconditions sent when the session was started.
-	pre storagedriver.GCSPrecondition
-
-	mu  sync.Mutex
-	buf []byte
-}
-
-// New returns a GCS handler backed by b.
-func New(b storagedriver.Bucket) *Handler {
+// New returns a GCS handler backed by b. clock stamps notification event
+// times.
+func New(b storagedriver.Bucket, clock config.Clock) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
 	lifecycle, _ := b.(lifecycleRawStore)
 	iamCfg, _ := b.(iamConfigStore)
@@ -211,6 +189,7 @@ func New(b storagedriver.Bucket) *Handler {
 	composer, _ := b.(attrComposer)
 	settings, _ := b.(settingsStore)
 	keys, _ := b.(keyVerifier)
+	resumable, _ := b.(storagedriver.ResumableUploads)
 
 	return &Handler{
 		softDelete: softDelete,
@@ -220,6 +199,7 @@ func New(b storagedriver.Bucket) *Handler {
 		keys:       keys,
 
 		bucket:    b,
+		clock:     clock,
 		ext:       ext,
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
@@ -227,7 +207,7 @@ func New(b storagedriver.Bucket) *Handler {
 		retention: retention,
 		acl:       acl,
 		owner:     owner,
-		resumable: make(map[string]*resumableSession),
+		resumable: resumable,
 	}
 }
 
@@ -237,9 +217,9 @@ func uploadPath(p string) (rest string, ok bool) {
 	return strings.CutPrefix(strings.TrimPrefix(p, resumablePathPrefix), uploadAPIPrefix)
 }
 
-// Matches returns true for /storage/v1/, the upload paths, and direct
+// claims returns true for /storage/v1/, the upload paths, and direct
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	p := r.URL.Path
 
 	if strings.HasPrefix(p, downloadAPIPrefix) {
@@ -265,12 +245,28 @@ func (*Handler) Matches(r *http.Request) bool {
 	return !isReservedAPIPrefix(parts[0])
 }
 
+// Routes declares the JSON API and, after every other route, the direct media
+// paths /{bucket}/{object}.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(serviceName, h.claims,
+		jsonAPIPrefix+"**",
+		downloadAPIPrefix+"**",
+		uploadAPIPrefix+"**",
+		resumablePathPrefix+uploadAPIPrefix+"**",
+	)
+
+	// Every other path is the XML API: /{bucket}/{object}.
+	return server.WithCodec(gcprest.StorageAPI, append(routes, server.Route{
+		Service: serviceName, Catchall: true, Owns: h.claims, Codec: gcsxml.Codec{},
+	}))
+}
+
 // isReservedAPIPrefix reports whether a first path segment is a Google API
 // version/service prefix rather than a plausible bucket name. GCS bucket names
 // are lowercase and never collide with these in practice.
 func isReservedAPIPrefix(seg string) bool {
 	switch seg {
-	case "sql", "compute", "dns", "upload", "storage", "download", "batch", "_cloudemu":
+	case "sql", "compute", "dns", "upload", serviceName, "download", "batch", "_cloudemu":
 		return true
 	}
 
@@ -309,7 +305,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Direct media URLs (/{bucket}/{object}), used by NewRangeReader for
 	// downloads bypassing the JSON API.
-	if !strings.HasPrefix(r.URL.Path, jsonAPIPrefix) {
+	if isXMLRequest(r) {
 		h.directMedia(w, r)
 		return
 	}
@@ -495,7 +491,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 
 	// The bucket belongs to the ?project= the caller named. The name itself
 	// stays globally unique, so a create in another project still conflicts.
-	r = r.WithContext(projectctx.WithProject(r.Context(), r.URL.Query().Get("project")))
+	r = r.WithContext(scope.WithProject(r.Context(), r.URL.Query().Get("project")))
 
 	if err := h.bucket.CreateBucket(r.Context(), body.Name); err != nil {
 		writeErr(w, err)
@@ -528,12 +524,12 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
 
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 
 		return
 	}
 
-	writeResource(w, r, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
+	writeResource(w, r, h.bucketView(r, body.Name, h.bucketCreated(r.Context(), body.Name)))
 }
 
 // defaultMaxBuckets is the buckets.list page size when maxResults is unset.
@@ -603,7 +599,7 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 	for _, b := range buckets {
 		if b.Name == name {
 			if status, short := h.bucketReadPrecondition(r, name); short {
-				writeConditionalRead(w, status)
+				writeConditionalRead(w, r, status)
 				return
 			}
 
@@ -750,7 +746,7 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -762,12 +758,12 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	if err := h.applyBucketConfig(r.Context(), name, &body); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
 	if err := h.applyBucketSettings(r, name, &body, raw); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -892,13 +888,13 @@ func (h *Handler) checkBucketMetagenerationPrecondition(r *http.Request, name st
 
 	if matchStr != "" {
 		if want, err := strconv.ParseInt(matchStr, 10, 64); err == nil && metageneration != want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
+			return cerrors.NewReason(cerrors.FailedPrecondition, storagedriver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
 		}
 	}
 
 	if notMatchStr != "" {
 		if want, err := strconv.ParseInt(notMatchStr, 10, 64); err == nil && metageneration == want {
-			return &storagedriver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
+			return cerrors.NewReason(cerrors.FailedPrecondition, storagedriver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationNotMatch")
 		}
 	}
 
@@ -979,22 +975,13 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name string) {
 	if h.bucketExists(r, name) {
 		if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	}
 
 	if err := h.bucket.DeleteBucket(r.Context(), name); err != nil {
-		// Real GCS answers a non-empty-bucket delete with 409 reason "notEmpty"
-		// and a fixed human message, not the generic "conflict" reason writeErr
-		// uses for FailedPrecondition elsewhere (e.g. the retention-lock path).
-		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusConflict, "notEmpty", "The bucket you tried to delete was not empty.")
-			return
-		}
-
 		writeErr(w, err)
-
 		return
 	}
 
@@ -1082,7 +1069,7 @@ func (h *Handler) setBucketIAM(w http.ResponseWriter, r *http.Request, name stri
 	// getIamPolicy-then-setIamPolicy pair here would allow (a lost update).
 	out, pErr := h.ext.CompareAndSetBucketIAMPolicy(r.Context(), name, policy.Etag, prepared)
 	if pErr != nil {
-		writePreconditionOrErr(w, pErr)
+		writeErr(w, pErr)
 		return
 	}
 
@@ -1176,12 +1163,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	// Content-Range). Route those to the chunk handler before dispatching on
 	// uploadType (which the client echoes as "resumable").
 	if uploadID := q.Get("upload_id"); uploadID != "" {
-		if r.Method == http.MethodDelete {
-			h.cancelResumable(w, uploadID)
-			return
-		}
-
-		h.uploadResumableChunk(w, r, uploadID)
+		h.resumeUpload(w, r, uploadID)
 		return
 	}
 
@@ -1193,228 +1175,11 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	case uploadTypeMultipart:
 		h.uploadMultipart(w, r, bucket)
 	case uploadTypeResumable:
-		h.initResumable(w, r, bucket)
+		h.startResumable(w, r, bucket)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid",
 			"only uploadType=media, multipart or resumable supported (got "+uploadType+")")
 	}
-}
-
-// initResumable starts a resumable upload session: it captures the object name
-// and insert-time metadata from the POST (JSON body and/or query + upload
-// headers), mints a session id, and returns 200 with a Location header giving
-// the session URI the client PUTs chunks to.
-func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket string) {
-	meta := h.readResumableInitMetadata(r)
-
-	// The `name` query parameter overrides the metadata name when both are
-	// present (GCS Objects: insert contract), and is the sole source when the
-	// init body carries no metadata name.
-	name := firstNonEmpty(r.URL.Query().Get("name"), meta.Name)
-	if name == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "name required for resumable upload")
-		return
-	}
-
-	contentType := firstNonEmpty(meta.ContentType, r.Header.Get("X-Upload-Content-Type"), contentTypeBinary)
-
-	sessionID := idgen.GenerateID("resumable-")
-
-	attrs := uploadAttrs(&meta)
-	if err := withCustomerKey(r, attrs); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.resumableMu.Lock()
-	h.resumable[sessionID] = &resumableSession{
-		bucket:      bucket,
-		name:        name,
-		contentType: contentType,
-		metadata:    meta.Metadata,
-		attrs:       objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL),
-		pre:         parsePrecondition(r.URL.Query()),
-	}
-	h.resumableMu.Unlock()
-
-	location := selfLink(r, r.URL.Path) + "?uploadType=resumable&upload_id=" + url.QueryEscape(sessionID)
-	w.Header().Set("Location", location)
-	w.WriteHeader(http.StatusOK)
-}
-
-// readResumableInitMetadata parses the optional JSON object metadata carried in
-// the resumable init POST body. A missing or unparseable body yields a zero
-// value (name/content-type then come from the query and upload headers).
-func (*Handler) readResumableInitMetadata(r *http.Request) uploadMetadata {
-	if r.Body == nil {
-		return uploadMetadata{}
-	}
-
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPutBodyBytes))
-	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
-		return uploadMetadata{}
-	}
-
-	var meta uploadMetadata
-	if uErr := json.Unmarshal(raw, &meta); uErr != nil {
-		return uploadMetadata{}
-	}
-
-	return meta
-}
-
-// uploadResumableChunk appends one Content-Range chunk to its session's buffer.
-// Until the final chunk it replies 308 Resume Incomplete with a Range header; on
-// the final chunk it commits the assembled object through the normal write path
-// and replies 200 with the object resource.
-func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, sessionID string) {
-	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "upload_id required")
-		return
-	}
-
-	h.resumableMu.Lock()
-	sess := h.resumable[sessionID]
-	h.resumableMu.Unlock()
-
-	if sess == nil {
-		writeError(w, http.StatusNotFound, "notFound", "resumable upload session not found")
-		return
-	}
-
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "could not read chunk body")
-		return
-	}
-
-	// end is intentionally ignored: finality is decided by the buffered length
-	// reaching the declared total, never by a chunk claiming to carry the last
-	// byte (which could arrive after a gap and truncate the object).
-	start, _, total, ok := parseContentRange(r.Header.Get("Content-Range"))
-	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed Content-Range")
-		return
-	}
-
-	buffered, contiguous := sess.appendChunk(start, data)
-
-	// The upload commits only once the buffer holds the full declared size and no
-	// gap was left behind. Gating finality on a chunk claiming the last byte would
-	// wrongly commit a short object when that chunk arrives after a gap.
-	if !contiguous || total == rangeTotalUnknown || buffered < total {
-		writeResumeIncomplete(w, r, buffered)
-		return
-	}
-
-	h.commitResumable(w, r, sessionID, sess)
-}
-
-// appendChunk appends a contiguous chunk's bytes and reports the resulting
-// buffered length. contiguous is false when a bytes-carrying chunk begins past
-// the current buffer length (a gap). Nothing is appended in that case. A
-// status-probe (no bytes) or an already-buffered replay no-ops but stays
-// contiguous.
-func (s *resumableSession) appendChunk(start int64, data []byte) (buffered int64, contiguous bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if len(data) > 0 && start > int64(len(s.buf)) {
-		return int64(len(s.buf)), false
-	}
-
-	if len(data) > 0 && start == int64(len(s.buf)) {
-		s.buf = append(s.buf, data...)
-	}
-
-	return int64(len(s.buf)), true
-}
-
-// writeResumeIncomplete signals the client that the bytes so far are stored and
-// more chunks are expected. The Go SDK sets "X-GUploader-No-308: yes" asking the
-// server to convey this as a 200 carrying an "X-Http-Status-Code-Override: 308"
-// header (some HTTP stacks mishandle a bare 308); otherwise a real 308 is sent.
-func writeResumeIncomplete(w http.ResponseWriter, r *http.Request, buffered int64) {
-	// No Range header means nothing has been stored yet.
-	if buffered > 0 {
-		w.Header().Set("Range", "bytes=0-"+strconv.FormatInt(buffered-1, 10))
-	}
-
-	if strings.EqualFold(r.Header.Get("X-Guploader-No-308"), "yes") {
-		w.Header().Set("X-Http-Status-Code-Override", "308")
-		w.WriteHeader(http.StatusOK)
-
-		return
-	}
-
-	w.WriteHeader(statusResumeIncomplete)
-}
-
-// commitResumable writes the fully-assembled session buffer through the normal
-// object-write path and drops the session.
-func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, sessionID string, sess *resumableSession) {
-	h.resumableMu.Lock()
-	delete(h.resumable, sessionID)
-	h.resumableMu.Unlock()
-
-	sess.mu.Lock()
-	data := sess.buf
-	sess.mu.Unlock()
-
-	attrs := *sess.attrs
-	withDeclaredHashes(r, &attrs)
-
-	h.storeObject(w, r, sess.bucket, sess.name, sess.contentType, data, sess.metadata, &attrs, sess.pre)
-}
-
-// parseContentRange parses a resumable-upload Content-Range: "bytes start-end/
-// total", "bytes start-end/*" (total unknown), or "bytes */total" (a size probe
-// with no bytes). total is rangeTotalUnknown for "*"; end is -1 when the range
-// numerator is "*". ok is false on a malformed header.
-func parseContentRange(header string) (start, end, total int64, ok bool) {
-	const prefix = "bytes "
-
-	if !strings.HasPrefix(header, prefix) {
-		return 0, 0, 0, false
-	}
-
-	spec := strings.TrimPrefix(header, prefix)
-
-	slash := strings.IndexByte(spec, '/')
-	if slash < 0 {
-		return 0, 0, 0, false
-	}
-
-	rangePart, totalPart := spec[:slash], spec[slash+1:]
-
-	total = rangeTotalUnknown
-	if totalPart != "*" {
-		total, ok = parseNonNegInt64(totalPart)
-		if !ok {
-			return 0, 0, 0, false
-		}
-	}
-
-	if rangePart == "*" {
-		return 0, rangeTotalUnknown, total, true
-	}
-
-	dash := strings.IndexByte(rangePart, '-')
-	if dash < 0 {
-		return 0, 0, 0, false
-	}
-
-	start, ok = parseNonNegInt64(rangePart[:dash])
-	if !ok {
-		return 0, 0, 0, false
-	}
-
-	end, ok = parseNonNegInt64(rangePart[dash+1:])
-	if !ok || end < start {
-		return 0, 0, 0, false
-	}
-
-	return start, end, total, true
 }
 
 func parseNonNegInt64(s string) (int64, bool) {
@@ -1525,37 +1290,13 @@ func evalReadPrecondition(pre storagedriver.GCSPrecondition, gen, metagen int64)
 
 // writeConditionalRead writes the short-circuit response for a conditional read:
 // a 304 carries no body, a 412 the conditionNotMet error envelope.
-func writeConditionalRead(w http.ResponseWriter, status int) {
+func writeConditionalRead(w http.ResponseWriter, r *http.Request, status int) {
 	if status == http.StatusNotModified {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	writeError(w, http.StatusPreconditionFailed, "conditionNotMet", "conditionNotMet")
-}
-
-// writePreconditionOrErr maps a *GCSPreconditionError to a 412 conditionNotMet
-// response and any other error through writeErr.
-func writePreconditionOrErr(w http.ResponseWriter, err error) {
-	var preErr *storagedriver.GCSPreconditionError
-	if errors.As(err, &preErr) {
-		writeError(w, http.StatusPreconditionFailed, "conditionNotMet", preErr.Error())
-		return
-	}
-
-	var immErr *storagedriver.GCSImmutableError
-	if errors.As(err, &immErr) {
-		reason := immErr.Reason
-		if reason == "" {
-			reason = "retentionPolicyNotMet"
-		}
-
-		writeError(w, http.StatusForbidden, reason, immErr.Error())
-
-		return
-	}
-
-	writeErr(w, err)
+	writeReadError(w, r, http.StatusPreconditionFailed, "conditionNotMet", "conditionNotMet")
 }
 
 // storeObject writes an object through the preconditioned GCS path when the
@@ -1575,7 +1316,7 @@ func (h *Handler) storeObject(
 	if h.ext != nil {
 		info, err = h.ext.PutObjectGCS(r.Context(), bucket, name, data, contentType, metadata, attrs, pre)
 		if err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	} else {
@@ -1683,60 +1424,6 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), parsePrecondition(r.URL.Query()))
 }
 
-func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-		return
-	}
-
-	q := r.URL.Query()
-
-	maxResults := 1000
-
-	if v := q.Get("maxResults"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxResults = n
-		}
-	}
-
-	opts := storagedriver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		MaxKeys:   maxResults,
-		PageToken: q.Get("pageToken"),
-	}
-
-	if queryBool(q, "softDeleted") {
-		h.listSoftDeleted(w, r, bucket, &opts)
-		return
-	}
-
-	// versions=true lists every generation (current + archived), not just the
-	// live objects. Real GCS retains prior generations on a versioned bucket.
-	listFn := h.bucket.ListObjects
-	if queryBool(q, "versions") && h.ext != nil {
-		listFn = h.ext.ListObjectGenerations
-	}
-
-	result, err := listFn(r.Context(), bucket, opts)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := objectsListResponse{
-		Kind:          kindObjects,
-		Prefixes:      result.CommonPrefixes,
-		NextPageToken: result.NextPageToken,
-	}
-
-	for i := range result.Objects {
-		out.Items = append(out.Items, toObjectResourceFromInfo(&result.Objects[i], bucket, r))
-	}
-
-	writeResource(w, r, out)
-}
-
 func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAndRest string) {
 	// Detect rewriteTo / copyTo / compose sub-resources, e.g.
 	// "k1/rewriteTo/b/dstb/o/dstk" or "dst/compose".
@@ -1816,7 +1503,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, parsePrecondition(r.URL.Query()))
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -1842,7 +1529,7 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 	}
 
 	if status, short := evalReadPrecondition(readPrecondition(r), info.Generation, info.Metageneration); short {
-		writeConditionalRead(w, status)
+		writeConditionalRead(w, r, status)
 		return
 	}
 
@@ -1867,22 +1554,22 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 
 	obj, err := h.fetchObject(r, bucket, key, parseGeneration(q))
 	if err != nil {
-		writeErr(w, err)
+		writeReadErr(w, r, err)
 		return
 	}
 
 	if status, short := evalReadPrecondition(readPrecondition(r), obj.Info.Generation, obj.Info.Metageneration); short {
-		writeConditionalRead(w, status)
+		writeConditionalRead(w, r, status)
 		return
 	}
 
 	if err := h.verifyKey(obj.Info.CustomerKeySHA256, customerKeySHA(r)); err != nil {
-		writeErr(w, err)
+		writeReadErr(w, r, err)
 		return
 	}
 
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-		h.writeRangedObject(w, obj, rangeHeader)
+		h.writeRangedObject(w, r, obj, rangeHeader)
 		return
 	}
 
@@ -1929,14 +1616,14 @@ func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
 // writeRangedObject serves an alt=media download carrying a Range header: 206
 // with a Content-Range slice when satisfiable, 416 when out of bounds, and a
 // full 200 body when the header is unparseable, matching real GCS.
-func (*Handler) writeRangedObject(w http.ResponseWriter, obj *storagedriver.Object, header string) {
+func (*Handler) writeRangedObject(w http.ResponseWriter, r *http.Request, obj *storagedriver.Object, header string) {
 	total := int64(len(obj.Data))
 	start, end, outcome := parseByteRange(header, total)
 
 	switch outcome {
 	case rangeUnsatisfiable:
 		w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(total, 10))
-		writeError(w, http.StatusRequestedRangeNotSatisfiable, "requestedRangeNotSatisfiable",
+		writeReadError(w, r, http.StatusRequestedRangeNotSatisfiable, "requestedRangeNotSatisfiable",
 			"the requested range is not satisfiable")
 	case rangeOK:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
@@ -2070,7 +1757,7 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	if h.ext != nil {
 		if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(q)); err != nil {
-			writePreconditionOrErr(w, err)
+			writeErr(w, err)
 			return
 		}
 	} else if err := h.bucket.DeleteObject(r.Context(), bucket, key); err != nil {
@@ -2111,7 +1798,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(rest, "/", pathBucketAndKey)
 
 	if len(parts) != pathBucketAndKey {
-		writeError(w, http.StatusNotFound, "notFound", "malformed media path")
+		gcsxml.WriteError(w, http.StatusNotFound, gcsxml.CodeNoSuchBucket, "malformed media path")
 		return
 	}
 
@@ -2125,12 +1812,12 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	case http.MethodHead:
 		info, err := h.bucket.HeadObject(r.Context(), bucket, key)
 		if err != nil {
-			writeErr(w, err)
+			gcsxml.WriteCErr(w, err)
 			return
 		}
 
 		if err := h.hideHashesWithoutKey(r, info); err != nil {
-			writeErr(w, err)
+			gcsxml.WriteCErr(w, err)
 			return
 		}
 
@@ -2139,7 +1826,7 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 		setObjectHeaders(w, info)
 		w.WriteHeader(http.StatusOK)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcsxml.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
@@ -2242,47 +1929,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	gcprest.NoteError(w, reason, msg)
-	writeJSON(w, status, errorEnvelope{
-		Error: errorBody{
-			Code:    status,
-			Message: msg,
-			Status:  reason,
-			Errors: []errorDetail{{
-				Domain:  "global",
-				Reason:  reason,
-				Message: msg,
-			}},
-		},
-	})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *storagedriver.GCSAPIError
-	if errors.As(err, &apiErr) {
-		writeError(w, apiErr.Status, apiErr.Reason, apiErr.Message)
-		return
-	}
-
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "notFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "conflict", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "invalid", msg)
-	case cerrors.IsFailedPrecondition(err):
-		// Real GCS refuses to delete a non-empty bucket with 409 conflict,
-		// not a 5xx (which would trigger client retry backoff).
-		writeError(w, http.StatusConflict, "conflict", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "internalError", msg)
-	}
 }
 
 // extractBoundary pulls the boundary= directive out of a Content-Type header.

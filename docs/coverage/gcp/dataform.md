@@ -3,14 +3,16 @@
 
 GCP's `dataform` service · portable interface `driver.Dataform` · [GCP index](./README.md)
 
-## Operations (5)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
 | `CreateRepository` |  |
 | `DeleteRepository` |  |
 | `GetRepository` |  |
+| `HasRepositories` |  |
 | `ListRepositories` |  |
+| `OwnsRepository` | OwnsRepository reports whether the named repository exists and |
 | `PatchRepository` |  |
 
 ## Not in scope

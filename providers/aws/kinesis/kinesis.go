@@ -10,14 +10,12 @@ import (
 	"fmt"
 	"math/big"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -50,8 +48,10 @@ const (
 // and closedAt (zero while open) time-stamp the shard's lifetime so ListShards
 // can honor the timestamp-based ShardFilter types.
 type shardState struct {
-	shard     driver.Shard
-	records   []driver.Record
+	shard driver.Shard
+	// records is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	records   []driver.Record //clonegen:share
 	closed    bool
 	createdAt time.Time
 	closedAt  time.Time
@@ -82,7 +82,6 @@ type streamData struct {
 	updateWin settle.Window
 	deleteWin settle.Window
 	deleting  bool
-	mu        sync.RWMutex
 }
 
 // EventSourceInvoker delivers a Kinesis event batch to whatever Lambda
@@ -148,21 +147,21 @@ func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs
 	}
 
 	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
-	region := regionctx.RegionOr(callerCtx, m.opts.Region)
+	region := m.opts.Region
 	payload := driver.BuildLambdaKinesisEvent(streamARN, region, recs)
 	_, _ = m.esmInvoker.DeliverEventSourceBatch(ctx, streamARN, payload)
 }
 
-func (m *Mock) streamARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "stream/"+name)
+func (m *Mock) streamARN(name string) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID, "stream/"+name)
 }
 
 // consumerARN builds an enhanced-fan-out consumer ARN. Real Kinesis appends the
 // consumer's creation timestamp (Unix seconds) to the ARN, the documented
 // Consumer.ConsumerARN pattern ends in ":[0-9]+", so that recreating a consumer
 // with the same name yields a distinct ARN.
-func (m *Mock) consumerARN(ctx context.Context, streamName, consumerName string, createdAt time.Time) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID,
+func (m *Mock) consumerARN(streamName, consumerName string, createdAt time.Time) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID,
 		fmt.Sprintf("stream/%s/consumer/%s:%d", streamName, consumerName, createdAt.Unix()))
 }
 
@@ -215,9 +214,24 @@ func (m *Mock) resolve(name, arn string) (*streamData, error) {
 
 // nextSeq returns the next monotonic sequence number string for a stream.
 func (sd *streamData) nextSeq() string {
-	n := atomic.AddInt64(&sd.seq, 1)
+	sd.seq++
 
-	return formatSeq(n)
+	return formatSeq(sd.seq)
+}
+
+// edit applies fn to a copy of the stream sd and stores the copy when fn
+// succeeds.
+func (m *Mock) edit(sd *streamData, fn func(*streamData) error) error {
+	name := sd.desc.StreamName
+
+	found, err := m.streams.Mutate(name, func(p **streamData) error {
+		return fn(*p)
+	})
+	if !found {
+		return errNotFoundName(name)
+	}
+
+	return err
 }
 
 func formatSeq(n int64) string {

@@ -80,6 +80,14 @@ AzureApplicationSecurityGroups is the Azure-only application-security-group
 | `ListAzureApplicationSecurityGroups` | ListAzureApplicationSecurityGroups returns the ASGs in a resource group, or |
 | `PutAzureApplicationSecurityGroup` | PutAzureApplicationSecurityGroup creates or replaces an ASG in place (a |
 
+### AzureEffectiveRoutes
+
+AzureEffectiveRoutes is an OPTIONAL, type-asserted capability next to
+
+| Operation | Description |
+| --- | --- |
+| `ListAzureEffectiveRoutes` | ListAzureEffectiveRoutes returns the system routes of the network |
+
 ### AzureNetworkGateways
 
 AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource
@@ -158,6 +166,7 @@ AzureNetworkTagReplacer replaces the entire stored tag collection on the core
 | `ReplaceNATGatewayTags` | ReplaceNATGatewayTags sets the NAT gateway's tags, keyed by its driver id. |
 | `ReplaceNetworkInterfaceTags` | ReplaceNetworkInterfaceTags sets the network interface's tags, keyed by the |
 | `ReplaceSecurityGroupTags` | ReplaceSecurityGroupTags sets the network security group's tags, keyed by |
+| `ReplaceTags` | ReplaceTags sets the tags of one resource of kind, the ARM UpdateTags |
 | `ReplaceVPCTags` | ReplaceVPCTags sets the virtual network's tags, keyed by its driver id. |
 
 ### AzurePrivateDNSZoneGroups
@@ -166,7 +175,7 @@ AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a
 
 | Operation | Description |
 | --- | --- |
-| `DeleteAzurePrivateDNSZoneGroup` | DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound. |
+| `DeleteAzurePrivateDNSZoneGroup` | DeleteAzurePrivateDNSZoneGroup removes one group and its records, or |
 | `GetAzurePrivateDNSZoneGroup` | GetAzurePrivateDNSZoneGroup returns one group, or NotFound. |
 | `ListAzurePrivateDNSZoneGroups` | ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order. |
 | `PutAzurePrivateDNSZoneGroup` | PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint, |
@@ -177,7 +186,7 @@ AzurePrivateLink is the Azure-only Private Link surface. Each resource type is
 
 | Operation | Description |
 | --- | --- |
-| `DeleteAzurePrivateEndpoint` | DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed. |
+| `DeleteAzurePrivateEndpoint` | DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS |
 | `DeleteAzurePrivateLinkService` | DeleteAzurePrivateLinkService removes the service, reporting whether it existed. |
 | `GetAzurePrivateEndpoint` | GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name). |
 | `GetAzurePrivateLinkService` | GetAzurePrivateLinkService returns the service identified by (resourceGroup, name). |

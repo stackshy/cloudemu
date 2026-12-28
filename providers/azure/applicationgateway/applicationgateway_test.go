@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
 
@@ -154,7 +156,7 @@ func TestSnapshotRestore(t *testing.T) {
 
 	_, _, _ = m.CreateOrUpdateAzureApplicationGateway(ctx, "rg", "gw", sampleGateway())
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

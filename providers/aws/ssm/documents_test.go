@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
 	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 )
@@ -461,7 +463,7 @@ func TestDocumentSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("share: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

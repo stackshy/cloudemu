@@ -17,7 +17,6 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
-	stssrv "github.com/stackshy/cloudemu/v2/server/aws/sts"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -76,7 +75,7 @@ func TestEKSTokenVerifier(t *testing.T) {
 
 	signedAt := time.Now().UTC().Truncate(time.Second)
 	clock := config.NewFakeClock(signedAt)
-	sessions := stssrv.NewSessionStore(clock)
+	sessions := enforcedSTS(clock)
 	verify := EKSTokenVerifier(cloud.IAM, sessions, tempTestAccount, clock)
 	cluster := k8s.ClusterCredentials{Distribution: k8s.DistributionEKS, Name: "prod"}
 	creds := aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
@@ -124,11 +123,11 @@ func TestEKSTokenVerifier(t *testing.T) {
 func TestEKSTokenVerifierSTSSession(t *testing.T) {
 	signedAt := time.Now().UTC().Truncate(time.Second)
 	clock := config.NewFakeClock(signedAt)
-	sessions := stssrv.NewSessionStore(clock)
+	sessions := enforcedSTS(clock)
 
-	issued, err := sessions.Mint(time.Hour, stssrv.SessionOwner{})
+	issued, err := sessions.IssueSession(t.Context(), time.Hour, iamdriver.SessionOwner{})
 	if err != nil {
-		t.Fatalf("Mint: %v", err)
+		t.Fatalf("IssueSession: %v", err)
 	}
 
 	verify := EKSTokenVerifier(cloudemu.NewAWS().IAM, sessions, tempTestAccount, clock)
@@ -143,5 +142,50 @@ func TestEKSTokenVerifierSTSSession(t *testing.T) {
 	creds.SecretAccessKey = "forged"
 	if verify(req, cluster, eksToken(t, creds, "prod", signedAt)) {
 		t.Fatal("a token signed with a forged session secret was accepted")
+	}
+}
+
+// TestEKSClusterTakesTokenOnTheAWSServer calls an EKS cluster through an
+// in-process AWS server, which verifies the token without serve's wiring.
+func TestEKSClusterTakesTokenOnTheAWSServer(t *testing.T) {
+	ctx := context.Background()
+	cloud := cloudemu.NewAWS()
+
+	if _, err := cloud.IAM.CreateUser(ctx, iamdriver.UserConfig{Name: "ops"}); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	ak, err := cloud.IAM.CreateAccessKey(ctx, iamdriver.AccessKeyConfig{UserName: "ops"})
+	if err != nil {
+		t.Fatalf("CreateAccessKey: %v", err)
+	}
+
+	api := k8s.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	api.SetClusterOwner(uid, k8s.DistributionEKS, "prod")
+
+	d := DriversFrom(cloud)
+	d.EnforceAuth = true
+	d.K8sAPI = api
+	srv := New(d)
+	creds := aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
+
+	for _, c := range []struct {
+		name, token string
+		want        int
+	}{
+		{"a token for the cluster", eksToken(t, creds, "prod", time.Now()), http.StatusOK},
+		{"a token for another cluster", eksToken(t, creds, "staging", time.Now()), http.StatusUnauthorized},
+		{"the cluster's static token", api.ClusterToken(uid), http.StatusUnauthorized},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/api/v1/namespaces", http.NoBody)
+		req.Header.Set("Authorization", "Bearer "+c.token)
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+
+		if rec.Code != c.want {
+			t.Errorf("%s: status %d %s, want %d", c.name, rec.Code, rec.Body, c.want)
+		}
 	}
 }

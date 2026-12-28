@@ -9,7 +9,8 @@
 // the X-Amz-Target header, prefix "AWSInsightsIndexService."). It is a
 // read-only, wire-only handler: there is no Cost Explorer provider mock, and no
 // cost model of its own. The numbers come entirely from services/cost over the
-// resource-discovery inventory.
+// resource-discovery inventory, and the plans of the Savings Plans reports from
+// the Savings Plans driver.
 package costexplorer
 
 import (
@@ -19,17 +20,21 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 const targetPrefix = "AWSInsightsIndexService."
 
 // Handler serves Cost Explorer JSON-RPC requests backed by a cost inventory.
 type Handler struct {
-	inv    cost.Inventory
-	sp     *spSource
-	routes map[string]http.HandlerFunc
+	inv       cost.Inventory
+	sp        driver.SavingsPlans // nil: no Savings Plans operations
+	accountID string
+	routes    map[string]http.HandlerFunc
 }
 
 // New returns a Cost Explorer handler backed by inv, the resource inventory the
@@ -46,20 +51,25 @@ func New(inv cost.Inventory, opts ...Option) *Handler {
 		"GetCostForecast":    h.getCostForecast,
 		"GetDimensionValues": h.getDimensionValues,
 		"GetTags":            h.getTags,
+	}
 
-		"GetSavingsPlansCoverage":           h.getSavingsPlansCoverage,
-		"GetSavingsPlansUtilization":        h.getSavingsPlansUtilization,
-		"GetSavingsPlansUtilizationDetails": h.getSavingsPlansUtilizationDetails,
+	if h.sp != nil {
+		h.routes["GetSavingsPlansCoverage"] = h.getSavingsPlansCoverage
+		h.routes["GetSavingsPlansUtilization"] = h.getSavingsPlansUtilization
+		h.routes["GetSavingsPlansUtilizationDetails"] = h.getSavingsPlansUtilizationDetails
 	}
 
 	return h
 }
 
-// Matches returns true for Cost Explorer-shaped requests (X-Amz-Target of
-// "AWSInsightsIndexService.<Operation>"). The prefix is disjoint from every
-// other AWS JSON-RPC service, so registration order is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "ce"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(awsjson.Errors()), []server.Route{
+		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches Cost Explorer operations based on X-Amz-Target.
@@ -72,7 +82,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Cost Explorer operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -104,19 +114,19 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var ae *apiError
 	if errors.As(err, &ae) {
-		wire.WriteJSONError(w, http.StatusBadRequest, ae.code, ae.msg)
+		awsjson.WriteError(w, http.StatusBadRequest, ae.code, ae.msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		awsjson.WriteError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ce" }
+func (*Handler) IAMService() string { return signingName }

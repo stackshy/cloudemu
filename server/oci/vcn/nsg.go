@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // serveNSG routes the NSG collection and its rule and VNIC sub-collections.
@@ -49,7 +50,8 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.CreateSecurityGroup(r.Context(), netdriver.SecurityGroupConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateSecurityGroup(ctx, netdriver.SecurityGroupConfig{
 		Name:  req.DisplayName,
 		VPCID: req.VCNID,
 		Tags:  withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
@@ -58,8 +60,6 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toNSGResponse(info))
 }

@@ -30,10 +30,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
-	"sync/atomic"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -63,25 +62,12 @@ const (
 // Handler serves dns.googleapis.com v1 requests against a dns driver.
 type Handler struct {
 	dns dnsdriver.DNS
-	// opSeq numbers managed-zone Operations (patch/update). It is independent of
-	// per-zone change ids, which are sequential within a zone's change log.
-	opSeq atomic.Uint64
-
-	// applyMu serializes changes.create's validate-then-apply span and
-	// managedZones.delete's empty-check-then-delete span, both against
-	// concurrent callers and against each other. The dns driver has no
-	// multi-key transaction primitive, so Changes.create's atomic
-	// all-or-nothing semantics, and delete's refusal on a non-empty zone,
-	// only hold if no other wire-layer mutation can land in the window between
-	// a handler's validation read and its apply.
-	applyMu sync.Mutex
-
 	iam gcpiam.Store
 }
 
 // New returns a Cloud DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
-	return &Handler{dns: d, iam: resourceiam.New()}
+	return &Handler{dns: d}
 }
 
 // SetIAMStore makes the handler keep managed zone policies in s, the store
@@ -203,13 +189,18 @@ func parseZoneRoute(rt *route, rest []string) bool {
 	return true
 }
 
-// Matches claims /dns/v1/projects/{p}/managedZones[...] paths, a distinct URL
-// space from the /v1/projects/ family (Firestore, IAM, Secret Manager, …), so
-// registration order relative to them is unconstrained. Registered before the
-// GCS fallback for consistency with the other GCP handlers.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /dns/v1/projects/{p}/managedZones[...] paths, a distinct URL
+// space from the /v1/projects/ family (Firestore, IAM, Secret Manager, …).
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""
+}
+
+// Routes declares the Cloud DNS API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("dns", h.claims,
+		pathPrefix+"{project}/**",
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.

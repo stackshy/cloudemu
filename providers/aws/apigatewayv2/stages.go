@@ -31,40 +31,45 @@ func (m *Mock) CreateStage(_ context.Context, apiID string, in *driver.CreateSta
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Stage
 
-	if _, ok := ad.stages[in.StageName]; ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Stage already exists: %s", in.StageName)
-	}
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.stages[in.StageName]; ok {
+			return cerrors.Newf(cerrors.AlreadyExists, "Stage already exists: %s", in.StageName)
+		}
 
-	if err := checkDeploymentID(ad, in.DeploymentID); err != nil {
-		return nil, err
-	}
+		if err := checkDeploymentID(ad, in.DeploymentID); err != nil {
+			return err
+		}
 
-	now := m.now()
-	st := &driver.Stage{
-		StageName: in.StageName, Description: in.Description, AutoDeploy: in.AutoDeploy,
-		DeploymentID:         in.DeploymentID,
-		StageVariables:       copyStrMap(in.StageVariables),
-		DefaultRouteSettings: copyRouteSettings(in.DefaultRouteSettings),
-		CreatedDate:          now, LastUpdatedDate: now,
-		Tags:              copyStrMap(in.Tags),
-		AccessLogSettings: copyAccessLog(in.AccessLogSettings),
-	}
-	ad.stages[in.StageName] = st
+		now := m.now()
+		st := &driver.Stage{
+			StageName: in.StageName, Description: in.Description, AutoDeploy: in.AutoDeploy,
+			DeploymentID:         in.DeploymentID,
+			StageVariables:       copyStrMap(in.StageVariables),
+			DefaultRouteSettings: copyRouteSettings(in.DefaultRouteSettings),
+			CreatedDate:          now, LastUpdatedDate: now,
+			Tags:              copyStrMap(in.Tags),
+			AccessLogSettings: copyAccessLog(in.AccessLogSettings),
+		}
+		ad.stages[in.StageName] = st
 
-	if in.DeploymentID != "" {
-		m.pointStage(st, in.DeploymentID)
-	}
+		if in.DeploymentID != "" {
+			m.pointStage(st, in.DeploymentID)
+		}
 
-	if st.AutoDeploy {
-		m.deployStage(ad, st)
-	}
+		if st.AutoDeploy {
+			m.deployStage(ad, st)
+		}
 
-	out := copyStage(st)
+		out := copyStage(st)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // GetStage returns a single Stage.
@@ -73,9 +78,6 @@ func (m *Mock) GetStage(_ context.Context, apiID, stageName string) (*driver.Sta
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	st, ok := ad.stages[stageName]
 	if !ok {
@@ -100,9 +102,8 @@ func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *drive
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
+	// Check before the edit too: validateAccessLog reads CloudWatch Logs, which
+	// must not run under the store lock.
 	st, err := findStage(ad, stageName)
 	if err != nil {
 		return nil, err
@@ -116,17 +117,34 @@ func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *drive
 		return nil, err
 	}
 
-	wasAuto := st.AutoDeploy
+	var result *driver.Stage
 
-	m.applyStageUpdate(st, in)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		st, err := findStage(ad, stageName)
+		if err != nil {
+			return err
+		}
 
-	if st.AutoDeploy && !wasAuto {
-		m.deployStage(ad, st)
-	}
+		if err := checkStageUpdate(ad, st, in); err != nil {
+			return err
+		}
 
-	out := copyStage(st)
+		wasAuto := st.AutoDeploy
 
-	return &out, nil
+		m.applyStageUpdate(st, in)
+
+		if st.AutoDeploy && !wasAuto {
+			m.deployStage(ad, st)
+		}
+
+		out := copyStage(st)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // applyStageUpdate sets the non-nil fields of in on st.
@@ -160,27 +178,26 @@ func (m *Mock) DeleteStage(_ context.Context, apiID, stageName string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		st, err := findStage(ad, stageName)
+		if err != nil {
+			return err
+		}
 
-	st, err := findStage(ad, stageName)
-	if err != nil {
-		return err
-	}
+		if st.APIGatewayManaged {
+			return badRequest(managedStageMessage)
+		}
 
-	if st.APIGatewayManaged {
-		return badRequest(managedStageMessage)
-	}
+		delete(ad.stages, stageName)
 
-	delete(ad.stages, stageName)
-
-	return nil
+		return nil
+	})
 }
 
 // managedStageMessage is the error for changing a quick-create $default stage.
 const managedStageMessage = "Cannot modify or delete a stage managed by API Gateway"
 
-// findStage returns the stored stage or a NotFound error. ad must be held.
+// findStage returns the stored stage or a NotFound error.
 func findStage(ad *apiData, stageName string) (*driver.Stage, error) {
 	st, ok := ad.stages[stageName]
 	if !ok {
@@ -191,7 +208,6 @@ func findStage(ad *apiData, stageName string) (*driver.Stage, error) {
 }
 
 // checkStageUpdate validates an UpdateStage request against the stored stage.
-// ad must be held.
 func checkStageUpdate(ad *apiData, st *driver.Stage, in *driver.UpdateStageInput) error {
 	if st.APIGatewayManaged {
 		return badRequest(managedStageMessage)
@@ -218,7 +234,7 @@ func checkStageUpdate(ad *apiData, st *driver.Stage, in *driver.UpdateStageInput
 }
 
 // checkDeploymentID rejects a stage deploymentId that names no deployment of
-// the API. An empty id is allowed. ad must be held.
+// the API. An empty id is allowed.
 func checkDeploymentID(ad *apiData, deploymentID string) error {
 	if deploymentID == "" {
 		return nil

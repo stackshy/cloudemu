@@ -61,7 +61,7 @@ type ZoneOperation struct {
 }
 
 // GCPDNSNameTag is the zone tag the GCP wire layer keeps a zone's dnsName
-// under. Snapshots taken before ZoneInfo.DNSName only have the tag.
+// under, next to ZoneInfo.DNSName.
 const GCPDNSNameTag = "cloudemu:gcpDnsName"
 
 // GCPChange is one applied Cloud DNS change (changes.create): record sets added

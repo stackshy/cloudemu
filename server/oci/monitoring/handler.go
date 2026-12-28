@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	monprovider "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -70,16 +70,16 @@ const (
 type Extras interface {
 	PostMetricData(ctx context.Context, compartmentID, resourceGroup string, data []mondriver.MetricDatum) error
 	ListOCIMetrics(
-		ctx context.Context, compartmentID string, filter monprovider.OCIMetricFilter,
-	) ([]monprovider.OCIMetric, error)
+		ctx context.Context, compartmentID string, filter mondriver.OCIMetricFilter,
+	) ([]mondriver.OCIMetric, error)
 	SummarizeOCIMetrics(
-		ctx context.Context, compartmentID string, query monprovider.OCIMetricQuery,
-	) ([]monprovider.OCIMetric, error)
+		ctx context.Context, compartmentID string, query mondriver.OCIMetricQuery,
+	) ([]mondriver.OCIMetric, error)
 
-	CreateOCIAlarm(ctx context.Context, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
-	GetOCIAlarm(ctx context.Context, id string) (*monprovider.OCIAlarm, error)
-	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*monprovider.OCIAlarm, error)
-	UpdateOCIAlarm(ctx context.Context, id string, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
+	CreateOCIAlarm(ctx context.Context, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
+	GetOCIAlarm(ctx context.Context, id string) (*mondriver.OCIAlarm, error)
+	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*mondriver.OCIAlarm, error)
+	UpdateOCIAlarm(ctx context.Context, id string, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
 	DeleteOCIAlarm(ctx context.Context, id string) error
 	OCIAlarmHistory(ctx context.Context, id string, limit int) ([]mondriver.AlarmHistoryEntry, error)
 }
@@ -97,12 +97,17 @@ func New(mon mondriver.Monitoring) *Handler {
 	return &Handler{mon: ocimon}
 }
 
-// Matches claims /20180401/metrics and /20180401/alarms, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, _, ok := parsePath(r.URL.Path)
-
-	return ok
+// Routes declares /20180401/metrics and /20180401/alarms with everything
+// under them.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocirest.OCI, []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceMetrics + "/**"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceAlarms + "/**"}},
+	})
 }
+
+// routeService is the OCI service the monitoring routes belong to.
+const routeService = "monitoring"
 
 // ServeHTTP routes a request to its operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

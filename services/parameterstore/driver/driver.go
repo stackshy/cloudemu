@@ -321,6 +321,8 @@ type GetByPathInput struct {
 
 // ParameterStore is the interface SSM Parameter Store provider implementations
 // must satisfy.
+//
+//cloudemu:primary
 type ParameterStore interface {
 	PutParameter(ctx context.Context, cfg PutConfig) (version int64, tier string, err error)
 	GetParameter(ctx context.Context, name string, withDecryption bool) (*Parameter, error)

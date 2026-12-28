@@ -14,12 +14,16 @@
 package databricks
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const dpMaxBodyBytes = 5 << 20
@@ -114,8 +118,8 @@ func dispatch(w http.ResponseWriter, r *http.Request, action string, routes map[
 	rt.fn(w, r)
 }
 
-// Matches claims /api/{ver}/{instance-pools,clusters,jobs,permissions}/... paths.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+// claims accepts /api/{ver}/{instance-pools,clusters,jobs,permissions}/... paths.
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	parts := dpSplit(r.URL.Path)
 	if len(parts) < minResourceSegs || parts[0] != "api" {
 		return false
@@ -127,6 +131,21 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// Routes declares the workspace API collections the handler serves.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	resources := []string{resPools, resClusters, resJobs, resPermissions, resPolicies, resLibraries}
+	routes := make([]server.Route, 0, len(resources))
+
+	for _, res := range resources {
+		routes = append(routes, server.Route{
+			Service: providerName, DataPlane: scope.DataPlaneDatabricks,
+			Match: server.Match{Template: "/api/{version}/" + res + "/**"}, Owns: h.claims,
+		})
+	}
+
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by resource and action.
@@ -182,7 +201,7 @@ func (h *DataPlaneHandler) servePoliciesResource(w http.ResponseWriter, r *http.
 
 // dpSplit strips the leading "/api/" and returns [ver, resource, action, ...].
 // Path /api/2.1/clusters/create → ["2.1","clusters","create"]; the leading
-// "api" is kept at index 0 for the Matches/ServeHTTP guards.
+// "api" is kept at index 0 for the route and ServeHTTP guards.
 func dpSplit(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {
@@ -222,20 +241,29 @@ func dpError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(dpErrorBody{ErrorCode: code, Message: msg})
 }
 
+// WriteDataPlaneError answers with err as a Databricks error response. The
+// server uses it for a request whose workspace does not exist.
+func WriteDataPlaneError(w http.ResponseWriter, err error) { dpWriteErr(w, err) }
+
+// CallerContext returns ctx with the authenticated caller for the driver.
+func CallerContext(ctx context.Context) context.Context {
+	p, ok := authctx.AzurePrincipalFrom(ctx)
+	if !ok {
+		return ctx
+	}
+
+	return dbxdriver.WithCaller(ctx, dbxdriver.Caller{ObjectID: p.ObjectID, AppID: p.AppID})
+}
+
+// WriteFileError is WriteDataPlaneError for the Workspace and DBFS APIs, which
+// answer 400 where other APIs answer 409 for an object that already exists.
+func WriteFileError(w http.ResponseWriter, err error) {
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksFileErrors(), err)
+}
+
 // dpWriteErr maps a cloudemu canonical error to a Databricks error response.
 func dpWriteErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		dpError(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		dpError(w, http.StatusConflict, "RESOURCE_ALREADY_EXISTS", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		dpError(w, http.StatusBadRequest, "INVALID_STATE", cerrors.Message(err))
-	default:
-		dpError(w, http.StatusInternalServerError, "INTERNAL_ERROR", cerrors.Message(err))
-	}
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
 }
 
 func dpMethodNotAllowed(w http.ResponseWriter) {

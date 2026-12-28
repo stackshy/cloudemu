@@ -14,13 +14,14 @@ import (
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Reserved tag keys for the forwarding-rule fields added on top of the base set
 // in operations.go, plus the generation counters behind the fingerprints.
 const (
 	frAllPortsTag          = "cloudemu:gcpFrAllPorts"
-	frPortsTag             = "cloudemu:gcpFrPorts"
+	frPortsTag             = providerlb.RulePortsTag
 	frLabelsTag            = "cloudemu:gcpFrLabels"
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
 	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"
@@ -183,9 +184,8 @@ func bumpGeneration(tags map[string]string, key string) {
 
 // generationFingerprint changes on every mutation. driverName is the
 // scope-qualified store key, so a global and a regional resource of the same
-// name never share a fingerprint. Global keys are the plain name, and
-// generation 0 hashes the key alone, so global records written before the
-// counter existed read the same.
+// name never share a fingerprint. Generation 0, a record never mutated, hashes
+// the key alone.
 func generationFingerprint(driverName string, tags map[string]string, key string) string {
 	gen := generationOf(tags, key)
 	if gen == 0 {
@@ -201,7 +201,7 @@ func writeConditionNotMet(w http.ResponseWriter, msg string) {
 }
 
 // errStaleFingerprint marks a mutate closure that rejected a stale fingerprint.
-var errStaleFingerprint = cerrors.New(cerrors.FailedPrecondition, "stale fingerprint")
+var errStaleFingerprint = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet, "stale fingerprint")
 
 // setForwardingRuleLabels serves forwardingRules.setLabels (global and regional).
 // Labels are replaced, not merged, and a non-empty labelFingerprint must match
@@ -214,8 +214,7 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetLabels,
-		"Labels fingerprint either invalid or resource labels have changed",
+	h.mutateForwardingRule(w, r, rp, "Labels fingerprint either invalid or resource labels have changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			var cur map[string]string
 
@@ -246,8 +245,7 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, "patch",
-		"Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
@@ -293,7 +291,7 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
+	h.mutateForwardingRule(w, r, rp, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
@@ -336,7 +334,7 @@ func setTagIfChanged(tags map[string]string, key, value string) bool {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	opType, staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
+	staleMsg string, mutate func(*lbdriver.LBInfo) (bool, error),
 ) {
 	patcher, ok := h.lb.(lbdriver.GCPForwardingRulePatcher)
 	if !ok {
@@ -371,8 +369,5 @@ func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 // serveChild routes the nested transformation/input/output/function surface,
@@ -167,7 +167,7 @@ func (h *Handler) testChild(w http.ResponseWriter, r *http.Request, rp *azurearm
 func (h *Handler) retrieveDefaultDefinition(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string,
 ) {
-	if kind != streamanalytics.KindFunctions {
+	if kind != driver.KindFunctions {
 		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
 			"retrieveDefaultDefinition is only valid on functions")
 		return

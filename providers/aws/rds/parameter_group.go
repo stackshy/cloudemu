@@ -8,7 +8,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -100,7 +99,8 @@ func copyParams(src map[string]rdsdriver.Parameter) map[string]rdsdriver.Paramet
 
 // ---- DB parameter groups ----
 
-func (m *Mock) CreateDBParameterGroup(ctx context.Context, cfg rdsdriver.ParameterGroupConfig) (*rdsdriver.ParameterGroup, error) {
+//nolint:dupl // parallel to the cluster parameter groups by design; operates on the DB group store and type.
+func (m *Mock) CreateDBParameterGroup(_ context.Context, cfg rdsdriver.ParameterGroupConfig) (*rdsdriver.ParameterGroup, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBParameterGroupName is required")
 	}
@@ -124,7 +124,7 @@ func (m *Mock) CreateDBParameterGroup(ctx context.Context, cfg rdsdriver.Paramet
 		Name:        cfg.Name,
 		Family:      cfg.Family,
 		Description: cfg.Description,
-		ARN:         parameterGroupARN(regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, cfg.Name),
+		ARN:         parameterGroupARN(m.opts.Region, m.opts.AccountID, cfg.Name),
 		Parameters:  map[string]rdsdriver.Parameter{},
 	}
 	m.paramGroups.Set(cfg.Name, pg)
@@ -140,11 +140,11 @@ func (m *Mock) CreateDBParameterGroup(ctx context.Context, cfg rdsdriver.Paramet
 // default group is synthesized (never stored, so it cannot be modified or
 // deleted) when an instance references it or when it is named explicitly,
 // mirroring DescribeDBParameters.
-func (m *Mock) DescribeDBParameterGroups(ctx context.Context, names []string) ([]rdsdriver.ParameterGroup, error) {
+func (m *Mock) DescribeDBParameterGroups(_ context.Context, names []string) ([]rdsdriver.ParameterGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	if len(names) == 0 {
 		all := m.paramGroups.SortedValues()
@@ -200,7 +200,7 @@ func (m *Mock) ModifyDBParameterGroup(ctx context.Context, name string, params [
 			method = "immediate"
 		}
 
-		m.recordEvent(ctx, evParameterUpdated, name, pg.ARN, params[i].Name, params[i].Value, method)
+		m.recordEvent(evParameterUpdated, name, pg.ARN, params[i].Name, params[i].Value, method)
 	}
 
 	out := pg
@@ -322,8 +322,9 @@ func (m *Mock) CopyDBParameterGroup(_ context.Context, source, target, descripti
 
 // ---- DB cluster parameter groups ----
 
+//nolint:dupl // parallel to the DB parameter groups by design; operates on the cluster group store and type.
 func (m *Mock) CreateDBClusterParameterGroup(
-	ctx context.Context, cfg rdsdriver.ParameterGroupConfig,
+	_ context.Context, cfg rdsdriver.ParameterGroupConfig,
 ) (*rdsdriver.ClusterParameterGroup, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterParameterGroupName is required")
@@ -348,7 +349,7 @@ func (m *Mock) CreateDBClusterParameterGroup(
 		Name:        cfg.Name,
 		Family:      cfg.Family,
 		Description: cfg.Description,
-		ARN:         clusterParameterGroupARN(regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, cfg.Name),
+		ARN:         clusterParameterGroupARN(m.opts.Region, m.opts.AccountID, cfg.Name),
 		Parameters:  map[string]rdsdriver.Parameter{},
 	}
 	m.clusterParamGroups.Set(cfg.Name, pg)
@@ -363,12 +364,12 @@ func (m *Mock) CreateDBClusterParameterGroup(
 // cluster parameter groups, synthesizing the "default.<family>" groups that
 // clusters reference or that are named explicitly.
 func (m *Mock) DescribeDBClusterParameterGroups(
-	ctx context.Context, names []string,
+	_ context.Context, names []string,
 ) ([]rdsdriver.ClusterParameterGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	if len(names) == 0 {
 		all := m.clusterParamGroups.SortedValues()

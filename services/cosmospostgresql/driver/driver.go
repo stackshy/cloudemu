@@ -237,6 +237,7 @@ type CreateRoleConfig struct {
 // CosmosPostgreSQL is the Azure Cosmos DB for PostgreSQL control plane.
 //
 //nolint:interfacebloat // mirrors the Microsoft.DBforPostgreSQL/serverGroupsv2 surface.
+//cloudemu:primary
 type CosmosPostgreSQL interface {
 	// Clusters (server groups). CreateOrUpdateCluster reports whether the cluster
 	// was created (true) or updated (false) so the ARM layer can return 201/200.

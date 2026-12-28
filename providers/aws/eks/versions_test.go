@@ -10,6 +10,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 )
 
@@ -35,12 +37,12 @@ func requireInvalidArg(t *testing.T, err error, want string) {
 func requireException(t *testing.T, err error, exception, want string) {
 	t.Helper()
 
-	var ex interface{ EKSException() (string, int) }
+	var ex interface{ EKSException() string }
 	if !errors.As(err, &ex) {
 		t.Fatalf("expected %s, got %v", exception, err)
 	}
 
-	if name, _ := ex.EKSException(); name != exception {
+	if name := ex.EKSException(); name != exception {
 		t.Fatalf("exception = %s, want %s (%v)", name, exception, err)
 	}
 
@@ -395,7 +397,7 @@ func TestSnapshotKeepsRollbackState(t *testing.T) {
 	_, err := src.UpdateClusterVersion(ctx, "c1", toVersion("1.33"))
 	requireNoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()

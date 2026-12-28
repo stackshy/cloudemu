@@ -24,26 +24,44 @@ func (m *Mock) CreateMountTarget(ctx context.Context, in driver.CreateMountTarge
 		return nil, errors.New(errors.InvalidArgument, "SubnetId is required")
 	}
 
-	fd, ok := m.getFS(in.FileSystemID)
-	if !ok {
+	if _, ok := m.getFS(in.FileSystemID); !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", in.FileSystemID)
 	}
 
 	subnet := m.resolveSubnet(ctx, in.SubnetID)
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	var out driver.MountTarget
 
+	err := m.editFS(in.FileSystemID, func(fd *fsData) error {
+		var err error
+
+		out, err = m.addMountTarget(fd, &in, subnet)
+
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	m.mtIndex.Set(out.MountTargetID, in.FileSystemID)
+
+	return &out, nil
+}
+
+// addMountTarget creates the mount target in on fd, a copy being edited.
+func (m *Mock) addMountTarget(
+	fd *fsData, in *driver.CreateMountTargetInput, subnet *netdriver.SubnetInfo,
+) (driver.MountTarget, error) {
 	// A mount target can only be created once the file system is "available".
 	if err := m.requireAvailableLocked(fd); err != nil {
-		return nil, err
+		return driver.MountTarget{}, err
 	}
 
 	vpcID, azName, azIdent := m.mountTargetPlacement(&fd.fs, subnet)
 
 	// A One Zone file system only takes a mount target in its own zone.
 	if zone := fd.fs.AvailabilityZoneName; zone != "" && azName != zone {
-		return nil, &driver.ResourceError{Kind: driver.KindAvailabilityZone, Err: errors.Newf(errors.InvalidArgument,
+		return driver.MountTarget{}, &driver.ResourceError{Kind: driver.KindAvailabilityZone, Err: errors.Newf(errors.InvalidArgument,
 			"subnet %q is in %s but file system %q is in %s", in.SubnetID, azName, fd.fs.FileSystemID, zone)}
 	}
 
@@ -51,7 +69,7 @@ func (m *Mock) CreateMountTarget(ctx context.Context, in driver.CreateMountTarge
 	// known, enforce that (two subnets in one AZ conflict); otherwise fall back to
 	// one per subnet.
 	if err := checkMountTargetConflict(fd, in.SubnetID, azName, subnet != nil); err != nil {
-		return nil, err
+		return driver.MountTarget{}, err
 	}
 
 	id := "fsmt-" + idgen.GenerateID("")
@@ -74,7 +92,6 @@ func (m *Mock) CreateMountTarget(ctx context.Context, in driver.CreateMountTarge
 	fd.mountTgts[id] = mt
 	//nolint:gosec // mount-target count is tiny, never near int32 max
 	fd.fs.NumberOfMountTargets = int32(len(fd.mountTgts))
-	m.mtIndex.Set(id, fd.fs.FileSystemID)
 
 	// Real EFS returns while the mount target is still "creating"; under
 	// AsyncSettle it reports that until the window elapses.
@@ -86,9 +103,7 @@ func (m *Mock) CreateMountTarget(ctx context.Context, in driver.CreateMountTarge
 		fd.mtReadyAt[id] = ready
 	}
 
-	out := m.mtViewLocked(fd, mt)
-
-	return &out, nil
+	return m.mtViewLocked(fd, mt), nil
 }
 
 // mountTargetPlacement resolves the VpcId and Availability Zone for a mount
@@ -126,7 +141,7 @@ func (m *Mock) mountTargetPlacement(
 
 // checkMountTargetConflict enforces EFS's one-mount-target-per-AZ rule. When the
 // subnet's AZ is known, two mount targets in the same AZ conflict; otherwise the
-// check falls back to one mount target per subnet. Callers hold fd.mu.
+// check falls back to one mount target per subnet.
 func checkMountTargetConflict(fd *fsData, subnetID, azName string, azKnown bool) error {
 	for _, mt := range fd.mountTgts {
 		if azKnown {
@@ -276,37 +291,45 @@ func (m *Mock) DeleteMountTarget(_ context.Context, mountTargetID string) error 
 		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	fd, ok := m.getFS(fsID)
-	if !ok {
+	if _, ok := m.getFS(fsID); !ok {
 		m.mtIndex.Delete(mountTargetID)
 
 		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	removed := false
 
-	if _, ok := fd.mountTgts[mountTargetID]; !ok {
-		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
-	}
-
-	if _, deleting := fd.mtDeleteAt[mountTargetID]; deleting {
-		return nil
-	}
-
-	if at := m.settleDeadline(mountTargetDeleteSettle); !at.IsZero() {
-		if fd.mtDeleteAt == nil {
-			fd.mtDeleteAt = map[string]time.Time{}
+	err := m.editFS(fsID, func(fd *fsData) error {
+		if _, ok := fd.mountTgts[mountTargetID]; !ok {
+			return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 		}
 
-		fd.mtDeleteAt[mountTargetID] = at
+		if _, deleting := fd.mtDeleteAt[mountTargetID]; deleting {
+			return nil
+		}
+
+		if at := m.settleDeadline(mountTargetDeleteSettle); !at.IsZero() {
+			if fd.mtDeleteAt == nil {
+				fd.mtDeleteAt = map[string]time.Time{}
+			}
+
+			fd.mtDeleteAt[mountTargetID] = at
+
+			return nil
+		}
+
+		removeMountTargetLocked(fd, mountTargetID)
+
+		removed = true
 
 		return nil
+	})
+
+	if removed {
+		m.mtIndex.Delete(mountTargetID)
 	}
 
-	m.removeMountTargetLocked(fd, mountTargetID)
-
-	return nil
+	return err
 }
 
 // DescribeMountTargets lists mount targets by file system, by mount-target id,
@@ -343,9 +366,6 @@ func (m *Mock) mountTargetByID(mountTargetID string) ([]driver.MountTarget, erro
 		return nil, notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
-
 	mt, ok := fd.mountTgts[mountTargetID]
 	if !ok {
 		return nil, notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
@@ -359,9 +379,6 @@ func (m *Mock) mountTargetsOfFS(fileSystemID string) ([]driver.MountTarget, erro
 	if !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
-
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
 
 	out := make([]driver.MountTarget, 0, len(fd.mountTgts))
 	for _, mt := range fd.mountTgts {
@@ -390,22 +407,20 @@ func (m *Mock) ModifyMountTargetSecurityGroups(
 		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	fd, ok := m.getFS(fsID)
-	if !ok {
+	if _, ok := m.getFS(fsID); !ok {
 		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	return m.editFS(fsID, func(fd *fsData) error {
+		mt, ok := fd.mountTgts[mountTargetID]
+		if !ok {
+			return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
+		}
 
-	mt, ok := fd.mountTgts[mountTargetID]
-	if !ok {
-		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
-	}
+		mt.SecurityGroups = append([]string(nil), securityGroups...)
 
-	mt.SecurityGroups = append([]string(nil), securityGroups...)
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) lookupMountTarget(mountTargetID string) (*driver.MountTarget, error) {
@@ -421,8 +436,7 @@ func (m *Mock) lookupMountTarget(mountTargetID string) (*driver.MountTarget, err
 // name comes from the request Name if set, else the "Name" tag (matching EFS,
 // where the console name is a tag).
 func (m *Mock) CreateAccessPoint(_ context.Context, in driver.CreateAccessPointInput) (*driver.AccessPoint, error) {
-	fd, ok := m.getFS(in.FileSystemID)
-	if !ok {
+	if _, ok := m.getFS(in.FileSystemID); !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", in.FileSystemID)
 	}
 
@@ -438,33 +452,36 @@ func (m *Mock) CreateAccessPoint(_ context.Context, in driver.CreateAccessPointI
 	// access point by id: there is no lookup-before-store window (the F1
 	// file-system path is safe the same way: its loser recovers by id, not by
 	// object lookup).
-	fd.mu.Lock()
-
-	// An access point can only be created on an "available" file system. The
-	// check runs under the same lock as the store, so a concurrent
-	// DeleteFileSystem either sees this access point (FileSystemInUse) or has
-	// already marked the file system "deleting" (rejected here).
-	if err := m.requireAvailableLocked(fd); err != nil {
-		fd.mu.Unlock()
-
-		return nil, err
-	}
-
 	ap := &driver.AccessPoint{
 		ClientToken:    in.ClientToken,
 		Name:           name,
 		AccessPointID:  id,
 		ARN:            m.accessPointARN(id),
-		FileSystemID:   fd.fs.FileSystemID,
+		FileSystemID:   in.FileSystemID,
 		OwnerID:        m.opts.AccountID,
 		LifeCycleState: driver.StateAvailable,
 		PosixUser:      copyPosixUser(in.PosixUser),
 		RootDirectory:  rootDirOrDefault(in.RootDirectory),
 		Tags:           copyTags(in.Tags),
 	}
-	fd.accessPts[id] = ap
-	out := *ap
-	fd.mu.Unlock()
+	out := *ap.Clone()
+
+	// An access point can only be created on an "available" file system. The
+	// check runs in the same edit as the store, so a concurrent
+	// DeleteFileSystem either sees this access point (FileSystemInUse) or has
+	// already marked the file system "deleting" (rejected here).
+	err := m.editFS(in.FileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
+
+		fd.accessPts[id] = ap
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	m.apIndex.Set(id, in.FileSystemID)
 
@@ -472,9 +489,11 @@ func (m *Mock) CreateAccessPoint(_ context.Context, in driver.CreateAccessPointI
 	// race, roll back this just-created access point and return the existing one:
 	// never a duplicate, never AccessPointNotFound.
 	if in.ClientToken != "" && !m.apTokenIndex.SetIfAbsent(in.ClientToken, id) {
-		fd.mu.Lock()
-		delete(fd.accessPts, id)
-		fd.mu.Unlock()
+		_ = m.editFS(in.FileSystemID, func(fd *fsData) error {
+			delete(fd.accessPts, id)
+
+			return nil
+		})
 		m.apIndex.Delete(id)
 
 		existingID, _ := m.apTokenIndex.Get(in.ClientToken)
@@ -497,9 +516,6 @@ func (m *Mock) accessPointByID(accessPointID string) (*driver.AccessPoint, error
 	if !ok {
 		return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
 	}
-
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
 
 	ap, ok := fd.accessPts[accessPointID]
 	if !ok {
@@ -551,21 +567,28 @@ func (m *Mock) DeleteAccessPoint(_ context.Context, accessPointID string) error 
 		return notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
 	}
 
-	fd, ok := m.getFS(fsID)
-	if !ok {
+	if _, ok := m.getFS(fsID); !ok {
 		m.apIndex.Delete(accessPointID)
 
 		return notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	var token string
 
-	if ap := fd.accessPts[accessPointID]; ap != nil && ap.ClientToken != "" {
-		m.apTokenIndex.Delete(ap.ClientToken)
+	_ = m.editFS(fsID, func(fd *fsData) error {
+		if ap := fd.accessPts[accessPointID]; ap != nil {
+			token = ap.ClientToken
+		}
+
+		delete(fd.accessPts, accessPointID)
+
+		return nil
+	})
+
+	if token != "" {
+		m.apTokenIndex.Delete(token)
 	}
 
-	delete(fd.accessPts, accessPointID)
 	m.apIndex.Delete(accessPointID)
 
 	return nil
@@ -586,9 +609,6 @@ func (m *Mock) DescribeAccessPoints(
 			return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
 		}
 
-		fd.mu.RLock()
-		defer fd.mu.RUnlock()
-
 		ap, ok := fd.accessPts[accessPointID]
 		if !ok {
 			return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
@@ -606,9 +626,6 @@ func (m *Mock) DescribeAccessPoints(
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
-
 	out := make([]driver.AccessPoint, 0, len(fd.accessPts))
 	for _, ap := range fd.accessPts {
 		out = append(out, *ap)
@@ -621,11 +638,9 @@ func (m *Mock) allAccessPoints() []driver.AccessPoint {
 	var out []driver.AccessPoint
 
 	for _, fd := range m.fileSystems.All() {
-		fd.mu.RLock()
 		for _, ap := range fd.accessPts {
 			out = append(out, *ap)
 		}
-		fd.mu.RUnlock()
 	}
 
 	return out

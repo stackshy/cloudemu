@@ -6,7 +6,6 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -14,7 +13,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -175,8 +176,8 @@ func projectionBlock(projType string, nonKey []string) map[string]any {
 // ConditionExpression(s) and applies the mutation under a single hold of the
 // table lock, closing the check-then-act TOCTOU window a handler-level
 // pre-check would leave open. A failed condition surfaces as a
-// *dbdriver.ConditionalCheckFailed (single write) or *dbdriver.TransactionCanceled
-// (transaction).
+// dbdriver.ReasonConditionalCheckFailed (single write) or
+// dbdriver.ReasonTransactionCanceled (transaction).
 type conditionalWriter interface {
 	PutItemConditional(ctx context.Context, table string, item map[string]any, cond dbdriver.Condition) (map[string]any, error)
 	DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond dbdriver.Condition) (map[string]any, error)
@@ -213,22 +214,21 @@ func writeConditionalCheckFailed(w http.ResponseWriter, conflict map[string]any,
 		extra = map[string]any{"Item": toWireItem(conflict)}
 	}
 
-	wire.WriteJSONErrorFields(w, http.StatusBadRequest,
+	awsjson.WriteErrorFields(w, http.StatusBadRequest,
 		"ConditionalCheckFailedException", "The conditional request failed", extra)
 }
 
 // handleConditionalError writes the response for an error returned by a
 // conditional write, returning true when it handled one. A
-// *dbdriver.ConditionalCheckFailed becomes a ConditionalCheckFailedException;
+// dbdriver.ReturnedItem detail becomes a ConditionalCheckFailedException;
 // anything else is mapped by writeErr.
 func handleConditionalError(w http.ResponseWriter, err error, returnValuesOnCondFail string) bool {
 	if err == nil {
 		return false
 	}
 
-	var ccf *dbdriver.ConditionalCheckFailed
-	if errors.As(err, &ccf) {
-		writeConditionalCheckFailed(w, ccf.Item, returnValuesOnCondFail)
+	if found, ok := cerrors.DetailOf[dbdriver.ReturnedItem](err); ok {
+		writeConditionalCheckFailed(w, found.Item, returnValuesOnCondFail)
 		return true
 	}
 
@@ -242,10 +242,11 @@ func New(db dbdriver.Database) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true for DynamoDB-shaped requests, identified by an
-// X-Amz-Target header of "DynamoDB_20120810.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamServicePrefix, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches DynamoDB operations based on X-Amz-Target.
@@ -264,7 +265,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
+	awsjson.WriteError(w, http.StatusBadRequest,
 		"UnknownOperationException", "unknown operation: "+op)
 }
 
@@ -937,13 +938,13 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	if req.Limit != nil {
 		switch {
 		case *req.Limit < 1:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
 					"Member must have value greater than or equal to 1", *req.Limit))
 
 			return
 		case *req.Limit > listTablesMaxPageSize:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
 					"Member must have value less than or equal to 100", *req.Limit))
 
@@ -1125,88 +1126,6 @@ func (h *Handler) deleteItem(w http.ResponseWriter, r *http.Request) {
 	writeConditionalResult(w, &req, old, err)
 }
 
-func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		TableName                 string            `json:"TableName"`
-		KeyConditionExpression    string            `json:"KeyConditionExpression"`
-		FilterExpression          string            `json:"FilterExpression"`
-		ProjectionExpression      string            `json:"ProjectionExpression"`
-		ExpressionAttributeValues map[string]any    `json:"ExpressionAttributeValues"`
-		ExpressionAttributeNames  map[string]string `json:"ExpressionAttributeNames"`
-		Limit                     int               `json:"Limit"`
-		ScanIndexForward          *bool             `json:"ScanIndexForward"`
-		IndexName                 string            `json:"IndexName"`
-		ExclusiveStartKey         map[string]any    `json:"ExclusiveStartKey"`
-		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
-		Select                    string            `json:"Select"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if serr := validateSelect(req.Select, req.ProjectionExpression, req.IndexName); serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
-	vals := fromWireItem(req.ExpressionAttributeValues)
-
-	kc, err := parseKeyCondition(req.KeyConditionExpression, vals, req.ExpressionAttributeNames)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	forward := true
-	if req.ScanIndexForward != nil {
-		forward = *req.ScanIndexForward
-	}
-
-	// Flow the raw FilterExpression (post key-condition) to the driver, which
-	// parses and evaluates it with full grammar fidelity. The KeyCondition
-	// path is unchanged.
-	result, err := h.db.Query(r.Context(), dbdriver.QueryInput{
-		Table:               req.TableName,
-		IndexName:           req.IndexName,
-		KeyCondition:        kc,
-		FilterExpression:    req.FilterExpression,
-		ExprNames:           req.ExpressionAttributeNames,
-		ExprValues:          vals,
-		Limit:               req.Limit,
-		SortDescending:      !forward,
-		ExclusiveStartKey:   fromWireItem(req.ExclusiveStartKey),
-		ProjectionRequested: req.ProjectionExpression != "",
-	})
-	if err != nil {
-		h.writeIndexedReadErr(r.Context(), w, err, req.TableName, req.IndexName)
-		return
-	}
-
-	paths, perr := expr.ParseProjection(req.ProjectionExpression, req.ExpressionAttributeNames)
-	if perr != nil {
-		writeErr(w, perr)
-		return
-	}
-
-	items := make([]map[string]any, 0, len(result.Items))
-	for _, item := range result.Items {
-		items = append(items, toWireItem(expr.Project(item, paths)))
-	}
-
-	resp := map[string]any{
-		"Items":        selectItems(req.Select, items),
-		"Count":        len(items),
-		"ScannedCount": result.ScannedCount,
-	}
-	if result.LastEvaluatedKey != nil {
-		resp["LastEvaluatedKey"] = toWireItem(result.LastEvaluatedKey)
-	}
-
-	addConsumedCapacity(resp, req.ReturnConsumedCapacity, req.TableName)
-	wire.WriteJSON(w, resp)
-}
-
 // Sort-key operators emitted for the function/keyword forms of a
 // KeyConditionExpression. Relational operators (= < <= > >=) flow through as
 // their literal token.
@@ -1235,22 +1154,6 @@ func parseKeyCondition(
 	}, nil
 }
 
-// writeErr maps CloudEmu errors to DynamoDB HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := errMessage(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
-}
-
 // writeIndexedReadErr maps a Query/Scan error. The portable driver contract
 // reports an unknown IndexName as NotFound, but real DynamoDB answers it as a
 // ValidationException (the request is malformed, not the resource missing); a
@@ -1258,7 +1161,7 @@ func writeErr(w http.ResponseWriter, err error) {
 func (h *Handler) writeIndexedReadErr(ctx context.Context, w http.ResponseWriter, err error, table, index string) {
 	if index != "" && cerrors.IsNotFound(err) {
 		if cfg, derr := h.db.DescribeTable(ctx, table); derr == nil && !hasIndex(cfg, index) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 				"The table does not have the specified index: "+index)
 
 			return
@@ -1283,18 +1186,6 @@ func hasIndex(cfg *dbdriver.TableConfig, index string) bool {
 	}
 
 	return false
-}
-
-// errMessage returns the human-readable message for a cloudemu error without
-// the internal "Code: " prefix that Error() prepends. Real DynamoDB error
-// messages carry no such prefix, so surfacing it would leak an internal detail.
-func errMessage(err error) string {
-	var e *cerrors.Error
-	if errors.As(err, &e) {
-		return e.Message
-	}
-
-	return err.Error()
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

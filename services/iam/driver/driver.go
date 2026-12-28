@@ -336,6 +336,8 @@ type RoleBoundaryEvaluator interface {
 }
 
 // IAM is the interface that IAM provider implementations must satisfy.
+//
+//cloudemu:primary
 type IAM interface {
 	CreateUser(ctx context.Context, config UserConfig) (*UserInfo, error)
 	DeleteUser(ctx context.Context, name string) error

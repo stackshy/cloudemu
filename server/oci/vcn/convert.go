@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -44,7 +44,7 @@ const (
 
 // lifecycleAvailable is the state resources whose portable projection carries
 // none report; every CloudEmu mutation completes synchronously.
-const lifecycleAvailable = vcnprovider.StateAvailable
+const lifecycleAvailable = netdriver.OCIStateAvailable
 
 // Security rule vocabulary.
 const (
@@ -61,25 +61,11 @@ const (
 	ruleIDLen = 20
 )
 
-// ocidPrefixParts is the number of dot-separated segments before an OCID's
-// resource type.
-const ocidPrefixParts = 2
-
 // ocidTypeNSG is the OCID type segment the provider mints NSGs with.
 const ocidTypeNSG = "networksecuritygroup"
 
 // pairStride steps a variadic key/value list.
 const pairStride = 2
-
-// ocidType returns the resource type segment of an OCID.
-func ocidType(id string) string {
-	parts := strings.SplitN(id, ".", ocidPrefixParts+1)
-	if len(parts) <= ocidPrefixParts {
-		return ""
-	}
-
-	return parts[1]
-}
 
 // withInternal returns the caller's freeform tags plus the internal keys
 // carrying OCI attributes, skipping empty values.
@@ -224,7 +210,7 @@ func toDriverRule(r *securityRule, egress bool) netdriver.SecurityRule {
 // off the value: an OCI service label or NSG OCID is not a CIDR block.
 func entityTypeOf(value string) string {
 	switch {
-	case ocidType(value) == ocidTypeNSG:
+	case idgen.OCIDType(value) == ocidTypeNSG:
 		return entityNSG
 	case isCIDR(value):
 		return entityCIDRBlock
@@ -310,7 +296,8 @@ func toWireRoutes(routes []netdriver.Route) []routeRule {
 	return out
 }
 
-// toDriverRoutes converts OCI route rules into portable routes.
+// toDriverRoutes converts OCI route rules into portable routes. The provider
+// classifies each target from its OCID.
 func toDriverRoutes(rules []routeRule) []netdriver.Route {
 	out := make([]netdriver.Route, 0, len(rules))
 
@@ -323,7 +310,6 @@ func toDriverRoutes(rules []routeRule) []netdriver.Route {
 		out = append(out, netdriver.Route{
 			DestinationCIDR: dest,
 			TargetID:        rules[i].NetworkEntityID,
-			TargetType:      vcnprovider.TargetTypeOf(rules[i].NetworkEntityID),
 			State:           "active",
 		})
 	}

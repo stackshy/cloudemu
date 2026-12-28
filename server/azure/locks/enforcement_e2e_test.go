@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -23,7 +24,7 @@ import (
 func newEnforceServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
 	srv := azureserver.New(azureserver.DriversFrom(cloudP))
 
 	ts := httptest.NewTLSServer(srv)

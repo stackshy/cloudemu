@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -45,12 +44,12 @@ type imageData struct {
 
 type repoData struct {
 	info   driver.Repository
-	images *memstore.Store[*imageData]
+	images *memstore.Store[*imageData] //clonegen:share
 	// blobs holds the layer and config blobs pushed through the registry v2
 	// API, keyed by digest. Blobs are content-addressed, so a cross-repository
 	// mount shares the same (never modified) byte slice.
-	blobs         *memstore.Store[[]byte]
-	scans         *memstore.Store[*driver.ScanResult]
+	blobs         *memstore.Store[memstore.Body]      //clonegen:share
+	scans         *memstore.Store[*driver.ScanResult] //clonegen:share
 	policy        *driver.LifecyclePolicy
 	repoPolicy    string // resource (permissions) policy JSON, set via SetRepositoryPolicy
 	scanOnPush    bool
@@ -134,7 +133,7 @@ func New(opts *config.Options) *Mock {
 }
 
 // CreateRepository creates a new ECR repository.
-func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
 	if err := validateRepositoryName(cfg.Name); err != nil {
 		return nil, err
 	}
@@ -142,7 +141,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	repo, _, err := m.createRepositoryLocked(ctx, cfg)
+	repo, _, err := m.createRepositoryLocked(cfg)
 
 	return repo, err
 }
@@ -150,7 +149,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 // createRepositoryLocked validates cfg and stores the new repository. m.mu must
 // be held, so callers can finish configuring the repository before any reader
 // sees it.
-func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
+func (m *Mock) createRepositoryLocked(cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
 	if m.repos.Has(cfg.Name) {
 		return nil, nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
 	}
@@ -167,7 +166,7 @@ func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.Repository
 	}
 
 	tags := copyTags(cfg.Tags)
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	uri := fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com/%s", m.opts.AccountID, region, cfg.Name)
 	arn := fmt.Sprintf("arn:aws:ecr:%s:%s:repository/%s", region, m.opts.AccountID, cfg.Name)
 
@@ -286,16 +285,19 @@ func (m *Mock) PutImageTagMutability(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	var result driver.Repository
+
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		rd := *p
+		rd.tagMutability = mutability
+		rd.info.ImageTagMutability = mutability
+		result = rd.info
+		result.ImageCount = rd.images.Len()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
-
-	rd.tagMutability = mutability
-	rd.info.ImageTagMutability = mutability
-
-	result := rd.info
-	result.ImageCount = rd.images.Len()
 
 	return &result, nil
 }
@@ -308,16 +310,19 @@ func (m *Mock) PutImageScanningConfiguration(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	var result driver.Repository
+
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		rd := *p
+		rd.scanOnPush = scanOnPush
+		rd.info.ScanOnPush = scanOnPush
+		result = rd.info
+		result.ImageCount = rd.images.Len()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
-
-	rd.scanOnPush = scanOnPush
-	rd.info.ScanOnPush = scanOnPush
-
-	result := rd.info
-	result.ImageCount = rd.images.Len()
 
 	return &result, nil
 }
@@ -415,9 +420,9 @@ func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, er
 		return nil, err
 	}
 
-	img := m.storeImage(rd, manifest, digest)
+	result := m.storeImage(rd, manifest, digest)
 
-	rd.info.ImageCount = rd.images.Len()
+	m.setImageCount(manifest.Repository)
 
 	// A re-tag of an image that was already scanned is not a new push of its
 	// content, so its scan and settle window are left as they are.
@@ -428,20 +433,28 @@ func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, er
 			m.opts.SettleDuration(settle.DefaultImageScanSettle))
 	}
 
-	result := img.detail
-
 	return &result, nil
+}
+
+// setImageCount records the repository's current image count on its stored
+// record. Callers hold m.mu.
+func (m *Mock) setImageCount(repository string) {
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).info.ImageCount = (*p).images.Len()
+
+		return nil
+	})
 }
 
 // storeImage adds or updates the image identified by digest. An image is
 // identified by its digest and carries a SET of tags: re-pushing the same
 // manifest under a new tag accumulates the tag onto the existing manifest
 // (preserving its original push time) rather than replacing it, and the tag is
-// moved off any other manifest that currently holds it.
-func (m *Mock) storeImage(rd *repoData, manifest *driver.ImageManifest, digest string) *imageData {
-	img, ok := rd.images.Get(digest)
-	if !ok {
-		img = &imageData{
+// moved off any other manifest that currently holds it. It returns the
+// image's details after the push.
+func (m *Mock) storeImage(rd *repoData, manifest *driver.ImageManifest, digest string) driver.ImageDetail {
+	if !rd.images.Has(digest) {
+		img := &imageData{
 			detail: driver.ImageDetail{
 				RegistryID: m.opts.AccountID,
 				Repository: manifest.Repository,
@@ -460,7 +473,9 @@ func (m *Mock) storeImage(rd *repoData, manifest *driver.ImageManifest, digest s
 		updateTagIndex(rd, digest, manifest.Tag)
 	}
 
-	return img
+	img, _ := rd.images.Get(digest)
+
+	return img.detail
 }
 
 // GetImage retrieves image details by repository and reference. It is the
@@ -562,8 +577,11 @@ func (m *Mock) deleteImage(repository, reference string) (driver.ImageDetail, er
 	if reference != img.detail.Digest {
 		remaining := removeTag(img.detail.Tags, reference)
 		if len(remaining) > 0 {
-			img.detail.Tags = remaining
-			rd.images.Set(img.detail.Digest, img)
+			_, _ = rd.images.Mutate(img.detail.Digest, func(p **imageData) error {
+				(*p).detail.Tags = remaining
+
+				return nil
+			})
 
 			return resolved, nil
 		}
@@ -571,7 +589,7 @@ func (m *Mock) deleteImage(repository, reference string) (driver.ImageDetail, er
 
 	rd.images.Delete(img.detail.Digest)
 	rd.scans.Delete(img.detail.Digest)
-	rd.info.ImageCount = rd.images.Len()
+	m.setImageCount(repository)
 	releaseBlobs(rd, img)
 
 	return resolved, nil
@@ -601,7 +619,7 @@ func (m *Mock) TagImage(_ context.Context, repository, sourceRef, targetTag stri
 	}
 
 	updateTagIndex(rd, img.detail.Digest, targetTag)
-	rd.info.ImageCount = rd.images.Len()
+	m.setImageCount(repository)
 
 	return nil
 }
@@ -611,13 +629,15 @@ func (m *Mock) PutLifecyclePolicy(_ context.Context, repository string, policy d
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	policyCopy := copyLifecyclePolicy(policy)
+
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).policy = &policyCopy
+
+		return nil
+	}); !found {
 		return errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
-
-	policyCopy := copyLifecyclePolicy(policy)
-	rd.policy = &policyCopy
 
 	return nil
 }
@@ -657,7 +677,12 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, repository string) (*dri
 	}
 
 	result := copyLifecyclePolicy(*rd.policy)
-	rd.policy = nil
+
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).policy = nil
+
+		return nil
+	})
 
 	return &result, nil
 }
@@ -887,18 +912,22 @@ func updateTagIndex(rd *repoData, digest, tag string) {
 
 		filtered := removeTag(img.detail.Tags, tag)
 		if len(filtered) != len(img.detail.Tags) {
-			img.detail.Tags = filtered
-			rd.images.Set(d, img)
+			_, _ = rd.images.Mutate(d, func(p **imageData) error {
+				(*p).detail.Tags = filtered
+
+				return nil
+			})
 		}
 	}
 
 	// Add tag to target image.
-	if img, ok := rd.images.Get(digest); ok {
-		if !hasTag(img.detail.Tags, tag) {
-			img.detail.Tags = append(img.detail.Tags, tag)
-			rd.images.Set(digest, img)
+	_, _ = rd.images.Mutate(digest, func(p **imageData) error {
+		if !hasTag((*p).detail.Tags, tag) {
+			(*p).detail.Tags = append((*p).detail.Tags, tag)
 		}
-	}
+
+		return nil
+	})
 }
 
 // autoScan creates a scan result automatically when scanOnPush is enabled.

@@ -26,6 +26,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -37,17 +39,17 @@ const pathPrefix = "/2015-03-31/functions"
 
 // tagsPrefix is the Lambda tagging API prefix (TagResource / UntagResource /
 // ListTags). It's a different version prefix than the function control plane,
-// so it needs its own Matches clause. Otherwise tag requests fall through to
+// so it needs its own route. Otherwise tag requests fall through to
 // the S3 catch-all and return a 405 HTML body the SDK can't deserialize.
 const tagsPrefix = "/2017-03-31/tags"
 
 // esmPrefix is the Lambda event-source-mapping API prefix (SQS/DynamoDB-stream
-// -> Lambda triggers). Its own version prefix, so it needs a Matches clause.
+// -> Lambda triggers). Its own version prefix, so it needs a route.
 const esmPrefix = "/2015-03-31/event-source-mappings"
 
 // Reserved-concurrency prefixes. AWS versions Put/DeleteFunctionConcurrency
 // under 2017-10-31 and GetFunctionConcurrency under 2019-09-30, all on the
-// {name}/concurrency sub-resource. Each needs its own Matches clause.
+// {name}/concurrency sub-resource. Each needs its own route.
 const (
 	concurrencyWritePrefix = "/2017-10-31/functions" // Put + Delete
 	concurrencyReadPrefix  = "/2019-09-30/functions" // Get
@@ -60,7 +62,7 @@ const layersPrefix = "/2018-10-31/layers"
 
 // functionURLPrefix is the Lambda Function URL API prefix. The URL config is a
 // function sub-resource (.../{name}/url and .../{name}/urls) but versioned under
-// 2021-10-31, so it needs its own Matches clause.
+// 2021-10-31, so it needs its own route.
 const functionURLPrefix = "/2021-10-31/functions"
 
 // functionURLHostMarker identifies an inbound request as an invoke through a
@@ -89,7 +91,7 @@ func requestHost(host string) string {
 
 // Function code-signing-config sub-resource (GetFunctionCodeSigningConfig et al).
 // Versioned under 2020-06-30 on the {name}/code-signing-config sub-resource, so
-// it needs its own Matches clause. Otherwise the REST-JSON request falls through
+// it needs its own route. Otherwise the REST-JSON request falls through
 // to the S3 catch-all, which returns XML the Lambda client can't parse. Terraform
 // reads it on every function refresh.
 const (
@@ -161,11 +163,6 @@ const (
 	minEphemeralStorageMB = 512
 	maxEphemeralStorageMB = 10240
 )
-
-// defaultLayerCodeSize is the CodeSize reported for an imported layer whose
-// content was not published to this emulator (e.g. an S3-sourced layer we did
-// not fetch), so the Layers list still carries a non-zero size.
-const defaultLayerCodeSize int64 = 1024
 
 // policyManager is the AWS-specific resource-policy surface (AddPermission /
 // GetPolicy / RemovePermission). It's not part of the portable Serverless
@@ -273,20 +270,50 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	return h
 }
 
-// Matches returns true for any URL under /2015-03-31/functions (the
-// Lambda control-plane prefix the SDK uses for every operation in our MVP),
-// plus a request addressed to a generated Function URL host.
-func (*Handler) Matches(r *http.Request) bool {
-	return isFunctionURLHost(r.Host) ||
-		strings.HasPrefix(r.URL.Path, pathPrefix) ||
-		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
-		strings.HasPrefix(r.URL.Path, esmPrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyWritePrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyReadPrefix) ||
-		strings.HasPrefix(r.URL.Path, layersPrefix) ||
-		strings.HasPrefix(r.URL.Path, functionURLPrefix) ||
-		strings.HasPrefix(r.URL.Path, eventInvokeConfigPrefix) ||
-		isCodeSigningOrAccountPath(r.URL.Path)
+// Routes declares the Lambda REST API, one route per versioned prefix,
+// invocations through a function URL host, and layer downloads, whose link
+// carries its own proof that the provider checks.
+func (h *Handler) Routes() []server.Route {
+	prefixes := []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
+		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
+	}
+
+	routes := make([]server.Route, 0, len(prefixes)+2) //nolint:mnd // the function URL and layer download routes follow
+	for _, p := range prefixes {
+		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	routes = append(routes,
+		server.Route{
+			Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+			Public: h.isOpenFunctionURL, Codec: awsjson.REST(errorTable()).WithMessage(functionURLForbidden),
+		},
+		server.Route{
+			Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest,
+			Public: isLayerDownload,
+		},
+	)
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
+	if _, ok := layerLocationPath(r); ok {
+		return true
+	}
+
+	for _, p := range []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix,
+		layersPrefix, functionURLPrefix, eventInvokeConfigPrefix,
+	} {
+		if strings.HasPrefix(r.URL.Path, p) {
+			return true
+		}
+	}
+
+	return isFunctionURLHost(r.Host) || isCodeSigningOrAccountPath(r.URL.Path)
 }
 
 // isCodeSigningOrAccountPath reports whether path is under the code signing
@@ -315,6 +342,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveEventSourceMappings(w, r, op, a.item)
 	case routeLayers:
 		h.serveLayers(w, r, op, &a)
+	case routeLayerLocation:
+		h.serveLayerLocation(w, r, op, &a)
 	case routeFunctionURL:
 		h.serveFunctionURL(w, r, op, &a)
 	case routeEventInvokeConfig:
@@ -703,11 +732,6 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		return
 	}
 
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	if err := validateEphemeralStorage(req.EphemeralStorage); err != nil {
 		writeErr(w, err)
 		return
@@ -721,6 +745,7 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		Description: req.Description,
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
@@ -737,7 +762,6 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		DeadLetterConfig: toDriverDeadLetter(req.DeadLetterConfig),
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}, false)
 
 	writeJSON(w, http.StatusOK, toConfiguration(info, awsCfg))
@@ -761,10 +785,10 @@ func (h *Handler) writePublished(
 
 // serveCode handles PUT .../{name}/code (UpdateFunctionCode). It resolves the
 // new deployment package the same way create does (an inline ZipFile or an
-// S3-sourced artifact fetched from the in-process S3 backend, with any layer
-// content overlaid), then redeploys it to the engine via the provider so
-// update-function-code runs the new real code instead of leaving the stale
-// deployment in place. A request with no usable source is a hard error.
+// S3-sourced artifact fetched from the in-process S3 backend), then redeploys
+// it to the engine via the provider, so update-function-code runs the new real
+// code instead of leaving the stale deployment in place. A request with no
+// usable source is a hard error.
 func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	if op != opUpdateFunctionCode {
 		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
@@ -784,12 +808,6 @@ func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, nam
 	code, err := h.resolveCode(r.Context(), &functionCode{
 		ZipFile: req.ZipFile, S3Bucket: req.S3Bucket, S3Key: req.S3Key,
 	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	code, err = h.overlayLayers(code, req.Layers)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -1096,8 +1114,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // validateCreate runs the CreateFunction checks that precede any state change:
-// model constraints, the request itself, its layers and its code signing
-// config. It writes the error and returns false on the first failure.
+// model constraints, the request itself and its code signing config. It writes
+// the error and returns false on the first failure. The provider checks the
+// layers before it creates anything.
 func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *createFunctionRequest) bool {
 	if !checkModelConstraints(w, req.Role, req.Environment) {
 		return false
@@ -1108,16 +1127,11 @@ func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *cr
 		return false
 	}
 
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
-		writeErr(w, err)
-		return false
-	}
-
 	return h.checkCodeSigningConfigExists(w, r, req.CodeSigningConfigArn)
 }
 
 // createFunctionConfig builds the portable FunctionConfig a CreateFunction
-// request creates, with its code resolved and its layers overlaid.
+// request creates, with its code resolved.
 func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionRequest) (sdrv.FunctionConfig, error) {
 	cfg := sdrv.FunctionConfig{
 		Name:        req.FunctionName,
@@ -1128,17 +1142,13 @@ func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionR
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
 		Tags:        req.Tags,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
 	}
 
 	code, err := h.resolveCode(ctx, req.Code)
-	if err != nil {
-		return sdrv.FunctionConfig{}, err
-	}
-
-	code, err = h.overlayLayers(code, req.Layers)
 	if err != nil {
 		return sdrv.FunctionConfig{}, err
 	}
@@ -1250,8 +1260,8 @@ func validateEphemeralStorage(e *ephemeralStorageEnvelope) error {
 }
 
 // createAWSConfig assembles the AWS-only settings supplied on a CreateFunction
-// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures,
-// EphemeralStorage and the imported Layers) for applyAWSConfig to store.
+// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures and
+// EphemeralStorage) for applyAWSConfig to store.
 func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionConfig {
 	return sdrv.AWSFunctionConfig{
 		VPCConfig:        toDriverVPCConfig(req.VpcConfig),
@@ -1259,7 +1269,6 @@ func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionCo
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		Architectures:    req.Architectures,
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}
 }
 
@@ -1302,53 +1311,12 @@ func (h *Handler) versionAWSConfig(
 	return &cfg
 }
 
-// validateLayers checks that every layer version ARN a CreateFunction /
-// UpdateFunctionConfiguration request references actually exists, matching
-// real Lambda, which rejects an unknown or malformed layer version ARN with
-// InvalidParameterValueException instead of silently accepting it.
-func (h *Handler) validateLayers(ctx context.Context, arns []string) error {
-	for _, arn := range arns {
-		name, version, ok := parseLayerARN(arn)
-		if !ok {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s is not a valid layer version ARN", arn)
-		}
-
-		if _, err := h.fn.GetLayerVersion(ctx, name, version); err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s does not exist", arn)
-		}
-	}
-
-	return nil
-}
-
-// resolveLayers maps the requested layer ARNs to the echoed Layers list,
-// resolving each layer version's CodeSize from its published content when the layer
-// was published to this emulator, or a sane default otherwise.
-func (h *Handler) resolveLayers(arns []string) []sdrv.FunctionLayer {
-	if len(arns) == 0 {
-		return nil
-	}
-
-	out := make([]sdrv.FunctionLayer, 0, len(arns))
-
-	for _, arn := range arns {
-		size := int64(len(h.layerContentFor(arn)))
-		if size == 0 {
-			size = defaultLayerCodeSize
-		}
-
-		out = append(out, sdrv.FunctionLayer{ARN: arn, CodeSize: size})
-	}
-
-	return out
-}
-
-// resolveCode returns the deployment-package bytes for a CreateFunction request.
-// An inline Code.ZipFile wins; otherwise an S3Bucket/S3Key pair is fetched from
-// the in-process S3 backend so a function deployed the way Terraform/SAM/CDK
-// deploy it (an uploaded artifact, not an inline zip) runs real code instead of
-// silently falling back to the echo stub. A code that references S3 with no S3
-// backend wired is a hard error rather than a silent stub.
+// resolveCode returns the zip a CreateFunction, UpdateFunctionCode or
+// PublishLayerVersion request carries. An inline ZipFile wins; otherwise an
+// S3Bucket/S3Key pair is fetched from the in-process S3 backend, so an artifact
+// deployed the way Terraform/SAM/CDK do it (uploaded, not inline) runs real code
+// instead of silently falling back to the echo stub. A code that references S3
+// with no S3 backend wired is a hard error rather than a silent stub.
 func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, error) {
 	if code == nil {
 		return nil, nil
@@ -1368,7 +1336,7 @@ func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, 
 
 	if h.objects == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument,
-			"function code references S3 but no S3 backend is wired; deploy with an inline Code.ZipFile")
+			"the code references S3 but no S3 backend is wired; send an inline ZipFile")
 	}
 
 	obj, err := h.objects.GetObject(ctx, code.S3Bucket, code.S3Key)
@@ -1932,55 +1900,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"Type":    errType,
-		"Message": msg,
-		"message": msg,
-	})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ResourceConflictException", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailedException", msg)
-	case cerrors.IsThrottled(err):
-		writeThrottle(w, msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "ServiceException", msg)
-	}
-}
-
-// reservedConcurrencyReason is the Reason a reserved-concurrency throttle
-// carries in the TooManyRequestsException body, the value real Lambda returns
-// when a function's ReservedConcurrentExecutions limit is exhausted.
-const reservedConcurrencyReason = "ReservedFunctionConcurrentInvocationLimitExceeded"
-
-// writeThrottle emits the 429 TooManyRequestsException a throttled Invoke
-// returns. The body carries the Reason field the SDK deserializes into
-// TooManyRequestsException.Reason so callers can distinguish a reserved-
-// concurrency throttle from other limits.
-func writeThrottle(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", "TooManyRequestsException")
-	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"Type":    "TooManyRequestsException",
-		"Message": msg,
-		"message": msg,
-		"Reason":  reservedConcurrencyReason,
-	})
 }

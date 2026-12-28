@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // maxBatchEntries is the maximum number of entries SQS accepts in a single
@@ -92,14 +92,14 @@ var queueAttributeIndex = func() map[string]queueAttribute {
 // and reports false when the batch is rejected, so callers enqueue nothing.
 func validateBatchEntryIDs(w http.ResponseWriter, ids []string) bool {
 	if len(ids) == 0 {
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "EmptyBatchRequest", errQueryCodeEmptyBatchRequest,
+		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, "EmptyBatchRequest", errQueryCodeEmptyBatchRequest,
 			"The batch request doesn't contain any entries.")
 
 		return false
 	}
 
 	if len(ids) > maxBatchEntries {
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "TooManyEntriesInBatchRequest", errQueryCodeTooManyBatchEntries,
+		awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, "TooManyEntriesInBatchRequest", errQueryCodeTooManyBatchEntries,
 			fmt.Sprintf("Maximum number of entries per request are %d. You have sent %d.", maxBatchEntries, len(ids)))
 
 		return false
@@ -109,7 +109,7 @@ func validateBatchEntryIDs(w http.ResponseWriter, ids []string) bool {
 
 	for _, id := range ids {
 		if _, dup := seen[id]; dup {
-			wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "BatchEntryIdsNotDistinct", errQueryCodeBatchIDsNotDistinct,
+			awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest, "BatchEntryIdsNotDistinct", errQueryCodeBatchIDsNotDistinct,
 				fmt.Sprintf("Id %s repeated.", id))
 
 			return false
@@ -132,13 +132,13 @@ func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string, op 
 	for _, name := range names {
 		rule, ok := queueAttributeIndex[name]
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
 
 			return false
 		}
 
 		if (rule.createOnly && op != queueAttrOpCreate) || (rule.fifoOnly && !fifo) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
 
 			return false
 		}
@@ -149,7 +149,7 @@ func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string, op 
 
 		n, err := strconv.Atoi(attrs[name])
 		if err != nil || n < rule.min || n > rule.max {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeValue",
+			awsjson.WriteError(w, http.StatusBadRequest, "InvalidAttributeValue",
 				fmt.Sprintf("Invalid value for the parameter %s.", name))
 
 			return false

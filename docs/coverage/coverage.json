@@ -168,6 +168,9 @@
         "name": "GetMaintenanceConfig"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "Kubeconfig"
       },
       {
@@ -183,7 +186,7 @@
         "name": "ListMaintenanceConfigs"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "RotateClusterCertificates"
@@ -1071,9 +1074,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "CheckNameAvailability"
       },
       {
@@ -1104,9 +1104,6 @@
         "name": "DiscoverServices"
       },
       {
-        "name": "Endpoints"
-      },
-      {
         "name": "GetAPI"
       },
       {
@@ -1131,6 +1128,9 @@
         "name": "GetTenantAccess"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListAPIs"
       },
       {
@@ -1149,10 +1149,10 @@
         "name": "ListServicesBySubscription"
       },
       {
-        "name": "PurgeDeletedService"
+        "name": "Purge"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "PurgeDeletedService"
       },
       {
         "name": "PutPolicy"
@@ -1162,9 +1162,6 @@
       },
       {
         "name": "PutResource"
-      },
-      {
-        "name": "RegionalGatewayURL"
       },
       {
         "name": "ResourceSecrets"
@@ -1185,12 +1182,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
-        "name": "ConnectionString"
-      },
-      {
         "name": "CreateOrUpdate"
       },
       {
@@ -1203,13 +1194,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -1298,33 +1292,6 @@
     ],
     "providers": {
       "aws": "AppFlow"
-    }
-  },
-  {
-    "service": "appinsights",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "CreateOrUpdate"
-      },
-      {
-        "name": "Delete"
-      },
-      {
-        "name": "Get"
-      },
-      {
-        "name": "List"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "UpdateTags"
-      }
-    ],
-    "providers": {
-      "azure": "Appinsights"
     }
   },
   {
@@ -1841,6 +1808,46 @@
     }
   },
   {
+    "service": "armdeployments",
+    "interface": "Deployments",
+    "operations": [
+      {
+        "name": "CreateOrUpdateDeployment",
+        "doc": "CreateOrUpdateDeployment stores a finished deployment and reports whether"
+      },
+      {
+        "name": "DeleteDeployment",
+        "doc": "DeleteDeployment reports whether the deployment existed."
+      },
+      {
+        "name": "GetDeployment"
+      },
+      {
+        "name": "ListDeployments",
+        "doc": "ListDeployments lists the deployments of one scope, newest first."
+      },
+      {
+        "name": "WhatIf",
+        "doc": "WhatIf predicts what a deployment would change, without changing"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "History",
+        "doc": "History is what the template engine reads while it runs another operation. It",
+        "operations": [
+          {
+            "name": "Recorded",
+            "doc": "Recorded returns the stored deployment, if there is one."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "ARMDeployments"
+    }
+  },
+  {
     "service": "aro",
     "interface": "provider-native",
     "operations": [
@@ -1851,10 +1858,10 @@
         "name": "DeleteCluster"
       },
       {
-        "name": "Error"
+        "name": "GetCluster"
       },
       {
-        "name": "GetCluster"
+        "name": "Holds"
       },
       {
         "name": "Kubeconfig"
@@ -1869,10 +1876,7 @@
         "name": "ListClustersByResourceGroup"
       },
       {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "Unwrap"
+        "name": "Purge"
       },
       {
         "name": "UpdateCluster"
@@ -3171,7 +3175,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "ListBackupVaults",
@@ -3303,9 +3307,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "AccountExists"
       },
       {
@@ -3330,6 +3331,9 @@
         "name": "GetPool"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListAccountsByResourceGroup"
       },
       {
@@ -3342,7 +3346,7 @@
         "name": "ListPoolsByAccount"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "RegenerateKey"
@@ -4658,9 +4662,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "CreateOrUpdate"
       },
       {
@@ -4673,13 +4674,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -4688,40 +4692,29 @@
   },
   {
     "service": "cloudasset",
-    "interface": "provider-native",
+    "interface": "CloudAsset",
     "operations": [
       {
-        "name": "BatchGetAssetsHistory"
-      },
-      {
-        "name": "CreateFeed"
+        "name": "CreateFeed",
+        "doc": "CreateFeed stores feed under its Name (\"{parent}/feeds/{id}\")."
       },
       {
         "name": "DeleteFeed"
       },
       {
-        "name": "ExportAssets"
+        "name": "ExportAssets",
+        "doc": "ExportAssets returns the assets that match the request. CloudEmu writes"
       },
       {
         "name": "GetFeed"
       },
       {
-        "name": "GetOperation"
+        "name": "ListFeeds",
+        "doc": "ListFeeds returns the feeds of parent sorted by name."
       },
       {
-        "name": "ListAssets"
-      },
-      {
-        "name": "ListFeeds"
-      },
-      {
-        "name": "SearchAllIamPolicies"
-      },
-      {
-        "name": "SearchAllResources"
-      },
-      {
-        "name": "UpdateFeed"
+        "name": "UpdateFeed",
+        "doc": "UpdateFeed sets the fields of patch that are set."
       }
     ],
     "providers": {
@@ -4730,7 +4723,7 @@
   },
   {
     "service": "cloudbilling",
-    "interface": "provider-native",
+    "interface": "CloudBilling",
     "operations": [
       {
         "name": "CreateBillingAccount"
@@ -4748,31 +4741,40 @@
         "name": "GetBudget"
       },
       {
-        "name": "GetProjectBillingInfo"
+        "name": "GetProjectBillingInfo",
+        "doc": "GetProjectBillingInfo reports a project with no link as a record with"
       },
       {
-        "name": "ListBillingAccounts"
+        "name": "ListBillingAccounts",
+        "doc": "ListBillingAccounts returns every account sorted by name."
       },
       {
-        "name": "ListBudgets"
+        "name": "ListBudgets",
+        "doc": "ListBudgets returns the budgets of an account sorted by name."
       },
       {
-        "name": "ListProjectBillingInfo"
+        "name": "ListProjectBillingInfo",
+        "doc": "ListProjectBillingInfo returns the links to an account sorted by project."
       },
       {
-        "name": "ListServices"
+        "name": "ListServices",
+        "doc": "ListServices returns the public service catalog."
       },
       {
-        "name": "ListSkus"
+        "name": "ListSkus",
+        "doc": "ListSkus returns the SKUs of one catalog service."
       },
       {
-        "name": "PatchBillingAccount"
+        "name": "PatchBillingAccount",
+        "doc": "PatchBillingAccount sets the display name; an empty one changes nothing."
       },
       {
-        "name": "PatchBudget"
+        "name": "PatchBudget",
+        "doc": "PatchBudget overlays the set fields of patch; its name and etag are"
       },
       {
-        "name": "UpdateProjectBillingInfo"
+        "name": "UpdateProjectBillingInfo",
+        "doc": "UpdateProjectBillingInfo links a project to the account named"
       }
     ],
     "providers": {
@@ -4824,7 +4826,7 @@
   },
   {
     "service": "cloudformation",
-    "interface": "provider-native",
+    "interface": "API",
     "operations": [
       {
         "name": "CancelUpdateStack"
@@ -5075,7 +5077,14 @@
         "doc": "GetOperation resolves a (done) long-running operation by name, for a"
       },
       {
+        "name": "HasEndpoints"
+      },
+      {
         "name": "ListEndpoints"
+      },
+      {
+        "name": "OwnsEndpoint",
+        "doc": "OwnsEndpoint reports whether the named endpoint exists and HasEndpoints"
       },
       {
         "name": "PatchEndpoint"
@@ -5116,6 +5125,10 @@
       {
         "name": "DeleteRevision",
         "doc": "DeleteRevision removes a single revision of a service."
+      },
+      {
+        "name": "DeleteRevisionWithOptions",
+        "doc": "DeleteRevisionWithOptions is DeleteRevision with an etag precondition and"
       },
       {
         "name": "DeleteService",
@@ -5168,6 +5181,13 @@
       {
         "name": "ListTasks",
         "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
+        "name": "OwnsJob",
+        "doc": "OwnsJob and OwnsService report whether the project and location hold the"
+      },
+      {
+        "name": "OwnsService"
       },
       {
         "name": "RegisterHandler",
@@ -6074,9 +6094,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "CreateOrUpdate"
       },
       {
@@ -6089,19 +6106,16 @@
         "name": "Get"
       },
       {
+        "name": "Holds"
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
       },
       {
-        "name": "PrimaryConnectionString"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "SecondaryConnectionString"
+        "name": "Purge"
       }
     ],
     "providers": {
@@ -6476,15 +6490,6 @@
         ]
       },
       {
-        "name": "AzureResourceGroupPurger",
-        "doc": "AzureResourceGroupPurger is an optional Azure-only capability that tears down",
-        "operations": [
-          {
-            "name": "PurgeComputeResourceGroup"
-          }
-        ]
-      },
-      {
         "name": "AzureSSHKeyUpdater",
         "doc": "AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys",
         "operations": [
@@ -6642,6 +6647,16 @@
         ]
       },
       {
+        "name": "InstanceResolver",
+        "doc": "InstanceResolver is an optional capability: finding an instance by any id",
+        "operations": [
+          {
+            "name": "ResolveInstance",
+            "doc": "ResolveInstance returns the driver id of the instance ref names, for use"
+          }
+        ]
+      },
+      {
         "name": "KeyPairGenerator",
         "doc": "KeyPairGenerator is an optional Azure-only capability for the ARM",
         "operations": [
@@ -6698,6 +6713,74 @@
           },
           {
             "name": "DescribePlacementGroups"
+          }
+        ]
+      },
+      {
+        "name": "ReservedInstances",
+        "doc": "ReservedInstances is an optional AWS-only capability for EC2 Reserved Instances.",
+        "operations": [
+          {
+            "name": "DescribeReservedInstances",
+            "doc": "DescribeReservedInstances returns every reservation in id order."
+          },
+          {
+            "name": "DescribeReservedInstancesModifications",
+            "doc": "DescribeReservedInstancesModifications returns modifications in id order."
+          },
+          {
+            "name": "DescribeReservedInstancesOfferings",
+            "doc": "DescribeReservedInstancesOfferings returns the offering catalog."
+          },
+          {
+            "name": "ModifyReservedInstances",
+            "doc": "ModifyReservedInstances returns the modification's id."
+          },
+          {
+            "name": "PurchaseReservedInstancesOffering",
+            "doc": "PurchaseReservedInstancesOffering returns the new reservation's id."
+          }
+        ]
+      },
+      {
+        "name": "ScaleSets",
+        "doc": "ScaleSets is an optional capability: Azure Virtual Machine Scale Sets and",
+        "operations": [
+          {
+            "name": "CreateScaleSet",
+            "doc": "CreateScaleSet stores a scale set, defaulting the fields Azure fills in."
+          },
+          {
+            "name": "DeleteScaleSet",
+            "doc": "DeleteScaleSet deletes a scale set and its instances."
+          },
+          {
+            "name": "DeleteScaleSetVM",
+            "doc": "DeleteScaleSetVM removes one instance and lowers the capacity by one."
+          },
+          {
+            "name": "GetScaleSetVM",
+            "doc": "GetScaleSetVM returns one instance."
+          },
+          {
+            "name": "ListScaleSetVMs",
+            "doc": "ListScaleSetVMs returns the instances of a scale set."
+          },
+          {
+            "name": "ListScaleSets",
+            "doc": "ListScaleSets returns every scale set."
+          },
+          {
+            "name": "PowerScaleSet",
+            "doc": "PowerScaleSet runs a power action on the named instances, or on all when none is named."
+          },
+          {
+            "name": "PowerScaleSetVM",
+            "doc": "PowerScaleSetVM runs a power action on one instance."
+          },
+          {
+            "name": "UpdateScaleSet",
+            "doc": "UpdateScaleSet changes only the fields the patch sets."
           }
         ]
       },
@@ -7075,9 +7158,6 @@
     "interface": "provider-native",
     "operations": [
       {
-        "name": "ARMID"
-      },
-      {
         "name": "ActivateRevision"
       },
       {
@@ -7117,9 +7197,6 @@
         "name": "DiscoverJobs"
       },
       {
-        "name": "DomainVerificationID"
-      },
-      {
         "name": "GetApp"
       },
       {
@@ -7141,7 +7218,7 @@
         "name": "GetRevision"
       },
       {
-        "name": "Identity"
+        "name": "Holds"
       },
       {
         "name": "ListAppSecrets"
@@ -7180,7 +7257,7 @@
         "name": "ListRevisions"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "Purge"
       },
       {
         "name": "PutDaprComponent"
@@ -7572,6 +7649,19 @@
     }
   },
   {
+    "service": "cost",
+    "interface": "CostManagement",
+    "operations": [
+      {
+        "name": "QueryUsage",
+        "doc": "QueryUsage prices the resources that exist. scope is the ARM id the query"
+      }
+    ],
+    "providers": {
+      "azure": "CostManagement"
+    }
+  },
+  {
     "service": "costexplorer",
     "interface": "provider-native",
     "operations": [
@@ -7599,18 +7689,6 @@
     ],
     "providers": {
       "aws": "CostExplorer"
-    }
-  },
-  {
-    "service": "costmanagement",
-    "interface": "provider-native",
-    "operations": [
-      {
-        "name": "Usage"
-      }
-    ],
-    "providers": {
-      "azure": "Costmanagement"
     }
   },
   {
@@ -7741,6 +7819,196 @@
           {
             "name": "UpdateContributorInsights",
             "doc": "UpdateContributorInsights enables or disables Contributor Insights for the"
+          }
+        ]
+      },
+      {
+        "name": "CosmosDocuments",
+        "doc": "CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and",
+        "operations": [
+          {
+            "name": "DeleteDocument",
+            "doc": "DeleteDocument returns the document it deleted."
+          },
+          {
+            "name": "PatchDocument",
+            "doc": "PatchDocument applies the operations in order, or none when one fails."
+          },
+          {
+            "name": "WriteDocument",
+            "doc": "WriteDocument stores doc and returns it as stored. created reports that no"
+          }
+        ]
+      },
+      {
+        "name": "CosmosMeta",
+        "doc": "CosmosMeta is the Cosmos resource state beside the item tables: databases,",
+        "operations": [
+          {
+            "name": "ContainerSettings"
+          },
+          {
+            "name": "ContainerUpdatedAt"
+          },
+          {
+            "name": "DatabaseExists"
+          },
+          {
+            "name": "DatabaseKeys"
+          },
+          {
+            "name": "DatabaseUpdatedAt"
+          },
+          {
+            "name": "DeleteContainer"
+          },
+          {
+            "name": "DeleteDatabase"
+          },
+          {
+            "name": "DeleteRoleAssignment"
+          },
+          {
+            "name": "DeleteRoleDefinition"
+          },
+          {
+            "name": "DeleteScript"
+          },
+          {
+            "name": "GetRoleAssignment"
+          },
+          {
+            "name": "GetRoleDefinition"
+          },
+          {
+            "name": "GetScript"
+          },
+          {
+            "name": "ListRoleAssignments"
+          },
+          {
+            "name": "ListRoleDefinitions"
+          },
+          {
+            "name": "ListScripts"
+          },
+          {
+            "name": "MongoSettings"
+          },
+          {
+            "name": "Offer"
+          },
+          {
+            "name": "OfferKeys"
+          },
+          {
+            "name": "PurgeAccount"
+          },
+          {
+            "name": "PutDatabase"
+          },
+          {
+            "name": "PutRoleAssignment"
+          },
+          {
+            "name": "PutRoleDefinition"
+          },
+          {
+            "name": "PutScript"
+          },
+          {
+            "name": "RegisterDatabase"
+          },
+          {
+            "name": "SetContainerSettings"
+          },
+          {
+            "name": "SetMongoSettings"
+          },
+          {
+            "name": "SetOffer"
+          }
+        ]
+      },
+      {
+        "name": "FirestoreAdmin",
+        "doc": "FirestoreAdmin is the Firestore Admin API: databases, composite indexes and",
+        "operations": [
+          {
+            "name": "CreateFirestoreDatabase",
+            "doc": "CreateFirestoreDatabase stores db with its UID, etag and times, and"
+          },
+          {
+            "name": "CreateFirestoreIndex",
+            "doc": "CreateFirestoreIndex stores index under a new IndexID and returns it."
+          },
+          {
+            "name": "DeleteFirestoreDatabase",
+            "doc": "DeleteFirestoreDatabase removes the database with its documents, indexes"
+          },
+          {
+            "name": "DeleteFirestoreIndex"
+          },
+          {
+            "name": "FinishFirestoreTransfer",
+            "doc": "FinishFirestoreTransfer is the last step of an export or import, after the"
+          },
+          {
+            "name": "GetFirestoreDatabase"
+          },
+          {
+            "name": "GetFirestoreField",
+            "doc": "GetFirestoreField returns the configuration of a field, the inherited one"
+          },
+          {
+            "name": "GetFirestoreIndex"
+          },
+          {
+            "name": "ListFirestoreDatabases"
+          },
+          {
+            "name": "ListFirestoreFields",
+            "doc": "ListFirestoreFields lists the configured fields of a collection group."
+          },
+          {
+            "name": "ListFirestoreIndexes",
+            "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
+          },
+          {
+            "name": "UpdateFirestoreDatabase"
+          },
+          {
+            "name": "UpdateFirestoreField"
+          }
+        ]
+      },
+      {
+        "name": "FirestoreDocuments",
+        "doc": "FirestoreDocuments is an OPTIONAL capability, discovered by type assertion",
+        "operations": [
+          {
+            "name": "BatchWrite",
+            "doc": "BatchWrite applies each write on its own and reports each outcome."
+          },
+          {
+            "name": "BeginTransaction",
+            "doc": "BeginTransaction opens a transaction on a database and returns its token."
+          },
+          {
+            "name": "Commit",
+            "doc": "Commit applies every write or none. It fails with Aborted when a document"
+          },
+          {
+            "name": "ReadDocuments",
+            "doc": "ReadDocuments reads documents at one point in time. Inside a transaction"
+          },
+          {
+            "name": "ReadTime",
+            "doc": "ReadTime is the time of a read made now: never before a commit already"
+          },
+          {
+            "name": "RollbackTransaction",
+            "doc": "RollbackTransaction drops an open transaction. An unknown token is ignored."
           }
         ]
       },
@@ -8016,6 +8284,54 @@
         ]
       },
       {
+        "name": "CurrentUsers",
+        "doc": "CurrentUsers says who the caller of a workspace is.",
+        "operations": [
+          {
+            "name": "CurrentUser",
+            "doc": "CurrentUser returns the caller as a user of a workspace."
+          }
+        ]
+      },
+      {
+        "name": "DBFS",
+        "doc": "DBFS is the Databricks file system of a workspace. Paths are absolute, and",
+        "operations": [
+          {
+            "name": "AppendDBFSStream"
+          },
+          {
+            "name": "CloseDBFSStream"
+          },
+          {
+            "name": "DeleteDBFS"
+          },
+          {
+            "name": "GetDBFSStatus"
+          },
+          {
+            "name": "ListDBFS",
+            "doc": "ListDBFS lists what is directly in a directory, or the one file at path."
+          },
+          {
+            "name": "MakeDBFSDirs",
+            "doc": "MakeDBFSDirs creates a directory with its missing parents."
+          },
+          {
+            "name": "OpenDBFSStream",
+            "doc": "OpenDBFSStream starts an upload in blocks. The file appears when the"
+          },
+          {
+            "name": "PutDBFSFile",
+            "doc": "PutDBFSFile writes a file and creates its missing parents."
+          },
+          {
+            "name": "ReadDBFSFile",
+            "doc": "ReadDBFSFile returns up to length bytes from offset, or the rest of the"
+          }
+        ]
+      },
+      {
         "name": "Databricks",
         "doc": "Databricks is the interface that workspace service implementations must",
         "operations": [
@@ -8096,6 +8412,406 @@
           },
           {
             "name": "UpdateWorkspaceTags"
+          }
+        ]
+      },
+      {
+        "name": "GitCredentials",
+        "doc": "GitCredentials is the Git credentials of a workspace.",
+        "operations": [
+          {
+            "name": "CreateGitCredential"
+          },
+          {
+            "name": "DeleteGitCredential"
+          },
+          {
+            "name": "GetGitCredential"
+          },
+          {
+            "name": "ListGitCredentials"
+          },
+          {
+            "name": "UpdateGitCredential",
+            "doc": "UpdateGitCredential replaces the provider and the user name."
+          }
+        ]
+      },
+      {
+        "name": "Identities",
+        "doc": "Identities holds the users, groups and service principals of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePrincipal"
+          },
+          {
+            "name": "DeletePrincipal"
+          },
+          {
+            "name": "GetPrincipal"
+          },
+          {
+            "name": "ListPrincipals"
+          },
+          {
+            "name": "PatchPrincipal",
+            "doc": "PatchPrincipal applies every change or none."
+          },
+          {
+            "name": "ReplacePrincipal",
+            "doc": "ReplacePrincipal overwrites everything but the id and the groups."
+          }
+        ]
+      },
+      {
+        "name": "Metastores",
+        "doc": "Metastores manages the Unity Catalog metastores of the account and which",
+        "operations": [
+          {
+            "name": "AssignMetastore",
+            "doc": "AssignMetastore gives the target workspace a metastore of its region, in"
+          },
+          {
+            "name": "CreateMetastore",
+            "doc": "CreateMetastore makes the metastore of a region, by default the region of"
+          },
+          {
+            "name": "CurrentMetastore",
+            "doc": "CurrentMetastore returns the assignment of the calling workspace, and"
+          },
+          {
+            "name": "DeleteMetastore",
+            "doc": "DeleteMetastore deletes a metastore and unassigns its workspaces. One that"
+          },
+          {
+            "name": "GetMetastore"
+          },
+          {
+            "name": "ListMetastores"
+          },
+          {
+            "name": "MetastoreSummary"
+          },
+          {
+            "name": "UnassignMetastore"
+          },
+          {
+            "name": "UpdateMetastore"
+          }
+        ]
+      },
+      {
+        "name": "Pipelines",
+        "doc": "Pipelines holds the Delta Live Tables pipelines of a workspace.",
+        "operations": [
+          {
+            "name": "CreatePipeline"
+          },
+          {
+            "name": "DeletePipeline"
+          },
+          {
+            "name": "EditPipeline",
+            "doc": "EditPipeline replaces the whole spec."
+          },
+          {
+            "name": "GetPipeline"
+          },
+          {
+            "name": "ListPipelines"
+          },
+          {
+            "name": "StartPipelineUpdate"
+          },
+          {
+            "name": "StopPipeline"
+          }
+        ]
+      },
+      {
+        "name": "QueryHistory",
+        "doc": "QueryHistory is the SQL statements that ran in a workspace.",
+        "operations": [
+          {
+            "name": "ListSQLQueries"
+          }
+        ]
+      },
+      {
+        "name": "Repos",
+        "doc": "Repos is the Git folders of a workspace.",
+        "operations": [
+          {
+            "name": "CreateRepo"
+          },
+          {
+            "name": "DeleteRepo"
+          },
+          {
+            "name": "GetRepo"
+          },
+          {
+            "name": "ListRepos",
+            "doc": "ListRepos lists the repos in path order."
+          },
+          {
+            "name": "UpdateRepo",
+            "doc": "UpdateRepo checks out a branch or a tag and returns the repo."
+          }
+        ]
+      },
+      {
+        "name": "SQLWarehouses",
+        "doc": "SQLWarehouses is the SQL warehouses of a workspace.",
+        "operations": [
+          {
+            "name": "CreateSQLWarehouse",
+            "doc": "CreateSQLWarehouse creates a warehouse that runs at once."
+          },
+          {
+            "name": "DeleteSQLWarehouse"
+          },
+          {
+            "name": "EditSQLWarehouse"
+          },
+          {
+            "name": "GetSQLWarehouse"
+          },
+          {
+            "name": "ListSQLWarehouses"
+          },
+          {
+            "name": "StartSQLWarehouse"
+          },
+          {
+            "name": "StopSQLWarehouse"
+          }
+        ]
+      },
+      {
+        "name": "Secrets",
+        "doc": "Secrets is the secret scopes of a workspace with their secrets and ACLs.",
+        "operations": [
+          {
+            "name": "CreateSecretScope"
+          },
+          {
+            "name": "DeleteSecret"
+          },
+          {
+            "name": "DeleteSecretACL"
+          },
+          {
+            "name": "DeleteSecretScope",
+            "doc": "DeleteSecretScope deletes a scope with its secrets and ACLs."
+          },
+          {
+            "name": "GetSecret"
+          },
+          {
+            "name": "GetSecretACL"
+          },
+          {
+            "name": "ListSecretACLs"
+          },
+          {
+            "name": "ListSecretScopes"
+          },
+          {
+            "name": "ListSecrets"
+          },
+          {
+            "name": "PutSecret",
+            "doc": "PutSecret creates a secret or replaces its value."
+          },
+          {
+            "name": "PutSecretACL",
+            "doc": "PutSecretACL creates the ACL of a principal or replaces its permission."
+          }
+        ]
+      },
+      {
+        "name": "ServingEndpoints",
+        "doc": "ServingEndpoints holds the model serving endpoints of a workspace, by name.",
+        "operations": [
+          {
+            "name": "CreateServingEndpoint"
+          },
+          {
+            "name": "DeleteServingEndpoint"
+          },
+          {
+            "name": "GetServingEndpoint"
+          },
+          {
+            "name": "ListServingEndpoints"
+          },
+          {
+            "name": "PatchServingTags",
+            "doc": "PatchServingTags sets and removes tags and returns the ones left."
+          },
+          {
+            "name": "UpdateServingConfig",
+            "doc": "UpdateServingConfig replaces what the endpoint serves."
+          }
+        ]
+      },
+      {
+        "name": "Tokens",
+        "doc": "Tokens is the personal access tokens of a workspace.",
+        "operations": [
+          {
+            "name": "CreateToken",
+            "doc": "CreateToken returns a new token with its value, which no later call"
+          },
+          {
+            "name": "DeleteToken"
+          },
+          {
+            "name": "ListTokens"
+          }
+        ]
+      },
+      {
+        "name": "UCStorage",
+        "doc": "UCStorage manages the storage credentials, external locations and volumes of",
+        "operations": [
+          {
+            "name": "CreateExternalLocation"
+          },
+          {
+            "name": "CreateStorageCredential"
+          },
+          {
+            "name": "CreateVolume"
+          },
+          {
+            "name": "DeleteExternalLocation"
+          },
+          {
+            "name": "DeleteStorageCredential",
+            "doc": "DeleteStorageCredential deletes a credential. One that external locations"
+          },
+          {
+            "name": "DeleteVolume"
+          },
+          {
+            "name": "GetExternalLocation"
+          },
+          {
+            "name": "GetStorageCredential"
+          },
+          {
+            "name": "GetVolume"
+          },
+          {
+            "name": "ListExternalLocations"
+          },
+          {
+            "name": "ListStorageCredentials"
+          },
+          {
+            "name": "ListVolumes",
+            "doc": "ListVolumes lists the volumes of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateExternalLocation"
+          },
+          {
+            "name": "UpdateStorageCredential"
+          },
+          {
+            "name": "UpdateVolume"
+          }
+        ]
+      },
+      {
+        "name": "UnityCatalogs",
+        "doc": "UnityCatalogs manages the catalogs, schemas and tables of the metastore that",
+        "operations": [
+          {
+            "name": "CreateCatalog",
+            "doc": "CreateCatalog also makes the catalog's schema \"default\"."
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "CreateTable"
+          },
+          {
+            "name": "DeleteCatalog",
+            "doc": "DeleteCatalog deletes a catalog. One that has schemas is"
+          },
+          {
+            "name": "DeleteSchema",
+            "doc": "DeleteSchema deletes a schema. One that has tables or volumes is"
+          },
+          {
+            "name": "DeleteTable"
+          },
+          {
+            "name": "GetCatalog"
+          },
+          {
+            "name": "GetSchema"
+          },
+          {
+            "name": "GetTable"
+          },
+          {
+            "name": "ListCatalogs"
+          },
+          {
+            "name": "ListSchemas",
+            "doc": "ListSchemas lists the schemas of a catalog, or all for \"\"."
+          },
+          {
+            "name": "ListTables",
+            "doc": "ListTables lists the tables of a catalog and schema; \"\" is any."
+          },
+          {
+            "name": "UpdateCatalog"
+          },
+          {
+            "name": "UpdateSchema"
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceFiles",
+        "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
+        "operations": [
+          {
+            "name": "DeleteWorkspaceObject"
+          },
+          {
+            "name": "ExportWorkspaceObject",
+            "doc": "ExportWorkspaceObject returns the content of a notebook or a file."
+          },
+          {
+            "name": "GetWorkspaceObject"
+          },
+          {
+            "name": "ImportWorkspaceObject"
+          },
+          {
+            "name": "ListWorkspaceObjects",
+            "doc": "ListWorkspaceObjects lists what is directly in a directory."
+          },
+          {
+            "name": "MakeWorkspaceDirs",
+            "doc": "MakeWorkspaceDirs creates a directory with its missing parents."
+          }
+        ]
+      },
+      {
+        "name": "WorkspaceResolver",
+        "doc": "WorkspaceResolver finds the workspace a data-plane request belongs to.",
+        "operations": [
+          {
+            "name": "ResolveWorkspace",
+            "doc": "ResolveWorkspace returns the workspace id the DataPlane methods take."
           }
         ]
       }
@@ -8223,7 +8939,14 @@
         "name": "GetRepository"
       },
       {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListRepositories"
+      },
+      {
+        "name": "OwnsRepository",
+        "doc": "OwnsRepository reports whether the named repository exists and"
       },
       {
         "name": "PatchRepository"
@@ -8385,7 +9108,7 @@
       },
       {
         "name": "GetOperation",
-        "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+        "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
         "name": "GetStream"
@@ -8451,31 +9174,27 @@
   },
   {
     "service": "devcenter",
-    "interface": "provider-native",
+    "interface": "DevCenters",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new dev center or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverDevCenters"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -8484,31 +9203,27 @@
   },
   {
     "service": "digitaltwins",
-    "interface": "provider-native",
+    "interface": "DigitalTwins",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new Digital Twins instance or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverInstances"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the given resource group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -8682,6 +9397,16 @@
           {
             "name": "ValidateRecordSet",
             "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
+          }
+        ]
+      },
+      {
+        "name": "RecordChangeBatcher",
+        "doc": "RecordChangeBatcher applies a batch of record changes as one unit.",
+        "operations": [
+          {
+            "name": "ApplyRecordChanges",
+            "doc": "ApplyRecordChanges applies every change of the batch or none of them."
           }
         ]
       }
@@ -9185,31 +9910,27 @@
   },
   {
     "service": "elasticsan",
-    "interface": "provider-native",
+    "interface": "ElasticSans",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new Elastic SAN or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverElasticSans"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -9409,6 +10130,282 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "EventGrid",
+        "doc": "EventGrid is what Azure Event Grid adds to the portable driver: the resources",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDomain",
+            "doc": "CreateOrUpdateDomain creates or replaces a domain."
+          },
+          {
+            "name": "CreateOrUpdateSystemTopic",
+            "doc": "CreateOrUpdateSystemTopic creates or replaces a system topic."
+          },
+          {
+            "name": "DeleteDomain",
+            "doc": "DeleteDomain deletes a domain with its topics."
+          },
+          {
+            "name": "DeleteDomainTopic",
+            "doc": "DeleteDomainTopic deletes a topic of a domain."
+          },
+          {
+            "name": "DeleteScopedSubscription",
+            "doc": "DeleteScopedSubscription deletes an event subscription."
+          },
+          {
+            "name": "DeleteScopedSubscriptionsUnder",
+            "doc": "DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted"
+          },
+          {
+            "name": "DeleteSystemTopic",
+            "doc": "DeleteSystemTopic deletes a system topic with its event subscriptions."
+          },
+          {
+            "name": "DeleteSystemTopicSubscription",
+            "doc": "DeleteSystemTopicSubscription deletes an event subscription."
+          },
+          {
+            "name": "DomainKeys",
+            "doc": "DomainKeys returns the shared access keys of a domain."
+          },
+          {
+            "name": "GetDomain",
+            "doc": "GetDomain returns one domain."
+          },
+          {
+            "name": "GetDomainTopic",
+            "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
+          },
+          {
+            "name": "GetScopedSubscription",
+            "doc": "GetScopedSubscription returns one event subscription."
+          },
+          {
+            "name": "GetSystemTopic",
+            "doc": "GetSystemTopic returns one system topic."
+          },
+          {
+            "name": "GetSystemTopicSubscription",
+            "doc": "GetSystemTopicSubscription returns one event subscription."
+          },
+          {
+            "name": "ListDomainTopics",
+            "doc": "ListDomainTopics returns the names of a domain's topics in order."
+          },
+          {
+            "name": "ListDomains",
+            "doc": "ListDomains returns a resource group's domains, or a subscription's when"
+          },
+          {
+            "name": "ListScopedSubscriptions",
+            "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
+          },
+          {
+            "name": "ListSystemTopicSubscriptions",
+            "doc": "ListSystemTopicSubscriptions returns a system topic's event subscriptions,"
+          },
+          {
+            "name": "ListSystemTopics",
+            "doc": "ListSystemTopics returns a resource group's system topics, or a"
+          },
+          {
+            "name": "MoveScopedSubscriptions",
+            "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
+          },
+          {
+            "name": "PublishResourceEvents",
+            "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
+          },
+          {
+            "name": "PutDomainTopic",
+            "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "PutScopedSubscription",
+            "doc": "PutScopedSubscription creates or replaces an event subscription."
+          },
+          {
+            "name": "PutSystemTopicSubscription",
+            "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
+          },
+          {
+            "name": "RegenerateDomainKey",
+            "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "RegenerateTopicKey",
+            "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "SetSystemTopicTags",
+            "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          },
+          {
+            "name": "TopicKeys",
+            "doc": "TopicKeys returns the shared access keys of a topic."
+          },
+          {
+            "name": "UpdateDomain",
+            "doc": "UpdateDomain changes only the fields the input sets."
+          },
+          {
+            "name": "UpdateScopedSubscription",
+            "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridDomains",
+        "doc": "EventGridDomains manages Azure Event Grid domains and their topics. Domains",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDomain",
+            "doc": "CreateOrUpdateDomain creates or replaces a domain."
+          },
+          {
+            "name": "DeleteDomain",
+            "doc": "DeleteDomain deletes a domain with its topics."
+          },
+          {
+            "name": "DeleteDomainTopic",
+            "doc": "DeleteDomainTopic deletes a topic of a domain."
+          },
+          {
+            "name": "DomainKeys",
+            "doc": "DomainKeys returns the shared access keys of a domain."
+          },
+          {
+            "name": "GetDomain",
+            "doc": "GetDomain returns one domain."
+          },
+          {
+            "name": "GetDomainTopic",
+            "doc": "GetDomainTopic returns NotFound when the domain or its topic is absent."
+          },
+          {
+            "name": "ListDomainTopics",
+            "doc": "ListDomainTopics returns the names of a domain's topics in order."
+          },
+          {
+            "name": "ListDomains",
+            "doc": "ListDomains returns a resource group's domains, or a subscription's when"
+          },
+          {
+            "name": "PutDomainTopic",
+            "doc": "PutDomainTopic makes sure the domain has a topic of that name."
+          },
+          {
+            "name": "RegenerateDomainKey",
+            "doc": "RegenerateDomainKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "UpdateDomain",
+            "doc": "UpdateDomain changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "EventGridResourceEvents",
+        "doc": "EventGridResourceEvents publishes the events Azure Resource Manager raises.",
+        "operations": [
+          {
+            "name": "PublishResourceEvents",
+            "doc": "PublishResourceEvents raises the event of a completed Resource Manager"
+          }
+        ]
+      },
+      {
+        "name": "EventGridScopedSubscriptions",
+        "doc": "EventGridScopedSubscriptions manages Azure event subscriptions created as an",
+        "operations": [
+          {
+            "name": "DeleteScopedSubscription",
+            "doc": "DeleteScopedSubscription deletes an event subscription."
+          },
+          {
+            "name": "DeleteScopedSubscriptionsUnder",
+            "doc": "DeleteScopedSubscriptionsUnder deletes the event subscriptions of a deleted"
+          },
+          {
+            "name": "GetScopedSubscription",
+            "doc": "GetScopedSubscription returns one event subscription."
+          },
+          {
+            "name": "ListScopedSubscriptions",
+            "doc": "ListScopedSubscriptions returns the event subscriptions of a resource. For"
+          },
+          {
+            "name": "MoveScopedSubscriptions",
+            "doc": "MoveScopedSubscriptions moves the event subscriptions of a resource that"
+          },
+          {
+            "name": "PutScopedSubscription",
+            "doc": "PutScopedSubscription creates or replaces an event subscription."
+          },
+          {
+            "name": "UpdateScopedSubscription",
+            "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridSystemTopics",
+        "doc": "EventGridSystemTopics manages Azure Event Grid system topics, which stand for",
+        "operations": [
+          {
+            "name": "CreateOrUpdateSystemTopic",
+            "doc": "CreateOrUpdateSystemTopic creates or replaces a system topic."
+          },
+          {
+            "name": "DeleteSystemTopic",
+            "doc": "DeleteSystemTopic deletes a system topic with its event subscriptions."
+          },
+          {
+            "name": "DeleteSystemTopicSubscription",
+            "doc": "DeleteSystemTopicSubscription deletes an event subscription."
+          },
+          {
+            "name": "GetSystemTopic",
+            "doc": "GetSystemTopic returns one system topic."
+          },
+          {
+            "name": "GetSystemTopicSubscription",
+            "doc": "GetSystemTopicSubscription returns one event subscription."
+          },
+          {
+            "name": "ListSystemTopicSubscriptions",
+            "doc": "ListSystemTopicSubscriptions returns a system topic's event subscriptions,"
+          },
+          {
+            "name": "ListSystemTopics",
+            "doc": "ListSystemTopics returns a resource group's system topics, or a"
+          },
+          {
+            "name": "PutSystemTopicSubscription",
+            "doc": "PutSystemTopicSubscription creates or replaces an event subscription. From"
+          },
+          {
+            "name": "SetSystemTopicTags",
+            "doc": "SetSystemTopicTags replaces the tags of a system topic."
+          }
+        ]
+      },
+      {
+        "name": "EventGridTopicKeys",
+        "doc": "EventGridTopicKeys reads and rotates the shared access keys of an Azure Event",
+        "operations": [
+          {
+            "name": "RegenerateTopicKey",
+            "doc": "RegenerateTopicKey rotates key1 or key2 and returns both keys."
+          },
+          {
+            "name": "TopicKeys",
+            "doc": "TopicKeys returns the shared access keys of a topic."
+          }
+        ]
+      },
+      {
         "name": "EventarcResources",
         "doc": "EventarcResources serves GCP Eventarc's channels and Advanced resources.",
         "operations": [
@@ -9437,6 +10434,24 @@
             "doc": "UpdateEventarcResource applies a field-masked update."
           }
         ]
+      },
+      {
+        "name": "EventarcTriggers",
+        "doc": "EventarcTriggers is the optional capability behind the triggers of GCP",
+        "operations": [
+          {
+            "name": "CreateEventarcTrigger",
+            "doc": "CreateEventarcTrigger stores a trigger whose name is free on its bus."
+          },
+          {
+            "name": "DeleteEventarcTrigger",
+            "doc": "DeleteEventarcTrigger removes a trigger and returns it."
+          },
+          {
+            "name": "PutEventarcTrigger",
+            "doc": "PutEventarcTrigger stores a trigger, replacing any previous one, and"
+          }
+        ]
       }
     ],
     "providers": {
@@ -9447,61 +10462,222 @@
   },
   {
     "service": "eventhub",
-    "interface": "provider-native",
+    "interface": "EventHub",
     "operations": [
       {
-        "name": "CheckNameAvailability"
+        "name": "CheckNamespaceName",
+        "doc": "CheckNamespaceName reports whether a namespace name is free. Names are global."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateAuthorizationRule",
+        "doc": "CreateOrUpdateAuthorizationRule creates a rule with new keys, or replaces the rights of an existing one."
       },
       {
-        "name": "CreateOrUpdateAuthorizationRule"
+        "name": "CreateOrUpdateConsumerGroup",
+        "doc": "CreateOrUpdateConsumerGroup creates a consumer group or replaces its metadata."
       },
       {
-        "name": "Delete"
+        "name": "CreateOrUpdateEventHub",
+        "doc": "CreateOrUpdateEventHub creates or replaces an event hub."
       },
       {
-        "name": "DeleteAuthorizationRule"
+        "name": "CreateOrUpdateNamespace",
+        "doc": "CreateOrUpdateNamespace creates or replaces a namespace; created is false on a replace."
       },
       {
-        "name": "Get"
+        "name": "DeleteAuthorizationRule",
+        "doc": "DeleteAuthorizationRule deletes a rule."
       },
       {
-        "name": "GetAuthorizationRule"
+        "name": "DeleteConsumerGroup",
+        "doc": "DeleteConsumerGroup deletes a consumer group; $Default returns InvalidArgument."
       },
       {
-        "name": "List"
+        "name": "DeleteEventHub",
+        "doc": "DeleteEventHub deletes an event hub with its consumer groups and rules."
       },
       {
-        "name": "ListAuthorizationRules"
+        "name": "DeleteNamespace",
+        "doc": "DeleteNamespace deletes a namespace with everything in it."
       },
       {
-        "name": "ListByEventHub"
+        "name": "GetAuthorizationRule",
+        "doc": "GetAuthorizationRule returns one rule."
       },
       {
-        "name": "ListByNamespace"
+        "name": "GetConsumerGroup",
+        "doc": "GetConsumerGroup returns one consumer group."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "GetEventHub",
+        "doc": "GetEventHub returns one event hub."
       },
       {
-        "name": "ListKeys"
+        "name": "GetNamespace",
+        "doc": "GetNamespace returns one namespace."
       },
       {
-        "name": "RegenerateKeys"
+        "name": "GetNetworkRuleSet",
+        "doc": "GetNetworkRuleSet returns the network rule set of a namespace."
+      },
+      {
+        "name": "ListAuthorizationRules",
+        "doc": "ListAuthorizationRules returns the rules of a namespace or event hub, ordered by name."
+      },
+      {
+        "name": "ListConsumerGroups",
+        "doc": "ListConsumerGroups returns the consumer groups of an event hub, ordered by name."
+      },
+      {
+        "name": "ListEventHubs",
+        "doc": "ListEventHubs returns the event hubs of a namespace, ordered by name."
+      },
+      {
+        "name": "ListKeys",
+        "doc": "ListKeys returns the keys and connection strings of a rule."
+      },
+      {
+        "name": "ListNamespaces",
+        "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
+      },
+      {
+        "name": "PutNetworkRuleSet",
+        "doc": "PutNetworkRuleSet replaces the network rule set of a namespace."
+      },
+      {
+        "name": "RegenerateKeys",
+        "doc": "RegenerateKeys replaces one key of a rule, with key or with a random one when key is empty."
+      },
+      {
+        "name": "UpdateNamespace",
+        "doc": "UpdateNamespace changes only the fields the input sets."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "AuthorizationRules",
+        "doc": "AuthorizationRules manages the authorization rules of a namespace or of an",
+        "operations": [
+          {
+            "name": "CreateOrUpdateAuthorizationRule",
+            "doc": "CreateOrUpdateAuthorizationRule creates a rule with new keys, or replaces the rights of an existing one."
+          },
+          {
+            "name": "DeleteAuthorizationRule",
+            "doc": "DeleteAuthorizationRule deletes a rule."
+          },
+          {
+            "name": "GetAuthorizationRule",
+            "doc": "GetAuthorizationRule returns one rule."
+          },
+          {
+            "name": "ListAuthorizationRules",
+            "doc": "ListAuthorizationRules returns the rules of a namespace or event hub, ordered by name."
+          },
+          {
+            "name": "ListKeys",
+            "doc": "ListKeys returns the keys and connection strings of a rule."
+          },
+          {
+            "name": "RegenerateKeys",
+            "doc": "RegenerateKeys replaces one key of a rule, with key or with a random one when key is empty."
+          }
+        ]
+      },
+      {
+        "name": "ConsumerGroups",
+        "doc": "ConsumerGroups manages the consumer groups of an event hub.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateConsumerGroup",
+            "doc": "CreateOrUpdateConsumerGroup creates a consumer group or replaces its metadata."
+          },
+          {
+            "name": "DeleteConsumerGroup",
+            "doc": "DeleteConsumerGroup deletes a consumer group; $Default returns InvalidArgument."
+          },
+          {
+            "name": "GetConsumerGroup",
+            "doc": "GetConsumerGroup returns one consumer group."
+          },
+          {
+            "name": "ListConsumerGroups",
+            "doc": "ListConsumerGroups returns the consumer groups of an event hub, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "Hubs",
+        "doc": "Hubs manages the event hubs of a namespace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateEventHub",
+            "doc": "CreateOrUpdateEventHub creates or replaces an event hub."
+          },
+          {
+            "name": "DeleteEventHub",
+            "doc": "DeleteEventHub deletes an event hub with its consumer groups and rules."
+          },
+          {
+            "name": "GetEventHub",
+            "doc": "GetEventHub returns one event hub."
+          },
+          {
+            "name": "ListEventHubs",
+            "doc": "ListEventHubs returns the event hubs of a namespace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "Namespaces",
+        "doc": "Namespaces manages the namespaces and their network rule sets.",
+        "operations": [
+          {
+            "name": "CheckNamespaceName",
+            "doc": "CheckNamespaceName reports whether a namespace name is free. Names are global."
+          },
+          {
+            "name": "CreateOrUpdateNamespace",
+            "doc": "CreateOrUpdateNamespace creates or replaces a namespace; created is false on a replace."
+          },
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace deletes a namespace with everything in it."
+          },
+          {
+            "name": "GetNamespace",
+            "doc": "GetNamespace returns one namespace."
+          },
+          {
+            "name": "GetNetworkRuleSet",
+            "doc": "GetNetworkRuleSet returns the network rule set of a namespace."
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces returns a resource group's namespaces, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PutNetworkRuleSet",
+            "doc": "PutNetworkRuleSet replaces the network rule set of a namespace."
+          },
+          {
+            "name": "UpdateNamespace",
+            "doc": "UpdateNamespace changes only the fields the input sets."
+          }
+        ]
       }
     ],
     "providers": {
-      "azure": "Eventhub"
+      "azure": "EventHub"
     }
   },
   {
     "service": "filestore",
-    "interface": "provider-native",
+    "interface": "Filestore",
     "operations": [
       {
-        "name": "CreateInstance"
+        "name": "CreateInstance",
+        "doc": "CreateInstance stores a READY instance with its create time and addresses."
       },
       {
         "name": "DeleteInstance"
@@ -9510,7 +10686,20 @@
         "name": "GetInstance"
       },
       {
-        "name": "ListInstances"
+        "name": "ListInstances",
+        "doc": "ListInstances returns the instances of parent by name."
+      },
+      {
+        "name": "Owns",
+        "doc": "Owns reports whether the instance exists. Memorystore, Data Fusion and"
+      },
+      {
+        "name": "OwnsAnyIn",
+        "doc": "OwnsAnyIn reports whether parent holds an instance, so the handler claims"
+      },
+      {
+        "name": "RestoreInstance",
+        "doc": "RestoreInstance records the backup as the source of the file share. The"
       },
       {
         "name": "UpdateInstance"
@@ -9630,6 +10819,9 @@
         "name": "CancelOperation"
       },
       {
+        "name": "ClusterCA"
+      },
+      {
         "name": "CompleteIPRotation"
       },
       {
@@ -9657,6 +10849,12 @@
         "name": "GetOperation"
       },
       {
+        "name": "HasClusterNamed"
+      },
+      {
+        "name": "HasClusters"
+      },
+      {
         "name": "HasOperation"
       },
       {
@@ -9667,6 +10865,9 @@
       },
       {
         "name": "ListOperations"
+      },
+      {
+        "name": "OwnsCluster"
       },
       {
         "name": "RollbackNodePool"
@@ -11185,55 +12386,59 @@
   },
   {
     "service": "healthcareapis",
-    "interface": "provider-native",
+    "interface": "HealthcareAPIs",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateDicom",
+        "doc": "CreateOrUpdateDicom creates a new DICOM service or updates an existing one under its parent workspace."
       },
       {
-        "name": "CreateOrUpdateDicom"
+        "name": "CreateOrUpdateFhir",
+        "doc": "CreateOrUpdateFhir creates a new FHIR service or updates an existing one under its parent workspace."
       },
       {
-        "name": "CreateOrUpdateFhir"
+        "name": "CreateOrUpdateWorkspace",
+        "doc": "CreateOrUpdateWorkspace creates a new workspace or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateWorkspace"
+        "name": "DeleteDicom",
+        "doc": "DeleteDicom removes the DICOM service, reporting whether it existed."
       },
       {
-        "name": "DeleteDicom"
+        "name": "DeleteFhir",
+        "doc": "DeleteFhir removes the FHIR service, reporting whether it existed."
       },
       {
-        "name": "DeleteFhir"
+        "name": "DeleteWorkspace",
+        "doc": "DeleteWorkspace removes the workspace and cascades to every FHIR and DICOM service under it, reporting whether the workspace existed."
       },
       {
-        "name": "DeleteWorkspace"
+        "name": "GetDicom",
+        "doc": "GetDicom returns the DICOM service, or a NotFound error."
       },
       {
-        "name": "DiscoverWorkspaces"
+        "name": "GetFhir",
+        "doc": "GetFhir returns the FHIR service, or a NotFound error."
       },
       {
-        "name": "GetDicom"
+        "name": "GetWorkspace",
+        "doc": "GetWorkspace returns the workspace, or a NotFound error."
       },
       {
-        "name": "GetFhir"
+        "name": "ListDicomByWorkspace",
+        "doc": "ListDicomByWorkspace returns every DICOM service under the workspace, sorted by name."
       },
       {
-        "name": "GetWorkspace"
+        "name": "ListFhirByWorkspace",
+        "doc": "ListFhirByWorkspace returns every FHIR service under the workspace, sorted by name."
       },
       {
-        "name": "ListDicomByWorkspace"
+        "name": "ListWorkspacesByResourceGroup",
+        "doc": "ListWorkspacesByResourceGroup returns every workspace in the group, sorted by name."
       },
       {
-        "name": "ListFhirByWorkspace"
-      },
-      {
-        "name": "ListWorkspacesByResourceGroup"
-      },
-      {
-        "name": "ListWorkspacesBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListWorkspacesBySubscription",
+        "doc": "ListWorkspacesBySubscription returns every workspace in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -11415,6 +12620,86 @@
         ]
       },
       {
+        "name": "AccessTokens",
+        "doc": "AccessTokens is an optional, GCP-only capability: the OAuth 2.0 access",
+        "operations": [
+          {
+            "name": "AccessToken",
+            "doc": "AccessToken returns a live token. An unknown, revoked or expired one is"
+          },
+          {
+            "name": "IssueAccessToken",
+            "doc": "IssueAccessToken returns a new token of the service account email that"
+          },
+          {
+            "name": "RevokeAccessToken",
+            "doc": "RevokeAccessToken ends one token."
+          },
+          {
+            "name": "RevokeAccountTokens",
+            "doc": "RevokeAccountTokens ends every token of the service account email."
+          }
+        ]
+      },
+      {
+        "name": "AzureRoleAssignments",
+        "doc": "AzureRoleAssignments is an optional capability: Azure RBAC role assignments,",
+        "operations": [
+          {
+            "name": "DeleteRoleAssignment",
+            "doc": "DeleteRoleAssignment removes an assignment and returns it, or NotFound."
+          },
+          {
+            "name": "GetRoleAssignment",
+            "doc": "GetRoleAssignment returns the assignment with the id, or NotFound."
+          },
+          {
+            "name": "ListRoleAssignments",
+            "doc": "ListRoleAssignments returns every assignment, ordered by id."
+          },
+          {
+            "name": "PutRoleAssignment",
+            "doc": "PutRoleAssignment creates an assignment or updates the one with the id."
+          }
+        ]
+      },
+      {
+        "name": "AzureRoleDefinitions",
+        "doc": "AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.",
+        "operations": [
+          {
+            "name": "DeleteRoleDefinition",
+            "doc": "DeleteRoleDefinition removes a custom role that has no role assignments."
+          },
+          {
+            "name": "GetRoleDefinition",
+            "doc": "GetRoleDefinition returns the custom or built-in role with the id."
+          },
+          {
+            "name": "ListRoleDefinitions",
+            "doc": "ListRoleDefinitions returns the roles available at a scope."
+          },
+          {
+            "name": "UpsertRoleDefinition",
+            "doc": "UpsertRoleDefinition creates a custom role or replaces the one it names."
+          }
+        ]
+      },
+      {
+        "name": "AzureTokens",
+        "doc": "AzureTokens is an optional capability: Entra ID access tokens on the clock.",
+        "operations": [
+          {
+            "name": "IssueToken",
+            "doc": "IssueToken mints an access token for g."
+          },
+          {
+            "name": "VerifyToken",
+            "doc": "VerifyToken checks a bearer token sent to ownHost, the request's host."
+          }
+        ]
+      },
+      {
         "name": "ContextualAuthorizer",
         "doc": "ContextualAuthorizer is an optional capability: an IAM implementation that can",
         "operations": [
@@ -11431,10 +12716,26 @@
             "name": "AccessKeyDisabled"
           },
           {
+            "name": "DeleteRoleAt",
+            "doc": "DeleteRoleAt soft-deletes a custom role if it is still at revision rev;"
+          },
+          {
             "name": "DeletedRole"
           },
           {
             "name": "DeletedRoles"
+          },
+          {
+            "name": "EnsureSystemManagedKey",
+            "doc": "EnsureSystemManagedKey returns the account's Google-managed key. When it"
+          },
+          {
+            "name": "PatchRole",
+            "doc": "PatchRole stores doc as a live custom role's definition if the role is"
+          },
+          {
+            "name": "PatchServiceAccount",
+            "doc": "PatchServiceAccount merges tags into a service account and bumps its"
           },
           {
             "name": "SetAccessKeyDisabled"
@@ -11515,6 +12816,24 @@
         ]
       },
       {
+        "name": "Sessions",
+        "doc": "Sessions is an optional, AWS-only capability: the temporary security",
+        "operations": [
+          {
+            "name": "AuthenticateSession",
+            "doc": "AuthenticateSession returns the session of a temporary access key id that"
+          },
+          {
+            "name": "IssueSession",
+            "doc": "IssueSession returns new temporary credentials that act as owner and"
+          },
+          {
+            "name": "SessionOwner",
+            "doc": "SessionOwner returns who a temporary access key id acts as. It checks"
+          }
+        ]
+      },
+      {
         "name": "TrustEvaluator",
         "doc": "TrustEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -11556,53 +12875,220 @@
     }
   },
   {
-    "service": "iothub",
-    "interface": "provider-native",
+    "service": "insights",
+    "interface": "Insights",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateDiagnosticSetting",
+        "doc": "CreateOrUpdateDiagnosticSetting reports whether the setting is new."
       },
       {
-        "name": "ARMType"
+        "name": "CreateOrUpdateResource",
+        "doc": "CreateOrUpdateResource validates res, fills in the fields Azure computes"
       },
       {
-        "name": "CreateOrUpdateConsumerGroup"
+        "name": "CreateTestNotification",
+        "doc": "CreateTestNotification runs a test notification for an action group."
       },
       {
-        "name": "CreateOrUpdateHub"
+        "name": "DeleteDiagnosticSetting",
+        "doc": "DeleteDiagnosticSetting reports whether the setting existed."
       },
       {
-        "name": "DeleteConsumerGroup"
+        "name": "DeleteResource",
+        "doc": "DeleteResource reports whether the resource existed. An action group that"
       },
       {
-        "name": "DeleteHub"
+        "name": "GetDiagnosticSetting"
       },
       {
-        "name": "DiscoverHubs"
+        "name": "GetResource"
       },
       {
-        "name": "GetConsumerGroup"
+        "name": "GetTestNotification"
       },
       {
-        "name": "GetHub"
+        "name": "ListDiagnosticSettings"
       },
       {
-        "name": "GetKeysForKeyName"
+        "name": "ListDiagnosticSettingsCategories",
+        "doc": "ListDiagnosticSettingsCategories lists the categories the type of"
       },
       {
-        "name": "ListConsumerGroups"
+        "name": "ListResources",
+        "doc": "ListResources lists one type in a subscription, narrowed to one resource"
       },
       {
-        "name": "ListHubsByResourceGroup"
+        "name": "UpdateResource",
+        "doc": "UpdateResource merges update over the stored resource and stores the"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DiagnosticSettings",
+        "doc": "DiagnosticSettings is the diagnostic settings surface. resourceURI is the id",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDiagnosticSetting",
+            "doc": "CreateOrUpdateDiagnosticSetting reports whether the setting is new."
+          },
+          {
+            "name": "DeleteDiagnosticSetting",
+            "doc": "DeleteDiagnosticSetting reports whether the setting existed."
+          },
+          {
+            "name": "GetDiagnosticSetting"
+          },
+          {
+            "name": "ListDiagnosticSettings"
+          },
+          {
+            "name": "ListDiagnosticSettingsCategories",
+            "doc": "ListDiagnosticSettingsCategories lists the categories the type of"
+          }
+        ]
       },
       {
-        "name": "ListHubsBySubscription"
+        "name": "Resources",
+        "doc": "Resources is the ARM resource surface.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateResource",
+            "doc": "CreateOrUpdateResource validates res, fills in the fields Azure computes"
+          },
+          {
+            "name": "DeleteResource",
+            "doc": "DeleteResource reports whether the resource existed. An action group that"
+          },
+          {
+            "name": "GetResource"
+          },
+          {
+            "name": "ListResources",
+            "doc": "ListResources lists one type in a subscription, narrowed to one resource"
+          },
+          {
+            "name": "UpdateResource",
+            "doc": "UpdateResource merges update over the stored resource and stores the"
+          }
+        ]
       },
       {
-        "name": "ListKeys"
+        "name": "TestNotifications",
+        "doc": "TestNotifications is the action group test-notification surface.",
+        "operations": [
+          {
+            "name": "CreateTestNotification",
+            "doc": "CreateTestNotification runs a test notification for an action group."
+          },
+          {
+            "name": "GetTestNotification"
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "Insights"
+    }
+  },
+  {
+    "service": "insightscomponents",
+    "interface": "Components",
+    "operations": [
+      {
+        "name": "CreateAPIKey"
       },
       {
-        "name": "PurgeResourceGroup"
+        "name": "CreateOrUpdateComponent",
+        "doc": "CreateOrUpdateComponent replaces the writable part of a component. The"
+      },
+      {
+        "name": "DeleteAPIKey",
+        "doc": "DeleteAPIKey returns the deleted key."
+      },
+      {
+        "name": "DeleteComponent",
+        "doc": "DeleteComponent reports whether the component existed."
+      },
+      {
+        "name": "GetAPIKey"
+      },
+      {
+        "name": "GetBillingFeatures"
+      },
+      {
+        "name": "GetComponent"
+      },
+      {
+        "name": "ListAPIKeys"
+      },
+      {
+        "name": "ListComponents",
+        "doc": "ListComponents lists a subscription's components, narrowed to one resource"
+      },
+      {
+        "name": "UpdateBillingFeatures"
+      },
+      {
+        "name": "UpdateComponent",
+        "doc": "UpdateComponent merges in over an existing component: an empty Location or"
+      }
+    ],
+    "providers": {
+      "azure": "AppInsights"
+    }
+  },
+  {
+    "service": "iothub",
+    "interface": "IoTHubs",
+    "operations": [
+      {
+        "name": "CheckNameAvailability",
+        "doc": "CheckNameAvailability reports whether a new hub can take the name, over all subscriptions."
+      },
+      {
+        "name": "CreateOrUpdateConsumerGroup",
+        "doc": "CreateOrUpdateConsumerGroup creates a consumer group under a hub."
+      },
+      {
+        "name": "CreateOrUpdateHub",
+        "doc": "CreateOrUpdateHub creates a new hub or updates an existing one."
+      },
+      {
+        "name": "DeleteConsumerGroup",
+        "doc": "DeleteConsumerGroup removes the named consumer group, reporting whether it existed."
+      },
+      {
+        "name": "DeleteHub",
+        "doc": "DeleteHub removes the hub and cascades to every consumer group under it, reporting whether the hub existed."
+      },
+      {
+        "name": "GetConsumerGroup",
+        "doc": "GetConsumerGroup returns the named consumer group, or a NotFound error."
+      },
+      {
+        "name": "GetHub",
+        "doc": "GetHub returns the hub, or a NotFound error."
+      },
+      {
+        "name": "GetKeysForKeyName",
+        "doc": "GetKeysForKeyName returns a single shared-access policy by key name."
+      },
+      {
+        "name": "ListConsumerGroups",
+        "doc": "ListConsumerGroups returns every consumer group under a hub, sorted by name."
+      },
+      {
+        "name": "ListHubsByResourceGroup",
+        "doc": "ListHubsByResourceGroup returns every hub in the group, sorted by name."
+      },
+      {
+        "name": "ListHubsBySubscription",
+        "doc": "ListHubsBySubscription returns every hub in the subscription, sorted by name."
+      },
+      {
+        "name": "ListKeys",
+        "doc": "ListKeys returns every shared-access policy of a hub with its stable keys."
       }
     ],
     "providers": {
@@ -12496,6 +13982,81 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "CloudKMS",
+        "doc": "CloudKMS is the cloudkms.googleapis.com v1 surface, implemented by the GCP",
+        "operations": [
+          {
+            "name": "AsymmetricDecrypt"
+          },
+          {
+            "name": "AsymmetricSign"
+          },
+          {
+            "name": "CreateCryptoKey"
+          },
+          {
+            "name": "CreateCryptoKeyVersion",
+            "doc": "CreateCryptoKeyVersion adds a version in state, ENABLED when empty."
+          },
+          {
+            "name": "CreateKeyRing"
+          },
+          {
+            "name": "Decrypt"
+          },
+          {
+            "name": "DestroyCryptoKeyVersion"
+          },
+          {
+            "name": "Encrypt",
+            "doc": "Encrypt uses the version ref names, or the key's primary version."
+          },
+          {
+            "name": "GenerateRandomBytes"
+          },
+          {
+            "name": "GetCryptoKey"
+          },
+          {
+            "name": "GetCryptoKeyVersion"
+          },
+          {
+            "name": "GetKeyRing"
+          },
+          {
+            "name": "GetPublicKey"
+          },
+          {
+            "name": "ListCryptoKeyVersions"
+          },
+          {
+            "name": "ListCryptoKeys"
+          },
+          {
+            "name": "ListKeyRings"
+          },
+          {
+            "name": "MacSign"
+          },
+          {
+            "name": "MacVerify"
+          },
+          {
+            "name": "RestoreCryptoKeyVersion"
+          },
+          {
+            "name": "UpdateCryptoKey"
+          },
+          {
+            "name": "UpdateCryptoKeyPrimaryVersion"
+          },
+          {
+            "name": "UpdateCryptoKeyVersion",
+            "doc": "UpdateCryptoKeyVersion moves a version between ENABLED and DISABLED; an"
+          }
+        ]
+      },
+      {
         "name": "Crypto",
         "doc": "Crypto is the cryptographic surface of KMS. It is embedded in the KMS",
         "operations": [
@@ -12723,49 +14284,147 @@
   },
   {
     "service": "kusto",
-    "interface": "provider-native",
+    "interface": "Kusto",
     "operations": [
       {
-        "name": "CreateMergeTable"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateDatabase",
+        "doc": "CreateOrUpdateDatabase creates or replaces a database."
       },
       {
-        "name": "CreateTable"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster deletes a cluster with its databases."
       },
       {
-        "name": "Delete"
+        "name": "DeleteDatabase",
+        "doc": "DeleteDatabase deletes a database."
       },
       {
-        "name": "DropTable"
+        "name": "GetCluster",
+        "doc": "GetCluster returns one cluster."
       },
       {
-        "name": "Get"
+        "name": "GetDatabase",
+        "doc": "GetDatabase returns one database."
       },
       {
-        "name": "List"
+        "name": "ListClusters",
+        "doc": "ListClusters returns the clusters of a subscription, or of one resource"
       },
       {
-        "name": "ListByCluster"
+        "name": "ListDatabases",
+        "doc": "ListDatabases returns the databases of a cluster, ordered by name."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "ResolveCluster",
+        "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
       },
       {
-        "name": "ShowDatabaseSchema"
+        "name": "RunControlCommand",
+        "doc": "RunControlCommand runs a control command, such as .create table or"
       },
       {
-        "name": "ShowTableSchema"
+        "name": "RunQuery",
+        "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
       },
       {
-        "name": "ShowTables"
+        "name": "StartCluster",
+        "doc": "StartCluster sets a cluster to Running."
       },
       {
-        "name": "Start"
+        "name": "StopCluster",
+        "doc": "StopCluster sets a cluster to Stopped."
       },
       {
-        "name": "Stop"
+        "name": "UpdateCluster",
+        "doc": "UpdateCluster replaces the settings in given and keeps the others."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Clusters",
+        "doc": "Clusters manages Kusto clusters.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateCluster",
+            "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
+          },
+          {
+            "name": "DeleteCluster",
+            "doc": "DeleteCluster deletes a cluster with its databases."
+          },
+          {
+            "name": "GetCluster",
+            "doc": "GetCluster returns one cluster."
+          },
+          {
+            "name": "ListClusters",
+            "doc": "ListClusters returns the clusters of a subscription, or of one resource"
+          },
+          {
+            "name": "StartCluster",
+            "doc": "StartCluster sets a cluster to Running."
+          },
+          {
+            "name": "StopCluster",
+            "doc": "StopCluster sets a cluster to Stopped."
+          },
+          {
+            "name": "UpdateCluster",
+            "doc": "UpdateCluster replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Databases",
+        "doc": "Databases manages the databases of a cluster.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDatabase",
+            "doc": "CreateOrUpdateDatabase creates or replaces a database."
+          },
+          {
+            "name": "DeleteDatabase",
+            "doc": "DeleteDatabase deletes a database."
+          },
+          {
+            "name": "GetDatabase",
+            "doc": "GetDatabase returns one database."
+          },
+          {
+            "name": "ListDatabases",
+            "doc": "ListDatabases returns the databases of a cluster, ordered by name."
+          },
+          {
+            "name": "UpdateDatabase",
+            "doc": "UpdateDatabase replaces the settings in given and keeps the others."
+          }
+        ]
+      },
+      {
+        "name": "Tables",
+        "doc": "Tables is the query data plane.",
+        "operations": [
+          {
+            "name": "ResolveCluster",
+            "doc": "ResolveCluster finds the cluster a query host names, such as adx.eastus."
+          },
+          {
+            "name": "RunControlCommand",
+            "doc": "RunControlCommand runs a control command, such as .create table or"
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery runs a query on a database. A query the emulator cannot run is"
+          }
+        ]
       }
     ],
     "providers": {
@@ -12860,13 +14519,18 @@
             "doc": "DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving"
           },
           {
-            "name": "DeleteAzureLoadBalancer"
+            "name": "DeleteAzureLoadBalancer",
+            "doc": "DeleteAzureLoadBalancer removes the load balancer. While a network"
           },
           {
             "name": "GetAzureLoadBalancer"
           },
           {
             "name": "ListAzureLoadBalancers"
+          },
+          {
+            "name": "PurgeAzureLoadBalancer",
+            "doc": "PurgeAzureLoadBalancer removes the load balancer even while a network"
           },
           {
             "name": "UpsertAzureLBBackendPool",
@@ -13210,31 +14874,27 @@
   },
   {
     "service": "loadtesting",
-    "interface": "provider-native",
+    "interface": "LoadTests",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new load-test resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverLoadTests"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the given resource group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -13512,6 +15172,44 @@
         ]
       },
       {
+        "name": "AzureLogging",
+        "doc": "AzureLogging is an optional capability: Log Analytics workspaces with the ARM",
+        "operations": [
+          {
+            "name": "CreateOrUpdateWorkspace",
+            "doc": "CreateOrUpdateWorkspace creates a workspace or updates the one in the scope."
+          },
+          {
+            "name": "DeleteWorkspace",
+            "doc": "DeleteWorkspace deletes a workspace with its child resources."
+          },
+          {
+            "name": "DeleteWorkspaceChild",
+            "doc": "DeleteWorkspaceChild deletes one child and reports whether it existed."
+          },
+          {
+            "name": "GetWorkspace",
+            "doc": "GetWorkspace returns one workspace."
+          },
+          {
+            "name": "GetWorkspaceChild",
+            "doc": "GetWorkspaceChild returns one child, or NotFound."
+          },
+          {
+            "name": "ListWorkspaceChildren",
+            "doc": "ListWorkspaceChildren returns the children of one kind, ordered by name."
+          },
+          {
+            "name": "ListWorkspaces",
+            "doc": "ListWorkspaces returns the workspaces in a scope."
+          },
+          {
+            "name": "PutWorkspaceChild",
+            "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          }
+        ]
+      },
+      {
         "name": "GCPLogging",
         "doc": "GCPLogging is an optional interface implemented by the GCP logging backend for",
         "operations": [
@@ -13632,49 +15330,43 @@
   },
   {
     "service": "logic",
-    "interface": "provider-native",
+    "interface": "Workflows",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new workflow or replaces an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the workflow, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Disable",
+        "doc": "Disable sets a workflow's state to Disabled (POST .../disable)."
       },
       {
-        "name": "Disable"
+        "name": "Enable",
+        "doc": "Enable sets a workflow's state to Enabled (POST .../enable)."
       },
       {
-        "name": "DiscoverWorkflows"
+        "name": "Get",
+        "doc": "Get returns the workflow, or a NotFound error."
       },
       {
-        "name": "Enable"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every workflow in the given resource group, sorted by lowercased ARM id."
       },
       {
-        "name": "Endpoints"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every workflow in the subscription, sorted by lowercased ARM id."
       },
       {
-        "name": "Get"
+        "name": "ListCallbackURL",
+        "doc": "ListCallbackURL returns the URL that starts a workflow through one trigger."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "ListCallbackURL"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "Update"
-      },
-      {
-        "name": "Version"
+        "name": "Update",
+        "doc": "Update merge-patches an existing workflow in one atomic step."
       }
     ],
     "providers": {
@@ -13749,31 +15441,27 @@
   },
   {
     "service": "managedgrafana",
-    "interface": "provider-native",
+    "interface": "ManagedGrafana",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new grafana resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverGrafana"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -13782,43 +15470,43 @@
   },
   {
     "service": "managedidentity",
-    "interface": "provider-native",
+    "interface": "ManagedIdentities",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new identity or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateFIC",
+        "doc": "CreateOrUpdateFIC creates or replaces a credential under an existing identity, reporting whether it was created."
       },
       {
-        "name": "CreateOrUpdateFIC"
+        "name": "Delete",
+        "doc": "Delete removes the identity, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "DeleteFIC",
+        "doc": "DeleteFIC removes a credential, reporting whether it existed."
       },
       {
-        "name": "DeleteFIC"
+        "name": "Get",
+        "doc": "Get returns the identity, or a NotFound error."
       },
       {
-        "name": "DiscoverIdentities"
+        "name": "GetFIC",
+        "doc": "GetFIC returns a credential, or NotFound."
       },
       {
-        "name": "Get"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every identity in the given resource group, sorted by name."
       },
       {
-        "name": "GetFIC"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every identity in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "ListFICs"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListFICs",
+        "doc": "ListFICs returns an identity's credentials sorted by name; a missing identity is NotFound."
       }
     ],
     "providers": {
@@ -13853,10 +15541,17 @@
         "name": "GetTopic"
       },
       {
+        "name": "HasClusters"
+      },
+      {
         "name": "ListClusters"
       },
       {
         "name": "ListTopics"
+      },
+      {
+        "name": "OwnsCluster",
+        "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
       },
       {
         "name": "UpdateCluster",
@@ -13873,47 +15568,87 @@
   },
   {
     "service": "managedlustre",
-    "interface": "provider-native",
+    "interface": "ManagedLustre",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "Archive",
+        "doc": "Archive records a synchronous HSM archive of filesystemPath."
       },
       {
-        "name": "Archive"
+        "name": "CancelArchive",
+        "doc": "CancelArchive cancels an in-progress archive, leaving a Canceled archiveStatus entry."
       },
       {
-        "name": "CancelArchive"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new amlFilesystem or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverAmlFilesystems"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "LustreVersion"
-      },
-      {
-        "name": "MountCommand"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
       "azure": "ManagedLustre"
+    }
+  },
+  {
+    "service": "managementlocks",
+    "interface": "Locks",
+    "operations": [
+      {
+        "name": "CreateOrUpdateLock",
+        "doc": "CreateOrUpdateLock validates and stores a lock and reports whether it is new."
+      },
+      {
+        "name": "DeleteLock",
+        "doc": "DeleteLock reports whether the lock existed."
+      },
+      {
+        "name": "GetLock"
+      },
+      {
+        "name": "ListLocks",
+        "doc": "ListLocks lists the locks on a scope and on every scope beneath it."
+      },
+      {
+        "name": "ListLocksAtScope",
+        "doc": "ListLocksAtScope lists the locks that apply at a scope: the ones on it and"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Enforcement",
+        "doc": "Enforcement is what the server reads and keeps up to date on requests that",
+        "operations": [
+          {
+            "name": "Covering",
+            "doc": "Covering returns the locks on path and on every scope above it."
+          },
+          {
+            "name": "MoveTree",
+            "doc": "MoveTree moves the locks of a resource that moved to another group."
+          },
+          {
+            "name": "Under",
+            "doc": "Under returns the locks on path and on every scope beneath it."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "ManagementLocks"
     }
   },
   {
@@ -14141,6 +15876,98 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AzureAuthorizationRules",
+        "doc": "AzureAuthorizationRules is the optional Service Bus shared access policy",
+        "operations": [
+          {
+            "name": "DeleteAuthorizationRule",
+            "doc": "DeleteAuthorizationRule reports whether the rule existed."
+          },
+          {
+            "name": "GetAuthorizationRule"
+          },
+          {
+            "name": "ListAuthorizationRules"
+          },
+          {
+            "name": "PutAuthorizationRule",
+            "doc": "PutAuthorizationRule creates a rule with generated keys, or replaces the"
+          },
+          {
+            "name": "RegenerateAuthorizationKey",
+            "doc": "RegenerateAuthorizationKey replaces the PrimaryKey or SecondaryKey with"
+          }
+        ]
+      },
+      {
+        "name": "AzureEntityResolver",
+        "doc": "AzureEntityResolver finds the Service Bus entity a data-plane address names.",
+        "operations": [
+          {
+            "name": "HasNamespace"
+          },
+          {
+            "name": "ResolveQueue"
+          },
+          {
+            "name": "ResolveSubscription"
+          },
+          {
+            "name": "ResolveTopic",
+            "doc": "ResolveTopic reports whether the topic exists and its maximum message size."
+          }
+        ]
+      },
+      {
+        "name": "AzureNamespaceQueues",
+        "doc": "AzureNamespaceQueues is the optional Service Bus queue surface.",
+        "operations": [
+          {
+            "name": "DeleteNamespaceQueue",
+            "doc": "DeleteNamespaceQueue reports whether the queue existed."
+          },
+          {
+            "name": "GetNamespaceQueue"
+          },
+          {
+            "name": "ListNamespaceQueues"
+          },
+          {
+            "name": "PutNamespaceQueue"
+          }
+        ]
+      },
+      {
+        "name": "AzureNamespaces",
+        "doc": "AzureNamespaces is the optional Azure Service Bus namespace surface, found",
+        "operations": [
+          {
+            "name": "CheckNamespaceName"
+          },
+          {
+            "name": "DeleteNamespace",
+            "doc": "DeleteNamespace reports whether the namespace existed."
+          },
+          {
+            "name": "GetNamespace"
+          },
+          {
+            "name": "ListNamespaces",
+            "doc": "ListNamespaces lists a subscription's namespaces by name, or one resource"
+          },
+          {
+            "name": "PutNamespace",
+            "doc": "PutNamespace creates or replaces a namespace. A new one gets the"
+          },
+          {
+            "name": "SetNetworkRuleSet"
+          },
+          {
+            "name": "UpdateNamespace"
+          }
+        ]
+      },
+      {
         "name": "AzureQueueStorage",
         "doc": "AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,",
         "operations": [
@@ -14186,6 +16013,319 @@
             "name": "SetSessionState"
           }
         ]
+      },
+      {
+        "name": "AzureSubscriptionRules",
+        "doc": "AzureSubscriptionRules is the optional Service Bus subscription rule surface.",
+        "operations": [
+          {
+            "name": "DeleteRule",
+            "doc": "DeleteRule reports whether the rule existed."
+          },
+          {
+            "name": "GetRule"
+          },
+          {
+            "name": "ListRules"
+          },
+          {
+            "name": "PutRule"
+          }
+        ]
+      },
+      {
+        "name": "AzureSubscriptions",
+        "doc": "AzureSubscriptions is the optional Service Bus topic subscription surface.",
+        "operations": [
+          {
+            "name": "DeleteSubscription",
+            "doc": "DeleteSubscription reports whether the subscription existed."
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "ListSubscriptions"
+          },
+          {
+            "name": "PutSubscription",
+            "doc": "PutSubscription creates or updates a subscription. A new one gets the"
+          }
+        ]
+      },
+      {
+        "name": "AzureTopics",
+        "doc": "AzureTopics is the optional Service Bus topic surface. Deleting a topic",
+        "operations": [
+          {
+            "name": "DeleteTopic",
+            "doc": "DeleteTopic reports whether the topic existed."
+          },
+          {
+            "name": "GetTopic"
+          },
+          {
+            "name": "ListTopics"
+          },
+          {
+            "name": "PublishToTopic",
+            "doc": "PublishToTopic sends one message to every subscription of the topic whose"
+          },
+          {
+            "name": "PutTopic"
+          }
+        ]
+      },
+      {
+        "name": "PubSubCursors",
+        "doc": "PubSubCursors reads and moves the cursors of subscriptions directly.",
+        "operations": [
+          {
+            "name": "NeededFrom",
+            "doc": "NeededFrom is the first index of a topic's log that a subscription, a"
+          },
+          {
+            "name": "SeekSubscription",
+            "doc": "SeekSubscription replaces what the subscription has acknowledged."
+          },
+          {
+            "name": "SeekSubscriptionToTime",
+            "doc": "SeekSubscriptionToTime acknowledges what was published before t, and"
+          },
+          {
+            "name": "SubscriptionCursor"
+          },
+          {
+            "name": "SubscriptionTopic",
+            "doc": "SubscriptionTopic is the topic whose log the subscription reads, also"
+          }
+        ]
+      },
+      {
+        "name": "PubSubDeliveries",
+        "doc": "PubSubDeliveries hands messages to push endpoints and Eventarc triggers and",
+        "operations": [
+          {
+            "name": "AckPushed",
+            "doc": "AckPushed acknowledges a message a push endpoint accepted."
+          },
+          {
+            "name": "AddTriggerSubscription",
+            "doc": "AddTriggerSubscription subscribes an Eventarc trigger to a topic. Both"
+          },
+          {
+            "name": "LeaseTriggerMessages",
+            "doc": "LeaseTriggerMessages leases up to limit messages that are due at now. next"
+          },
+          {
+            "name": "PushTargets",
+            "doc": "PushTargets lists the subscriptions the message at that index of a"
+          },
+          {
+            "name": "ReleaseTriggerLeases",
+            "doc": "ReleaseTriggerLeases voids every lease."
+          },
+          {
+            "name": "SettleTriggerDelivery",
+            "doc": "SettleTriggerDelivery ends a lease. When the message was not accepted,"
+          },
+          {
+            "name": "TriggerDelivery",
+            "doc": "TriggerDelivery resolves a lease, or drops it when the message needs no"
+          },
+          {
+            "name": "TriggerSubscriptions"
+          }
+        ]
+      },
+      {
+        "name": "PubSubSchemas",
+        "doc": "PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the",
+        "operations": [
+          {
+            "name": "CommitSchema",
+            "doc": "CommitSchema adds a revision of the same type."
+          },
+          {
+            "name": "CreateSchema"
+          },
+          {
+            "name": "DeleteSchema",
+            "doc": "DeleteSchema deletes a schema. The topics that use it reject messages from"
+          },
+          {
+            "name": "DeleteSchemaRevision",
+            "doc": "DeleteSchemaRevision deletes one revision and returns the current one. The"
+          },
+          {
+            "name": "GetSchema",
+            "doc": "GetSchema returns the current revision, or the one a name such as"
+          },
+          {
+            "name": "ListSchemaRevisions",
+            "doc": "ListSchemaRevisions returns every revision, newest first."
+          },
+          {
+            "name": "ListSchemas"
+          },
+          {
+            "name": "RollbackSchema",
+            "doc": "RollbackSchema adds a revision that copies an earlier one."
+          },
+          {
+            "name": "ValidateSchema",
+            "doc": "ValidateSchema reports why a definition is not acceptable."
+          }
+        ]
+      },
+      {
+        "name": "PubSubSnapshots",
+        "doc": "PubSubSnapshots is the GCP Pub/Sub snapshot and seek surface. Names are",
+        "operations": [
+          {
+            "name": "CreateSnapshot",
+            "doc": "CreateSnapshot keeps the backlog of a subscription for 7 days less the age"
+          },
+          {
+            "name": "DeleteSnapshot"
+          },
+          {
+            "name": "GetSnapshot"
+          },
+          {
+            "name": "GetSnapshotIAMPolicy"
+          },
+          {
+            "name": "ListSnapshots"
+          },
+          {
+            "name": "ListTopicSnapshots",
+            "doc": "ListTopicSnapshots lists the snapshots of a topic, which may be in other"
+          },
+          {
+            "name": "PruneTopicLog",
+            "doc": "PruneTopicLog drops the messages at the head of a topic's log that no"
+          },
+          {
+            "name": "SeekToSnapshot",
+            "doc": "SeekToSnapshot returns a subscription to the backlog a snapshot of its"
+          },
+          {
+            "name": "SeekToTime",
+            "doc": "SeekToTime acknowledges what was published before t, and returns the"
+          },
+          {
+            "name": "SetSnapshotIAMPolicy",
+            "doc": "SetSnapshotIAMPolicy replaces the policy under the etag rule of"
+          }
+        ]
+      },
+      {
+        "name": "PubSubSubscriptions",
+        "doc": "PubSubSubscriptions is the GCP Pub/Sub subscription surface. Names are looked",
+        "operations": [
+          {
+            "name": "Acknowledge",
+            "doc": "Acknowledge ends the leases the ack ids name. An id without a live lease"
+          },
+          {
+            "name": "CreateSubscription",
+            "doc": "CreateSubscription subscribes to a topic. Only messages published from"
+          },
+          {
+            "name": "DeleteSubscription"
+          },
+          {
+            "name": "DetachSubscription",
+            "doc": "DetachSubscription ends the delivery of messages to a subscription."
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "GetSubscriptionIAMPolicy"
+          },
+          {
+            "name": "ListSubscriptions"
+          },
+          {
+            "name": "ListTopicSubscriptions",
+            "doc": "ListTopicSubscriptions lists the subscriptions of a topic, which may be in"
+          },
+          {
+            "name": "ModifyAckDeadline",
+            "doc": "ModifyAckDeadline restarts the leases with a new deadline. 0 returns the"
+          },
+          {
+            "name": "ModifyPushConfig"
+          },
+          {
+            "name": "Pull",
+            "doc": "Pull leases up to maxMessages messages for the ack deadline."
+          },
+          {
+            "name": "SetSubscriptionIAMPolicy",
+            "doc": "SetSubscriptionIAMPolicy replaces the policy under the etag rule of"
+          },
+          {
+            "name": "UpdateSubscription",
+            "doc": "UpdateSubscription applies the named fields of settings."
+          }
+        ]
+      },
+      {
+        "name": "PubSubTopicLogs",
+        "doc": "PubSubTopicLogs reads and grows topic logs for the delivery of messages to",
+        "operations": [
+          {
+            "name": "AppendMessages",
+            "doc": "AppendMessages adds messages without checks, for the services that"
+          },
+          {
+            "name": "PublishEvent",
+            "doc": "PublishEvent adds a message like AppendMessages and delivers it like"
+          },
+          {
+            "name": "TopicLog"
+          },
+          {
+            "name": "TrimTopicLog",
+            "doc": "TrimTopicLog drops the messages below index before."
+          }
+        ]
+      },
+      {
+        "name": "PubSubTopics",
+        "doc": "PubSubTopics is the GCP Pub/Sub topic surface. A topic is the queue of the",
+        "operations": [
+          {
+            "name": "CreateTopic"
+          },
+          {
+            "name": "DeleteTopic"
+          },
+          {
+            "name": "GetTopic"
+          },
+          {
+            "name": "GetTopicIAMPolicy"
+          },
+          {
+            "name": "ListTopics"
+          },
+          {
+            "name": "PublishMessages",
+            "doc": "PublishMessages checks the messages against the topic's schema, adds them"
+          },
+          {
+            "name": "SetTopicIAMPolicy",
+            "doc": "SetTopicIAMPolicy replaces the policy. A non-empty etag must match the"
+          },
+          {
+            "name": "UpdateTopic",
+            "doc": "UpdateTopic applies the named fields of settings."
+          }
+        ]
       }
     ],
     "providers": {
@@ -14215,6 +16355,10 @@
         "name": "ListServices"
       },
       {
+        "name": "OwnsService",
+        "doc": "OwnsService reports whether the named service exists. The server routes the"
+      },
+      {
         "name": "PatchService"
       }
     ],
@@ -14224,46 +16368,47 @@
   },
   {
     "service": "mongocluster",
-    "interface": "provider-native",
+    "interface": "MongoClusters",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a new cluster or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateCluster"
+        "name": "CreateOrUpdateFirewallRule",
+        "doc": "CreateOrUpdateFirewallRule stores a rule on an existing cluster, reporting whether it was created."
       },
       {
-        "name": "CreateOrUpdateFirewallRule"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster removes the cluster, reporting whether it existed."
       },
       {
-        "name": "DeleteCluster"
+        "name": "DeleteFirewallRule",
+        "doc": "DeleteFirewallRule removes a rule, reporting whether it existed."
       },
       {
-        "name": "DeleteFirewallRule"
+        "name": "GetCluster",
+        "doc": "GetCluster returns the cluster, or a NotFound error."
       },
       {
-        "name": "DiscoverClusters"
+        "name": "GetFirewallRule",
+        "doc": "GetFirewallRule returns one rule of a cluster."
       },
       {
-        "name": "GetCluster"
+        "name": "ListClustersByResourceGroup",
+        "doc": "ListClustersByResourceGroup returns every cluster in the group, sorted by name."
       },
       {
-        "name": "GetFirewallRule"
+        "name": "ListClustersBySubscription",
+        "doc": "ListClustersBySubscription returns every cluster in the subscription, sorted by name."
       },
       {
-        "name": "ListClustersByResourceGroup"
+        "name": "ListConnectionStrings",
+        "doc": "ListConnectionStrings returns the cluster's connection strings, the stable, minted default string."
       },
       {
-        "name": "ListClustersBySubscription"
-      },
-      {
-        "name": "ListConnectionStrings"
-      },
-      {
-        "name": "ListFirewallRules"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListFirewallRules",
+        "doc": "ListFirewallRules returns the rules of a cluster, sorted by name."
       }
     ],
     "providers": {
@@ -14352,6 +16497,16 @@
           },
           {
             "name": "GCPWriteTimeSeries"
+          }
+        ]
+      },
+      {
+        "name": "MetricDefinitionLister",
+        "doc": "MetricDefinitionLister is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ListMetricDefinitions",
+            "doc": "ListMetricDefinitions returns the platform metrics of namespace (a"
           }
         ]
       }
@@ -14941,6 +17096,16 @@
         ]
       },
       {
+        "name": "AzureEffectiveRoutes",
+        "doc": "AzureEffectiveRoutes is an OPTIONAL, type-asserted capability next to",
+        "operations": [
+          {
+            "name": "ListAzureEffectiveRoutes",
+            "doc": "ListAzureEffectiveRoutes returns the system routes of the network"
+          }
+        ]
+      },
+      {
         "name": "AzureNetworkGateways",
         "doc": "AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource",
         "operations": [
@@ -15135,6 +17300,10 @@
             "doc": "ReplaceSecurityGroupTags sets the network security group's tags, keyed by"
           },
           {
+            "name": "ReplaceTags",
+            "doc": "ReplaceTags sets the tags of one resource of kind, the ARM UpdateTags"
+          },
+          {
             "name": "ReplaceVPCTags",
             "doc": "ReplaceVPCTags sets the virtual network's tags, keyed by its driver id."
           }
@@ -15146,7 +17315,7 @@
         "operations": [
           {
             "name": "DeleteAzurePrivateDNSZoneGroup",
-            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound."
+            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group and its records, or"
           },
           {
             "name": "GetAzurePrivateDNSZoneGroup",
@@ -15168,7 +17337,7 @@
         "operations": [
           {
             "name": "DeleteAzurePrivateEndpoint",
-            "doc": "DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed."
+            "doc": "DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS"
           },
           {
             "name": "DeleteAzurePrivateLinkService",
@@ -15328,6 +17497,32 @@
         ]
       },
       {
+        "name": "GCPFirewalls",
+        "doc": "GCPFirewalls is implemented by the GCP networking provider. A rule belongs to",
+        "operations": [
+          {
+            "name": "DeleteGCPFirewall"
+          },
+          {
+            "name": "GetGCPFirewall"
+          },
+          {
+            "name": "InsertGCPFirewall"
+          },
+          {
+            "name": "ListGCPFirewalls"
+          },
+          {
+            "name": "PatchGCPFirewall",
+            "doc": "PatchGCPFirewall changes the fields cfg carries."
+          },
+          {
+            "name": "UpdateGCPFirewall",
+            "doc": "UpdateGCPFirewall replaces the rule; it keeps its network when cfg has none."
+          }
+        ]
+      },
+      {
         "name": "GCPNetResourceStore",
         "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
         "operations": [
@@ -15346,7 +17541,7 @@
           },
           {
             "name": "DeleteGCPNetResource",
-            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+            "doc": "DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse"
           },
           {
             "name": "GCPEffectivePolicies",
@@ -15400,6 +17595,55 @@
           },
           {
             "name": "SetGCPNetResourceLabels"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworkLookup",
+        "doc": "GCPNetworkLookup is implemented by the GCP networking provider: it resolves",
+        "operations": [
+          {
+            "name": "ReleaseSubnetIP",
+            "doc": "ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users."
+          },
+          {
+            "name": "ReserveSubnetIP",
+            "doc": "ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder."
+          },
+          {
+            "name": "ResolveGCPInterface"
+          }
+        ]
+      },
+      {
+        "name": "GCPPeerings",
+        "doc": "GCPPeerings is the GCP-only network peering surface.",
+        "operations": [
+          {
+            "name": "AddGCPPeering",
+            "doc": "AddGCPPeering adds a peering to a network after GCP's checks."
+          },
+          {
+            "name": "ListGCPPeerings",
+            "doc": "ListGCPPeerings returns a network's peerings with their live state."
+          },
+          {
+            "name": "RemoveGCPPeering",
+            "doc": "RemoveGCPPeering removes the named peering, or returns NotFound."
+          },
+          {
+            "name": "UpdateGCPPeering",
+            "doc": "UpdateGCPPeering changes the mutable fields of a peering."
+          }
+        ]
+      },
+      {
+        "name": "GCPSubnetPatcher",
+        "doc": "GCPSubnetPatcher changes a GCP subnetwork in one step.",
+        "operations": [
+          {
+            "name": "PatchGCPSubnet",
+            "doc": "PatchGCPSubnet applies a change and moves the generation up by one."
           }
         ]
       },
@@ -15777,7 +18021,7 @@
       },
       {
         "name": "NetworkingUnwrapper",
-        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, so",
         "operations": [
           {
             "name": "UnwrapNetworking"
@@ -15834,6 +18078,20 @@
         "operations": [
           {
             "name": "UpdateSubnetCIDR"
+          }
+        ]
+      },
+      {
+        "name": "SubnetIPs",
+        "doc": "SubnetIPs is implemented by networking providers that own in-subnet address leases.",
+        "operations": [
+          {
+            "name": "ReleaseSubnetIP",
+            "doc": "ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users."
+          },
+          {
+            "name": "ReserveSubnetIP",
+            "doc": "ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder."
           }
         ]
       },
@@ -16160,6 +18418,31 @@
     }
   },
   {
+    "service": "ocm",
+    "interface": "OCM",
+    "operations": [
+      {
+        "name": "CreateCluster"
+      },
+      {
+        "name": "DeleteCluster"
+      },
+      {
+        "name": "GetCluster"
+      },
+      {
+        "name": "Kubeconfig"
+      },
+      {
+        "name": "ListClusters"
+      },
+      {
+        "name": "MintToken"
+      }
+    ],
+    "providers": {}
+  },
+  {
     "service": "opensearch",
     "interface": "OpenSearch",
     "operations": [
@@ -16476,6 +18759,82 @@
     }
   },
   {
+    "service": "operations",
+    "interface": "Operations",
+    "operations": [
+      {
+        "name": "CancelOperation",
+        "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+      },
+      {
+        "name": "DeleteOperation",
+        "doc": "DeleteOperation removes the record, or returns a NotFound error."
+      },
+      {
+        "name": "GetOperation",
+        "doc": "GetOperation returns the record named name, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the records of parent in creation order."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Recorder",
+        "doc": "Recorder is the write side. The operation stage of the interceptor chain",
+        "operations": [
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      },
+      {
+        "name": "Store",
+        "doc": "Store is both sides of the registry. A provider whose driver calls return",
+        "operations": [
+          {
+            "name": "CancelOperation",
+            "doc": "CancelOperation marks the record canceled, or returns a NotFound error."
+          },
+          {
+            "name": "DeleteOperation",
+            "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "GetOperation",
+            "doc": "GetOperation returns the record named name, or a NotFound error."
+          },
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the records of parent in creation order."
+          },
+          {
+            "name": "Record",
+            "doc": "Record stores the operation s describes and returns the record. A record"
+          }
+        ]
+      }
+    ],
+    "providers": {}
+  },
+  {
+    "service": "operations-azure",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "GetOperationResult"
+      },
+      {
+        "name": "GetOperationStatus"
+      }
+    ],
+    "providers": {
+      "azure": "Operations"
+    }
+  },
+  {
     "service": "parameterstore",
     "interface": "ParameterStore",
     "operations": [
@@ -16688,6 +19047,35 @@
     }
   },
   {
+    "service": "predefinedtags",
+    "interface": "PredefinedTags",
+    "operations": [
+      {
+        "name": "CreateOrUpdateTagName",
+        "doc": "CreateOrUpdateTagName reports whether the name is new; an existing one is"
+      },
+      {
+        "name": "CreateOrUpdateTagValue",
+        "doc": "CreateOrUpdateTagValue predefines the name too when needed and reports"
+      },
+      {
+        "name": "DeleteTagName",
+        "doc": "DeleteTagName reports whether the name existed. inUse says that a resource"
+      },
+      {
+        "name": "DeleteTagValue",
+        "doc": "DeleteTagValue reports whether the value existed. inUse says that a"
+      },
+      {
+        "name": "ListTagNames",
+        "doc": "ListTagNames lists a subscription's predefined names, ordered by name."
+      }
+    ],
+    "providers": {
+      "azure": "PredefinedTags"
+    }
+  },
+  {
     "service": "privateca",
     "interface": "PrivateCA",
     "operations": [
@@ -16859,34 +19247,31 @@
   },
   {
     "service": "purview",
-    "interface": "provider-native",
+    "interface": "Purview",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new Purview account or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverAccounts"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "ListKeys"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListKeys",
+        "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
       }
     ],
     "providers": {
@@ -16998,61 +19383,63 @@
   },
   {
     "service": "recoveryservices",
-    "interface": "provider-native",
+    "interface": "RecoveryServices",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdatePolicy",
+        "doc": "CreateOrUpdatePolicy creates or updates a backup policy under its parent vault."
       },
       {
-        "name": "ARMType"
+        "name": "CreateOrUpdateVault",
+        "doc": "CreateOrUpdateVault creates a new vault or replaces an existing one."
       },
       {
-        "name": "CreateOrUpdatePolicy"
+        "name": "DeletePolicy",
+        "doc": "DeletePolicy removes the named policy, reporting whether it existed."
       },
       {
-        "name": "CreateOrUpdateVault"
+        "name": "DeleteVault",
+        "doc": "DeleteVault removes a vault with its policies and configs, reporting whether it existed."
       },
       {
-        "name": "DeletePolicy"
+        "name": "GetPolicy",
+        "doc": "GetPolicy returns the named policy, or a NotFound error."
       },
       {
-        "name": "DeleteVault"
+        "name": "GetStorageConfig",
+        "doc": "GetStorageConfig returns the vault's backup storage config, geo-redundant until it is set."
       },
       {
-        "name": "DiscoverVaults"
+        "name": "GetVault",
+        "doc": "GetVault returns the vault, or a NotFound error."
       },
       {
-        "name": "GetPolicy"
+        "name": "GetVaultConfig",
+        "doc": "GetVaultConfig returns the vault's backup config, with soft-delete on until it is set."
       },
       {
-        "name": "GetStorageConfig"
+        "name": "ListPolicies",
+        "doc": "ListPolicies returns every backup policy under a vault, sorted by name."
       },
       {
-        "name": "GetVault"
+        "name": "ListVaultsByResourceGroup",
+        "doc": "ListVaultsByResourceGroup returns every vault in the group, sorted by name."
       },
       {
-        "name": "GetVaultConfig"
+        "name": "ListVaultsBySubscription",
+        "doc": "ListVaultsBySubscription returns every vault in the subscription, sorted by name."
       },
       {
-        "name": "ListPolicies"
+        "name": "UpdateStorageConfig",
+        "doc": "UpdateStorageConfig merges the supplied properties onto the vault's storage config."
       },
       {
-        "name": "ListVaultsByResourceGroup"
+        "name": "UpdateVault",
+        "doc": "UpdateVault applies an ARM PATCH."
       },
       {
-        "name": "ListVaultsBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "UpdateStorageConfig"
-      },
-      {
-        "name": "UpdateVault"
-      },
-      {
-        "name": "UpdateVaultConfig"
+        "name": "UpdateVaultConfig",
+        "doc": "UpdateVaultConfig merges the supplied properties onto the vault's backup config (its defaults when unset)."
       }
     ],
     "providers": {
@@ -17061,43 +19448,43 @@
   },
   {
     "service": "redisenterprise",
-    "interface": "provider-native",
+    "interface": "RedisEnterprise",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a new cluster or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateCluster"
+        "name": "CreateOrUpdateDatabase",
+        "doc": "CreateOrUpdateDatabase creates a new database or updates an existing one under its parent cluster."
       },
       {
-        "name": "CreateOrUpdateDatabase"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster removes the cluster and cascades to every database under it, reporting whether the cluster existed."
       },
       {
-        "name": "DeleteCluster"
+        "name": "DeleteDatabase",
+        "doc": "DeleteDatabase removes the database, reporting whether it existed."
       },
       {
-        "name": "DeleteDatabase"
+        "name": "GetCluster",
+        "doc": "GetCluster returns the cluster, or a NotFound error."
       },
       {
-        "name": "DiscoverClusters"
+        "name": "GetDatabase",
+        "doc": "GetDatabase returns the database, or a NotFound error."
       },
       {
-        "name": "GetCluster"
+        "name": "ListClustersByResourceGroup",
+        "doc": "ListClustersByResourceGroup returns every cluster in the group, sorted by name."
       },
       {
-        "name": "GetDatabase"
+        "name": "ListClustersBySubscription",
+        "doc": "ListClustersBySubscription returns every cluster in the subscription, sorted by name."
       },
       {
-        "name": "ListClustersByResourceGroup"
-      },
-      {
-        "name": "ListClustersBySubscription"
-      },
-      {
-        "name": "ListDatabasesByCluster"
-      },
-      {
-        "name": "PurgeResourceGroup"
+        "name": "ListDatabasesByCluster",
+        "doc": "ListDatabasesByCluster returns every database under the cluster, sorted by name."
       }
     ],
     "providers": {
@@ -17240,10 +19627,21 @@
             "name": "FailoverInstance"
           },
           {
+            "name": "HasClusters"
+          },
+          {
+            "name": "OwnsCluster",
+            "doc": "OwnsCluster reports whether the named cluster exists and HasClusters whether"
+          },
+          {
             "name": "PromoteCluster"
           },
           {
             "name": "RestartInstance"
+          },
+          {
+            "name": "UpdateAlloyDBBackup",
+            "doc": "UpdateAlloyDBBackup changes the texts and labels of a backup."
           }
         ]
       },
@@ -17522,6 +19920,15 @@
         ]
       },
       {
+        "name": "InstanceBackups",
+        "doc": "InstanceBackups deletes a backup run through the instance it belongs to. A",
+        "operations": [
+          {
+            "name": "DeleteBackupRun"
+          }
+        ]
+      },
+      {
         "name": "ManagedInstances",
         "doc": "ManagedInstances is an OPTIONAL Azure SQL capability covering SQL Managed",
         "operations": [
@@ -17681,6 +20088,18 @@
         ]
       },
       {
+        "name": "ReplicaReplication",
+        "doc": "ReplicaReplication starts and stops replication on a read replica. The",
+        "operations": [
+          {
+            "name": "StartReplica"
+          },
+          {
+            "name": "StopReplica"
+          }
+        ]
+      },
+      {
         "name": "ScopedDelete",
         "doc": "ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets",
         "operations": [
@@ -17816,31 +20235,38 @@
   },
   {
     "service": "resourceexplorer2",
-    "interface": "provider-native",
+    "interface": "ResourceExplorer",
     "operations": [
       {
-        "name": "AssociateDefaultView"
+        "name": "AssociateDefaultView",
+        "doc": "AssociateDefaultView makes a view the default of the region."
       },
       {
-        "name": "CreateIndex"
+        "name": "CreateIndex",
+        "doc": "CreateIndex returns the index of the region, making it when it is"
       },
       {
-        "name": "CreateView"
+        "name": "CreateView",
+        "doc": "CreateView saves a view. A name is taken once per region"
       },
       {
-        "name": "DeleteIndex"
+        "name": "DeleteIndex",
+        "doc": "DeleteIndex deletes an index with every view of its region, and returns"
       },
       {
-        "name": "DeleteView"
+        "name": "DeleteView",
+        "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
       },
       {
         "name": "DisassociateDefaultView"
       },
       {
-        "name": "GetDefaultView"
+        "name": "GetDefaultView",
+        "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
       },
       {
-        "name": "GetIndex"
+        "name": "GetIndex",
+        "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
       },
       {
         "name": "GetView"
@@ -17849,25 +20275,95 @@
         "name": "ListIndexes"
       },
       {
-        "name": "ListResources"
-      },
-      {
         "name": "ListTagsForResource"
       },
       {
-        "name": "ListViews"
+        "name": "ListViews",
+        "doc": "ListViews returns the ARNs of the views, sorted."
       },
       {
-        "name": "Search"
-      },
-      {
-        "name": "TagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags, replacing the value of a key that exists."
       },
       {
         "name": "UntagResource"
       },
       {
         "name": "UpdateView"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Indexes",
+        "doc": "Indexes manages the index of the region.",
+        "operations": [
+          {
+            "name": "CreateIndex",
+            "doc": "CreateIndex returns the index of the region, making it when it is"
+          },
+          {
+            "name": "DeleteIndex",
+            "doc": "DeleteIndex deletes an index with every view of its region, and returns"
+          },
+          {
+            "name": "GetIndex",
+            "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
+          },
+          {
+            "name": "ListIndexes"
+          }
+        ]
+      },
+      {
+        "name": "Tags",
+        "doc": "Tags manages the tags of views and indexes, named by ARN. An ARN of neither",
+        "operations": [
+          {
+            "name": "ListTagsForResource"
+          },
+          {
+            "name": "TagResource",
+            "doc": "TagResource adds tags, replacing the value of a key that exists."
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      },
+      {
+        "name": "Views",
+        "doc": "Views manages the views of the region. An unknown view ARN is NotFound.",
+        "operations": [
+          {
+            "name": "AssociateDefaultView",
+            "doc": "AssociateDefaultView makes a view the default of the region."
+          },
+          {
+            "name": "CreateView",
+            "doc": "CreateView saves a view. A name is taken once per region"
+          },
+          {
+            "name": "DeleteView",
+            "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
+          },
+          {
+            "name": "DisassociateDefaultView"
+          },
+          {
+            "name": "GetDefaultView",
+            "doc": "GetDefaultView returns the ARN of the default view, \"\" when the region"
+          },
+          {
+            "name": "GetView"
+          },
+          {
+            "name": "ListViews",
+            "doc": "ListViews returns the ARNs of the views, sorted."
+          },
+          {
+            "name": "UpdateView"
+          }
+        ]
       }
     ],
     "providers": {
@@ -17894,32 +20390,61 @@
   },
   {
     "service": "resourcegroups",
-    "interface": "provider-native",
+    "interface": "ResourceGroups",
     "operations": [
       {
-        "name": "CheckExistence"
+        "name": "CheckResourceGroupExistence",
+        "doc": "CheckResourceGroupExistence reports whether the group exists."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateResourceGroup",
+        "doc": "CreateOrUpdateResourceGroup stores body as the group and reports whether it"
       },
       {
-        "name": "Delete"
+        "name": "DeleteResourceGroup",
+        "doc": "DeleteResourceGroup deletes the group with everything in it and reports"
       },
       {
-        "name": "ExportTemplate"
+        "name": "GetResourceGroup"
       },
       {
-        "name": "Get"
+        "name": "ListResourceGroups",
+        "doc": "ListResourceGroups lists a subscription's groups, ordered by name."
       },
       {
-        "name": "List"
+        "name": "Move",
+        "doc": "Move moves the resources with the ARM ids resources out of the group into the"
       },
       {
-        "name": "Update"
+        "name": "UpdateResourceGroup",
+        "doc": "UpdateResourceGroup sets the top-level members of an existing group that"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Membership",
+        "doc": "Membership is what the server reads on requests that are no resource group",
+        "operations": [
+          {
+            "name": "Exists"
+          },
+          {
+            "name": "Get",
+            "doc": "Get returns a copy of the group's body."
+          },
+          {
+            "name": "List",
+            "doc": "List returns copies of a subscription's groups, ordered by name."
+          },
+          {
+            "name": "Put",
+            "doc": "Put stores body as the group and reports whether it replaced one."
+          }
+        ]
       }
     ],
     "providers": {
-      "azure": "Resourcegroups"
+      "azure": "ResourceGroups"
     }
   },
   {
@@ -17947,20 +20472,45 @@
     }
   },
   {
-    "service": "resourcemanager",
-    "interface": "provider-native",
+    "service": "resourceiam",
+    "interface": "ResourceIAM",
     "operations": [
       {
-        "name": "CreateProject"
+        "name": "DeleteIamPolicies",
+        "doc": "DeleteIamPolicies drops the policy of name and of every resource below"
       },
       {
-        "name": "DeleteProject"
+        "name": "GetIamPolicy",
+        "doc": "GetIamPolicy returns the policy of name, or version 1 with the initial"
       },
       {
-        "name": "GetAncestry"
+        "name": "SetIamPolicy",
+        "doc": "SetIamPolicy writes p and returns the stored policy with its new etag."
       },
       {
-        "name": "GetIamPolicy"
+        "name": "TestIamPermissions",
+        "doc": "TestIamPermissions returns the permissions the caller holds on name."
+      }
+    ],
+    "providers": {
+      "gcp": "ResourceIAM"
+    }
+  },
+  {
+    "service": "resourcemanager",
+    "interface": "ResourceManager",
+    "operations": [
+      {
+        "name": "CreateProject",
+        "doc": "CreateProject registers an ACTIVE project. The id stays reserved after"
+      },
+      {
+        "name": "DeleteProject",
+        "doc": "DeleteProject moves the project to DELETE_REQUESTED. It is idempotent."
+      },
+      {
+        "name": "GetAncestry",
+        "doc": "GetAncestry returns the project and the resources above it, bottom up."
       },
       {
         "name": "GetOperation"
@@ -17969,25 +20519,28 @@
         "name": "GetProject"
       },
       {
-        "name": "ListProjects"
+        "name": "ListProjects",
+        "doc": "ListProjects returns the created projects in id order."
       },
       {
-        "name": "MoveProject"
+        "name": "MoveProject",
+        "doc": "MoveProject puts an ACTIVE project under parent."
       },
       {
-        "name": "SearchProjects"
+        "name": "RecordOperation",
+        "doc": "RecordOperation stores a completed operation that no change above left,"
       },
       {
-        "name": "SetIamPolicy"
+        "name": "SearchProjects",
+        "doc": "SearchProjects returns the created projects a v3 query matches, in id"
       },
       {
-        "name": "TestIamPermissions"
+        "name": "UndeleteProject",
+        "doc": "UndeleteProject returns a DELETE_REQUESTED project to ACTIVE."
       },
       {
-        "name": "UndeleteProject"
-      },
-      {
-        "name": "UpdateProject"
+        "name": "UpdateProject",
+        "doc": "UpdateProject changes an ACTIVE project."
       }
     ],
     "providers": {
@@ -18495,6 +21048,46 @@
     ],
     "providers": {
       "aws": "Route53Resolver"
+    }
+  },
+  {
+    "service": "rpregistration",
+    "interface": "Registrations",
+    "operations": [
+      {
+        "name": "GetRegistration",
+        "doc": "GetRegistration returns NotFound for a namespace whose state never changed"
+      },
+      {
+        "name": "ListRegistrations",
+        "doc": "ListRegistrations lists the namespaces whose state changed in the"
+      },
+      {
+        "name": "RegisterProvider"
+      },
+      {
+        "name": "UnregisterProvider",
+        "doc": "UnregisterProvider refuses with FailedPrecondition when inUse says that the"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Admission",
+        "doc": "Admission is what the server asks on requests that are no registration",
+        "operations": [
+          {
+            "name": "AdmitWrite",
+            "doc": "AdmitWrite decides whether a create, update or action may run in a"
+          },
+          {
+            "name": "RegisterForDeployment",
+            "doc": "RegisterForDeployment registers a namespace a template deployment uses."
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "RPRegistration"
     }
   },
   {
@@ -19786,34 +22379,47 @@
   },
   {
     "service": "savingsplans",
-    "interface": "provider-native",
+    "interface": "SavingsPlans",
     "operations": [
       {
-        "name": "CreateSavingsPlan"
+        "name": "CreateSavingsPlan",
+        "doc": "CreateSavingsPlan buys a plan and returns its id. A purchase time in the"
       },
       {
-        "name": "DeleteQueuedSavingsPlan"
+        "name": "DeleteQueuedSavingsPlan",
+        "doc": "DeleteQueuedSavingsPlan cancels a plan that has not started yet."
       },
       {
-        "name": "DescribeSavingsPlanRates"
+        "name": "DescribeSavingsPlanRates",
+        "doc": "DescribeSavingsPlanRates returns the rates of one plan."
       },
       {
-        "name": "DescribeSavingsPlans"
+        "name": "DescribeSavingsPlans",
+        "doc": "DescribeSavingsPlans returns the matching plans, ordered by id, each with"
       },
       {
-        "name": "DescribeSavingsPlansOfferingRates"
+        "name": "DescribeSavingsPlansOfferingRates",
+        "doc": "DescribeSavingsPlansOfferingRates returns the rates of the named"
       },
       {
-        "name": "DescribeSavingsPlansOfferings"
+        "name": "DescribeSavingsPlansOfferings",
+        "doc": "DescribeSavingsPlansOfferings returns the matching offerings, ordered by"
       },
       {
-        "name": "ListTagsForResource"
+        "name": "ListReportCommitments",
+        "doc": "ListReportCommitments returns the plans in force at any time in"
       },
       {
-        "name": "TagResource"
+        "name": "ListTagsForResource",
+        "doc": "ListTagsForResource returns the tags of the plan with this ARN."
       },
       {
-        "name": "UntagResource"
+        "name": "TagResource",
+        "doc": "TagResource adds tags to a plan, replacing the values of keys it has."
+      },
+      {
+        "name": "UntagResource",
+        "doc": "UntagResource removes tag keys from a plan. A key it lacks is ignored."
       }
     ],
     "providers": {
@@ -20194,6 +22800,165 @@
             "doc": "UpdateVaultAccessPolicies atomically adds, replaces or removes access"
           }
         ]
+      },
+      {
+        "name": "OCICrypto",
+        "doc": "OCICrypto is an optional capability: the crypto endpoint of an OCI vault.",
+        "operations": [
+          {
+            "name": "Decrypt"
+          },
+          {
+            "name": "Encrypt"
+          },
+          {
+            "name": "GenerateDataKey"
+          },
+          {
+            "name": "Sign"
+          },
+          {
+            "name": "Verify",
+            "doc": "Verify reports whether signature is valid; a mismatch is not an error."
+          }
+        ]
+      },
+      {
+        "name": "OCIKeys",
+        "doc": "OCIKeys is an optional capability: the master encryption keys of an OCI",
+        "operations": [
+          {
+            "name": "CancelKeyDeletion"
+          },
+          {
+            "name": "CancelKeyVersionDeletion"
+          },
+          {
+            "name": "ChangeKeyCompartment"
+          },
+          {
+            "name": "CreateKey"
+          },
+          {
+            "name": "CreateKeyVersion",
+            "doc": "CreateKeyVersion rotates a key: the new version becomes its current one."
+          },
+          {
+            "name": "DisableKey"
+          },
+          {
+            "name": "EnableKey"
+          },
+          {
+            "name": "GetKey"
+          },
+          {
+            "name": "GetKeyVersion"
+          },
+          {
+            "name": "KeyVaultID",
+            "doc": "KeyVaultID returns the vault that holds a key. The wire layer uses it to"
+          },
+          {
+            "name": "ListKeyVersions"
+          },
+          {
+            "name": "ListKeys"
+          },
+          {
+            "name": "ScheduleKeyDeletion",
+            "doc": "ScheduleKeyDeletion schedules a key for deletion at the RFC 3339 time"
+          },
+          {
+            "name": "ScheduleKeyVersionDeletion"
+          },
+          {
+            "name": "UpdateKey"
+          }
+        ]
+      },
+      {
+        "name": "OCISecrets",
+        "doc": "OCISecrets is an optional capability: secrets as OCI Vault models them. The",
+        "operations": [
+          {
+            "name": "CancelOCISecretDeletion"
+          },
+          {
+            "name": "CancelSecretVersionDeletion"
+          },
+          {
+            "name": "ChangeSecretCompartment"
+          },
+          {
+            "name": "CreateOCISecret"
+          },
+          {
+            "name": "GetOCISecret"
+          },
+          {
+            "name": "GetOCISecretVersion"
+          },
+          {
+            "name": "GetSecretBundle",
+            "doc": "The secret-retrieval data plane, which reads secret values."
+          },
+          {
+            "name": "GetSecretBundleByName"
+          },
+          {
+            "name": "ListOCISecretVersions"
+          },
+          {
+            "name": "ListOCISecrets",
+            "doc": "ListOCISecrets lists the secrets of a compartment. An empty vaultID or"
+          },
+          {
+            "name": "ListSecretBundleVersions"
+          },
+          {
+            "name": "ScheduleOCISecretDeletion",
+            "doc": "ScheduleOCISecretDeletion schedules a secret for deletion at the RFC"
+          },
+          {
+            "name": "ScheduleSecretVersionDeletion"
+          },
+          {
+            "name": "UpdateOCISecret"
+          }
+        ]
+      },
+      {
+        "name": "OCIVaults",
+        "doc": "OCIVaults is an optional capability: the vaults of OCI Vault, which the",
+        "operations": [
+          {
+            "name": "CancelVaultDeletion"
+          },
+          {
+            "name": "ChangeVaultCompartment"
+          },
+          {
+            "name": "CreateVault"
+          },
+          {
+            "name": "GetVault"
+          },
+          {
+            "name": "ListVaults"
+          },
+          {
+            "name": "ScheduleVaultDeletion",
+            "doc": "ScheduleVaultDeletion schedules the vault and its keys for deletion at"
+          },
+          {
+            "name": "UpdateVault"
+          },
+          {
+            "name": "VaultIDByLabel",
+            "doc": "VaultIDByLabel returns the vault whose OCIVaultInfo.EndpointLabel is"
+          }
+        ]
       }
     ],
     "providers": {
@@ -20248,6 +23013,12 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "HasInstances"
+      },
+      {
+        "name": "HasRepositories"
+      },
+      {
         "name": "ListBranchRules",
         "doc": "ListBranchRules returns the branch rules of one repository."
       },
@@ -20258,6 +23029,13 @@
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "The Owns methods report whether the named resource exists and the Has"
+      },
+      {
+        "name": "OwnsRepository"
       },
       {
         "name": "PatchBranchRule",
@@ -20363,6 +23141,215 @@
         "name": "UpdateFunction"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "AppServicePlans",
+        "doc": "AppServicePlans is an optional capability: Azure App Service plans.",
+        "operations": [
+          {
+            "name": "CreateAppServicePlan",
+            "doc": "CreateAppServicePlan creates or replaces a plan."
+          },
+          {
+            "name": "DeleteAppServicePlan",
+            "doc": "DeleteAppServicePlan deletes a plan that no site uses."
+          },
+          {
+            "name": "GetAppServicePlan",
+            "doc": "GetAppServicePlan returns one plan, or NotFound."
+          },
+          {
+            "name": "ListAppServicePlans",
+            "doc": "ListAppServicePlans returns a resource group's plans, or a subscription's when resourceGroup is empty."
+          }
+        ]
+      },
+      {
+        "name": "FunctionApps",
+        "doc": "FunctionApps is an optional capability: the Azure state of a function app",
+        "operations": [
+          {
+            "name": "CreateSiteFunction",
+            "doc": "CreateSiteFunction adds a function to a site or replaces it."
+          },
+          {
+            "name": "DeleteSiteFunction",
+            "doc": "DeleteSiteFunction removes a function from a site."
+          },
+          {
+            "name": "DeleteSiteMeta",
+            "doc": "DeleteSiteMeta deletes the metadata of a site. A missing site is no error."
+          },
+          {
+            "name": "FunctionKeys",
+            "doc": "FunctionKeys returns the keys of one function of a site."
+          },
+          {
+            "name": "GetSiteFunction",
+            "doc": "GetSiteFunction returns one function of a site, or NotFound."
+          },
+          {
+            "name": "GetSiteMeta",
+            "doc": "GetSiteMeta returns the metadata of a site, or NotFound."
+          },
+          {
+            "name": "IsSiteNameTaken",
+            "doc": "IsSiteNameTaken reports whether any site uses the name."
+          },
+          {
+            "name": "ListSiteFunctions",
+            "doc": "ListSiteFunctions returns the functions of a site, ordered by name."
+          },
+          {
+            "name": "ListSiteMeta",
+            "doc": "ListSiteMeta returns a resource group's sites, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "PatchSiteMeta",
+            "doc": "PatchSiteMeta changes only the fields the patch sets."
+          },
+          {
+            "name": "SetPublishingPolicy",
+            "doc": "SetPublishingPolicy allows or refuses basic-auth publishing on \"ftp\" or \"scm\"."
+          },
+          {
+            "name": "SetSiteConfigBlob",
+            "doc": "SetSiteConfigBlob replaces one config/{kind} document of a site. A nil raw removes it."
+          },
+          {
+            "name": "SetSiteState",
+            "doc": "SetSiteState sets the running state of a site."
+          },
+          {
+            "name": "SiteNameOwnedElsewhere",
+            "doc": "SiteNameOwnedElsewhere reports whether another resource group has a site of this name."
+          },
+          {
+            "name": "UpdateAppSettings",
+            "doc": "UpdateAppSettings replaces the app settings of a site and nothing else."
+          },
+          {
+            "name": "UpsertSiteMeta",
+            "doc": "UpsertSiteMeta creates the metadata of a site or replaces its settable part."
+          }
+        ]
+      },
+      {
+        "name": "FunctionDocuments",
+        "doc": "FunctionDocuments is what GCPFunctions replaced. No backend implements it: it",
+        "operations": [
+          {
+            "name": "DeleteFunctionDocument"
+          },
+          {
+            "name": "Document"
+          },
+          {
+            "name": "DocumentKeys"
+          },
+          {
+            "name": "WriteFunctionDocument"
+          }
+        ]
+      },
+      {
+        "name": "GCPFunctions",
+        "doc": "GCPFunctions is an optional capability only GCP Cloud Functions has: the",
+        "operations": [
+          {
+            "name": "BumpGen1Metadata",
+            "doc": "BumpGen1Metadata is the last step of a 1st gen update: it merges meta"
+          },
+          {
+            "name": "CreateGen2Function",
+            "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
+          },
+          {
+            "name": "DeleteGen1Metadata",
+            "doc": "DeleteGen1Metadata is the last step of a 1st gen delete. A function"
+          },
+          {
+            "name": "DeleteGen2Function",
+            "doc": "DeleteGen2Function removes a function and its Cloud Run service, and"
+          },
+          {
+            "name": "Gen1Metadata",
+            "doc": "Gen1Metadata returns the metadata of a function. One created through the"
+          },
+          {
+            "name": "GetGen2Function"
+          },
+          {
+            "name": "ListGen1Metadata",
+            "doc": "ListGen1Metadata returns the stored metadata, ordered by name."
+          },
+          {
+            "name": "ListGen2Functions",
+            "doc": "ListGen2Functions returns every 2nd gen function, ordered by name."
+          },
+          {
+            "name": "PutGen1Metadata",
+            "doc": "PutGen1Metadata is the last step of a 1st gen create. It fills in what the"
+          },
+          {
+            "name": "UpdateGen2Function",
+            "doc": "UpdateGen2Function merges fn into the function under mask and redeploys"
+          }
+        ]
+      },
+      {
+        "name": "LayerContents",
+        "doc": "LayerContents reads back the zip a layer version was published with.",
+        "operations": [
+          {
+            "name": "GetLayerVersionContent",
+            "doc": "GetLayerVersionContent returns a copy of the zip of a layer version."
+          }
+        ]
+      },
+      {
+        "name": "LayerLocations",
+        "doc": "LayerLocations opens the links in LayerVersion.Location. It is an optional",
+        "operations": [
+          {
+            "name": "OpenLayerLocation",
+            "doc": "OpenLayerLocation returns a copy of the zip loc links to. An altered or"
+          }
+        ]
+      },
+      {
+        "name": "ScopedFunctionApps",
+        "doc": "ScopedFunctionApps is an optional capability: a function app read or deleted",
+        "operations": [
+          {
+            "name": "DeleteFunctionScoped",
+            "doc": "DeleteFunctionScoped deletes the function and its site metadata, or returns NotFound."
+          },
+          {
+            "name": "GetFunctionScoped",
+            "doc": "GetFunctionScoped returns the function, or NotFound when it is in another resource group."
+          }
+        ]
+      },
+      {
+        "name": "SourceUploads",
+        "doc": "SourceUploads holds function source between generateUploadUrl and create.",
+        "operations": [
+          {
+            "name": "GenerateUploadURL",
+            "doc": "GenerateUploadURL opens an empty upload slot and returns its token."
+          },
+          {
+            "name": "PutUpload",
+            "doc": "PutUpload stores the uploaded source, replacing an earlier upload."
+          },
+          {
+            "name": "TakeUpload",
+            "doc": "TakeUpload returns the uploaded source and closes the slot."
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Lambda",
       "azure": "Functions",
@@ -20425,16 +23412,23 @@
   },
   {
     "service": "servicenetworking",
-    "interface": "provider-native",
+    "interface": "ServiceNetworking",
     "operations": [
       {
-        "name": "CreateConnection"
+        "name": "Connect",
+        "doc": "Connect peers a network with a service, replacing the network's"
       },
       {
-        "name": "DeleteConnection"
+        "name": "DeleteConnection",
+        "doc": "DeleteConnection removes the connection of a network. A network without"
       },
       {
-        "name": "ListConnections"
+        "name": "ListConnections",
+        "doc": "ListConnections returns the connection of a network, or every connection"
+      },
+      {
+        "name": "UpdateConnection",
+        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
       }
     ],
     "providers": {
@@ -20443,29 +23437,70 @@
   },
   {
     "service": "servicequotas",
-    "interface": "provider-native",
+    "interface": "ServiceQuotas",
     "operations": [
       {
-        "name": "GetAWSDefaultServiceQuota"
+        "name": "GetAWSDefaultServiceQuota",
+        "doc": "GetAWSDefaultServiceQuota returns a quota with its AWS default value."
       },
       {
-        "name": "GetServiceQuota"
+        "name": "GetRequestedServiceQuotaChange",
+        "doc": "GetRequestedServiceQuotaChange returns one request by its id."
       },
       {
-        "name": "ListAWSDefaultServiceQuotas"
+        "name": "GetServiceQuota",
+        "doc": "GetServiceQuota returns a quota with the value applied to the account."
       },
       {
-        "name": "ListRequestedServiceQuotaChangeHistory"
+        "name": "ListAWSDefaultServiceQuotas",
+        "doc": "ListAWSDefaultServiceQuotas is ListServiceQuotas with the AWS default"
       },
       {
-        "name": "ListServiceQuotas"
+        "name": "ListRequestedServiceQuotaChangeHistory",
+        "doc": "ListRequestedServiceQuotaChangeHistory returns the requests, newest"
       },
       {
-        "name": "RequestServiceQuotaIncrease"
+        "name": "ListServiceQuotas",
+        "doc": "ListServiceQuotas returns a service's quotas with their applied values,"
+      },
+      {
+        "name": "RequestServiceQuotaIncrease",
+        "doc": "RequestServiceQuotaIncrease records a request to raise a quota. The"
       }
     ],
     "providers": {
       "aws": "ServiceQuotas"
+    }
+  },
+  {
+    "service": "serviceusage",
+    "interface": "ServiceUsage",
+    "operations": [
+      {
+        "name": "BatchEnableServices",
+        "doc": "BatchEnableServices enables every service or, when one is unknown, none."
+      },
+      {
+        "name": "BatchGetServices",
+        "doc": "BatchGetServices returns the services called names"
+      },
+      {
+        "name": "DisableService",
+        "doc": "DisableService disables an enabled service."
+      },
+      {
+        "name": "EnableService",
+        "doc": "EnableService enables a service. An enabled service is not an error."
+      },
+      {
+        "name": "GetService"
+      },
+      {
+        "name": "ListServices"
+      }
+    ],
+    "providers": {
+      "gcp": "ServiceUsage"
     }
   },
   {
@@ -20968,37 +24003,27 @@
   },
   {
     "service": "signalr",
-    "interface": "provider-native",
+    "interface": "SignalRService",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new signalR resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverSignalR"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PrimaryConnectionString"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "SecondaryConnectionString"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -21090,6 +24115,9 @@
         "doc": "GetOperation resolves a (done) long-running operation by name."
       },
       {
+        "name": "HasInstances"
+      },
+      {
         "name": "ListBackups",
         "doc": "ListBackups returns every backup under an instance (parent)."
       },
@@ -21112,6 +24140,10 @@
       {
         "name": "ListOperations",
         "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "OwnsInstance",
+        "doc": "OwnsInstance reports whether the instance with the full resource name exists"
       },
       {
         "name": "RestoreDatabase",
@@ -21216,34 +24248,31 @@
   },
   {
     "service": "sqlvirtualmachine",
-    "interface": "provider-native",
+    "interface": "SQLVirtualMachines",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new SQL virtual machine or replaces an existing one (ARM PUT is a full replace)."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the SQL virtual machine, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the SQL virtual machine, or a NotFound error."
       },
       {
-        "name": "DiscoverSQLVirtualMachines"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every SQL virtual machine in the resource group, sorted by name."
       },
       {
-        "name": "Get"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every SQL virtual machine in the subscription, sorted by name."
       },
       {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "UpdateTags"
+        "name": "UpdateTags",
+        "doc": "UpdateTags replaces the record's whole tag set and leaves the properties untouched."
       }
     ],
     "providers": {
@@ -21696,10 +24725,6 @@
             "name": "ListStorageAccounts"
           },
           {
-            "name": "PurgeResourceGroup",
-            "doc": "PurgeResourceGroup deletes every account recorded under sub/rg."
-          },
-          {
             "name": "SetContainerEncryptionScope"
           }
         ]
@@ -21757,6 +24782,16 @@
         "operations": [
           {
             "name": "CreateBucketWithOptions"
+          }
+        ]
+      },
+      {
+        "name": "BucketUsage",
+        "doc": "BucketUsage is an optional capability: how many bytes a bucket stores, for",
+        "operations": [
+          {
+            "name": "StoredBytes",
+            "doc": "StoredBytes returns the bytes the cloud bills for storage in bucket, per"
           }
         ]
       },
@@ -21836,6 +24871,28 @@
           {
             "name": "UpdateObjectGCS",
             "doc": "UpdateObjectGCS mutates an existing object's system properties and/or"
+          }
+        ]
+      },
+      {
+        "name": "MetricsBucket",
+        "doc": "MetricsBucket is an OPTIONAL S3-specific capability (discovered by type",
+        "operations": [
+          {
+            "name": "DeleteBucketMetricsConfiguration",
+            "doc": "DeleteBucketMetricsConfiguration returns ErrNoMetricsConfiguration for an unknown id."
+          },
+          {
+            "name": "GetBucketMetricsConfiguration",
+            "doc": "GetBucketMetricsConfiguration returns ErrNoMetricsConfiguration for an unknown id."
+          },
+          {
+            "name": "ListBucketMetricsConfigurations",
+            "doc": "ListBucketMetricsConfigurations returns the configurations by ID."
+          },
+          {
+            "name": "PutBucketMetricsConfiguration",
+            "doc": "PutBucketMetricsConfiguration adds cfg, or replaces the one with its ID."
           }
         ]
       },
@@ -22058,7 +25115,7 @@
           },
           {
             "name": "GetBucketConfig",
-            "doc": "GetBucketConfig returns the stored document, or NotFound when none was set."
+            "doc": "GetBucketConfig returns the stored document, or ErrNoBucketConfig."
           },
           {
             "name": "PutBucketConfig",
@@ -22072,6 +25129,38 @@
         "operations": [
           {
             "name": "CreateBucketInRegion"
+          }
+        ]
+      },
+      {
+        "name": "RequestMetricsRecorder",
+        "doc": "RequestMetricsRecorder is an OPTIONAL S3-specific capability (discovered by",
+        "operations": [
+          {
+            "name": "RecordRequestMetrics",
+            "doc": "RecordRequestMetrics takes the result of one request, a refused one included."
+          }
+        ]
+      },
+      {
+        "name": "ResumableUploads",
+        "doc": "ResumableUploads holds objects sent in several requests over a session.",
+        "operations": [
+          {
+            "name": "AppendResumableUpload",
+            "doc": "AppendResumableUpload adds data and returns how many bytes the session holds."
+          },
+          {
+            "name": "CancelResumableUpload",
+            "doc": "CancelResumableUpload closes the session and drops its bytes."
+          },
+          {
+            "name": "StartResumableUpload",
+            "doc": "StartResumableUpload opens a session and returns its ID."
+          },
+          {
+            "name": "TakeResumableUpload",
+            "doc": "TakeResumableUpload closes the session and returns the object and its bytes."
           }
         ]
       },
@@ -22290,64 +25379,63 @@
   },
   {
     "service": "streamanalytics",
-    "interface": "provider-native",
+    "interface": "StreamAnalytics",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdateChild",
+        "doc": "CreateOrUpdateChild creates or updates a transformation/input/output/function under its parent job."
       },
       {
-        "name": "ARMType"
+        "name": "CreateOrUpdateJob",
+        "doc": "CreateOrUpdateJob creates a new streaming job or updates an existing one."
       },
       {
-        "name": "CreateOrUpdateChild"
+        "name": "DeleteChild",
+        "doc": "DeleteChild removes the named child, reporting whether it existed."
       },
       {
-        "name": "CreateOrUpdateJob"
+        "name": "DeleteJob",
+        "doc": "DeleteJob removes the job and cascades to every child resource under it, reporting whether the job existed."
       },
       {
-        "name": "DeleteChild"
+        "name": "GetChild",
+        "doc": "GetChild returns the named child, or a NotFound error."
       },
       {
-        "name": "DeleteJob"
+        "name": "GetJob",
+        "doc": "GetJob returns the job, or a NotFound error."
       },
       {
-        "name": "DiscoverJobs"
+        "name": "JobChildren",
+        "doc": "JobChildren returns every child of a job across all kinds, sorted by kind, then name."
       },
       {
-        "name": "GetChild"
+        "name": "ListChildren",
+        "doc": "ListChildren returns every child of the given kind under a job, sorted by name."
       },
       {
-        "name": "GetJob"
+        "name": "ListJobsByResourceGroup",
+        "doc": "ListJobsByResourceGroup returns every job in the group, sorted by name."
       },
       {
-        "name": "JobChildren"
+        "name": "ListJobsBySubscription",
+        "doc": "ListJobsBySubscription returns every job in the subscription, sorted by name."
       },
       {
-        "name": "JobExists"
+        "name": "ScaleJob",
+        "doc": "ScaleJob adjusts the streaming units of a running job's transformation."
       },
       {
-        "name": "ListChildren"
+        "name": "StartJob",
+        "doc": "StartJob transitions a job into the Running state."
       },
       {
-        "name": "ListJobsByResourceGroup"
+        "name": "StopJob",
+        "doc": "StopJob transitions a running job into the Stopped state."
       },
       {
-        "name": "ListJobsBySubscription"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "ScaleJob"
-      },
-      {
-        "name": "StartJob"
-      },
-      {
-        "name": "StopJob"
-      },
-      {
-        "name": "TestChild"
+        "name": "TestChild",
+        "doc": "TestChild reports the datasource test status for a child."
       }
     ],
     "providers": {
@@ -22389,16 +25477,34 @@
   },
   {
     "service": "subscriptions",
-    "interface": "provider-native",
+    "interface": "Subscriptions",
     "operations": [
       {
-        "name": "Get"
+        "name": "CreateSubscription",
+        "doc": "CreateSubscription adds an enabled subscription, or fails with"
       },
       {
-        "name": "List"
+        "name": "GetSubscription",
+        "doc": "GetSubscription returns NotFound with ReasonNotFound for a subscription"
       },
       {
-        "name": "ListLocations"
+        "name": "ListSubscriptions",
+        "doc": "ListSubscriptions lists the configured subscriptions in their order, then"
+      },
+      {
+        "name": "ListTenants"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Directory",
+        "doc": "Directory is what the server reads on every request in a subscription.",
+        "operations": [
+          {
+            "name": "State",
+            "doc": "State reports the state of the subscription s names, and false when it"
+          }
+        ]
       }
     ],
     "providers": {
@@ -22407,40 +25513,247 @@
   },
   {
     "service": "synapse",
-    "interface": "provider-native",
+    "interface": "Synapse",
     "operations": [
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdateBigDataPool",
+        "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
       },
       {
-        "name": "Delete"
+        "name": "CreateOrUpdateIntegrationRuntime",
+        "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
       },
       {
-        "name": "Get"
+        "name": "CreateOrUpdateSQLPool",
+        "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool."
       },
       {
-        "name": "List"
+        "name": "CreateOrUpdateWorkspace",
+        "doc": "CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children."
       },
       {
-        "name": "ListByResourceGroup"
+        "name": "DeleteBigDataPool",
+        "doc": "DeleteBigDataPool deletes a Spark pool."
       },
       {
-        "name": "ListByWorkspace"
+        "name": "DeleteIntegrationRuntime",
+        "doc": "DeleteIntegrationRuntime deletes an integration runtime."
       },
       {
-        "name": "Pause"
+        "name": "DeleteSQLPool",
+        "doc": "DeleteSQLPool deletes a SQL pool."
       },
       {
-        "name": "Resume"
+        "name": "DeleteWorkspace",
+        "doc": "DeleteWorkspace deletes a workspace with its pools and integration runtimes."
       },
       {
-        "name": "Start"
+        "name": "GetBigDataPool",
+        "doc": "GetBigDataPool returns one Spark pool."
       },
       {
-        "name": "Stop"
+        "name": "GetIntegrationRuntime",
+        "doc": "GetIntegrationRuntime returns one integration runtime."
       },
       {
-        "name": "Update"
+        "name": "GetSQLControl",
+        "doc": "GetSQLControl returns the setting."
+      },
+      {
+        "name": "GetSQLPool",
+        "doc": "GetSQLPool returns one SQL pool."
+      },
+      {
+        "name": "GetWorkspace",
+        "doc": "GetWorkspace returns one workspace."
+      },
+      {
+        "name": "ListBigDataPools",
+        "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+      },
+      {
+        "name": "ListIntegrationRuntimes",
+        "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
+      },
+      {
+        "name": "ListSQLPools",
+        "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
+      },
+      {
+        "name": "ListWorkspaces",
+        "doc": "ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty."
+      },
+      {
+        "name": "PauseSQLPool",
+        "doc": "PauseSQLPool pauses a SQL pool."
+      },
+      {
+        "name": "ResumeSQLPool",
+        "doc": "ResumeSQLPool brings a paused SQL pool online."
+      },
+      {
+        "name": "SetSQLControl",
+        "doc": "SetSQLControl sets the desired state."
+      },
+      {
+        "name": "SetSQLPoolEncryption",
+        "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+      },
+      {
+        "name": "SetSQLPoolGeoBackup",
+        "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
+      },
+      {
+        "name": "StartIntegrationRuntime",
+        "doc": "StartIntegrationRuntime starts an integration runtime and returns its status."
+      },
+      {
+        "name": "StopIntegrationRuntime",
+        "doc": "StopIntegrationRuntime stops an integration runtime."
+      },
+      {
+        "name": "UpdateSQLPool",
+        "doc": "UpdateSQLPool changes only the fields the input sets."
+      },
+      {
+        "name": "UpdateWorkspace",
+        "doc": "UpdateWorkspace changes only the fields the input sets."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "BigDataPools",
+        "doc": "BigDataPools manages the Spark pools of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateBigDataPool",
+            "doc": "CreateOrUpdateBigDataPool creates or replaces a Spark pool."
+          },
+          {
+            "name": "DeleteBigDataPool",
+            "doc": "DeleteBigDataPool deletes a Spark pool."
+          },
+          {
+            "name": "GetBigDataPool",
+            "doc": "GetBigDataPool returns one Spark pool."
+          },
+          {
+            "name": "ListBigDataPools",
+            "doc": "ListBigDataPools returns the Spark pools of a workspace, ordered by name."
+          }
+        ]
+      },
+      {
+        "name": "IntegrationRuntimes",
+        "doc": "IntegrationRuntimes manages the integration runtimes of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateIntegrationRuntime",
+            "doc": "CreateOrUpdateIntegrationRuntime creates or replaces an integration runtime."
+          },
+          {
+            "name": "DeleteIntegrationRuntime",
+            "doc": "DeleteIntegrationRuntime deletes an integration runtime."
+          },
+          {
+            "name": "GetIntegrationRuntime",
+            "doc": "GetIntegrationRuntime returns one integration runtime."
+          },
+          {
+            "name": "ListIntegrationRuntimes",
+            "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
+          },
+          {
+            "name": "StartIntegrationRuntime",
+            "doc": "StartIntegrationRuntime starts an integration runtime and returns its status."
+          },
+          {
+            "name": "StopIntegrationRuntime",
+            "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "SQLControls",
+        "doc": "SQLControls manages the managed identity SQL control setting: whether the",
+        "operations": [
+          {
+            "name": "GetSQLControl",
+            "doc": "GetSQLControl returns the setting."
+          },
+          {
+            "name": "SetSQLControl",
+            "doc": "SetSQLControl sets the desired state."
+          }
+        ]
+      },
+      {
+        "name": "SQLPools",
+        "doc": "SQLPools manages the dedicated SQL pools of a workspace.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateSQLPool",
+            "doc": "CreateOrUpdateSQLPool creates or replaces a SQL pool."
+          },
+          {
+            "name": "DeleteSQLPool",
+            "doc": "DeleteSQLPool deletes a SQL pool."
+          },
+          {
+            "name": "GetSQLPool",
+            "doc": "GetSQLPool returns one SQL pool."
+          },
+          {
+            "name": "ListSQLPools",
+            "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
+          },
+          {
+            "name": "PauseSQLPool",
+            "doc": "PauseSQLPool pauses a SQL pool."
+          },
+          {
+            "name": "ResumeSQLPool",
+            "doc": "ResumeSQLPool brings a paused SQL pool online."
+          },
+          {
+            "name": "SetSQLPoolEncryption",
+            "doc": "SetSQLPoolEncryption turns transparent data encryption of a SQL pool on or off."
+          },
+          {
+            "name": "SetSQLPoolGeoBackup",
+            "doc": "SetSQLPoolGeoBackup turns geo backups of a SQL pool on or off."
+          },
+          {
+            "name": "UpdateSQLPool",
+            "doc": "UpdateSQLPool changes only the fields the input sets."
+          }
+        ]
+      },
+      {
+        "name": "Workspaces",
+        "doc": "Workspaces manages the workspaces.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateWorkspace",
+            "doc": "CreateOrUpdateWorkspace creates or replaces a workspace and keeps its children."
+          },
+          {
+            "name": "DeleteWorkspace",
+            "doc": "DeleteWorkspace deletes a workspace with its pools and integration runtimes."
+          },
+          {
+            "name": "GetWorkspace",
+            "doc": "GetWorkspace returns one workspace."
+          },
+          {
+            "name": "ListWorkspaces",
+            "doc": "ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty."
+          },
+          {
+            "name": "UpdateWorkspace",
+            "doc": "UpdateWorkspace changes only the fields the input sets."
+          }
+        ]
       }
     ],
     "providers": {
@@ -22503,6 +25816,37 @@
     ],
     "providers": {
       "azure": "Tags"
+    }
+  },
+  {
+    "service": "tagsatscope",
+    "interface": "TagsAtScope",
+    "operations": [
+      {
+        "name": "Apply",
+        "doc": "Apply changes the tag set at a scope and returns the new set."
+      },
+      {
+        "name": "ApplyToResource",
+        "doc": "ApplyToResource changes the tags a resource holds itself and returns the new set."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "ResourceTags",
+        "doc": "ResourceTags reads and writes the tags of one resource, in whichever",
+        "operations": [
+          {
+            "name": "SetTags"
+          },
+          {
+            "name": "Tags"
+          }
+        ]
+      }
+    ],
+    "providers": {
+      "azure": "ScopeTags"
     }
   },
   {
@@ -23767,37 +27111,27 @@
   },
   {
     "service": "webpubsub",
-    "interface": "provider-native",
+    "interface": "WebPubSubService",
     "operations": [
       {
-        "name": "ARMID"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new webPubSub resource or updates an existing one."
       },
       {
-        "name": "CreateOrUpdate"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "Delete"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "DiscoverWebPubSub"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Get"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "PrimaryConnectionString"
-      },
-      {
-        "name": "PurgeResourceGroup"
-      },
-      {
-        "name": "SecondaryConnectionString"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {

@@ -228,6 +228,8 @@ type ScanningRepositoryFilter struct {
 }
 
 // ContainerRegistry is the interface that container registry providers must implement.
+//
+//cloudemu:primary
 type ContainerRegistry interface {
 	// Repository management
 	CreateRepository(ctx context.Context, config RepositoryConfig) (*Repository, error)

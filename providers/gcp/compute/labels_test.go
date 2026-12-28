@@ -3,12 +3,15 @@ package compute
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -68,7 +71,7 @@ func concurrentLabelStep(ctx context.Context, m *Mock, id string, w, i int) erro
 	case 0:
 		return m.ModifyInstance(ctx, id, driver.ModifyInstanceInput{Tags: label})
 	case 1:
-		return m.MutateInstanceGCP(id, label, nil, "")
+		return m.MutateInstanceGCP(ctx, id, label, nil, "")
 	case 2:
 		got, err := m.DescribeInstances(ctx, nil, nil)
 		for _, inst := range got {
@@ -79,7 +82,7 @@ func concurrentLabelStep(ctx context.Context, m *Mock, id string, w, i int) erro
 
 		return err
 	default:
-		_, err := m.Snapshot(ctx, false)
+		_, err := snapshottest.Take(ctx, m, snapshot.Options{})
 
 		return err
 	}
@@ -181,8 +184,8 @@ func describeOne(t *testing.T, ctx context.Context, m *Mock, id string) driver.I
 
 // setLabel returns a MutateInstanceGCP call (the setLabels path) that sets
 // label r=v.
-func setLabel(m *Mock, id, v string) func() error {
-	return func() error { return m.MutateInstanceGCP(id, map[string]string{"r": v}, nil, "") }
+func setLabel(ctx context.Context, m *Mock, id, v string) func() error {
+	return func() error { return m.MutateInstanceGCP(ctx, id, map[string]string{"r": v}, nil, "") }
 }
 
 // okEngine is a compute engine that always provisions, so instances are
@@ -223,7 +226,7 @@ func TestLifecycleNextToSetLabels(t *testing.T) {
 			}
 
 			for _, s := range steps {
-				errA, errB := both(func() error { return s.do([]string{id}) }, setLabel(m, id, v))
+				errA, errB := both(func() error { return s.do([]string{id}) }, setLabel(ctx, m, id, v))
 				if errA != nil || errB != nil {
 					t.Fatalf("round %d: %s: %v, setLabels: %v", i, s.name, errA, errB)
 				}
@@ -240,19 +243,23 @@ func TestLifecycleNextToSetLabels(t *testing.T) {
 		}
 	})
 
-	t.Run("vpc", func(t *testing.T) {
+	t.Run("network tags", func(t *testing.T) {
 		m := newTestMock()
 		id := stoppedInstance(t, ctx, m, nil)
 
 		for i := range rounds {
 			v := fmt.Sprint(i)
 
-			if _, err := both(func() error { return m.SetInstanceVPC(id, "net-"+v) }, setLabel(m, id, v)); err != nil {
-				t.Fatalf("round %d: SetInstanceVPC: %v", i, err)
+			setTags := func() error {
+				return m.UpdateInstanceGCP(ctx, id, &InstanceUpdateGCP{NetworkTags: &[]string{"net-" + v}})
 			}
 
-			if got := describeOne(t, ctx, m, id); got.VPCID != "net-"+v || got.Tags["r"] != v {
-				t.Fatalf("round %d: vpc %q labels %v, want net-%s r=%s", i, got.VPCID, got.Tags, v, v)
+			if _, err := both(setTags, setLabel(ctx, m, id, v)); err != nil {
+				t.Fatalf("round %d: network tags: %v", i, err)
+			}
+
+			if got := describeOne(t, ctx, m, id); !slices.Equal(got.NetworkTags, []string{"net-" + v}) || got.Tags["r"] != v {
+				t.Fatalf("round %d: network tags %v labels %v, want net-%s r=%s", i, got.NetworkTags, got.Tags, v, v)
 			}
 		}
 	})
@@ -271,7 +278,7 @@ func TestLifecycleNextToSetLabels(t *testing.T) {
 
 			id, v := insts[0].ID, fmt.Sprint(i)
 
-			errA, errB := both(func() error { return m.TerminateInstances(ctx, []string{id}) }, setLabel(m, id, v))
+			errA, errB := both(func() error { return m.TerminateInstances(ctx, []string{id}) }, setLabel(ctx, m, id, v))
 			if errA != nil || errB != nil {
 				t.Fatalf("round %d: terminate: %v, setLabels: %v", i, errA, errB)
 			}

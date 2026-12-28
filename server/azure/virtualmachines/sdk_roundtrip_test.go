@@ -73,6 +73,7 @@ func newSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachines
 // trusts the test server's self-signed cert.
 func TestSDKVMRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -213,6 +214,7 @@ func pollUntilDone(ctx context.Context,
 // lives instead of the emulator defaults (issue #409 item #1).
 func TestSDKVMRecordsLocationAndResourceGroup(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

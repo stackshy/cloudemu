@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -35,7 +36,7 @@ func newPrecondEnv(t *testing.T) (*precondEnv, *gcpfirestore.Client) {
 	t.Helper()
 
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(dbProject))
 
 	if err := cloudP.Firestore.CreateTable(ctx, dbdriver.TableConfig{Name: "pc", PartitionKey: "\x00id"}); err != nil {
 		t.Fatalf("CreateTable: %v", err)

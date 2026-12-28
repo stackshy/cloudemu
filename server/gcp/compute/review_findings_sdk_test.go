@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -17,8 +18,8 @@ const reviewBase = "/compute/v1/projects/p1"
 func reviewServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1", "p2"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	return ts

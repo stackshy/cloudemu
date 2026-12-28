@@ -1,12 +1,15 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // InstanceTemplate is the in-memory record of a GCE instance template, global or regional
@@ -41,7 +44,10 @@ func templateScopeLabel(region, name string) string {
 }
 
 // CreateInstanceTemplateGCP stores a template, rejecting a duplicate name.
-func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
+//
+//cloudemu:operation compute
+//nolint:gocritic // hugeParam: value struct is the natural record shape here.
+func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t InstanceTemplate) error {
 	if t.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance template name is required")
 	}
@@ -53,7 +59,7 @@ func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
 	t.Spec = append(json.RawMessage(nil), t.Spec...)
 	t.Project = m.orDefault(t.Project)
 
-	if !m.instTemplates.SetIfAbsent(projectctx.Key(t.Project, TemplateRef(t.Region, t.Name)), t) {
+	if !m.instTemplates.SetIfAbsent(scope.Key(t.Project, TemplateRef(t.Region, t.Name)), t) {
 		return cerrors.Newf(cerrors.AlreadyExists, "The resource '%s' already exists", templateScopeLabel(t.Region, t.Name))
 	}
 
@@ -63,7 +69,7 @@ func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
 // GetInstanceTemplateGCP returns a template of project by name; an empty region
 // is the global scope. An empty project is the default project.
 func (m *Mock) GetInstanceTemplateGCP(project, region, name string) (InstanceTemplate, bool) {
-	t, ok := m.instTemplates.Get(projectctx.Key(m.orDefault(project), TemplateRef(region, name)))
+	t, ok := m.instTemplates.Get(scope.Key(m.orDefault(project), TemplateRef(region, name)))
 	if ok {
 		t.Spec = append(json.RawMessage(nil), t.Spec...)
 	}
@@ -119,10 +125,15 @@ func (m *Mock) AllInstanceTemplatesGCP(project string) []InstanceTemplate {
 
 // DeleteInstanceTemplateGCP removes a template. A template a managed instance
 // group still uses cannot be deleted, as in GCP.
-func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteInstanceTemplateGCP(_ context.Context, project, region, name string) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
 	project = m.orDefault(project)
 	ref := TemplateRef(region, name)
-	key := projectctx.Key(project, ref)
+	key := scope.Key(project, ref)
 
 	if _, ok := m.instTemplates.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templateScopeLabel(region, name))
@@ -132,7 +143,7 @@ func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
 	for k := range migs {
 		igm := migs[k]
 		if igm.Project == project && migUsesTemplate(&igm, project, region, name) {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse,
 				"The instance_template resource 'projects/%s/%s' is already being used by '%s'",
 				project, templateScopeLabel(region, name), migUsageLabel(project, &igm))
 		}
@@ -157,6 +168,19 @@ func migUsageLabel(project string, igm *InstanceGroupManager) string {
 // are bare names, partial paths or full URLs; the wire layer has already
 // resolved numeric ids to names, so a ref matches on project, region and name.
 func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bool {
+	for _, ref := range migTemplateRefs(igm) {
+		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
+		if refProject == project && refRegion == region && refName == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+// migTemplateRefs returns the non-empty template refs of a group: its
+// top-level template and those of its spec and versions.
+func migTemplateRefs(igm *InstanceGroupManager) []string {
 	refs := []string{igm.InstanceTemplate}
 
 	var spec struct {
@@ -174,18 +198,20 @@ func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bo
 		}
 	}
 
-	for _, ref := range refs {
-		if ref == "" {
-			continue
-		}
+	return slices.DeleteFunc(refs, func(ref string) bool { return ref == "" })
+}
 
-		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
-		if refProject == project && refRegion == region && refName == name {
-			return true
+// checkTemplatesExist fails with NotFound when the group names a template that
+// does not exist. Caller holds m.templateUse.
+func (m *Mock) checkTemplatesExist(igm *InstanceGroupManager) error {
+	for _, ref := range migTemplateRefs(igm) {
+		project, region, name := parseTemplateRefParts(igm.Project, ref)
+		if !m.instTemplates.Has(scope.Key(project, TemplateRef(region, name))) {
+			return cerrors.Newf(cerrors.NotFound, "The resource 'projects/%s/%s' was not found", project, templateScopeLabel(region, name))
 		}
 	}
 
-	return false
+	return nil
 }
 
 func parseTemplateRefParts(defaultProject, ref string) (project, region, name string) {

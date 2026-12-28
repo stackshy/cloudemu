@@ -7,15 +7,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// EndpointTypeGateway is the endpoint kind an OCI service gateway maps to:
-// traffic is routed to the Oracle Services Network, never through an ENI.
-const EndpointTypeGateway = "Gateway"
-
 // CreateVPCEndpoint creates a service gateway. cfg.ServiceName carries the
 // OCID of the service the gateway fronts, which is what OCI identifies it by.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateVPCEndpoint(_ context.Context, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
+func (m *Mock) CreateVPCEndpoint(ctx context.Context, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -35,7 +31,7 @@ func (m *Mock) CreateVPCEndpoint(_ context.Context, cfg driver.VPCEndpointConfig
 	endpointType := cfg.EndpointType
 
 	if endpointType == "" {
-		endpointType = EndpointTypeGateway
+		endpointType = driver.OCIEndpointTypeGateway
 	}
 
 	sg := &serviceGatewayData{
@@ -43,14 +39,14 @@ func (m *Mock) CreateVPCEndpoint(_ context.Context, cfg driver.VPCEndpointConfig
 		VCNID:         cfg.VPCID,
 		ServiceName:   cfg.ServiceName,
 		EndpointType:  endpointType,
-		State:         StateAvailable,
+		State:         driver.OCIStateAvailable,
 		RouteTableIDs: copyStringSlice(cfg.RouteTableIDs),
 		Tags:          copyTags(cfg.Tags),
 		CreatedAt:     m.now(),
 	}
 
 	m.serviceGWs.Set(id, sg)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toServiceGatewayInfo(sg)
 

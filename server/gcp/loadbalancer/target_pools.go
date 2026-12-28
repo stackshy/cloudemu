@@ -74,7 +74,7 @@ func (h *Handler) editTargetPoolList(w http.ResponseWriter, r *http.Request, rp 
 		}
 	}
 
-	h.editGCPResource(w, r, rp, rp.Action, func(res *lbdriver.GCPResource) {
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) {
 		res.Body[field] = toAnySlice(applyMembership(stringList(res.Body[field]), refs, add))
 	})
 }
@@ -96,7 +96,7 @@ func (h *Handler) setTargetPoolBackup(w http.ResponseWriter, r *http.Request, rp
 		}
 	}
 
-	h.editGCPResource(w, r, rp, rp.Action, func(res *lbdriver.GCPResource) {
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) {
 		if target == "" {
 			delete(res.Body, "backupPool")
 			delete(res.Body, "failoverRatio")

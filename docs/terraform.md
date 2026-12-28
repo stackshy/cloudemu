@@ -101,9 +101,9 @@ provider "google" {
 GCP resources are scoped to the project in the request path, so two provider
 aliases with different `project` values keep same-named resources apart.
 Pub/Sub, Secret Manager and IAM custom roles are scoped this way today.
-Resources created through the Go API, `--init-dir` seeds, and project-less
-state restored from an older snapshot belong to `--project-id` (default
-`cloudemu-local`). Set `--project-id` to the project your provider or SDK uses.
+Resources created through the Go API and `--init-dir` seeds belong to
+`--project-id` (default `cloudemu-local`). Set `--project-id` to the project
+your provider or SDK uses.
 
 ### Shared REST paths and the API alias
 
@@ -115,16 +115,41 @@ the body, the path shape and which service owns the id. A collection list in a
 location where two of them own resources cannot be told apart that way.
 
 To name the API explicitly, put its googleapis host as the first path segment of
-the endpoint. CloudEmu strips that segment before routing. Always end the
-endpoint with the version segment the provider expects (`/v1/`), as with any
-custom endpoint:
+the endpoint. CloudEmu strips that segment before routing. End the endpoint
+with the version segment the provider expects (`/v1/`), as with any custom
+endpoint. GKE, Resource Manager, Service Usage and Cloud Billing are the
+exceptions: their clients in the provider add the version themselves, so over
+HTTP these endpoints have no version:
 
 ```hcl
 provider "google" {
-  container_custom_endpoint     = "http://localhost:4569/container.googleapis.com/v1/"
+  container_custom_endpoint     = "http://localhost:4569/container.googleapis.com/"
   managed_kafka_custom_endpoint = "http://localhost:4569/managedkafka.googleapis.com/v1/"
   filestore_custom_endpoint     = "http://localhost:4569/file.googleapis.com/v1/"
   redis_custom_endpoint         = "http://localhost:4569/redis.googleapis.com/v1/"
+}
+```
+
+A project must exist before you create something in it. `cloudemu-local` is there
+from the start. To work in your own project, create it and enable its services:
+
+```hcl
+provider "google" {
+  resource_manager_custom_endpoint = "http://localhost:4569/"
+  service_usage_custom_endpoint    = "http://localhost:4569/"
+  cloud_billing_custom_endpoint    = "http://localhost:4569/"
+}
+
+resource "google_project" "app" {
+  project_id      = "my-app"
+  name            = "My app"
+  org_id          = "123456789012"
+  deletion_policy = "DELETE"
+}
+
+resource "google_project_service" "pubsub" {
+  project = google_project.app.project_id
+  service = "pubsub.googleapis.com"
 }
 ```
 

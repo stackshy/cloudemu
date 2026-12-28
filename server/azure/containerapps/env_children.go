@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
@@ -146,27 +146,27 @@ func (h *Handler) serveDapr(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	serveEnvChild(w, r, rp, envChildOps[containerapps.DaprComponent]{
-		put: func(in *containerapps.DaprComponent) (containerapps.DaprComponent, error) {
+	serveEnvChild(w, r, rp, envChildOps[driver.DaprComponent]{
+		put: func(in *driver.DaprComponent) (driver.DaprComponent, error) {
 			return h.store.PutDaprComponent(ctx, sub, rg, env, in)
 		},
-		get: func() (containerapps.DaprComponent, error) { return h.store.GetDaprComponent(ctx, sub, rg, env, name) },
+		get: func() (driver.DaprComponent, error) { return h.store.GetDaprComponent(ctx, sub, rg, env, name) },
 		del: func() bool {
 			existed, _ := h.store.DeleteDaprComponent(ctx, sub, rg, env, name)
 			return existed
 		},
-		list: func() ([]containerapps.DaprComponent, error) { return h.store.ListDaprComponents(ctx, sub, rg, env) },
-		render: func(c *containerapps.DaprComponent) envChildResponse {
+		list: func() ([]driver.DaprComponent, error) { return h.store.ListDaprComponents(ctx, sub, rg, env) },
+		render: func(c *driver.DaprComponent) envChildResponse {
 			masked := *c
-			masked.Secrets = make([]containerapps.DaprSecret, len(c.Secrets))
+			masked.Secrets = make([]driver.DaprSecret, len(c.Secrets))
 
 			for i, s := range c.Secrets {
-				masked.Secrets[i] = containerapps.DaprSecret{Name: s.Name, KeyVaultURL: s.KeyVaultURL, Identity: s.Identity}
+				masked.Secrets[i] = driver.DaprSecret{Name: s.Name, KeyVaultURL: s.KeyVaultURL, Identity: s.Identity}
 			}
 
 			return envChildResp(rp, subResourceDapr, c.Name, masked)
 		},
-		setName: func(c *containerapps.DaprComponent) { c.Name = name },
+		setName: func(c *driver.DaprComponent) { c.Name = name },
 	})
 }
 
@@ -179,18 +179,18 @@ func (h *Handler) serveEnvStorage(w http.ResponseWriter, r *http.Request, rp *az
 
 	ctx, sub, rg, env, name := r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName
 
-	serveEnvChild(w, r, rp, envChildOps[containerapps.EnvStorage]{
-		put: func(in *containerapps.EnvStorage) (containerapps.EnvStorage, error) {
+	serveEnvChild(w, r, rp, envChildOps[driver.EnvStorage]{
+		put: func(in *driver.EnvStorage) (driver.EnvStorage, error) {
 			return h.store.PutEnvStorage(ctx, sub, rg, env, in)
 		},
-		get: func() (containerapps.EnvStorage, error) { return h.store.GetEnvStorage(ctx, sub, rg, env, name) },
+		get: func() (driver.EnvStorage, error) { return h.store.GetEnvStorage(ctx, sub, rg, env, name) },
 		del: func() bool {
 			existed, _ := h.store.DeleteEnvStorage(ctx, sub, rg, env, name)
 			return existed
 		},
-		list: func() ([]containerapps.EnvStorage, error) { return h.store.ListEnvStorages(ctx, sub, rg, env) },
-		render: func(s *containerapps.EnvStorage) envChildResponse {
-			out := containerapps.EnvStorage{Name: s.Name}
+		list: func() ([]driver.EnvStorage, error) { return h.store.ListEnvStorages(ctx, sub, rg, env) },
+		render: func(s *driver.EnvStorage) envChildResponse {
+			out := driver.EnvStorage{Name: s.Name}
 			if s.AzureFile != nil {
 				f := *s.AzureFile
 				f.AccountKey = ""
@@ -199,6 +199,6 @@ func (h *Handler) serveEnvStorage(w http.ResponseWriter, r *http.Request, rp *az
 
 			return envChildResp(rp, subResourceStorages, s.Name, out)
 		},
-		setName: func(s *containerapps.EnvStorage) { s.Name = name },
+		setName: func(s *driver.EnvStorage) { s.Name = name },
 	})
 }

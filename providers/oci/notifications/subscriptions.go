@@ -37,65 +37,6 @@ var protocolAliases = map[string]string{ //nolint:gochecknoglobals // lookup tab
 	"ORACLE_FUNCTIONS": ProtocolFunctions,
 }
 
-// BackoffRetryPolicy is the retry schedule a delivery policy applies.
-type BackoffRetryPolicy struct {
-	MaxRetryDuration int
-	PolicyType       string
-}
-
-// DeliveryPolicy is an ONS subscription's delivery configuration.
-type DeliveryPolicy struct {
-	BackoffRetryPolicy *BackoffRetryPolicy
-}
-
-// SubscriptionSpec describes an ONS subscription to create.
-type SubscriptionSpec struct {
-	TopicID       string
-	CompartmentID string
-	Protocol      string
-	Endpoint      string
-	Metadata      string
-	FreeformTags  map[string]string
-}
-
-// SubscriptionPatch carries the mutable fields of a subscription. A nil field
-// leaves the stored one alone. IfMatch, when set, must equal the stored etag.
-type SubscriptionPatch struct {
-	DeliveryPolicy *DeliveryPolicy
-	FreeformTags   map[string]string
-	IfMatch        string
-}
-
-// Subscription is an ONS subscription in full.
-type Subscription struct {
-	ID             string
-	TopicID        string
-	CompartmentID  string
-	Protocol       string
-	Endpoint       string
-	Metadata       string
-	LifecycleState string
-	// CreatedTime is epoch milliseconds, as ONS reports it.
-	CreatedTime    int64
-	DeliveryPolicy *DeliveryPolicy
-	Etag           string
-	// ConfirmationToken is mailed to the endpoint by real ONS. The emulator
-	// has no channel to deliver it on, so it is readable here instead.
-	ConfirmationToken string
-	FreeformTags      map[string]string
-}
-
-// ConfirmationResult is what ONS returns from ConfirmSubscription. The
-// unsubscribe URL is built by the wire layer, which knows its own origin.
-type ConfirmationResult struct {
-	TopicName      string
-	TopicID        string
-	Endpoint       string
-	SubscriptionID string
-	Token          string
-	Message        string
-}
-
 // Subscribe creates a subscription in the default compartment. It is the
 // portable entry point onto CreateSubscription.
 func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
@@ -104,7 +45,7 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 		return nil, err
 	}
 
-	sub, err := m.CreateSubscription(ctx, SubscriptionSpec{
+	sub, err := m.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID:  cfg.TopicID,
 		Protocol: protocol,
 		Endpoint: cfg.Endpoint,
@@ -120,7 +61,7 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 // delivers nothing to it until the endpoint owner confirms with the token.
 //
 //nolint:gocritic // hugeParam: spec is the subscription's full definition.
-func (m *Mock) CreateSubscription(_ context.Context, spec SubscriptionSpec) (*Subscription, error) {
+func (m *Mock) CreateSubscription(_ context.Context, spec driver.OCISubscriptionSpec) (*driver.OCISubscription, error) {
 	protocol, err := onsProtocol(spec.Protocol)
 	if err != nil {
 		return nil, err
@@ -150,14 +91,14 @@ func (m *Mock) CreateSubscription(_ context.Context, spec SubscriptionSpec) (*Su
 		}
 	}
 
-	sub := &Subscription{
+	sub := &driver.OCISubscription{
 		ID:             idgen.OCID(typeSubscription, m.opts.Realm, m.opts.OCIRegion()),
 		TopicID:        td.ID,
 		CompartmentID:  compartment,
 		Protocol:       protocol,
 		Endpoint:       spec.Endpoint,
 		Metadata:       spec.Metadata,
-		LifecycleState: StatePending,
+		LifecycleState: driver.OCIStatePending,
 		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
 		Etag:           idgen.GenerateID("etag-"),
 		FreeformTags:   maps.Clone(spec.FreeformTags),
@@ -166,18 +107,18 @@ func (m *Mock) CreateSubscription(_ context.Context, spec SubscriptionSpec) (*Su
 	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
 	// with no token; every other protocol waits on one.
 	if protocol == ProtocolFunctions {
-		sub.LifecycleState = StateActive
+		sub.LifecycleState = driver.OCIStateActive
 	} else {
 		sub.ConfirmationToken = idgen.GenerateID("token-")
 	}
 
 	m.subs.Set(sub.ID, sub)
 
-	return cloneSubscription(sub), nil
+	return sub.Clone(), nil
 }
 
 // GetSubscription returns a subscription by OCID.
-func (m *Mock) GetSubscription(_ context.Context, id string) (*Subscription, error) {
+func (m *Mock) GetSubscription(_ context.Context, id string) (*driver.OCISubscription, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -186,7 +127,7 @@ func (m *Mock) GetSubscription(_ context.Context, id string) (*Subscription, err
 		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
 	}
 
-	return cloneSubscription(sub), nil
+	return sub.Clone(), nil
 }
 
 // ListSubscriptions lists the subscriptions on a topic, in the portable shape.
@@ -215,12 +156,12 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 // ListOCISubscriptions lists the subscriptions in a compartment, narrowed to
 // one topic when topicID is given. ONS lists subscriptions by compartment
 // rather than by topic, which the portable ListSubscriptions cannot express.
-func (m *Mock) ListOCISubscriptions(_ context.Context, compartmentID, topicID string) ([]Subscription, error) {
+func (m *Mock) ListOCISubscriptions(_ context.Context, compartmentID, topicID string) ([]driver.OCISubscription, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	all := m.subs.SortedValues()
-	out := make([]Subscription, 0, len(all))
+	out := make([]driver.OCISubscription, 0, len(all))
 
 	for _, sub := range all {
 		if compartmentID != "" && sub.CompartmentID != compartmentID {
@@ -231,43 +172,58 @@ func (m *Mock) ListOCISubscriptions(_ context.Context, compartmentID, topicID st
 			continue
 		}
 
-		out = append(out, *cloneSubscription(sub))
+		out = append(out, *sub.Clone())
 	}
 
 	return out, nil
 }
 
 // UpdateSubscription replaces a subscription's delivery policy and tags.
-func (m *Mock) UpdateSubscription(_ context.Context, id string, patch SubscriptionPatch) (*Subscription, error) {
+func (m *Mock) UpdateSubscription(_ context.Context, id string, patch driver.OCISubscriptionPatch) (*driver.OCISubscription, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
+	return m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkEtag(sub.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := validateDeliveryPolicy(patch.DeliveryPolicy); err != nil {
+			return err
+		}
+
+		if patch.DeliveryPolicy != nil {
+			sub.DeliveryPolicy = patch.DeliveryPolicy.Clone()
+		}
+
+		if patch.FreeformTags != nil {
+			sub.FreeformTags = maps.Clone(patch.FreeformTags)
+		}
+
+		return nil
+	})
+}
+
+// changeSubscription edits the subscription stored under id, gives it a new
+// etag and returns it. A failed fn changes nothing.
+func (m *Mock) changeSubscription(id string, fn func(*driver.OCISubscription) error) (*driver.OCISubscription, error) {
+	var out *driver.OCISubscription
+
+	found, err := m.subs.Mutate(id, func(p **driver.OCISubscription) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).Etag = idgen.GenerateID("etag-")
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
 	}
 
-	if err := checkEtag(sub.Etag, patch.IfMatch); err != nil {
-		return nil, err
-	}
-
-	if err := validateDeliveryPolicy(patch.DeliveryPolicy); err != nil {
-		return nil, err
-	}
-
-	if patch.DeliveryPolicy != nil {
-		sub.DeliveryPolicy = cloneDeliveryPolicy(patch.DeliveryPolicy)
-	}
-
-	if patch.FreeformTags != nil {
-		sub.FreeformTags = maps.Clone(patch.FreeformTags)
-	}
-
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
-
-	return cloneSubscription(sub), nil
+	return out, err
 }
 
 // Unsubscribe deletes a subscription by OCID.
@@ -307,7 +263,7 @@ func (m *Mock) deleteSubscription(id, ifMatch string) error {
 
 // ConfirmSubscription moves a subscription from PENDING to ACTIVE. Until it
 // runs, a publish to the topic delivers nothing to this subscription.
-func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string) (*ConfirmationResult, error) {
+func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string) (*driver.OCIConfirmationResult, error) {
 	if err := requireTokenAndProtocol(token, protocol); err != nil {
 		return nil, err
 	}
@@ -315,26 +271,25 @@ func (m *Mock) ConfirmSubscription(_ context.Context, id, token, protocol string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	sub, err := m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkToken(sub, token, protocol); err != nil {
+			return err
+		}
 
-	if err := checkToken(sub, token, protocol); err != nil {
+		sub.LifecycleState = driver.OCIStateActive
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	sub.LifecycleState = StateActive
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
 
 	name := ""
 	if td, found := m.topics.Get(sub.TopicID); found {
 		name = td.Name
 	}
 
-	return &ConfirmationResult{
+	return &driver.OCIConfirmationResult{
 		TopicName:      name,
 		TopicID:        sub.TopicID,
 		Endpoint:       sub.Endpoint,
@@ -372,26 +327,20 @@ func (m *Mock) UnsubscribeByToken(_ context.Context, id, token, protocol string)
 
 // ResendSubscriptionConfirmation re-issues the confirmation token for a
 // subscription still waiting on one.
-func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*Subscription, error) {
+func (m *Mock) ResendSubscriptionConfirmation(_ context.Context, id string) (*driver.OCISubscription, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	return m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if sub.LifecycleState != driver.OCIStatePending {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"subscription %q is %s, not %s", id, sub.LifecycleState, driver.OCIStatePending)
+		}
 
-	if sub.LifecycleState != StatePending {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"subscription %q is %s, not %s", id, sub.LifecycleState, StatePending)
-	}
+		sub.ConfirmationToken = idgen.GenerateID("token-")
 
-	sub.ConfirmationToken = idgen.GenerateID("token-")
-	sub.Etag = idgen.GenerateID("etag-")
-
-	m.subs.Set(id, sub)
-
-	return cloneSubscription(sub), nil
+		return nil
+	})
 }
 
 // ChangeSubscriptionCompartment moves a subscription to another compartment
@@ -404,26 +353,22 @@ func (m *Mock) ChangeSubscriptionCompartment(_ context.Context, id, compartmentI
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	sub, ok := m.subs.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "subscription %q not found", id)
-	}
+	_, err := m.changeSubscription(id, func(sub *driver.OCISubscription) error {
+		if err := checkEtag(sub.Etag, ifMatch); err != nil {
+			return err
+		}
 
-	if err := checkEtag(sub.Etag, ifMatch); err != nil {
-		return err
-	}
+		sub.CompartmentID = compartmentID
 
-	sub.CompartmentID = compartmentID
-	sub.Etag = idgen.GenerateID("etag-")
+		return nil
+	})
 
-	m.subs.Set(id, sub)
-
-	return nil
+	return err
 }
 
 // checkToken rejects a confirmation token, or a protocol, that does not belong
 // to the subscription. The caller holds mu.
-func checkToken(sub *Subscription, token, protocol string) error {
+func checkToken(sub *driver.OCISubscription, token, protocol string) error {
 	if token != sub.ConfirmationToken {
 		return cerrors.Newf(cerrors.InvalidArgument, "token does not match subscription %q", sub.ID)
 	}
@@ -527,7 +472,7 @@ const backoffPolicyExponential = "EXPONENTIAL"
 
 // validateDeliveryPolicy applies ONS's BackoffRetryPolicy rules: both fields
 // are mandatory, the type is EXPONENTIAL, and the duration is positive.
-func validateDeliveryPolicy(p *DeliveryPolicy) error {
+func validateDeliveryPolicy(p *driver.OCIDeliveryPolicy) error {
 	if p == nil || p.BackoffRetryPolicy == nil {
 		return nil
 	}
@@ -562,9 +507,9 @@ func normalizeProtocol(protocol string) (string, error) {
 }
 
 // subscriptionInfo projects an ONS subscription onto the portable shape.
-func subscriptionInfo(sub *Subscription) *driver.SubscriptionInfo {
+func subscriptionInfo(sub *driver.OCISubscription) *driver.SubscriptionInfo {
 	status := StatusPending
-	if sub.LifecycleState == StateActive {
+	if sub.LifecycleState == driver.OCIStateActive {
 		status = StatusConfirmed
 	}
 
@@ -575,27 +520,4 @@ func subscriptionInfo(sub *Subscription) *driver.SubscriptionInfo {
 		Endpoint: sub.Endpoint,
 		Status:   status,
 	}
-}
-
-func cloneSubscription(sub *Subscription) *Subscription {
-	out := *sub
-	out.FreeformTags = maps.Clone(sub.FreeformTags)
-	out.DeliveryPolicy = cloneDeliveryPolicy(sub.DeliveryPolicy)
-
-	return &out
-}
-
-func cloneDeliveryPolicy(p *DeliveryPolicy) *DeliveryPolicy {
-	if p == nil {
-		return nil
-	}
-
-	out := DeliveryPolicy{}
-
-	if p.BackoffRetryPolicy != nil {
-		retry := *p.BackoffRetryPolicy
-		out.BackoffRetryPolicy = &retry
-	}
-
-	return &out
 }

@@ -7,6 +7,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -22,7 +23,7 @@ const (
 
 // twoRegions builds a default (us-east-1) provider plus a us-west-2 regional
 // provider that shares the default's global services, the arrangement the
-// region mux creates.
+// RegionSet of the AWS server creates.
 func twoRegions(t *testing.T) (east, west *awsprovider.Provider) {
 	t.Helper()
 
@@ -49,6 +50,9 @@ func TestGlobalServicesShared(t *testing.T) {
 	}
 	if east.GlobalAccelerator != west.GlobalAccelerator {
 		t.Error("GlobalAccelerator is not shared across regions")
+	}
+	if east.STS != west.STS {
+		t.Error("STS is not shared across regions")
 	}
 	if east.S3.NameReservation() != west.S3.NameReservation() {
 		t.Error("S3 bucket-name namespace is not shared across regions")
@@ -226,15 +230,21 @@ func TestCrossServiceMetricsSameRegion(t *testing.T) {
 	}
 }
 
-// TestSnapshotServicesSplit guards the Global/Regional partition: the two subsets
-// are disjoint, their union is the full set, and the global keys are exactly the
-// classified ones that are snapshottable.
+// TestSnapshotServicesSplit guards the Global/Regional partition Discover makes
+// from the ",global" tags: the two subsets are disjoint, their union is what
+// SnapshotServices returns, and IAM and OCM are global while S3 is regional.
 func TestSnapshotServicesSplit(t *testing.T) {
 	p := cloudemu.NewAWS()
 
-	all := p.SnapshotServices()
-	global := p.GlobalSnapshotServices()
-	regional := p.RegionalSnapshotServices()
+	all, err := p.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	global, regional, err := snapshot.Discover(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(global)+len(regional) != len(all) {
 		t.Fatalf("split sizes: global %d + regional %d != all %d", len(global), len(regional), len(all))
@@ -249,9 +259,11 @@ func TestSnapshotServicesSplit(t *testing.T) {
 		}
 	}
 
-	// IAM is global; S3 and DynamoDB are regional.
-	if _, ok := global["iam"]; !ok {
-		t.Error("iam should be a global snapshot service")
+	// IAM and OCM are global; S3 and DynamoDB are regional.
+	for _, k := range []string{"iam", "ocm"} {
+		if _, ok := global[k]; !ok {
+			t.Errorf("%s should be a global snapshot service", k)
+		}
 	}
 	if _, ok := regional["s3"]; !ok {
 		t.Error("s3 should be a regional snapshot service")

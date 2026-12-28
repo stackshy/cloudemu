@@ -1,7 +1,6 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -237,7 +236,7 @@ func (*Handler) createVNGateway(w http.ResponseWriter, r *http.Request, rp azure
 	// Create is a long LRO in real Azure; a sync 200 with a terminal
 	// provisioningState completes the armnetwork poller immediately (the same
 	// convention the vnet/NAT-gateway creates use), so the SDK never hangs.
-	writeAcceptedAsync(w, r, rp.Subscription, "vng-create-"+rp.ResourceName, vngResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, vngResponseFrom(stored, rp))
 }
 
 // vngRecord maps a decoded PUT body to the driver record.
@@ -310,38 +309,23 @@ func toRecordBgp(in *bgpSettings) *netdriver.AzureGatewayBgpSettings {
 // wholesale (tags:{} wipes them), the gateway's other fields are left intact,
 // and the full resource is returned. A sync 200 with a terminal
 // provisioningState completes the poller immediately (the same convention the
-// create uses). The get-modify-put is guarded by patchMu so a concurrent PATCH
-// cannot drop the write. A PATCH on a missing gateway is a 404.
+// create uses). The provider replaces the tags in one step. A PATCH on a
+// missing gateway is a 404.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchVNGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindVirtualNetworkGateways,
+		func() (netdriver.AzureVirtualNetworkGateway, bool) {
+			return svc.GetAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		},
+		func() {
+			azurearm.WriteError(w, http.StatusNotFound, "NotFound", "virtual network gateway "+rp.ResourceName+" not found")
+		})
+	if ok {
+		writeAcceptedAsync(w, r, vngResponseFrom(stored, rp))
 	}
-
-	h.patchMu.Lock()
-
-	existing, ok := svc.GetAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		h.patchMu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"virtual network gateway "+rp.ResourceName+" not found")
-
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored := svc.PutAzureVirtualNetworkGateway(r.Context(), existing)
-	h.patchMu.Unlock()
-
-	writeAcceptedAsync(w, r, rp.Subscription, "vng-updatetags-"+rp.ResourceName, vngResponseFrom(stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -364,7 +348,7 @@ func (*Handler) deleteVNGateway(w http.ResponseWriter, r *http.Request, rp azure
 	svc netdriver.AzureNetworkGateways,
 ) {
 	svc.DeleteAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "vng-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listLNGateways/listConnections over a distinct resource type
@@ -527,45 +511,29 @@ func (*Handler) createLNGateway(w http.ResponseWriter, r *http.Request, rp azure
 
 	stored := svc.PutAzureLocalNetworkGateway(r.Context(), rec)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "lng-create-"+rp.ResourceName, lngResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, lngResponseFrom(stored, rp))
 }
 
 // patchLNGateway applies an ARM UpdateTags PATCH (LocalNetworkGatewaysClient.
 // UpdateTags, a synchronous 200): the body's tags REPLACE the stored set
 // wholesale (tags:{} wipes them), the gateway's other fields are left intact,
-// and the full resource is returned. The get-modify-put is guarded by patchMu so
-// a concurrent PATCH cannot drop the write. A PATCH on a missing gateway is a
-// 404.
+// and the full resource is returned. The provider replaces the tags in one
+// step. A PATCH on a missing gateway is a 404.
 //
-//nolint:gocritic,dupl // rp is request-scoped; mirrors patchASG's tag-replace over a distinct resource type
+//nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchLNGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindLocalNetworkGateways,
+		func() (netdriver.AzureLocalNetworkGateway, bool) {
+			return svc.GetAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		},
+		func() {
+			azurearm.WriteError(w, http.StatusNotFound, "NotFound", "local network gateway "+rp.ResourceName+" not found")
+		})
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, lngResponseFrom(stored, rp))
 	}
-
-	h.patchMu.Lock()
-
-	existing, ok := svc.GetAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		h.patchMu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"local network gateway "+rp.ResourceName+" not found")
-
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored := svc.PutAzureLocalNetworkGateway(r.Context(), existing)
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, lngResponseFrom(stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -588,7 +556,7 @@ func (*Handler) deleteLNGateway(w http.ResponseWriter, r *http.Request, rp azure
 	svc netdriver.AzureNetworkGateways,
 ) {
 	svc.DeleteAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "lng-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listVNGateways/listConnections over a distinct resource type
@@ -712,7 +680,7 @@ func (*Handler) createConnection(w http.ResponseWriter, r *http.Request, rp azur
 
 	stored := svc.PutAzureVirtualNetworkGatewayConnection(r.Context(), rec)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "conn-create-"+rp.ResourceName, connResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, connResponseFrom(stored, rp))
 }
 
 // patchConnection applies an ARM UpdateTags PATCH (VirtualNetworkGateway
@@ -720,38 +688,23 @@ func (*Handler) createConnection(w http.ResponseWriter, r *http.Request, rp azur
 // stored set wholesale (tags:{} wipes them), the connection's other fields are
 // left intact, and the full resource is returned. A sync 200 with a terminal
 // provisioningState completes the poller immediately (the same convention the
-// create uses). The get-modify-put is guarded by patchMu so a concurrent PATCH
-// cannot drop the write. A PATCH on a missing connection is a 404.
+// create uses). The provider replaces the tags in one step. A PATCH on a
+// missing connection is a 404.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchConnection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindConnections,
+		func() (netdriver.AzureVirtualNetworkGatewayConnection, bool) {
+			return svc.GetAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		},
+		func() {
+			azurearm.WriteError(w, http.StatusNotFound, "NotFound", "connection "+rp.ResourceName+" not found")
+		})
+	if ok {
+		writeAcceptedAsync(w, r, connResponseFrom(stored, rp))
 	}
-
-	h.patchMu.Lock()
-
-	existing, ok := svc.GetAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		h.patchMu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"connection "+rp.ResourceName+" not found")
-
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored := svc.PutAzureVirtualNetworkGatewayConnection(r.Context(), existing)
-	h.patchMu.Unlock()
-
-	writeAcceptedAsync(w, r, rp.Subscription, "conn-updatetags-"+rp.ResourceName, connResponseFrom(stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -774,7 +727,7 @@ func (*Handler) deleteConnection(w http.ResponseWriter, r *http.Request, rp azur
 	svc netdriver.AzureNetworkGateways,
 ) {
 	svc.DeleteAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "conn-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listVNGateways/listLNGateways over a distinct resource type
@@ -847,29 +800,4 @@ func refOf(id string) *armIDRef {
 // derefBool returns the pointed-to bool, or false when the pointer is nil.
 func derefBool(b *bool) bool {
 	return b != nil && *b
-}
-
-// purgeNetworkGateways deletes every connection, then every virtual and local
-// network gateway in the resource group, part of the PurgeResourceGroup cascade.
-// Connections are removed first as they reference the gateways.
-func (h *Handler) purgeNetworkGateways(ctx context.Context, resourceGroup string) {
-	svc, ok := h.gatewayCap()
-	if !ok {
-		return
-	}
-
-	conns := svc.ListAzureVirtualNetworkGatewayConnections(ctx, resourceGroup)
-	for i := range conns {
-		svc.DeleteAzureVirtualNetworkGatewayConnection(ctx, conns[i].ResourceGroup, conns[i].Name)
-	}
-
-	vngs := svc.ListAzureVirtualNetworkGateways(ctx, resourceGroup)
-	for i := range vngs {
-		svc.DeleteAzureVirtualNetworkGateway(ctx, vngs[i].ResourceGroup, vngs[i].Name)
-	}
-
-	lngs := svc.ListAzureLocalNetworkGateways(ctx, resourceGroup)
-	for i := range lngs {
-		svc.DeleteAzureLocalNetworkGateway(ctx, lngs[i].ResourceGroup, lngs[i].Name)
-	}
 }

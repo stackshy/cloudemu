@@ -44,7 +44,7 @@ func (h *Handler) copyObject(
 
 	res, err := h.rewriter.RewriteObjectGCS(r.Context(), req)
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 

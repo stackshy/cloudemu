@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -18,15 +17,20 @@ import (
 // restart a running VM.
 const actionRestart = "RESTART"
 
+// gcpNameTag is the tag key we use to round-trip the GCP instance name
+// through the driver, since the driver indexes by its own ID.
+const gcpNameTag = gcecompute.NameTag
+
 // nicName is the one network interface the emulator models.
 const nicName = "nic0"
 
 // instanceUpdater is the GCE Mock's capability for changes that need a stopped
 // instance, and for simulated maintenance events.
 type instanceUpdater interface {
-	UpdateInstanceGCP(instanceID string, u *gcecompute.InstanceUpdateGCP) error
-	UpdateStoppedInstanceGCP(instanceID, what string, u *gcecompute.InstanceUpdateGCP) error
-	SimulateMaintenanceEventGCP(instanceID string) error
+	UpdateInstanceGCP(ctx context.Context, instanceID string, u *gcecompute.InstanceUpdateGCP) error
+	UpdateStoppedInstanceGCP(ctx context.Context, instanceID, what string, u *gcecompute.InstanceUpdateGCP) error
+	MoveInstanceNICGCP(ctx context.Context, instanceID string, u *gcecompute.InstanceUpdateGCP) error
+	SimulateMaintenanceEventGCP(ctx context.Context, instanceID string) error
 }
 
 // instanceTarget resolves the instance an update verb addresses together with
@@ -55,21 +59,13 @@ func (h *Handler) instanceTarget(
 // err maps to. A refused state change is a 400, as on the real API.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) finishInstanceOp(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, instanceID, opType string, err error,
-) {
+func (*Handler) finishInstanceOp(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
 		writeStateErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, instanceID, opType))
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) instanceOp(r *http.Request, rp gcprest.ResourcePath, instanceID, opType string) gcprest.Operation {
-	return h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", rp.ResourceName, numericID(instanceID), opType)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -82,7 +78,7 @@ func (h *Handler) stoppedUpdate(
 		return
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, what, u))
+	h.finishInstanceOp(w, r, updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, what, u))
 }
 
 // setServiceAccount handles POST .../instances/{name}/setServiceAccount. An
@@ -95,12 +91,9 @@ func (h *Handler) setServiceAccount(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	u := &gcecompute.InstanceUpdateGCP{Remove: []string{keyServiceAccts}}
-	if body.Email != "" {
-		u = &gcecompute.InstanceUpdateGCP{Set: map[string]string{keyServiceAccts: encodeJSON([]serviceAccount{body})}}
-	}
-
-	h.stoppedUpdate(w, r, rp, "service account", u)
+	h.stoppedUpdate(w, r, rp, "service account", &gcecompute.InstanceUpdateGCP{ServiceAccount: &gcecompute.ServiceAccountGCP{
+		Email: body.Email, Scopes: body.Scopes,
+	}})
 }
 
 // setMinCPUPlatform handles POST .../instances/{name}/setMinCpuPlatform.
@@ -125,7 +118,7 @@ func (h *Handler) setMinCPUPlatform(w http.ResponseWriter, r *http.Request, rp g
 	extras := decodeExtras(inst.Tags)
 	extras.MinCPUPlatform = body.MinCPUPlatform
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, "minimum CPU platform",
+	h.finishInstanceOp(w, r, updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "minimum CPU platform",
 		&gcecompute.InstanceUpdateGCP{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
 }
 
@@ -146,7 +139,7 @@ func (h *Handler) updateDisplayDevice(w http.ResponseWriter, r *http.Request, rp
 	extras := decodeExtras(inst.Tags)
 	extras.DisplayDevice = &body
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, "display device",
+	h.finishInstanceOp(w, r, updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "display device",
 		&gcecompute.InstanceUpdateGCP{Set: map[string]string{keyExtras: encodeJSON(extras)}}))
 }
 
@@ -188,13 +181,13 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	err := updater.UpdateStoppedInstanceGCP(inst.ID, "name",
+	err := updater.UpdateStoppedInstanceGCP(r.Context(), inst.ID, "name",
 		&gcecompute.InstanceUpdateGCP{Set: map[string]string{gcpNameTag: body.Name}})
 	if err == nil {
-		h.dropPolicy(rp)
+		h.dropPolicy(r.Context(), rp)
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, err)
+	h.finishInstanceOp(w, r, err)
 }
 
 // simulateMaintenanceEvent handles POST
@@ -207,7 +200,7 @@ func (h *Handler) simulateMaintenanceEvent(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.SimulateMaintenanceEventGCP(inst.ID))
+	h.finishInstanceOp(w, r, updater.SimulateMaintenanceEventGCP(r.Context(), inst.ID))
 }
 
 // setShieldedIntegrityPolicy handles PATCH
@@ -216,12 +209,12 @@ func (h *Handler) simulateMaintenanceEvent(w http.ResponseWriter, r *http.Reques
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setShieldedIntegrityPolicy(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	inst, _, ok := h.instanceTarget(w, r, rp)
+	inst, updater, ok := h.instanceTarget(w, r, rp)
 	if !ok {
 		return
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, nil)
+	h.finishInstanceOp(w, r, updater.UpdateInstanceGCP(r.Context(), inst.ID, &gcecompute.InstanceUpdateGCP{}))
 }
 
 // updateAccessConfig handles POST
@@ -255,7 +248,7 @@ func (h *Handler) updateAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		configs[i].SetPublicPtr = body.SetPublicPtr
 		configs[i].PublicPtrDomainName = body.PublicPtrDomainName
 
-		h.applyMutation(w, r, rp, inst.ID, rp.Action, map[string]string{keyAccessConfigs: encodeJSON(configs)}, nil, "")
+		h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(configs)}, nil, "")
 
 		return
 	}
@@ -326,11 +319,11 @@ func (h *Handler) updateNetworkInterface(w http.ResponseWriter, r *http.Request,
 	set := map[string]string{keyNICExtras: encodeJSON(extras)}
 
 	if !movesNIC(&body, &current[0]) {
-		h.applyMutation(w, r, rp, inst.ID, rp.Action, set, nil, "")
+		h.applyMutation(w, r, inst.ID, set, nil, "")
 		return
 	}
 
-	h.moveNIC(w, r, rp, inst, &body, set)
+	h.moveNIC(w, r, inst, &body, set)
 }
 
 // movesNIC reports whether body names a different network or subnetwork.
@@ -342,8 +335,7 @@ func movesNIC(body, current *networkInterface) bool {
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) moveNIC(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, inst *computedriver.Instance,
-	body *networkInterface, set map[string]string,
+	w http.ResponseWriter, r *http.Request, inst *computedriver.Instance, body *networkInterface, set map[string]string,
 ) {
 	updater, ok := h.compute.(instanceUpdater)
 	if !ok {
@@ -351,64 +343,11 @@ func (h *Handler) moveNIC(
 		return
 	}
 
-	network, subnet, err := h.resolveNICTarget(r.Context(), rp.Project, rp.ScopeName, inst, body)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+	u := &gcecompute.InstanceUpdateGCP{
+		Set: set, NetworkID: body.Network, SubnetworkID: body.Subnetwork, PrivateIP: body.NetworkIP,
 	}
 
-	if network != "" {
-		set[keyNetwork] = network
-	}
-
-	u := &gcecompute.InstanceUpdateGCP{Set: set, SubnetID: subnet, ClearSubnet: true}
-
-	if subnet != "" {
-		region, name := parseSubnetRef(subnet, rp.ScopeName)
-		unlock := ipalloc.LockSubnet(subnetProject(subnet, rp.Project), region, name)
-
-		defer unlock()
-
-		u.PrivateIP = h.privateIPFor(r.Context(), &instanceRequest{NetworkInterfaces: []networkInterface{*body}}, subnet, rp.ScopeName)
-	}
-
-	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, "network", u))
-}
-
-// resolveNICTarget validates the network and subnetwork an interface moves to
-// and fills in whichever of the two the body omits.
-func (h *Handler) resolveNICTarget(
-	ctx context.Context, project, zone string, inst *computedriver.Instance, body *networkInterface,
-) (network, subnet string, err error) {
-	network, subnet = body.Network, body.Subnetwork
-
-	if err := h.checkNetwork(ctx, project, network); err != nil {
-		return "", "", err
-	}
-
-	if subnet != "" {
-		parent, err := h.checkSubnetwork(ctx, project, zone, subnet, network)
-		if err != nil {
-			return "", "", err
-		}
-
-		if network == "" && parent != "" {
-			network = "global/networks/" + parent
-		}
-
-		return network, subnet, nil
-	}
-
-	if network == "" {
-		return tagOr(inst.Tags, keyNetwork, ""), inst.SubnetID, nil
-	}
-
-	subnet = h.autoSubnetFor(ctx, network, zone)
-	if subnet == "" && h.net != nil && lastSegment(network) != defaultNetworkName {
-		return "", "", requiredField("resource.subnetwork")
-	}
-
-	return network, subnet, nil
+	h.finishInstanceOp(w, r, updater.MoveInstanceNICGCP(r.Context(), inst.ID, u))
 }
 
 // instanceUpdateRequest is the instances.update body: a whole instance with the
@@ -474,7 +413,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, "update", err)
+	h.finishInstanceOp(w, r, err)
 }
 
 // checkUpdateIdentity checks that an update body names the instance it is sent
@@ -502,7 +441,7 @@ func (h *Handler) applyInstanceUpdate(
 	u := &change.update
 
 	if !change.restart {
-		return updater.UpdateInstanceGCP(instanceID, u)
+		return updater.UpdateInstanceGCP(ctx, instanceID, u)
 	}
 
 	if running {
@@ -515,7 +454,7 @@ func (h *Handler) applyInstanceUpdate(
 		}
 	}
 
-	if err := updater.UpdateStoppedInstanceGCP(instanceID, "settings", u); err != nil {
+	if err := updater.UpdateStoppedInstanceGCP(ctx, instanceID, "settings", u); err != nil {
 		return err
 	}
 
@@ -616,7 +555,7 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 		u.Set[k] = v
 	}
 
-	u.Set[keyNetTags] = encodeJSON(req.Tags.Items)
+	u.NetworkTags = &req.Tags.Items
 	u.Set[keyMetadata] = encodeJSON(req.Metadata.Items)
 
 	if req.DeletionProtection {
@@ -629,9 +568,12 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 		return
 	}
 
-	accounts := encodeJSON(req.ServiceAccounts)
-	change.restart = change.restart || accounts != encodeJSON(decodeServiceAccounts(inst.Tags))
-	u.Set[keyServiceAccts] = accounts
+	change.restart = change.restart || encodeJSON(req.ServiceAccounts) != encodeJSON(serviceAccounts(inst))
+	u.ServiceAccount = &gcecompute.ServiceAccountGCP{}
+
+	if len(req.ServiceAccounts) > 0 {
+		u.ServiceAccount.Email, u.ServiceAccount.Scopes = req.ServiceAccounts[0].Email, req.ServiceAccounts[0].Scopes
+	}
 }
 
 // writeStateErr writes err, mapping a refused state change to a 400: the verb

@@ -5,7 +5,7 @@
 //
 // Route 53 Resolver uses the AWS JSON 1.1 wire shape (POST + JSON body,
 // dispatched on the X-Amz-Target header with the prefix "Route53Resolver.").
-// The Matches predicate is scoped to that prefix so it never shadows other
+// The route predicate is scoped to that prefix so it never shadows other
 // handlers.
 package route53resolver
 
@@ -13,7 +13,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -29,10 +30,12 @@ func New(d driver.Route53Resolver) *Handler {
 	return &Handler{r53r: d}
 }
 
-// Matches returns true for Route 53 Resolver requests, identified by an
-// X-Amz-Target header of "Route53Resolver.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "route53resolver"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches operations based on the X-Amz-Target suffix.
@@ -41,7 +44,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fn, ok := h.routes()[op]
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown operation: "+op)
 
 		return
 	}
@@ -140,4 +143,4 @@ func (h *Handler) routes() map[string]func(http.ResponseWriter, *http.Request) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "route53resolver" }
+func (*Handler) IAMService() string { return signingName }

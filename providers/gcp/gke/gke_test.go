@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -19,7 +21,7 @@ func newTestMock() *Mock {
 		config.WithProjectID("mock-project"),
 	)
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func TestCreateCluster(t *testing.T) {
@@ -398,7 +400,9 @@ func TestSetResourceLabelsFingerprintEnforcement(t *testing.T) {
 
 	// Stale fingerprint is rejected.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "stale")
-	assertError(t, err, true)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale fingerprint err = %v, want Aborted", err)
+	}
 
 	// Empty fingerprint skips the check.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "")

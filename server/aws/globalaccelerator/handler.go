@@ -18,7 +18,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gadriver "github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
@@ -45,10 +47,12 @@ func New(d gadriver.GlobalAccelerator) *Handler {
 	return h
 }
 
-// Matches returns true for Global Accelerator requests (X-Amz-Target of
-// "GlobalAccelerator_V20180706.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "globalaccelerator"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}})
 }
 
 // ServeHTTP dispatches a Global Accelerator operation based on X-Amz-Target.
@@ -89,4 +93,4 @@ func dispatch[Req any](
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "globalaccelerator" }
+func (*Handler) IAMService() string { return signingName }

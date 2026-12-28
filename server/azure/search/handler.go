@@ -10,9 +10,9 @@
 package search
 
 import (
-	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -43,20 +43,19 @@ func NewControl(svc srchdriver.SearchControl) *ControlHandler {
 	return &ControlHandler{svc: svc}
 }
 
-// PurgeResourceGroup deletes every search service in the resource group, with
-// its keys, links and data-plane objects, backing the resource-group cascade.
-func (h *ControlHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.svc, subscription, resourceGroup)
-}
-
-// Matches claims Microsoft.Search/searchServices ARM paths.
-func (*ControlHandler) Matches(r *http.Request) bool {
+// claims accepts Microsoft.Search/searchServices ARM paths.
+func (*ControlHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == searchProvider && rp.ResourceType == "searchServices"
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ControlHandler) Routes() []server.Route {
+	return server.ARMRoutes(searchProvider, h.claims, "searchServices")
 }
 
 // ServeHTTP routes by path shape and method.

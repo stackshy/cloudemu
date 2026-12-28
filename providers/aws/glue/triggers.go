@@ -2,15 +2,14 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// triggerData is a trigger plus its own lock.
+// triggerData is a trigger. Its maps are replaced on update, never edited in
+// place, so clones share them.
 type triggerData struct {
-	trigger driver.Trigger
-	mu      sync.RWMutex
+	trigger driver.Trigger //clonegen:share
 }
 
 // CreateTrigger creates a workflow trigger, atomically, returning its name.
@@ -66,9 +65,6 @@ func (m *Mock) GetTrigger(_ context.Context, name string) (*driver.Trigger, erro
 		return nil, err
 	}
 
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	out := copyTrigger(td.trigger)
 
 	return &out, nil
@@ -78,24 +74,29 @@ func (m *Mock) GetTrigger(_ context.Context, name string) (*driver.Trigger, erro
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateTrigger(_ context.Context, name string, t driver.Trigger) (*driver.Trigger, error) {
-	td, err := m.getTriggerData(name)
+	_, err := m.getTriggerData(name)
 	if err != nil {
 		return nil, err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	var result *driver.Trigger
 
-	created := td.trigger.CreationTime
-	state := td.trigger.State
-	t.Name = name
-	t.CreationTime = created
-	t.State = state
-	td.trigger = copyTrigger(t)
+	err = edit(m.triggers, name, func(td *triggerData) error {
+		created := td.trigger.CreationTime
+		state := td.trigger.State
+		t.Name = name
+		t.CreationTime = created
+		t.State = state
+		td.trigger = copyTrigger(t)
 
-	out := copyTrigger(td.trigger)
+		out := copyTrigger(td.trigger)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteTrigger removes a trigger, returning its name.
@@ -122,9 +123,7 @@ func (m *Mock) GetTriggers(_ context.Context, page driver.TablePagination) ([]dr
 			continue
 		}
 
-		td.mu.RLock()
 		all = append(all, copyTrigger(td.trigger))
-		td.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -139,30 +138,32 @@ func (m *Mock) ListTriggers(_ context.Context, page driver.TablePagination) ([]s
 
 // StartTrigger activates a trigger, returning its name.
 func (m *Mock) StartTrigger(_ context.Context, name string) (string, error) {
-	td, err := m.getTriggerData(name)
-	if err != nil {
+	if _, err := m.getTriggerData(name); err != nil {
 		return "", err
 	}
 
-	td.mu.Lock()
-	td.trigger.State = driver.TriggerActivated
-	td.mu.Unlock()
+	err := edit(m.triggers, name, func(td *triggerData) error {
+		td.trigger.State = driver.TriggerActivated
 
-	return name, nil
+		return nil
+	})
+
+	return name, err
 }
 
 // StopTrigger deactivates a trigger, returning its name.
 func (m *Mock) StopTrigger(_ context.Context, name string) (string, error) {
-	td, err := m.getTriggerData(name)
-	if err != nil {
+	if _, err := m.getTriggerData(name); err != nil {
 		return "", err
 	}
 
-	td.mu.Lock()
-	td.trigger.State = driver.TriggerDeactivated
-	td.mu.Unlock()
+	err := edit(m.triggers, name, func(td *triggerData) error {
+		td.trigger.State = driver.TriggerDeactivated
 
-	return name, nil
+		return nil
+	})
+
+	return name, err
 }
 
 // BatchGetTriggers returns the found triggers and the names that did not exist.

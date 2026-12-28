@@ -3,11 +3,11 @@ package nosql
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // Statement kinds the query endpoint runs. OCI's NoSQL REST API has no
@@ -31,9 +31,15 @@ type condition struct {
 // compartment. Only `SELECT *` and `DELETE FROM`, each with AND-ed equality
 // conditions on declared columns, are parsed; anything else is refused by
 // name rather than accepted and quietly reinterpreted.
-func (m *Mock) QueryOCI(_ context.Context, compartmentID, statement string, limit int) ([]map[string]any, error) {
+//
+// A SELECT returns up to limit rows (all for zero or less) after those of the
+// page that returned token, and the token of the next page, "" on the last. A
+// row written or deleted between two pages does not shift the second.
+func (m *Mock) QueryOCI(
+	_ context.Context, compartmentID, statement, token string, limit int,
+) (rows []map[string]any, next string, err error) {
 	if compartmentID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+		return nil, "", cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
 	stmt := normaliseStatement(statement)
@@ -41,20 +47,22 @@ func (m *Mock) QueryOCI(_ context.Context, compartmentID, statement string, limi
 
 	switch {
 	case strings.HasPrefix(upper, dmlSelect):
-		return m.runSelect(compartmentID, stmt, limit)
+		return m.runSelect(compartmentID, stmt, token, limit)
 	case strings.HasPrefix(upper, dmlDelete):
-		return m.runDelete(compartmentID, stmt)
+		rows, err = m.runDelete(compartmentID, stmt)
+
+		return rows, "", err
 	}
 
-	return nil, cerrors.Newf(cerrors.InvalidArgument,
+	return nil, "", cerrors.Newf(cerrors.InvalidArgument,
 		"unsupported statement %q; CloudEmu's query endpoint runs SELECT * and DELETE FROM over one table "+
 			"with AND-ed equality conditions", leadingWords(stmt))
 }
 
-func (m *Mock) runSelect(compartmentID, stmt string, limit int) ([]map[string]any, error) {
+func (m *Mock) runSelect(compartmentID, stmt, token string, limit int) (rows []map[string]any, next string, err error) {
 	table, conds, err := parseDML(stmt, dmlSelect)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	m.mu.RLock()
@@ -62,24 +70,20 @@ func (m *Mock) runSelect(compartmentID, stmt string, limit int) ([]map[string]an
 
 	t, err := m.lookup(compartmentID, table)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	matched, err := m.matchRows(t, conds)
+	matched, next, err := m.matchRows(t, conds, token, limit)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	if limit > 0 && len(matched) > limit {
-		matched = matched[:limit]
-	}
-
-	out := make([]map[string]any, 0, len(matched))
+	rows = make([]map[string]any, 0, len(matched))
 	for _, item := range matched {
-		out = append(out, visible(item))
+		rows = append(rows, visible(item))
 	}
 
-	return out, nil
+	return rows, next, nil
 }
 
 func (m *Mock) runDelete(compartmentID, stmt string) ([]map[string]any, error) {
@@ -96,7 +100,7 @@ func (m *Mock) runDelete(compartmentID, stmt string) ([]map[string]any, error) {
 		return nil, err
 	}
 
-	matched, err := m.matchRows(t, conds)
+	matched, _, err := m.matchRows(t, conds, "", 0)
 	if err != nil {
 		return nil, err
 	}
@@ -108,43 +112,25 @@ func (m *Mock) runDelete(compartmentID, stmt string) ([]map[string]any, error) {
 	return []map[string]any{{deletedRowsField: len(matched)}}, nil
 }
 
-// matchRows returns the unexpired rows satisfying every condition, in a
-// deterministic order. Callers must hold m.mu.
-func (m *Mock) matchRows(t *tableData, conds []condition) ([]map[string]any, error) {
+// matchRows returns the unexpired rows satisfying every condition, in the
+// order of their primary key text: up to limit rows (all for zero or less)
+// after the position token carries, and the token of the next page. Callers
+// must hold m.mu.
+func (m *Mock) matchRows(t *tableData, conds []condition, token string, limit int) (rows []map[string]any, next string, err error) {
 	declared := make([]condition, 0, len(conds))
 
 	for _, c := range conds {
 		i := columnIndex(t, c.Column)
 		if i < 0 {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "column %q is not declared on table %q", c.Column, t.Name)
+			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "column %q is not declared on table %q", c.Column, t.Name)
 		}
 
 		declared = append(declared, condition{Column: t.Schema.Columns[i].Name, Value: c.Value})
 	}
 
-	conds = declared
-
-	var matched []map[string]any
-
-	for _, key := range sortedKeys(t) {
-		item, ok := t.items.Get(key)
-		if !ok || m.expired(t, item) {
-			continue
-		}
-
-		if rowMatches(t, item, conds) {
-			matched = append(matched, item)
-		}
-	}
-
-	return matched, nil
-}
-
-func sortedKeys(t *tableData) []string {
-	keys := t.items.Keys()
-	sort.Strings(keys)
-
-	return keys
+	return pagination.StorePage(t.items, "", token, limit, func(_ string, item map[string]any) bool {
+		return !m.expired(t, item) && rowMatches(t, item, declared)
+	})
 }
 
 // rowMatches reports whether a row satisfies every condition. A condition on a

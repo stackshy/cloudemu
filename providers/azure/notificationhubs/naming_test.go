@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -161,7 +163,7 @@ func TestConcurrentTopicLifecycle(t *testing.T) {
 			_, _ = m.GetTopic(ctx, "one")
 			_, _ = m.PutSASRule(ctx, "one", "rule", driver.AzureSASRule{Rights: []string{"Send"}})
 			_, _ = m.ListTopics(ctx, scope.Scope{})
-			_, _ = m.Snapshot(ctx, false)
+			_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 			_ = m.DeleteTopic(ctx, "gone")
 		}()
 	}

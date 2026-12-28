@@ -163,7 +163,7 @@ func (h *Handler) backendBucketSignedURLKey(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.writeBackendBucketOp(w, r, rp, rp.ResourceName, rp.Action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // bodyKeyNames reads cdnPolicy.signedUrlKeyNames from a decoded policy.
@@ -273,8 +273,7 @@ func (h *Handler) backendServiceSignedURLKey(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, rp.Action))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // backendServiceKeyNames overlays a backend service's signed URL key names onto
@@ -312,7 +311,7 @@ type cacheInvalidationRule struct {
 
 // invalidateURLMapCache serves urlMaps.invalidateCache: the url map must exist
 // and the rule must name a path (starting with "/") or cache tags. The emulator
-// caches nothing, so a valid request just records a DONE operation.
+// caches nothing, so a valid request leaves the url map as it is.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) invalidateURLMapCache(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -334,11 +333,11 @@ func (h *Handler) invalidateURLMapCache(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if _, err := store.GetGCPResource(r.Context(), resourceURLMaps, scopeKeyOf(rp), rp.ResourceName); err != nil {
+	err := store.UpdateGCPResource(r.Context(), resourceURLMaps, scopeKeyOf(rp), rp.ResourceName, func(*lbdriver.GCPResource) {})
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceURLMaps, rp.ResourceName, actionInvalidateCache))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

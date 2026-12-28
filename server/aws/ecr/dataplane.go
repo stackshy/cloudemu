@@ -2,7 +2,6 @@ package ecr
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"net"
 	"net/http"
@@ -11,7 +10,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -32,7 +34,7 @@ import (
 // The emulator does not authenticate registry requests: without --enforce-auth
 // every request is served, with or without the Basic credential
 // GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 (WriteAuthError), since docker sends Basic auth.
+// them with an OCI 401 and a Basic challenge, since docker sends Basic auth.
 
 // Registry v2 header names and values.
 const (
@@ -59,25 +61,6 @@ const (
 	tagsListSuffix      = "/tags/list"
 	referrersMarker     = "/referrers/"
 	ecrServiceName      = "ecr.amazonaws.com"
-)
-
-// OCI distribution error codes (distribution-spec "Error Codes").
-const (
-	codeBlobUnknown         = "BLOB_UNKNOWN"
-	codeBlobUploadInvalid   = "BLOB_UPLOAD_INVALID"
-	codeBlobUploadUnknown   = "BLOB_UPLOAD_UNKNOWN"
-	codeDigestInvalid       = "DIGEST_INVALID"
-	codeManifestBlobUnknown = "MANIFEST_BLOB_UNKNOWN"
-	codeManifestInvalid     = "MANIFEST_INVALID"
-	codeManifestUnknown     = "MANIFEST_UNKNOWN"
-	codeNameUnknown         = "NAME_UNKNOWN"
-	codePaginationInvalid   = "PAGINATION_NUMBER_INVALID"
-	codeSizeInvalid         = "SIZE_INVALID"
-	codeTagInvalid          = "TAG_INVALID"
-	codeUnauthorized        = "UNAUTHORIZED"
-	codeDenied              = "DENIED"
-	codeUnsupported         = "UNSUPPORTED"
-	codeUnknown             = "UNKNOWN"
 )
 
 // ECR exception names the provider tags its registry errors with.
@@ -297,29 +280,31 @@ func StarportBucketRegion(path string) string {
 	return m[1]
 }
 
-// Matches claims registry v2 requests: a path of one of the shapes above that
-// is not another service's request. Real ECR has a host of its own; here every
-// AWS service shares one endpoint, and a name the caller chose (an SES
-// configuration set, an API Gateway stage, an S3 key) can make another
-// service's /v2 path take a registry shape. So a request to an ECR registry
-// Host is always claimed, and any other request is declined when
-//   - it names a JSON-RPC operation (X-Amz-Target);
-//   - it is SigV4-signed for a service other than ecr (docker, crane and oras
-//     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
-//   - its Host is an S3 virtual-hosted bucket, an execute-api endpoint or a
-//     Lambda function URL (<id>.lambda-url.<region>.on.aws), whose paths are
-//     the caller's own keys and routes;
-//   - its first path segment is the root of another /v2 service (/v2/apis of
-//     API Gateway v2, /v2/email of SES v2). A repository whose name starts
-//     with one of those segments is reachable through the registry Host
-//     <account>.dkr.ecr.<region>.amazonaws.com. (API Gateway v2 /v2/tags/
-//     paths carry an ARN, whose ":" no repository name contains, so they
-//     never take a registry shape and need no exclusion.)
-//
-// It also claims path-style requests to ECR's managed starport layer bucket
-// (/prod-<region>-starport-layer-bucket/...) when not addressed to a foreign
-// virtual host.
-func (*DataPlane) Matches(r *http.Request) bool {
+// Routes declares the registry v2 API, on the registry hosts and on any host
+// under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
+// template can spell, as a predicate the router tries in declared order.
+func (*DataPlane) Routes() []server.Route {
+	routes := []server.Route{
+		{
+			Service: iamServiceName,
+			Match: server.Match{Hosts: []string{
+				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
+			}},
+			Owns: claimsRequest,
+		},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}, Owns: claimsRequest},
+		{Service: iamServiceName, Owns: claimsRequest},
+	}
+
+	for i := range routes {
+		routes[i].Codec, routes[i].Public = server.PickCodec(codecOf), isPresignedLayer
+	}
+
+	return routes
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}
@@ -346,18 +331,18 @@ func (*DataPlane) Matches(r *http.Request) bool {
 	return !foreignRequest(r, rt)
 }
 
-// PublicRequest reports whether r is a presigned starport layer download
+// isPresignedLayer reports whether r is a presigned starport layer download
 // request carrying a query-string signature. Under --enforce-auth, clients
 // following a 307 redirect strip the registry Authorization header and
 // GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
 // SigV4 headers; the handler itself validates the cryptographic signature and
 // expiry on the URL. Registry /v2/ routes remain protected.
-func (d *DataPlane) PublicRequest(r *http.Request) bool {
+func isPresignedLayer(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 
-	if !d.Matches(r) || StarportBucketRegion(r.URL.Path) == "" {
+	if !claimsRequest(r) || StarportBucketRegion(r.URL.Path) == "" {
 		return false
 	}
 
@@ -407,7 +392,7 @@ func signingService(r *http.Request) string {
 }
 
 // foreignRequest reports whether a registry-shaped request on a non-registry
-// Host belongs to another service (see Matches).
+// Host belongs to another service (see the route).
 func foreignRequest(r *http.Request, rt route) bool {
 	if svc := signingService(r); svc != "" && svc != iamServiceName {
 		return true
@@ -434,7 +419,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		writeOCIError(w, http.StatusNotFound, codeNameUnknown, "unknown registry path", nil)
+		distribution.WriteError(w, http.StatusNotFound, distribution.CodeNameUnknown, "unknown registry path")
 		return
 	}
 
@@ -454,7 +439,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// spec says a registry does not support it, and clients then fall back
 		// to the referrers tag schema; answering here keeps the path from
 		// reaching the S3 fallback.
-		writeOCIError(w, http.StatusNotFound, codeUnsupported, "the referrers API is not supported", nil)
+		distribution.WriteError(w, http.StatusNotFound, distribution.CodeUnsupported, "the referrers API is not supported")
 	}
 }
 
@@ -484,71 +469,8 @@ type tagList struct {
 	Tags []string `json:"tags"`
 }
 
-// ociError is one entry of the OCI distribution error envelope.
-type ociError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Detail  any    `json:"detail,omitempty"`
-}
-
-// writeOCIError writes the {"errors":[...]} envelope every registry v2 error
-// uses.
-func writeOCIError(w http.ResponseWriter, status int, code, msg string, detail any) {
-	w.Header().Set(headerAPIVersion, apiVersionValue)
-	w.Header().Set(headerContentType, contentTypeJSON)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string][]ociError{
-		"errors": {{Code: code, Message: msg, Detail: detail}},
-	})
-}
-
 func writeUnsupported(w http.ResponseWriter) {
-	writeOCIError(w, http.StatusMethodNotAllowed, codeUnsupported, "The operation is unsupported.", nil)
-}
-
-// writeBackendErr maps a provider error to its OCI status and code. The
-// provider tags registry errors with ECR exception names; anything else falls
-// back to the canonical error code.
-func writeBackendErr(w http.ResponseWriter, err error) {
-	status, code := ociStatus(err)
-	writeOCIError(w, status, code, cerrors.Message(err), nil)
-}
-
-// exceptionCodes maps ECR exception names to OCI statuses and codes.
-//
-//nolint:gochecknoglobals // read-only lookup table.
-var exceptionCodes = map[string]struct {
-	status int
-	code   string
-}{
-	excRepositoryNotFound: {http.StatusNotFound, codeNameUnknown},
-	excImageNotFound:      {http.StatusNotFound, codeManifestUnknown},
-	excLayersNotFound:     {http.StatusNotFound, codeBlobUnknown},
-	excUploadNotFound:     {http.StatusNotFound, codeBlobUploadUnknown},
-	excInvalidLayer:       {http.StatusBadRequest, codeDigestInvalid},
-	excDigestMismatch:     {http.StatusBadRequest, codeDigestInvalid},
-	excInvalidLayerPart:   {http.StatusRequestedRangeNotSatisfiable, codeBlobUploadInvalid},
-}
-
-func ociStatus(err error) (status int, code string) {
-	var ex interface{ ECRException() string }
-	if stderrors.As(err, &ex) {
-		if c, ok := exceptionCodes[ex.ECRException()]; ok {
-			return c.status, c.code
-		}
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, codeNameUnknown
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusBadRequest, codeTagInvalid
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, codeManifestInvalid
-	default:
-		return http.StatusInternalServerError, codeUnknown
-	}
+	distribution.WriteError(w, http.StatusMethodNotAllowed, distribution.CodeUnsupported, "The operation is unsupported.")
 }
 
 // isException reports whether err carries the ECR exception name exc.
@@ -558,24 +480,17 @@ func isException(err error, exc string) bool {
 	return stderrors.As(err, &ex) && ex.ECRException() == exc
 }
 
-// WriteAuthError renders an authentication failure from the SigV4 gate as the
-// OCI 401 docker understands, with the Basic challenge real ECR sends. Under
-// --enforce-auth docker's Basic credential is not yet accepted (registry
-// requests carry no SigV4 signature), so pushes and pulls fail here with a
-// clear "unauthorized" instead of an AWS 403.
-func (*DataPlane) WriteAuthError(w http.ResponseWriter, r *http.Request, _ int, _, msg string) {
+// codecOf returns the codec of the protocol r speaks: S3's for a layer download,
+// which S3 serves, else the registry's. A registry 401 carries the Basic
+// challenge real ECR sends, so docker knows to log in.
+func codecOf(r *http.Request) server.Codec {
 	if StarportBucketRegion(r.URL.Path) != "" {
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", msg)
-		return
+		return awsrestxml.S3(awsrestxml.S3Errors())
 	}
 
-	w.Header().Set(headerAuthenticate, `Basic realm="https://`+r.Host+`/",service="`+ecrServiceName+`"`)
-	writeOCIError(w, http.StatusUnauthorized, codeUnauthorized, msg, nil)
-}
-
-// WriteAccessDenied renders an IAM denial in the OCI error shape.
-func (*DataPlane) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeOCIError(w, http.StatusForbidden, codeDenied, msg, nil)
+	return distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return `Basic realm="https://` + r.Host + `/",service="` + ecrServiceName + `"`
+	}}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
@@ -668,9 +583,9 @@ func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo st
 	case err == nil, isException(err, excRepositoryNotFound):
 		return true
 	case cerrors.GetCode(err) == cerrors.PermissionDenied:
-		writeOCIError(w, http.StatusForbidden, codeDenied, cerrors.Message(err), nil)
+		distribution.WriteError(w, http.StatusForbidden, distribution.CodeDenied, cerrors.Message(err))
 	default:
-		writeOCIError(w, http.StatusBadRequest, codeUnknown, cerrors.Message(err), nil)
+		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeUnknown, cerrors.Message(err))
 	}
 
 	return false

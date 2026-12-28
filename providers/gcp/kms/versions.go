@@ -1,60 +1,63 @@
 package kms
 
 import (
+	"context"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 func versionName(keyName, id string) string {
 	return keyName + "/cryptoKeyVersions/" + id
 }
 
-// readCopy strips key material from a version handed to the wire layer.
-func readCopy(in *Version) Version {
-	v := *in
-	v.Secret, v.PrivateKey = nil, nil
+// readVersion returns what callers see of a version of keyName: its full name
+// and no key material.
+func readVersion(keyName string, in *keyVersion) driver.GCPKeyVersion {
+	v := in.GCPKeyVersion
+	v.Name = versionName(keyName, v.ID)
 
 	return v
 }
 
-func (m *Mock) findVersion(ref *Ref) (CryptoKey, Version, error) {
+func (m *Mock) findVersion(ref *driver.GCPKeyRef) (cryptoKey, keyVersion, error) {
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return CryptoKey{}, Version{}, err
+		return cryptoKey{}, keyVersion{}, err
 	}
 
 	v, ok := m.versions.Get(versionName(ck.Name, ref.Version))
 	if !ok {
-		return CryptoKey{}, Version{}, notFound("CryptoKeyVersion", ref.Version)
+		return cryptoKey{}, keyVersion{}, notFound("CryptoKeyVersion", ref.Version)
 	}
 
 	return ck, v, nil
 }
 
 // UpdateCryptoKeyPrimaryVersion makes versionID the primary of an ENCRYPT_DECRYPT key.
-func (m *Mock) UpdateCryptoKeyPrimaryVersion(ref *Ref, versionID string) (CryptoKey, error) {
+func (m *Mock) UpdateCryptoKeyPrimaryVersion(_ context.Context, ref *driver.GCPKeyRef, versionID string) (driver.GCPCryptoKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return CryptoKey{}, err
+		return driver.GCPCryptoKey{}, err
 	}
 
-	if ck.Purpose != PurposeEncryptDecrypt {
-		return CryptoKey{}, cerrors.New(cerrors.InvalidArgument,
+	if ck.Purpose != driver.GCPPurposeEncryptDecrypt {
+		return driver.GCPCryptoKey{}, cerrors.New(cerrors.InvalidArgument,
 			"UpdateCryptoKeyPrimaryVersion is only valid for keys with purpose ENCRYPT_DECRYPT")
 	}
 
 	v, ok := m.versions.Get(versionName(ck.Name, versionID))
 	if !ok {
-		return CryptoKey{}, notFound("CryptoKeyVersion", versionID)
+		return driver.GCPCryptoKey{}, notFound("CryptoKeyVersion", versionID)
 	}
 
-	if v.State != StateEnabled {
-		return CryptoKey{}, cerrors.New(cerrors.FailedPrecondition, "the primary version must be ENABLED")
+	if v.State != driver.GCPStateEnabled {
+		return driver.GCPCryptoKey{}, cerrors.New(cerrors.FailedPrecondition, "the primary version must be ENABLED")
 	}
 
 	ck.PrimaryID = versionID
@@ -64,111 +67,114 @@ func (m *Mock) UpdateCryptoKeyPrimaryVersion(ref *Ref, versionID string) (Crypto
 }
 
 // CreateCryptoKeyVersion adds a version to ref's key in state (ENABLED when empty).
-func (m *Mock) CreateCryptoKeyVersion(ref *Ref, state string) (keyName string, v Version, err error) {
+func (m *Mock) CreateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return "", Version{}, err
+		return driver.GCPKeyVersion{}, err
 	}
 
 	if state == "" {
-		state = StateEnabled
+		state = driver.GCPStateEnabled
 	}
 
-	v = m.newVersion(&ck, m.clock.Now(), state)
+	v := m.newVersion(&ck, m.clock.Now(), state)
 	m.keys.Set(ck.Name, ck)
 
-	return ck.Name, v, nil
+	return readVersion(ck.Name, &v), nil
 }
 
 // GetCryptoKeyVersion returns ref's version.
-func (m *Mock) GetCryptoKeyVersion(ref *Ref) (keyName string, v Version, err error) {
+func (m *Mock) GetCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, v, err := m.findVersion(ref)
+	if err != nil {
+		return driver.GCPKeyVersion{}, err
+	}
 
-	return ck.Name, readCopy(&v), err
+	return readVersion(ck.Name, &v), nil
 }
 
 // ListCryptoKeyVersions returns ref's key versions newest first, matching real Cloud KMS.
-func (m *Mock) ListCryptoKeyVersions(ref *Ref) (keyName string, out []Version, err error) {
+func (m *Mock) ListCryptoKeyVersions(_ context.Context, ref *driver.GCPKeyRef) ([]driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	prefix := ck.Name + "/cryptoKeyVersions/"
-	all := m.versions.Filter(func(k string, _ Version) bool { return strings.HasPrefix(k, prefix) })
+	all := m.versions.Filter(func(k string, _ keyVersion) bool { return strings.HasPrefix(k, prefix) })
 
-	out = make([]Version, 0, len(all))
+	out := make([]driver.GCPKeyVersion, 0, len(all))
 
 	for k := range all {
 		v := all[k]
-		out = append(out, readCopy(&v))
+		out = append(out, readVersion(ck.Name, &v))
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 
-	return ck.Name, out, nil
+	return out, nil
 }
 
 // UpdateCryptoKeyVersion moves a version between ENABLED and DISABLED; empty state is a
 // no-op.
-func (m *Mock) UpdateCryptoKeyVersion(ref *Ref, state string) (keyName string, v Version, err error) {
+func (m *Mock) UpdateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, v, err := m.findVersion(ref)
 	if err != nil {
-		return "", Version{}, err
+		return driver.GCPKeyVersion{}, err
 	}
 
 	switch state {
-	case StateEnabled, StateDisabled:
-		if v.State != StateEnabled && v.State != StateDisabled {
-			return "", Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+	case driver.GCPStateEnabled, driver.GCPStateDisabled:
+		if v.State != driver.GCPStateEnabled && v.State != driver.GCPStateDisabled {
+			return driver.GCPKeyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
 				"cannot move version from %s to %s", v.State, state)
 		}
 
 		v.State = state
 	case "":
 	default:
-		return "", Version{}, cerrors.Newf(cerrors.InvalidArgument, "state %s is not user-settable", state)
+		return driver.GCPKeyVersion{}, cerrors.Newf(cerrors.InvalidArgument, "state %s is not user-settable", state)
 	}
 
 	m.versions.Set(versionName(ck.Name, v.ID), v)
 
-	return ck.Name, readCopy(&v), nil
+	return readVersion(ck.Name, &v), nil
 }
 
 // DestroyCryptoKeyVersion schedules destruction after the key's
 // destroyScheduledDuration; a destroyed primary leaves the key without one.
-func (m *Mock) DestroyCryptoKeyVersion(ref *Ref) (keyName string, v Version, err error) {
+func (m *Mock) DestroyCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, v, err := m.findVersion(ref)
 	if err != nil {
-		return "", Version{}, err
+		return driver.GCPKeyVersion{}, err
 	}
 
-	if v.State != StateEnabled && v.State != StateDisabled {
-		return "", Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+	if v.State != driver.GCPStateEnabled && v.State != driver.GCPStateDisabled {
+		return driver.GCPKeyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"CryptoKeyVersion in state %s cannot be destroyed", v.State)
 	}
 
 	now := m.clock.Now()
-	v.State = StateDestroyScheduled
-	v.DestroyTime = RFC3339(now)
+	v.State = driver.GCPStateDestroyScheduled
+	v.DestroyTime = formatTime(now)
 
-	if d, ok := ParseDurationSeconds(ck.DestroyScheduledDuration); ok {
-		v.DestroyTime = RFC3339(now.Add(d))
+	if d, ok := driver.ParseGCPDuration(ck.DestroyScheduledDuration); ok {
+		v.DestroyTime = formatTime(now.Add(d))
 	}
 
 	m.versions.Set(versionName(ck.Name, v.ID), v)
@@ -178,26 +184,26 @@ func (m *Mock) DestroyCryptoKeyVersion(ref *Ref) (keyName string, v Version, err
 		m.keys.Set(ck.Name, ck)
 	}
 
-	return ck.Name, readCopy(&v), nil
+	return readVersion(ck.Name, &v), nil
 }
 
 // RestoreCryptoKeyVersion returns a DESTROY_SCHEDULED version to DISABLED.
-func (m *Mock) RestoreCryptoKeyVersion(ref *Ref) (keyName string, v Version, err error) {
+func (m *Mock) RestoreCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, v, err := m.findVersion(ref)
 	if err != nil {
-		return "", Version{}, err
+		return driver.GCPKeyVersion{}, err
 	}
 
-	if v.State != StateDestroyScheduled {
-		return "", Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+	if v.State != driver.GCPStateDestroyScheduled {
+		return driver.GCPKeyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"only a DESTROY_SCHEDULED version can be restored, not one in state %s", v.State)
 	}
 
-	v.State, v.DestroyTime = StateDisabled, ""
+	v.State, v.DestroyTime = driver.GCPStateDisabled, ""
 	m.versions.Set(versionName(ck.Name, v.ID), v)
 
-	return ck.Name, readCopy(&v), nil
+	return readVersion(ck.Name, &v), nil
 }

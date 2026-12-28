@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -60,7 +61,7 @@ func (h *Handler) describeRepositories(w http.ResponseWriter, r *http.Request) {
 		func(a, b crdriver.Repository) bool { return a.Name < b.Name },
 		req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
 		return
 	}
 
@@ -163,7 +164,7 @@ func (h *Handler) listImages(w http.ResponseWriter, r *http.Request) {
 
 	page, err := pagination.PaginateSorted(ids, lessImageID, req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
 		return
 	}
 
@@ -215,7 +216,7 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	// Real ECR throws ImageNotFoundException when a requested imageId does not
 	// resolve to any image in the repository.
 	if missing := firstUnmatchedID(images, req.ImageIDs); missing != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ImageNotFoundException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ImageNotFoundException",
 			"The image with imageId "+imageReference(*missing)+" does not exist within the repository")
 		return
 	}
@@ -240,7 +241,7 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 		func(a, b imageDetailJSON) bool { return a.ImageDigest < b.ImageDigest },
 		req.NextToken, req.MaxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
 		return
 	}
 

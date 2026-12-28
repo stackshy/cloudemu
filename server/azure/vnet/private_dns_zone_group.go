@@ -1,7 +1,6 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -80,14 +79,8 @@ func (h *Handler) routeDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp a
 			return
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, h.dnsZoneGroupResponseFrom(ctx, rp, &g))
+		azurearm.WriteJSON(w, http.StatusOK, dnsZoneGroupResponseFrom(rp, &g))
 	case http.MethodDelete:
-		if g, err := svc.GetAzurePrivateDNSZoneGroup(ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); err == nil {
-			if rec, ok := h.privateEndpointRecord(ctx, rp.ResourceGroup, rp.ResourceName); ok {
-				h.syncDNSRecords(ctx, rec, g.Configs, nil)
-			}
-		}
-
 		writeDeleteResult(w, r, rp, svc.DeleteAzurePrivateDNSZoneGroup(ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName))
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
@@ -95,7 +88,7 @@ func (h *Handler) routeDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp a
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) listDNSZoneGroups(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+func (*Handler) listDNSZoneGroups(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateDNSZoneGroups,
 ) {
 	if r.Method != http.MethodGet {
@@ -111,14 +104,14 @@ func (h *Handler) listDNSZoneGroups(w http.ResponseWriter, r *http.Request, rp a
 
 	out := dnsZoneGroupListResponse{Value: make([]dnsZoneGroupResponse, 0, len(groups))}
 	for i := range groups {
-		out.Value = append(out.Value, h.dnsZoneGroupResponseFrom(r.Context(), rp, &groups[i]))
+		out.Value = append(out.Value, dnsZoneGroupResponseFrom(rp, &groups[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) putDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+func (*Handler) putDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateDNSZoneGroups,
 ) {
 	var req dnsZoneGroupRequest
@@ -134,43 +127,19 @@ func (h *Handler) putDNSZoneGroup(w http.ResponseWriter, r *http.Request, rp azu
 		})
 	}
 
-	ctx := r.Context()
-	rec, peFound := h.privateEndpointRecord(ctx, rp.ResourceGroup, rp.ResourceName)
-
-	if peFound && !h.checkDNSZones(ctx, w, dnsZoneGroupID(rp, rp.SubResourceName), &group) {
-		return
-	}
-
-	var prev []netdriver.AzurePrivateDNSZoneConfig
-	if old, gerr := svc.GetAzurePrivateDNSZoneGroup(ctx, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); gerr == nil {
-		prev = old.Configs
-	}
-
-	stored, _, err := svc.PutAzurePrivateDNSZoneGroup(ctx, rp.ResourceGroup, rp.ResourceName, group)
+	stored, _, err := svc.PutAzurePrivateDNSZoneGroup(r.Context(), rp.ResourceGroup, rp.ResourceName, group)
 	if err != nil {
 		writePutChildErr(w, err)
 		return
 	}
 
-	h.syncDNSRecords(ctx, rec, prev, stored.Configs)
-
-	azurearm.WriteJSON(w, http.StatusOK, h.dnsZoneGroupResponseFrom(ctx, rp, &stored))
-}
-
-// dnsZoneGroupID is the ARM id of the group name under rp's endpoint.
-//
-//nolint:gocritic // rp is a request-scoped value
-func dnsZoneGroupID(rp azurearm.ResourcePath, name string) string {
-	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateEndpoint, rp.ResourceName) +
-		"/" + subResDNSZoneGroups + "/" + name
+	azurearm.WriteJSON(w, http.StatusOK, dnsZoneGroupResponseFrom(rp, &stored))
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) dnsZoneGroupResponseFrom(ctx context.Context, rp azurearm.ResourcePath,
-	g *netdriver.AzurePrivateDNSZoneGroup,
-) dnsZoneGroupResponse {
-	id := dnsZoneGroupID(rp, g.Name)
-	rec, _ := h.privateEndpointRecord(ctx, rp.ResourceGroup, rp.ResourceName)
+func dnsZoneGroupResponseFrom(rp azurearm.ResourcePath, g *netdriver.AzurePrivateDNSZoneGroup) dnsZoneGroupResponse {
+	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateEndpoint, rp.ResourceName) +
+		"/" + subResDNSZoneGroups + "/" + g.Name
 
 	configs := make([]dnsZoneConfigJSON, 0, len(g.Configs))
 
@@ -179,7 +148,7 @@ func (h *Handler) dnsZoneGroupResponseFrom(ctx context.Context, rp azurearm.Reso
 
 		cfg.Name = c.Name
 		cfg.Properties.PrivateDNSZoneID = c.PrivateDNSZoneID
-		cfg.Properties.RecordSets = recordSetsJSON(rec, c.PrivateDNSZoneID, h.pdns != nil)
+		cfg.Properties.RecordSets = recordSetsJSON(c.RecordSets)
 		configs = append(configs, cfg)
 	}
 
@@ -203,5 +172,5 @@ func writePutChildErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	azurearm.WriteCErr(w, err)
+	writeReasonErr(w, err)
 }

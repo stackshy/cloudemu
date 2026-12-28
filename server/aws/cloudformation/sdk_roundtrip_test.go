@@ -227,3 +227,18 @@ func outputMap(outs []cfntypes.Output) map[string]string {
 
 	return m
 }
+
+// TestStackTimeoutRealSDK checks DescribeStacks returns the create timeout.
+func TestStackTimeoutRealSDK(t *testing.T) {
+	c, _ := bootWithProvider(t)
+
+	if _, err := c.CreateStack(context.Background(), &awscfn.CreateStackInput{
+		StackName: aws.String("timed"), TemplateBody: aws.String(tableTemplate("timed")), TimeoutInMinutes: aws.Int32(15),
+	}); err != nil {
+		t.Fatalf("CreateStack: %v", err)
+	}
+
+	if got := aws.ToInt32(describeStack(t, c, "timed").TimeoutInMinutes); got != 15 {
+		t.Fatalf("TimeoutInMinutes = %d, want 15", got)
+	}
+}

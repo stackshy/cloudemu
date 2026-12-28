@@ -2,6 +2,7 @@ package vcn
 
 import (
 	"context"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -19,7 +20,7 @@ type nsgData struct {
 
 // CreateSecurityGroup creates a network security group in a VCN. An NSG is
 // empty on creation; OCI's default-allow rules live on the security list.
-func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -43,7 +44,7 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 	}
 
 	m.nsgs.Set(id, nsg)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toNSGInfo(nsg)
 
@@ -206,14 +207,14 @@ func addRule(
 		}
 	}
 
-	return appendItem(rules, rule), nil
+	return append(rules, rule), nil
 }
 
 // dropRule removes the first rule equal to want, reporting whether it was there.
 func dropRule(rules []driver.SecurityRule, want driver.SecurityRule) ([]driver.SecurityRule, bool) {
 	for i, r := range rules {
 		if r.Equal(&want) {
-			return removeAt(rules, i), true
+			return slices.Delete(rules, i, i+1), true
 		}
 	}
 

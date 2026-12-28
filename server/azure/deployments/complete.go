@@ -3,9 +3,10 @@ package deployments
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 // Complete mode, see
@@ -20,6 +21,10 @@ const (
 	provisioningDelete = "Delete"
 
 	codeScopeLocked = "ScopeLocked"
+
+	// The management locks of a scope, and the api-version that lists them.
+	locksPath       = "/providers/Microsoft.Authorization/locks"
+	locksAPIVersion = "2020-05-01"
 )
 
 // groupResource is one top-level resource of a resource group as the generic
@@ -77,41 +82,52 @@ func apiVersionFor(typ string, tree []planned) string {
 	return groupAPIVersion
 }
 
-// isLocked reports whether a management lock keeps a resource from being
-// deleted.
-func (h *Handler) isLocked(id string) bool {
-	return h.locked != nil && h.locked(id)
+// isLocked reports whether a management lock keeps the resource id from being
+// deleted: any lock on it, on a scope above it or on a resource below it does.
+// A what-if reads the locks, because it must not try the delete.
+func (h *Handler) isLocked(r *http.Request, id string) bool {
+	for _, filter := range []string{"atScope()", ""} {
+		q := url.Values{apiVersionParam: {locksAPIVersion}}
+		if filter != "" {
+			q.Set("$filter", filter)
+		}
+
+		rec := h.callQuery(r, http.MethodGet, id+locksPath, q, nil)
+
+		var page struct {
+			Value []json.RawMessage `json:"value"`
+		}
+
+		if rec.Code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &page) == nil && len(page.Value) > 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // deleteUndeclared removes the group's resources that the deployment tree
 // (the template and every nested or linked deployment) does not declare, and
 // records each as a Delete operation. A resource that cannot go yet (another
 // one still uses it) is retried after the others. A resource a lock protects
-// is kept and not attempted, as the deployment-modes page says complete mode
-// does not delete locked resources; what-if reports it as Ignore.
-func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *armdeployments.Deployment) {
+// is kept, as the deployment-modes page says complete mode does not delete
+// locked resources; what-if reports it as Ignore.
+func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *driver.Deployment) {
 	tree := h.flatten(r, p, 0)
 
-	var pending []groupResource
-
-	for _, g := range undeclared(h.groupResources(r, rt), h.declaredIDs(tree)) {
-		if !h.isLocked(g.ID) {
-			pending = append(pending, g)
-		}
-	}
+	pending := undeclared(h.groupResources(r, rt), h.declaredIDs(tree))
 
 	for len(pending) > 0 {
 		var retry []groupResource
 
-		var failures []armdeployments.Operation
+		var failures []driver.Operation
 
 		for _, g := range pending {
 			op := h.deleteResource(r, rt, g, apiVersionFor(g.Type, tree))
 
 			switch {
 			case op.ErrorCode == codeScopeLocked:
-				// Kept, as a pre-checked locked resource is; reached only
-				// when no lock check is installed.
+				// Kept: the locks stage refused the delete.
 			case op.State == stateFailed:
 				retry = append(retry, g)
 				failures = append(failures, op)
@@ -129,10 +145,10 @@ func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *a
 	}
 }
 
-func (*Handler) recordDeleteFailures(d *armdeployments.Deployment, failures []armdeployments.Operation) {
+func (*Handler) recordDeleteFailures(d *driver.Deployment, failures []driver.Operation) {
 	for i := range failures {
 		d.Operations = append(d.Operations, failures[i])
-		d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{
+		d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{
 			Code: failures[i].ErrorCode, Message: failures[i].ErrorMessage, Target: failures[i].ResourceID,
 		})
 	}
@@ -140,10 +156,10 @@ func (*Handler) recordDeleteFailures(d *armdeployments.Deployment, failures []ar
 	d.ErrorCode, d.ErrorMessage = codeDeploymentFailed, failedMessage
 }
 
-func (h *Handler) deleteResource(r *http.Request, rt *route, g groupResource, apiVersion string) armdeployments.Operation {
+func (h *Handler) deleteResource(r *http.Request, rt *route, g groupResource, apiVersion string) driver.Operation {
 	started := h.now()
 
-	op := armdeployments.Operation{
+	op := driver.Operation{
 		ProvisioningOperation: provisioningDelete,
 		OperationID:           operationID(rt, "delete:"+g.ID),
 		ResourceID:            g.ID,

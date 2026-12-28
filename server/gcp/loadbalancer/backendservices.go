@@ -193,7 +193,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 	tags := backendServiceTags(req)
 
 	for _, keep := range []string{
-		bsCreationTag, bsNameTag, bsScopeTag, bsNetworkTag, bsSchemeTag, bsGenerationTag,
+		bsNameTag, bsScopeTag, bsNetworkTag, bsSchemeTag, bsGenerationTag,
 		bsSignedURLKeysTag, bsSecurityPolicyTag, bsEdgePolicyTag,
 	} {
 		if v := tg.Tags[keep]; v != "" {
@@ -253,8 +253,7 @@ func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, resourceBackendServices, rp.ResourceName, rp.Action)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value

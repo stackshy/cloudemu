@@ -15,6 +15,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mdbprovider "github.com/stackshy/cloudemu/v2/providers/aws/memorydb"
 	mdbserver "github.com/stackshy/cloudemu/v2/server/aws/memorydb"
 )
@@ -585,14 +586,14 @@ func TestHandlerMatches(t *testing.T) {
 	yes := httptest.NewRequest(http.MethodPost, "/", nil)
 	yes.Header.Set("X-Amz-Target", "AmazonMemoryDB.CreateCluster")
 
-	if !h.Matches(yes) {
+	if !servetest.Claims(h, yes) {
 		t.Fatal("expected Matches to claim an AmazonMemoryDB target")
 	}
 
 	no := httptest.NewRequest(http.MethodPost, "/", nil)
 	no.Header.Set("X-Amz-Target", "AmazonElastiCache.CreateCacheCluster")
 
-	if h.Matches(no) {
+	if servetest.Claims(h, no) {
 		t.Fatal("expected Matches to reject a non-MemoryDB target")
 	}
 }

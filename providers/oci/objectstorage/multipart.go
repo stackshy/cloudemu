@@ -2,10 +2,15 @@ package objectstorage
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
+	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -15,19 +20,10 @@ const (
 	maxPartNumber = 10000
 )
 
-// MultipartUploadSpec is a multipart upload to create, with the OCI-only
-// fields the portable CreateMultipartUpload has no room for.
-type MultipartUploadSpec struct {
-	Object      string
-	ContentType string
-	StorageTier string
-	Metadata    map[string]string
-}
-
 func (m *Mock) CreateMultipartUpload(
 	ctx context.Context, bucket, key, contentType string,
 ) (*driver.MultipartUpload, error) {
-	return m.CreateMultipartUploadWith(ctx, bucket, MultipartUploadSpec{
+	return m.CreateMultipartUploadWith(ctx, bucket, driver.OCIMultipartUploadSpec{
 		Object: key, ContentType: contentType,
 	})
 }
@@ -35,7 +31,7 @@ func (m *Mock) CreateMultipartUpload(
 // CreateMultipartUploadWith starts a multipart upload carrying OCI's storage
 // tier and user metadata.
 func (m *Mock) CreateMultipartUploadWith(
-	_ context.Context, bucket string, spec MultipartUploadSpec,
+	_ context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
 ) (*driver.MultipartUpload, error) {
 	if spec.Object == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "object name cannot be empty")
@@ -60,9 +56,9 @@ func (m *Mock) CreateMultipartUploadWith(
 		id:          uploadID,
 		object:      spec.Object,
 		contentType: orDefault(spec.ContentType, "application/octet-stream"),
-		metadata:    cloneMeta(spec.Metadata),
+		metadata:    maps.Clone(spec.Metadata),
 		storageTier: orDefault(spec.StorageTier, bkt.StorageTier),
-		parts:       make(map[int][]byte),
+		parts:       memstore.New[[]byte](memstore.WithCounter(m.writes)),
 		timeCreated: now,
 	})
 
@@ -87,12 +83,16 @@ func (m *Mock) UploadPart(
 		return nil, err
 	}
 
-	mp.parts[partNumber] = cloneBytes(data)
+	mp.parts.Set(partKey(partNumber), cloneBytes(data))
 
 	return &driver.UploadPart{
 		PartNumber: partNumber, ETag: objectETag(data), Size: int64(len(data)),
 	}, nil
 }
+
+// partKey is the key of a part in its upload's store. The padding keeps the
+// keys in part-number order.
+func partKey(partNumber int) string { return fmt.Sprintf("%05d", partNumber) }
 
 // ListParts returns the parts buffered so far, ordered by part number.
 func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]driver.UploadPart, error) {
@@ -104,18 +104,17 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 		return nil, err
 	}
 
-	nums := make([]int, 0, len(mp.parts))
-	for n := range mp.parts {
-		nums = append(nums, n)
-	}
+	parts := mp.parts.All()
+	out := make([]driver.UploadPart, 0, len(parts))
 
-	sort.Ints(nums)
+	for _, key := range slices.Sorted(maps.Keys(parts)) {
+		n, err := strconv.Atoi(key)
+		if err != nil {
+			return nil, err
+		}
 
-	out := make([]driver.UploadPart, 0, len(nums))
-
-	for _, n := range nums {
 		out = append(out, driver.UploadPart{
-			PartNumber: n, ETag: objectETag(mp.parts[n]), Size: int64(len(mp.parts[n])),
+			PartNumber: n, ETag: objectETag(parts[key]), Size: int64(len(parts[key])),
 		})
 	}
 
@@ -131,37 +130,59 @@ func (m *Mock) CompleteMultipartUpload(
 		return cerrors.New(cerrors.InvalidArgument, "partsToCommit cannot be empty")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
 
-	bkt, err := m.bucketLocked(bucket)
+	bkt, obj, err := m.planCommit(bucket, key, uploadID, parts)
 	if err != nil {
 		return err
 	}
 
-	mp, ok := bkt.multiparts.Get(uploadID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "upload %q not found in bucket %q", uploadID, bucket)
+	// Parts stay on the heap until the upload commits; only the assembled
+	// object reaches the engine.
+	if err := m.offload(ctx, bucket, obj); err != nil {
+		return err
 	}
 
-	if key != "" && key != mp.object {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"upload %q is for object %q, not %q", uploadID, mp.object, key)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	storeObjectLocked(bkt, obj)
+	bkt.multiparts.Delete(uploadID)
+
+	return nil
+}
+
+// planCommit assembles the object an upload commits to.
+func (m *Mock) planCommit(
+	bucket, key, uploadID string, parts []driver.UploadPart,
+) (*bucketData, *objectData, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err := m.bucketLocked(bucket)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	mp, err := m.uploadLocked(bucket, key, uploadID)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	data, partsMD5, err := assembleParts(mp, parts)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	if err := retentionBlocksLocked(bkt, mp.object, m.opts.Clock.Now()); err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	now := m.now()
 	obj := &objectData{
 		Name:         mp.object,
-		Data:         data,
+		Data:         memstore.NewBody(data),
 		Size:         int64(len(data)),
 		ContentType:  mp.contentType,
 		ContentMD5:   contentMD5(data),
@@ -169,20 +190,12 @@ func (m *Mock) CompleteMultipartUpload(
 		ETag:         newETag(),
 		TimeCreated:  now,
 		TimeModified: now,
-		Metadata:     cloneMeta(mp.metadata),
+		Metadata:     maps.Clone(mp.metadata),
 		StorageTier:  mp.storageTier,
 	}
-	storeObjectLocked(bkt, obj)
+	stampVersionLocked(bkt, obj)
 
-	// Parts stay on the heap until the upload commits; only the assembled
-	// object reaches the engine.
-	if err := m.offloadLocked(ctx, bkt, bucket, obj); err != nil {
-		return err
-	}
-
-	bkt.multiparts.Delete(uploadID)
-
-	return nil
+	return bkt, obj, nil
 }
 
 // assembleParts concatenates the named parts in ascending part-number order,
@@ -199,7 +212,7 @@ func assembleParts(mp *multipartUpload, parts []driver.UploadPart) (data []byte,
 			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "part %d is listed more than once", p.PartNumber)
 		}
 
-		buf, exists := mp.parts[p.PartNumber]
+		buf, exists := mp.parts.Get(partKey(p.PartNumber))
 		if !exists {
 			return nil, "", cerrors.Newf(cerrors.InvalidArgument, "part %d was never uploaded to %q", p.PartNumber, mp.id)
 		}

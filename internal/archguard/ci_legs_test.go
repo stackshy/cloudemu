@@ -80,8 +80,8 @@ const (
 	terraformLegName  = "Terraform (${{ matrix.leg }})"
 	buildJobName      = "Build"
 	nightlyJobName    = "Real-user nightly (${{ matrix.leg }})"
-	raceJobName       = "Race"
-	nightlyRaceRun    = "go test -race -count=1 -timeout 40m ./..."
+	raceJobName       = "Race (${{ matrix.shard }}/${{ strategy.job-total }})"
+	nightlyRaceRun    = "go test -race -count=1 -timeout 40m $tree"
 	changesJobName    = "Detect changes"
 	ratchetJobName    = "Ratchets"
 	serveGuards       = "guards" // CLOUDEMU_SERVE value: serve starts only for guards
@@ -90,7 +90,7 @@ const (
 )
 
 // terraformClouds are the clouds whose Terraform legs run on every PR
-// (owner decision 17: OCI too, so every cloud is proven on each PR).
+// (OCI too, so every cloud is proven on each PR).
 func terraformClouds() []string { return []string{"aws", "azure", "gcp", "k8s", "oci"} }
 
 // fixedSkipMarkers are the only skip reasons servetest may print.
@@ -107,8 +107,8 @@ const realUserTestDir = "cmd/cloudemu/"
 // in binary and image mode. Every go test step of the Real-user, Terraform
 // and nightly jobs runs go test -json into a file and then runcheck on it
 // (parseJSONStep), which fails the step on any skip other than another leg
-// or another mode and on fewer rows than rows.txt lists for the step and
-// leg; the binary and image steps run every test of their packages (no -run,
+// or another mode and unless exactly the rows listed for the step and leg
+// ran; the binary and image steps run every test of their packages (no -run,
 // -skip or -short). The "Real-user (Docker)" gate needs the matrix; the Test
 // job starts serve only for guards (CLOUDEMU_SERVE=guards); every skip
 // servetest prints carries one of the fixed markers; no job, step or check is
@@ -471,14 +471,14 @@ func checkLegs(j ciJob, legs []string, imageID string) []string {
 }
 
 // checkKubectlStep wants real kubectl and oc, required (a missing one fails
-// the step), over the kubectl-tagged tests of providers/kubernetes, in the
+// the step), over the kubectl-tagged tests of server/kubernetes, in the
 // other leg only.
 func checkKubectlStep(st ciStep) []string {
 	tools := strings.Split(st.Env["CLOUDEMU_REQUIRE_TOOLS"], ",")
 
 	if strings.TrimSpace(st.If) != "matrix.leg == 'other'" || !strings.Contains(st.Run, "-tags kubectl") ||
-		!strings.Contains(st.Run, "./providers/kubernetes") || !slices.Contains(tools, "kubectl") || !slices.Contains(tools, "oc") {
-		return []string{fmt.Sprintf("kubectl step %q must run go test -tags kubectl ./providers/kubernetes in the other leg "+
+		!strings.Contains(st.Run, "./server/kubernetes") || !slices.Contains(tools, "kubectl") || !slices.Contains(tools, "oc") {
+		return []string{fmt.Sprintf("kubectl step %q must run go test -tags kubectl ./server/kubernetes in the other leg "+
 			"with CLOUDEMU_REQUIRE_TOOLS=kubectl,oc", st.Name)}
 	}
 
@@ -601,7 +601,7 @@ func checkEngineStep(st ciStep) []string {
 
 // realUserTFFixtures are the Terraform fixtures each Real-user leg runs on
 // the image, as the step's -run alternation: every cloud's core fixture, and
-// the other leg runs the Kubernetes and the OCI ones (owner decision 17).
+// the other leg runs the Kubernetes and the OCI ones.
 func realUserTFFixtures() map[string]string {
 	return map[string]string{"aws": "core-services", "azure": "azure-core", "gcp": "gcp-core", "other": "k8s-core|oci-core"}
 }
@@ -653,9 +653,21 @@ func showsFailedTests(st ciStep) bool {
 	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
 }
 
-// checkRatchetCI wants the Ratchets job to run TestGuardRatchetsOnlyShrink
-// on every event, with CLOUDEMU_RATCHET_BASE set and a full-history checkout
-// that has the base branch's ratchet files.
+// ratchetBaseRef is the revision the Ratchets job compares with: the base
+// branch of a pull request, development for a dispatch run on any branch but
+// master, and else the branch itself. A dispatch run that compared its branch
+// with itself would pass with lines the pull request then fails on.
+const ratchetBaseRef = "origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && " +
+	"github.ref_name != 'master' && 'development') || github.ref_name }}"
+
+// ratchetRun is the command that runs the guards of baseGuards.
+func ratchetRun() string {
+	return "go test -count=1 -run '^(" + strings.Join(baseGuards(), "|") + ")$' ./internal/archguard"
+}
+
+// checkRatchetCI wants the Ratchets job to run every guard of baseGuards on
+// every event, with CLOUDEMU_RATCHET_BASE set to ratchetBaseRef and a
+// full-history checkout that has the base branch's files.
 func checkRatchetCI(wf ciWorkflow) []string {
 	id := jobByName(wf, ratchetJobName)
 	if id == "" {
@@ -677,11 +689,9 @@ func checkRatchetCI(wf ciWorkflow) []string {
 	}
 
 	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
-		return strings.Contains(st.Run, "go test -count=1") && strings.Contains(st.Run, "TestGuardRatchetsOnlyShrink") &&
-			strings.Contains(st.Run, "TestGuardRowFloorsOnlyRise") && (st.Env[envRatchetBase] != "" || j.Env[envRatchetBase] != "")
+		return strings.TrimSpace(st.Run) == ratchetRun() && st.Env[envRatchetBase] == ratchetBaseRef
 	}) {
-		out = append(out, fmt.Sprintf("%q must run go test -count=1 -run TestGuardRatchetsOnlyShrink and TestGuardRowFloorsOnlyRise with %s set",
-			ratchetJobName, envRatchetBase))
+		out = append(out, fmt.Sprintf("%q must run %s with %s set to %s", ratchetJobName, ratchetRun(), envRatchetBase, ratchetBaseRef))
 	}
 
 	return out
@@ -742,6 +752,14 @@ func checkLintPinned(wf ciWorkflow) []string {
 // lintRun matches a golangci-lint run command, quoted binary path or not.
 var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
+// lintCommand is the one way CI runs golangci-lint: every package, every
+// finding of the lines the pull request changes, and a failing exit code.
+// lintBaseRef is the base branch it gets in BASE_REF.
+const (
+	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=9m --new-from-rev="origin/${BASE_REF:-development}" ./...`
+	lintBaseRef = "${{ github.base_ref }}"
+)
+
 // realUserPackages are the packages a Real-user mode step runs whole.
 const realUserPackages = "./cmd/cloudemu ./internal/servetest"
 
@@ -784,7 +802,7 @@ func testJobStartsOnlyGuards(wf ciWorkflow) bool {
 // reportOnly matches a command list that turns a failure into a pass.
 var reportOnly = regexp.MustCompile(`\|\|\s*(echo|true|:)\b`)
 
-// checkFailsThePR finds report-only settings: owner decision 10 says every
+// checkFailsThePR finds report-only settings: every
 // check fails the PR, so no job or step of the workflow may have
 // continue-on-error or end a failing command with || echo, || true or || :.
 func checkFailsThePR(wf ciWorkflow, imageID string) []string {
@@ -793,8 +811,9 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	for id, j := range wf.Jobs {
 		for _, st := range j.Steps {
 			lint := lintRun.MatchString(st.Run)
-			if lint && (!strings.Contains(st.Run, "--new-from-rev") || strings.Contains(st.Run, "||")) {
-				out = append(out, fmt.Sprintf("%s: step %q must run golangci-lint --new-from-rev and fail on findings", id, st.Name))
+			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE_REF"] != lintBaseRef) {
+				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE_REF set to %s: other flags or packages would let "+
+					"findings pass", id, st.Name, lintCommand, lintBaseRef))
 			}
 
 			if truthy(st.ContinueOnError) || reportOnly.MatchString(st.Run) {
@@ -805,6 +824,12 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 		if truthy(j.ContinueOnError) {
 			out = append(out, fmt.Sprintf("%s: job %q has continue-on-error", id, j.Name))
 		}
+	}
+
+	if !slices.ContainsFunc(wf.Jobs[jobByName(wf, "Lint")].Steps, func(st ciStep) bool {
+		return lintRun.MatchString(st.Run) && st.WorkingDirectory == ""
+	}) {
+		out = append(out, "the Lint job must lint the root module, from the root of the repository")
 	}
 
 	if !strings.Contains(runs(wf.Jobs[jobByName(wf, "Format")]), `test -z "$unformatted"`) {
@@ -1099,7 +1124,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "default shell"},
 		"contrib-server-report-only": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (server)", func(j *ciJob) {
-				editRunSteps(j, "go test -count=1 ./...", func(st *ciStep) { st.Run += " || echo advisory" })
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run += " || echo advisory" })
 			})
 		}, "report-only"},
 		"binary-step-off": {func(wf *ciWorkflow) {
@@ -1113,12 +1138,32 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "report-only"},
 		"lint-report-only": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) { editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run += " || echo warn" }) })
-		}, "fail on findings"},
+		}, "must run exactly"},
+		"lint-exit-zero": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " --issues-exit-code=0 ./...", 1) })
+			})
+		}, "must run exactly"},
+		"lint-one-directory": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, " ./...", " ./server/...", 1) })
+			})
+		}, "must run exactly"},
+		"lint-own-base": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE_REF": "${{ github.head_ref }}"} })
+			})
+		}, "with BASE_REF set to"},
+		"lint-other-module": {func(wf *ciWorkflow) {
+			editJob(wf, "Lint", func(j *ciJob) {
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.WorkingDirectory = "examples" })
+			})
+		}, "must lint the root module"},
 		"contrib-lint-old-code": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Run = strings.Replace(st.Run, "--new-from-rev", "--fast", 1) })
 			})
-		}, "golangci-lint --new-from-rev"},
+		}, "must run exactly"},
 		"format-continue": {func(wf *ciWorkflow) {
 			editJob(wf, "Format", func(j *ciJob) { editRunSteps(j, "gofmt", func(st *ciStep) { st.ContinueOnError = true }) })
 		}, "report-only"},
@@ -1333,6 +1378,11 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "use versions [v2.15.0 v2.16.0]"},
 		"ratchets-missing": {func(wf *ciWorkflow) { editJob(wf, ratchetJobName, func(j *ciJob) { j.Name = "Ratchet" }) },
 			"no job named \"Ratchets\""},
+		"ratchets-guard-dropped": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "TestGuardGuardsOnlyGrow|", "", 1) })
+			})
+		}, "must run go test -count=1 -run"},
 		"ratchets-shallow": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) {
 				for i := range j.Steps {
@@ -1343,6 +1393,13 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"ratchets-no-base": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.Env = nil }) })
 		}, "with CLOUDEMU_RATCHET_BASE set"},
+		"ratchets-own-branch": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Env = map[string]string{envRatchetBase: "origin/${{ github.base_ref || github.ref_name }}"}
+				})
+			})
+		}, "with CLOUDEMU_RATCHET_BASE set to origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch'"},
 		"ratchets-docs-only": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) { j.If = "needs.changes.outputs.root != 'false'" })
 		}, "must run on every event"},

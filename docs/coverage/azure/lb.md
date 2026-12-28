@@ -40,9 +40,10 @@ AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure
 | `CreateOrUpdateAzureLoadBalancer` |  |
 | `DeleteAzureLBBackendPool` | DeleteAzureLBBackendPool removes a single backend pool by name, leaving |
 | `DeleteAzureLBNatRule` | DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving |
-| `DeleteAzureLoadBalancer` |  |
+| `DeleteAzureLoadBalancer` | DeleteAzureLoadBalancer removes the load balancer. While a network |
 | `GetAzureLoadBalancer` |  |
 | `ListAzureLoadBalancers` |  |
+| `PurgeAzureLoadBalancer` | PurgeAzureLoadBalancer removes the load balancer even while a network |
 | `UpsertAzureLBBackendPool` | UpsertAzureLBBackendPool adds poolName to the load balancer's backend |
 | `UpsertAzureLBNatRule` | UpsertAzureLBNatRule creates or replaces a single inbound NAT rule by |
 

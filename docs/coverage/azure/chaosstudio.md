@@ -7,14 +7,14 @@ provider-native `chaosstudio` wire service (Azure-only) · no portable driver ·
 
 | Operation | Description |
 | --- | --- |
-| `ARMID` |  |
 | `CreateOrUpdate` |  |
 | `Delete` |  |
 | `DiscoverExperiments` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

@@ -113,7 +113,7 @@ func TestAdvancedResourceReferences(t *testing.T) {
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	_, err = m.DeleteEventarcResource(ctx, ref(driver.EventarcEnrollment, "e"), "stale", false)
-	assert.True(t, cerrors.IsFailedPrecondition(err))
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
 
 	_, err = m.DeleteEventarcResource(ctx, ref(driver.EventarcEnrollment, "e"), updated.Etag, false)
 	require.NoError(t, err)

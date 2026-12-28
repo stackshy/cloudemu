@@ -6,13 +6,13 @@ import (
 )
 
 // TagFunction adds or overwrites tags on a function (Lambda TagResource).
-func (m *Mock) TagFunction(ctx context.Context, name string, tags map[string]string) error {
+func (m *Mock) TagFunction(_ context.Context, name string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	// Real Lambda rejects TagResource while an update is InProgress.
@@ -33,13 +33,13 @@ func (m *Mock) TagFunction(ctx context.Context, name string, tags map[string]str
 }
 
 // UntagFunction removes tags by key from a function (Lambda UntagResource).
-func (m *Mock) UntagFunction(ctx context.Context, name string, keys []string) error {
+func (m *Mock) UntagFunction(_ context.Context, name string, keys []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	next := maps.Clone(fd.info.Tags)
@@ -55,10 +55,10 @@ func (m *Mock) UntagFunction(ctx context.Context, name string, keys []string) er
 }
 
 // ListFunctionTags returns a function's tags (Lambda ListTags).
-func (m *Mock) ListFunctionTags(ctx context.Context, name string) (map[string]string, error) {
+func (m *Mock) ListFunctionTags(_ context.Context, name string) (map[string]string, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	return maps.Clone(fd.info.Tags), nil

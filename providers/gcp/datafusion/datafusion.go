@@ -7,16 +7,16 @@ package datafusion
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ dfdriver.DataFusion = (*Mock)(nil)
@@ -28,19 +28,26 @@ const instancesColl = "instances"
 type Mock struct {
 	mu sync.RWMutex
 
-	instances  *memstore.Store[dfdriver.Resource]
-	operations *memstore.Store[dfdriver.Operation]
+	instances *memstore.Store[dfdriver.Resource]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Data Fusion mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:  memstore.New[dfdriver.Resource](),
-		operations: memstore.New[dfdriver.Operation](),
-		opts:       opts,
+		writes:    writes,
+		instances: memstore.New[dfdriver.Resource](counted),
+		opts:      opts,
+		ops:       ops,
 	}
 }
 
@@ -49,19 +56,24 @@ func instanceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/" + instancesColl + "/" + id
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *dfdriver.Operation {
-	scope := "projects/" + project + "/locations/" + location
-	op := dfdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
+// holds the write lock.
+func (m *Mock) newOp(
+	project, location, opType, target string, res *dfdriver.Resource,
+) (*dfdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, dfdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *dfdriver.Operation {
+	return &dfdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // CreateInstance provisions a new instance. It settles synchronously to ACTIVE
@@ -94,12 +106,16 @@ func (m *Mock) CreateInstance(_ context.Context, cfg *dfdriver.Config) (
 		State:      dfdriver.StateActive,
 		CreateTime: now,
 		UpdateTime: now,
-		Fields:     cloneRawMap(cfg.Fields),
+		Fields:     cfg.Fields,
 	}
-	m.instances.Set(key, res)
+	m.instances.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -114,7 +130,7 @@ func (m *Mock) GetInstance(_ context.Context, project, location, id string) (*df
 		return nil, notFoundErr(project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -131,7 +147,7 @@ func (m *Mock) ListInstances(_ context.Context, project, location string) ([]dfd
 	for i := range all {
 		key := instanceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -154,12 +170,17 @@ func (m *Mock) PatchInstance(_ context.Context, cfg *dfdriver.Config, mask []str
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.instances.Set(key, r)
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -176,7 +197,7 @@ func (m *Mock) DeleteInstance(_ context.Context, project, location, id string) (
 
 	m.instances.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // RestartInstance runs an ACTIVE instance through RESTARTING back to ACTIVE. A
@@ -206,8 +227,12 @@ func (m *Mock) RestartInstance(_ context.Context, project, location, id string) 
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.instances.Set(key, r)
 
-	op := m.newOp(project, location, "restart", key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(project, location, "restart", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -225,6 +250,8 @@ func restartAllowed(state string) error {
 }
 
 // Owns reports whether this store holds the named instance.
+//
+//cloudemu:nointercept route probe
 func (m *Mock) Owns(project, location, id string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -233,6 +260,8 @@ func (m *Mock) Owns(project, location, id string) bool {
 }
 
 // OwnsAnyIn reports whether this store holds any instance in the scope.
+//
+//cloudemu:nointercept route probe
 func (m *Mock) OwnsAnyIn(project, location string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -247,25 +276,51 @@ func (m *Mock) OwnsAnyIn(project, location string) bool {
 	return false
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*dfdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &dfdriver.Operation{Name: name, Done: true}, nil
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*dfdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, dfdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name, as
 // real Data Fusion does for a verb on a missing instance.
 func notFoundErr(project, location, id string) error {
 	return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceName(project, location, id))
+}
+
+// applyMask folds the masked top-level body fields from desired into the stored
+// resource. A mask path's first segment names the top-level field to replace; a
+// masked field absent from desired is deleted. An empty mask replaces every
+// field present in desired (lenient full-body update).
+func applyMask(r *dfdriver.Resource, desired map[string]json.RawMessage, mask []string) {
+	if r.Fields == nil {
+		r.Fields = map[string]json.RawMessage{}
+	}
+
+	if len(mask) == 0 {
+		for k, v := range desired {
+			r.Fields[k] = append(json.RawMessage(nil), v...)
+		}
+
+		return
+	}
+
+	for _, path := range mask {
+		field := path
+		if i := strings.IndexByte(path, '.'); i >= 0 {
+			field = path[:i]
+		}
+
+		if v, ok := desired[field]; ok {
+			r.Fields[field] = append(json.RawMessage(nil), v...)
+			continue
+		}
+
+		delete(r.Fields, field)
+	}
 }

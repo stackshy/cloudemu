@@ -116,6 +116,12 @@ func writeProxyResponse(w http.ResponseWriter, resp *driver.ProxyResponse) {
 		}
 	}
 
+	// API Gateway names JSON when the integration names no type. Without a name
+	// net/http guesses one, and a body that repeats the request can look like HTML.
+	if resp.Body != "" && w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
+	}
+
 	status := resp.StatusCode
 	if status == 0 {
 		status = http.StatusOK

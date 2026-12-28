@@ -140,7 +140,7 @@ func (h *Handler) checkContainerLease(w http.ResponseWriter, r *http.Request, co
 func (h *Handler) writeContainerETag(w http.ResponseWriter, r *http.Request, container string) {
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 }
 
 // writeLeaseHeaders emits x-ms-lease-status/state/duration on Get Blob and Get

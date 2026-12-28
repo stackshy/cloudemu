@@ -22,7 +22,7 @@ type retentionStore interface {
 // patch). A nil block leaves the policy untouched (GCS merge-patch semantics; a
 // JSON null also decodes to nil, so removal-by-null is not distinguishable and
 // is a known limitation). A shorten/remove of a locked policy returns the
-// backing *GCSImmutableError.
+// backing GCSReasonRetentionPolicyNotMet.
 func (h *Handler) applyRetention(ctx context.Context, bucket string, rp *retentionPolicy) error {
 	if h.retention == nil || rp == nil {
 		return nil
@@ -70,7 +70,7 @@ func (h *Handler) lockRetentionPolicy(w http.ResponseWriter, r *http.Request, bu
 	}
 
 	if err := h.retention.LockBucketRetentionPolicyGCS(r.Context(), bucket); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 

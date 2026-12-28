@@ -37,8 +37,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	notifprovider "github.com/stackshy/cloudemu/v2/providers/oci/notifications"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -82,70 +81,63 @@ const maxPathSegments = 5
 // *providers/oci/notifications.Mock satisfies it; any driver that does not is
 // served 501 for every path this handler claims.
 type Extras interface {
-	TopicDetails(id string) (notifprovider.TopicDetails, bool)
+	TopicDetails(id string) (notifdriver.OCITopicDetails, bool)
 	UpdateTopicIfMatch(
 		ctx context.Context, cfg notifdriver.TopicConfig, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
 	UpdateTopicAttributes(
 		ctx context.Context, id string, description *string, tags map[string]string, ifMatch string,
 	) (*notifdriver.TopicInfo, error)
-	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) error
+	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*notifdriver.TopicInfo, error)
 
 	CreateSubscription(
-		ctx context.Context, spec notifprovider.SubscriptionSpec,
-	) (*notifprovider.Subscription, error)
-	GetSubscription(ctx context.Context, id string) (*notifprovider.Subscription, error)
-	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]notifprovider.Subscription, error)
+		ctx context.Context, spec notifdriver.OCISubscriptionSpec,
+	) (*notifdriver.OCISubscription, error)
+	GetSubscription(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
+	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]notifdriver.OCISubscription, error)
 	UpdateSubscription(
-		ctx context.Context, id string, patch notifprovider.SubscriptionPatch,
-	) (*notifprovider.Subscription, error)
-	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*notifprovider.ConfirmationResult, error)
+		ctx context.Context, id string, patch notifdriver.OCISubscriptionPatch,
+	) (*notifdriver.OCISubscription, error)
+	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*notifdriver.OCIConfirmationResult, error)
 	UnsubscribeByToken(ctx context.Context, id, token, protocol string) error
-	ResendSubscriptionConfirmation(ctx context.Context, id string) (*notifprovider.Subscription, error)
+	ResendSubscriptionConfirmation(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
 	ChangeSubscriptionCompartment(ctx context.Context, id, compartmentID, ifMatch string) error
 	DeleteSubscription(ctx context.Context, id, ifMatch string) error
 
 	PublishMessage(
-		ctx context.Context, topicID string, spec notifprovider.MessageSpec,
-	) (*notifprovider.Message, error)
+		ctx context.Context, topicID string, spec notifdriver.OCIMessageSpec,
+	) (*notifdriver.OCIMessage, error)
 }
 
 // Handler serves OCI Notifications against a notification driver.
 type Handler struct {
 	notif  notifdriver.Notification
 	extras Extras
-	work   *workrequest.Store
-	// compartmentExists reports whether a compartment OCID exists. It is nil
+	// checkCompartment fails when a compartment OCID does not exist. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
 	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
+	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns a Notifications handler. work records the asynchronous topic
 // delete; a nil store leaves that path unserved.
-func New(n notifdriver.Notification, work *workrequest.Store) *Handler {
+func New(n notifdriver.Notification) *Handler {
 	extras, _ := n.(Extras)
 
-	return &Handler{notif: n, extras: extras, work: work}
+	return &Handler{notif: n, extras: extras}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a create or move
 // into a compartment that does not exist is rejected with 404
 // NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
 // skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
+func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
 
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
+// requireCompartment reports whether compartmentID exists; if not, or if the
+// check itself fails, it writes the error and returns false. A nil checker
+// allows the request.
 func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Notifications path.
@@ -156,16 +148,17 @@ type route struct {
 	Action     string
 }
 
-// Matches claims the two ONS collections under /20181201, and nothing else
-// sharing that prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	return rt.Collection == segTopics || rt.Collection == segSubscriptions
+// Routes declares the two ONS collections under /20181201, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocirest.OCI, []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTopics + "/{id?}/{sub?}/{action?}"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segSubscriptions + "/{id?}/{sub?}/{action?}"}},
+	})
 }
+
+// routeService is the OCI service the notification routes belong to.
+const routeService = "ons"
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +237,7 @@ func refuseDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags)
 // into ONS's 412 NoEtagMatch. The provider compares the etag under the same
 // lock as the write, so exactly one of several racing writers wins.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, notifprovider.ErrNoEtagMatch) {
+	if errors.Is(err, notifdriver.ErrOCINoEtagMatch) {
 		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
 		return
 	}

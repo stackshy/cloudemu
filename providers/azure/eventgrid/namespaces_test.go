@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,7 +130,7 @@ func TestNamespaceLifecycleAndKeys(t *testing.T) {
 	_, _, err = m.PutNamespaceTopic(nsSub, nsRG, "missing", "orders", nil)
 	require.Error(t, err)
 
-	require.NoError(t, m.PurgeResourceGroup(context.Background(), nsSub, nsRG))
+	require.NoError(t, m.Purge(context.Background(), scope.Scope{Subscription: nsSub, ResourceGroup: nsRG}))
 	assert.Empty(t, m.ListNamespaces(nsSub, ""))
 }
 
@@ -137,7 +140,7 @@ func TestNamespaceSnapshotRoundTrip(t *testing.T) {
 	newNamespaceStack(t, src, `{}`)
 	publishTypes(t, src, "a")
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()

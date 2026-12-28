@@ -34,7 +34,8 @@ type AdminTarget struct{ Endpoint, Token string }
 // EnsureAzureSubscription returns once GET /subscriptions/{id} on the ARM
 // endpoint answers 200. A 404 SubscriptionNotFound is followed by one seed
 // request {"azureSubscriptions":[id]} to the admin endpoint and a second GET.
-// With a zero AdminTarget a missing subscription is an error naming the id.
+// With a zero AdminTarget a missing subscription is an error naming the id; a
+// server in this process gets its ids from config.WithAzureSubscriptions.
 // hc is the client that trusts the emulator's certificate; it is used for the
 // admin request too.
 func EnsureAzureSubscription(ctx context.Context, armEndpoint string, hc *http.Client, admin AdminTarget, id string) error {

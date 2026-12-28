@@ -229,20 +229,6 @@ func (m *Mock) accessEntryARN(c *eksdriver.Cluster, p principal) string {
 		"access-entry/"+c.Name+"/"+p.kind+"/"+p.account+"/"+p.name()+"/"+newUpdateID())
 }
 
-func copyAccessEntry(e *eksdriver.AccessEntry) *eksdriver.AccessEntry {
-	out := *e
-	out.KubernetesGroups = copyStrings(e.KubernetesGroups)
-	out.Tags = copyTags(e.Tags)
-	out.Policies = make([]eksdriver.AssociatedAccessPolicy, len(e.Policies))
-
-	for i, p := range e.Policies {
-		p.AccessScope.Namespaces = copyStrings(p.AccessScope.Namespaces)
-		out.Policies[i] = p
-	}
-
-	return &out
-}
-
 // CreateAccessEntry creates an access entry for one IAM principal.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
@@ -268,7 +254,9 @@ func (m *Mock) CreateAccessEntry(_ context.Context, cfg eksdriver.AccessEntryCon
 	if existing, ok := m.accessEntries.Get(key); ok {
 		// A retry with the same client token returns the entry it made.
 		if cfg.ClientRequestToken != "" && existing.ClientRequestToken == cfg.ClientRequestToken {
-			return copyAccessEntry(&existing), nil
+			out := existing.Clone()
+
+			return &out, nil
 		}
 
 		return nil, cerrors.New(cerrors.AlreadyExists, msgEntryInUse)
@@ -299,7 +287,9 @@ func (m *Mock) CreateAccessEntry(_ context.Context, cfg eksdriver.AccessEntryCon
 
 	m.accessEntries.Set(key, entry)
 
-	return copyAccessEntry(&entry), nil
+	out := entry.Clone()
+
+	return &out, nil
 }
 
 // DescribeAccessEntry returns one access entry.
@@ -312,7 +302,9 @@ func (m *Mock) DescribeAccessEntry(_ context.Context, clusterName, principalArn 
 		return nil, err
 	}
 
-	return copyAccessEntry(&e), nil
+	out := e.Clone()
+
+	return &out, nil
 }
 
 // ListAccessEntries returns the principal ARNs of a cluster's access entries.
@@ -369,7 +361,9 @@ func (m *Mock) UpdateAccessEntry(_ context.Context, upd eksdriver.AccessEntryUpd
 	e.ModifiedAt = m.opts.Clock.Now().UTC()
 	m.accessEntries.Set(accessEntryKey(e.ClusterName, e.PrincipalArn), e)
 
-	return copyAccessEntry(&e), nil
+	out := e.Clone()
+
+	return &out, nil
 }
 
 func validateEntryUpdate(e *eksdriver.AccessEntry, upd eksdriver.AccessEntryUpdate) error {
@@ -471,14 +465,18 @@ func (m *Mock) AssociateAccessPolicy(
 		ModifiedAt:   now,
 	}
 
-	if i := policyIndex(e.Policies, policyArn); i >= 0 {
-		assoc.AssociatedAt = e.Policies[i].AssociatedAt
-		e.Policies[i] = assoc
-	} else {
-		e.Policies = append(e.Policies, assoc)
-	}
+	if _, err := m.accessEntries.Mutate(accessEntryKey(clusterName, principalArn), func(e *eksdriver.AccessEntry) error {
+		if i := policyIndex(e.Policies, policyArn); i >= 0 {
+			assoc.AssociatedAt = e.Policies[i].AssociatedAt
+			e.Policies[i] = assoc
+		} else {
+			e.Policies = append(e.Policies, assoc)
+		}
 
-	m.accessEntries.Set(accessEntryKey(clusterName, principalArn), e)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 
 	out := assoc
 	out.AccessScope.Namespaces = copyStrings(assoc.AccessScope.Namespaces)
@@ -538,5 +536,5 @@ func (m *Mock) ListAssociatedAccessPolicies(
 		return nil, err
 	}
 
-	return copyAccessEntry(&e).Policies, nil
+	return e.Clone().Policies, nil
 }

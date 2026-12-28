@@ -10,12 +10,12 @@
 package webpubsub
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 const (
@@ -24,31 +24,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal webPubSub backend the handler needs. *webpubsub.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *webpubsub.Input) (webpubsub.WebPubSub, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (webpubsub.WebPubSub, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]webpubsub.WebPubSub, error)
-	ListBySubscription(ctx context.Context, sub string) ([]webpubsub.WebPubSub, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.SignalRService/webPubSub ARM requests.
 type Handler struct {
-	store Store
+	store driver.WebPubSubService
 }
 
 // New returns a webPubSub handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.WebPubSubService) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a webPubSub ARM URL. The provider and type
+// claims reports whether r targets a webPubSub ARM URL. The provider and type
 // are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -56,6 +45,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -90,12 +84,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every webPubSub resource under sub/rg so a
-// resource-group delete cascades into its webPubSub resources.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named webPubSub resource.
@@ -213,7 +201,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []webpubsub.WebPubSub
+		items []driver.WebPubSub
 		err   error
 	)
 
@@ -237,8 +225,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *webPubSubRequest) webpubsub.Input {
-	in := webpubsub.Input{
+func inputFromRequest(req *webPubSubRequest) driver.Input {
+	in := driver.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Kind:     req.Kind,
@@ -252,7 +240,7 @@ func inputFromRequest(req *webPubSubRequest) webpubsub.Input {
 }
 
 // applyProperties overlays a properties block onto in.
-func applyProperties(in *webpubsub.Input, p *propertiesRequest) {
+func applyProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -270,7 +258,7 @@ func applyProperties(in *webpubsub.Input, p *propertiesRequest) {
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *webpubsub.WebPubSub, req *webPubSubRequest) webpubsub.Input {
+func mergePatch(existing *driver.WebPubSub, req *webPubSubRequest) driver.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -295,7 +283,7 @@ func mergePatch(existing *webpubsub.WebPubSub, req *webPubSubRequest) webpubsub.
 }
 
 // mergeProperties overlays the properties present in p onto in.
-func mergeProperties(in *webpubsub.Input, p *propertiesRequest) {
+func mergeProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -324,8 +312,8 @@ func mergeProperties(in *webpubsub.Input, p *propertiesRequest) {
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *webpubsub.WebPubSub) webpubsub.Input {
-	return webpubsub.Input{
+func inputFromExisting(s *driver.WebPubSub) driver.Input {
+	return driver.Input{
 		Location:             s.Location,
 		Tags:                 s.Tags,
 		Kind:                 s.Kind,
@@ -341,17 +329,17 @@ func inputFromExisting(s *webpubsub.WebPubSub) webpubsub.Input {
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *webpubsub.Identity) *webpubsub.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &webpubsub.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]webpubsub.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = webpubsub.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

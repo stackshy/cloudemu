@@ -373,8 +373,6 @@ func (m *Mock) writeExport(ctx context.Context, t *exportTask) error {
 func exportStreamBody(s *logStream, from, to time.Time) (body []byte, n int, err error) {
 	var lines strings.Builder
 
-	s.mu.RLock()
-
 	for i := range s.events {
 		e := &s.events[i]
 		if e.Timestamp.Before(from) || e.Timestamp.After(to) {
@@ -388,8 +386,6 @@ func exportStreamBody(s *logStream, from, to time.Time) (body []byte, n int, err
 
 		n++
 	}
-
-	s.mu.RUnlock()
 
 	if n == 0 {
 		return nil, 0, nil

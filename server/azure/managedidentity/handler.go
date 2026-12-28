@@ -9,12 +9,12 @@
 package managedidentity
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
 const (
@@ -23,36 +23,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal managed-identity backend the handler needs.
-// *managedidentity.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in managedidentity.Input) (managedidentity.Identity, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (managedidentity.Identity, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedidentity.Identity, error)
-	ListBySubscription(ctx context.Context, sub string) ([]managedidentity.Identity, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-	CreateOrUpdateFIC(ctx context.Context, sub, rg, identity, name string,
-		in managedidentity.FICInput) (managedidentity.FederatedCredential, bool, error)
-	GetFIC(ctx context.Context, sub, rg, identity, name string) (managedidentity.FederatedCredential, error)
-	DeleteFIC(ctx context.Context, sub, rg, identity, name string) bool
-	ListFICs(ctx context.Context, sub, rg, identity string) ([]managedidentity.FederatedCredential, error)
-}
-
 // Handler serves Microsoft.ManagedIdentity/userAssignedIdentities ARM requests.
 type Handler struct {
-	store Store
+	store driver.ManagedIdentities
 }
 
 // New returns a managed-identity handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ManagedIdentities) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a userAssignedIdentities ARM URL. The
+// claims reports whether r targets a userAssignedIdentities ARM URL. The
 // provider and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -60,6 +44,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,12 +88,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgeResourceGroup deletes every identity under sub/rg so a resource-group
-// delete cascades into its identities (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
@@ -116,7 +99,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := managedidentity.Input{Location: req.Location, Tags: req.Tags}
+	in := driver.Input{Location: req.Location, Tags: req.Tags}
 
 	id, created, err := h.store.CreateOrUpdate(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, in)
 	if err != nil {
@@ -151,7 +134,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	in := managedidentity.Input{Location: existing.Location, Tags: existing.Tags}
+	in := driver.Input{Location: existing.Location, Tags: existing.Tags}
 	if req.Location != "" {
 		in.Location = req.Location
 	}
@@ -203,7 +186,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		ids []managedidentity.Identity
+		ids []driver.Identity
 		err error
 	)
 

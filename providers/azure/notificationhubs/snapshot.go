@@ -2,24 +2,16 @@ package notificationhubs
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
-
-// adoptedIDBytes is the length of the id of a namespace made on restore.
-const adoptedIDBytes = 8
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // nhSnapshot is the full serialized state of the Notification Hubs mock: every
 // topic (hub) keyed by name, plus the Azure-only namespace metadata, SAS rules,
@@ -34,8 +26,7 @@ type nhSnapshot struct {
 	SASRules      json.RawMessage           `json:"sasRules,omitempty"`
 	Registrations json.RawMessage           `json:"registrations,omitempty"`
 	PNSCreds      json.RawMessage           `json:"pnsCreds,omitempty"`
-	// DefaultRules says the SAS rules include the default ones. A snapshot
-	// without it was taken when they were only added on first use.
+	// DefaultRules is always true: the SAS rules include the default ones.
 	DefaultRules bool `json:"defaultRules,omitempty"`
 }
 
@@ -47,9 +38,12 @@ type topicSnapshot struct {
 	Messages      []publishedMessage `json:"messages,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Notification Hubs holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -72,7 +66,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
@@ -99,9 +93,6 @@ func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	subs, err := td.subscriptions.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("notificationhubs: snapshot subscriptions: %w", err)
@@ -119,25 +110,22 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 
 // Restore replaces the mock's state with the snapshot. State the snapshot does
 // not have is cleared.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap nhSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("notificationhubs: parse snapshot: %w", err)
 	}
 
-	kept := keptNames(snap.Topics)
-	topics := make(map[string]*topicData, len(kept))
+	topics := make(map[string]*topicData, len(snap.Topics))
 
-	for key, name := range kept {
-		td, err := restoreTopic(snap.Topics[name])
+	for key, ts := range snap.Topics {
+		td, err := restoreTopic(ts, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
 
 		topics[key] = td
 	}
-
-	m.adoptHubs(topics)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -148,150 +136,33 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.topics.Set(key, td)
 	}
 
-	if err := m.restoreAzureStores(&snap, kept); err != nil {
-		return err
-	}
-
-	if !snap.DefaultRules {
-		for _, td := range topics {
-			m.seedDefaultRules(td.info.Name)
-		}
-	}
-
-	return nil
-}
-
-// keptNames maps the key of every topic to restore to its name in the snapshot.
-// Older versions told names apart by case. Of the hubs that now have the same
-// name, one in the resource group of its namespace is kept; otherwise, and for
-// namespaces, it is the name that sorts last.
-func keptNames(topics map[string]*topicSnapshot) map[string]string {
-	names := slices.Sorted(maps.Keys(topics))
-	kept := make(map[string]string, len(names))
-
-	for _, name := range names {
-		if !strings.Contains(name, hubSep) {
-			kept[topicKey(name)] = name
-		}
-	}
-
-	for _, name := range names {
-		key := topicKey(name)
-
-		nsKey, _, isHub := strings.Cut(key, hubSep)
-		if !isHub {
-			continue
-		}
-
-		current, taken := kept[key]
-		if namespace, ok := kept[nsKey]; ok && taken {
-			home := topics[namespace].Info.Scope
-			if inScope(topics[current].Info.Scope, home) && !inScope(topics[name].Info.Scope, home) {
-				continue
-			}
-		}
-
-		kept[key] = name
-	}
-
-	return kept
-}
-
-// adoptHubs puts every hub under a namespace of its own scope. Older versions
-// accepted a hub whose namespace did not exist or was in another resource group,
-// and such a hub could be listed but not read or deleted.
-func (m *Mock) adoptHubs(topics map[string]*topicData) {
-	for _, key := range slices.Sorted(maps.Keys(topics)) {
-		nsKey, _, isHub := strings.Cut(key, hubSep)
-		if !isHub {
-			continue
-		}
-
-		hub := &topics[key].info
-
-		ns, ok := topics[nsKey]
-		if !ok {
-			ns = m.namespaceOf(hub)
-			topics[nsKey] = ns
-		}
-
-		if !inScope(hub.Scope, ns.info.Scope) {
-			hub.Scope = ns.info.Scope
-			hub.ResourceID = m.resourceID(&driver.TopicConfig{Name: hub.Name, Scope: hub.Scope})
-		}
-	}
-}
-
-// namespaceOf builds the namespace a stored hub lacks, in the hub's scope. Its
-// id follows from the name, so restoring a snapshot again gives the same state.
-func (m *Mock) namespaceOf(hub *driver.TopicInfo) *topicData {
-	name, _, _ := strings.Cut(hub.Name, hubSep)
-	sum := sha256.Sum256([]byte(topicKey(name)))
-
-	return &topicData{
-		info: driver.TopicInfo{
-			ID:         "topic-" + hex.EncodeToString(sum[:adoptedIDBytes]),
-			Name:       name,
-			Scope:      hub.Scope,
-			ResourceID: m.resourceID(&driver.TopicConfig{Name: name, Scope: hub.Scope}),
-			Tags:       map[string]string{},
-			Region:     hub.Region,
-		},
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
-	}
-}
-
-// restoreAzureStores loads what belongs to the topics. An older snapshot can
-// also hold entries of deleted hubs and of names that are not kept; those must
-// not reach the hub that has the name now, so only exact names are loaded.
-func (m *Mock) restoreAzureStores(snap *nhSnapshot, kept map[string]string) error {
-	wanted := func(resource string) bool {
-		return snap.DefaultRules || kept[topicKey(resource)] == resource
-	}
-
 	return errors.Join(
-		loadStore(m.nsMeta, snap.NSMeta, wanted),
-		loadStore(m.sasRules, snap.SASRules, wanted),
-		loadStore(m.registrations, snap.Registrations, wanted),
-		loadStore(m.pnsCreds, snap.PNSCreds, wanted),
+		loadStore(m.nsMeta, snap.NSMeta),
+		loadStore(m.sasRules, snap.SASRules),
+		loadStore(m.registrations, snap.Registrations),
+		loadStore(m.pnsCreds, snap.PNSCreds),
 	)
 }
 
-// loadStore replaces a store's content with the entries of wanted resources.
-// Older snapshots kept the resource part of a key in the caller's casing, so it
-// is normalized here.
-func loadStore[V any](s *memstore.Store[V], data json.RawMessage, wanted func(resource string) bool) error {
-	var entries map[string]V
-
-	if len(data) > 0 {
-		if err := json.Unmarshal(data, &entries); err != nil {
-			return fmt.Errorf("notificationhubs: restore store: %w", err)
-		}
-	}
-
+// loadStore replaces a store's content with the snapshot's.
+func loadStore[V any](s *memstore.Store[V], data json.RawMessage) error {
 	s.Clear()
 
-	for k, v := range entries {
-		resource, rest, composite := strings.Cut(k, sasCompositeSep)
-		if !wanted(resource) {
-			continue
-		}
+	if len(data) == 0 {
+		return nil
+	}
 
-		key := topicKey(resource)
-		if composite {
-			key += sasCompositeSep + rest
-		}
-
-		s.Set(key, v)
+	if err := s.LoadSnapshot(data); err != nil {
+		return fmt.Errorf("notificationhubs: restore store: %w", err)
 	}
 
 	return nil
 }
 
-func restoreTopic(ts *topicSnapshot) (*topicData, error) {
+func restoreTopic(ts *topicSnapshot, counted memstore.Option) (*topicData, error) {
 	td := &topicData{
 		info:          ts.Info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](counted),
 	}
 
 	if len(ts.Subscriptions) > 0 {

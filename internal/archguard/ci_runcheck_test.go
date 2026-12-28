@@ -11,7 +11,8 @@ import (
 	"strings"
 )
 
-// rowsFile holds the minimum rows of every step runcheck checks.
+// rowsFile holds the minimum rows of every step runcheck checks; rowListsDir
+// holds their names.
 const rowsFile = "internal/servetest/runcheck/rows.txt"
 
 var (

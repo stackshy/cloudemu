@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -33,7 +34,11 @@ func (m *Mock) AccountSetting(_ context.Context, account, kind string) (driver.A
 }
 
 // DeleteAccountSetting implements driver.AccountServiceSettings.
-func (m *Mock) DeleteAccountSetting(_ context.Context, account, kind string) (bool, error) {
+func (m *Mock) DeleteAccountSetting(ctx context.Context, account, kind string) (bool, error) {
+	if !strings.Contains(kind, "/") {
+		defer m.Extensions().DeletedID(ctx, nil, containers.ChildID(m.accountID(ctx, account), kind, "default"))
+	}
+
 	return m.acctSettings.Delete(settingKey(account, kind)), nil
 }
 

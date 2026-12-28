@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataCatalogSnapshot is the full serialized state of the Data Catalog mock.
 // Each store holds fully-exported driver value types keyed by their full GCP
@@ -22,10 +22,13 @@ type dataCatalogSnapshot struct {
 	Tags         json.RawMessage `json:"tags,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every entry group, entry, tag template, and tag as JSON.
-// includeAssets is unused: Data Catalog is control-plane only and holds no bulk
+// IncludeBodies is unused: Data Catalog is control-plane only and holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -50,14 +53,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every entry group, entry, tag template, and tag under its
 // original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dataCatalogSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("datacatalog: parse snapshot: %w", err)
 	}
 

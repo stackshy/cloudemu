@@ -22,6 +22,7 @@ func newTestEngine() (*Engine, *ec2.Mock, *vpc.Mock, *route53.Mock) {
 	ec2Mock := ec2.New(opts)
 	vpcMock := vpc.New(opts)
 	dnsMock := route53.New(opts)
+	ec2Mock.SetSubnetResolver(vpcMock)
 	engine := New(ec2Mock, vpcMock, dnsMock)
 
 	return engine, ec2Mock, vpcMock, dnsMock
@@ -531,7 +532,7 @@ func TestCanConnectSameVPC(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -539,16 +540,10 @@ func TestCanConnectSameVPC(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -568,7 +563,7 @@ func TestCanConnectBlockedBySG(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -576,16 +571,10 @@ func TestCanConnectBlockedBySG(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -606,7 +595,7 @@ func TestCanConnectReferencedGroupAllowed(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", false)
 
 	// dst allows ingress from the source SG by reference, no CIDR.
 	err := vpcMock.AddIngressRule(ctx, dstSGID, netdriver.SecurityRule{
@@ -619,15 +608,11 @@ func TestCanConnectReferencedGroupAllowed(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID))
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID))
-
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
 		SrcInstanceID: srcInstances[0].ID,
 		DstInstanceID: dstInstances[0].ID,
@@ -662,15 +647,11 @@ func TestCanConnectReferencedGroupNotMember(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID))
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID))
-
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
 		SrcInstanceID: srcInstances[0].ID,
 		DstInstanceID: dstInstances[0].ID,
@@ -704,16 +685,10 @@ func TestCanConnectCrossVPCPeering(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpc1ID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet2ID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpc2ID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -730,8 +705,8 @@ func TestCanConnectCrossVPCNoPeering(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpc1ID, subnet1ID, srcSGID, _ := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
-	vpc2ID, subnet2ID, _, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.1.0.0/16", true)
+	_, subnet1ID, srcSGID, _ := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnet2ID, _, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.1.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -739,16 +714,10 @@ func TestCanConnectCrossVPCNoPeering(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpc1ID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet2ID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpc2ID)
 	require.NoError(t, err)
 
 	result, err := engine.CanConnect(ctx, ConnectivityQuery{
@@ -766,7 +735,7 @@ func TestCanConnectInstanceNotRunning(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
 
-	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
+	_, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
 
 	srcInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
@@ -774,16 +743,10 @@ func TestCanConnectInstanceNotRunning(t *testing.T) {
 	}, 1)
 	require.NoError(t, err)
 
-	err = ec2Mock.SetInstanceVPC(srcInstances[0].ID, vpcID)
-	require.NoError(t, err)
-
 	dstInstances, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(dstInstances[0].ID, vpcID)
 	require.NoError(t, err)
 
 	// Stop the source instance.
@@ -836,9 +799,6 @@ func TestTraceRoute(t *testing.T) {
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnet.ID, SecurityGroups: []string{sg.ID},
 	}, 1)
-	require.NoError(t, err)
-
-	err = ec2Mock.SetInstanceVPC(instances[0].ID, v.ID)
 	require.NoError(t, err)
 
 	hops, err := engine.TraceRoute(ctx, instances[0].ID, "8.8.8.8")
@@ -929,8 +889,6 @@ func TestTraceRouteUnassociatedSubnetUsesMainTable(t *testing.T) {
 		SubnetID: subnet.ID, SecurityGroups: []string{sg.ID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(instances[0].ID, v.ID))
-
 	hops, err := engine.TraceRoute(ctx, instances[0].ID, "8.8.8.8")
 	require.NoError(t, err)
 	require.NotEmpty(t, hops)

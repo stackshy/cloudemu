@@ -14,12 +14,12 @@
 package sqlvirtualmachine
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
 const (
@@ -28,35 +28,22 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal SQL-virtual-machine backend the handler needs.
-// *sqlvirtualmachine.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string,
-		in *sqlvirtualmachine.Input) (sqlvirtualmachine.Record, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (sqlvirtualmachine.Record, error)
-	UpdateTags(ctx context.Context, sub, rg, name string, tags map[string]string) (sqlvirtualmachine.Record, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]sqlvirtualmachine.Record, error)
-	ListBySubscription(ctx context.Context, sub string) ([]sqlvirtualmachine.Record, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.SqlVirtualMachine/sqlVirtualMachines ARM requests.
 type Handler struct {
-	store Store
+	store driver.SQLVirtualMachines
 }
 
 // New returns a SQL-virtual-machine handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.SQLVirtualMachines) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a sqlVirtualMachines ARM URL. The provider
+// claims reports whether r targets a sqlVirtualMachines ARM URL. The provider
 // and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing. The child sqlVirtualMachineGroups /
 // availabilityGroupListeners resources use different type segments and so are
 // not claimed here.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -64,6 +51,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -98,12 +90,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgeResourceGroup deletes every SQL virtual machine under sub/rg so a
-// resource-group delete cascades (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
@@ -115,7 +101,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := sqlvirtualmachine.Input{Location: req.Location, Tags: req.Tags}
+	in := driver.Input{Location: req.Location, Tags: req.Tags}
 	if req.Properties != nil {
 		in.Properties = *req.Properties
 	}
@@ -192,7 +178,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		recs []sqlvirtualmachine.Record
+		recs []driver.Record
 		err  error
 	)
 
@@ -217,6 +203,6 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 
 // compile-time check that Handler satisfies the dispatch contract.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

@@ -67,8 +67,12 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 | Operation | Description |
 | --- | --- |
 | `AccessKeyDisabled` |  |
+| `DeleteRoleAt` | DeleteRoleAt soft-deletes a custom role if it is still at revision rev; |
 | `DeletedRole` |  |
 | `DeletedRoles` |  |
+| `EnsureSystemManagedKey` | EnsureSystemManagedKey returns the account's Google-managed key. When it |
+| `PatchRole` | PatchRole stores doc as a live custom role's definition if the role is |
+| `PatchServiceAccount` | PatchServiceAccount merges tags into a service account and bumps its |
 | `SetAccessKeyDisabled` |  |
 | `SetUserDisabled` |  |
 | `UndeleteRole` |  |

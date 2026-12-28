@@ -130,8 +130,8 @@ func (h *Handler) serveGalleryImageVersion(
 		withStatus := strings.EqualFold(r.URL.Query().Get(expandParam), expandReplicationStatus)
 		azurearm.WriteJSON(w, http.StatusOK, toVersionResponse(v, withStatus))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription,
-			store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name), codeCannotDeleteResource)
+		writeAsyncDelete(w, r, store.DeleteGalleryImageVersion(ctx, rp.Subscription, rp.ResourceGroup, gallery, image, name),
+			codeCannotDeleteResource)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -189,7 +189,7 @@ func (h *Handler) putGalleryImageVersion(
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toVersionResponse(stored, false))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toVersionResponse(stored, false))
 }
 
 // mergeInto copies the fields the request carries onto v. A PUT replaces the
@@ -393,12 +393,9 @@ func taggedAs(tags map[string]string, nameTag string, sp *azurearm.ResourcePath)
 		inSubscription(tags, sp.Subscription)
 }
 
-// inSubscription reports whether a record's subscription tag matches. A record
-// with no tag (restored from an older snapshot) matches any subscription.
+// inSubscription reports whether a record's subscription tag matches.
 func inSubscription(tags map[string]string, subscription string) bool {
-	sub := tags[subTag]
-
-	return sub == "" || strings.EqualFold(sub, subscription)
+	return strings.EqualFold(tags[subTag], subscription)
 }
 
 func toVersionResponse(v *computedriver.AzureGalleryImageVersion, withStatus bool) versionResponse {

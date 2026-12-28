@@ -5,40 +5,70 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 const segNetworkRuleSets = "networkRuleSets"
 
 // serveNetworkRuleSet serves the namespace's networkRuleSets/default singleton.
 func (h *Handler) serveNetworkRuleSet(w http.ResponseWriter, r *http.Request, sp sbPath) {
+	var (
+		ns  *mqdriver.AzureNamespace
+		err error
+	)
+
 	azurearm.ServeNetworkRuleSet(w, r, sp.segs[1:], azurearm.NetworkRuleSetStore{
 		Type: providerName + "/Namespaces/NetworkRuleSets",
 		Load: func() (string, string, azurearm.NetworkRuleSetProps, bool) {
-			h.mu.RLock()
-			defer h.mu.RUnlock()
-
-			ns, ok := h.getNS(sp)
-			if !ok {
+			if ns, err = h.sb.GetNamespace(r.Context(), sp.ref()); err != nil {
 				return "", "", azurearm.NetworkRuleSetProps{}, false
 			}
 
-			return nsIDPrefix(sp), ns.Location, azurearm.CloneNetworkRuleSet(ns.NetworkRuleSet), true
+			return nsIDPrefix(sp), ns.Location, azurearm.CloneNetworkRuleSet(fromNetworkRuleSet(ns.NetworkRuleSet)), true
 		},
 		Store: func(p *azurearm.NetworkRuleSetProps) (string, string, bool) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-
-			ns, ok := h.getNS(sp)
-			if !ok {
+			if ns, err = h.sb.SetNetworkRuleSet(r.Context(), sp.ref(), toNetworkRuleSet(p)); err != nil {
 				return "", "", false
 			}
 
-			ns.NetworkRuleSet = p
-
 			return nsIDPrefix(sp), ns.Location, true
 		},
-		NotFound: func(w http.ResponseWriter) { writeNSNotFound(w, sp.namespace) },
+		NotFound: func(w http.ResponseWriter) { writeErr(w, err) },
 	})
+}
+
+func toNetworkRuleSet(p *azurearm.NetworkRuleSetProps) *mqdriver.AzureNetworkRuleSet {
+	out := &mqdriver.AzureNetworkRuleSet{
+		DefaultAction:               p.DefaultAction,
+		PublicNetworkAccess:         p.PublicNetworkAccess,
+		TrustedServiceAccessEnabled: p.TrustedServiceAccessEnabled,
+		VirtualNetworkRules:         p.VirtualNetworkRules,
+	}
+
+	for _, rule := range p.IPRules {
+		out.IPRules = append(out.IPRules, mqdriver.AzureNetworkIPRule(rule))
+	}
+
+	return out
+}
+
+func fromNetworkRuleSet(rules *mqdriver.AzureNetworkRuleSet) *azurearm.NetworkRuleSetProps {
+	if rules == nil {
+		return nil
+	}
+
+	out := &azurearm.NetworkRuleSetProps{
+		DefaultAction:               rules.DefaultAction,
+		PublicNetworkAccess:         rules.PublicNetworkAccess,
+		TrustedServiceAccessEnabled: rules.TrustedServiceAccessEnabled,
+		VirtualNetworkRules:         rules.VirtualNetworkRules,
+	}
+
+	for _, rule := range rules.IPRules {
+		out.IPRules = append(out.IPRules, azurearm.NetworkIPRule(rule))
+	}
+
+	return out
 }
 
 const segDRConfigs = "disasterRecoveryConfigs"
@@ -50,7 +80,11 @@ const segDRConfigs = "disasterRecoveryConfigs"
 func (h *Handler) serveDRConfigs(w http.ResponseWriter, r *http.Request, sp sbPath) {
 	switch {
 	case len(sp.segs) == 1:
-		h.listChildren(w, r, sp, func(*namespaceState) []any { return []any{} })
+		list(w, r, func(c *struct{}) any { return c }, func() ([]struct{}, error) {
+			_, err := h.sb.GetNamespace(r.Context(), sp.ref())
+
+			return nil, err
+		})
 	case r.Method == http.MethodGet:
 		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
 			"disaster recovery config not found: "+strings.Join(sp.segs[1:], "/"))

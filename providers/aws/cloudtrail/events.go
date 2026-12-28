@@ -38,6 +38,8 @@ const (
 // reads. It is called by the wire server as API activity flows through it, so
 // the emulator's audit trail reflects real API calls rather than staying empty.
 // It is part of the AWS-only EventRecorder capability (see the driver package).
+//
+//cloudemu:nointercept the sink the server reports every request to; no AWS operation
 func (m *Mock) RecordEvent(e *driver.Event) {
 	now := m.now()
 
@@ -84,6 +86,10 @@ func (m *Mock) cloudTrailEventJSON(e *driver.Event, now time.Time) string {
 			"accessKeyId": e.AccessKeyID,
 			"userName":    e.Username,
 		},
+	}
+
+	if e.ErrorCode != "" {
+		doc["errorCode"], doc["errorMessage"] = e.ErrorCode, e.ErrorMessage
 	}
 
 	b, err := json.Marshal(doc)

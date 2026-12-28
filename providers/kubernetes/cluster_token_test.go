@@ -14,7 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestClusterTokenMintedAtRegister(t *testing.T) {
@@ -40,13 +43,20 @@ func TestSetClusterOwner(t *testing.T) {
 
 	creds, ok := api.Credentials(uid)
 	require.True(t, ok)
-	assert.Equal(t, kubernetes.ClusterCredentials{Distribution: kubernetes.DistributionUpstream, Flavor: kubernetes.FlavorKubernetes}, creds)
+	assert.Equal(t, kubernetes.ClusterCredentials{
+		Distribution: kubernetes.DistributionUpstream, Name: uid, Minor: 31, Flavor: kubernetes.FlavorKubernetes,
+	}, creds, "a cluster no cloud created")
 
 	require.True(t, api.SetClusterOwner(uid, kubernetes.DistributionEKS, "prod"))
 
 	creds, _ = api.Credentials(uid)
 	assert.Equal(t, kubernetes.DistributionEKS, creds.Distribution)
 	assert.Equal(t, "prod", creds.Name)
+
+	require.True(t, api.SetClusterVersion(uid, kubernetes.DistributionEKS, "1.33.2"))
+
+	creds, _ = api.Credentials(uid)
+	assert.Equal(t, 33, creds.Minor)
 
 	assert.False(t, api.SetClusterOwner("missing", kubernetes.DistributionEKS, "x"))
 
@@ -61,7 +71,7 @@ func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 
 	token := api.ClusterToken(uid)
 
-	snap, err := api.Snapshot(t.Context(), false)
+	snap, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := kubernetes.NewAPIServer()
@@ -76,11 +86,39 @@ func TestClusterTokenSurvivesSnapshot(t *testing.T) {
 	assert.Equal(t, "gke-1", creds.Name)
 }
 
+// TestRestoreNeedsClusterOwner: a snapshot always says who created a cluster,
+// under which name and with which token. Without them the authenticate stage
+// could not tell which credentials the cluster takes, so the restore fails.
+func TestRestoreNeedsClusterOwner(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	snap, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
+	require.NoError(t, err)
+	require.NoError(t, kubernetes.NewAPIServer().Restore(t.Context(), snap))
+
+	for _, field := range []string{"distribution", "name", "token"} {
+		var state struct {
+			Clusters map[string]map[string]json.RawMessage `json:"clusters"`
+		}
+
+		require.NoError(t, json.Unmarshal(snap.State, &state))
+		require.Contains(t, state.Clusters[uid], field)
+		delete(state.Clusters[uid], field)
+
+		broken := snap
+		broken.State, err = json.Marshal(state)
+		require.NoError(t, err)
+
+		assert.ErrorContains(t, kubernetes.NewAPIServer().Restore(t.Context(), broken), "incomplete cluster snapshot", "without %s", field)
+	}
+}
+
 func TestOpenShiftOAuthTokenVerifies(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
@@ -113,7 +151,7 @@ func TestHealthEndpoints(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	for _, p := range []string{"/healthz", "/livez", "/readyz", "/readyz/ping"} {
@@ -135,7 +173,7 @@ func TestOpenAPIRootKeepsClusterPrefix(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	resp, body := k8sGet(t, http.MethodGet, ts.URL+"/k8s/"+uid+"/openapi/v3")
@@ -187,7 +225,7 @@ func TestClusterCredentialsConcurrent(t *testing.T) {
 		wg.Go(func() { _, _ = api.Credentials(uid) })
 		wg.Go(func() { assert.True(t, api.VerifyToken(uid, token)) })
 		wg.Go(func() {
-			_, err := api.Snapshot(t.Context(), false)
+			_, err := snapshottest.Take(t.Context(), api, snapshot.Options{})
 			assert.NoError(t, err)
 		})
 	}

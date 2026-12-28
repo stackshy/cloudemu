@@ -7,17 +7,15 @@
 // SSM uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header "AmazonSSM.<Operation>"), the same family as DynamoDB,
 // SQS, EventBridge, CloudWatch Logs, ECR, SageMaker, and Secrets Manager. The
-// "AmazonSSM." target prefix is disjoint from all of those, so registration
-// order relative to them is unconstrained.
+// "AmazonSSM." target prefix is disjoint from all of those.
 package ssm
 
 import (
-	stderrors "errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -65,10 +63,12 @@ func parameterOps() map[string]handlerFunc {
 	}
 }
 
-// Matches returns true for SSM-shaped requests, identified by an X-Amz-Target
-// header of "AmazonSSM.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "ssm"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches SSM operations based on X-Amz-Target.
@@ -77,7 +77,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fn, ok := h.ops[op]
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown SSM operation: "+op)
 
 		return
@@ -86,39 +86,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fn(h, w, r)
 }
 
-// writeErr maps canonical cloudemu errors to SSM JSON error responses. SSM
-// returns errors as HTTP 400 with a "__type" body the SDK maps to a typed
-// exception.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	// A provider error may name its exact SSM exception (InvalidDocument,
-	// InvalidInstanceId, ...). The code mapping below only fits Parameter Store.
-	var ex interface {
-		SSMException() (string, int)
-	}
-
-	if stderrors.As(err, &ex) {
-		name, status := ex.SSMException()
-		wire.WriteJSONError(w, status, name, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterNotFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterAlreadyExists", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ParameterLimitExceeded", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ssm" }
+func (*Handler) IAMService() string { return signingName }

@@ -8,9 +8,7 @@
 //
 // Azure Firewall shares the Microsoft.Network ARM provider with the VNet, DNS,
 // Load Balancer and Application Gateway handlers, but claims two disjoint
-// resource types (azureFirewalls and firewallPolicies), so registration order
-// between them is unconstrained. All must register before the permissive
-// BlobStorage fallback.
+// resource types (azureFirewalls and firewallPolicies).
 //
 // Coverage:
 //
@@ -34,11 +32,10 @@
 package firewall
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 )
@@ -64,17 +61,21 @@ func isPoliciesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeFirewallPolicies)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/azureFirewalls or
-// firewallPolicies. Disjoint from the network / dns / load-balancer / app-gateway
-// handlers on the same provider, so registration order between them is
-// unconstrained. Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.Network/azureFirewalls or
+// firewallPolicies. Disjoint from the network / dns / load-balancer /
+// app-gateway handlers on the same provider.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && (isFirewallsType(rp.ResourceType) || isPoliciesType(rp.ResourceType))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeAzureFirewalls, typeFirewallPolicies)
 }
 
 // ServeHTTP routes on resource type, then path shape and method.
@@ -169,43 +170,6 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, rp *azurea
 	default:
 		writeMethodNotAllowed(w)
 	}
-}
-
-// PurgePhase orders this purger in the resource-group cascade: firewalls
-// reference public IPs and subnets, so they go before the virtual network
-// purge.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetworkConsumers }
-
-// PurgeResourceGroup deletes every firewall and firewall policy stored under the
-// given resource group, backing the resource-group cascade delete. Best-effort:
-// a single failure is returned but does not stop the remaining teardown. The
-// subscription is unused (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	var firstErr error
-
-	fws, err := h.fw.ListAzureFirewalls(ctx, resourceGroup)
-	if err != nil {
-		firstErr = err
-	}
-
-	for i := range fws {
-		if derr := h.fw.DeleteAzureFirewall(ctx, fws[i].ResourceGroup, fws[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	pols, err := h.fw.ListFirewallPolicies(ctx, resourceGroup)
-	if err != nil && firstErr == nil {
-		firstErr = err
-	}
-
-	for i := range pols {
-		if derr := h.fw.DeleteFirewallPolicy(ctx, pols[i].ResourceGroup, pols[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

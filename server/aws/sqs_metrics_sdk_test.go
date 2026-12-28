@@ -80,7 +80,7 @@ func sqsMetricNames(t *testing.T, cw *cloudwatch.Client) []string {
 func tickProvider(p interface{ Tickables() []config.Tickable }) {
 	now := time.Now()
 	for _, t := range p.Tickables() {
-		t.Tick(now)
+		t.Tick(context.Background(), now)
 	}
 }
 

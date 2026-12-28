@@ -3,6 +3,7 @@ package gke_test
 import (
 	"context"
 	"encoding/base64"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -16,18 +17,19 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
+	"github.com/stackshy/cloudemu/v2/config"
 	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestSDKGKEDataPlane_TLSValidatesAdvertisedCA is the connect-parity proof for
-// GKE: the data plane is served over HTTPS with the shared k8spki certificate,
+// GKE: the data plane is served over HTTPS with a certificate of the shared PKI,
 // and client-go validates the endpoint against the CA the cluster advertises in
 // masterAuth.clusterCaCertificate, no skip-verify. Before the CA fix GKE
 // advertised an unparseable dummy blob and this handshake failed.
 func TestSDKGKEDataPlane_TLSValidatesAdvertisedCA(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	pki := cloudkube.NewPKI()
+	cloud := cloudemu.NewGCP(config.WithClusterCA(pki))
 
 	k8sAPI := cloudkube.NewAPIServer()
 	cloud.GKE.SetK8sAPI(k8sAPI)
@@ -35,19 +37,18 @@ func TestSDKGKEDataPlane_TLSValidatesAdvertisedCA(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, K8sAPI: k8sAPI})
 
 	ts := httptest.NewUnstartedServer(srv)
-	tlsCfg, err := k8spki.ServingTLSConfig([]string{"127.0.0.1", "localhost"})
-	if err != nil {
-		t.Fatalf("k8spki.ServingTLSConfig: %v", err)
-	}
-	ts.TLS = tlsCfg
+	ts.TLS = pki.ServingTLSConfig([]string{"127.0.0.1", "localhost"})
 	ts.StartTLS()
+	// ts.Client trusts httptest's own certificate; the control plane is served
+	// with the cluster CA here too.
+	ts.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs.AppendCertsFromPEM(pki.CertPEM())
 	t.Cleanup(ts.Close)
 
 	k8sAPI.SetBaseURL(ts.URL)
 
 	ctx := context.Background()
 
-	// The SDK client trusts the httptest server's cert via ts.Client().
+	// The SDK client trusts the cluster CA via ts.Client().
 	svc, err := container.NewService(ctx, option.WithEndpoint(ts.URL), option.WithHTTPClient(ts.Client()))
 	if err != nil {
 		t.Fatalf("container.NewService: %v", err)

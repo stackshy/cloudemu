@@ -235,34 +235,31 @@ func (m *Mock) ResetCacheParameterGroup(_ context.Context, name string, resetAll
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
+	found, err := m.parameterGroups.Mutate(name, func(pg *ParameterGroup) error {
+		if resetAll {
+			pg.Overrides = nil
+
+			return nil
+		}
+
+		idx := defaultParameterIndex(pg.Family)
+		for _, n := range names {
+			if _, known := idx[n]; !known {
+				return cerrors.Newf(cerrors.InvalidArgument, "unknown parameter %q for family %q", n, pg.Family)
+			}
+		}
+
+		for _, n := range names {
+			delete(pg.Overrides, n)
+		}
+
+		return nil
+	})
+	if !found {
 		return parameterGroupNotFound(name)
 	}
 
-	if resetAll {
-		pg.Overrides = nil
-		m.parameterGroups.Set(name, pg)
-
-		return nil
-	}
-
-	idx := defaultParameterIndex(pg.Family)
-	for _, n := range names {
-		if _, known := idx[n]; !known {
-			return cerrors.Newf(cerrors.InvalidArgument, "unknown parameter %q for family %q", n, pg.Family)
-		}
-	}
-
-	pg.Overrides = cloneOverrides(pg.Overrides, 0)
-
-	for _, n := range names {
-		delete(pg.Overrides, n)
-	}
-
-	m.parameterGroups.Set(name, pg)
-
-	return nil
+	return err
 }
 
 // cloneOverrides returns a writable copy of a parameter group's overrides,

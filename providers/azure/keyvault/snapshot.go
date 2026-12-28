@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // keyvaultSnapshot is the full serialized state of the Key Vault mock: every
 // vault keyed by name, each with its secrets and keys. The defaultVault's
@@ -63,9 +63,6 @@ type certVersionSnapshot struct {
 }
 
 func snapshotCert(cd *certData) *certDataSnapshot {
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	cs := &certDataSnapshot{
 		Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge, CancelRequested: cd.cancelRequested,
 	}
@@ -153,10 +150,13 @@ type keyVersionSnapshot struct {
 	Managed   bool              `json:"managed,omitempty"`
 }
 
-// Snapshot captures every vault's secrets and keys as JSON. includeAssets is
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every vault's secrets and keys as JSON. IncludeBodies is
 // unused: a secret or key without its material cannot be restored usefully, so
 // it is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := keyvaultSnapshot{Vaults: make(map[string]*vaultSnapshot, m.vaults.Len())}
 
 	for name, vd := range m.vaults.All() {
@@ -182,7 +182,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotVaultData captures one vault's secrets and keys.
@@ -202,7 +202,7 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 			vs.Issuers = map[string]*driver.KVCertificateIssuer{}
 		}
 
-		vs.Issuers[iName] = cloneIssuer(in)
+		vs.Issuers[iName] = in.Clone()
 	}
 
 	if cp, ok := vd.contacts.Get(contactsKey); ok {
@@ -232,7 +232,7 @@ func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
 	}
 
 	for name, in := range vs.Issuers {
-		vd.issuers.Set(name, cloneIssuer(in))
+		vd.issuers.Set(name, in.Clone())
 	}
 
 	if vs.ContactsSet {
@@ -257,9 +257,6 @@ func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
 }
 
 func snapshotSecret(sd *secretData) *secretDataSnapshot {
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	ss := &secretDataSnapshot{
 		Info: sd.info, DeletedAt: sd.deletedAt, ScheduledPurge: sd.scheduledPurge,
 	}
@@ -277,9 +274,6 @@ func snapshotSecret(sd *secretData) *secretDataSnapshot {
 }
 
 func snapshotKey(kd *keyData) (*keyDataSnapshot, error) {
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	ks := &keyDataSnapshot{
 		Name: kd.name, DeletedAt: kd.deletedAt, ScheduledPurge: kd.scheduledPurge,
 		RotationPolicy: kd.rotationPolicy,
@@ -318,9 +312,9 @@ func snapshotKey(kd *keyData) (*keyDataSnapshot, error) {
 // version ids. The default vault is repopulated through m.vault(defaultVault),
 // which returns the aliased shared stores so the portable Secrets driver sees
 // the restored secrets.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap keyvaultSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("keyvault: parse snapshot: %w", err)
 	}
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
@@ -36,6 +37,10 @@ var (
 // Mock is the in-memory AWS MemoryDB implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while its real cache server is created or
+	// removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	clusters        *memstore.Store[mdbdriver.Cluster]
 	acls            *memstore.Store[mdbdriver.ACL]

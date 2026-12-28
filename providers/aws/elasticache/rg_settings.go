@@ -168,7 +168,7 @@ func (m *Mock) ModifyReplicationGroupSettings(
 	rg.LogDeliveryConfigurations = applyLogDelivery(rg.LogDeliveryConfigurations, s.LogDelivery)
 	m.replicationGroups.Set(id, rg)
 
-	result := cloneReplicationGroup(&rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil

@@ -139,7 +139,10 @@ func (m *Mock) ListVaults(_ context.Context, filter scope.Scope) ([]driver.KVVau
 // certificates move to the deleted-vault set (see vault_deleted_azure.go), where
 // they stay until the vault is recovered or purged. The name stays reserved
 // meanwhile.
-func (m *Mock) DeleteVault(_ context.Context, name string) error {
+func (m *Mock) DeleteVault(ctx context.Context, name string) (err error) {
+	at := m.vaultScope(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.KeyVault/vaults", name)
+
 	return m.softDelete(name)
 }
 
@@ -181,12 +184,12 @@ func (m *Mock) softDelete(name string) error {
 	return nil
 }
 
-// PurgeResourceGroup soft-deletes every vault recorded under the resource group, with
+// Purge soft-deletes every vault recorded under the resource group, with
 // its access policies and data-plane contents. It backs the ARM resource-group
 // delete cascade. An unscoped vault is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for name, info := range m.armVaults.All() {
-		if info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.softDelete(name); err != nil {
 				return err
 			}

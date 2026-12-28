@@ -3,8 +3,8 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // serveShapes lists the shapes a compartment may launch. OCI publishes no
@@ -35,7 +35,7 @@ func (h *Handler) serveShapes(w http.ResponseWriter, r *http.Request, rt route) 
 	renderPage(w, r, shapes, toShapeResponse)
 }
 
-func toShapeResponse(s *ocicompute.Shape) shapeResponse {
+func toShapeResponse(s *computedriver.OCIShape) shapeResponse {
 	out := shapeResponse{
 		Shape:                     s.Name,
 		ProcessorDescription:      s.ProcessorDescription,

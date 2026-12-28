@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"regexp"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/version"
@@ -121,8 +123,9 @@ func goVersionFor(minor string) string {
 	return runtime.Version()
 }
 
-// defaultServerVersion is the /version of a cluster with no cloud parent.
-func defaultServerVersion() version.Info {
+// DefaultServerVersion is the /version of a cluster with no cloud parent. The
+// OpenAPI documents report it when the path names no cluster.
+func DefaultServerVersion() version.Info {
 	info, _ := serverVersionFor(DistributionUpstream, defaultKubernetesVersion)
 
 	return info
@@ -216,11 +219,23 @@ func (s *ClusterState) ServerVersion() version.Info {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	return s.serverVersionLocked()
+}
+
+// serverVersionLocked is ServerVersion for a caller that holds s.mu.
+func (s *ClusterState) serverVersionLocked() version.Info {
 	if p := s.pendingVersion; p != nil && !p.clock.Now().Before(p.at) {
 		return p.info
 	}
 
 	return s.serverVersion
+}
+
+// minorOf is the minor version of info, which managed builds write as "31+".
+func minorOf(info version.Info) int { //nolint:gocritic // hugeParam: version.Info travels by value, as in ServerVersion.
+	n, _ := strconv.Atoi(strings.TrimSuffix(info.Minor, "+"))
+
+	return n
 }
 
 // targetServerVersionLocked is the version the cluster reports once any

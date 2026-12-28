@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
@@ -33,7 +34,7 @@ type serviceSettingResponse struct {
 func (h *Handler) serviceSettings(w http.ResponseWriter) (ssmdriver.ServiceSettings, bool) {
 	s, ok := h.store.(ssmdriver.ServiceSettings)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnsupportedOperationException", "this driver does not support service settings")
 	}
 
@@ -102,7 +103,7 @@ func (h *Handler) resetServiceSetting(w http.ResponseWriter, r *http.Request) {
 // writeSettingErr maps an unknown setting id to ServiceSettingNotFound.
 func writeSettingErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, ssmdriver.ErrServiceSettingNotFound) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ServiceSettingNotFound", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ServiceSettingNotFound", cerrors.Message(err))
 		return
 	}
 

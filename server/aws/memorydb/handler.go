@@ -5,12 +5,11 @@
 package memorydb
 
 import (
-	stderrors "errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -26,9 +25,14 @@ func New(db mdbdriver.MemoryDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches claims requests whose X-Amz-Target names a MemoryDB operation.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "memorydb"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(awsjson.Errors()), []server.Route{
+		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches on the operation named in X-Amz-Target.
@@ -109,50 +113,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "unknown MemoryDB operation: "+op)
+		awsjson.WriteError(w, http.StatusBadRequest, typeInvalidParameterValue, "unknown MemoryDB operation: "+op)
 	}
-}
-
-// writeErr maps a canonical error to a MemoryDB fault for the given resource
-// (e.g. resource="Cluster" → ClusterNotFoundFault / ClusterAlreadyExistsFault).
-func writeErr(w http.ResponseWriter, resource string, err error) {
-	msg := wireMessage(err)
-
-	// A referenced resource that does not exist carries its own kind, so it maps
-	// to the specific <Kind>NotFoundFault rather than the operation's resource.
-	var nf *mdbdriver.NotFoundError
-	if stderrors.As(err, &nf) {
-		wire.WriteJSONError(w, http.StatusBadRequest, nf.Kind+"NotFoundFault", msg)
-		return
-	}
-
-	var api *mdbdriver.APIError
-	if stderrors.As(err, &api) {
-		wire.WriteJSONError(w, http.StatusBadRequest, api.Fault, msg)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, resource+"NotFoundFault", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, resource+"AlreadyExistsFault", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
-	}
-}
-
-func wireMessage(err error) string {
-	var ce *cerrors.Error
-	if stderrors.As(err, &ce) {
-		return ce.Message
-	}
-
-	return err.Error()
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "memorydb" }
+func (*Handler) IAMService() string { return signingName }

@@ -7,15 +7,19 @@
 //
 // Batch routes by HTTP verb + a fixed operation path under the /v1/ prefix
 // (e.g. POST /v1/createcomputeenvironment); there is no X-Amz-Target header.
-// Matches claims only /v1/ paths whose first segment is a known Batch operation,
+// The route claims only /v1/ paths whose first segment is a known Batch operation,
 // so it never shadows the S3 catch-all and is disjoint from the MSK handler
 // (which also uses /v1/ but with different collection roots).
 package batch
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
 
@@ -86,10 +90,29 @@ var knownOps = map[string]bool{
 	opTags:                        true,
 }
 
-// Matches claims requests under /v1/ whose first segment is a known Batch
-// operation. The operation-name segments are disjoint from every other /v1/
-// handler, so this never shadows them or the S3 catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "batch"
+
+// Routes declares the Batch REST API, one route per operation path. /v1/tags
+// is shared with other services, so a tag call is a predicate the router
+// tries in declared order.
+func (*Handler) Routes() []server.Route {
+	ops := slices.Sorted(maps.Keys(knownOps))
+	routes := make([]server.Route, 0, len(ops)+1)
+
+	for _, op := range ops {
+		if op == opTags {
+			continue
+		}
+
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: apiPrefix + op}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -99,9 +122,8 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// The /v1/tags/{arn} path is shared with other restJson1 services (notably
-	// MSK, which registers after us). Claim it only for Batch ARNs so a kafka
-	// (or other) ARN falls through to its owning handler.
+	// Claim it only for Batch ARNs so a kafka (or other) ARN falls through to its
+	// owning handler.
 	if segs[0] == opTags {
 		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), ":batch:")
 	}
@@ -256,4 +278,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "batch" }
+func (*Handler) IAMService() string { return signingName }

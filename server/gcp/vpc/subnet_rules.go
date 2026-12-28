@@ -8,14 +8,13 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	subnetGenTag  = "cloudemu:gcpSubnetGen"
 	subnetRoleTag = "cloudemu:gcpSubnetRole"
 
 	roleActive = "ACTIVE"
@@ -27,16 +26,12 @@ const (
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
-// zero and moves up on every change, so the fingerprint changes with it.
+// zero and the provider moves it up on every change, so the fingerprint
+// changes with it.
 func subnetGeneration(tags map[string]string) int {
-	n, _ := strconv.Atoi(tags[subnetGenTag])
+	n, _ := strconv.Atoi(tags[netdriver.GCPSubnetGenerationTag])
 
 	return n
-}
-
-// nextGeneration is the generation tag value after one more mutation.
-func nextGeneration(tags map[string]string) string {
-	return strconv.Itoa(subnetGeneration(tags) + 1)
 }
 
 // subnetFingerprint is the optimistic-concurrency token of a subnetwork. It
@@ -142,7 +137,7 @@ func (h *Handler) checkPeeringRanges(ctx context.Context, vpcID string, mine []c
 
 	network := nets[0].Tags[netNameTag]
 
-	for _, raw := range h.addresses.list(ctx, projectctx.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
+	for _, raw := range h.addresses.list(ctx, scope.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
 		var a struct {
 			Name         string `json:"name"`
 			Address      string `json:"address"`

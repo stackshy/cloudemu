@@ -8,7 +8,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -154,7 +153,7 @@ func resolveAuth(cfg *cachedriver.UserConfig) (authType string, count int, err e
 }
 
 // CreateUser creates an RBAC user.
-func (m *Mock) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -193,7 +192,7 @@ func (m *Mock) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*ca
 	u := cachedriver.User{
 		ID: id, Name: cfg.Name, Engine: engine, AccessString: cfg.AccessString, Status: statusActive,
 		AuthType: authType, PasswordCount: count, MinimumEngineVersion: minRBACEngineVersion,
-		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "user", id),
+		ARN: m.rbacARN(m.opts.Region, "user", id),
 	}
 
 	m.users.Set(id, u)
@@ -446,7 +445,7 @@ func lowerAll(in []string) []string {
 }
 
 // CreateUserGroup creates an RBAC user group.
-func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
+func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -476,7 +475,7 @@ func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupCon
 
 	g := cachedriver.UserGroup{
 		ID: id, Engine: engine, Status: statusActive, UserIDs: ids, MinimumEngineVersion: minRBACEngineVersion,
-		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "usergroup", id),
+		ARN: m.rbacARN(m.opts.Region, "usergroup", id),
 	}
 	m.userGroups.Set(id, g)
 	m.seedTags(g.ARN, cfg.Tags)
@@ -638,7 +637,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 		return nil, err
 	}
 
-	rg = cloneReplicationGroup(&rg)
+	rg = rg.Clone()
 	add, remove = lowerAll(add), lowerAll(remove)
 
 	if uerr := m.requireUserGroups(add, rg.Engine, rg.TransitEncryptionEnabled); uerr != nil {
@@ -661,7 +660,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 
 	m.replicationGroups.Set(id, rg)
 
-	out := cloneReplicationGroup(&rg)
+	out := rg.Clone()
 	out.Status = m.settleRGStatus(id, out.Status)
 
 	return &out, nil

@@ -14,222 +14,13 @@
 package gcprest
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
-
-// OperationRegistry stores the compute#operation records the compute-family
-// handlers (compute, networks/vpc, load balancing) mint, so a later
-// zone/region/global operations get, wait, list or delete reads back the
-// operation as it was issued (same id, operationType and targetLink), matching
-// real GCP, and 404s a name that was never issued. Like GCP, which keeps
-// operations only for a limited time, it retains the most recent
-// MaxOperationsPerScope operations per project and scope and drops the oldest.
-// A nil *OperationRegistry stores nothing.
-type OperationRegistry struct {
-	mu      sync.RWMutex
-	ops     map[string]Operation
-	buckets map[string]*opBucket
-}
-
-// MaxOperationsPerScope caps the operations retained per project and scope.
-const MaxOperationsPerScope = 1000
-
-// opBucket is the creation-ordered operation names of one project and scope.
-// names[head:] may hold names already deleted; live counts the stored ones.
-type opBucket struct {
-	project, scope, scopeName string
-	names                     []string
-	head, live                int
-}
-
-// NewOperationRegistry returns an empty operation registry.
-func NewOperationRegistry() *OperationRegistry {
-	return &OperationRegistry{ops: map[string]Operation{}, buckets: map[string]*opBucket{}}
-}
-
-// opKey scopes an operation name by the project and URL scope it is polled
-// under, so operations of different projects or scopes stay distinct.
-func opKey(project, scope, scopeName, name string) string {
-	return project + "\x00" + scope + "\x00" + scopeName + "\x00" + name
-}
-
-// Get returns the operation stored under name in project at scope/scopeName.
-func (reg *OperationRegistry) Get(project, scope, scopeName, name string) (Operation, bool) {
-	if reg == nil {
-		return Operation{}, false
-	}
-
-	reg.mu.RLock()
-	defer reg.mu.RUnlock()
-
-	op, ok := reg.ops[opKey(project, scope, scopeName, name)]
-
-	return op, ok
-}
-
-// List returns the operations stored in project in creation order. An empty
-// scope returns every scope (the aggregated list); otherwise only
-// scope/scopeName.
-func (reg *OperationRegistry) List(project, scope, scopeName string) []Operation {
-	if reg == nil {
-		return nil
-	}
-
-	reg.mu.RLock()
-	defer reg.mu.RUnlock()
-
-	var out []Operation
-
-	for _, b := range reg.buckets {
-		if b.project != project || (scope != "" && (b.scope != scope || b.scopeName != scopeName)) {
-			continue
-		}
-
-		for _, name := range b.names[b.head:] {
-			if op, ok := reg.ops[opKey(b.project, b.scope, b.scopeName, name)]; ok {
-				out = append(out, op)
-			}
-		}
-	}
-
-	return out
-}
-
-// Delete removes the operation stored under name, reporting whether it existed.
-func (reg *OperationRegistry) Delete(project, scope, scopeName, name string) bool {
-	if reg == nil {
-		return false
-	}
-
-	key := opKey(project, scope, scopeName, name)
-
-	reg.mu.Lock()
-	defer reg.mu.Unlock()
-
-	if _, ok := reg.ops[key]; !ok {
-		return false
-	}
-
-	delete(reg.ops, key)
-
-	bkey := opKey(project, scope, scopeName, "")
-	b := reg.buckets[bkey]
-	b.live--
-
-	if b.live == 0 {
-		delete(reg.buckets, bkey)
-	} else {
-		reg.compact(b)
-	}
-
-	return true
-}
-
-// compact rebuilds b.names without its consumed prefix and deleted names once
-// those dominate, so a create and delete loop cannot grow the slice without
-// bound. The caller holds reg.mu.
-func (reg *OperationRegistry) compact(b *opBucket) {
-	const slack = 16
-
-	if len(b.names)-b.head <= 2*b.live+slack {
-		return
-	}
-
-	kept := make([]string, 0, b.live)
-
-	for _, name := range b.names[b.head:] {
-		if _, ok := reg.ops[opKey(b.project, b.scope, b.scopeName, name)]; ok {
-			kept = append(kept, name)
-		}
-	}
-
-	b.names, b.head = kept, 0
-}
-
-// store records op and evicts the scope's oldest operations beyond
-// MaxOperationsPerScope. The caller holds reg.mu.
-func (reg *OperationRegistry) store(project, scope, scopeName string, op *Operation) {
-	bkey := opKey(project, scope, scopeName, "")
-
-	b := reg.buckets[bkey]
-	if b == nil {
-		b = &opBucket{project: project, scope: scope, scopeName: scopeName}
-		reg.buckets[bkey] = b
-	}
-
-	reg.ops[opKey(project, scope, scopeName, op.Name)] = *op
-	b.names = append(b.names, op.Name)
-	b.live++
-
-	for b.live > MaxOperationsPerScope {
-		key := opKey(project, scope, scopeName, b.names[b.head])
-		b.head++
-
-		if _, ok := reg.ops[key]; ok {
-			delete(reg.ops, key)
-
-			b.live--
-		}
-	}
-
-	// Drop the consumed prefix once it is half the slice, so the slice stays
-	// bounded and each insert is amortized O(1).
-	if b.head > len(b.names)/2 {
-		b.names = append([]string(nil), b.names[b.head:]...)
-		b.head = 0
-	}
-
-	reg.compact(b)
-}
-
-// RecordDone builds a DONE operation for a mutation (via NewDoneOperation) and
-// stores it so a later poll reads it back unchanged. A nil registry still
-// returns the operation but stores nothing.
-func (reg *OperationRegistry) RecordDone(
-	host, project, scope, scopeName, resourceType, name, opType string,
-) Operation {
-	return reg.RecordDoneTarget(host, project, scope, scopeName, resourceType, name, "", opType)
-}
-
-// RecordDoneTarget is RecordDone with the target resource's numeric id, which
-// real GCP reports as the operation's targetId.
-func (reg *OperationRegistry) RecordDoneTarget(
-	host, project, scope, scopeName, resourceType, name, targetID, opType string,
-) Operation {
-	op := NewDoneOperation(host, project, scope, scopeName, resourceType, name, opType)
-	op.TargetID = targetID
-
-	if reg == nil {
-		return op
-	}
-
-	reg.mu.Lock()
-	reg.store(project, scope, scopeName, &op)
-	reg.mu.Unlock()
-
-	return op
-}
-
-// Record stores an operation the caller built, for services whose operation
-// names are not the generated ones.
-func (reg *OperationRegistry) Record(project, scope, scopeName string, op *Operation) {
-	if reg == nil {
-		return
-	}
-
-	reg.mu.Lock()
-	reg.store(project, scope, scopeName, op)
-	reg.mu.Unlock()
-}
 
 // ContentType is the JSON content type used by all REST responses.
 const ContentType = "application/json"
@@ -353,10 +144,12 @@ type errorBody struct {
 	Message string        `json:"message"`
 	Errors  []errorDetail `json:"errors,omitempty"`
 	Status  string        `json:"status,omitempty"`
+	Details []any         `json:"details,omitempty"`
 }
 
 type errorDetail struct {
 	Message string `json:"message"`
+	Domain  string `json:"domain,omitempty"`
 	Reason  string `json:"reason"`
 }
 
@@ -374,6 +167,7 @@ const (
 	codeUnimplemented      = "UNIMPLEMENTED"
 	codeUnavailable        = "UNAVAILABLE"
 	codeInternal           = "INTERNAL"
+	codeUnauthenticated    = "UNAUTHENTICATED"
 )
 
 // canonicalStatus maps a Google JSON-API error `reason` (the camelCase token
@@ -405,14 +199,14 @@ func camelReasonToCode(reason string) string {
 		return codeAlreadyExists
 	case "invalid", "invalidArgument", "badRequest", "required":
 		return codeInvalidArgument
-	case "conditionNotMet", "failedPrecondition", "resourceInUseByAnotherResource",
+	case reasonConditionNotMet, reasonFailedPrecondition, reasonResourceInUse,
 		"containerNotEmpty", "cnameResourceRecordSetConflict":
 		return codeFailedPrecondition
 	case "aborted":
 		return codeAborted
-	case "forbidden":
+	case reasonForbidden:
 		return codePermissionDenied
-	case "rateLimitExceeded":
+	case reasonRateLimit, reasonIPSpaceExhausted:
 		return codeResourceExhausted
 	case "notImplemented":
 		return codeUnimplemented
@@ -436,34 +230,10 @@ func isCanonicalCode(s string) bool {
 		codeNotFound, codeAlreadyExists, codePermissionDenied, codeResourceExhausted,
 		codeFailedPrecondition, codeAborted, "OUT_OF_RANGE", codeUnimplemented,
 
-		codeInternal, codeUnavailable, "DATA_LOSS", "UNAUTHENTICATED":
+		codeInternal, codeUnavailable, "DATA_LOSS", codeUnauthenticated:
 		return true
 	default:
 		return false
-	}
-}
-
-// ErrorNoter is implemented by a response writer that wants to know which
-// error a handler answered with, without reading the response body.
-type ErrorNoter interface {
-	NoteError(status, message string)
-}
-
-// NoteError passes the status name and message of an error response to the
-// ErrorNoter under w, when there is one. Error writers call it.
-func NoteError(w http.ResponseWriter, status, message string) {
-	for w != nil {
-		if n, ok := w.(ErrorNoter); ok {
-			n.NoteError(status, message)
-			return
-		}
-
-		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return
-		}
-
-		w = u.Unwrap()
 	}
 }
 
@@ -471,38 +241,96 @@ func NoteError(w http.ResponseWriter, status, message string) {
 // JSON-API camelCase token surfaced in errors[].reason; the top-level `status`
 // field carries the canonical google.rpc.Code NAME derived from it.
 func WriteError(w http.ResponseWriter, status int, reason, msg string) {
-	NoteError(w, canonicalStatus(reason), msg)
-	WriteJSON(w, status, errorEnvelope{
-		Error: errorBody{
-			Code:    status,
-			Message: msg,
-			Status:  canonicalStatus(reason),
-			Errors:  []errorDetail{{Message: msg, Reason: reason}},
-		},
-	})
+	writeEntry(w, Entry{HTTP: status, Status: canonicalStatus(reason), Reason: reason}, msg)
 }
 
-// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status
-// and reason. The wire message is cerrors.Message(err): the error's
-// human-readable text without the canonical code prefix (e.g. "instance x not
-// found", not "NotFound: instance x not found"), matching every other cloud's
-// wire handlers, which never leak the internal error-taxonomy name into the
-// message an SDK surfaces to the caller.
-func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+// reasonRateLimit is the reason of a throttled call.
+const reasonRateLimit = "rateLimitExceeded"
 
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "notFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "alreadyExists", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "invalid", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "conditionNotMet", msg)
-	default:
-		WriteError(w, http.StatusInternalServerError, "internalError", msg)
+// reasonIPSpaceExhausted is the reason Compute gives, with HTTP 400, when a
+// subnetwork has no free IP left.
+const reasonIPSpaceExhausted = "IP_SPACE_EXHAUSTED"
+
+// reasonForbidden is the reason of a call the caller may not make.
+const reasonForbidden = "forbidden"
+
+// Reasons of a failed precondition: the general one, a fingerprint or generation
+// that is not the current one, and a resource still in use.
+const (
+	reasonFailedPrecondition = "failedPrecondition"
+	reasonConditionNotMet    = "conditionNotMet"
+	reasonResourceInUse      = "resourceInUseByAnotherResource"
+	reasonDatasetInUse       = "resourceInUse"
+)
+
+// Entry is how a Google REST API answers one error: the HTTP status, the
+// google.rpc.Code name and the reason token of errors[0].
+type Entry struct {
+	HTTP   int
+	Status string
+	Reason string
+}
+
+// Errors holds the answer of every cerrors code. A failed precondition is a 400
+// and a stale etag, which providers report as Aborted, a 409; a provider names
+// the reason where the API documents another status.
+// https://cloud.google.com/apis/design/errors
+func Errors() wire.Table[Entry] {
+	return wire.Table[Entry]{
+		Codes: map[cerrors.Code]Entry{
+			cerrors.NotFound:           {http.StatusNotFound, codeNotFound, "notFound"},
+			cerrors.AlreadyExists:      {http.StatusConflict, codeAlreadyExists, "alreadyExists"},
+			cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidArgument, "invalid"},
+			cerrors.FailedPrecondition: {http.StatusBadRequest, codeFailedPrecondition, reasonFailedPrecondition},
+			cerrors.PermissionDenied:   {http.StatusForbidden, codePermissionDenied, reasonForbidden},
+			cerrors.Throttled:          {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.Internal:           {http.StatusInternalServerError, codeInternal, "internalError"},
+			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
+			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
+			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
+			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
+			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
+		},
+		Reasons: map[string]Entry{
+			reasonIPSpaceExhausted: {http.StatusBadRequest, codeResourceExhausted, reasonIPSpaceExhausted},
+			reasonConditionNotMet:  {http.StatusPreconditionFailed, codeFailedPrecondition, reasonConditionNotMet},
+			reasonResourceInUse:    {http.StatusBadRequest, codeFailedPrecondition, reasonResourceInUse},
+			reasonDatasetInUse:     {http.StatusBadRequest, codeFailedPrecondition, reasonDatasetInUse},
+		},
 	}
+}
+
+// WriteCErr maps a CloudEmu canonical error to the matching GCP HTTP status,
+// google.rpc.Code and reason. The message is cerrors.Message(err), without
+// the canonical code prefix.
+func WriteCErr(w http.ResponseWriter, err error) { WriteCErrFrom(w, Errors(), err) }
+
+// WriteCErrFrom is WriteCErr with the table of a service.
+func WriteCErrFrom(w http.ResponseWriter, t wire.Table[Entry], err error) {
+	writeEntry(w, t.Resolve(err), cerrors.Message(err))
+}
+
+// WriteCErrDetails is WriteCErr with details, google.rpc messages as Any JSON.
+func WriteCErrDetails(w http.ResponseWriter, err error, details ...any) {
+	writeEntry(w, Errors().Resolve(err), cerrors.Message(err), details...)
+}
+
+func writeEntry(w http.ResponseWriter, e Entry, msg string, details ...any) {
+	if _, ok := w.(legacyWriter); ok {
+		writeLegacyEntry(w, e, msg)
+		return
+	}
+
+	wire.NoteError(w, e.Status, msg)
+	WriteJSON(w, e.HTTP, errorEnvelope{
+		Error: errorBody{
+			Code:    e.HTTP,
+			Message: msg,
+			Status:  e.Status,
+			Errors:  []errorDetail{{Message: msg, Reason: e.Reason}},
+			Details: details,
+		},
+	})
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
@@ -534,8 +362,8 @@ func SelfLink(host, project, scope, scopeName, resourceType, name string) string
 const OperationUser = "cloudemu@example.com"
 
 // Operation models the subset of GCP's compute#operation we need. Real ops
-// are async; our mock returns DONE immediately so SDK clients that poll see
-// completion on the first GET.
+// are async; CloudEmu finishes them inside the call, so SDK clients that poll
+// see completion on the first GET.
 type Operation struct {
 	Kind          string `json:"kind"`
 	ID            string `json:"id"`
@@ -552,51 +380,4 @@ type Operation struct {
 	SelfLink      string `json:"selfLink"`
 	Zone          string `json:"zone,omitempty"`
 	Region        string `json:"region,omitempty"`
-}
-
-// NewDoneOperation builds an Operation in DONE state for opType targeting the
-// resource at scope/scopeName/resourceType/name. host is the test server URL
-// so selfLink/targetLink are absolute and SDKs can navigate them.
-//
-// Operation.ID must be a numeric string (uint64): GCP's protobuf JSON
-// unmarshaling rejects anything else. The human-readable identifier goes in
-// Name instead.
-func NewDoneOperation(host, project, scope, scopeName, resourceType, name, opType string) Operation {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	opName := newOpName()
-	op := Operation{
-		Kind:          "compute#operation",
-		ID:            strconv.FormatInt(time.Now().UnixNano(), 10),
-		Name:          opName,
-		OperationType: opType,
-		TargetLink:    SelfLink(host, project, scope, scopeName, resourceType, name),
-		User:          OperationUser,
-		Status:        "DONE",
-		Progress:      100,
-		InsertTime:    now,
-		StartTime:     now,
-		EndTime:       now,
-		SelfLink:      SelfLink(host, project, scope, scopeName, "operations", opName),
-	}
-
-	if scope == ScopeZones {
-		op.Zone = strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project + "/zones/" + scopeName
-	}
-
-	if scope == ScopeRegions {
-		op.Region = strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project + "/regions/" + scopeName
-	}
-
-	return op
-}
-
-// newOpName returns an operation name in real GCE's shape,
-// "operation-<unixMilli>-<8 hex>", so two operations never share a name.
-func newOpName() string {
-	b := make([]byte, 4) //nolint:mnd // 8 hex digits
-	if _, err := rand.Read(b); err != nil {
-		return "operation-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	}
-
-	return "operation-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "-" + hex.EncodeToString(b)
 }

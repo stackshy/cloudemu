@@ -13,6 +13,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -112,7 +114,7 @@ func TestRepositoryCreationTemplatePersistsAndAppliesPolicies(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored, _ := newTestMock()
@@ -336,7 +338,7 @@ func TestSnapshotPersistsPreviewsAndReplacesTemplates(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, want)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	// The target holds a template the snapshot does not have; restore replaces it.

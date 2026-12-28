@@ -11,32 +11,34 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces/types"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
 // extractRestoreTimestamp reads the request body, removes the epoch-number
 // restoreTimestamp field (which cannot decode into a time.Time), and returns
-// the resolved timestamp (defaulting to now when absent) plus the remaining
-// body for normal decoding. It writes an error and returns ok=false on failure.
+// the timestamp (zero when absent; the provider restores to now) plus the
+// remaining body for normal decoding. It writes an error and returns ok=false
+// on failure.
 func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time, []byte, bool) {
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "cannot read body: "+err.Error())
 		return time.Time{}, nil, false
 	}
 
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &fields); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
 		return time.Time{}, nil, false
 	}
 
-	at := time.Now().UTC()
+	var at time.Time
 
 	if tok, present := fields["restoreTimestamp"]; present {
 		var epoch float64
 		if err = json.Unmarshal(tok, &epoch); err != nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
+			awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid restoreTimestamp")
 			return time.Time{}, nil, false
 		}
 
@@ -47,7 +49,7 @@ func extractRestoreTimestamp(w http.ResponseWriter, r *http.Request) (time.Time,
 
 	rest, err := json.Marshal(fields)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerException", err.Error())
+		awsjson.WriteError(w, http.StatusInternalServerError, typeInternalServer, err.Error())
 		return time.Time{}, nil, false
 	}
 
@@ -248,8 +250,8 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 	// restoreTimestamp arrives as an AWS-JSON epoch number, which can't decode
-	// into the SDK input's time.Time. Pull it out (it's optional; default to
-	// now) and decode the rest of the body normally.
+	// into the SDK input's time.Time. Pull it out (it's optional) and decode the
+	// rest of the body normally.
 	restoreAt, body, ok := extractRestoreTimestamp(w, r)
 	if !ok {
 		return
@@ -257,7 +259,7 @@ func (h *Handler) restoreTable(w http.ResponseWriter, r *http.Request) {
 
 	var in keyspaces.RestoreTableInput
 	if err := json.Unmarshal(body, &in); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
+		awsjson.WriteError(w, http.StatusBadRequest, "SerializationException", "invalid JSON: "+err.Error())
 		return
 	}
 

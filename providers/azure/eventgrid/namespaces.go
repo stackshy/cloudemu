@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -98,6 +99,8 @@ func (m *Mock) GetNamespace(sub, rg, name string) (*Namespace, error) {
 // DeleteNamespace removes the namespace with its topics. It reports whether the
 // namespace existed.
 func (m *Mock) DeleteNamespace(sub, rg, name string) bool {
+	defer m.Extensions().Deleted(context.Background(), nil, sub, rg, "Microsoft.EventGrid/namespaces", name)
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,6 +232,8 @@ func (m *Mock) GetNamespaceTopic(sub, rg, nsName, topic string) (*NamespaceTopic
 
 // DeleteNamespaceTopic removes a topic with its subscriptions and queued events.
 func (m *Mock) DeleteNamespaceTopic(sub, rg, nsName, topic string) bool {
+	defer m.Extensions().Deleted(context.Background(), nil, sub, rg, "Microsoft.EventGrid/namespaces/topics", nsName, topic)
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -323,6 +328,9 @@ func (m *Mock) GetNamespaceSubscription(sub, rg, nsName, topic, name string) (*N
 
 // DeleteNamespaceSubscription removes a namespace topic event subscription.
 func (m *Mock) DeleteNamespaceSubscription(sub, rg, nsName, topic, name string) bool {
+	defer m.Extensions().Deleted(context.Background(), nil, sub, rg, "Microsoft.EventGrid/namespaces/topics/eventSubscriptions",
+		nsName, topic, name)
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // TestDeleteRoleAssignmentsUnder removes the assignments scoped at a resource
@@ -27,7 +29,7 @@ func TestDeleteRoleAssignmentsUnder(t *testing.T) {
 	}
 
 	for id, scope := range scopes {
-		_, err := m.CreateRoleAssignment(ctx, RoleAssignmentConfig{
+		_, err := m.CreateRoleAssignment(ctx, driver.RoleAssignmentConfig{
 			ID: id, RoleDefinitionID: role, PrincipalID: id, Scope: scope,
 		})
 		require.NoError(t, err)

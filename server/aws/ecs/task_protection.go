@@ -4,13 +4,14 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
 // unsupportedFeature answers an operation the backing driver does not provide
 // with the ECS UnsupportedFeatureException.
 func unsupportedFeature(w http.ResponseWriter, op string) {
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnsupportedFeatureException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnsupportedFeatureException",
 		"The operation "+op+" is not supported by this ECS backend.")
 }
 

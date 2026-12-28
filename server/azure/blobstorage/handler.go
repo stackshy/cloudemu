@@ -25,14 +25,11 @@ package blobstorage
 import (
 	"crypto/sha256"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +37,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -101,14 +101,43 @@ func New(b storagedriver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches returns true for requests that look like Azure Blob calls. The
+// claims returns true for requests that look like Azure Blob calls. The
 // shape: path doesn't start with /subscriptions/ (that's ARM management
 // plane), and the request isn't a known REST style we delegate elsewhere.
 //
 // In practice this handler is registered as the data-plane fallback for the
-// Azure server, so Matches() is permissive.
-func (*Handler) Matches(r *http.Request) bool {
+// Azure server, so its route is permissive.
+func (*Handler) claims(r *http.Request) bool {
 	return !strings.HasPrefix(r.URL.Path, "/subscriptions/")
+}
+
+// Routes declares Blob Storage on a blob host, which names the service, and
+// as the last member of the bare-host storage group: blob takes a bare-host
+// request Table and Queue decline, except a Resource Manager path and a host
+// of another Azure service.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
+	})
+}
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
+
+// ownsBareHost reports whether the bare-host fallback takes r: a host that is
+// no Azure service endpoint, and a path outside the subscription, provider and
+// tenant trees of Resource Manager.
+func ownsBareHost(r *http.Request) bool {
+	if azurearm.IsServiceHost(r.Host) || !azurearm.OutsideSubscriptions(r) {
+		return false
+	}
+
+	first, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+
+	return !strings.EqualFold(first, "providers") && !strings.EqualFold(first, "tenants")
 }
 
 // ServeHTTP routes the request based on path shape and query params.
@@ -521,7 +550,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusCreated)
 }
 
@@ -667,7 +696,7 @@ func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
 	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
 		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
@@ -683,202 +712,6 @@ func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("X-Ms-Has-Immutability-Policy", "false")
 	w.Header().Set("X-Ms-Has-Legal-Hold", "false")
 	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, container string, q url.Values) {
-	if ext, ok := h.bucket.(storagedriver.AzureVersionedBlob); ok && includesOption(q.Get("include"), "versions") {
-		h.listBlobVersions(w, r, ext, container, q)
-		return
-	}
-
-	maxResults := parseMaxResults(q)
-
-	opts := storagedriver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		MaxKeys:   maxResults,
-		PageToken: q.Get("marker"),
-	}
-
-	result, err := h.bucket.ListObjects(r.Context(), container, opts)
-	if err != nil {
-		h.writeBlobErr(w, r, container, err)
-		return
-	}
-
-	out := listBlobsResult{
-		ContainerName: bareContainerName(container),
-		Prefix:        opts.Prefix,
-		Marker:        opts.PageToken,
-		Delimiter:     opts.Delimiter,
-		NextMarker:    result.NextPageToken,
-	}
-
-	includeMetadata := includesOption(q.Get("include"), "metadata")
-	out.Blobs.Blobs = appendLiveBlobs(nil, result.Objects, includeMetadata)
-	h.fillBlobLeases(r, container, out.Blobs.Blobs)
-
-	for _, p := range result.CommonPrefixes {
-		out.Blobs.BlobPrefixes = append(out.Blobs.BlobPrefixes, blobPrefixXML{Name: p})
-	}
-
-	if ext, ok := h.bucket.(storagedriver.AzureSoftDeleteBlob); ok && includesOption(q.Get("include"), "deleted") {
-		if err := h.appendDeletedBlobs(r, ext, container, opts.Prefix, &out); err != nil {
-			h.writeBlobErr(w, r, container, err)
-			return
-		}
-	}
-
-	writeXML(w, out)
-}
-
-// appendLiveBlobs renders each listed live blob as a blobXML, attaching metadata
-// when the caller asked for include=metadata.
-func appendLiveBlobs(dst []blobXML, objects []storagedriver.ObjectInfo, includeMetadata bool) []blobXML {
-	for i := range objects {
-		obj := &objects[i]
-
-		blobType := obj.BlobType
-		if blobType == "" {
-			blobType = blobTypeBlockBlob
-		}
-
-		bx := blobXML{
-			Name: obj.Key,
-			Properties: blobPropsXML{
-				LastModified:  httpDate(obj.LastModified),
-				ETag:          fmt.Sprintf("%q", obj.ETag),
-				ContentLength: obj.Size,
-				ContentType:   obj.ContentType,
-				BlobType:      blobType,
-				AccessTier:    obj.AccessTier,
-			},
-		}
-
-		if includeMetadata && len(obj.Metadata) > 0 {
-			bx.Metadata = &metadataXML{Items: obj.Metadata}
-		}
-
-		dst = append(dst, bx)
-	}
-
-	return dst
-}
-
-// appendDeletedBlobs merges the container's soft-deleted blobs into a List Blobs
-// include=deleted response, each marked Deleted=true with its DeletedTime and
-// RemainingRetentionDays, and re-sorts the combined blob list by name so live
-// and soft-deleted blobs interleave as real Azure returns them.
-//
-// Limitation (deferred): the soft-deleted set is appended on top of the already
-// maxresults-bounded live page rather than folded into one merged, uniformly
-// paginated live+deleted stream. Real Azure paginates the combined stream and
-// carries the deleted tail forward in the continuation marker; here the marker
-// tracks only the live listing, so a page can exceed maxresults by the deleted
-// count and the deleted tail is not itself continued. This matches real behavior
-// for the common small-container case; full merged-stream pagination is future
-// work (it needs a marker scheme that encodes both stream positions).
-func (*Handler) appendDeletedBlobs(
-	r *http.Request, ext storagedriver.AzureSoftDeleteBlob, container, prefix string, out *listBlobsResult,
-) error {
-	res, err := ext.ListDeletedBlobs(r.Context(), container, storagedriver.ListOptions{Prefix: prefix})
-	if err != nil {
-		return err
-	}
-
-	deletedTrue := true
-
-	for i := range res.Blobs {
-		d := &res.Blobs[i]
-		remaining := clampRetentionDays(d.RemainingRetentionDays)
-
-		out.Blobs.Blobs = append(out.Blobs.Blobs, blobXML{
-			Name: d.Info.Key,
-			Properties: blobPropsXML{
-				LastModified:           httpDate(d.Info.LastModified),
-				ETag:                   fmt.Sprintf("%q", d.Info.ETag),
-				ContentLength:          d.Info.Size,
-				ContentType:            d.Info.ContentType,
-				BlobType:               blobTypeBlockBlob,
-				DeletedTime:            httpDate(d.DeletedTime),
-				RemainingRetentionDays: &remaining,
-			},
-			Deleted: &deletedTrue,
-		})
-	}
-
-	sort.Slice(out.Blobs.Blobs, func(i, j int) bool {
-		return out.Blobs.Blobs[i].Name < out.Blobs.Blobs[j].Name
-	})
-
-	return nil
-}
-
-// clampRetentionDays narrows a non-negative day count to the int32 the wire
-// field carries, saturating at the int32 max (a remaining-retention window can
-// never approach that, so this only exists to keep the conversion provably
-// overflow-free).
-func clampRetentionDays(days int) int32 {
-	if days < 0 {
-		return 0
-	}
-
-	if days > math.MaxInt32 {
-		return math.MaxInt32
-	}
-
-	return int32(days)
-}
-
-// listBlobVersions serves GET /{container}?restype=container&comp=list&include=versions,
-// rendering every version of the matching blobs with its VersionId and
-// IsCurrentVersion marker. Versions sort by blob name then version id, so the
-// current version (newest id) appears last within a name, matching Azure.
-func (*Handler) listBlobVersions(
-	w http.ResponseWriter, r *http.Request, ext storagedriver.AzureVersionedBlob, container string, q url.Values,
-) {
-	maxResults := parseMaxResults(q)
-
-	res, err := ext.ListBlobVersions(r.Context(), container, storagedriver.ListOptions{
-		Prefix: q.Get("prefix"), MaxKeys: maxResults, PageToken: q.Get("marker"),
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	page, err := pagination.Paginate(res.Versions, q.Get("marker"), maxResults)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "OutOfRangeInput", "invalid marker")
-		return
-	}
-
-	out := listBlobsResult{
-		ContainerName: bareContainerName(container),
-		Prefix:        q.Get("prefix"),
-		Marker:        q.Get("marker"),
-		NextMarker:    page.NextPageToken,
-	}
-
-	for i := range page.Items {
-		v := &page.Items[i]
-		isCurrent := v.IsLatest
-
-		out.Blobs.Blobs = append(out.Blobs.Blobs, blobXML{
-			Name: v.Key,
-			Properties: blobPropsXML{
-				LastModified:  httpDate(v.LastModified),
-				ETag:          fmt.Sprintf("%q", v.ETag),
-				ContentLength: v.Size,
-				ContentType:   v.ContentType,
-				BlobType:      blobTypeBlockBlob,
-			},
-			VersionID:        v.VersionID,
-			IsCurrentVersion: &isCurrent,
-		})
-	}
-
-	writeXML(w, out)
 }
 
 const defaultMaxResults = 5000
@@ -958,7 +791,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.Header().Set("ETag", fmt.Sprintf("%q", etag))
-	w.Header().Set("Last-Modified", httpDate(lastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
 	w.Header().Set("X-Ms-Request-Server-Encrypted", "true")
 	w.WriteHeader(http.StatusCreated)
 }
@@ -1297,7 +1130,7 @@ func readConditionHandled(w http.ResponseWriter, r *http.Request, curETag, lastM
 
 	if readNotModified(r, curETag, lastModified) {
 		w.Header().Set("ETag", fmt.Sprintf("%q", curETag))
-		w.Header().Set("Last-Modified", httpDate(lastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
 		w.WriteHeader(http.StatusNotModified)
 
 		return true
@@ -1435,7 +1268,7 @@ func (h *Handler) headBlobVersion(w http.ResponseWriter, r *http.Request, contai
 func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, size int64) {
 	w.Header().Set("Content-Type", info.ContentType)
 	w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-	w.Header().Set("Last-Modified", httpDate(info.LastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Accept-Ranges", "bytes")
 
@@ -1579,7 +1412,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 	w.Header().Set("X-Ms-Copy-Status", "success")
 	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-		w.Header().Set("Last-Modified", httpDate(info.LastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -1636,12 +1469,15 @@ func extractMetadata(h http.Header) map[string]string {
 	return meta
 }
 
+// httpDate renders a provider RFC3339 timestamp in the HTTP date form, or ""
+// when there is none (a read-back that lost a race with a delete), so the
+// caller omits the header rather than inventing a time.
 func httpDate(s string) string {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC().Format(http.TimeFormat)
 	}
 
-	return time.Now().UTC().Format(http.TimeFormat)
+	return ""
 }
 
 // writeXML writes an XML response body. Every wire operation that returns an
@@ -1652,14 +1488,6 @@ func writeXML(w http.ResponseWriter, v any) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
 }
 
 // writeBlobErr is writeErr for an operation on a blob or container: a NotFound
@@ -1674,26 +1502,4 @@ func (h *Handler) writeBlobErr(w http.ResponseWriter, r *http.Request, container
 	}
 
 	writeErr(w, err)
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Blob HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	var opErr *storagedriver.BlobOpError
-	if errors.As(err, &opErr) {
-		writeError(w, opErr.Status, opErr.Code, opErr.Message)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "BlobNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ContainerAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

@@ -7,9 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // The cores in this file hold the ListMetrics and GetMetricStatistics logic.
@@ -73,22 +72,9 @@ func (h *Handler) listMetricsCore(ctx context.Context, in listMetricsInput) (lis
 		return listMetricsResult{}, err
 	}
 
-	var rows []mondriver.MetricIdentifier
-
-	// An exact AWS/IPAM request returns only the synthetic IPAM metrics.
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		rows = h.ipamMetricRows(ctx)
-	} else {
-		all, err := h.allMetricRows(ctx, within)
-		if err != nil {
-			return listMetricsResult{}, err
-		}
-
-		rows = all
-
-		if h.ipam != nil && in.Namespace == "" {
-			rows = append(rows, h.ipamMetricRows(ctx)...)
-		}
+	rows, err := h.allMetricRows(ctx, within)
+	if err != nil {
+		return listMetricsResult{}, err
 	}
 
 	matched := filterMetricRows(rows, in)
@@ -196,21 +182,6 @@ func (h *Handler) allMetricRows(ctx context.Context, within time.Duration) ([]mo
 	return out, nil
 }
 
-func (h *Handler) ipamMetricRows(ctx context.Context) []mondriver.MetricIdentifier {
-	metrics := h.ipam.IpamMetrics(ctx)
-	out := make([]mondriver.MetricIdentifier, 0, len(metrics))
-
-	for _, mtr := range metrics {
-		out = append(out, mondriver.MetricIdentifier{
-			Namespace:  netdriver.IpamMetricNamespace,
-			MetricName: mtr.MetricName,
-			Dimensions: mtr.Dimensions,
-		})
-	}
-
-	return out
-}
-
 // getMetricStatisticsInput is the shared GetMetricStatistics request. The
 // CBOR codec decodes straight into it and the query codec fills it from the form.
 type getMetricStatisticsInput struct {
@@ -316,16 +287,11 @@ func (h *Handler) getMetricStatisticsCore(
 	// Callers often ask for several statistics at once and expect all of them
 	// on each datapoint.
 	stats := requestedStats(in)
-	dims := toDimensionMap(in.Dimensions)
-
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		return h.ipamMetricStatistics(ctx, in.MetricName, dims, in.Unit, stats), nil
-	}
 
 	q := mondriver.GetMetricInput{
 		Namespace:  in.Namespace,
 		MetricName: in.MetricName,
-		Dimensions: dims,
+		Dimensions: toDimensionMap(in.Dimensions),
 		StartTime:  timeOrZero(in.StartTime),
 		EndTime:    timeOrZero(in.EndTime),
 		Period:     in.Period,
@@ -365,38 +331,6 @@ func (h *Handler) statisticUnits(ctx context.Context, q *mondriver.GetMetricInpu
 	}
 
 	return []string{""}
-}
-
-// ipamMetricStatistics returns one datapoint for a derived AWS/IPAM metric.
-// IPAM metrics are point-in-time values, so every statistic equals the value.
-func (h *Handler) ipamMetricStatistics(
-	ctx context.Context, name string, dims map[string]string, unit string, stats []requestedStat,
-) getMetricStatisticsResult {
-	for _, mtr := range h.ipam.IpamMetrics(ctx) {
-		if mtr.MetricName != name || !dimensionsMatch(mtr.Dimensions, dims) || !alarmeval.MatchUnit(mtr.Unit, unit) {
-			continue
-		}
-
-		dp := datapoint{Timestamp: time.Unix(0, 0).UTC(), Unit: alarmeval.EffectiveUnit(mtr.Unit)}
-		for _, stat := range stats {
-			setStat(&dp, stat, mtr.Value)
-		}
-
-		return getMetricStatisticsResult{Label: name, Datapoints: []datapoint{dp}}
-	}
-
-	return getMetricStatisticsResult{Label: name}
-}
-
-// dimensionsMatch reports whether every requested dimension is present in have.
-func dimensionsMatch(have, want map[string]string) bool {
-	for k, v := range want {
-		if have[k] != v {
-			return false
-		}
-	}
-
-	return true
 }
 
 // datapointKey is one datapoint slot. Data with different units at the same
@@ -488,9 +422,6 @@ func setStat(dp *datapoint, stat requestedStat, value float64) {
 	}
 }
 
-// maxDatumDimensions is the most dimensions one metric can have.
-const maxDatumDimensions = 30
-
 // putMetricDataCore validates every datum and then stores them. One bad
 // datum rejects the whole request, so nothing is stored.
 func (h *Handler) putMetricDataCore(ctx context.Context, in *putMetricDataInput) error {
@@ -498,11 +429,6 @@ func (h *Handler) putMetricDataCore(ctx context.Context, in *putMetricDataInput)
 
 	for i := range in.MetricData {
 		d := &in.MetricData[i]
-
-		if len(d.Dimensions) > maxDatumDimensions {
-			return newWireError(errInvalidParameterValue, "The collection MetricData.member."+strconv.Itoa(i+1)+
-				".Dimensions must not have a size greater than "+strconv.Itoa(maxDatumDimensions)+".")
-		}
 
 		if d.Unit != "" && !alarmeval.ValidUnit(d.Unit) {
 			return newWireError(errInvalidParameterValue, "The parameter MetricData.member."+strconv.Itoa(i+1)+
@@ -512,26 +438,24 @@ func (h *Handler) putMetricDataCore(ctx context.Context, in *putMetricDataInput)
 		data = append(data, toMetricDatum(in.Namespace, d))
 	}
 
-	return h.monitoring.PutMetricData(ctx, data)
+	return invalidParameterError(h.monitoring.PutMetricData(ctx, data))
 }
 
+// toMetricDatum leaves Timestamp zero when the request has none; the provider
+// stamps the receive time.
 func toMetricDatum(namespace string, d *putMetricDatumCBR) mondriver.MetricDatum {
-	// AWS stamps a datum without a timestamp with the time it was received.
-	// The Go zero time would put it outside every query and alarm window.
-	ts := time.Now().UTC()
-	if d.Timestamp != nil {
-		ts = *d.Timestamp
-	}
-
 	datum := mondriver.MetricDatum{
 		Namespace:  namespace,
 		MetricName: d.MetricName,
 		Value:      d.Value,
 		Unit:       d.Unit,
 		Dimensions: toDimensionMap(d.Dimensions),
-		Timestamp:  ts,
 		Values:     d.Values,
 		Counts:     d.Counts,
+	}
+
+	if d.Timestamp != nil {
+		datum.Timestamp = *d.Timestamp
 	}
 
 	if s := d.StatisticValues; s != nil {

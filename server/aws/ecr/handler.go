@@ -9,14 +9,15 @@ package ecr
 
 import (
 	"context"
-	stderrors "errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -45,10 +46,11 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 	return &Handler{registry: reg}
 }
 
-// Matches returns true for ECR-shaped requests, identified by an X-Amz-Target
-// header of "AmazonEC2ContainerRegistry_V20150921.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamServiceName, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches ECR operations based on X-Amz-Target. The dispatch is
@@ -71,7 +73,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException", "unknown ECR operation: "+op)
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException", "unknown ECR operation: "+op)
 }
 
 // routeRepositories dispatches repository-management operations.
@@ -180,7 +182,7 @@ func (h *Handler) routeScanning(w http.ResponseWriter, r *http.Request, op strin
 func (h *Handler) getAuthorizationToken(w http.ResponseWriter, r *http.Request) {
 	auth, ok := h.registry.(authTokenProvider)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"ServerException", "authorization token not supported")
 		return
 	}
@@ -205,45 +207,13 @@ func (h *Handler) getAuthorizationToken(w http.ResponseWriter, r *http.Request) 
 // returns ImageTagAlreadyExistsException (not RepositoryNotEmptyException).
 func writePutImageErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ImageTagAlreadyExistsException", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ImageTagAlreadyExistsException", cerrors.Message(err))
 		return
 	}
 
 	writeErr(w, err)
 }
 
-// writeErr maps canonical cloudemu errors to ECR JSON error responses. ECR
-// returns errors as HTTP 400 with a "__type" body the SDK maps to a typed
-// exception.
-func writeErr(w http.ResponseWriter, err error) {
-	// A provider error may carry a precise ECR exception name (e.g.
-	// ImageNotFoundException vs ScanNotFoundException vs
-	// RepositoryPolicyNotFoundException), which the generic code-based mapping
-	// below would otherwise collapse to RepositoryNotFoundException.
-	msg := cerrors.Message(err)
-
-	var ex interface{ ECRException() string }
-	if stderrors.As(err, &ex) {
-		wire.WriteJSONError(w, http.StatusBadRequest, ex.ECRException(), msg)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryAlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "RepositoryNotEmptyException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServerException", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ecr" }
+func (*Handler) IAMService() string { return iamServiceName }

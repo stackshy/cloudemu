@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -141,7 +140,7 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 	}
 
 	if first != nil {
-		return &driver.EntryErrors{Err: first, Entries: failed}
+		return errors.WithDetail(first, driver.EntryFailures{Entries: failed})
 	}
 
 	return nil
@@ -321,7 +320,7 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 			return err
 		}
 
-		key := projectctx.Key(storeProject(p.parent), p.logID)
+		key := scope.Key(storeProject(p.parent), p.logID)
 		if _, ok := byLog[key]; !ok {
 			order = append(order, key)
 		}
@@ -330,8 +329,8 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 	}
 
 	for _, key := range order {
-		project, logID, _ := projectctx.Split(key)
-		if err := m.appendEvents(projectctx.WithProject(ctx, project), logID, byLog[key]); err != nil {
+		project, logID, _ := scope.Split(key)
+		if err := m.appendEvents(scope.WithProject(ctx, project), logID, byLog[key]); err != nil {
 			return err
 		}
 	}
@@ -535,10 +534,7 @@ func (m *Mock) matching(t *listTarget, g *logGroup, filter node) []driver.GCPLog
 	var out []driver.GCPLogEntry
 
 	for _, s := range g.streams.SortedValues() {
-		s.mu.RLock()
-		events := append([]driver.LogEvent(nil), s.events...)
-		stream := s.info.Name
-		s.mu.RUnlock()
+		events, stream := s.events, s.info.Name
 
 		for i := range events {
 			if events[i].Timestamp.Before(cutoff) {

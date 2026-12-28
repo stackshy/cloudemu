@@ -1,7 +1,10 @@
 // Package driver defines the interface for serverless function service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // FunctionVersion represents a published version of a function.
 type FunctionVersion struct {
@@ -72,6 +75,14 @@ type FunctionURLConfig struct {
 	Cors         *FunctionURLCors
 	CreationTime string
 	LastModified string
+}
+
+// FunctionURLRequest is a Function URL resolved for one inbound invoke request.
+type FunctionURLRequest struct {
+	Config FunctionURLConfig
+	// Time is when the request arrived, on the provider clock. The invoke
+	// event's requestContext carries it.
+	Time time.Time
 }
 
 // FunctionURLCors is the CORS configuration of a Function URL.
@@ -152,6 +163,9 @@ type LayerVersion struct {
 	LicenseInfo string
 	CreatedAt   string
 	ARN         string
+	// Location is a new link to the zip on every PublishLayerVersion and
+	// GetLayerVersion. It is never stored, and only AWS Lambda sets it.
+	Location LayerLocation `json:"-"`
 }
 
 // LayerPermissionStatement is one statement of a layer version's resource-based
@@ -303,8 +317,8 @@ type AWSFunctionConfig struct {
 	Architectures []string
 	// EphemeralStorage is the /tmp size; nil means the handler emits the default 512.
 	EphemeralStorage *EphemeralStorage
-	// Layers is the ordered list of imported layer versions echoed back on the
-	// function configuration.
+	// Layers is the ordered list of imported layer versions. It is read-only:
+	// FunctionConfig.Layers sets it, on create and update.
 	Layers []FunctionLayer
 }
 
@@ -320,6 +334,10 @@ type FunctionConfig struct {
 	Environment map[string]string
 	Tags        map[string]string
 	Code        []byte // deployment package (.zip); deployed to a FunctionEngine (if configured) on create/update to run real code
+	// Layers is the ordered list of layer version ARNs the function imports
+	// (AWS Lambda only). In an update nil keeps the current layers and an empty
+	// list removes them.
+	Layers []string
 	// Framework selects the FunctionEngine invocation contract. "" (default) is
 	// the event contract fn(event, context) used by AWS Lambda / Azure
 	// Functions; "http" is the functions-framework request/response contract
@@ -461,6 +479,8 @@ type EventSourceMappingInfo struct {
 }
 
 // Serverless is the interface that serverless provider implementations must satisfy.
+//
+//cloudemu:primary
 type Serverless interface {
 	CreateFunction(ctx context.Context, config FunctionConfig) (*FunctionInfo, error)
 	DeleteFunction(ctx context.Context, name string) error

@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	ssmnative "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // parameterTagger is the AWS-specific parameter-tagging surface. It's not part
@@ -92,7 +93,7 @@ func (h *Handler) taggerFor(w http.ResponseWriter, resourceType string) (resourc
 		"Automation", "Association":
 		return noResources{}, true
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidResourceType",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidResourceType",
 			"The resource type isn't valid. For example, if you are attempting to tag an EC2 instance, "+
 				"the instance must be a registered managed node.")
 
@@ -115,7 +116,7 @@ type ssmTag struct {
 // a parameter.
 func writeTagErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidResourceId", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidResourceId", cerrors.Message(err))
 		return
 	}
 

@@ -2,6 +2,7 @@ package cloudtrail
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
@@ -701,4 +704,46 @@ func TestTagNonexistentResource(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, driver.ExCloudTrailARNInvalid, apiErr.Exception)
+}
+
+// TestEventErrorFieldsSnapshot: the error of a failed call is in the record
+// LookupEvents returns, a call that worked has none, and both survive a
+// snapshot.
+func TestEventErrorFieldsSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	src.RecordEvent(&driver.Event{
+		EventName: "DeleteTable", ErrorCode: "ResourceNotFoundException", ErrorMessage: "Table: t not found",
+	})
+	src.RecordEvent(&driver.Event{EventName: "CreateTable"})
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newMock()
+	require.NoError(t, dst.Restore(ctx, raw))
+
+	for name, m := range map[string]*Mock{"recorded": src, "restored": dst} {
+		events, _, err := m.LookupEvents(ctx, driver.LookupInput{})
+		require.NoError(t, err, name)
+		require.Len(t, events, 2, name)
+
+		for _, ev := range events {
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal([]byte(ev.CloudTrailEvent), &doc), name)
+
+			if ev.EventName == "CreateTable" {
+				assert.NotContains(t, doc, "errorCode", name)
+				assert.NotContains(t, doc, "errorMessage", name)
+
+				continue
+			}
+
+			assert.Equal(t, "ResourceNotFoundException", ev.ErrorCode, name)
+			assert.Equal(t, "Table: t not found", ev.ErrorMessage, name)
+			assert.Equal(t, "ResourceNotFoundException", doc["errorCode"], name)
+			assert.Equal(t, "Table: t not found", doc["errorMessage"], name)
+		}
+	}
 }

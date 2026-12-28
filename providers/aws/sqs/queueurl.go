@@ -1,11 +1,8 @@
 package sqs
 
 import (
-	"context"
 	"net/url"
 	"strings"
-
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 )
 
 const awsHostSuffix = ".amazonaws.com"
@@ -34,15 +31,15 @@ func SplitQueueURL(queueURL string) (host, account, name string, ok bool) {
 
 // storedURL returns the URL a queue is stored under. The SQS server hands out
 // queue URLs on its own host, which name no region, so those are looked up in
-// the region of the request.
-func (m *Mock) storedURL(ctx context.Context, queueURL string) string {
+// the region of the provider.
+func (m *Mock) storedURL(queueURL string) string {
 	host, account, name, ok := SplitQueueURL(queueURL)
 	if !ok {
 		return queueURL
 	}
 
 	if !strings.HasSuffix(host, awsHostSuffix) {
-		host = queueHost(regionctx.RegionOr(ctx, m.opts.Region))
+		host = queueHost(m.opts.Region)
 	}
 
 	return "https://" + host + "/" + account + "/" + name

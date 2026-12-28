@@ -1,16 +1,12 @@
 package eventhub
 
 import (
-	"context"
 	"encoding/json"
 	"io"
-	"maps"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/eventhub/driver"
 )
 
 func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, ep ehPath) {
@@ -20,9 +16,12 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, ep ehPa
 	case http.MethodPatch:
 		h.updateNamespace(w, r, ep)
 	case http.MethodGet:
-		h.getNamespace(w, ep)
+		h.getNamespace(w, r, ep)
 	case http.MethodDelete:
-		h.deleteNamespace(w, ep)
+		// A 200 or 204 without an async header ends armeventhub's BeginDelete
+		// poller on its first poll.
+		existed, err := h.hubs.DeleteNamespace(r.Context(), ep.ref())
+		writeDeleted(w, existed, err)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
@@ -39,53 +38,19 @@ func (h *Handler) createNamespace(w http.ResponseWriter, r *http.Request, ep ehP
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = "eastus"
-	}
-
-	now := time.Now().UTC()
-
-	h.mu.Lock()
-
-	ns, existed := h.namespaces.Get(nsKey(ep.namespace))
-	if existed && (!strings.EqualFold(ns.Subscription, ep.sub) || !strings.EqualFold(ns.ResourceGroup, ep.rg)) {
-		h.mu.Unlock()
-		writeNamespaceNameTaken(w, ep.namespace)
-
+	ns, created, err := h.hubs.CreateOrUpdateNamespace(r.Context(), ep.ref(), req.input())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	if !existed {
-		ns = &namespaceState{
-			Name:          ep.namespace,
-			Subscription:  ep.sub,
-			ResourceGroup: ep.rg,
-			CreatedAt:     now,
-			EventHubs:     map[string]*eventHubRecord{},
-			AuthRules:     map[string]*authRuleRecord{},
-		}
-		ns.AuthRules[defaultRootRuleName] = newRootAuthRule()
+	// ARM answers the PUT of a new resource with 201 and an update with 200.
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
 	}
 
-	ns.Location = location
-	ns.Tags = maps.Clone(req.Tags)
-	ns.SKU = normalizeSKU(req.SKU)
-	ns.Properties = req.Properties
-	ns.UpdatedAt = now
-	h.namespaces.Set(nsKey(ep.namespace), ns)
-
-	resource := toNamespaceResource(ns)
-	h.mu.Unlock()
-
-	// ARM PUT of a new resource returns 201 Created; an in-place update of an
-	// existing one returns 200.
-	status := http.StatusCreated
-	if existed {
-		status = http.StatusOK
-	}
-
-	azurearm.WriteJSON(w, status, resource)
+	azurearm.WriteJSON(w, status, toNamespaceResource(ns))
 }
 
 func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, ep ehPath) {
@@ -94,122 +59,42 @@ func (h *Handler) updateNamespace(w http.ResponseWriter, r *http.Request, ep ehP
 		return
 	}
 
-	h.mu.Lock()
-
-	ns, ok := h.getNS(ep)
-	if !ok {
-		h.mu.Unlock()
-		writeNSNotFound(w, ep.namespace)
-
+	ns, err := h.hubs.UpdateNamespace(r.Context(), ep.ref(), req.input())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	if req.Location != "" {
-		ns.Location = req.Location
-	}
+	azurearm.WriteJSON(w, http.StatusOK, toNamespaceResource(ns))
+}
 
-	if req.Tags != nil {
-		ns.Tags = maps.Clone(req.Tags)
+func (req *createNamespaceRequest) input() driver.NamespaceInput {
+	in := driver.NamespaceInput{
+		Location: req.Location,
+		Tags:     req.Tags,
+		Settings: driver.NamespaceSettings{
+			IsAutoInflateEnabled:   req.Properties.IsAutoInflateEnabled,
+			MaximumThroughputUnits: req.Properties.MaximumThroughputUnits,
+			KafkaEnabled:           req.Properties.KafkaEnabled,
+			ZoneRedundant:          req.Properties.ZoneRedundant,
+			DisableLocalAuth:       req.Properties.DisableLocalAuth,
+		},
 	}
-
 	if req.SKU != nil {
-		ns.SKU = normalizeSKU(req.SKU)
+		in.SKU = &driver.SKU{Name: req.SKU.Name, Tier: req.SKU.Tier, Capacity: req.SKU.Capacity}
 	}
 
-	mergeNamespaceProperties(&ns.Properties, &req.Properties)
-
-	ns.UpdatedAt = time.Now().UTC()
-	resource := toNamespaceResource(ns)
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
+	return in
 }
 
-// mergeNamespaceProperties applies the client-settable properties present in src
-// onto dst, leaving unset (nil) fields unchanged. This matches the ARM
-// Namespaces - Update (PATCH) partial-update semantics: only the properties the
-// caller includes in the request body are modified (the computed fields:
-// provisioningState, status, serviceBusEndpoint, metricId, timestamps, are
-// re-derived on every read by toNamespaceResource, so they are not merged here).
-func mergeNamespaceProperties(dst, src *namespaceProperties) {
-	if src.IsAutoInflateEnabled != nil {
-		dst.IsAutoInflateEnabled = src.IsAutoInflateEnabled
-	}
-
-	if src.MaximumThroughputUnits != nil {
-		dst.MaximumThroughputUnits = src.MaximumThroughputUnits
-	}
-
-	if src.KafkaEnabled != nil {
-		dst.KafkaEnabled = src.KafkaEnabled
-	}
-
-	if src.ZoneRedundant != nil {
-		dst.ZoneRedundant = src.ZoneRedundant
-	}
-
-	if src.DisableLocalAuth != nil {
-		dst.DisableLocalAuth = src.DisableLocalAuth
-	}
-}
-
-func (h *Handler) getNamespace(w http.ResponseWriter, ep ehPath) {
-	h.mu.RLock()
-
-	ns, ok := h.getNS(ep)
-	if !ok {
-		h.mu.RUnlock()
-		writeNSNotFound(w, ep.namespace)
-
+func (h *Handler) getNamespace(w http.ResponseWriter, r *http.Request, ep ehPath) {
+	ns, err := h.hubs.GetNamespace(r.Context(), ep.ref())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	resource := toNamespaceResource(ns)
-	h.mu.RUnlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, resource)
-}
-
-// deleteNamespace serves the DELETE LRO. A synchronous 200 (deleted) or 204
-// (already absent) with no async header makes armeventhub's BeginDelete poller
-// terminate on the first poll. The cascade is implicit: the namespace state
-// owns every child event hub, consumer group and authorization rule.
-func (h *Handler) deleteNamespace(w http.ResponseWriter, ep ehPath) {
-	h.mu.Lock()
-
-	if _, ok := h.getNS(ep); !ok {
-		h.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-
-		return
-	}
-
-	h.namespaces.Delete(nsKey(ep.namespace))
-	h.mu.Unlock()
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// PurgeResourceGroup deletes every namespace recorded under the resource
-// group, with its event hubs, consumer groups and authorization rules (all held
-// on the namespace record), backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for _, key := range h.namespaces.Keys() {
-		ns, ok := h.namespaces.Get(key)
-		if !ok {
-			continue
-		}
-
-		sc := scope.Scope{Subscription: ns.Subscription, ResourceGroup: ns.ResourceGroup}
-		if sc.InResourceGroup(subscription, resourceGroup) {
-			h.namespaces.Delete(key)
-		}
-	}
-
-	return nil
+	azurearm.WriteJSON(w, http.StatusOK, toNamespaceResource(ns))
 }
 
 func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request, ep ehPath) {
@@ -218,25 +103,18 @@ func (h *Handler) listNamespaces(w http.ResponseWriter, r *http.Request, ep ehPa
 		return
 	}
 
-	h.mu.RLock()
-
-	resources := make([]any, 0)
-
-	for _, ns := range h.namespaces.SortedValues() {
-		if !strings.EqualFold(ns.Subscription, ep.sub) {
-			continue
-		}
-
-		if ep.rg != "" && !strings.EqualFold(ns.ResourceGroup, ep.rg) {
-			continue
-		}
-
-		resources = append(resources, toNamespaceResource(ns))
+	namespaces, err := h.hubs.ListNamespaces(r.Context(), ep.sub, ep.rg)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	h.mu.RUnlock()
+	out := make([]any, 0, len(namespaces))
+	for i := range namespaces {
+		out = append(out, toNamespaceResource(&namespaces[i]))
+	}
 
-	azurearm.WriteJSON(w, http.StatusOK, paginate(r, resources))
+	azurearm.WriteJSON(w, http.StatusOK, paginate(r, out))
 }
 
 func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) {
@@ -250,77 +128,46 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.mu.RLock()
-	_, taken := h.namespaces.Get(nsKey(req.Name))
-	h.mu.RUnlock()
+	available, err := h.hubs.CheckNamespaceName(r.Context(), req.Name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	result := checkNameResult{NameAvailable: true, Reason: "None"}
-	if taken {
-		result.NameAvailable = false
-		result.Reason = "NameInUse"
-		result.Message = "The specified name is already in use."
+	if !available {
+		result = checkNameResult{Reason: "NameInUse", Message: "The specified name is already in use."}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, result)
 }
 
-func normalizeSKU(in *ehSKU) ehSKU {
-	if in == nil || in.Name == "" {
-		return ehSKU{Name: "Standard", Tier: "Standard", Capacity: defaultCapacity()}
-	}
-
-	out := *in
-	if out.Tier == "" {
-		out.Tier = out.Name
-	}
-
-	// Real Azure always reports a capacity (defaulting to 1 throughput unit); an
-	// omitted capacity in the response causes read-back drift for SDK/CLI/Terraform.
-	if out.Capacity == nil {
-		out.Capacity = defaultCapacity()
-	}
-
-	return out
-}
-
-func defaultCapacity() *int32 {
-	c := int32(defaultSKUCapacity)
-
-	return &c
-}
-
-func toNamespaceResource(ns *namespaceState) namespaceResource {
-	created := ns.CreatedAt
-	updated := ns.UpdatedAt
-	sku := ns.SKU
-
-	props := ns.Properties
-	props.ProvisioningState = "Succeeded"
-	props.Status = statusActive
-	props.ServiceBusEndpoint = "https://" + ns.Name + ehHost + ":443/"
-	props.MetricID = ns.Subscription + ":" + ns.Name
-	props.CreatedAt = &created
-	props.UpdatedAt = &updated
-
-	// Real Azure always reports maximumThroughputUnits, 0 when auto-inflate is
-	// off; azurerm dereferences it on every namespace read.
-	if props.MaximumThroughputUnits == nil {
-		props.MaximumThroughputUnits = new(int32)
-	}
-
+func toNamespaceResource(ns *driver.Namespace) namespaceResource {
 	return namespaceResource{
 		ID:       azurearm.BuildResourceID(ns.Subscription, ns.ResourceGroup, providerName, resourceType, ns.Name),
 		Name:     ns.Name,
 		Type:     providerName + "/Namespaces",
 		Location: ns.Location,
 		Tags:     ns.Tags,
-		SKU:      &sku,
+		SKU:      &ehSKU{Name: ns.SKU.Name, Tier: ns.SKU.Tier, Capacity: ns.SKU.Capacity},
 		SystemData: &systemData{
-			CreatedAt:      &created,
+			CreatedAt:      &ns.CreatedAt,
 			CreatedByType:  "Application",
-			LastModifiedAt: &updated,
+			LastModifiedAt: &ns.UpdatedAt,
 		},
-		Properties: props,
+		Properties: namespaceProperties{
+			ProvisioningState:      ns.ProvisioningState,
+			Status:                 ns.Status,
+			ServiceBusEndpoint:     ns.ServiceBusEndpoint,
+			MetricID:               ns.MetricID,
+			IsAutoInflateEnabled:   ns.Settings.IsAutoInflateEnabled,
+			MaximumThroughputUnits: ns.Settings.MaximumThroughputUnits,
+			KafkaEnabled:           ns.Settings.KafkaEnabled,
+			ZoneRedundant:          ns.Settings.ZoneRedundant,
+			DisableLocalAuth:       ns.Settings.DisableLocalAuth,
+			CreatedAt:              &ns.CreatedAt,
+			UpdatedAt:              &ns.UpdatedAt,
+		},
 	}
 }
 

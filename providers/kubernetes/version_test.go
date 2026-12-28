@@ -2,35 +2,27 @@ package kubernetes
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"testing"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
 	t.Helper()
 
-	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /version: status %d: %s", rec.Code, rec.Body.String())
+	d, err := api.Discovery(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("Discovery: %v", err)
 	}
 
-	var info version.Info
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode /version: %v", err)
-	}
-
-	return info
+	return d.Version
 }
 
 func assertFullVersionInfo(t *testing.T, info version.Info) {
@@ -179,7 +171,7 @@ func TestServerVersion_SnapshotRoundTrip(t *testing.T) {
 	src.SetClusterVersion(uid, DistributionEKS, "1.32")
 	want := getServerVersion(t, src, uid)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -213,7 +205,7 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 		t.Fatalf("before switch minor = %q, want 31+", got)
 	}
 
-	data, err := api.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, api, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -247,9 +239,6 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	api := NewAPIServer()
 
-	srv := httptest.NewServer(api)
-	defer srv.Close()
-
 	uid, _ := api.RegisterCluster()
 	if !api.SetClusterVersion(uid, DistributionAKS, "1.30") ||
 		!api.SetClusterVersionAt(uid, DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
@@ -257,19 +246,19 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	}
 
 	kubelet := func() string {
-		resp, err := http.Get(srv.URL + "/k8s/" + uid + "/api/v1/nodes") //nolint:noctx // loopback test server
+		res, err := api.Do(context.Background(), uid, Request{Verb: VerbList, Version: "v1", Resource: "nodes"})
 		if err != nil {
 			t.Fatalf("list nodes: %v", err)
 		}
 
-		defer resp.Body.Close()
-
-		var list corev1.NodeList
-		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 1 {
-			t.Fatalf("nodes = %d, err %v", len(list.Items), err)
+		list, _ := res.Object.(*unstructured.UnstructuredList)
+		if list == nil || len(list.Items) != 1 {
+			t.Fatalf("nodes = %v", res.Object)
 		}
 
-		return list.Items[0].Status.NodeInfo.KubeletVersion
+		v, _, _ := unstructured.NestedString(list.Items[0].Object, "status", "nodeInfo", "kubeletVersion")
+
+		return v
 	}
 
 	if got := kubelet(); got != "v1.30.0" {

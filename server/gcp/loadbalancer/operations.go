@@ -12,12 +12,12 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- backend services (target groups) ---
@@ -53,7 +53,6 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	tags := backendServiceTags(&req)
 	mergeBackendServiceExtras(tags, raw)
 
-	tags[bsCreationTag] = time.Now().UTC().Format(time.RFC3339)
 	tags[bsNameTag] = req.Name
 	tags[bsScopeTag] = scopeKeyOf(rp)
 
@@ -76,10 +75,7 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // patchBackendService applies compute.backendServices.patch: it merges the
@@ -135,10 +131,7 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // validateBackendServicePatch checks the health check and backend references a
@@ -245,12 +238,12 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 		return nil
 	}
 
-	collection, scope, name := parseGroupRef(group)
-	if collection == "" || collection == resourceNEGs || !refInProject(group, projectctx.ProjectOr(ctx, "")) {
+	collection, location, name := parseGroupRef(group)
+	if collection == "" || collection == resourceNEGs || !refInProject(group, scope.ProjectOr(ctx, "")) {
 		return nil
 	}
 
-	res, err := store.GetGCPResource(ctx, collection, scope, name)
+	res, err := store.GetGCPResource(ctx, collection, location, name)
 	if err != nil {
 		return nil
 	}
@@ -351,12 +344,9 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	h.iam.Delete(gcpiam.ComputeName(rp))
+	gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- forwarding rules (load balancers) ---
@@ -383,10 +373,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	unlock, err := h.assignForwardingRuleIP(r.Context(), rp, &req)
-	defer unlock()
-
-	if err != nil {
+	if err := h.assignForwardingRuleIP(r.Context(), rp, &req); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -431,10 +418,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, req.Name, numericID(lb.ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // linkForwardingRuleBackend turns a rule's backendService reference into a
@@ -533,10 +517,7 @@ func (h *Handler) deleteForwardingRule(w http.ResponseWriter, r *http.Request, r
 
 	h.disconnectPSCEndpoint(r.Context(), lb)
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceForwardingRules, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // --- lookups + response shaping ---
@@ -610,7 +591,7 @@ func toBackendServiceResponse(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourceP
 	resp.PortName = tg.Tags[bsPortNameTag]
 	resp.LoadBalancingScheme = tg.Tags[bsSchemeTag]
 	resp.SessionAffinity = tg.Tags[bsSessionAffinityTag]
-	resp.CreationTimestamp = tg.Tags[bsCreationTag]
+	resp.CreationTimestamp = createdStamp(tg.CreatedTime)
 	// Real GCP always returns a fingerprint and changes it on every mutation, so
 	// a patch carrying a stale one can be rejected.
 	resp.Fingerprint = generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)
@@ -686,7 +667,6 @@ const (
 	bsSchemeTag          = "cloudemu:gcpBsScheme"
 	bsSessionAffinityTag = "cloudemu:gcpBsSessionAffinity"
 	bsTimeoutSecTag      = "cloudemu:gcpBsTimeoutSec"
-	bsCreationTag        = "cloudemu:gcpBsCreationTimestamp"
 	bsBackendsTag        = "cloudemu:gcpBsBackends"
 	bsConnDrainTag       = "cloudemu:gcpBsConnectionDraining"
 	bsCdnPolicyTag       = "cloudemu:gcpBsCdnPolicy"
@@ -778,7 +758,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		LoadBalancingScheme: forwardingRuleScheme(lb),
 		Network:             lb.Tags[frNetworkTag],
 		Subnetwork:          lb.Tags[frSubnetworkTag],
-		CreationTimestamp:   lb.Tags[frCreationTag],
+		CreationTimestamp:   createdStamp(lb.CreatedTime),
 		SelfLink:            gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceForwardingRules, name),
 	}
 
@@ -1163,27 +1143,32 @@ func fingerprintOf(name string) string {
 // Reserved tag keys carry the GCP forwarding-rule fields the driver's load
 // balancer can't model.
 const (
-	frPortRangeTag   = "cloudemu:gcpFrPortRange"
-	frProtocolTag    = "cloudemu:gcpFrIPProtocol"
-	frSchemeTag      = "cloudemu:gcpFrScheme"
-	frIPAddressTag   = "cloudemu:gcpFrIPAddress"
+	frPortRangeTag   = providerlb.RulePortRangeTag
+	frProtocolTag    = providerlb.RuleProtocolTag
+	frSchemeTag      = providerlb.RuleSchemeTag
+	frIPAddressTag   = providerlb.RuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
-	frCreationTag    = "cloudemu:gcpFrCreationTimestamp"
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
-	frSubnetworkTag  = "cloudemu:gcpFrSubnetwork"
+	frSubnetworkTag  = providerlb.RuleSubnetworkTag
 	// frNameTag/frScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	frNameTag  = "cloudemu:gcpFrName"
-	frScopeTag = "cloudemu:gcpFrScope"
+	frNameTag  = providerlb.RuleNameTag
+	frScopeTag = providerlb.RuleScopeTag
+	// frProjectTag carries the project that owns the rule, read by the
+	// provider when it leases the rule's subnet IP.
+	frProjectTag = providerlb.RuleProjectTag
 )
+
+// createdStamp is the provider's creation time in RFC3339.
+func createdStamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
 
 // forwardingRuleTags folds the GCP-specific forwarding-rule fields into a tag
 // map so they round-trip through the driver's LB record.
 func forwardingRuleTags(req *forwardingRuleRequest) map[string]string {
-	tags := map[string]string{
-		frCreationTag: time.Now().UTC().Format(time.RFC3339),
-	}
+	tags := map[string]string{}
 
 	if req.PortRange != "" {
 		tags[frPortRangeTag] = req.PortRange

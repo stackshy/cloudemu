@@ -74,7 +74,7 @@ func (h *Handler) InvokeForTopic(ctx context.Context, project, topic string, eve
 
 	ctx = recursionguard.WithDepth(ctx, depth+1)
 
-	gen1Targets, gen2Targets := h.pubsubTargetsLocked(project, topic)
+	gen1Targets, gen2Targets := h.pubsubTargets(ctx, project, topic)
 
 	for _, name := range gen1Targets {
 		_, _ = h.fn.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: event, InvokeType: "Event"})
@@ -83,23 +83,28 @@ func (h *Handler) InvokeForTopic(ctx context.Context, project, topic string, eve
 	h.invokeGen2Targets(ctx, project, topic, gen2Targets, event)
 }
 
-// pubsubTargetsLocked snapshots the gen1 and gen2 function (short) names whose
+// pubsubTargets returns the (short) names of the gen1 and gen2 functions whose
 // eventTrigger targets topic.
-func (h *Handler) pubsubTargetsLocked(project, topic string) (gen1, gen2 []string) {
+func (h *Handler) pubsubTargets(ctx context.Context, project, topic string) (gen1, gen2 []string) {
+	if h.gcp == nil {
+		return nil, nil
+	}
+
 	fullTopic := "projects/" + project + "/topics/" + topic
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	metas, _ := h.gcp.ListGen1Metadata(ctx) // best effort, like the delivery
 
-	for _, key := range h.gen1Names() {
-		if meta := h.loadGen1(key); meta != nil && gen1PubsubTriggerMatches(meta.eventTrigger, topic, fullTopic) {
-			gen1 = append(gen1, lastSegment(key))
+	for i := range metas {
+		if gen1PubsubTriggerMatches(metas[i].EventTrigger, topic, fullTopic) {
+			gen1 = append(gen1, lastSegment(metas[i].Name))
 		}
 	}
 
-	for _, name := range h.gen2Names() {
-		if fn := h.loadGen2(name); fn != nil && fn.EventTrigger != nil && topicRefMatches(fn.EventTrigger.PubsubTopic, topic, fullTopic) {
-			gen2 = append(gen2, lastSegment(fn.Name))
+	fns, _ := h.gcp.ListGen2Functions(ctx)
+
+	for i := range fns {
+		if et := fns[i].EventTrigger; et != nil && topicRefMatches(et.PubsubTopic, topic, fullTopic) {
+			gen2 = append(gen2, lastSegment(fns[i].Name))
 		}
 	}
 
@@ -155,7 +160,7 @@ func buildGen2PubsubEvent(project, topic, function string, msg pubsubMessageEven
 // gen1PubsubTriggerMatches reports whether a gen1 eventTrigger is a Pub/Sub
 // trigger on the given topic. The "/topics/" guard keeps a same-named GCS
 // bucket or Firestore document trigger from matching a topic.
-func gen1PubsubTriggerMatches(et *eventTrigger, topic, fullTopic string) bool {
+func gen1PubsubTriggerMatches(et *sdrv.Gen1EventTrigger, topic, fullTopic string) bool {
 	if et == nil || !strings.Contains(et.Resource, "/topics/") {
 		return false
 	}

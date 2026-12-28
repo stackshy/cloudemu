@@ -3,9 +3,9 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) vnicAttachmentOps() crud {
@@ -41,9 +41,7 @@ func (h *Handler) attachVNIC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	compartmentID := h.compartmentOf(req.InstanceID)
-	h.place(att.ID, compartmentID)
-	h.accept(w, "ATTACH_VNIC", compartmentID, "vnicattachment", workrequest.ActionCreated, att.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVNICAttachmentResponse(att))
 }
 
@@ -75,18 +73,18 @@ func (h *Handler) getVNICAttachment(w http.ResponseWriter, r *http.Request, id s
 }
 
 func (h *Handler) detachVNIC(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DetachVNIC(r.Context(), id); err != nil {
+	if err := h.extras.DetachVNIC(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DETACH_VNIC", compartmentID, "vnicattachment", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toVNICAttachmentResponse(a *ocicompute.VNICAttachment) vnicAttachmentResponse {
+func (h *Handler) toVNICAttachmentResponse(a *computedriver.OCIVNICAttachment) vnicAttachmentResponse {
 	return vnicAttachmentResponse{
 		ID:                 a.ID,
 		CompartmentID:      h.compartmentOf(a.ID),

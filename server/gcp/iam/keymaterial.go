@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"errors"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -29,6 +28,8 @@ const (
 	// was requested with. The portable driver has no field for it, and the
 	// header is persisted with the key.
 	keyAlgorithmHeader = "Key-Algorithm"
+
+	pemPrivateKey = "PRIVATE KEY"
 )
 
 var (
@@ -39,19 +40,10 @@ var (
 // Option configures a Handler.
 type Option func(*Handler)
 
-// WithTokenStore gives the handler the store that backs generateAccessToken.
-// Without it generateAccessToken answers 501.
-func WithTokenStore(s *oauth.Store) Option {
-	return func(h *Handler) { h.tokens = s }
-}
-
-// WithClock supplies the clock for JWT expiration checks.
-func WithClock(c config.Clock) Option {
-	return func(h *Handler) {
-		if c != nil {
-			h.clock = c
-		}
-	}
+// WithAccessTokens gives the handler the driver that backs
+// generateAccessToken. Without it generateAccessToken answers 501.
+func WithAccessTokens(d iamdriver.AccessTokens) Option {
+	return func(h *Handler) { h.tokens = d }
 }
 
 var _ oauth.Directory = (*Handler)(nil)
@@ -122,22 +114,29 @@ func (h *Handler) isDisabled(email string) bool {
 // privateKeyFromPEM parses a stored PKCS#8 RSA private key. It returns nil when
 // the secret is not one (a key from before real key material).
 func privateKeyFromPEM(secret string) *rsa.PrivateKey {
-	block, _ := pem.Decode([]byte(secret))
-	if block == nil {
-		return nil
-	}
-
-	k, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	priv, err := parsePrivateKey(secret)
 	if err != nil {
 		return nil
 	}
 
-	priv, ok := k.(*rsa.PrivateKey)
-	if !ok {
-		return nil
+	return priv
+}
+
+// parsePrivateKey decodes a stored key. The key of another algorithm is nil.
+func parsePrivateKey(secret string) (*rsa.PrivateKey, error) {
+	var der []byte
+	if block, _ := pem.Decode([]byte(secret)); block != nil {
+		der = block.Bytes
 	}
 
-	return priv
+	k, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+
+	priv, _ := k.(*rsa.PrivateKey)
+
+	return priv, nil
 }
 
 // keyTypeOf returns the keyType of a stored key.
@@ -179,28 +178,10 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 		return nil, "", errNoKeyImporter
 	}
 
-	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	keyID, privPEM, stored, err := newKeyMaterial(algorithm, keyType)
 	if err != nil {
 		return nil, "", err
 	}
-
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return nil, "", err
-	}
-
-	idRaw := make([]byte, keyIDBytes)
-	if _, err = rand.Read(idRaw); err != nil {
-		return nil, "", err
-	}
-
-	keyID := hex.EncodeToString(idRaw)
-	block := &pem.Block{Type: "PRIVATE KEY", Bytes: der}
-	privPEM := string(pem.EncodeToMemory(block))
-
-	stored := string(pem.EncodeToMemory(&pem.Block{
-		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
-	}))
 
 	if importErr := importer.ImportAccessKey(ctx, email, keyID, stored); importErr != nil {
 		return nil, "", importErr
@@ -216,4 +197,30 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 	}
 
 	return nil, "", errKeyVanished
+}
+
+// newKeyMaterial makes an RSA key: its id, its PKCS#8 PEM, and the PEM stored
+// in the driver, which also records the algorithm and key type.
+func newKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error) {
+	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	idRaw := make([]byte, keyIDBytes)
+	if _, err = rand.Read(idRaw); err != nil {
+		return "", "", "", err
+	}
+
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: pemPrivateKey, Bytes: der}))
+	stored = string(pem.EncodeToMemory(&pem.Block{
+		Type: pemPrivateKey, Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
+	}))
+
+	return hex.EncodeToString(idRaw), privPEM, stored, nil
 }

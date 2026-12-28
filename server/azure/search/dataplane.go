@@ -3,12 +3,15 @@ package search
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxDPBody = 8 << 20
@@ -22,7 +25,7 @@ var dataPlaneRoots = map[string]bool{
 }
 
 // DataPlaneHandler serves the {service}.search.windows.net data plane. The
-// service scope is derived from the request Host subdomain.
+// service is the one the scope stage read from the host.
 type DataPlaneHandler struct {
 	dp srchdriver.SearchDataPlane
 }
@@ -32,9 +35,9 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the search data-plane roots. A storage account host is never
+// claims accepts the search data-plane roots. A storage account host is never
 // a Search request, so a blob container named "indexes" stays with storage.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	if azurearm.IsStorageHost(r.Host) {
 		return false
 	}
@@ -42,6 +45,20 @@ func (*DataPlaneHandler) Matches(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) > 0 && dataPlaneRoots[parts[0]]
+}
+
+// Routes declares the data-plane collections. A prefix, not a template,
+// because the SDKs fuse the key into the segment: /indexes('products')/docs.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(dataPlaneRoots))
+	routes := make([]server.Route, 0, len(roots))
+
+	for _, root := range roots {
+		routes = append(routes, server.Route{Service: searchProvider, DataPlane: scope.DataPlaneSearch,
+			Match: server.Match{PathPrefix: "/" + root}, Owns: h.claims})
+	}
+
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), routes)
 }
 
 func splitPath(p string) []string {
@@ -80,21 +97,22 @@ func expandKeySegment(seg string) []string {
 	return []string{coll, docKey}
 }
 
-// serviceFromHost extracts the service name from {service}.search.windows.net,
-// falling back to "default" for hosts without that suffix (e.g. httptest).
-func serviceFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	if i := strings.Index(host, ".search."); i > 0 {
-		return host[:i]
+// defaultService holds the data of requests whose host names no service.
+const defaultService = "default"
+
+// serviceOf returns the search service r addresses.
+func serviceOf(r *http.Request) string {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key
 	}
 
-	return "default"
+	return defaultService
 }
 
 // ServeHTTP routes by the top-level data-plane resource.
 func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path)
-	service := serviceFromHost(r.Host)
+	service := serviceOf(r)
 
 	switch parts[0] {
 	case "indexes":
@@ -284,16 +302,7 @@ func dpMethodNotAllowed(w http.ResponseWriter) {
 }
 
 func dpCErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, errors.Message(err))
-	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, errors.Message(err))
-	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, errors.Message(err))
-	default:
-		dpErr(w, http.StatusInternalServerError, errors.Message(err))
-	}
+	azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
 }
 
 func dpDelete(w http.ResponseWriter, err error) {

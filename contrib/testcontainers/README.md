@@ -44,5 +44,5 @@ user with a known key (`{"iamUsers":[{"name":"admin","accessKeys":[{"accessKeyId
 before making signed calls.
 
 The module's own acceptance test builds the image from the repo `Dockerfile`, so
-it needs Docker; run it with `go test ./...` from this directory (skipped under
-`-short`).
+it needs Docker and fails without it; run it with `go test ./...` from this
+directory.

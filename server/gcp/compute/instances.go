@@ -8,15 +8,11 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// gcpNameTag is the tag key we use to round-trip the GCP instance name
-// through the driver, since the driver indexes by its own ID.
-const gcpNameTag = "cloudemu:gcpName"
 
 // statusTerminated is GCP Compute's status for stopped/terminated instances.
 const statusTerminated = "TERMINATED"
@@ -53,34 +49,23 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	subnet := firstSubnet(req.NetworkInterfaces)
-	if subnet == "" {
-		subnet = h.autoSubnetFor(r.Context(), firstNetwork(req.NetworkInterfaces), rp.ScopeName)
-	}
-
-	// Hold the subnet's allocation lock from picking the IP until the instance
-	// is stored, so concurrent launches and address reservations in the subnet
-	// never share an IP.
-	unlock := func() {}
-
-	if subnet != "" {
-		region, name := parseSubnetRef(subnet, rp.ScopeName)
-		unlock = ipalloc.LockSubnet(subnetProject(subnet, rp.Project), region, name)
-	}
+	emails, scopes := accountFields(req.ServiceAccounts)
 
 	cfg := computedriver.InstanceConfig{
 		ImageID:      bootImage(req.Disks),
 		InstanceType: machineTypeShort(req.MachineType),
-		SubnetID:     subnet,
+		NetworkID:    firstNetwork(req.NetworkInterfaces),
+		SubnetworkID: firstSubnet(req.NetworkInterfaces),
 		Tags:         insertTags(&req, rp.ScopeName),
 		UserData:     startupScript(req.Metadata),
-		PrivateIP:    h.privateIPFor(r.Context(), &req, subnet, rp.ScopeName),
+		PrivateIP:    firstNetworkIP(req.NetworkInterfaces),
+		NetworkTags:  req.Tags.Items,
+
+		ServiceAccounts:      emails,
+		ServiceAccountScopes: scopes,
 	}
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
-
-	unlock()
-
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -99,10 +84,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	op := h.ops.RecordDoneTarget(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", req.Name, numericID(instances[0].ID), "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // prepareInsert runs every check of an insert body before anything is created,
@@ -160,7 +142,7 @@ func (h *Handler) prepareInsert(
 // instances.insert boot/data disks and instances.attachDisk, so the disk store
 // and the instance's disks[] view stay consistent.
 type instanceDiskAttacher interface {
-	AttachDiskGCP(instanceID, volumeID, device string, autoDelete bool) error
+	AttachDiskGCP(ctx context.Context, instanceID, volumeID, device string, autoDelete bool) error
 }
 
 // driverVolumeInUse is the driver VolumeInfo.State value for an attached disk.
@@ -189,7 +171,7 @@ func (h *Handler) validateDiskSources(ctx context.Context, disks []attachedDisk,
 		}
 
 		if vol.State == driverVolumeInUse {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse,
 				"disk %q is already attached to another instance", lastSegment(disks[i].Source))
 		}
 	}
@@ -226,7 +208,7 @@ func (h *Handler) materializeInsertDisks(
 		}
 	}
 
-	return mutator.MutateInstanceGCP(instanceID, map[string]string{keyDisks: encodeJSON(req.Disks)}, nil, "")
+	return mutator.MutateInstanceGCP(ctx, instanceID, map[string]string{keyDisks: encodeJSON(req.Disks)}, nil, "")
 }
 
 // resolveAndAttachDisk materializes/looks-up the Disk resource backing a single
@@ -250,7 +232,7 @@ func (h *Handler) resolveAndAttachDisk(
 		return err
 	}
 
-	if err := attacher.AttachDiskGCP(instanceID, volID, d.DeviceName, d.AutoDelete); err != nil {
+	if err := attacher.AttachDiskGCP(ctx, instanceID, volID, d.DeviceName, d.AutoDelete); err != nil {
 		return err
 	}
 
@@ -473,37 +455,37 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.dropPolicy(rp)
+	h.dropPolicy(r.Context(), rp)
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // startInstance handles POST .../instances/{name}/start.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) startInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "start", h.compute.StartInstances)
+	h.action(w, r, rp, h.compute.StartInstances)
 }
 
 // stopInstance handles POST .../instances/{name}/stop.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) stopInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "stop", h.compute.StopInstances)
+	h.action(w, r, rp, h.compute.StopInstances)
 }
 
 // resetInstance handles POST .../instances/{name}/reset.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) resetInstance(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	h.action(w, r, rp, "reset", h.compute.RebootInstances)
+	h.action(w, r, rp, h.compute.RebootInstances)
 }
 
 // action is the shared body for start/stop/reset.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) action(
-	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, opType string,
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	op func(ctx context.Context, ids []string) error,
 ) {
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
@@ -517,7 +499,7 @@ func (h *Handler) action(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // getSerialPortOutput handles GET .../instances/{name}/serialPort.
@@ -564,7 +546,7 @@ type instanceRemover interface {
 // requires a stopped instance). set entries are merged into the tag map,
 // remove keys are deleted, and machineType is set when non-empty.
 type instanceMutator interface {
-	MutateInstanceGCP(instanceID string, set map[string]string, remove []string, machineType string) error
+	MutateInstanceGCP(ctx context.Context, instanceID string, set map[string]string, remove []string, machineType string) error
 }
 
 // startupScript extracts the GCE boot script from instance metadata.
@@ -580,7 +562,7 @@ func startupScript(md metadataBlock) string {
 
 // insertTags builds the driver tag map from the GCP insert body: the user
 // labels, plus the internal keys that round-trip GCP-specific state (name,
-// disks, network tags, metadata, network self-link, launch zone).
+// disks, metadata, launch zone).
 func insertTags(req *instanceRequest, zone string) map[string]string {
 	out := make(map[string]string, internalTagCap)
 
@@ -590,10 +572,6 @@ func insertTags(req *instanceRequest, zone string) map[string]string {
 
 	out[gcpNameTag] = req.Name
 	out[keyZone] = zone
-
-	if net := firstNetwork(req.NetworkInterfaces); net != "" {
-		out[keyNetwork] = net
-	}
 
 	if req.DeletionProtection {
 		out[keyDeletionProtection] = tagValueTrue
@@ -613,11 +591,9 @@ func putInsertBlocks(out map[string]string, req *instanceRequest) {
 		value   any
 	}{
 		{keyDisks, len(req.Disks) > 0, req.Disks},
-		{keyNetTags, len(req.Tags.Items) > 0, req.Tags.Items},
 		{keyMetadata, len(req.Metadata.Items) > 0, req.Metadata.Items},
 		{keyAccessConfigs, len(acs) > 0, acs},
 		{keyExtras, req.instanceExtras != (instanceExtras{}), req.instanceExtras},
-		{keyServiceAccts, len(req.ServiceAccounts) > 0, req.ServiceAccounts},
 		{keyScheduling, req.Scheduling != nil, req.Scheduling},
 		{keyShielded, req.ShieldedInstanceConfig != nil, req.ShieldedInstanceConfig},
 	}

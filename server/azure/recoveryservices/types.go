@@ -3,7 +3,7 @@ package recoveryservices
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
+	"github.com/stackshy/cloudemu/v2/services/recoveryservices/driver"
 )
 
 // vaultRequest is the ARM vault PUT/PATCH body. location, tags, sku and identity
@@ -90,8 +90,8 @@ type policyListResponse struct {
 }
 
 // vaultInputFromRequest builds a vault create/update Input from a request body.
-func vaultInputFromRequest(req *vaultRequest) recoveryservices.VaultInput {
-	in := recoveryservices.VaultInput{Tags: req.Tags, Properties: req.Properties}
+func vaultInputFromRequest(req *vaultRequest) driver.VaultInput {
+	in := driver.VaultInput{Tags: req.Tags, Properties: req.Properties}
 
 	if req.Sku != nil {
 		name := req.Sku.Name
@@ -101,7 +101,7 @@ func vaultInputFromRequest(req *vaultRequest) recoveryservices.VaultInput {
 	}
 
 	if req.Identity != nil {
-		in.Identity = &recoveryservices.ManagedIdentity{
+		in.Identity = &driver.ManagedIdentity{
 			Type:            req.Identity.Type,
 			UserAssignedIDs: userAssignedKeys(req.Identity.UserAssignedIdentities),
 		}
@@ -127,7 +127,7 @@ func userAssignedKeys(m map[string]json.RawMessage) []string {
 
 // toVaultResponse projects a stored vault onto the ARM wire representation,
 // injecting the stable provisioningState into the properties block.
-func toVaultResponse(v *recoveryservices.Vault) vaultResponse {
+func toVaultResponse(v *driver.Vault) vaultResponse {
 	return vaultResponse{
 		ID:         v.ARMID(),
 		Name:       v.Name,
@@ -143,7 +143,7 @@ func toVaultResponse(v *recoveryservices.Vault) vaultResponse {
 
 // toIdentityWire projects a stored managed identity onto the wire block,
 // synthesizing per-identity principal/client ids for each user-assigned entry.
-func toIdentityWire(id *recoveryservices.ManagedIdentity) *identityWire {
+func toIdentityWire(id *driver.ManagedIdentity) *identityWire {
 	if id == nil {
 		return nil
 	}
@@ -166,7 +166,7 @@ func toConfigResponse(id, name, armType, etag string, props json.RawMessage) con
 }
 
 // toPolicyResponse projects a stored policy onto its ARM wire representation.
-func toPolicyResponse(p *recoveryservices.BackupPolicy) policyResponse {
+func toPolicyResponse(p *driver.BackupPolicy) policyResponse {
 	return policyResponse{
 		ID:         p.ARMID(),
 		Name:       p.Name,

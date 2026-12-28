@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 const (
@@ -17,8 +19,9 @@ const (
 	twoCols  = 2     // two-column tables (Operation/Description)
 )
 
-func render(root string, services []*Service) error {
-	outDir := filepath.Join(root, "docs", "coverage")
+// render writes the coverage docs for services into outDir. The hand-written
+// nongoals fragments are read from srcDir, the committed docs/coverage.
+func render(srcDir, outDir string, services []*Service) error {
 	if err := os.MkdirAll(filepath.Join(outDir, "nongoals"), dirPerm); err != nil {
 		return err
 	}
@@ -32,7 +35,7 @@ func render(root string, services []*Service) error {
 	}
 
 	for _, prov := range providerOrder {
-		if err := renderProvider(outDir, prov, services); err != nil {
+		if err := renderProvider(srcDir, outDir, prov, services); err != nil {
 			return err
 		}
 	}
@@ -43,7 +46,7 @@ func render(root string, services []*Service) error {
 // renderProvider writes a provider folder: an index plus one native-named page
 // per service that provider implements. A provider that implements nothing
 // (OCI today) gets only a foundation-only index.
-func renderProvider(outDir, prov string, services []*Service) error {
+func renderProvider(srcDir, outDir, prov string, services []*Service) error {
 	provDir := filepath.Join(outDir, prov)
 	if err := os.MkdirAll(provDir, dirPerm); err != nil {
 		return err
@@ -56,7 +59,7 @@ func renderProvider(outDir, prov string, services []*Service) error {
 
 	for _, svc := range owned {
 		native := svc.Providers[prov]
-		page := renderProviderPage(outDir, prov, native, svc)
+		page := renderProviderPage(srcDir, prov, native, svc)
 
 		if err := writeFile(filepath.Join(provDir, pageBase(native)+".md"), page); err != nil {
 			return err
@@ -181,7 +184,7 @@ func renderProviderIndex(prov string, owned []*Service) string {
 	return b.String()
 }
 
-func renderProviderPage(outDir, prov, native string, svc *Service) string {
+func renderProviderPage(srcDir, prov, native string, svc *Service) string {
 	var b strings.Builder
 
 	fmt.Fprintln(&b, genNotice)
@@ -202,7 +205,7 @@ func renderProviderPage(outDir, prov, native string, svc *Service) string {
 
 	fmt.Fprintln(&b, "## Not in scope")
 	fmt.Fprintln(&b)
-	fmt.Fprint(&b, nonGoals(outDir, svc.Name))
+	fmt.Fprint(&b, nonGoals(srcDir, svc.Name))
 
 	return b.String()
 }
@@ -220,7 +223,7 @@ func renderCapabilities(b *strings.Builder, prov string, svc *Service) {
 	var covered []Capability
 
 	for _, capability := range svc.Capabilities {
-		if covers(methods, capability.Operations) {
+		if driverscan.Covers(methods, capability.Operations) {
 			covered = append(covered, capability)
 		}
 	}
@@ -258,8 +261,8 @@ func renderOpTable(b *strings.Builder, ops []Operation) {
 
 // nonGoals inlines a hand-maintained fragment if present, else a default line.
 // Fragments are keyed by portable service name and shared across providers.
-func nonGoals(outDir, service string) string {
-	data, err := os.ReadFile(filepath.Join(outDir, "nongoals", service+".md"))
+func nonGoals(srcDir, service string) string {
+	data, err := os.ReadFile(filepath.Join(srcDir, "nongoals", service+".md"))
 	if err == nil && strings.TrimSpace(string(data)) != "" {
 		return strings.TrimRight(string(data), "\n") + "\n"
 	}

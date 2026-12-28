@@ -43,6 +43,7 @@ func knownNetResourceType(t string) bool {
 // defaults and stores it as a full replace, keeping the ResourceGUID of an
 // existing resource.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: the value is copied defensively below.
 func (m *Mock) PutAzureNetworkResource(
 	_ context.Context, res driver.AzureNetworkResource,
@@ -187,7 +188,11 @@ func (m *Mock) GetAzureNetworkResource(
 }
 
 // DeleteAzureNetworkResource removes one resource.
-func (m *Mock) DeleteAzureNetworkResource(_ context.Context, resourceType, resourceGroup, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureNetworkResource(ctx context.Context, resourceType, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/"+resourceType, name)
+
 	if !m.azureNetResources.Delete(netResourceKey(resourceType, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound,
 			"The Resource 'Microsoft.Network/%s/%s' under resource group '%s' was not found.", resourceType, name, resourceGroup)

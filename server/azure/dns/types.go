@@ -487,21 +487,12 @@ func toRecordSetJSON(rp *azurearm.ResourcePath, zone string, rec *dnsdriver.Reco
 	props := toRecordSetProperties(rec)
 	props.Fqdn = recordFqdn(rec.Name, zone)
 
-	// A record set written since this pass always carries a driver-minted ETag
-	// that rotates on every create/update. Records restored from a snapshot
-	// taken before ETag support existed leave it empty; fall back to the old
-	// deterministic hash so they still read back a stable (if non-rotating)
-	// etag rather than an empty one.
-	etag := rec.ETag
-	if etag == "" {
-		etag = azurearm.ETag(id)
-	}
-
+	// The driver mints the ETag and rotates it on every create/update.
 	return recordSetJSON{
 		ID:         id,
 		Name:       rec.Name,
 		Type:       recordSetTypePrefix + rec.Type,
-		Etag:       etag,
+		Etag:       rec.ETag,
 		Properties: props,
 	}
 }

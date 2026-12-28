@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -75,48 +76,6 @@ func (it *interp) secondsField(fixed *int, path string, raw any) (time.Duration,
 	}
 
 	return time.Duration(f * float64(time.Second)), nil
-}
-
-// callWithTimeout runs fn, giving up with timedOut=true when d (0 = none)
-// elapses first. The abandoned call keeps running but its result is dropped, and
-// it must not touch interpreter state. A panic in fn is raised again here, on the
-// interpreter's goroutine, which turns it into a failed execution.
-func callWithTimeout[T any](ctx context.Context, d time.Duration, fn func(context.Context) T) (res T, timedOut bool) {
-	if d <= 0 {
-		return fn(ctx), false
-	}
-
-	cctx, cancel := context.WithTimeout(ctx, d)
-	defer cancel()
-
-	type outcome struct {
-		res      T
-		panicked any
-	}
-
-	ch := make(chan outcome, 1)
-
-	go func() {
-		var o outcome
-
-		defer func() {
-			o.panicked = recover()
-			ch <- o
-		}()
-
-		o.res = fn(cctx)
-	}()
-
-	select {
-	case o := <-ch:
-		if o.panicked != nil {
-			panic(o.panicked)
-		}
-
-		return o.res, false
-	case <-cctx.Done():
-		return res, ctx.Err() == nil
-	}
 }
 
 // timedOut records the state's TaskTimedOut-style event and returns the
@@ -218,7 +177,7 @@ func (it *interp) runService(
 		ce  *CallError
 	}
 
-	cr, expired := callWithTimeout(ctx, it.taskTimeout, func(c context.Context) callResult {
+	cr, expired := lifecycle.CallWithTimeout(ctx, it.taskTimeout, func(c context.Context) callResult {
 		r, e := it.integ.CallService(c, ServiceCall{Service: tgt.service, Action: tgt.action, SDK: tgt.sdk, Params: params})
 		return callResult{r, e}
 	})

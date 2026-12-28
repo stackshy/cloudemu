@@ -3,7 +3,7 @@
 
 GCP's `metastore` service · portable interface `driver.Metastore` · [GCP index](./README.md)
 
-## Operations (6)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
@@ -12,6 +12,7 @@ GCP's `metastore` service · portable interface `driver.Metastore` · [GCP index
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `GetService` |  |
 | `ListServices` |  |
+| `OwnsService` | OwnsService reports whether the named service exists. The server routes the |
 | `PatchService` |  |
 
 ## Not in scope

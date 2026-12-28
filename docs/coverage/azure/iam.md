@@ -48,6 +48,41 @@ Azure's `iam` service · portable interface `driver.IAM` · [Azure index](./READ
 | `RemoveUserFromGroup` |  |
 | `SetDefaultPolicyVersion` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### AzureRoleAssignments
+
+AzureRoleAssignments is an optional capability: Azure RBAC role assignments,
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRoleAssignment` | DeleteRoleAssignment removes an assignment and returns it, or NotFound. |
+| `GetRoleAssignment` | GetRoleAssignment returns the assignment with the id, or NotFound. |
+| `ListRoleAssignments` | ListRoleAssignments returns every assignment, ordered by id. |
+| `PutRoleAssignment` | PutRoleAssignment creates an assignment or updates the one with the id. |
+
+### AzureRoleDefinitions
+
+AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRoleDefinition` | DeleteRoleDefinition removes a custom role that has no role assignments. |
+| `GetRoleDefinition` | GetRoleDefinition returns the custom or built-in role with the id. |
+| `ListRoleDefinitions` | ListRoleDefinitions returns the roles available at a scope. |
+| `UpsertRoleDefinition` | UpsertRoleDefinition creates a custom role or replaces the one it names. |
+
+### AzureTokens
+
+AzureTokens is an optional capability: Entra ID access tokens on the clock.
+
+| Operation | Description |
+| --- | --- |
+| `IssueToken` | IssueToken mints an access token for g. |
+| `VerifyToken` | VerifyToken checks a bearer token sent to ownHost, the request's host. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

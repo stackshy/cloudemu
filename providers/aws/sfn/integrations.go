@@ -123,11 +123,7 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 		return asl.ChildOutcome{}, err
 	}
 
-	ed.mu.RLock()
-	run := ed.run
-	ed.mu.RUnlock()
-
-	if run != nil {
+	if run := i.m.runs.get(ed.gen); run != nil {
 		select {
 		case <-run.done:
 		case <-ctx.Done():
@@ -135,8 +131,10 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 		}
 	}
 
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
+	// Read again: the run may have closed the execution meanwhile.
+	if ed, err = i.m.getExec(arn); err != nil {
+		return asl.ChildOutcome{}, err
+	}
 
 	e := &ed.exec
 
@@ -188,12 +186,10 @@ func pickStr(cond bool, a, b string) string {
 // serviceError maps a driver error to the integration's <Prefix>.<Name>Exception
 // code with an AWS-SDK-shaped cause.
 func serviceError(c *asl.ServiceCall, err error) *asl.CallError {
-	var ccf *dbdriver.ConditionalCheckFailed
-
 	name := "ServiceException"
 
 	switch {
-	case stderrors.As(err, &ccf):
+	case cerrors.ReasonOf(err) == dbdriver.ReasonConditionalCheckFailed:
 		name = "ConditionalCheckFailedException"
 	case cerrors.IsNotFound(err):
 		name = map[string]string{
@@ -209,7 +205,7 @@ func serviceError(c *asl.ServiceCall, err error) *asl.CallError {
 
 	return &asl.CallError{
 		Code:  errPrefix(c) + "." + name,
-		Cause: fmt.Sprintf("%s (Service: %s, Status Code: %d)", err.Error(), svc, statusBad),
+		Cause: fmt.Sprintf("%s (Service: %s, Status Code: %d)", cerrors.Message(err), svc, statusBad),
 	}
 }
 

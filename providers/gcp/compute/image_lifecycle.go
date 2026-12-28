@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -44,7 +45,9 @@ func ImageDeprecationOf(tags map[string]string) *ImageDeprecation {
 // DeprecateImageGCP sets or clears an image's deprecation status, as
 // images.deprecate does. A deprecated image is no longer returned for its
 // family.
-func (m *Mock) DeprecateImageGCP(imageID string, d *ImageDeprecation) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeprecateImageGCP(ctx context.Context, imageID string, d *ImageDeprecation) error {
 	set := map[string]string{}
 
 	var remove []string
@@ -63,5 +66,5 @@ func (m *Mock) DeprecateImageGCP(imageID string, d *ImageDeprecation) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'resource.state': '%s'.", d.State)
 	}
 
-	return m.SetImageLabelsGCP(imageID, set, remove)
+	return m.SetImageLabelsGCP(ctx, imageID, set, remove)
 }

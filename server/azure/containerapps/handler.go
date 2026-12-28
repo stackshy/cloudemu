@@ -17,19 +17,15 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 const (
 	providerName      = "Microsoft.App"
 	typeEnvironments  = "managedEnvironments"
 	typeContainerApps = "containerApps"
-	typeLocations     = "locations"
-
-	subResOperationStatuses = "operationStatuses"
-	defaultLocation         = "eastus" // for the status URL of a resource without a location
 
 	// subResourceRevisions is the sub-resource segment for a container app's
 	// revisions (.../containerApps/{app}/revisions[/{rev}[/{action}]]).
@@ -45,51 +41,49 @@ const (
 // *containerapps.Mock satisfies it.
 type Store interface {
 	CreateOrUpdateEnvironment(
-		ctx context.Context, sub, rg, name string, in containerapps.EnvironmentInput,
-	) (containerapps.Environment, bool, error)
+		ctx context.Context, sub, rg, name string, in driver.EnvironmentInput,
+	) (driver.Environment, bool, error)
 	UpdateEnvironment(
 		ctx context.Context, sub, rg, name string,
-		change func(containerapps.Environment) (containerapps.EnvironmentInput, error),
-	) (containerapps.Environment, error)
-	GetEnvironment(ctx context.Context, sub, rg, name string) (containerapps.Environment, error)
+		change func(driver.Environment) (driver.EnvironmentInput, error),
+	) (driver.Environment, error)
+	GetEnvironment(ctx context.Context, sub, rg, name string) (driver.Environment, error)
 	DeleteEnvironment(ctx context.Context, sub, rg, name string) (bool, error)
-	ListEnvironmentsByResourceGroup(ctx context.Context, sub, rg string) ([]containerapps.Environment, error)
-	ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]containerapps.Environment, error)
+	ListEnvironmentsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Environment, error)
+	ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]driver.Environment, error)
 
 	CreateOrUpdateApp(
-		ctx context.Context, sub, rg, name string, in *containerapps.AppInput,
-	) (containerapps.ContainerApp, bool, error)
+		ctx context.Context, sub, rg, name string, in *driver.AppInput,
+	) (driver.ContainerApp, bool, error)
 	UpdateApp(
 		ctx context.Context, sub, rg, name string,
-		change func(containerapps.ContainerApp) (*containerapps.AppInput, error),
-	) (containerapps.ContainerApp, error)
-	GetApp(ctx context.Context, sub, rg, name string) (containerapps.ContainerApp, error)
+		change func(driver.ContainerApp) (*driver.AppInput, error),
+	) (driver.ContainerApp, error)
+	GetApp(ctx context.Context, sub, rg, name string) (driver.ContainerApp, error)
 	DeleteApp(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAppsByResourceGroup(ctx context.Context, sub, rg string) ([]containerapps.ContainerApp, error)
-	ListAppsBySubscription(ctx context.Context, sub string) ([]containerapps.ContainerApp, error)
-	ListAppSecrets(ctx context.Context, sub, rg, name string) ([]containerapps.AppSecret, error)
+	ListAppsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.ContainerApp, error)
+	ListAppsBySubscription(ctx context.Context, sub string) ([]driver.ContainerApp, error)
+	ListAppSecrets(ctx context.Context, sub, rg, name string) ([]driver.AppSecret, error)
 
-	ListRevisions(ctx context.Context, sub, rg, app string) ([]containerapps.Revision, error)
-	GetRevision(ctx context.Context, sub, rg, app, rev string) (containerapps.Revision, error)
+	ListRevisions(ctx context.Context, sub, rg, app string) ([]driver.Revision, error)
+	GetRevision(ctx context.Context, sub, rg, app, rev string) (driver.Revision, error)
 	ActivateRevision(ctx context.Context, sub, rg, app, rev string) error
 	DeactivateRevision(ctx context.Context, sub, rg, app, rev string) error
 	RestartRevision(ctx context.Context, sub, rg, app, rev string) error
 
 	PutDaprComponent(
-		ctx context.Context, sub, rg, env string, c *containerapps.DaprComponent,
-	) (containerapps.DaprComponent, error)
-	GetDaprComponent(ctx context.Context, sub, rg, env, name string) (containerapps.DaprComponent, error)
+		ctx context.Context, sub, rg, env string, c *driver.DaprComponent,
+	) (driver.DaprComponent, error)
+	GetDaprComponent(ctx context.Context, sub, rg, env, name string) (driver.DaprComponent, error)
 	DeleteDaprComponent(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListDaprComponents(ctx context.Context, sub, rg, env string) ([]containerapps.DaprComponent, error)
+	ListDaprComponents(ctx context.Context, sub, rg, env string) ([]driver.DaprComponent, error)
 
-	PutEnvStorage(ctx context.Context, sub, rg, env string, s *containerapps.EnvStorage) (containerapps.EnvStorage, error)
-	GetEnvStorage(ctx context.Context, sub, rg, env, name string) (containerapps.EnvStorage, error)
+	PutEnvStorage(ctx context.Context, sub, rg, env string, s *driver.EnvStorage) (driver.EnvStorage, error)
+	GetEnvStorage(ctx context.Context, sub, rg, env, name string) (driver.EnvStorage, error)
 	DeleteEnvStorage(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListEnvStorages(ctx context.Context, sub, rg, env string) ([]containerapps.EnvStorage, error)
+	ListEnvStorages(ctx context.Context, sub, rg, env string) ([]driver.EnvStorage, error)
 
 	JobStore
-
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
 // Handler serves Microsoft.App ARM requests.
@@ -102,10 +96,10 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Microsoft.App managedEnvironments,
+// claims reports whether r targets a Microsoft.App managedEnvironments,
 // containerApps, jobs or operation status URL. Provider and type are matched case-insensitively because
 // SDK URL templates and hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || !strings.EqualFold(rp.Provider, providerName) {
 		return false
@@ -113,12 +107,16 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.ResourceType, typeEnvironments) ||
 		strings.EqualFold(rp.ResourceType, typeContainerApps) ||
-		strings.EqualFold(rp.ResourceType, typeJobs) ||
-		isOperationStatus(&rp)
+		strings.EqualFold(rp.ResourceType, typeJobs)
 }
 
-func isOperationStatus(rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(rp.ResourceType, typeLocations) && strings.EqualFold(rp.SubResource, subResOperationStatuses)
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeEnvironments,
+		typeContainerApps,
+		typeJobs,
+	)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -129,8 +127,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case isOperationStatus(&rp):
-		serveOperationStatus(w, r, &rp)
 	case strings.EqualFold(rp.ResourceType, typeEnvironments):
 		h.serveEnvironment(w, r, &rp)
 	case strings.EqualFold(rp.ResourceType, typeJobs):
@@ -138,12 +134,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveApp(w, r, &rp)
 	}
-}
-
-// PurgeResourceGroup deletes every Container Apps resource under sub/rg so a
-// resource-group delete cascades into them (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) serveEnvironment(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -197,7 +187,7 @@ func (h *Handler) putEnvironment(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	writePut(w, r, rp, created, env.Location, toEnvResponse(&env))
+	writePut(w, r, created, toEnvResponse(&env))
 }
 
 // patchEnvironment serves ManagedEnvironments.Update, a JSON merge patch.
@@ -208,10 +198,10 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rp *a
 	}
 
 	env, err := h.store.UpdateEnvironment(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		func(cur containerapps.Environment) (containerapps.EnvironmentInput, error) {
+		func(cur driver.Environment) (driver.EnvironmentInput, error) {
 			var merged envRequest
 			if err := applyPatch(toEnvResponse(&cur), patch, &merged); err != nil {
-				return containerapps.EnvironmentInput{}, err
+				return driver.EnvironmentInput{}, err
 			}
 
 			return toEnvInput(&merged), nil
@@ -307,7 +297,7 @@ func (h *Handler) putApp(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	writePut(w, r, rp, created, app.Location, toAppResponse(&app))
+	writePut(w, r, created, toAppResponse(&app))
 }
 
 // patchApp serves ContainerApps.Update, a JSON merge patch.
@@ -323,7 +313,7 @@ func (h *Handler) patchApp(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	app, err := h.store.UpdateApp(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		func(cur containerapps.ContainerApp) (*containerapps.AppInput, error) {
+		func(cur driver.ContainerApp) (*driver.AppInput, error) {
 			body := toAppResponse(&cur)
 			if cfg := body.Properties.Configuration; cfg != nil {
 				// A read hides the values, but the stored ones must stay.
@@ -361,7 +351,7 @@ func writeEnvironmentErr(w http.ResponseWriter, err error) {
 // writePutErr maps a rejected create or update. A changed location is ARM's
 // InvalidResourceLocation.
 func writePutErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, containerapps.ErrLocationMismatch) {
+	if errors.Is(err, driver.ErrLocationMismatch) {
 		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", cerrors.Message(err))
 		return
 	}
@@ -386,7 +376,7 @@ func (h *Handler) listAppSecrets(w http.ResponseWriter, r *http.Request, rp *azu
 	writeSecrets(w, secrets)
 }
 
-func writeSecrets(w http.ResponseWriter, secrets []containerapps.AppSecret) {
+func writeSecrets(w http.ResponseWriter, secrets []driver.AppSecret) {
 	out := toAppSecrets(secrets, true)
 	if out == nil {
 		out = []appSecret{}
@@ -552,36 +542,14 @@ func writeList[T, R any](
 
 // writePut answers a createOrUpdate: 200 for a replace, and 201 with the URL of
 // the finished operation for a create.
-func writePut(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, created bool, location string, body any) {
+func writePut(w http.ResponseWriter, r *http.Request, created bool, body any) {
 	if !created {
 		azurearm.WriteJSON(w, http.StatusOK, body)
 		return
 	}
 
-	location = strings.ToLower(strings.ReplaceAll(location, " ", ""))
-	if location == "" {
-		location = defaultLocation
-	}
-
-	w.Header().Set("Azure-AsyncOperation",
-		azurearm.OperationStatusURL(r, rp.Subscription, providerName, location, idgen.UUID()))
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	azurearm.WriteJSON(w, http.StatusCreated, body)
-}
-
-// serveOperationStatus answers the poll of a create. The work was done before
-// the create replied, so it always reports Succeeded.
-func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"id":     r.URL.Path,
-		"name":   rp.SubResourceName,
-		"status": "Succeeded",
-	})
 }
 
 // writeDeleteStatus emits the ARM idempotent-delete status: 200 when a resource

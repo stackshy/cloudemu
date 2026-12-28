@@ -1,5 +1,5 @@
 // Package dtest holds the shared test helpers the engine e2es import: a
-// docker-up skip check and the Azure ARM client plumbing (options + a fake
+// docker-up check and the Azure ARM client plumbing (options + a fake
 // credential). It is a normal (importable) package, not a _test package, so
 // every engine's external test package can share one copy.
 package dtest
@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 
 	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
 )
@@ -24,9 +25,17 @@ import (
 // dockerInfoTimeout bounds the `docker info` daemon probe.
 const dockerInfoTimeout = 10 * time.Second
 
-// DockerUp reports whether the docker CLI is present AND its daemon answers, so
-// the real-Docker e2es skip cleanly on a host without a running daemon.
-func DockerUp() bool {
+// RequireDocker skips the test on a host without the docker CLI or a daemon that
+// answers. It skips through servetest, so runcheck fails the CI step on it.
+func RequireDocker(tb testing.TB) {
+	tb.Helper()
+
+	if !dockerUp() {
+		servetest.ToolUnusable(tb, dockerx.Binary, "the daemon does not answer")
+	}
+}
+
+func dockerUp() bool {
 	if !dockerx.Available() {
 		return false
 	}

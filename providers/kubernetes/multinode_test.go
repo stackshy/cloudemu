@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // newMultiNodeFixture spins up an APIServer whose clusters seed `nodes` synthetic
@@ -22,7 +23,7 @@ func newMultiNodeFixture(t *testing.T, nodes int) (string, func()) {
 	api := kubernetes.NewAPIServer()
 	api.SetNodeCount(nodes)
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	api.SetBaseURL(ts.URL)
 
 	return ts.URL + "/k8s/" + uid, ts.Close

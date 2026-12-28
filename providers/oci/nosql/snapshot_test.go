@@ -9,7 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/oci/nosql"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -23,7 +24,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	inA := createUsers(t, src)
 
-	inB, err := src.CreateOCITable(ctx, nosql.TableSpec{
+	inB, err := src.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -32,20 +33,20 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = src.CreateOCIIndex(ctx, compartmentA, "users",
-		nosql.IndexSpec{Name: "byName", Columns: []string{"name"}}, false)
+		driver.OCIIndexSpec{Name: "byName", Columns: []string{"name"}}, false)
 	require.NoError(t, err)
 
 	require.NoError(t, src.UpdateTTL(ctx, "users", driver.TTLConfig{Enabled: true, AttributeName: "expiresAt"}))
 
 	_, err = src.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	_, err = src.PutOCIRow(ctx, compartmentB, "users",
-		map[string]any{"id": float64(2), "email": "b@example.com", "name": "Bea"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(2), "email": "b@example.com", "name": "Bea"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -103,21 +104,21 @@ func TestSnapshotRestoreKeepsRowExpiry(t *testing.T) {
 	ctx := t.Context()
 	src, clock := newMock(t)
 
-	_, err := src.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
 	})
 	require.NoError(t, err)
 
-	_, err = src.PutOCIRow(ctx, compartmentA, "sessions", map[string]any{"id": "s1"}, nosql.WriteOptions{})
+	_, err = src.PutOCIRow(ctx, compartmentA, "sessions", map[string]any{"id": "s1"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	written, err := src.GetOCIRow(ctx, compartmentA, "sessions", map[string]string{"id": "s1"})
 	require.NoError(t, err)
 	require.NotEmpty(t, written.TimeOfExpiration)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, dstClock := newMock(t)
@@ -141,7 +142,7 @@ func TestSnapshotRestoreEmptyAndMalformed(t *testing.T) {
 	ctx := t.Context()
 	src, _ := newMock(t)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -154,19 +155,19 @@ func TestSnapshotRestoreEmptyAndMalformed(t *testing.T) {
 	// A table with no rows restores with a store that can be written to.
 	createUsers(t, src)
 
-	data, err = src.Snapshot(ctx, false)
+	data, err = snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ = newMock(t)
 	require.NoError(t, dst.Restore(ctx, data))
 
 	_, err = dst.PutOCIRow(ctx, compartmentA, "users",
-		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, nosql.WriteOptions{})
+		map[string]any{"id": float64(1), "email": "a@example.com", "name": "Ada"}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	// Malformed input is reported, not panicked on.
 	for _, bad := range []string{"", "not json", `{"tables":5}`, `{"names":[1,2]}`} {
-		require.Error(t, dst.Restore(ctx, json.RawMessage(bad)))
+		require.Error(t, dst.Restore(ctx, snapshot.Segment{State: json.RawMessage(bad)}))
 	}
 }
 
@@ -176,7 +177,7 @@ func TestSnapshotRestoreKeepsLongValues(t *testing.T) {
 	ctx := t.Context()
 	src, _ := newMock(t)
 
-	_, err := src.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE ids (id LONG, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -185,13 +186,13 @@ func TestSnapshotRestoreKeepsLongValues(t *testing.T) {
 
 	_, err = src.PutOCIRow(ctx, compartmentA, "ids",
 		map[string]any{"id": json.Number("9007199254740993"), "j": map[string]any{"n": json.Number("7")}},
-		nosql.WriteOptions{})
+		driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	require.NoError(t, src.CreateTable(ctx, driver.TableConfig{Name: "portable", PartitionKey: "pk"}))
 	require.NoError(t, src.PutItem(ctx, "portable", map[string]any{"pk": "a", "count": float64(3)}))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -211,20 +212,20 @@ func TestSnapshotRestoreKeepsEmptyDefault(t *testing.T) {
 	ctx := t.Context()
 	src, _ := newMock(t)
 
-	_, err := src.CreateOCITable(ctx, nosql.TableSpec{
+	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE notes (id INTEGER, s STRING NOT NULL DEFAULT '', PRIMARY KEY (id))",
 		Limits:        provisioned(),
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
 	require.NoError(t, dst.Restore(ctx, data))
 
-	_, err = dst.PutOCIRow(ctx, compartmentA, "notes", map[string]any{"id": float64(1)}, nosql.WriteOptions{})
+	_, err = dst.PutOCIRow(ctx, compartmentA, "notes", map[string]any{"id": float64(1)}, driver.OCIWriteOptions{})
 	require.NoError(t, err)
 
 	row, err := dst.GetOCIRow(ctx, compartmentA, "notes", map[string]string{"id": "1"})

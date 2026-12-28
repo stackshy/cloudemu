@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // DHCP option server types. VcnLocalPlusInternet is the resolver OCI gives a
@@ -12,20 +13,6 @@ const (
 	ServerTypeVCNLocalPlusInternet = "VcnLocalPlusInternet"
 	ServerTypeCustomDNS            = "CustomDnsServer"
 )
-
-// DHCPOptions is OCI's DHCP options set, attached to a VCN and referenced by
-// its subnets. The portable networking driver has no equivalent, so this is
-// an OCI-only capability discovered by type assertion.
-type DHCPOptions struct {
-	ID              string
-	VCNID           string
-	Name            string
-	ServerType      string
-	CustomDNSServer []string
-	SearchDomains   []string
-	IsDefault       bool
-	State           string
-}
 
 type dhcpOptionsData struct {
 	ID              string
@@ -39,8 +26,8 @@ type dhcpOptionsData struct {
 
 // CreateDHCPOptions creates a DHCP options set in a VCN.
 func (m *Mock) CreateDHCPOptions(
-	_ context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
-) (*DHCPOptions, error) {
+	ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
+) (*driver.OCIDHCPOptions, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -56,18 +43,18 @@ func (m *Mock) CreateDHCPOptions(
 		return nil, cerrors.New(cerrors.InvalidArgument, "custom DNS servers are required for CustomDnsServer")
 	}
 
-	return m.addDHCPOptions(vcnID, name, serverType, customDNS, searchDomains, false), nil
+	return m.addDHCPOptions(ctx, vcnID, name, serverType, customDNS, searchDomains, false), nil
 }
 
 // newDefaultDHCPOptions creates the DHCP options OCI attaches to a new VCN.
-func (m *Mock) newDefaultDHCPOptions(v *vcnData) string {
-	return m.addDHCPOptions(v.ID, "Default DHCP Options", ServerTypeVCNLocalPlusInternet, nil, nil, true).ID
+func (m *Mock) newDefaultDHCPOptions(ctx context.Context, v *vcnData) string {
+	return m.addDHCPOptions(ctx, v.ID, "Default DHCP Options", ServerTypeVCNLocalPlusInternet, nil, nil, true).ID
 }
 
 // addDHCPOptions stores a DHCP options set.
 func (m *Mock) addDHCPOptions(
-	vcnID, name, serverType string, customDNS, searchDomains []string, isDefault bool,
-) *DHCPOptions {
+	ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string, isDefault bool,
+) *driver.OCIDHCPOptions {
 	if serverType == "" {
 		serverType = ServerTypeVCNLocalPlusInternet
 	}
@@ -84,7 +71,7 @@ func (m *Mock) addDHCPOptions(
 	}
 
 	m.dhcpOptions.Set(id, d)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toDHCPOptionsInfo(d)
 
@@ -114,7 +101,7 @@ func (m *Mock) DeleteDHCPOptions(_ context.Context, id string) error {
 
 // DescribeDHCPOptions returns DHCP options sets matching the given OCIDs, or
 // all if empty.
-func (m *Mock) DescribeDHCPOptions(_ context.Context, ids []string) ([]DHCPOptions, error) {
+func (m *Mock) DescribeDHCPOptions(_ context.Context, ids []string) ([]driver.OCIDHCPOptions, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -125,11 +112,11 @@ func (m *Mock) DescribeDHCPOptions(_ context.Context, ids []string) ([]DHCPOptio
 // that field alone.
 func (m *Mock) UpdateDHCPOptions(
 	_ context.Context, id string, name *string, serverType string, customDNS, searchDomains []string,
-) (*DHCPOptions, error) {
+) (*driver.OCIDHCPOptions, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var out DHCPOptions
+	var out driver.OCIDHCPOptions
 
 	err := mutate(m.dhcpOptions, id, dhcpOptionsNotFound(id), func(d *dhcpOptionsData) error {
 		if name != nil {
@@ -163,8 +150,8 @@ func dhcpOptionsNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "DHCP options %q not found", id)
 }
 
-func toDHCPOptionsInfo(d *dhcpOptionsData) DHCPOptions {
-	return DHCPOptions{
+func toDHCPOptionsInfo(d *dhcpOptionsData) driver.OCIDHCPOptions {
+	return driver.OCIDHCPOptions{
 		ID:              d.ID,
 		VCNID:           d.VCNID,
 		Name:            d.Name,
@@ -172,6 +159,6 @@ func toDHCPOptionsInfo(d *dhcpOptionsData) DHCPOptions {
 		CustomDNSServer: copyStringSlice(d.CustomDNSServer),
 		SearchDomains:   copyStringSlice(d.SearchDomains),
 		IsDefault:       d.IsDefault,
-		State:           StateAvailable,
+		State:           driver.OCIStateAvailable,
 	}
 }

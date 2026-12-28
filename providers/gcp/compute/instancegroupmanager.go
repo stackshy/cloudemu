@@ -1,7 +1,9 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
+	"reflect"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -58,7 +60,8 @@ func (igm *InstanceGroupManager) Scope() string {
 // (google_compute_instance_group_manager / instanceGroupManagers.insert).
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
+//cloudemu:operation compute
+func (m *Mock) CreateInstanceGroupManagerGCP(_ context.Context, igm InstanceGroupManager) error {
 	if igm.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance group manager name is required")
 	}
@@ -73,6 +76,13 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
+
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	if err := m.checkTemplatesExist(&igm); err != nil {
+		return err
+	}
 
 	if !m.migs.SetIfAbsent(migKey(igm.Project, igm.Scope(), igm.Name), igm) {
 		return cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
@@ -153,40 +163,88 @@ func (m *Mock) AllInstanceGroupManagersGCP(project string) []InstanceGroupManage
 // DeleteInstanceGroupManagerGCP removes a MIG. A missing group is a no-op for
 // GKE cleanup callers, but the wire delete route checks existence first and
 // returns 404 itself, so this never needs to surface NotFound.
-func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
 	m.migs.Delete(migKey(m.orDefault(project), zone, name))
 	return nil
 }
 
-// PatchInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
-// to the group's targetSize, base name, template and stored spec. Returns
-// NotFound when the group does not exist.
+// UpdateInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
+// to a group: edit builds the new targetSize, base name, template and stored
+// spec from the current group, and the result is stored once the templates it
+// names exist. It runs under the template lock, so a template being deleted is
+// never newly referenced. When a resize or a delete changes the group in the
+// meantime, the update starts again from what is stored, so edit may run more
+// than once. edit must not call methods that take the template lock.
+// Returns NotFound when the group does not exist.
+//
+//cloudemu:operation compute
+func (m *Mock) UpdateInstanceGroupManagerGCP(_ context.Context, project, scope, name string,
+	edit func(InstanceGroupManager) (InstanceGroupManager, error)) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	key := migKey(m.orDefault(project), scope, name)
+
+	for {
+		cur, ok := m.migs.Get(key)
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+		}
+
+		next, err := m.editMIG(cur, edit)
+		if err != nil {
+			return err
+		}
+
+		stored := false
+
+		m.migs.Update(key, func(igm InstanceGroupManager) InstanceGroupManager {
+			if !reflect.DeepEqual(igm, cur) {
+				return igm
+			}
+
+			stored = true
+
+			return next
+		})
+
+		if stored {
+			return nil
+		}
+	}
+}
+
+// editMIG returns cur with edit's changes. Caller holds m.templateUse.
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) PatchInstanceGroupManagerGCP(project, scope, name string, patched InstanceGroupManager) error {
-	if patched.TargetSize < 0 {
-		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
+func (m *Mock) editMIG(cur InstanceGroupManager,
+	edit func(InstanceGroupManager) (InstanceGroupManager, error)) (InstanceGroupManager, error) {
+	cur.Spec = append(json.RawMessage(nil), cur.Spec...)
+
+	next, err := edit(cur)
+	if err != nil {
+		return cur, err
 	}
 
-	updated := m.migs.Update(migKey(m.orDefault(project), scope, name), func(igm InstanceGroupManager) InstanceGroupManager {
-		igm.TargetSize = patched.TargetSize
-		igm.BaseInstanceName = patched.BaseInstanceName
-		igm.InstanceTemplate = patched.InstanceTemplate
-		igm.Spec = append(json.RawMessage(nil), patched.Spec...)
-
-		return igm
-	})
-
-	if !updated {
-		return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+	if next.TargetSize < 0 {
+		return cur, cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
 	}
 
-	return nil
+	cur.TargetSize = next.TargetSize
+	cur.BaseInstanceName = next.BaseInstanceName
+	cur.InstanceTemplate = next.InstanceTemplate
+	cur.Spec = append(json.RawMessage(nil), next.Spec...)
+
+	return cur, m.checkTemplatesExist(&cur)
 }
 
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.
 // resize / setTargetSize). Returns NotFound when the group does not exist.
-func (m *Mock) ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error {
+//
+//cloudemu:operation compute
+func (m *Mock) ResizeInstanceGroupManagerGCP(_ context.Context, project, zone, name string, size int) error {
 	if size < 0 {
 		return cerrors.New(cerrors.InvalidArgument, "targetSize must be >= 0")
 	}

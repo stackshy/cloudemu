@@ -2,6 +2,8 @@ package alloydb
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -87,6 +89,7 @@ func (m *Mock) clusterHasPrimary(cluster string) bool {
 
 // CreateAlloyDBCluster creates a PRIMARY cluster with AlloyDB-specific config.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the AlloyDB capability signature.
 func (m *Mock) CreateAlloyDBCluster(
 	_ context.Context, cfg rdsdriver.AlloyDBClusterConfig,
@@ -108,6 +111,11 @@ func (m *Mock) CreateAlloyDBCluster(
 	}
 
 	location := m.locationOr(cfg.Location)
+
+	policy, err := newBackupPolicy(cfg.AutomatedBackupPolicy, location)
+	if err != nil {
+		return nil, err
+	}
 
 	cluster := rdsdriver.Cluster{
 		ID:              cfg.ID,
@@ -134,6 +142,7 @@ func (m *Mock) CreateAlloyDBCluster(
 		DisplayName:            cfg.DisplayName,
 		Location:               cfg.Location,
 		AllocatedIPRange:       cfg.AllocatedIPRange,
+		AutomatedBackupPolicy:  policy,
 	}
 
 	if cfg.InitialUser != "" {
@@ -149,6 +158,8 @@ func (m *Mock) CreateAlloyDBCluster(
 }
 
 // CreateSecondaryCluster creates a cross-region SECONDARY cluster from a PRIMARY.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateSecondaryCluster(
 	_ context.Context, cfg rdsdriver.SecondaryClusterConfig,
 ) (*rdsdriver.Cluster, error) {
@@ -201,6 +212,8 @@ func (m *Mock) CreateSecondaryCluster(
 }
 
 // PromoteCluster promotes a SECONDARY cluster to PRIMARY (standalone).
+//
+//cloudemu:operation lro
 func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -227,6 +240,7 @@ func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster,
 
 // CreateAlloyDBInstance creates an instance of the given type under a cluster.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the AlloyDB capability signature.
 func (m *Mock) CreateAlloyDBInstance(
 	ctx context.Context, cfg rdsdriver.AlloyDBInstanceConfig,
@@ -240,12 +254,34 @@ func (m *Mock) CreateAlloyDBInstance(
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, cfg.ClusterID)
+	defer release()
 
-	cluster, err := m.checkNewInstance(&cfg, instType)
+	inst, extra, err := m.planInstance(&cfg, instType)
 	if err != nil {
 		return nil, err
+	}
+
+	out, err := m.addInstance(ctx, &inst, &extra)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ClusterID, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planInstance builds the instance cfg describes, or says why its cluster
+// cannot take it.
+func (m *Mock) planInstance(cfg *rdsdriver.AlloyDBInstanceConfig, instType string) (rdsdriver.Instance, instanceExtra, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, err := m.checkNewInstance(cfg, instType)
+	if err != nil {
+		return rdsdriver.Instance{}, instanceExtra{}, err
 	}
 
 	cpu := cfg.CPUCount
@@ -274,39 +310,73 @@ func (m *Mock) CreateAlloyDBInstance(
 		Tags:             copyTags(cfg.Tags),
 	}
 
-	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
-	// with the real reachable host a client connects to.
-	ip := syntheticInstanceIP
+	return inst, instanceExtra{
+		InstanceType:     instType,
+		CPUCount:         cpu,
+		NodeCount:        cfg.NodeCount,
+		AvailabilityType: availability,
+		IPAddress:        syntheticInstanceIP,
+		GceZone:          zone,
+		DatabaseFlags:    m.newInstanceFlags(cfg, instType),
+	}, nil
+}
 
-	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
+// newInstanceFlags is the database flags a new instance starts with: a
+// SECONDARY copies those of the primary cluster's PRIMARY instance, and the
+// flags of cfg override them. Caller holds m.mu.
+func (m *Mock) newInstanceFlags(cfg *rdsdriver.AlloyDBInstanceConfig, instType string) map[string]string {
+	if instType != instanceTypeSecondary {
+		return copyTags(cfg.DatabaseFlags)
+	}
+
+	flags := map[string]string{}
+	prefix := m.clusterExtra[cfg.ClusterID].PrimaryCluster + "/"
+
+	for key, extra := range m.instanceExtra {
+		if hasPrefix(key, prefix) && extra.InstanceType == instanceTypePrimary {
+			maps.Copy(flags, extra.DatabaseFlags)
+		}
+	}
+
+	maps.Copy(flags, cfg.DatabaseFlags)
+
+	return flags
+}
+
+// addInstance stores a new instance in its cluster. With an engine wired it is
+// first backed with a real Postgres, whose reachable host replaces the synthetic
+// IP. The caller holds the cluster's engine key.
+func (m *Mock) addInstance(ctx context.Context, inst *rdsdriver.Instance, extra *instanceExtra) (*rdsdriver.Instance, error) {
+	host, err := m.provisionInstanceEngine(ctx, inst.ClusterID, inst.ID)
 	if err != nil {
 		return nil, err
 	}
 
 	if host != "" {
-		ip = host
+		extra.IPAddress = host
 		inst.Endpoint = host
 	}
 
-	key := instanceKey(cfg.ClusterID, cfg.ID)
-	m.instances.Set(key, inst)
-	m.instanceExtra[key] = instanceExtra{
-		InstanceType:     instType,
-		CPUCount:         cpu,
-		NodeCount:        cfg.NodeCount,
-		AvailabilityType: availability,
-		IPAddress:        ip,
-		GceZone:          zone,
-	}
+	m.storeInstance(inst, extra)
 
-	cluster.Members = append(cluster.Members, cfg.ID)
-	m.clusters.Set(cfg.ClusterID, cluster)
-
-	m.emitInstanceMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
+	out := cloneInstance(*inst)
 
 	return &out, nil
+}
+
+// storeInstance records an instance and lists it as a member of its cluster.
+func (m *Mock) storeInstance(inst *rdsdriver.Instance, extra *instanceExtra) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := instanceKey(inst.ClusterID, inst.ID)
+	m.instances.Set(key, *inst)
+	m.instanceExtra[key] = *extra
+
+	if cluster, ok := m.clusters.Get(inst.ClusterID); ok {
+		cluster.Members = append(slices.Clone(cluster.Members), inst.ID)
+		m.clusters.Set(inst.ClusterID, cluster)
+	}
 }
 
 // instanceZone is the zone an instance serves from: the requested gceZone,
@@ -328,12 +398,16 @@ func (m *Mock) instanceZone(clusterID, availability, requested string) string {
 // FailoverInstance triggers a failover of the cluster's PRIMARY instance. Real
 // AlloyDB failover is valid only on a PRIMARY, so a READ_POOL/SECONDARY target
 // is rejected. The instance stays available otherwise.
+//
+//cloudemu:operation lro
 func (m *Mock) FailoverInstance(_ context.Context, clusterID, instanceID string) (*rdsdriver.Instance, error) {
 	return m.instanceAction(clusterID, instanceID, true)
 }
 
 // RestartInstance restarts an instance (the instances.restart action), valid on
 // any instance type.
+//
+//cloudemu:operation lro
 func (m *Mock) RestartInstance(_ context.Context, clusterID, instanceID string) (*rdsdriver.Instance, error) {
 	return m.instanceAction(clusterID, instanceID, false)
 }
@@ -387,6 +461,7 @@ func (m *Mock) AlloyDBClusterInfo(_ context.Context, id string) (*rdsdriver.Allo
 		MaintenanceDay:         e.MaintenanceDay,
 		PrimaryCluster:         e.PrimaryCluster,
 		AllocatedIPRange:       e.AllocatedIPRange,
+		AutomatedBackupPolicy:  cloneBackupPolicy(e.AutomatedBackupPolicy),
 		UID:                    idgen.SyntheticGUID(c.ARN),
 		DisplayName:            e.DisplayName,
 		CreateTime:             c.CreatedAt,
@@ -422,6 +497,7 @@ func (m *Mock) AlloyDBInstanceInfo(
 		AvailabilityType: e.AvailabilityType,
 		IPAddress:        e.IPAddress,
 		GceZone:          e.GceZone,
+		DatabaseFlags:    copyTags(e.DatabaseFlags),
 		CreateTime:       inst.CreatedAt,
 		UpdateTime:       updated,
 	}, nil

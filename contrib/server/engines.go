@@ -18,6 +18,7 @@ import (
 	realfunctions "github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
 	realpostgres "github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	realredis "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
+	"github.com/stackshy/cloudemu/v2/server/serveflags"
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 )
 
@@ -36,7 +37,7 @@ const (
 
 	backingDocker = "docker"
 
-	storageLocalFS = "localfs"
+	storageLocalFS = serveflags.StorageLocalFS
 )
 
 // Capability names, used as the left column of the startup MODE banner.
@@ -373,10 +374,11 @@ func dockerDaemonReachable(bin string, timeout time.Duration) bool {
 	return strings.TrimSpace(string(out)) != ""
 }
 
-// closableDB adds Close over the two backings behind dbengine.NewMultiEngine:
-// the composite dispatcher is a core type that (correctly) does not import
-// contrib and so exposes no Close, but the server owns the real Postgres/MySQL
-// engines it built and must tear them down on shutdown.
+// closableDB adds Close and ResetEngine over the two backings behind
+// dbengine.NewMultiEngine: the composite dispatcher is a core type that
+// (correctly) does not import contrib and so exposes neither, but the server
+// owns the real Postgres/MySQL engines it built, empties them on reset and
+// tears them down on shutdown.
 type closableDB struct {
 	config.DatabaseEngine // the family dispatcher from dbengine.NewMultiEngine
 
@@ -389,6 +391,19 @@ func (c closableDB) Close() error {
 
 	for _, b := range c.backings {
 		errs = append(errs, b.Close())
+	}
+
+	return errors.Join(errs...)
+}
+
+// ResetEngine empties both backing engines and keeps them running.
+func (c closableDB) ResetEngine(ctx context.Context) error {
+	errs := make([]error, 0, len(c.backings))
+
+	for _, b := range c.backings {
+		if r, ok := b.(config.EngineResetter); ok {
+			errs = append(errs, r.ResetEngine(ctx))
+		}
 	}
 
 	return errors.Join(errs...)

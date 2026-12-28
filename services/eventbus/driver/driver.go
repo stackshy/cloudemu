@@ -189,6 +189,8 @@ type PutEventsEntryResult struct {
 }
 
 // EventBus is the interface that event bus provider implementations must satisfy.
+//
+//cloudemu:primary
 type EventBus interface {
 	// Bus management
 	CreateEventBus(ctx context.Context, config EventBusConfig) (*EventBusInfo, error)

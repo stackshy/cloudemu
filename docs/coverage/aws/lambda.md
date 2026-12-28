@@ -35,6 +35,26 @@ AWS's `serverless` service · portable interface `driver.Serverless` · [AWS ind
 | `UpdateEventSourceMapping` |  |
 | `UpdateFunction` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### LayerContents
+
+LayerContents reads back the zip a layer version was published with.
+
+| Operation | Description |
+| --- | --- |
+| `GetLayerVersionContent` | GetLayerVersionContent returns a copy of the zip of a layer version. |
+
+### LayerLocations
+
+LayerLocations opens the links in LayerVersion.Location. It is an optional
+
+| Operation | Description |
+| --- | --- |
+| `OpenLayerLocation` | OpenLayerLocation returns a copy of the zip loc links to. An altered or |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

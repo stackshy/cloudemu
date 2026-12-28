@@ -3,19 +3,18 @@
 
 provider-native `appconfiguration` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (9)
+## Operations (8)
 
 | Operation | Description |
 | --- | --- |
-| `ARMID` |  |
-| `ConnectionString` |  |
 | `CreateOrUpdate` |  |
 | `Delete` |  |
 | `DiscoverConfigurationStores` |  |
 | `Get` |  |
+| `Holds` |  |
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 
 ## Not in scope
 

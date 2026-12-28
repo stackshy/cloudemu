@@ -10,8 +10,8 @@ name: CI
 # Pipeline-time controls (see #837):
 #   * Test is split into a 4-way package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
-#   * Race runs a fast subset on PRs and the full `-race ./...` tree nightly and
-#     on manual dispatch.
+#   * Race runs a fast subset and the load rows on a race-built serve on PRs,
+#     and the full `-race ./...` tree nightly and on manual dispatch.
 #   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
 #     sizes, every round-trip mode on the image and the load rows on a
 #     race-built serve. The owner dispatches it on a branch head before merge.
@@ -52,8 +52,8 @@ jobs:
   #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
   #   code    : root OR any contrib (kept for existing gates)
   # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
-  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md and
-  # AGENTS.md count as root: the guard tests parse their tables. Generated docs
+  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md,
+  # docs/architecture-rules.md and AGENTS.md count as root: the guards read them. Generated docs
   # (docs/compat/**, docs/coverage/**) and every testdata/** file count as
   # root: the Compat matrix, the go generate check and the tests read them.
   # A *.md file counts as root when it shows a `docker run` line:
@@ -109,7 +109,7 @@ jobs:
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
-              docs/architecture.md|AGENTS.md) root=true ;;              # hold tables the guards parse
+              docs/architecture.md|docs/architecture-rules.md|AGENTS.md) root=true ;;  # the guards read them
               docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;  # generated docs and test inputs
               *.md) if docker_doc "$f"; then root=true; fi ;;           # documented docker commands, any Markdown file
               docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;               # docs only
@@ -266,7 +266,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.contrib_testcontainers != 'false' }}
     # Separate Go module (keeps testcontainers-go out of the core module), so
     # the root build/vet/lint doesn't cover it. Its container tests run
-    # against the image the image job built.
+    # against the image the image job built; runcheck fails the step if a test
+    # skips or a row that rows/ lists does not run.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -325,7 +326,32 @@ jobs:
         working-directory: contrib/testcontainers
         env:
           CLOUDEMU_TEST_IMAGE: cloudemu:ci
-        run: go test -count=1 ./...
+        run: |
+          set -o pipefail
+          go test -count=1 -json ./... | tee "$RUNNER_TEMP/testcontainers.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "contrib-testcontainers/all" "$RUNNER_TEMP/testcontainers.json"
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contrib-testcontainers-json
+          path: ${{ runner.temp }}/testcontainers.json
+          retention-days: 7
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -347,7 +373,7 @@ jobs:
     # Separate Go module (keeps embedded-postgres out of the core module), so
     # the root jobs don't cover it. Its tests run the real engines in process
     # (an embedded Postgres binary, Redis, the function runtimes); runcheck
-    # fails the step if a test skips or fewer rows pass than rows.txt lists.
+    # fails the step if a test skips or a row that rows/ lists does not run.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -446,7 +472,7 @@ jobs:
     # module), so the root jobs don't cover it. Its e2es (MySQL, compute,
     # containers, the Azure Functions host) run real containers through the
     # docker CLI that ubuntu-latest ships; runcheck fails the step if a test
-    # skips (no Docker) or fewer rows pass than rows.txt lists.
+    # skips (no Docker) or a row that rows/ lists does not run.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -544,7 +570,8 @@ jobs:
     # Separate Go module: the batteries-included wire server that composes the
     # real engines onto the wire servers. Build, vet, lint and its tests (the
     # real-engine e2e on embedded Postgres and miniredis with the real AWS SDK,
-    # and the --enforce-auth rows) on every run; a failing test fails the PR.
+    # and the --enforce-auth rows) on every run; a failing test, a skipped one
+    # or a row that rows/ lists and that does not run fails the PR.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -584,11 +611,36 @@ jobs:
         with:
           path: ~/.embedded-postgres-go
           key: embedded-postgres-${{ runner.os }}
-      # Blocking (owner decision 10): these tests need no docker socket; the
+      # Blocking: these tests need no docker socket; the
       # embedded-Postgres binary comes from the cache above.
       - name: go test
         working-directory: contrib/server
-        run: go test -count=1 ./...
+        run: |
+          set -o pipefail
+          go test -count=1 -json ./... | tee "$RUNNER_TEMP/server.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "contrib-server/all" "$RUNNER_TEMP/server.json"
+      # go test -json keeps the log short; on a failure, print the output of
+      # each failed test and any build error, so the log shows what broke.
+      - name: show the failed tests
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/*.json; do
+            [ -f "$f" ] || continue
+            echo "== failed tests in $(basename "$f")"
+            jq -njR '[inputs | fromjson? | objects] as $ev
+              | ($ev | map(select(.Action == "fail") | [.Package, .Test])) as $failed
+              | $ev[] | select(.Action == "build-output" or (.Action == "output" and ([.Package, .Test] | IN($failed[]))))
+              | .Output' "$f"
+          done
+      # Every run keeps its go test -json output, so a green run can be
+      # audited: which rows ran and which skipped.
+      - name: keep the test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: contrib-server-json
+          path: ${{ runner.temp }}/server.json
+          retention-days: 7
       - name: install golangci-lint v2.16.0
         run: |
           set -o pipefail
@@ -646,9 +698,10 @@ jobs:
   # CLOUDEMU_TF_LEG; TestGuardEveryFixtureRuns keeps every fixture in a leg.
   # The aws rows run in two legs, one per backend (aws-inprocess, aws-serve),
   # so each finishes well inside the timeout. Like a Real-user mode step,
-  # runcheck fails the step on a skip other than a test of another leg and on
-  # fewer TestTerraformLifecycle steps than internal/servetest/runcheck/rows.txt
-  # lists for the leg; the module's guard and unit tests do not count.
+  # runcheck fails the step on a skip other than a test of another leg and
+  # unless exactly the TestTerraformLifecycle steps that
+  # internal/servetest/runcheck/rows/terraform/<leg>.txt names ran; the module's
+  # guard and unit tests do not count.
   terraform:
     name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -783,7 +836,7 @@ jobs:
 
   # Aggregating gate over the Terraform legs, fail-closed like the Test gate:
   # a skip passes only on a genuine docs-only classifier result. The ruleset
-  # requires "Contrib (terraform)" (owner decision 22): keep the name.
+  # requires "Contrib (terraform)": keep the name.
   contrib-terraform:
     name: Contrib (terraform)
     runs-on: ubuntu-latest
@@ -891,7 +944,7 @@ jobs:
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should require "Test", not the per-shard
   # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
-  # Contrib (terraform), Lint and Format (owner decision 22), so this gate also
+  # Contrib (terraform), Lint and Format, so this gate also
   # reports on Build, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
   # and the contrib module jobs (server, realengine, dockerengine,
   # testcontainers): a red one turns "Test" red. The gate fails closed: a
@@ -946,9 +999,9 @@ jobs:
   # internal/servetest) against the binary and then the Docker image, one leg
   # per cloud (servetest.Legs(); TestGuardRealUserLegs keeps the two equal).
   # After each go test, runcheck fails the step on a skip other than a test of
-  # another leg or another mode, and on fewer rows than
-  # internal/servetest/runcheck/rows.txt lists for the step and leg, so no test
-  # can drop out silently.
+  # another leg or another mode, and unless exactly the rows that
+  # internal/servetest/runcheck/rows/<step>/<leg>.txt names ran, so no test can
+  # drop out silently and a new row cannot stand in for a lost one.
   realuser:
     name: Real-user (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -985,9 +1038,6 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-realuser-${{ matrix.leg }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-realuser-${{ matrix.leg }}-
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_wrapper: false
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-linux
@@ -1010,6 +1060,11 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/cloudemu" && gunzip -c "$RUNNER_TEMP/img/cloudemu-image.tar.gz" | docker load
       - name: load the engines image
         run: gunzip -c "$RUNNER_TEMP/img/cloudemu-engines-image.tar.gz" | docker load
+      # After the images: its download server times out now and then, and the
+      # image rows run after a red step.
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
@@ -1017,7 +1072,10 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
+      # This step and the Terraform step below also run after a red step, so one
+      # run shows every row to add to the lists.
       - name: image mode
+        if: ${{ !cancelled() }}
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
           CLOUDEMU_ENGINES_IMAGE: cloudemu-engines:ci
@@ -1028,7 +1086,7 @@ jobs:
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/image.json"
       # The engine rows of contrib/server (RDS on embedded Postgres through
       # the real AWS SDK), in the other leg only. They start the contrib/server
-      # app in process, not this leg's binary or image; docs/architecture.md
+      # app in process, not this leg's binary or image; docs/real-user-tests.md
       # says where real Postgres through the served engines image is proven.
       # The module and embedded-Postgres caches use the Contrib (server) job's
       # keys, so the two jobs share them.
@@ -1069,11 +1127,12 @@ jobs:
           CLOUDEMU_REQUIRE_TOOLS: kubectl,oc
         run: |
           set -o pipefail
-          go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./providers/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
+          go test -count=1 -json -tags kubectl -timeout 10m -run '^(TestKubectl.*|TestOpenShift_OcLoginE2E)$' ./server/kubernetes | tee "$RUNNER_TEMP/kubectl.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-kubectl/$CLOUDEMU_LEG" "$RUNNER_TEMP/kubectl.json"
       # The leg's Terraform fixtures on the image; the other leg runs the
       # Kubernetes and the OCI fixtures.
       - name: Terraform on the image
+        if: ${{ !cancelled() }}
         working-directory: contrib/terraform
         env:
           CLOUDEMU_IMAGE: cloudemu:ci
@@ -1122,7 +1181,7 @@ jobs:
 
   # Aggregating gate over the legs, fail-closed like the Test gate: a skip
   # passes only on a genuine docs-only classifier result. The ruleset
-  # requires "Real-user (Docker)" (owner decision 22): keep the name.
+  # requires "Real-user (Docker)": keep the name.
   realuser-gate:
     name: Real-user (Docker)
     runs-on: ubuntu-latest
@@ -1214,9 +1273,8 @@ jobs:
           set -o pipefail
           go test -count=1 -json -timeout 40m ./cmd/cloudemu | tee "$RUNNER_TEMP/nightly-image.json" > /dev/null
           go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "nightly-image/$CLOUDEMU_LEG" "$RUNNER_TEMP/nightly-image.json"
-      # TestServeLoad has rows in the aws and other legs only.
+      # Every leg has a row of TestServeLoad here.
       - name: load rows on a race-built serve
-        if: matrix.leg == 'aws' || matrix.leg == 'other'
         env:
           CLOUDEMU_SERVE_RACE: "1"
         run: |
@@ -1245,14 +1303,28 @@ jobs:
           retention-days: 7
 
   race:
-    name: Race
+    name: Race (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     needs: changes
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The full tree built with -race fills a runner's disk ("No space left
+        # on device"), so it is split as in the Test job. The run step takes its
+        # shard and the count from the strategy; TestGuardRaceOnChangedPackages
+        # runs the step for every shard.
+        shard: [1, 2, 3, 4]
     steps:
+      # The preinstalled SDKs this job does not use take the disk it needs.
+      - name: free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the PR's changed packages come from a diff with its base
@@ -1267,16 +1339,8 @@ jobs:
           key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             gomod-${{ runner.os }}-root-
-      - name: restore Go cache
-        id: gocache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
-          restore-keys: |
-            go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-
-            go-${{ runner.os }}-race-
+      # No Go build cache: one with -race is larger than what the repository's
+      # cache quota leaves, and restoring it takes the disk the build needs.
       # The contrib/server and contrib/realengine races start embedded
       # Postgres; its binary cache uses the Contrib (server) job's key.
       - name: embedded Postgres cache
@@ -1285,31 +1349,46 @@ jobs:
           path: ~/.embedded-postgres-go
           key: embedded-postgres-${{ runner.os }}
       # On PRs: every package the PR changes (a .go file in its directory;
-      # contract 3: -race on changed packages), in the root module and in each
+      # -race on changed packages), in the root module and in each
       # contrib module, whose packages race without the tofu lifecycle rows
       # (Contrib (terraform) runs those), plus a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
-      # evaluation-job stop, etc.), the real-user harness (internal/servetest)
-      # and the static guards. TestGuardRaceOnChangedPackages runs this script
+      # evaluation-job stop, etc.), the real-user harness (internal/servetest),
+      # the static guards, the interceptor chain (features/intercept) and the
+      # chaos engine that runs in it (features/chaos).
+      # TestGuardRaceOnChangedPackages runs this script
       # on a sample diff. Nightly (schedule) and on
-      # manual dispatch: the whole-tree race detector. The per-entity-mutex
-      # idiom (see SQS queueData.mu / EC2 instanceData.mu; use memstore.Update,
-      # never Get+Set) keeps the tree race-clean; -race is 2-10x slower, hence
-      # the timeout.
+      # manual dispatch: the whole-tree race detector. Stored values are never
+      # written in place (memstore.Mutate/Update/Cell, never Get+Set), which
+      # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
       # As in the Test job, serve starts only for guards and harness
-      # self-tests: the real-user rows run in Real-user nightly, which runs the
-      # load rows on a race-built serve.
+      # self-tests. The load rows are the exception: on PRs they run here on a
+      # serve the harness builds with -race, nightly in Real-user nightly.
       - name: race (changed packages and a fast subset on PRs, full tree nightly)
         env:
           CLOUDEMU_SERVE: guards
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          shard=$(( ${{ strategy.job-index }} + 1 ))
+          total=${{ strategy.job-total }}
+          # The packages of this shard out of a list: the slowest are spread one
+          # per shard first, every other package goes by line number modulo total.
+          mine() {
+            awk -v s="$shard" -v t="$total" -v heavy="server/azure/monitor server/serverkit cmd/cloudemu server/azure/cosmosdb internal/archguard persist internal/coveragegen server/aws/cloudwatchlogs" '
+              BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
+              { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
+          }
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "nightly: full-tree race detector"
-            go test -race -count=1 -timeout 40m ./...
+            tree="$(go list ./... | mine)"
+            echo "nightly: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
+            # shellcheck disable=SC2086 # word-splitting the package list is intended
+            go test -race -count=1 -timeout 40m $tree
             exit 0
           fi
+          # turn is true for one shard in turn: each command below runs in one shard.
+          n=0
+          turn() { n=$((n + 1)); [ $(((n - 1) % total + 1)) = "$shard" ]; }
           if [ -n "${BASE_SHA:-}" ]; then
             # The root-module directories with a changed .go file, kept when
             # they still hold a package with tests.
@@ -1318,7 +1397,7 @@ jobs:
             for d in $dirs; do [ -d "$d" ] && changed="$changed ./$d"; done
             if [ -n "$changed" ]; then
               # shellcheck disable=SC2086 # word-splitting the package list is intended
-              pkgs="$(go list -e -f '{{if and (not .Error) (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $changed)"
+              pkgs="$(go list -e -f '{{if and (not .Error) (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $changed | mine)"
               if [ -n "$pkgs" ]; then
                 echo "PR: race on the $(echo "$pkgs" | wc -l | tr -d ' ') changed packages"
                 # shellcheck disable=SC2086 # word-splitting the package list is intended
@@ -1336,25 +1415,56 @@ jobs:
               [ -n "$mchanged" ] || continue
               # shellcheck disable=SC2086 # word-splitting the package list is intended
               mpkgs="$(go -C "contrib/$m" list -e -f '{{if and (not .Error) (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $mchanged)"
-              [ -n "$mpkgs" ] || continue
+              [ -n "$mpkgs" ] && turn || continue
               echo "PR: race on the $(echo "$mpkgs" | wc -l | tr -d ' ') changed packages of contrib/$m"
               # shellcheck disable=SC2086 # word-splitting the package list is intended
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
           fi
-          echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, Azure VMs, GCP compute, background workers)"
-          go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./providers/azure/virtualmachines ./providers/gcp/compute ./server/azure/virtualmachines ./server/gcp/compute
-          go test -race -count=1 ./internal/lifecycle ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid
-          go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestProviderClosedOnResetAndRestore' ./server/serverkit
-      # PRs only restore; development pushes and the nightly run save a fresh
-      # cache, so it never goes stale and PR caches don't evict the useful ones.
-      - name: save Go cache
-        if: ${{ always() && github.event_name != 'pull_request' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cache/go-build
-          key: ${{ steps.gocache.outputs.cache-primary-key }}
+          if turn; then
+            echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store, CloudWatch, Azure Monitor and Cloud Monitoring, Azure VMs, GCP compute, background workers, interceptor chain and chaos)"
+            go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./internal/monitoring/metricstore ./providers/aws/cloudwatch ./providers/azure/monitor ./providers/gcp/monitoring ./providers/azure/virtualmachines ./providers/gcp/compute ./providers/oci/monitoring ./server/azure/virtualmachines ./server/gcp/compute
+          fi
+          if turn; then
+            go test -race -count=1 ./features/intercept ./features/chaos ./features/recorder ./features/metrics ./features/ratelimit ./features/inject ./server/admin
+          fi
+          if turn; then
+            echo "PR: concurrent writers on the migrated AWS stores (A10)"
+            go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn ./providers/aws/sesv2 ./providers/aws/route53resolver
+          fi
+          if turn; then
+            echo "PR: concurrent writers on the migrated AWS analytics, security and management stores (A10)"
+            go test -race -count=1 -run TestConcurrent ./providers/aws/glue ./providers/aws/emr ./providers/aws/redshift ./providers/aws/kafka ./providers/aws/appflow ./providers/aws/iam ./providers/aws/kms ./providers/aws/secretsmanager ./providers/aws/cognito ./providers/aws/cloudtrail ./providers/aws/ssm ./providers/aws/cloudformation ./providers/aws/configservice ./providers/aws/acm ./providers/aws/cloudwatchlogs ./providers/aws/kendra ./providers/aws/rds ./providers/aws/opensearch ./providers/aws/wafv2 ./providers/aws/elasticache ./providers/aws/codeartifact ./providers/aws/cloudwatch ./providers/aws/guardduty ./providers/aws/appsync ./providers/aws/apigatewayv2 ./providers/aws/apigateway
+          fi
+          if turn; then
+            go test -race -count=1 -run 'TestCreateDeleteDataCatalogRaceLeavesNoTags|TestCatalogSeamReentrantConcurrent' ./providers/aws/athena
+          fi
+          if turn; then
+            echo "PR: concurrent writers on the migrated Azure stores (A10)"
+            go test -race -count=1 -run TestConcurrent ./providers/azure/acr ./providers/azure/apimanagement ./providers/azure/blobstorage ./providers/azure/containerapps ./providers/azure/containerinstances ./providers/azure/cosmospostgresql ./providers/azure/eventgrid ./providers/azure/functions ./providers/azure/iam ./providers/azure/keyvault ./providers/azure/loganalytics ./providers/azure/monitor ./providers/azure/mysqlflex ./providers/azure/notificationhubs ./providers/azure/predefinedtags ./providers/azure/servicebus ./providers/azure/virtualmachines
+          fi
+          if turn; then
+            echo "PR: concurrent writers on the migrated GCP stores (A10)"
+            go test -race -count=1 -run TestConcurrent ./providers/gcp/artifactregistry ./providers/gcp/bigquery ./providers/gcp/cloudfunctions ./providers/gcp/cloudrun ./providers/gcp/compute ./providers/gcp/eventarc ./providers/gcp/fcm ./providers/gcp/gcs ./providers/gcp/iam ./providers/gcp/memorystore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/secretmanager ./providers/gcp/vertexai ./providers/gcp/vpc ./providers/gcp/apigateway ./providers/gcp/binaryauthorization ./providers/gcp/certificatemanager ./providers/gcp/cloudids ./providers/gcp/cloudtasks ./providers/gcp/composer ./providers/gcp/datacatalog ./providers/gcp/datafusion ./providers/gcp/metastore ./providers/gcp/privateca ./providers/gcp/vpcaccess ./providers/gcp/workflows
+          fi
+          if turn; then
+            echo "PR: concurrent writers on the migrated OCI, Kubernetes and OpenShift stores (A10)"
+            go test -race -count=1 -run TestConcurrent ./providers/oci/compute ./providers/oci/identity ./providers/oci/logging ./providers/oci/monitoring ./providers/oci/nosql ./providers/oci/notifications ./providers/oci/objectstorage ./providers/oci/vault ./providers/oci/vcn ./providers/kubernetes ./providers/openshift/ocm
+          fi
+          if turn; then
+            go test -race -count=1 ./internal/lifecycle ./seed ./providers/aws/eventbridge ./providers/aws/lambda ./providers/aws/sns ./providers/aws/cloudwatchlogs ./providers/azure/eventgrid ./providers/azure/monitor ./providers/gcp/monitoring ./providers/gcp/eventarc ./server/azure/eventgrid ./server/aws/cloudwatchlogs
+          fi
+          if turn; then
+            go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
+            go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
+          fi
+          if turn; then
+            echo "PR: load rows on a race-built serve"
+            CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
+          fi
+      - name: disk space left
+        if: ${{ always() }}
+        run: df -h /
 
   tidy:
     name: Tidy
@@ -1379,8 +1489,8 @@ jobs:
             exit 1
           fi
 
-  # docs/coverage and the other generated files come from go generate
-  # (contract 3): a driver change without a regenerated tree fails here.
+  # docs/coverage and the other generated files come from go generate:
+  # a driver change without a regenerated tree fails here.
   generate:
     name: Generate
     runs-on: ubuntu-latest
@@ -1472,7 +1582,7 @@ jobs:
       # list, nothing at a moved package path, no misc, common, e2e_ or audit_
       # file, and a same-named wire file for each provider file; the last two
       # are drift ratchets that only shrink (docs/STRUCTURE.md,
-      # docs/architecture.md).
+      # docs/architecture-rules.md).
       - name: naming & layout convention (docs/STRUCTURE.md)
         run: go test -count=1 -run TestGuardStructure ./internal/archguard
 
@@ -1494,26 +1604,30 @@ jobs:
           fi
           test -z "$unformatted"
 
-  # The ratchet files only shrink (owner decision 17): compared with the base
-  # branch, no debt, lock or drift line is added and no site count rises,
-  # except a moved or renamed site of the same issue, so a new violation
-  # cannot pass by adding its own line or counting itself into a listed one.
-  # Push, schedule and dispatch runs compare the branch with itself.
+  # What the checks cover only grows, compared with the base
+  # branch. The ratchet files only shrink: no line is added and no site
+  # count rises, except for a moved or renamed site, so a new violation cannot
+  # pass by adding its own line. No guard, lint check, proven compat cell or
+  # row minimum goes away, so a pull request cannot drop the check that would
+  # stop it.
+  # A dispatch run on a branch compares with development, like the pull request
+  # it will become. Push, schedule and dispatch runs on development and master
+  # compare the branch with itself.
   ratchets:
     name: Ratchets
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the base branch's ratchet files
+          fetch-depth: 0 # the base branch to compare with
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
           cache: true
-      - name: ratchets only shrink, row minimums only rise
+      - name: ratchets only shrink, checks only grow
         env:
-          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || github.ref_name }}
-        run: go test -count=1 -run '^(TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
+          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
+        run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:
     name: Lint

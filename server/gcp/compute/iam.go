@@ -68,6 +68,6 @@ func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath
 // later under the same name starts with an empty policy.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) dropPolicy(rp gcprest.ResourcePath) {
-	h.iam.Delete(gcpiam.ComputeName(rp))
+func (h *Handler) dropPolicy(ctx context.Context, rp gcprest.ResourcePath) {
+	gcpiam.DeletePolicies(ctx, h.iam, gcpiam.ComputeName(rp))
 }

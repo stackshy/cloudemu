@@ -388,9 +388,29 @@ func (fn *ruleFunc) failed(cond ast.Expr) bool {
 		return x.Op == token.NOT && fn.decodedOK(x.X)
 	case *ast.CallExpr:
 		return fn.holdsError(x)
+	case *ast.Ident:
+		return fn.detailOK(x)
 	}
 
 	return false
+}
+
+// detailOK reports whether id is the ok result of cerrors.DetailOf[T](err): the
+// driver's error carries that detail.
+func (fn *ruleFunc) detailOK(id *ast.Ident) bool {
+	call, idx, n := fn.boundCall(id)
+	if call == nil || idx != 1 || n != 2 {
+		return false
+	}
+
+	ix, ok := call.Fun.(*ast.IndexExpr)
+	if !ok {
+		return false
+	}
+
+	name, ok := isPkgSel(ix.X, fn.f.cerrors)
+
+	return ok && name == "DetailOf" && slices.ContainsFunc(call.Args, fn.holdsError)
 }
 
 // readFromError reports whether e names what a function read from an error:

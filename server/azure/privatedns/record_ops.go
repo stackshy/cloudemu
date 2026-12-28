@@ -1,7 +1,6 @@
 package privatedns
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -143,8 +142,7 @@ func toRecordJSON(rp *azurearm.ResourcePath, rs *pddriver.RecordSet) recordJSON 
 // writeRecordErr writes a record set write error. A bad A or AAAA value is the
 // 400 BadRequest real Azure returns. Anything else maps as usual.
 func writeRecordErr(w http.ResponseWriter, err error) {
-	var ae *dnsdriver.InvalidAddressError
-	if errors.As(err, &ae) {
+	if cerrors.ReasonOf(err) == dnsdriver.ReasonInvalidAddress {
 		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
 		return
 	}

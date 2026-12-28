@@ -1,12 +1,12 @@
 package acr
 
 import (
-	"context"
 	"net/http"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -24,27 +24,8 @@ func NewARM(mgr crdriver.AzureRegistryManager) *ARMHandler {
 	return &ARMHandler{mgr: mgr}
 }
 
-// rgPurger is the optional capability the Azure acr.Mock exposes for the
-// resource-group delete cascade.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every registry, with its webhooks and
-// replications, in the resource group, backing the resource-group cascade
-// delete. A driver without the capability is reported as an error rather than
-// silently skipped.
-func (h *ARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.mgr.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "registry driver %T cannot purge a resource group", h.mgr)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
-// Matches claims ARM Microsoft.ContainerRegistry/registries paths.
-func (*ARMHandler) Matches(r *http.Request) bool {
+// claims accepts ARM Microsoft.ContainerRegistry/registries paths.
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -52,6 +33,11 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, armProviderName) &&
 		strings.EqualFold(rp.ResourceType, resourceTypeRegistries)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProviderName, h.claims, resourceTypeRegistries)
 }
 
 // ServeHTTP routes on path shape and method.

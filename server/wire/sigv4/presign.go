@@ -5,13 +5,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 const (
 	// maxPresignExpires is the longest X-Amz-Expires SigV4 accepts: seven days.
 	maxPresignExpires  = 7 * 24 * time.Hour
 	msgExpiresPositive = "X-Amz-Expires must be greater than 0"
-	codeAccessDenied   = "AccessDenied"
 	// s3Service is the S3 signing service name.
 	s3Service = "s3"
 )
@@ -20,7 +21,7 @@ const (
 // it. S3 requires the parameter, as a whole number of seconds from 1 to
 // 604800; anything else is AuthorizationQueryParametersError (400), so a
 // presigned URL can never be valid forever.
-func presignExpires(raw string, present bool) (time.Duration, *AuthError) {
+func presignExpires(raw string, present bool) (time.Duration, error) {
 	if !present {
 		return 0, queryParamsErr("Query-string authentication version 4 requires the X-Amz-Algorithm, X-Amz-Credential, " +
 			"X-Amz-Signature, X-Amz-Date, X-Amz-SignedHeaders, and X-Amz-Expires parameters.")
@@ -47,8 +48,8 @@ func presignExpires(raw string, present bool) (time.Duration, *AuthError) {
 	return time.Duration(secs) * time.Second, nil
 }
 
-func queryParamsErr(msg string) *AuthError {
-	return &AuthError{Code: "AuthorizationQueryParametersError", Message: msg, HTTPStatus: http.StatusBadRequest}
+func queryParamsErr(msg string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, ReasonBadQueryParams, msg)
 }
 
 // checkSignedAmzHeaders rejects an S3 request that carries an x-amz-* header
@@ -60,7 +61,7 @@ func queryParamsErr(msg string) *AuthError {
 // x-amz-content-sha256 is exempt: S3 accepts it unsigned on a presigned URL,
 // and its value is bound to the body by checkContentSHA256 anyway. Other
 // services do not enforce this, so it applies to the s3 scope only.
-func checkSignedAmzHeaders(r *http.Request, in *signInputs) *AuthError {
+func checkSignedAmzHeaders(r *http.Request, in *signInputs) error {
 	if in.service != s3Service {
 		return nil
 	}
@@ -76,11 +77,7 @@ func checkSignedAmzHeaders(r *http.Request, in *signInputs) *AuthError {
 			continue
 		}
 
-		return &AuthError{
-			Code:       codeAccessDenied,
-			Message:    "There were headers present in the request which were not signed",
-			HTTPStatus: unsignedStatus,
-		}
+		return cerrors.New(cerrors.PermissionDenied, "There were headers present in the request which were not signed")
 	}
 
 	return nil

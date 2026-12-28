@@ -267,7 +267,7 @@ func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, c
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -276,7 +276,7 @@ func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, c
 func writeWriteResult(w http.ResponseWriter, info *storagedriver.ObjectInfo, status int) {
 	if info != nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-		w.Header().Set("Last-Modified", httpDate(info.LastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 

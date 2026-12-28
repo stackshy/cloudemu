@@ -11,7 +11,7 @@ import (
 const generateJobName = "Generate"
 
 // TestGuardGeneratedFilesFresh keeps docs/coverage and the other generated
-// files fresh (contract 3): the Generate job runs on every change to the
+// files fresh: the Generate job runs on every change to the
 // root module, and its step, run with a fake go generate, passes when
 // go generate ./... changes nothing and fails when it modifies a committed
 // file or writes a new one.

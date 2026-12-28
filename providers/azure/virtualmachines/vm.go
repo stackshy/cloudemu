@@ -22,10 +22,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -97,47 +97,47 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}                    //nolint:gochecknoglobals // fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StatePending,
-		finalState:            compute.StateRunning,
+		intermediateState:     driver.StatePending,
+		finalState:            driver.StateRunning,
 		metricValues:          runningMetricValues,
 		errVerb:               "start",
 		powerState:            powerStateRunning,
 		idempotentPowerStates: []string{powerStateRunning},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "stop",
 		powerState:            powerStateDeallocated,
 		idempotentPowerStates: []string{powerStateDeallocated},
 	}
 	powerOffTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "power off",
 		powerState:            powerStateStopped,
 		idempotentPowerStates: []string{powerStateStopped, powerStateDeallocated},
 	}
 	deallocateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState:     compute.StateStopping,
-		finalState:            compute.StateStopped,
+		intermediateState:     driver.StateStopping,
+		finalState:            driver.StateStopped,
 		metricValues:          zeroMetricValues,
 		errVerb:               "deallocate",
 		powerState:            powerStateDeallocated,
 		idempotentPowerStates: []string{powerStateDeallocated},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 		powerState:        powerStateRunning,
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 	}
@@ -185,20 +185,27 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
+	// bootScript is what the engine ran at launch, to run it again after a
+	// restore. Set only with an engine.
+	bootScript string
 	// NICRefs are the network interfaces this instance was attached to at
 	// launch (networkProfile.networkInterfaces), so Terminate knows which NICs
 	// to detach (clearing their properties.virtualMachine back-reference).
-	// Empty when no NICAttacher is wired or the VM referenced no NICs.
+	// Empty when no NetworkLookup is wired or the VM referenced no NICs.
 	NICRefs []driver.AzureNICRef
+	// NetworkInterfaceIDs are the ARM ids of the interfaces, as the caller gave them.
+	NetworkInterfaceIDs []string
 }
 
 type asgData struct {
 	config   driver.AutoScalingGroup
-	policies *memstore.Store[driver.ScalingPolicy]
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of the Azure Virtual Machines service.
 type Mock struct {
+	containers.Reporter
+
 	instances    *memstore.Store[*instanceData]
 	asgs         *memstore.Store[*asgData]
 	spotRequests *memstore.Store[*driver.SpotInstanceRequest]
@@ -207,7 +214,7 @@ type Mock struct {
 	snapshots    *memstore.Store[*driver.SnapshotInfo]
 	images       *memstore.Store[*driver.ImageInfo]
 	keyPairs     *memstore.Store[*driver.KeyPairInfo]
-	scaleSets    *memstore.Store[*ScaleSet]
+	scaleSets    *memstore.Store[*driver.ScaleSet]
 	diskAccess   *memstore.Store[string]
 	// vmExtensions holds VM extensions keyed by instance id and name.
 	vmExtensions *memstore.Store[*driver.AzureVMExtension]
@@ -236,12 +243,12 @@ type Mock struct {
 	snapCounter atomic.Int64
 	imgCounter  atomic.Int64
 	monitoring  mondriver.Monitoring
-	// nicAttacher keeps a network interface's virtualMachine back-reference in
-	// sync with the VM lifecycle (attach on create, detach on terminate). nil
-	// until wired by the provider factory, in which case NIC attachment is
-	// silently skipped (matching the pre-wiring behavior of every other
-	// optional cross-service hook in this package).
-	nicAttacher NICAttacher
+	// network checks the network interfaces of a VM and keeps their
+	// virtualMachine back-reference in sync with its lifecycle, and keyVault is
+	// where a disk encryption set's key is. Each is nil until the provider
+	// factory wires it, and its checks are skipped until then.
+	network  NetworkLookup
+	keyVault KeyVault
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -263,12 +270,17 @@ const armNameTag = "cloudemu:azureName"
 // When inst was created directly through the portable driver (no ARM name
 // tag recorded), the internal instance id is used instead.
 func (m *Mock) armResourceID(inst *instanceData) string {
+	return armResourceIDIn(m.opts.AccountID, inst)
+}
+
+// armResourceIDIn is the ARM resource id of inst in subscription.
+func armResourceIDIn(subscription string, inst *instanceData) string {
 	name := inst.Tags[armNameTag]
 	if name == "" {
 		name = inst.ID
 	}
 
-	return idgen.AzureID(m.opts.AccountID, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
+	return idgen.AzureID(subscription, inst.ResourceGroup, "Microsoft.Compute", "virtualMachines", name)
 }
 
 func (m *Mock) emitInstanceMetrics(ctx context.Context, inst *instanceData) {
@@ -340,7 +352,7 @@ func New(opts *config.Options) *Mock {
 		snapshots:    memstore.New[*driver.SnapshotInfo](),
 		images:       memstore.New[*driver.ImageInfo](),
 		keyPairs:     memstore.New[*driver.KeyPairInfo](),
-		scaleSets:    memstore.New[*ScaleSet](),
+		scaleSets:    memstore.New[*driver.ScaleSet](),
 		diskAccess:   memstore.New[string](),
 		vmExtensions: memstore.New[*driver.AzureVMExtension](),
 
@@ -357,7 +369,7 @@ func New(opts *config.Options) *Mock {
 		galleryImages:        memstore.New[*driver.AzureGalleryImage](),
 		galleryImageVersions: memstore.New[*driver.AzureGalleryImageVersion](),
 
-		sm:   statemachine.New(compute.VMTransitions()),
+		sm:   statemachine.New(driver.VMTransitions()),
 		opts: opts,
 	}
 }
@@ -375,7 +387,7 @@ func toInstance(d *instanceData) driver.Instance {
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 		OSType: d.OSType, Priority: d.Priority, LicenseType: d.LicenseType,
-		Zones:  d.Zones,
+		Zones: d.Zones, NetworkInterfaceIDs: d.NetworkInterfaceIDs,
 		Region: d.Region, ResourceGroup: d.ResourceGroup,
 		PowerState:  d.PowerState,
 		Generalized: d.Generalized,
@@ -454,6 +466,11 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
+	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
+	if err != nil {
+		return nil, err
+	}
+
 	results := make([]driver.Instance, 0, count)
 
 	// created tracks the instances already fully provisioned in this batch, so a
@@ -477,7 +494,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: m.nextIP(), SubnetID: cfg.SubnetID,
+			State: driver.StatePending, PrivateIP: m.nextIP(), SubnetID: cfg.SubnetID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime:    m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 			OSType:        cfg.OSType,
@@ -487,27 +504,14 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			Region:        cfg.Region,
 			ResourceGroup: cfg.ResourceGroup,
 			PowerState:    powerStateRunning,
+
+			NetworkInterfaceIDs: slices.Clone(nicIDs),
 		}
 
 		inst.Identity = resolveIdentity(cfg.Identity, id)
 		inst.Plan = copyPlan(cfg.Plan)
 
-		// Back the instance with a real compute engine when one is configured.
-		// The engine runs the decoded customData as the boot script and may
-		// surface a reachable IP that overrides the synthetic private IP.
-		if engine := m.opts.ComputeEngine; engine != nil {
-			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
-			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
-				m.rollbackInstances(ctx, created)
-
-				return nil, err
-			}
-
-			inst.PrivateIP = di.PrivateIP
-			inst.engineBacked = true
-		}
-
-		if err := m.attachNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
+		if err := m.provisionInstance(ctx, inst, &cfg, nics); err != nil {
 			m.rollbackInstances(ctx, created)
 
 			return nil, err
@@ -515,9 +519,9 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 		// Settle to running before publishing the record: once it is in the
 		// store, only Update and Mutate may change it.
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
 
 		m.instances.Set(id, inst)
 		results = append(results, toInstance(inst))
@@ -528,15 +532,40 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	return results, nil
 }
 
+// provisionInstance backs inst with a real compute engine when one is
+// configured and attaches nics. A failure
+// leaves nothing of inst behind. The engine runs the decoded customData as the
+// boot script and may surface a reachable IP that overrides the synthetic one.
+func (m *Mock) provisionInstance(ctx context.Context, inst *instanceData, cfg *driver.InstanceConfig, nics []driver.AzureNICRef) error {
+	if engine := m.opts.ComputeEngine; engine != nil {
+		di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
+		if err := computeengine.Provision(ctx, engine, &di, cfg); err != nil {
+			return err
+		}
+
+		inst.PrivateIP = di.PrivateIP
+		inst.engineBacked = true
+		inst.bootScript = cfg.UserData
+	}
+
+	if err := m.attachNICs(ctx, inst, nics); err != nil {
+		m.rollbackInstances(ctx, []*instanceData{inst})
+
+		return err
+	}
+
+	return nil
+}
+
 // attachNICs attaches each of refs to inst, setting the NIC's
 // properties.virtualMachine back-reference to inst's ARM resource id, and
 // records what was attached on inst.NICRefs so a later Terminate knows what
-// to detach. It is a no-op when no NICAttacher is wired. A failure partway
+// to detach. It is a no-op when no NetworkLookup is wired. A failure partway
 // through (e.g. a NIC already attached to a different VM) rolls back the NICs
 // already attached during this call before returning the error, so a failed
 // RunInstances never leaves a NIC dangling on a VM that was never created.
 func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver.AzureNICRef) error {
-	if m.nicAttacher == nil || len(refs) == 0 {
+	if m.network == nil || len(refs) == 0 {
 		return nil
 	}
 
@@ -544,9 +573,9 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 	attached := make([]driver.AzureNICRef, 0, len(refs))
 
 	for _, ref := range refs {
-		if err := m.nicAttacher.AttachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.attachNIC(ctx, ref, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.nicAttacher.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
 			}
 
 			return err
@@ -563,10 +592,10 @@ func (m *Mock) attachNICs(ctx context.Context, inst *instanceData, refs []driver
 // detachNICs clears the virtualMachine back-reference of every NIC inst was
 // attached to at launch, best-effort: every ref is attempted and failures are
 // aggregated rather than stopping partway, so a Terminate always releases
-// every NIC it can. It is a no-op when no NICAttacher is wired. It only reads
+// every NIC it can. It is a no-op when no NetworkLookup is wired. It only reads
 // inst; the caller drops inst.NICRefs through the store.
 func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
-	if m.nicAttacher == nil || len(inst.NICRefs) == 0 {
+	if m.network == nil || len(inst.NICRefs) == 0 {
 		return nil
 	}
 
@@ -575,7 +604,7 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 	var errs []error
 
 	for _, ref := range inst.NICRefs {
-		if err := m.nicAttacher.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -594,7 +623,7 @@ func (m *Mock) detachNICs(ctx context.Context, inst *instanceData) error {
 // attach (e.g. a NIC already attached to another VM) leaves the VM's existing
 // attachments untouched. It only reads inst; the caller stores the desired
 // set as inst.NICRefs, whose first entry stays the primary NIC. A no-op when
-// no NICAttacher is wired.
+// no NetworkLookup is wired.
 func (m *Mock) reconcileNICs(ctx context.Context, inst *instanceData, desired []driver.AzureNICRef) error {
 	vmID := m.armResourceID(inst)
 	desiredSet := nicRefSet(desired)
@@ -636,9 +665,9 @@ func (m *Mock) attachNewNICs(
 
 		seen[ref] = true
 
-		if err := m.nicAttacher.AttachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.attachNIC(ctx, ref, vmID); err != nil {
 			for _, done := range attached {
-				_ = m.nicAttacher.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
+				_ = m.network.DetachNetworkInterface(ctx, done.ResourceGroup, done.Name, vmID)
 			}
 
 			return err
@@ -663,7 +692,7 @@ func (m *Mock) detachRemovedNICs(
 			continue
 		}
 
-		if err := m.nicAttacher.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
+		if err := m.network.DetachNetworkInterface(ctx, ref.ResourceGroup, ref.Name, vmID); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -734,7 +763,7 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 func (m *Mock) applyTransition(inst *instanceData, t *lifecycleTransition) (bool, error) {
 	// The lifecycle state machine is already settled at this action's target
 	// state (e.g. Start on an already-running VM, or PowerOff after
-	// Deallocate, both settle at compute.StateStopped). Walking the FSM again
+	// Deallocate, both settle at driver.StateStopped). Walking the FSM again
 	// would hit an illegal same-state edge, but real Azure treats the action
 	// as idempotent, so short-circuit instead of erroring.
 	if inst.State == t.finalState && isIdempotentPowerState(t) {
@@ -779,23 +808,31 @@ func isIdempotent(state string, idempotentStates []string) bool {
 }
 
 // StartInstances starts the specified stopped virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &startTransition)
 }
 
 // StopInstances stops the specified running virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &stopTransition)
 }
 
 // PowerOff stops the guest OS of an instance while keeping the VM allocated
 // (Azure PowerState/stopped). Unlike Deallocate, the compute is not released.
+//
+//cloudemu:operation arm
 func (m *Mock) PowerOff(ctx context.Context, instanceID string) error {
 	return m.transitionInstances(ctx, []string{instanceID}, &powerOffTransition)
 }
 
 // Deallocate stops the guest OS and releases the allocated compute of an
 // instance (Azure PowerState/deallocated).
+//
+//cloudemu:operation arm
 func (m *Mock) Deallocate(ctx context.Context, instanceID string) error {
 	return m.transitionInstances(ctx, []string{instanceID}, &deallocateTransition)
 }
@@ -818,9 +855,14 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	setNICs := len(cfg.NetworkInterfaces) > 0 && m.nicAttacher != nil
+	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(inst))
+	if err != nil {
+		return err
+	}
+
+	setNICs := len(nics) > 0
 	if setNICs {
-		if err := m.reconcileNICs(ctx, inst, cfg.NetworkInterfaces); err != nil {
+		if err := m.reconcileNICs(ctx, inst, nics); err != nil {
 			return err
 		}
 	}
@@ -829,7 +871,7 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 		applyMutableConfig(cur, cfg, instanceID)
 
 		if setNICs {
-			cur.NICRefs = slices.Clone(cfg.NetworkInterfaces)
+			cur.NICRefs, cur.NetworkInterfaceIDs = slices.Clone(nics), slices.Clone(nicIDs)
 		}
 
 		return cur
@@ -957,11 +999,15 @@ func (m *Mock) GeneralizeInstance(_ context.Context, instanceID string) error {
 }
 
 // RebootInstances reboots the specified running virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &rebootTransition)
 }
 
 // TerminateInstances terminates the specified virtual machine instances.
+//
+//cloudemu:operation arm
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	if err := m.transitionInstances(ctx, instanceIDs, &terminateTransition); err != nil {
 		return err
@@ -970,8 +1016,12 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 	// Cascade the attached managed disks per each attachment's ARM deleteOption
 	// (recorded as VolumeInfo.DeleteOnTermination): a disk with the flag set is
 	// deleted with the VM, one without it is detached (returned to Unattached).
-	m.cascadeTerminatedVolumes(instanceIDs)
+	m.cascadeTerminatedVolumes(ctx, instanceIDs)
 	m.dropExtensions(instanceIDs)
+
+	for _, id := range instanceIDs {
+		m.Extensions().DeletedID(ctx, nil, m.vmID(ctx, id))
+	}
 
 	// Tear down the real backing for any engine-backed instances. Every id is now
 	// Terminated (transitionInstances verified they exist), so this is best-effort:
@@ -1035,19 +1085,23 @@ func (m *Mock) releaseBacking(ctx context.Context, id string) error {
 // the mutation happen under one store-lock span (UpdateOrDelete re-reads the
 // attachment at mutation time) so a concurrent DetachVolume that cleared the
 // attachment first is observed here and the disk is not wrongly deleted.
-func (m *Mock) cascadeTerminatedVolumes(instanceIDs []string) {
+func (m *Mock) cascadeTerminatedVolumes(ctx context.Context, instanceIDs []string) {
 	terminated := make(map[string]bool, len(instanceIDs))
 	for _, id := range instanceIDs {
 		terminated[id] = true
 	}
 
 	for _, volID := range m.volumes.Keys() {
+		armID := m.volumeID(ctx, volID)
+		deleted := false
+
 		m.volumes.UpdateOrDelete(volID, func(v *driver.VolumeInfo) (*driver.VolumeInfo, bool) {
 			if v.AttachedTo == "" || !terminated[v.AttachedTo] {
 				return v, true
 			}
 
 			if v.DeleteOnTermination {
+				deleted = true
 				return v, false
 			}
 
@@ -1059,6 +1113,10 @@ func (m *Mock) cascadeTerminatedVolumes(instanceIDs []string) {
 
 			return &cp, true
 		})
+
+		if deleted {
+			m.Extensions().DeletedID(ctx, nil, armID)
+		}
 	}
 }
 
@@ -1077,6 +1135,42 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 	}
 
 	return computeengine.ConsoleOutput(ctx, m.opts.ComputeEngine, instanceID)
+}
+
+// AssessPatches runs a patch assessment on an instance and returns its start
+// time on the provider clock. No patches are modeled, so it finds none.
+//
+//cloudemu:operation arm
+func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, error) {
+	if !m.instances.Has(instanceID) {
+		return time.Time{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return m.opts.Clock.Now().UTC(), nil
+}
+
+// RunCommand runs a command in the guest of an instance. No guest is modeled,
+// so it prints nothing.
+//
+//cloudemu:operation arm
+func (m *Mock) RunCommand(_ context.Context, instanceID string) (*driver.AzureCommandOutput, error) {
+	if !m.instances.Has(instanceID) {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return &driver.AzureCommandOutput{}, nil
+}
+
+// Reapply provisions an instance against its model again, which leaves it as
+// it is.
+//
+//cloudemu:operation arm
+func (m *Mock) Reapply(_ context.Context, instanceID string) error {
+	if !m.instances.Has(instanceID) {
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return nil
 }
 
 // DescribeInstances returns instances matching the given IDs and filters.
@@ -1125,7 +1219,7 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 // modifyStopped applies a ModifyInstance input to inst, which must be
 // stopped.
 func modifyStopped(inst *instanceData, instanceID string, input driver.ModifyInstanceInput) error {
-	if inst.State != compute.StateStopped {
+	if inst.State != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 	}
 
@@ -1138,20 +1232,6 @@ func modifyStopped(inst *instanceData, instanceID string, input driver.ModifyIns
 	}
 
 	maps.Copy(inst.Tags, input.Tags)
-
-	return nil
-}
-
-// SetInstanceVPC sets the VPC ID on an existing instance. This is a test
-// helper since RunInstances does not automatically resolve VPC from subnet.
-func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		inst.VPCID = vpcID
-
-		return inst
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
 
 	return nil
 }
@@ -1202,6 +1282,7 @@ func containsValue(values []string, target string) bool {
 	return false
 }
 
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
@@ -1241,20 +1322,40 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 // VolumeType/Tier are applied; IOPS/Throughput and Tags are replaced from cfg
 // (PUT is a full resource replacement).
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
 func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
-	vol, ok := m.volumes.Get(id)
-	if !ok {
+	var result *driver.VolumeInfo
+
+	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
+		if err := applyVolumeUpdate(*p, &cfg); err != nil {
+			return err
+		}
+
+		result = (*p).Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
-	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+	if err != nil {
 		return nil, err
+	}
+
+	return result, nil
+}
+
+// applyVolumeUpdate lays a disk PUT over an existing disk.
+func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
+	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+		return err
 	}
 
 	volType, err := canonicalDiskSKU(cfg.VolumeType)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if cfg.Size != 0 {
@@ -1277,14 +1378,13 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 	vol.Throughput = cfg.Throughput
 	vol.Tags = copyTags(cfg.Tags)
 
-	m.volumes.Set(id, vol)
-
-	result := *vol
-
-	return &result, nil
+	return nil
 }
 
-func (m *Mock) DeleteVolume(_ context.Context, id string) error {
+//cloudemu:operation arm
+func (m *Mock) DeleteVolume(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.volumeID(ctx, id))
+
 	vol, ok := m.volumes.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
@@ -1441,6 +1541,7 @@ func sasPermission(access string) string {
 	return "r"
 }
 
+//cloudemu:operation arm
 func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
 	vol, ok := m.volumes.Get(cfg.VolumeID)
 	if !ok {
@@ -1462,7 +1563,10 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*dr
 	return &result, nil
 }
 
-func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
+//cloudemu:operation arm
+func (m *Mock) DeleteSnapshot(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.snapshotID(ctx, id))
+
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
 	}
@@ -1528,7 +1632,10 @@ func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]str
 	return &result, nil
 }
 
-func (m *Mock) DeregisterImage(_ context.Context, id string) error {
+//cloudemu:operation arm
+func (m *Mock) DeregisterImage(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.imageID(ctx, id))
+
 	if !m.images.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "image %q not found", id)
 	}
@@ -1586,8 +1693,7 @@ func (m *Mock) GenerateKeyPair(_ context.Context, name string) (*driver.KeyPairI
 }
 
 func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) {
-	kp, ok := m.keyPairs.Get(key)
-	if !ok {
+	if !m.keyPairs.Has(key) {
 		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
 	}
 
@@ -1596,14 +1702,28 @@ func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) 
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
-	kp.PublicKey = pub
-	kp.PrivateKey = priv
-	kp.Fingerprint = "fp-" + name
-	m.keyPairs.Set(key, kp)
+	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		kp.PublicKey = pub
+		kp.PrivateKey = priv
+		kp.Fingerprint = "fp-" + name
+	})
+}
 
-	result := *kp
+// editKeyPair changes a stored key pair and returns a copy of the result.
+func (m *Mock) editKeyPair(key, name string, fn func(*driver.KeyPairInfo)) (*driver.KeyPairInfo, error) {
+	var result *driver.KeyPairInfo
 
-	return &result, nil
+	found, _ := m.keyPairs.Mutate(key, func(p **driver.KeyPairInfo) error {
+		fn(*p)
+		result = (*p).Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
+	}
+
+	return result, nil
 }
 
 // rsaKeyBits is the modulus size Azure uses for generated SSH key pairs.
@@ -1640,28 +1760,21 @@ func (m *Mock) UpdateKeyPair(_ context.Context, name string, publicKey *string, 
 }
 
 func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
-	kp, ok := m.keyPairs.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
-	}
+	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		if publicKey != nil {
+			kp.PublicKey = *publicKey
+		}
 
-	if publicKey != nil {
-		kp.PublicKey = *publicKey
-	}
-
-	if tags != nil {
-		kp.Tags = copyTags(tags)
-	}
-
-	m.keyPairs.Set(key, kp)
-
-	result := *kp
-
-	return &result, nil
+		if tags != nil {
+			kp.Tags = copyTags(tags)
+		}
+	})
 }
 
 // DeleteKeyPair deletes a key pair by name.
-func (m *Mock) DeleteKeyPair(_ context.Context, name string) error {
+func (m *Mock) DeleteKeyPair(ctx context.Context, name string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.keyPairID(ctx, name))
+
 	key, _, ok := m.findKeyPair(name)
 	if !ok || !m.keyPairs.Delete(key) {
 		return cerrors.Newf(cerrors.NotFound, "key pair %q not found", name)
@@ -1719,4 +1832,93 @@ func describeResources[T any](store *memstore.Store[*T], ids []string) []T {
 	}
 
 	return result
+}
+
+// ResolveInstance finds a VM by its Azure resource id, which is compared
+// without case like every ARM id, or by its driver id. A deleted VM has no
+// resource id any more.
+func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
+	if m.instances.Has(ref) {
+		return ref, nil
+	}
+
+	for id, inst := range m.instances.All() {
+		if inst.State != driver.StateTerminated && strings.EqualFold(m.clientID(inst), strings.TrimSuffix(ref, "/")) {
+			return id, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
+}
+
+// clientID is the resource id the ARM API returns for inst, in the
+// subscription the VM was created in.
+func (m *Mock) clientID(inst *instanceData) string {
+	if sub := inst.Tags[subTag]; sub != "" {
+		return armResourceIDIn(sub, inst)
+	}
+
+	return m.armResourceID(inst)
+}
+
+// CreateLaunchTemplate creates a new VM image template.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateLaunchTemplate(
+	_ context.Context, cfg driver.LaunchTemplateConfig,
+) (*driver.LaunchTemplate, error) {
+	if cfg.Name == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "template name is required")
+	}
+
+	if m.templates.Has(cfg.Name) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "template %q already exists", cfg.Name)
+	}
+
+	tmpl := &driver.LaunchTemplate{
+		ID:             idgen.GenerateID("vmtpl-"),
+		Name:           cfg.Name,
+		Version:        1,
+		InstanceConfig: cfg.InstanceConfig,
+		CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
+	}
+
+	m.templates.Set(cfg.Name, tmpl)
+
+	result := *tmpl
+
+	return &result, nil
+}
+
+// DeleteLaunchTemplate deletes a VM image template by name.
+func (m *Mock) DeleteLaunchTemplate(_ context.Context, name string) error {
+	if !m.templates.Delete(name) {
+		return cerrors.Newf(cerrors.NotFound, "template %q not found", name)
+	}
+
+	return nil
+}
+
+// GetLaunchTemplate returns a VM image template by name.
+func (m *Mock) GetLaunchTemplate(_ context.Context, name string) (*driver.LaunchTemplate, error) {
+	tmpl, ok := m.templates.Get(name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "template %q not found", name)
+	}
+
+	result := *tmpl
+
+	return &result, nil
+}
+
+// ListLaunchTemplates returns all VM image templates.
+func (m *Mock) ListLaunchTemplates(_ context.Context) ([]driver.LaunchTemplate, error) {
+	all := m.templates.All()
+	results := make([]driver.LaunchTemplate, 0, len(all))
+
+	for _, tmpl := range all {
+		results = append(results, *tmpl)
+	}
+
+	return results, nil
 }

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kafka"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
@@ -69,7 +71,7 @@ func TestSnapshotConcurrentWithMutations(t *testing.T) {
 		defer wg.Done()
 
 		for range n {
-			if _, err := m.Snapshot(ctx, false); err != nil {
+			if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
 				t.Errorf("Snapshot: %v", err)
 
 				return
@@ -79,7 +81,7 @@ func TestSnapshotConcurrentWithMutations(t *testing.T) {
 
 	wg.Wait()
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -149,11 +151,11 @@ func TestTickUsesItsNow(t *testing.T) {
 
 	createThreeAZCluster(t, m, "ahead")
 
-	if !m.Tick(fc.Now().Add(settleWindow)) {
+	if !m.Tick(context.Background(), fc.Now().Add(settleWindow)) {
 		t.Fatal("Tick at a time past the CREATING window published nothing")
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick before the CREATING window ends published metrics")
 	}
 }
@@ -168,7 +170,7 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 	c := createThreeAZCluster(t, m, "reaped")
 	fc.Advance(settleWindow)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reported a change with nothing to do")
 	}
 
@@ -176,17 +178,17 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 		t.Fatalf("DeleteCluster: %v", err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reaped a cluster inside its DELETING window")
 	}
 
 	fc.Advance(settleWindow)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not report reaping a finished delete")
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -195,15 +197,15 @@ func TestTickReapsFinishedDelete(t *testing.T) {
 		Clusters     map[string]json.RawMessage `json:"clusters"`
 		ClusterNames map[string]string          `json:"clusterNames"`
 	}
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(raw.State, &snap); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
 	}
 
 	if len(snap.Clusters) != 0 || len(snap.ClusterNames) != 0 {
-		t.Fatalf("snapshot after reap still holds the cluster: %s", raw)
+		t.Fatalf("snapshot after reap still holds the cluster: %s", raw.State)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick reported a change after the cluster was gone")
 	}
 }
@@ -304,7 +306,7 @@ func TestCreateReclaimsDanglingName(t *testing.T) {
 	ctx := context.Background()
 
 	snap := `{"clusterNames":{"orphan":"arn:aws:kafka:us-east-1:123456789012:cluster/orphan/gone-1"}}`
-	if err := m.Restore(ctx, json.RawMessage(snap)); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: json.RawMessage(snap)}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 

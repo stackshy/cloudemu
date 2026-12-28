@@ -349,7 +349,7 @@ func (h *Handler) emitToConfig(
 		"objectGeneration":   res.Generation,
 		"payloadFormat":      cfg.PayloadFormat,
 		"notificationConfig": "projects/_/buckets/" + bucket + "/notificationConfigs/" + cfg.ID,
-		"eventTime":          time.Now().UTC().Format(time.RFC3339),
+		"eventTime":          h.clock.Now().UTC().Format(time.RFC3339),
 	}
 
 	for k, v := range extra {

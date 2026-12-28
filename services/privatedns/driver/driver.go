@@ -74,7 +74,7 @@ type RecordSet struct {
 	ResourceGroup string
 	RecordType    string
 	TTL           *int64
-	RecordData    map[string]any
+	RecordData    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -84,6 +84,8 @@ type RecordSet struct {
 // a full replace, matching ARM PUT semantics. Link and record writes require the
 // parent zone to exist (ParentResourceNotFound otherwise). An empty resourceGroup
 // on ListPrivateZones means subscription-wide.
+//
+//cloudemu:primary
 type PrivateDNS interface {
 	// CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 	// it did not previously exist (created==true → HTTP 201, else 200). On create

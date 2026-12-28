@@ -37,9 +37,8 @@ func (m *Mock) PutLogEventsWithResult(
 		return nil, errors.Newf(errors.NotFound, "log group %q not found", groupName)
 	}
 
-	s, ok := g.streams.Get(streamName)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
+	if !g.streams.Has(streamName) {
+		return nil, errNoStream(groupName, streamName)
 	}
 
 	if len(events) == 0 {
@@ -63,9 +62,16 @@ func (m *Mock) PutLogEventsWithResult(
 			"the log events in a single PutLogEvents request cannot span more than 24 hours")
 	}
 
-	token := m.storeEvents(ctx, g, s, streamName, accepted)
+	token, err := m.storeEvents(ctx, g, streamName, accepted)
+	if err != nil {
+		return nil, err
+	}
 
 	return &driver.PutLogEventsResult{NextSequenceToken: token, Rejected: rejected}, nil
+}
+
+func errNoStream(groupName, streamName string) error {
+	return errors.Newf(errors.NotFound, "log stream %q not found in group %q", streamName, groupName)
 }
 
 // validatePutLogEventsBatch applies the checks that fail a whole batch before
@@ -147,13 +153,48 @@ func firstAfter(events []driver.LogEvent, cutoff time.Time) int {
 	return i
 }
 
+// appendEvents adds a chronological batch to the clone s and returns the
+// stream's next sequence token. CloudWatch Logs returns events in timestamp
+// order regardless of the order they were ingested, so the events stay
+// sorted: a batch that starts at or after the newest stored event is
+// appended past the length every published copy sees; any other batch is
+// merged into a new array, so a reader of the old stream never sees its
+// events move. The sort is stable, so equal timestamps keep ingestion order.
+func (s *logStream) appendEvents(batch []driver.LogEvent) string {
+	s.uploads++
+	token := fmt.Sprintf("%s%016d", sequenceTokenPrefix, s.uploads)
+
+	if len(batch) == 0 {
+		return token
+	}
+
+	if n := len(s.events); n > 0 && batch[0].Timestamp.Before(s.events[n-1].Timestamp) {
+		merged := make([]driver.LogEvent, 0, n+len(batch))
+		merged = append(append(merged, s.events...), batch...)
+		sortLogEventsAscending(merged)
+		s.events = merged
+	} else {
+		s.events = append(s.events, batch...)
+	}
+
+	// batch is chronological, so its first element is the earliest timestamp
+	// and the last its latest.
+	if s.info.FirstEvent == "" {
+		s.info.FirstEvent = batch[0].Timestamp.UTC().Format(time.RFC3339)
+	}
+
+	s.info.LastEvent = batch[len(batch)-1].Timestamp.UTC().Format(time.RFC3339)
+
+	return token
+}
+
 // storeEvents appends accepted events to the stream, updates the group's
 // counters, and runs metric filters, subscriptions and Live Tail. It returns the
 // stream's next sequence token. Every upload, even one whose events were all
 // rejected, advances the token.
 func (m *Mock) storeEvents(
-	ctx context.Context, g *logGroup, s *logStream, streamName string, events []driver.LogEvent,
-) string {
+	ctx context.Context, g *logGroup, streamName string, events []driver.LogEvent,
+) (string, error) {
 	ingestedAt := m.opts.Clock.Now().UTC()
 
 	copied := make([]driver.LogEvent, len(events))
@@ -166,36 +207,23 @@ func (m *Mock) storeEvents(
 		totalBytes += int64(len(events[i].Message))
 	}
 
-	// The stream lock only guards the stream's own events/metadata. It is
-	// released before cross-service delivery (metric filters, subscription
-	// filters) so a delivered handler that writes back into CloudWatch Logs,
-	// re-entering PutLogEvents, cannot deadlock on this same lock.
-	s.mu.Lock()
+	// The stream store's lock is released before cross-service delivery
+	// (metric filters, subscription filters) so a delivered handler that
+	// writes back into CloudWatch Logs, re-entering PutLogEvents, cannot
+	// deadlock on it.
+	var token string
 
-	s.uploads++
-	token := fmt.Sprintf("%s%016d", sequenceTokenPrefix, s.uploads)
+	found, _ := g.streams.Mutate(streamName, func(cur **logStream) error {
+		token = (*cur).appendEvents(copied)
 
-	if len(copied) > 0 {
-		s.events = append(s.events, copied...)
-
-		// CloudWatch Logs returns events in timestamp order regardless of the
-		// order they were ingested, so keep the backing slice sorted on
-		// insert. The sort is stable, so equal timestamps keep ingestion order.
-		sortLogEventsAscending(s.events)
-
-		// events is chronological, so events[0] is this batch's earliest
-		// timestamp and the last element its latest.
-		if s.info.FirstEvent == "" {
-			s.info.FirstEvent = events[0].Timestamp.UTC().Format(time.RFC3339)
-		}
-
-		s.info.LastEvent = events[len(events)-1].Timestamp.UTC().Format(time.RFC3339)
+		return nil
+	})
+	if !found {
+		return "", errNoStream(g.info.Name, streamName)
 	}
 
-	s.mu.Unlock()
-
 	if len(copied) == 0 {
-		return token
+		return token, nil
 	}
 
 	groupName := g.info.Name
@@ -213,5 +241,5 @@ func (m *Mock) storeEvents(
 	m.deliverToSubscriptions(ctx, g, streamName, copied)
 	m.publishLiveTail(groupName, streamName, copied)
 
-	return token
+	return token, nil
 }

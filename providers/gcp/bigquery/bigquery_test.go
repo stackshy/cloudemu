@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -150,9 +152,47 @@ func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
 	requireNoError(t, err)
 
-	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition on etag mismatch, got %v", err)
+	for _, edit := range []func(context.Context, string, string, *driver.DatasetPatch) (*driver.Dataset, error){
+		m.PatchDataset, m.UpdateDataset,
+	} {
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		ds, err := edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireConditionNotMet(t, err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	for _, edit := range []func(context.Context, string, string, string, *driver.TablePatch) (*driver.Table, error){
+		m.PatchTable, m.UpdateTable,
+	} {
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		tbl, err := edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireConditionNotMet(t, err)
+	}
+}
+
+func requireConditionNotMet(t *testing.T, err error) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != cerrors.FailedPrecondition || cerrors.ReasonOf(err) != driver.ReasonConditionNotMet {
+		t.Fatalf("stale etag: got %v (reason %q), want FailedPrecondition %q", err, cerrors.ReasonOf(err), driver.ReasonConditionNotMet)
 	}
 }
 
@@ -166,9 +206,9 @@ func TestDeleteDatasetContentsGuard(t *testing.T) {
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
 	requireNoError(t, err)
 
-	// Non-empty without deleteContents -> FailedPrecondition.
-	if err := m.DeleteDataset(ctx, testProject, "ds1", false); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition, got %v", err)
+	// Non-empty without deleteContents is resourceInUse.
+	if err := m.DeleteDataset(ctx, testProject, "ds1", false); cerrors.ReasonOf(err) != driver.ReasonDatasetInUse {
+		t.Fatalf("want %s, got %v", driver.ReasonDatasetInUse, err)
 	}
 
 	// deleteContents=true succeeds.
@@ -266,7 +306,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored := New(&config.Options{})

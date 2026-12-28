@@ -227,21 +227,14 @@ func TestK8sTLSWithDescribeClusterCA(t *testing.T) {
 		t.Fatalf("certificateAuthority.data: %v", err)
 	}
 
-	presented, err := inst.K8sPresentedCA(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(advertised) {
+		t.Fatal("the advertised CA is not PEM")
 	}
 
-	for name, ca := range map[string][]byte{"advertised": advertised, "presented": presented} {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(ca) {
-			t.Fatalf("%s CA is not PEM", name)
-		}
-
-		k8s := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
-		if code := do(t, k8s, http.MethodGet, out.Cluster.Endpoint+"/version", nil); code != http.StatusOK {
-			t.Fatalf("GET /version trusting the %s CA = %d, want 200", name, code)
-		}
+	k8s := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
+	if code := do(t, k8s, http.MethodGet, out.Cluster.Endpoint+"/version", nil); code != http.StatusOK {
+		t.Fatalf("GET /version trusting the advertised CA = %d, want 200", code)
 	}
 }
 
@@ -453,6 +446,36 @@ func TestExpect(t *testing.T) {
 	}
 }
 
+// TestGapNamesDeferral: a Gap may name a Deferrals row for as long as the row
+// is in docs/architecture-rules.md, for a gap no open issue covers.
+func TestGapNamesDeferral(t *testing.T) {
+	fail := func() error { return errors.New("status 200, want 400") } //nolint:err113 // test failure text
+
+	deferrals, err := Deferrals()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, d := range deferrals {
+		gap := &Gap{Issues: []string{d.ID}, Symptom: `want 400`}
+
+		if f := runFake(t, func(tb testing.TB) { Expect(tb, gap, "row", fail) }); len(f.errs) > 0 {
+			t.Errorf("Gap naming %s: errors = %v, want none", d.ID, f.errs)
+		}
+
+		if f := runFake(t, func(tb testing.TB) { checkLog(tb, "", gap) }); len(f.errs) > 0 {
+			t.Errorf("log Gap naming %s: errors = %v, want none", d.ID, f.errs)
+		}
+	}
+
+	gone := &Gap{Issues: []string{"def-no-such-row"}, Symptom: `want 400`}
+
+	f := runFake(t, func(tb testing.TB) { Expect(tb, gone, "row", fail) })
+	if !strings.Contains(f.errText(), "def-no-such-row, which is not in") {
+		t.Errorf("Gap naming a deleted row: errors = %v, want a failure", f.errs)
+	}
+}
+
 func TestGapIn(t *testing.T) {
 	var none *Gap
 	if none.In(ModeCrash) != nil {
@@ -568,6 +591,10 @@ func TestLogGap(t *testing.T) {
 	}
 }
 
+// rulesDocRow names the subtests that parse RulesDoc itself. CI's row lists
+// never lose a name, so it is still the name of the file the tables came from.
+const rulesDocRow = "docs/architecture.md"
+
 func TestIssuesParse(t *testing.T) {
 	issues := mustParseIssues(t, "valid.md")
 
@@ -603,14 +630,14 @@ func TestIssuesParse(t *testing.T) {
 		})
 	}
 
-	t.Run("docs/architecture.md", func(t *testing.T) {
+	t.Run(rulesDocRow, func(t *testing.T) {
 		real, err := Issues()
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		if len(real) == 0 {
-			t.Fatal("docs/architecture.md has no issues")
+			t.Fatal("docs/architecture-rules.md has no issues")
 		}
 	})
 }
@@ -647,7 +674,7 @@ func TestDeferralsParse(t *testing.T) {
 		})
 	}
 
-	t.Run("docs/architecture.md", func(t *testing.T) {
+	t.Run(rulesDocRow, func(t *testing.T) {
 		if _, err := Deferrals(); err != nil {
 			t.Fatal(err)
 		}

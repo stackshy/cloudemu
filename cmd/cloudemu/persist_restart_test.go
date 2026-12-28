@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,11 +23,16 @@ import (
 	"testing"
 	"time"
 
+	btadminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 const (
@@ -95,7 +102,7 @@ func persistDockerVolumeRestart(t *testing.T, extra ...servetest.Option) {
 	})
 }
 
-// persistRow is one row of the persistence policy tables (plan 6.2): run
+// persistRow is one row of the persistence policy tables: run
 // starts its own instances with the options on (the row's leg, and the image
 // of an engines run) and returns the row's failure.
 type persistRow struct {
@@ -120,6 +127,72 @@ func runPersistRows(t *testing.T, rows []persistRow, extra ...servetest.Option) 
 	}
 }
 
+// schema5State is a state file the last schema 5 build (3bbdfec2) saved with
+// an S3 bucket, an Azure resource group, a GCS bucket, an OCI VCN and an EKS
+// cluster holding one ConfigMap.
+const schema5State = "testdata/state_schema5.json"
+
+var (
+	errStartedOnOlderFile = errors.New("exit 0: serve kept running on a state file from an older build")
+	errOlderFileExit0     = errors.New("exit 0: serve exited 0 on a state file from an older build")
+	errOlderFileMessage   = errors.New("the start error does not name the file and \"older build\"")
+	errOlderFileSlow      = errors.New("serve took more than 5s to refuse the state file")
+	errOlderFileChanged   = errors.New("the state file changed")
+)
+
+// TestServeExitsOnDevelopmentStateFile: a state file an older build wrote
+// stops serve at start within 5 s, with an error that names the file and
+// says "older build", and the file is not changed.
+func TestServeExitsOnDevelopmentStateFile(t *testing.T) {
+	servetest.SkipInShort(t, "builds and execs a binary")
+
+	fixture, err := os.ReadFile(schema5State)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state := filepath.Join(t.TempDir(), "state.json")
+	if err := os.WriteFile(state, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "older state file stops start", func() error {
+		return olderStateFileStopsStart(t, state, sha256.Sum256(fixture))
+	})
+}
+
+func olderStateFileStopsStart(t *testing.T, state string, want [sha256.Size]byte) error {
+	const limit = 5 * time.Second
+
+	began := time.Now()
+
+	exit := servetest.StartExpectExit(t, servetest.WithLeg(servetest.LegOther),
+		servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI),
+		servetest.WithPersist("scheduled"), servetest.WithStateFile(state))
+
+	switch {
+	case exit.Stopped:
+		return fmt.Errorf("%w: %s", errStartedOnOlderFile, exitText(exit))
+	case exit.Code == 0:
+		return fmt.Errorf("%w: %s", errOlderFileExit0, exit.Output)
+	case !strings.Contains(exit.Output, state) || !strings.Contains(exit.Output, "older build"):
+		return fmt.Errorf("%w: %s", errOlderFileMessage, exit.Output)
+	case time.Since(began) > limit:
+		return fmt.Errorf("%w: %s", errOlderFileSlow, time.Since(began))
+	}
+
+	got, err := os.ReadFile(state)
+	if err != nil {
+		return err
+	}
+
+	if sha256.Sum256(got) != want {
+		return errOlderFileChanged
+	}
+
+	return nil
+}
+
 // TestPersistRestartPolicy holds the rows that restart serve with --persist.
 func TestPersistRestartPolicy(t *testing.T) {
 	runPersistRows(t, persistRestartRows())
@@ -132,20 +205,23 @@ func persistRestartRows() []persistRow {
 		{label: "P02", leg: servetest.LegOther, run: persistRefusesOtherSchemas},
 		{label: "P03", leg: servetest.LegOther, run: persistRefusesTruncatedFile},
 		{label: "P04", leg: servetest.LegAWS, run: persistSavedFileRestores},
+		{label: "P06", leg: servetest.LegOther, run: persistRefusesBadServices},
 		{label: "P08a", leg: servetest.LegOther, run: persistFailedSaveIsLoud},
+		{label: "P08b", leg: servetest.LegAWS, run: persistSkippedSavesAreReported},
+		{label: "P11", leg: servetest.LegOther, run: persistKeepsStoppedProviders},
 		{label: "P13", leg: servetest.LegOther, run: startRefusesCorruptFile},
 		{label: "P15", leg: servetest.LegAWS, run: persistMetadataOnly},
 		{label: "P16", leg: servetest.LegAWS, run: persistManualSavesOnlyOnRequest},
 	}
 }
 
-// persistRefusesCorruptFile is P01: a state file that is not JSON.
+// persistRefusesCorruptFile: a state file that is not JSON.
 func persistRefusesCorruptFile(t *testing.T, on servetest.Option) error {
 	return refuseStateFile(t, on, []byte("{ not json"))
 }
 
-// persistRefusesOtherSchemas is P02: a state file of an older (4) and of a far
-// newer (99) schema version.
+// persistRefusesOtherSchemas: a state file of an older build (schema
+// 4 and 99, the layout before format 6) and one of a newer format version.
 func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 	for _, v := range []int{4, 99} {
 		if err := refuseStateFile(t, on, fmt.Appendf(nil, `{"schemaVersion": %d, "providers": {}}`, v)); err != nil {
@@ -153,12 +229,22 @@ func persistRefusesOtherSchemas(t *testing.T, on servetest.Option) error {
 		}
 	}
 
+	newer := fmt.Appendf(nil, `{"format": %q, "formatVersion": %d, "providers": {}}`, persist.Format, persist.FormatVersion+1)
+	if err := refuseStateFile(t, on, newer); err != nil {
+		return fmt.Errorf("format %d: %w", persist.FormatVersion+1, err)
+	}
+
 	return nil
 }
 
-// persistRefusesTruncatedFile is P03: the first half of a valid state file.
+// persistRefusesTruncatedFile: the first half of a valid state file.
 func persistRefusesTruncatedFile(t *testing.T, on servetest.Option) error {
-	valid, err := json.MarshalIndent(persist.Snapshot{SchemaVersion: persist.SchemaVersion, Meta: &persist.Meta{Name: "p03"}}, "", "  ")
+	state := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), state, &persist.Capture{}); err != nil {
+		return err
+	}
+
+	valid, err := os.ReadFile(state)
 	if err != nil {
 		return err
 	}
@@ -176,6 +262,17 @@ func refuseStateFile(t *testing.T, on servetest.Option, content []byte) error {
 		return err
 	}
 
+	return refuseState(t, on, path)
+}
+
+// refuseState starts serve on the state file path: serve exits non-zero on its
+// own, its output names the file, and the saved state keeps its bytes.
+func refuseState(t *testing.T, on servetest.Option, path string) error {
+	before, err := savedBytes(path)
+	if err != nil {
+		return err
+	}
+
 	exit := servetest.StartExpectExit(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithStateFile(path))
 
@@ -187,13 +284,13 @@ func refuseStateFile(t *testing.T, on servetest.Option, content []byte) error {
 		return fmt.Errorf("%w: serve's output does not name the state file %s:\n%s", errUnexpected, path, exit.Output)
 	}
 
-	got, err := os.ReadFile(path)
+	after, err := savedBytes(path)
 	if err != nil {
 		return err
 	}
 
-	if !bytes.Equal(got, content) {
-		return fmt.Errorf("%w: the unreadable state file changed: %q, want %q", errMismatch, got, content)
+	if !maps.Equal(before, after) {
+		return fmt.Errorf("%w: the unreadable state changed: %q, want %q", errMismatch, after, before)
 	}
 
 	return nil
@@ -207,6 +304,46 @@ func exitText(e servetest.Exit) string {
 	return fmt.Sprintf("exit %d", e.Code)
 }
 
+// persistRefusesBadServices: a saved state with one corrupt
+// service, and one whose object bodies are gone.
+func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
+	_, export, err := startWithLiveState(t, on)
+	if err != nil {
+		return err
+	}
+
+	state, err := persist.ReadBundle(bytes.NewReader(export))
+	if err != nil {
+		return err
+	}
+
+	bodiless := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), bodiless, state); err != nil {
+		return err
+	}
+
+	if err := os.RemoveAll(filepath.Join(persist.StateDataDir(bodiless), "bodies")); err != nil {
+		return err
+	}
+
+	if err := refuseState(t, on, bodiless); err != nil {
+		return fmt.Errorf("no bodies: %w", err)
+	}
+
+	state.Providers[awsUSEast1]["sqs"] = json.RawMessage(corruptState)
+
+	corrupt := sharedState(t)
+	if err := persisttest.WriteState(t.Context(), corrupt, state); err != nil {
+		return err
+	}
+
+	if err := refuseState(t, on, corrupt); err != nil {
+		return fmt.Errorf("corrupt sqs: %w", err)
+	}
+
+	return nil
+}
+
 const (
 	// p08aFailing is how long P08a lets saves fail: several 150 ms ticks.
 	p08aFailing = time.Second
@@ -214,7 +351,76 @@ const (
 	p08aRecover = 2 * time.Second
 )
 
-// persistFailedSaveIsLoud is P08a (owner decision 5): while the state
+const (
+	p08bWriters = 8
+	p08bRun     = 20 * time.Second
+	p08bPoll    = 100 * time.Millisecond
+	// p08bMaxGap is the longest time between two saves: three intervals, after
+	// which a run of skipped saves counts as a problem.
+	p08bMaxGap = 3 * time.Second
+)
+
+// persistSkippedSavesAreReported: under eight writers a save completes at
+// every interval, and health stays 200 and says how many saves were skipped.
+func persistSkippedSavesAreReported(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
+		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-interval", "1s"))
+	ctx := t.Context()
+	c, since := awsS3(inst), time.Now()
+
+	if _, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("p08b")}); err != nil {
+		return err
+	}
+
+	inst.WaitSaved(since)
+
+	stop := startChurn(ctx, p08bWriters, func(ctx context.Context, worker, round int) error {
+		_, err := c.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: aws.String("p08b"), Key: aws.String(fmt.Sprintf("%d/%d", worker, round%100)), Body: strings.NewReader("body"),
+		})
+
+		return err
+	})
+
+	return errors.Join(savesAndHealthDuring(ctx, inst, p08bRun), stop())
+}
+
+// savesAndHealthDuring watches the state file and health for d.
+func savesAndHealthDuring(ctx context.Context, inst *servetest.Instance, d time.Duration) error {
+	var saved time.Time
+
+	for changed, end := time.Now(), time.Now().Add(d); time.Now().Before(end); time.Sleep(p08bPoll) {
+		code, body, err := inst.Admin().Health(ctx)
+		if err != nil {
+			return err
+		}
+
+		if code != http.StatusOK {
+			return fmt.Errorf("%w: health %d %s while saves complete, want 200", errStatus, code, body)
+		}
+
+		if !strings.Contains(string(body), `"skippedSaves"`) {
+			return fmt.Errorf("%w: skippedSaves missing in health: %s", errUnexpected, body)
+		}
+
+		fi, err := os.Stat(inst.StateFile)
+		if err != nil {
+			return err
+		}
+
+		if !fi.ModTime().Equal(saved) {
+			saved, changed = fi.ModTime(), time.Now()
+		}
+
+		if gap := time.Since(changed); gap > p08bMaxGap {
+			return fmt.Errorf("%w: no save for %s with an interval of 1s: %s", errUnexpected, gap, body)
+		}
+	}
+
+	return nil
+}
+
+// persistFailedSaveIsLoud: while the state
 // directory is read-only every failed save logs an error naming the file and
 // /_cloudemu/health answers 503 naming it; once the directory is writable
 // again the next save succeeds and health is 200. The container runs as the
@@ -285,7 +491,70 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 	}
 }
 
-// startRefusesCorruptFile is P13: `cloudemu start --persist` on a run dir
+const p11Cluster = "p11"
+
+// persistKeepsStoppedProviders: a run with fewer providers keeps the
+// saved state of the others, GCP and the Kubernetes data plane here.
+func persistKeepsStoppedProviders(t *testing.T, on servetest.Option) error {
+	state, ctx := sharedState(t), t.Context()
+	all := []servetest.Cloud{servetest.AWS, servetest.GCP, servetest.K8s}
+
+	inst := servetest.Start(t, persistOn(on, state, all))
+	if err := createCarriedBucket(ctx, inst); err != nil {
+		return err
+	}
+
+	cfg, err := eksCluster(ctx, inst, p11Cluster)
+	if err != nil {
+		return err
+	}
+
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+
+	if _, err := cs.CoreV1().ConfigMaps(metav1.NamespaceDefault).Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: p11Cluster},
+	}, metav1.CreateOptions{}); err != nil {
+		return err
+	}
+
+	inst.Stop(servetest.StopGraceful)
+
+	some := servetest.Start(t, persistOn(on, state, []servetest.Cloud{servetest.AWS}))
+	if err := putS3Object(ctx, some, p04Bucket, p04Key, p04Body); err != nil {
+		return err
+	}
+
+	some.Stop(servetest.StopGraceful)
+
+	inst = servetest.Start(t, persistOn(on, state, all))
+	if err := carriedBucketExists(ctx, inst); err != nil {
+		return err
+	}
+
+	cluster, err := eksDescribe(ctx, inst, p11Cluster)
+	if err != nil {
+		return fmt.Errorf("cluster %w: %w", errNoSavedState, err)
+	}
+
+	if cfg, err = eksConfig(cluster); err != nil {
+		return err
+	}
+
+	if cs, err = kubernetes.NewForConfig(cfg); err != nil {
+		return err
+	}
+
+	if _, err := cs.CoreV1().ConfigMaps(metav1.NamespaceDefault).Get(ctx, p11Cluster, metav1.GetOptions{}); err != nil {
+		return fmt.Errorf("ConfigMap %w: %w", errNoSavedState, err)
+	}
+
+	return nil
+}
+
+// startRefusesCorruptFile: `cloudemu start --persist` on a run dir
 // whose state file is not JSON exits non-zero and prints serve's error, which
 // names the file. The instance only supplies the harness's cloudemu binary.
 func startRefusesCorruptFile(t *testing.T, on servetest.Option) error {
@@ -323,7 +592,7 @@ const (
 	p04Body     = "written by this build"
 )
 
-// persistSavedFileRestores is P04: a state file this build wrote brings the
+// persistSavedFileRestores: a state file this build wrote brings the
 // state back on the next start. The scheduled save after real writes survives
 // a crash, and so does an admin restore with no request after it (the restore
 // marks the state dirty on its own).
@@ -385,9 +654,9 @@ const (
 	p15Body   = "body left out of the save"
 )
 
-// persistMetadataOnly is P15: with --persist-metadata-only the bucket and the
-// object's metadata come back after a restart, and the body is left out, as
-// docs/persistence.md says.
+// persistMetadataOnly: with --persist-metadata-only the bucket and the
+// object's metadata come back after a restart, and the object is empty, with
+// the ETag of an empty object, as docs/persistence.md says.
 func persistMetadataOnly(t *testing.T, on servetest.Option) error {
 	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-metadata-only"))
@@ -412,11 +681,11 @@ func persistMetadataOnly(t *testing.T, on servetest.Option) error {
 		return fmt.Errorf("object metadata after the restart: %w", err)
 	}
 
-	if aws.ToString(after.ETag) != aws.ToString(before.ETag) || aws.ToString(after.ContentType) != aws.ToString(before.ContentType) ||
+	if aws.ToString(after.ETag) != emptyBodyETag || aws.ToString(after.ContentType) != aws.ToString(before.ContentType) ||
 		after.Metadata["owner"] != before.Metadata["owner"] {
 		return fmt.Errorf("%w: object metadata %s %s %v, want %s %s %v", errMismatch,
 			aws.ToString(after.ETag), aws.ToString(after.ContentType), after.Metadata,
-			aws.ToString(before.ETag), aws.ToString(before.ContentType), before.Metadata)
+			emptyBodyETag, aws.ToString(before.ContentType), before.Metadata)
 	}
 
 	body, err := s3ObjectBody(ctx, inst, p15Bucket, p15Key)
@@ -436,7 +705,7 @@ const (
 	p16Snapshot = "p16"
 )
 
-// persistManualSavesOnlyOnRequest is P16: the manual strategy saves nothing on
+// persistManualSavesOnlyOnRequest: the manual strategy saves nothing on
 // its own, not even on a graceful stop; only `cloudemu snapshot save` keeps
 // the state, and `cloudemu snapshot load` brings it back.
 func persistManualSavesOnlyOnRequest(t *testing.T, on servetest.Option) error {
@@ -474,6 +743,126 @@ func persistManualSavesOnlyOnRequest(t *testing.T, on servetest.Option) error {
 	}
 
 	return nil
+}
+
+const (
+	p17Instance = "p17-grpc"
+	p17Table    = "p17-table"
+	// onRequestDebounce is serve's on-request quiet window: a save starts
+	// this long after the last write.
+	onRequestDebounce = 50 * time.Millisecond
+	// p17SaveWait bounds the wait for a save that started to finish, so the
+	// crash never cuts one short.
+	p17SaveWait = 2 * time.Second
+)
+
+// errTableMissing means a table written before a crash was not served after it.
+var errTableMissing = errors.New("table missing after crash")
+
+// TestPersistGRPCWritesAreSaved is row P17: under --persist-strategy
+// on-request a write that only reaches the gRPC listener (Bigtable admin
+// CreateTable) is saved like an HTTP write. After three debounce windows and a
+// crash, ListTables still lists the table.
+func TestPersistGRPCWritesAreSaved(t *testing.T) {
+	runPersistRows(t, []persistRow{{
+		label: "P17", leg: servetest.LegGCP, run: persistGRPCWritesSaved,
+	}})
+}
+
+func persistGRPCWritesSaved(t *testing.T, on servetest.Option) error {
+	inst := servetest.Start(t, on, servetest.WithProviders(servetest.GCPGRPC), servetest.WithPersist("on-request"))
+	ctx := t.Context()
+	since := time.Now()
+
+	instance, err := createGRPCTable(ctx, inst)
+	if err != nil {
+		return err
+	}
+
+	time.Sleep(3 * onRequestDebounce)
+	settleSave(inst.StateFile, since)
+	inst.Restart(servetest.StopCrash)
+
+	names, err := grpcTableNames(ctx, inst, instance)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errTableMissing, err)
+	}
+
+	if want := instance + "/tables/" + p17Table; !slices.Contains(names, want) {
+		return fmt.Errorf("%w: ListTables = %v, want %s", errTableMissing, names, want)
+	}
+
+	return nil
+}
+
+// createGRPCTable creates a Bigtable instance and a table in it over the gRPC
+// listener only, and returns the instance name.
+func createGRPCTable(ctx context.Context, inst *servetest.Instance) (string, error) {
+	conn, err := bigtableConn(inst)
+	if err != nil {
+		return "", err
+	}
+
+	defer conn.Close()
+
+	if _, err := bigtableInstance(ctx, conn, p17Instance); err != nil {
+		return "", err
+	}
+
+	instance := bigtableParent + "/instances/" + p17Instance
+
+	_, err = btadminpb.NewBigtableTableAdminClient(conn).CreateTable(ctx, &btadminpb.CreateTableRequest{
+		Parent: instance, TableId: p17Table,
+		Table: &btadminpb.Table{ColumnFamilies: map[string]*btadminpb.ColumnFamily{"cf1": {}}},
+	})
+
+	return instance, err
+}
+
+func grpcTableNames(ctx context.Context, inst *servetest.Instance, instance string) ([]string, error) {
+	conn, err := bigtableConn(inst)
+	if err != nil {
+		return nil, err
+	}
+
+	defer conn.Close()
+
+	out, err := btadminpb.NewBigtableTableAdminClient(conn).ListTables(ctx, &btadminpb.ListTablesRequest{Parent: instance})
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(out.GetTables()))
+	for _, tbl := range out.GetTables() {
+		names = append(names, tbl.GetName())
+	}
+
+	return names, nil
+}
+
+// settleSave waits, up to p17SaveWait, until a save that started after since
+// has finished: the state file's mtime is after since and holds over two polls.
+// It never fails: with no save the row's own check reports the loss.
+func settleSave(path string, since time.Time) {
+	const poll = 200 * time.Millisecond
+
+	var (
+		last   time.Time
+		stable int
+	)
+
+	for deadline := time.Now().Add(p17SaveWait); time.Now().Before(deadline) && stable < 2; time.Sleep(poll) {
+		fi, err := os.Stat(path)
+		if err != nil || !fi.ModTime().After(since) {
+			continue
+		}
+
+		if fi.ModTime().Equal(last) {
+			stable++
+		} else {
+			last, stable = fi.ModTime(), 0
+		}
+	}
 }
 
 func putS3Object(ctx context.Context, inst *servetest.Instance, bucket, key, body string) error {

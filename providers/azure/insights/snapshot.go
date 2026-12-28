@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 type insightsSnapshot struct {
 	Resources     json.RawMessage `json:"resources,omitempty"`
@@ -16,8 +16,11 @@ type insightsSnapshot struct {
 	Notifications json.RawMessage `json:"notifications,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every resource, diagnostic setting and test notification.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var (
 		snap insightsSnapshot
 		err  error
@@ -35,17 +38,17 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("insights: snapshot notifications: %w", err)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore replaces the state with a snapshot's.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
-	if len(data) == 0 {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var snap insightsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("insights: parse snapshot: %w", err)
 	}
 
@@ -68,17 +71,4 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return nil
-}
-
-// Import adds resources and diagnostic settings recovered from an older
-// snapshot format without replacing what is stored.
-func (m *Mock) Import(resources []*Resource, settings []*DiagnosticSetting) {
-	for _, r := range resources {
-		m.resources.Set(resourceKey(r.Subscription, r.ResourceGroup, r.Type, r.Name), r)
-	}
-
-	for _, ds := range settings {
-		ds.ResourceURI = NormalizeURI(ds.ResourceURI)
-		m.diagnostics.Set(diagKey(ds.ResourceURI, ds.Name), ds)
-	}
 }

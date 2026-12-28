@@ -129,6 +129,9 @@ type UpdateClusterConfig struct {
 	Labels                      map[string]string
 }
 
+// OperationService is the Service of the operations Dataproc records.
+const OperationService = "dataproc"
+
 // Operation is a completed long-running operation. Every CloudEmu mutation
 // finishes synchronously, so Done is always true; the poller replays it so an
 // SDK or Terraform LRO wait terminates on the first poll.
@@ -140,6 +143,8 @@ type Operation struct {
 }
 
 // Dataproc is the cluster control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Dataproc interface {
 	// CreateCluster provisions a new RUNNING cluster (returns a completed LRO).
 	CreateCluster(ctx context.Context, cfg *CreateClusterConfig) (*Cluster, *Operation, error)

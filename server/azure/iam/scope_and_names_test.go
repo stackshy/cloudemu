@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -51,7 +52,7 @@ func putRaw(t *testing.T, ts interface {
 // resource scope: missing resources fail 404 ResourceNotFound, existing ones
 // (and their child scopes) work.
 func TestSDKAzureIAMAssignmentScopeMustExist(t *testing.T) {
-	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure()))
+	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSubscription))))
 	roleAssigns := cf.NewRoleAssignmentsClient()
 	ctx := context.Background()
 

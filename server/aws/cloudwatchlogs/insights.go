@@ -1,11 +1,12 @@
 package cloudwatchlogs
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -57,16 +58,16 @@ func (h *Handler) startQuery(w http.ResponseWriter, r *http.Request) {
 // MalformedQueryException with its queryCompileError location, and anything
 // else as writeErr does.
 func writeQueryErr(w http.ResponseWriter, err error) {
-	var mq *logdriver.MalformedQueryError
-	if !errors.As(err, &mq) {
+	at, malformed := cerrors.DetailOf[logdriver.QueryCompileError](err)
+	if !malformed {
 		writeErr(w, err)
 		return
 	}
 
-	wire.WriteJSONErrorFields(w, http.StatusBadRequest, "MalformedQueryException", mq.Message, map[string]any{
+	awsjson.WriteErrorFields(w, http.StatusBadRequest, "MalformedQueryException", cerrors.Message(err), map[string]any{
 		"queryCompileError": map[string]any{
-			"location": map[string]int{"startCharOffset": mq.Start, "endCharOffset": mq.End},
-			"message":  mq.Message,
+			"location": map[string]int{"startCharOffset": at.Start, "endCharOffset": at.End},
+			"message":  cerrors.Message(err),
 		},
 	})
 }
@@ -109,7 +110,7 @@ func (h *Handler) getQueryResults(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxItems < 0 || req.MaxItems > maxQueryResultsPage {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'maxItems' failed to satisfy constraint: "+
 				"Member must have value between 0 and 10000")
 
@@ -206,7 +207,7 @@ func (h *Handler) describeQueries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.MaxResults < 0 || req.MaxResults > maxDescribeQueries {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"1 validation error detected: Value at 'maxResults' failed to satisfy constraint: "+
 				"Member must have value between 1 and 1000")
 
@@ -294,7 +295,7 @@ func (h *Handler) getLogGroupFields(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if (req.LogGroupName == "") == (req.LogGroupIdentifier == "") {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidParameterException",
 			"exactly one of logGroupName or logGroupIdentifier must be specified")
 
 		return

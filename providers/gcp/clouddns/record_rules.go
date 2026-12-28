@@ -38,6 +38,8 @@ func recordTypes() []string {
 }
 
 // ValidateRecordSet implements driver.GCPExtras with the package rules.
+//
+//cloudemu:nointercept a check inside the intercepted record write; no Cloud DNS operation
 func (*Mock) ValidateRecordSet(cfg *driver.RecordConfig) error {
 	return ValidateRecordSet(cfg)
 }

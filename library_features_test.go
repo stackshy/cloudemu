@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	functions "cloud.google.com/go/functions/apiv2"
+	"cloud.google.com/go/functions/apiv2/functionspb"
 	gcs "cloud.google.com/go/storage"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,14 +29,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -50,6 +53,7 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/metrics", libMetrics},
 		{"library/rate-limit", libRateLimit},
 		{"library/inject", libInject},
+		{"library/injected-code-survives", libInjectedCodeSurvives},
 		{"library/chaos", libChaos},
 		{"library/latency-portable", libLatencyPortable},
 		{"library/long-running-method", libLongRunningMethod},
@@ -59,6 +63,9 @@ func TestLibraryFeatures(t *testing.T) {
 		{"library/in-process-azure", libInProcessAzure},
 		{"library/in-process-gcp", libInProcessGCP},
 		{"library/in-process-oci", libInProcessOCI},
+		{"library/interceptor-sees-sdk-call", libInterceptorSeesSDKCall},
+		{"library/recorder-and-inject-on-provider", libRecorderAndInjectOnProvider},
+		{"gcp/cloudfunctions/gen2-provider-clock", libGen2ProviderClock},
 	}
 
 	for _, r := range rows {
@@ -66,10 +73,10 @@ func TestLibraryFeatures(t *testing.T) {
 	}
 }
 
-// libRecording is LIB-1: a call through a bucket with a recorder is recorded.
+// libRecording is LIB-1: a call to a provider with a recorder is recorded.
 func libRecording(t *testing.T, ctx context.Context) {
-	rec := recorder.New()
-	b := storage.NewBucket(NewAWS().S3, storage.WithRecorder(rec))
+	rec := recorder.New(config.RealClock{})
+	b := NewAWS(config.WithInterceptors(rec)).S3
 
 	if err := b.CreateBucket(ctx, "lib-recording"); err != nil {
 		t.Fatal(err)
@@ -80,10 +87,10 @@ func libRecording(t *testing.T, ctx context.Context) {
 	}
 }
 
-// libMetrics is LIB-2: a call through a bucket with a collector is counted.
+// libMetrics is LIB-2: a call to a provider with a collector is counted.
 func libMetrics(t *testing.T, ctx context.Context) {
-	mc := metrics.NewCollector()
-	b := storage.NewBucket(NewAWS().S3, storage.WithMetrics(mc))
+	mc := metrics.NewCollector(config.RealClock{})
+	b := NewAWS(config.WithInterceptors(mc)).S3
 
 	if err := b.CreateBucket(ctx, "lib-metrics"); err != nil {
 		t.Fatal(err)
@@ -102,7 +109,7 @@ func libMetrics(t *testing.T, ctx context.Context) {
 // Throttled.
 func libRateLimit(t *testing.T, ctx context.Context) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	b := storage.NewBucket(NewAWS(config.WithClock(clock)).S3, storage.WithRateLimiter(ratelimit.New(1, 2, clock)))
+	b := NewAWS(config.WithClock(clock), config.WithInterceptors(ratelimit.New(1, 2, clock))).S3
 
 	for _, name := range []string{"lib-rate-1", "lib-rate-2"} {
 		if err := b.CreateBucket(ctx, name); err != nil {
@@ -119,45 +126,64 @@ func libRateLimit(t *testing.T, ctx context.Context) {
 func libInject(t *testing.T, ctx context.Context) {
 	injected := cerrors.New(cerrors.Unavailable, "injected outage")
 	inj := inject.NewInjector()
-	inj.Set("storage", "CreateBucket", injected, inject.Always{})
+	inj.Set(inject.Rule{Service: "storage", Operation: "CreateBucket"}, injected, inject.Always{})
 
-	b := storage.NewBucket(NewAWS().S3, storage.WithErrorInjection(inj))
+	b := NewAWS(config.WithInterceptors(inj)).S3
 
 	if err := b.CreateBucket(ctx, "lib-inject"); !errors.Is(err, injected) {
 		t.Fatalf("CreateBucket: %v, want the injected error", err)
 	}
 }
 
-// libChaos is LIB-5: during a storage outage a wrapped bucket returns the
-// chaos fault.
+// libInjectedCodeSurvives: an error code injected into a provider is the code
+// a Go caller reads back, on a cloud whose wire codec maps it too.
+func libInjectedCodeSurvives(t *testing.T, ctx context.Context) {
+	inj := inject.NewInjector()
+	inj.Set(inject.Rule{Native: "vnet"}, cerrors.New(cerrors.Unavailable, "injected outage"), inject.Always{})
+
+	_, err := NewAzure(config.WithInterceptors(inj)).VNet.DescribeVPCs(ctx, nil)
+	if code := cerrors.GetCode(err); code != cerrors.Unavailable {
+		t.Fatalf("DescribeVPCs: %v with code %s, want Unavailable", err, code)
+	}
+}
+
+// libChaos is LIB-5: during a storage outage a provider with the chaos engine
+// in its chain returns the chaos fault.
 func libChaos(t *testing.T, ctx context.Context) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
 	engine.Apply(chaos.ServiceOutage("storage", time.Minute))
 
-	b := chaos.WrapBucket(NewAWS().S3, engine)
+	b := NewAWS(config.WithInterceptors(engine)).S3
 
 	if err := b.CreateBucket(ctx, "lib-chaos"); err == nil {
 		t.Fatal("CreateBucket during the outage succeeded")
 	}
 }
 
-// libLatencyPortable is LIB-6: WithLatency on the portable bucket delays each
-// call by at least the latency.
+// errNoDelay is a library call that was not delayed by config.WithLatency.
+var errNoDelay = errors.New("no delay")
+
+// libLatencyPortable is LIB-6: config.WithLatency delays each call by at
+// least the latency.
 func libLatencyPortable(t *testing.T, ctx context.Context) {
 	const latency = 50 * time.Millisecond
 
-	b := storage.NewBucket(NewAWS().S3, storage.WithLatency(latency))
-	start := time.Now()
+	servetest.Expect(t, nil, "library/latency-portable", func() error {
+		b := NewAWS(config.WithLatency(latency)).S3
+		start := time.Now()
 
-	if err := b.CreateBucket(ctx, "lib-latency"); err != nil {
-		t.Fatal(err)
-	}
+		if err := b.CreateBucket(ctx, "lib-latency"); err != nil {
+			return err
+		}
 
-	if d := time.Since(start); d < latency {
-		t.Fatalf("CreateBucket took %v, want at least %v", d, latency)
-	}
+		if d := time.Since(start); d < latency {
+			return fmt.Errorf("%w: CreateBucket took %v, want >= %v", errNoDelay, d, latency)
+		}
+
+		return nil
+	})
 }
 
 // libLongRunningMethod is LIB-7: a Cloud SQL insert, which the wire server
@@ -214,33 +240,34 @@ func libEveryProvider(t *testing.T, ctx context.Context) {
 
 // libChaosNotPropagated is LIB-9: chaos and injection set on CloudWatch only
 // do not reach EC2. RunInstances succeeds and its auto-metrics reach
-// CloudWatch's store through the provider wiring, while calls through the
-// wrapped CloudWatch get the fault.
+// CloudWatch's store through the provider wiring, while the caller's own
+// CloudWatch calls get the fault.
 func libChaosNotPropagated(t *testing.T, ctx context.Context) {
-	p := NewAWS()
-
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
-
 	inj := inject.NewInjector()
-	inj.Set("monitoring", "ListMetrics", cerrors.New(cerrors.Unavailable, "injected"), inject.Always{})
 
-	chaotic := chaos.WrapMonitoring(p.CloudWatch, engine)
-	injected := monitoring.NewMonitoring(p.CloudWatch, monitoring.WithErrorInjection(inj))
+	p := NewAWS(config.WithInterceptors(engine, inj))
+	outage := engine.Apply(chaos.ServiceOutage("monitoring", time.Minute))
+	injected := cerrors.New(cerrors.Unavailable, "injected")
+	inj.Set(inject.Rule{Service: "monitoring"}, injected, inject.Always{})
 
-	if _, err := chaotic.ListMetrics(ctx, "AWS/EC2"); err == nil {
-		t.Fatal("ListMetrics through the chaos wrapper succeeded during the outage")
-	}
-
-	if _, err := injected.ListMetrics(ctx, "AWS/EC2"); err == nil {
-		t.Fatal("ListMetrics through the injecting wrapper succeeded")
+	if _, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2"); err == nil {
+		t.Fatal("ListMetrics succeeded during the monitoring outage")
 	}
 
 	if _, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-test", InstanceType: "t2.micro"}, 1); err != nil {
 		t.Fatalf("RunInstances with faults on CloudWatch only: %v", err)
 	}
+
+	outage.Stop()
+
+	if _, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2"); !errors.Is(err, injected) {
+		t.Fatalf("ListMetrics with the rule set: %v, want the injected error", err)
+	}
+
+	inj.Reset()
 
 	names, err := p.CloudWatch.ListMetrics(ctx, "AWS/EC2")
 	if err != nil {
@@ -277,8 +304,10 @@ func wantInProcessBody(t *testing.T, cloud string, r io.Reader) {
 
 // libInProcessAWS: NewAWS behind awsserver.NewFromProvider; aws-sdk-go-v2
 // PutObject then GetObject returns the bytes.
-func libInProcessAWS(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS()))
+func libInProcessAWS(t *testing.T, ctx context.Context) { roundTripS3(t, ctx) }
+
+func roundTripS3(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(opts...)))
 	t.Cleanup(ts.Close)
 
 	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
@@ -306,13 +335,15 @@ func libInProcessAWS(t *testing.T, ctx context.Context) {
 
 // libInProcessAzure: NewAzure behind azureserver.NewFromProvider; azblob
 // upload then download returns the bytes.
-func libInProcessAzure(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure()))
+func libInProcessAzure(t *testing.T, ctx context.Context) { roundTripBlob(t, ctx) }
+
+func roundTripBlob(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(azureserver.NewFromProvider(NewAzure(opts...)))
 	t.Cleanup(ts.Close)
 
-	opts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
+	clientOpts := &azblob.ClientOptions{ClientOptions: sdkconfig.AzureClientOptions(ts.URL, ts.Client()).ClientOptions}
 
-	c, err := azblob.NewClientWithNoCredential(ts.URL+"/", opts)
+	c, err := azblob.NewClientWithNoCredential(ts.URL+"/", clientOpts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +367,10 @@ func libInProcessAzure(t *testing.T, ctx context.Context) {
 
 // libInProcessGCP: NewGCP behind gcpserver.NewFromProvider; the GCS client
 // writes an object to a bucket in an existing project and reads it back.
-func libInProcessGCP(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP()))
+func libInProcessGCP(t *testing.T, ctx context.Context) { roundTripGCS(t, ctx) }
+
+func roundTripGCS(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(opts...)))
 	t.Cleanup(ts.Close)
 
 	if err := sdkconfig.EnsureGCPProject(ctx, sdkconfig.GCP(ts.URL+"/", ts.Client(), ""), inProcessGCP); err != nil {
@@ -377,8 +410,10 @@ func libInProcessGCP(t *testing.T, ctx context.Context) {
 
 // libInProcessOCI: NewOCI behind ociserver.New(ociserver.DriversFrom(p));
 // oci-go-sdk PutObject then GetObject returns the bytes.
-func libInProcessOCI(t *testing.T, ctx context.Context) {
-	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI())))
+func libInProcessOCI(t *testing.T, ctx context.Context) { roundTripObjectStorage(t, ctx) }
+
+func roundTripObjectStorage(t *testing.T, ctx context.Context, opts ...config.Option) {
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(NewOCI(opts...))))
 	t.Cleanup(ts.Close)
 
 	cfg, err := sdkconfig.OCI()
@@ -431,4 +466,182 @@ func libInProcessOCI(t *testing.T, ctx context.Context) {
 	defer out.Content.Close()
 
 	wantInProcessBody(t, "oci", out.Content)
+}
+
+// callSpy records the cloud and operation of every call it sees and lets the
+// call through.
+type callSpy struct {
+	mu    sync.Mutex
+	calls []config.Call
+}
+
+func (s *callSpy) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	s.mu.Lock()
+	s.calls = append(s.calls, config.Call{Op: c.Op, Cloud: c.Cloud})
+	s.mu.Unlock()
+
+	return next(ctx)
+}
+
+func (s *callSpy) count(cloud string, op config.Op) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := 0
+
+	for _, c := range s.calls {
+		if c.Cloud == cloud && c.Op == op {
+			n++
+		}
+	}
+
+	return n
+}
+
+func (s *callSpy) operations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]string, 0, len(s.calls))
+	for _, c := range s.calls {
+		out = append(out, c.Native+"."+c.Operation)
+	}
+
+	return out
+}
+
+// libInterceptorSeesSDKCall is C05: an interceptor set with
+// config.WithInterceptors on a library provider sees the upload a real SDK
+// sends through the wire server, once, labeled with the cloud, the storage
+// capability, the native service and the provider method the upload handler
+// calls.
+func libInterceptorSeesSDKCall(t *testing.T, ctx context.Context) {
+	rows := []struct {
+		cloud, native, op string
+		roundTrip         func(t *testing.T, ctx context.Context, opts ...config.Option)
+	}{
+		{"aws", "s3", "PutObject", roundTripS3},
+		{"azure", "blobstorage", "PutBlockBlob", roundTripBlob},
+		{"gcp", "gcs", "PutObjectGCS", roundTripGCS},
+		{"oci", "objectstorage", "PutObjectWith", roundTripObjectStorage},
+	}
+
+	for _, r := range rows {
+		t.Run(r.cloud, func(t *testing.T) {
+			spy := &callSpy{}
+			r.roundTrip(t, ctx, config.WithInterceptors(spy))
+
+			want := config.Op{Service: "storage", Native: r.native, Operation: r.op, CanFail: true}
+			if n := spy.count(r.cloud, want); n != 1 {
+				t.Fatalf("interceptor saw %+v on %s %d times, want 1; it saw %v", want, r.cloud, n, spy.operations())
+			}
+		})
+	}
+}
+
+// libRecorderAndInjectOnProvider is the other half of C05: with a recorder and
+// an injector on one provider, in either order, a real SDK gets the injected
+// error, the recorder holds that call with it, and the next call goes through.
+func libRecorderAndInjectOnProvider(t *testing.T, ctx context.Context) {
+	for _, order := range []string{"recorder-first", "inject-first"} {
+		t.Run(order, func(t *testing.T) {
+			rec := recorder.New(config.RealClock{})
+			inj := inject.NewInjector()
+			injected := cerrors.New(cerrors.Unavailable, "injected outage")
+
+			chain := []config.Interceptor{rec, inj}
+			if order == "inject-first" {
+				slices.Reverse(chain)
+			}
+
+			inj.Set(inject.Rule{Cloud: "aws", Native: "s3", Operation: "CreateBucketWithOptions"}, injected, inject.NewCountdown(1))
+
+			ts := httptest.NewServer(awsserver.NewFromProvider(NewAWS(config.WithInterceptors(chain...))))
+			defer ts.Close()
+
+			cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
+			cfg.HTTPClient = ts.Client()
+			c := s3.NewFromConfig(cfg, func(o *s3.Options) {
+				o.UsePathStyle = true
+				o.RetryMaxAttempts = 1
+			})
+			in := &s3.CreateBucketInput{Bucket: aws.String(inProcessBucket)}
+
+			if _, err := c.CreateBucket(ctx, in); err == nil {
+				t.Fatal("CreateBucket with an error injected succeeded")
+			}
+
+			if _, err := c.CreateBucket(ctx, in); err != nil {
+				t.Fatalf("CreateBucket after the injected error: %v", err)
+			}
+
+			calls := rec.CallsFor("storage", "CreateBucketWithOptions")
+			if len(calls) != 2 || !errors.Is(calls[0].Error, injected) || calls[1].Error != nil {
+				t.Fatalf("recorded CreateBucketWithOptions calls = %+v, want the injected error, then a success", calls)
+			}
+		})
+	}
+}
+
+// libGen2ProviderClock: the times of a 2nd gen function and of its operation
+// come from the clock of the provider.
+func libGen2ProviderClock(t *testing.T, ctx context.Context) {
+	const (
+		parent = "projects/p/locations/us-central1"
+		want   = "2030-01-02T03:04:05Z"
+	)
+
+	at, err := time.Parse(time.RFC3339, want)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts := httptest.NewServer(gcpserver.NewFromProvider(NewGCP(config.WithGCPProjects("p"), config.WithClock(config.NewFakeClock(at)))))
+	t.Cleanup(ts.Close)
+
+	c, err := functions.NewFunctionRESTClient(ctx, sdkconfig.GCP(ts.URL, ts.Client(), "")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = c.Close() })
+
+	servetest.Expect(t, nil, "gen2 function times", func() error {
+		op, err := c.CreateFunction(ctx, &functionspb.CreateFunctionRequest{
+			Parent: parent, FunctionId: "clock",
+			Function: &functionspb.Function{BuildConfig: &functionspb.BuildConfig{Runtime: "go121", EntryPoint: "F"}},
+		})
+		if err != nil {
+			return err
+		}
+
+		if _, err = op.Wait(ctx); err != nil {
+			return err
+		}
+
+		meta, err := op.Metadata()
+		if err != nil {
+			return err
+		}
+
+		fn, err := c.GetFunction(ctx, &functionspb.GetFunctionRequest{Name: parent + "/functions/clock"})
+		if err != nil {
+			return err
+		}
+
+		for _, got := range []struct {
+			field string
+			at    time.Time
+		}{
+			{"updateTime", fn.GetUpdateTime().AsTime()},
+			{"createTime", fn.GetCreateTime().AsTime()},
+			{"operation createTime", meta.GetCreateTime().AsTime()},
+		} {
+			if !got.at.Equal(at) {
+				return fmt.Errorf("%s %s, want %s", got.field, got.at.Format(time.RFC3339), want)
+			}
+		}
+
+		return nil
+	})
 }

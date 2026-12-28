@@ -21,6 +21,7 @@ import (
 // overlay was keyed by the request-path casing, so it also missed.
 func TestVMResourceGroupCaseInsensitive(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -110,6 +111,7 @@ func TestVMResourceGroupCaseInsensitive(t *testing.T) {
 // getScaleSet compared the name with an exact "==", spuriously 404ing.
 func TestScaleSetResourceNameCaseInsensitive(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

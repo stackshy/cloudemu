@@ -48,7 +48,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // getService handles GET .../services/{id}.
@@ -115,33 +115,13 @@ func (h *Handler) patchService(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // deleteService handles DELETE .../services/{id}. The operation completes inline
 // with no response.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteService(r.Context(), rt.project, rt.location, rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

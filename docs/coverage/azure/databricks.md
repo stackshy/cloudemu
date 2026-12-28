@@ -83,6 +83,30 @@ ARMResources is the extended Microsoft.Databricks ARM surface (issue #209).
 | `PutPrivateEndpointConnection` | Private endpoint connections (workspaces/{w}/privateEndpointConnections). |
 | `UpdateAccessConnector` |  |
 
+### CurrentUsers
+
+CurrentUsers says who the caller of a workspace is.
+
+| Operation | Description |
+| --- | --- |
+| `CurrentUser` | CurrentUser returns the caller as a user of a workspace. |
+
+### DBFS
+
+DBFS is the Databricks file system of a workspace. Paths are absolute, and
+
+| Operation | Description |
+| --- | --- |
+| `AppendDBFSStream` |  |
+| `CloseDBFSStream` |  |
+| `DeleteDBFS` |  |
+| `GetDBFSStatus` |  |
+| `ListDBFS` | ListDBFS lists what is directly in a directory, or the one file at path. |
+| `MakeDBFSDirs` | MakeDBFSDirs creates a directory with its missing parents. |
+| `OpenDBFSStream` | OpenDBFSStream starts an upload in blocks. The file appears when the |
+| `PutDBFSFile` | PutDBFSFile writes a file and creates its missing parents. |
+| `ReadDBFSFile` | ReadDBFSFile returns up to length bytes from offset, or the rest of the |
+
 ### Databricks
 
 Databricks is the interface that workspace service implementations must
@@ -113,6 +137,200 @@ Databricks is the interface that workspace service implementations must
 | `PutPrivateEndpointConnection` | Private endpoint connections (workspaces/{w}/privateEndpointConnections). |
 | `UpdateAccessConnector` |  |
 | `UpdateWorkspaceTags` |  |
+
+### GitCredentials
+
+GitCredentials is the Git credentials of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateGitCredential` |  |
+| `DeleteGitCredential` |  |
+| `GetGitCredential` |  |
+| `ListGitCredentials` |  |
+| `UpdateGitCredential` | UpdateGitCredential replaces the provider and the user name. |
+
+### Identities
+
+Identities holds the users, groups and service principals of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreatePrincipal` |  |
+| `DeletePrincipal` |  |
+| `GetPrincipal` |  |
+| `ListPrincipals` |  |
+| `PatchPrincipal` | PatchPrincipal applies every change or none. |
+| `ReplacePrincipal` | ReplacePrincipal overwrites everything but the id and the groups. |
+
+### Metastores
+
+Metastores manages the Unity Catalog metastores of the account and which
+
+| Operation | Description |
+| --- | --- |
+| `AssignMetastore` | AssignMetastore gives the target workspace a metastore of its region, in |
+| `CreateMetastore` | CreateMetastore makes the metastore of a region, by default the region of |
+| `CurrentMetastore` | CurrentMetastore returns the assignment of the calling workspace, and |
+| `DeleteMetastore` | DeleteMetastore deletes a metastore and unassigns its workspaces. One that |
+| `GetMetastore` |  |
+| `ListMetastores` |  |
+| `MetastoreSummary` |  |
+| `UnassignMetastore` |  |
+| `UpdateMetastore` |  |
+
+### Pipelines
+
+Pipelines holds the Delta Live Tables pipelines of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreatePipeline` |  |
+| `DeletePipeline` |  |
+| `EditPipeline` | EditPipeline replaces the whole spec. |
+| `GetPipeline` |  |
+| `ListPipelines` |  |
+| `StartPipelineUpdate` |  |
+| `StopPipeline` |  |
+
+### QueryHistory
+
+QueryHistory is the SQL statements that ran in a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `ListSQLQueries` |  |
+
+### Repos
+
+Repos is the Git folders of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateRepo` |  |
+| `DeleteRepo` |  |
+| `GetRepo` |  |
+| `ListRepos` | ListRepos lists the repos in path order. |
+| `UpdateRepo` | UpdateRepo checks out a branch or a tag and returns the repo. |
+
+### SQLWarehouses
+
+SQLWarehouses is the SQL warehouses of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateSQLWarehouse` | CreateSQLWarehouse creates a warehouse that runs at once. |
+| `DeleteSQLWarehouse` |  |
+| `EditSQLWarehouse` |  |
+| `GetSQLWarehouse` |  |
+| `ListSQLWarehouses` |  |
+| `StartSQLWarehouse` |  |
+| `StopSQLWarehouse` |  |
+
+### Secrets
+
+Secrets is the secret scopes of a workspace with their secrets and ACLs.
+
+| Operation | Description |
+| --- | --- |
+| `CreateSecretScope` |  |
+| `DeleteSecret` |  |
+| `DeleteSecretACL` |  |
+| `DeleteSecretScope` | DeleteSecretScope deletes a scope with its secrets and ACLs. |
+| `GetSecret` |  |
+| `GetSecretACL` |  |
+| `ListSecretACLs` |  |
+| `ListSecretScopes` |  |
+| `ListSecrets` |  |
+| `PutSecret` | PutSecret creates a secret or replaces its value. |
+| `PutSecretACL` | PutSecretACL creates the ACL of a principal or replaces its permission. |
+
+### ServingEndpoints
+
+ServingEndpoints holds the model serving endpoints of a workspace, by name.
+
+| Operation | Description |
+| --- | --- |
+| `CreateServingEndpoint` |  |
+| `DeleteServingEndpoint` |  |
+| `GetServingEndpoint` |  |
+| `ListServingEndpoints` |  |
+| `PatchServingTags` | PatchServingTags sets and removes tags and returns the ones left. |
+| `UpdateServingConfig` | UpdateServingConfig replaces what the endpoint serves. |
+
+### Tokens
+
+Tokens is the personal access tokens of a workspace.
+
+| Operation | Description |
+| --- | --- |
+| `CreateToken` | CreateToken returns a new token with its value, which no later call |
+| `DeleteToken` |  |
+| `ListTokens` |  |
+
+### UCStorage
+
+UCStorage manages the storage credentials, external locations and volumes of
+
+| Operation | Description |
+| --- | --- |
+| `CreateExternalLocation` |  |
+| `CreateStorageCredential` |  |
+| `CreateVolume` |  |
+| `DeleteExternalLocation` |  |
+| `DeleteStorageCredential` | DeleteStorageCredential deletes a credential. One that external locations |
+| `DeleteVolume` |  |
+| `GetExternalLocation` |  |
+| `GetStorageCredential` |  |
+| `GetVolume` |  |
+| `ListExternalLocations` |  |
+| `ListStorageCredentials` |  |
+| `ListVolumes` | ListVolumes lists the volumes of a catalog and schema; "" is any. |
+| `UpdateExternalLocation` |  |
+| `UpdateStorageCredential` |  |
+| `UpdateVolume` |  |
+
+### UnityCatalogs
+
+UnityCatalogs manages the catalogs, schemas and tables of the metastore that
+
+| Operation | Description |
+| --- | --- |
+| `CreateCatalog` | CreateCatalog also makes the catalog's schema "default". |
+| `CreateSchema` |  |
+| `CreateTable` |  |
+| `DeleteCatalog` | DeleteCatalog deletes a catalog. One that has schemas is |
+| `DeleteSchema` | DeleteSchema deletes a schema. One that has tables or volumes is |
+| `DeleteTable` |  |
+| `GetCatalog` |  |
+| `GetSchema` |  |
+| `GetTable` |  |
+| `ListCatalogs` |  |
+| `ListSchemas` | ListSchemas lists the schemas of a catalog, or all for "". |
+| `ListTables` | ListTables lists the tables of a catalog and schema; "" is any. |
+| `UpdateCatalog` |  |
+| `UpdateSchema` |  |
+
+### WorkspaceFiles
+
+WorkspaceFiles is the tree of notebooks, files and directories of a
+
+| Operation | Description |
+| --- | --- |
+| `DeleteWorkspaceObject` |  |
+| `ExportWorkspaceObject` | ExportWorkspaceObject returns the content of a notebook or a file. |
+| `GetWorkspaceObject` |  |
+| `ImportWorkspaceObject` |  |
+| `ListWorkspaceObjects` | ListWorkspaceObjects lists what is directly in a directory. |
+| `MakeWorkspaceDirs` | MakeWorkspaceDirs creates a directory with its missing parents. |
+
+### WorkspaceResolver
+
+WorkspaceResolver finds the workspace a data-plane request belongs to.
+
+| Operation | Description |
+| --- | --- |
+| `ResolveWorkspace` | ResolveWorkspace returns the workspace id the DataPlane methods take. |
 
 ## Not in scope
 

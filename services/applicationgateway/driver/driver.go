@@ -70,6 +70,8 @@ const (
 // replace: a child or top-level property absent from the payload is dropped,
 // matching ARM's PUT semantics. An empty resourceGroup on List means
 // subscription-wide.
+//
+//cloudemu:primary
 type AzureApplicationGateways interface {
 	// CreateOrUpdateAzureApplicationGateway stores gw as a full replace and
 	// reports whether it did not previously exist (created==true → HTTP 201, else

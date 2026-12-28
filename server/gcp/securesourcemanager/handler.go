@@ -27,19 +27,17 @@
 //
 // Location-scoped operations: Secure Source Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls.
+// poller owns. This handler never claims them.
 //
 // # Path collisions on /instances AND /repositories
 //
 // BOTH collections share their path grammar with other GCP services on the same
-// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server, and
-// a client pointed at it via a custom endpoint sends the emulator's own host,
-// not the API host, so the services CANNOT be told apart by URL or Host alone.
-// They are disambiguated by content and ownership, the pattern Filestore already
-// uses to coexist with Memorystore: the greedy fall-through service claims
-// everything not claimed by a selective handler registered ahead of it:
+// /v1/ base path. CloudEmu collapses every GCP service onto one HTTP server,
+// and a client pointed at it via a custom endpoint sends the emulator's own
+// host, not the API host, so the services CANNOT be told apart by URL or Host
+// alone. They are disambiguated by content and ownership, the pattern Filestore
+// already uses to coexist with Memorystore: the greedy fall-through service
+// claims everything not claimed by a selective handler registered ahead of it:
 //
 //   - /instances collides with Filestore (file.googleapis.com) and Memorystore
 //     for Redis (redis.googleapis.com), the greedy fall-through. A create is
@@ -66,8 +64,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -79,7 +76,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	instancesColl    = "instances"
 	repositoriesColl = "repositories"
 	branchRulesColl  = "branchRules"
@@ -129,27 +125,17 @@ type collection struct {
 type Handler struct {
 	db ssmdriver.SecureSourceManager
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
 	// iam stores instance and repository IAM policies keyed by resource name.
 	iam gcpiam.Store
 }
 
 // New returns a Secure Source Manager handler backed by db.
 func New(db ssmdriver.SecureSourceManager) *Handler {
-	return &Handler{db: db, iam: resourceiam.New()}
+	return &Handler{db: db}
 }
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // collections binds the two resource collections to h's driver method values,
 // keyed by their path segment.
@@ -180,15 +166,15 @@ func (h *Handler) deleteRepository(ctx context.Context, project, location, id st
 type route struct {
 	project  string
 	location string
-	resource string // "instances" | "repositories" | "operations" | "branchRules"
+	resource string // "instances" | "repositories" | "branchRules"
 	repo     string // parent repository id; branchRules only
-	name     string // resource id or operation id; empty for the collection
+	name     string // resource id; empty for the collection
 	verb     string // IAM colon verb on the resource (getIamPolicy, ...)
 }
 
 // parseRoute extracts the components of a Secure Source Manager v1 path. It
-// recognizes only the instances, repositories, and operations resources under a
-// locations scope.
+// recognizes only the instances and repositories resources under a locations
+// scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -234,24 +220,21 @@ func parseBranchRuleRoute(project, location string, rest []string) (route, bool)
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
-	return seg == instancesColl || seg == repositoriesColl || seg == operationsSeg
+	return seg == instancesColl || seg == repositoriesColl
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{instances|repositories|
-// operations}[/…] paths. Operations are claimed only when this handler has no
-// shared LRO registry (a standalone package server); in an assembled server the
-// shared poller owns them. Both instances (shared with Filestore/Memorystore)
-// and repositories (shared with Artifact Registry) are claimed selectively by
-// content (create) and ownership (item/list): see the package doc.
-func (h *Handler) Matches(r *http.Request) bool {
+// claims accepts /v1/projects/{p}/locations/{l}/{instances|repositories}[/…]
+// paths. The shared poller (server/gcp/lro) serves the operations. Both
+// instances (shared with Filestore/Memorystore) and repositories (shared with
+// Artifact Registry) are claimed selectively by content (create) and ownership
+// (item/list): see the package doc.
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	switch rt.resource {
-	case operationsSeg:
-		return h.ops == nil
 	case branchRulesColl:
 		return !sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform)
 	case repositoriesColl:
@@ -269,6 +252,15 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the instances and repositories, shared with other services.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		sharedpath.Shared(instancesColl).Choose(sharedpath.SecureSourceManager, h.claims),
+		sharedpath.Shared(repositoriesColl).Choose(sharedpath.SecureSourceManager, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.SecureSourceManager, h.claims),
+	})
+}
+
 // matchesRepository claims only genuinely-Secure-Source-Manager traffic on the
 // /repositories path it shares with Artifact Registry (the greedy fall-through
 // registered after it): an item request only when this store owns the
@@ -277,31 +269,17 @@ func (h *Handler) Matches(r *http.Request) bool {
 // `instance` reference (an Artifact Registry repository has none).
 func (h *Handler) matchesRepository(r *http.Request, rt route) bool {
 	if rt.name != "" {
-		return h.ownsRepository(r.Context(), rt.project, rt.location, rt.name)
+		return h.db.OwnsRepository(rt.project, rt.location, rt.name)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
 		return bodyHasInstanceRef(r)
 	case http.MethodGet:
-		return h.ownsAnyRepositoryIn(r.Context(), rt.project, rt.location)
+		return h.db.HasRepositories(rt.project, rt.location)
 	default:
 		return false
 	}
-}
-
-// ownsRepository reports whether this store holds the named repository.
-func (h *Handler) ownsRepository(ctx context.Context, project, location, id string) bool {
-	_, err := h.db.GetRepository(ctx, project, location, id)
-
-	return err == nil
-}
-
-// ownsAnyRepositoryIn reports whether this store holds any repository in scope.
-func (h *Handler) ownsAnyRepositoryIn(ctx context.Context, project, location string) bool {
-	list, err := h.db.ListRepositories(ctx, project, location)
-
-	return err == nil && len(list) > 0
 }
 
 // bodyHasInstanceRef reports whether a POST /repositories body carries a
@@ -338,31 +316,17 @@ func bodyHasInstanceRef(r *http.Request) bool {
 // Filestore or Memorystore signal.
 func (h *Handler) matchesInstance(r *http.Request, rt route) bool {
 	if rt.name != "" {
-		return h.ownsInstance(r.Context(), rt.project, rt.location, rt.name)
+		return h.db.OwnsInstance(rt.project, rt.location, rt.name)
 	}
 
 	switch r.Method {
 	case http.MethodPost:
 		return bodyLooksLikeSSMInstance(r)
 	case http.MethodGet:
-		return h.ownsAnyInstanceIn(r.Context(), rt.project, rt.location)
+		return h.db.HasInstances(rt.project, rt.location)
 	default:
 		return false
 	}
-}
-
-// ownsInstance reports whether this store holds the named instance.
-func (h *Handler) ownsInstance(ctx context.Context, project, location, id string) bool {
-	_, err := h.db.GetInstance(ctx, project, location, id)
-
-	return err == nil
-}
-
-// ownsAnyInstanceIn reports whether this store holds any instance in the scope.
-func (h *Handler) ownsAnyInstanceIn(ctx context.Context, project, location string) bool {
-	list, err := h.db.ListInstances(ctx, project, location)
-
-	return err == nil && len(list) > 0
 }
 
 // bodyLooksLikeSSMInstance reports whether a POST /instances body is a Secure
@@ -407,11 +371,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secure Source Manager path")
-		return
-	}
-
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
 		return
 	}
 

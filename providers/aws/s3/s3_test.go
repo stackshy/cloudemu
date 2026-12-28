@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
-	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -744,47 +742,6 @@ func TestBucketVersioning(t *testing.T) {
 	})
 }
 
-func TestS3MetricsEmission(t *testing.T) {
-	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
-	m := New(opts)
-	ctx := context.Background()
-
-	cw := cloudwatch.New(opts)
-	m.SetMonitoring(cw)
-	_ = m.CreateBucket(ctx, "bkt")
-
-	t.Run("PutObject emits metrics", func(t *testing.T) {
-		err := m.PutObject(ctx, "bkt", "key", []byte("hello"), "text/plain", nil)
-		requireNoError(t, err)
-
-		result, err := cw.GetMetricData(ctx, monitoringGetInput("PutRequests", "bkt", fc))
-		requireNoError(t, err)
-		assertEqual(t, true, len(result.Values) > 0)
-	})
-
-	t.Run("GetObject emits metrics", func(t *testing.T) {
-		_, err := m.GetObject(ctx, "bkt", "key")
-		requireNoError(t, err)
-
-		result, err := cw.GetMetricData(ctx, monitoringGetInput("GetRequests", "bkt", fc))
-		requireNoError(t, err)
-		assertEqual(t, true, len(result.Values) > 0)
-	})
-}
-
-func monitoringGetInput(metricName, bucket string, fc *config.FakeClock) mondriver.GetMetricInput {
-	return mondriver.GetMetricInput{
-		Namespace:  "AWS/S3",
-		MetricName: metricName,
-		Dimensions: map[string]string{"BucketName": bucket},
-		StartTime:  fc.Now().Add(-1 * time.Hour),
-		EndTime:    fc.Now().Add(1 * time.Hour),
-		Period:     60,
-		Stat:       "Sum",
-	}
-}
-
 func TestCompleteMultipartUploadPartsValidation(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -838,35 +795,6 @@ func TestCompleteMultipartUploadPartsValidation(t *testing.T) {
 		})
 		assertError(t, err, true)
 	})
-}
-
-func TestCopyObjectMetrics(t *testing.T) {
-	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
-	m := New(opts)
-	ctx := context.Background()
-
-	cw := cloudwatch.New(opts)
-	m.SetMonitoring(cw)
-
-	_ = m.CreateBucket(ctx, "src-bkt")
-	_ = m.CreateBucket(ctx, "dst-bkt")
-	_ = m.PutObject(ctx, "src-bkt", "file.txt", []byte("data"), "text/plain", nil)
-
-	err := m.CopyObject(ctx, "dst-bkt", "copy.txt", driver.CopySource{Bucket: "src-bkt", Key: "file.txt"})
-	requireNoError(t, err)
-
-	result, err := cw.GetMetricData(ctx, mondriver.GetMetricInput{
-		Namespace:  "AWS/S3",
-		MetricName: "AllRequests",
-		Dimensions: map[string]string{"BucketName": "dst-bkt"},
-		StartTime:  fc.Now().Add(-1 * time.Hour),
-		EndTime:    fc.Now().Add(1 * time.Hour),
-		Period:     60,
-		Stat:       "Sum",
-	})
-	requireNoError(t, err)
-	assertEqual(t, true, len(result.Values) > 0)
 }
 
 func TestBucketPolicy(t *testing.T) {

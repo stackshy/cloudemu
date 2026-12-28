@@ -30,6 +30,7 @@ func DriversFrom(p *ociprovider.Provider) Drivers {
 		// K8sAPI is left nil; injected by the caller when a shared cluster is desired.
 		K8sAPI:            nil,
 		ResourceDiscovery: p.ResourceDiscovery,
+		Operations:        p.Operations,
 		TenancyOCID:       p.TenancyOCID,
 		CompartmentID:     p.CompartmentID,
 		Realm:             p.Realm,

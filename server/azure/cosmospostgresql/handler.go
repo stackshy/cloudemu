@@ -12,10 +12,9 @@ package cosmospostgresql
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 )
@@ -30,31 +29,9 @@ func New(db cpgdriver.CosmosPostgreSQL) *Handler {
 	return &Handler{db: db}
 }
 
-// PurgeResourceGroup deletes every cluster in the resource group, with its
-// nodes, roles, firewall rules and configurations, backing the resource-group
-// cascade. Clusters record only their resource group (single estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	clusters, err := h.db.ListClustersByResourceGroup(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-
-	for i := range clusters {
-		if err := h.db.DeleteCluster(ctx, clusters[i].ResourceGroup, clusters[i].Name); err != nil &&
-			!cerrors.IsNotFound(err) {
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
-}
-
-// Matches claims ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths, the
-// subscription-scoped checkNameAvailability path, and the
-// locations/operationStatuses paths its long-running actions poll.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths and the
+// subscription-scoped checkNameAvailability path.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -64,14 +41,12 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	switch rp.ResourceType {
-	case resourceType, resourceCheckName:
-		return true
-	case resourceLocations:
-		return rp.SubResource == subOperationStatuses
-	default:
-		return false
-	}
+	return rp.ResourceType == resourceType || rp.ResourceType == resourceCheckName
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, resourceCheckName)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -83,8 +58,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch rp.ResourceType {
-	case resourceLocations:
-		h.operationStatus(w, r)
 	case resourceCheckName:
 		h.checkNameAvailability(w, r)
 	case resourceType:

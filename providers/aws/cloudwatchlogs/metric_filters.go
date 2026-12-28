@@ -308,8 +308,8 @@ func (m *Mock) trackPeriod(key string, now time.Time, matched, hasDefault bool) 
 func metricFilterData(
 	mf *driver.MetricFilterInfo, events []driver.LogEvent, now time.Time,
 ) (data []mondriver.MetricDatum, matched bool) {
-	// Patterns are validated when the filter is put; one that no longer
-	// parses (restored from an older snapshot) emits nothing.
+	// Patterns are validated when the filter is put. Restore does not check
+	// them again, so one that does not parse emits nothing.
 	pattern, err := filterpattern.Parse(mf.FilterPattern)
 	if err != nil {
 		return nil, false

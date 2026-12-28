@@ -41,9 +41,9 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aks/driver"
 )
 
 const providerName = "Microsoft.ContainerService"
@@ -51,28 +51,28 @@ const providerName = "Microsoft.ContainerService"
 // Backend is the minimal AKS surface the handler needs. *aks.Mock satisfies
 // it; tests can swap a fake by satisfying the same methods.
 type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input aks.ClusterInput) (*aks.ManagedCluster, error)
-	GetCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*aks.ManagedCluster, error)
+	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error)
+	GetCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
+	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*driver.ManagedCluster, error)
 	DeleteCluster(ctx context.Context, rg, name string) error
-	ListClustersByResourceGroup(ctx context.Context, rg string) ([]aks.ManagedCluster, error)
-	ListClusters(ctx context.Context) ([]aks.ManagedCluster, error)
+	ListClustersByResourceGroup(ctx context.Context, rg string) ([]driver.ManagedCluster, error)
+	ListClusters(ctx context.Context) ([]driver.ManagedCluster, error)
 	RotateClusterCertificates(ctx context.Context, rg, name string) error
 
-	StartCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
-	StopCluster(ctx context.Context, rg, name string) (*aks.ManagedCluster, error)
+	StartCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
+	StopCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
 
-	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in aks.AgentPoolInput) (*aks.AgentPool, error)
-	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*aks.AgentPool, error)
+	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in driver.AgentPoolInput) (*driver.AgentPool, error)
+	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*driver.AgentPool, error)
 	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
-	ListAgentPools(ctx context.Context, rg, cluster string) ([]aks.AgentPool, error)
+	ListAgentPools(ctx context.Context, rg, cluster string) ([]driver.AgentPool, error)
 
 	CreateOrUpdateMaintenanceConfig(
 		ctx context.Context, rg, cluster, name string, props map[string]any,
-	) (*aks.MaintenanceConfig, error)
-	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*aks.MaintenanceConfig, error)
+	) (*driver.MaintenanceConfig, error)
+	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*driver.MaintenanceConfig, error)
 	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
-	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]aks.MaintenanceConfig, error)
+	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
 
 	Kubeconfig(rg, name string) []byte
 }
@@ -87,30 +87,11 @@ func New(be Backend) *Handler {
 	return &Handler{be: be}
 }
 
-// rgPurger is the optional capability *aks.Mock exposes for the
-// resource-group delete cascade.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every managed cluster, with its agent pools and
-// maintenance configurations, in the resource group, backing the
-// resource-group cascade delete. A backend without the capability is reported
-// as an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.be.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "aks backend %T cannot purge a resource group", h.be)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
-// Matches returns true for ARM Microsoft.ContainerService managedClusters
-// paths, plus the locations/operationStatuses paths start/stop cluster poll.
+// claims returns true for ARM Microsoft.ContainerService managedClusters
+// paths.
 // AKS uses a mix of "managedClusters" and "managedclusters" in URL templates
 // across SDK operations, so the match is case-insensitive on the resource type.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -120,12 +101,12 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) &&
-		strings.EqualFold(rp.SubResource, subOperationStatuses) {
-		return true
-	}
-
 	return strings.EqualFold(rp.ResourceType, resourceTypeManagedClusters)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceTypeManagedClusters)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -133,12 +114,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	// LRO status poll for start/stop: .../locations/{loc}/operationStatuses/{id}.
-	if strings.EqualFold(rp.ResourceType, resourceTypeLocations) {
-		h.operationStatus(w, r)
 		return
 	}
 

@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -22,8 +23,8 @@ import (
 // settles, and a follow-up Get must report NotFound. Before the fix serveScaleSet
 // answered DELETE with 501 NotImplemented.
 func TestSDKVMSSDelete(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, ResourceGroups: cloudP.ResourceGroups})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -52,11 +53,11 @@ func TestSDKVMSSDelete(t *testing.T) {
 }
 
 // TestSDKVMSSResourceGroupCascade asserts a scale set does not survive its
-// resource group: deleting the RG cascades into the VM handler's
-// PurgeResourceGroup, which now tears down scale sets too.
+// resource group: deleting the RG cascades into the compute
+// service, which deletes scale sets too.
 func TestSDKVMSSResourceGroupCascade(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, ResourceGroups: cloudP.ResourceGroups})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

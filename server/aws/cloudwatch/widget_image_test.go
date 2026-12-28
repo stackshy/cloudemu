@@ -35,9 +35,9 @@ func newWidgetServer(t *testing.T, seedMetrics int) *httptest.Server {
 	p := cwprovider.New(config.NewOptions())
 	now := time.Now().UTC()
 
-	var data []mondriver.MetricDatum
-
 	for i := 0; i < seedMetrics; i++ {
+		var data []mondriver.MetricDatum
+
 		for k := 0; k < 6; k++ {
 			data = append(data, mondriver.MetricDatum{
 				Namespace: "W/App", MetricName: "Load", Value: float64(10*k + i%7),
@@ -45,10 +45,10 @@ func newWidgetServer(t *testing.T, seedMetrics int) *httptest.Server {
 				Timestamp:  now.Add(-time.Duration(k) * 10 * time.Minute),
 			})
 		}
-	}
 
-	if err := p.PutMetricData(context.Background(), data); err != nil {
-		t.Fatalf("seed: %v", err)
+		if err := p.PutMetricData(context.Background(), data); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
 	}
 
 	ts := httptest.NewServer(cwserver.New(p))

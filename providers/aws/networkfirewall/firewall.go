@@ -211,15 +211,9 @@ func (m *Mock) ListFirewalls(_ context.Context, vpcIDs []string, opts nfdriver.L
 		}
 	}
 
-	var matched []*nfdriver.Firewall
-
-	for _, f := range m.firewalls.SortedValues() {
-		if len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...) {
-			matched = append(matched, f)
-		}
-	}
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := listStore(m.firewalls, opts, func(f *nfdriver.Firewall) bool {
+		return len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...)
+	})
 	if err != nil {
 		return nil, "", err
 	}
@@ -268,18 +262,27 @@ func (m *Mock) mutateFirewall(name, token string, change func(*nfdriver.Firewall
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	fw, err := m.firewallForUpdate(name, token)
-	if err != nil {
+	if _, err := m.firewallForUpdate(name, token); err != nil {
 		return nil, err
 	}
 
-	if err := change(fw); err != nil {
+	var out *nfdriver.Firewall
+
+	if _, err := m.firewalls.Mutate(name, func(p **nfdriver.Firewall) error {
+		fw := *p
+		if err := change(fw); err != nil {
+			return err
+		}
+
+		fw.UpdateToken = newToken()
+		out = m.outFirewall(fw)
+
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	fw.UpdateToken = newToken()
-
-	return m.outFirewall(fw), nil
+	return out, nil
 }
 
 func (m *Mock) firewallForUpdate(name, token string) (*nfdriver.Firewall, error) {

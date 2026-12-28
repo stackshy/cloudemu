@@ -58,6 +58,14 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 | `UpdateResponsePolicyRule` |  |
 | `ValidateRecordSet` | ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata |
 
+### RecordChangeBatcher
+
+RecordChangeBatcher applies a batch of record changes as one unit.
+
+| Operation | Description |
+| --- | --- |
+| `ApplyRecordChanges` | ApplyRecordChanges applies every change of the batch or none of them. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

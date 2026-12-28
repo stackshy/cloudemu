@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -49,7 +50,7 @@ func newDeletedVaultsClient(t *testing.T) *armkeyvault.VaultsClient {
 func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Server) {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(delSub)))))
 	t.Cleanup(ts.Close)
 
 	rgs, err := armresources.NewResourceGroupsClient(delSub, fakeCred{}, delARMOptions(ts))

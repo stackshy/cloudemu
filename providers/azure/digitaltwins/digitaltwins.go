@@ -27,15 +27,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.DigitalTwins"
-	// resourceType is the ARM resource type segment.
-	resourceType = "digitalTwinsInstances"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -50,59 +49,12 @@ const (
 	publicNetworkAccessEnabled = "Enabled"
 )
 
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a Digital Twins instance. Type is
-// one of SystemAssigned, UserAssigned or "SystemAssigned,UserAssigned".
-// PrincipalID and TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Instance is a stored Microsoft.DigitalTwins/digitalTwinsInstances resource.
-// Subscription, ResourceGroup and Name preserve the caller's casing; the
-// computed fields are minted at create and never regenerated on a read.
-type Instance struct {
-	Subscription        string            `json:"subscription"`
-	ResourceGroup       string            `json:"resourceGroup"`
-	Name                string            `json:"name"`
-	Location            string            `json:"location"`
-	Tags                map[string]string `json:"tags,omitempty"`
-	Identity            *Identity         `json:"identity,omitempty"`
-	PublicNetworkAccess string            `json:"publicNetworkAccess,omitempty"`
-
-	HostName          string `json:"hostName"`
-	ProvisioningState string `json:"provisioningState"`
-	CreatedTime       string `json:"createdTime,omitempty"`
-	LastUpdatedTime   string `json:"lastUpdatedTime,omitempty"`
-}
-
-// ARMID returns the fully-qualified ARM resource id, with the canonical
-// provider/type casing real Azure emits.
-func (i *Instance) ARMID() string {
-	return idgen.AzureID(i.Subscription, i.ResourceGroup, providerNamespace, resourceType, i.Name)
-}
-
-// Input carries the mutable fields of a create/update request.
-type Input struct {
-	Location            string
-	Tags                map[string]string
-	Identity            *Identity
-	PublicNetworkAccess string
-}
-
 // Mock is the in-memory backend for Digital Twins instances.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
-	store *memstore.Store[*Instance]
+	store *memstore.Store[*driver.Instance]
 
 	// clock stamps createdTime and lastUpdatedTime; a FakeClock makes those
 	// deterministic in tests.
@@ -112,18 +64,24 @@ type Mock struct {
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Digital Twins mock. The clock stamps the instance
 // timestamps; it falls back to the real clock when opts (or its clock) is nil.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	clock := config.Clock(config.RealClock{})
 	if opts != nil && opts.Clock != nil {
 		clock = opts.Clock
 	}
 
 	return &Mock{
-		store:    memstore.New[*Instance](),
+		writes:   writes,
+		store:    memstore.New[*driver.Instance](counted),
 		clock:    clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
@@ -131,7 +89,7 @@ func New(opts *config.Options) *Mock {
 
 // key is the case-insensitive store key for a resource.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new Digital Twins instance or updates an existing
@@ -139,9 +97,9 @@ func key(sub, rg, name string) string {
 // are minted once at create and preserved across updates, so they stay stable.
 // Location is immutable in real Azure and is preserved on update. It returns the
 // stored resource and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input) (Instance, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in driver.Input) (driver.Instance, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
-		return Instance{}, false, err
+		return driver.Instance{}, false, err
 	}
 
 	m.mu.Lock()
@@ -154,7 +112,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input)
 
 	now := m.clock.Now().UTC().Format(time.RFC3339Nano)
 
-	inst := Instance{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
+	inst := driver.Instance{Subscription: sub, ResourceGroup: rg, Name: name, Location: in.Location}
 	if existed {
 		inst = *existing
 	} else {
@@ -178,20 +136,22 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in Input)
 }
 
 // Get returns the resource, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Instance, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Instance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	inst, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Instance{}, cerrors.Newf(cerrors.NotFound, "digital twins instance %q not found", name)
+		return driver.Instance{}, cerrors.Newf(cerrors.NotFound, "digital twins instance %q not found", name)
 	}
 
 	return clone(inst), nil
 }
 
 // Delete removes the resource, reporting whether it existed.
-func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.DigitalTwins/digitalTwinsInstances", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -200,32 +160,32 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 
 // ListByResourceGroup returns every resource in the given resource group,
 // sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Instance, error) {
-	return m.filter(func(i *Instance) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Instance, error) {
+	return m.filter(func(i *driver.Instance) bool {
 		return strings.EqualFold(i.Subscription, sub) && strings.EqualFold(i.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every resource in the subscription, sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Instance, error) {
-	return m.filter(func(i *Instance) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Instance, error) {
+	return m.filter(func(i *driver.Instance) bool {
 		return strings.EqualFold(i.Subscription, sub)
 	}), nil
 }
 
 // DiscoverInstances returns every stored resource, for the inventory walk.
-func (m *Mock) DiscoverInstances(_ context.Context) ([]Instance, error) {
-	return m.filter(func(*Instance) bool { return true }), nil
+func (m *Mock) DiscoverInstances(_ context.Context) ([]driver.Instance, error) {
+	return m.filter(func(*driver.Instance) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every Digital Twins instance under sub/rg, so a
+// Purge deletes every Digital Twins instance under sub/rg, so a
 // resource-group delete cascades into its instances.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, inst := range m.store.All() {
-		if strings.EqualFold(inst.Subscription, sub) && strings.EqualFold(inst.ResourceGroup, rg) {
+		if strings.EqualFold(inst.Subscription, in.Subscription) && strings.EqualFold(inst.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}
@@ -234,11 +194,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the resources matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(*Instance) bool) []Instance {
+func (m *Mock) filter(pred func(*driver.Instance) bool) []driver.Instance {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Instance
+	var out []driver.Instance
 
 	for _, inst := range m.store.All() {
 		if pred(inst) {
@@ -266,23 +226,23 @@ func hostName(name, location string) string {
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -293,7 +253,7 @@ func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
 }
 
 // validate rejects a create/update with missing required fields.
-func validate(sub, rg, name string, in Input) error {
+func validate(sub, rg, name string, in driver.Input) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -309,7 +269,7 @@ func validate(sub, rg, name string, in Input) error {
 }
 
 // clone deep-copies a stored resource so callers never alias the backing store.
-func clone(i *Instance) Instance {
+func clone(i *driver.Instance) driver.Instance {
 	out := *i
 	out.Tags = maps.Clone(i.Tags)
 

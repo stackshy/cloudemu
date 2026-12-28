@@ -5,7 +5,7 @@ one PR to `development`. Read this before writing a service; it exists so
 seventeen independently-built services come out looking like one codebase.
 
 The foundation this builds on (`config` identity, `internal/idgen` OCIDs,
-`scope.Compartment`, `server/wire/ocirest`, `server/oci/workrequest`, the
+`scope.Compartment`, `server/wire/ocirest`, `internal/ociwork`, the
 `Provider` and `Drivers` bundles) is already on `development`. Do not modify it
 without saying so in your PR, because every other service depends on it.
 
@@ -32,7 +32,7 @@ capability too.
 | Layer | Path | Contains |
 |---|---|---|
 | Provider mock | `providers/oci/<service>/` | `Mock` over `memstore.Store[V]`, implements the driver; OCI-only value types |
-| Wire handler | `server/oci/<service>/` | `Matches`/`ServeHTTP`, speaks OCI REST; the `Extras` capability interface |
+| Wire handler | `server/oci/<service>/` | `Routes`/`ServeHTTP`, speaks OCI REST; the `Extras` capability interface |
 
 Start the mock with a compile-time interface check, as every other provider does:
 
@@ -114,7 +114,7 @@ Use `server/wire/ocirest` for everything that touches the response:
 | `DecodeJSON(w, r, &v)` | Request bodies. Returns false once it has written the 400 |
 | `RequireCompartmentID(w, r)` | The required list parameter |
 | `Limit(r)` / `Page(r)` / `SetNextPage(w, tok)` | Pagination. `Limit` caps at `MaxLimit` |
-| `SetWorkRequestID(w, id)` | Async mutations |
+| `AcceptWorkRequest(w, r)` | Async mutations |
 
 The write helpers take the `*http.Request` so they can echo the caller's
 `opc-request-id`, which SDKs and logs correlate on, and mint one only when the
@@ -128,34 +128,45 @@ across a compartment boundary.
 Do not verify request signatures. No provider in this repo authenticates, and
 the OCI SDK's signing is ignored the same way.
 
-### Matches
+### Routes
 
-Register the narrowest predicate that identifies your service. Handlers are
-evaluated in registration order and first match wins, so a broad `Matches` will
-silently swallow another service's traffic. If your paths overlap another
+Declare the narrowest routes that identify your service, by path template where
+one can say it. The router takes the most specific route, and building the
+server fails when two routes declare the same keys. A broad `Owns` predicate
+still swallows another service's traffic. If your paths overlap another
 service's, say so in the `Drivers` field comment. The GCP bundle
 does this for AlloyDB and GKE.
 
 ## Work requests
 
 Mutations that are asynchronous in real OCI return `202` with an
-`opc-work-request-id` header. Record one and stamp it:
+`opc-work-request-id` header. Mark the provider method and describe its work
+request; the interceptor chain records it once the call succeeds:
 
 ```go
-id := d.WorkRequests.Accept("CREATE_INSTANCE", compartmentID, workrequest.Resource{
-    EntityType: "instance",
-    ActionType: workrequest.ActionCreated,
-    Identifier: inst.ID,
-})
-ocirest.SetWorkRequestID(w, id)
+// CreateVolume creates a block volume.
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+
+func (m *Mock) createVolumeOperation(_ context.Context, _ driver.VolumeConfig, out *driver.VolumeInfo) (opdriver.Start, bool) {
+    return ociwork.Request(m.opts, "compute", m.Scope(out.ID).Compartment, "CREATE_VOLUME",
+        opdriver.Resource{Type: "volume", ID: out.ID, Action: ociwork.Created}), true
+}
+```
+
+Run `go generate ./...` after adding a marker. The handler only stamps the
+header:
+
+```go
+ocirest.AcceptWorkRequest(w, r)
 ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 ```
 
 Every CloudEmu mutation completes synchronously, so the request is already
 `SUCCEEDED` when the waiter first polls. The envelope exists to satisfy SDK
 waiters and to carry the created resource's OCID back to them. The shared
-poller is registered ahead of every service handler; do not serve
-`/workRequests` yourself.
+poller declares the `/workRequests` routes; do not serve them yourself.
 
 ## Metrics
 
@@ -192,7 +203,7 @@ Cover, at minimum:
 - Driver CRUD, including the not-found and already-exists paths
 - Compartment filtering: a resource in another compartment must not list
 - OCID shape for each resource type the service mints
-- Handler routing: what `Matches` claims and, importantly, what it does not
+- Handler routing: what the routes claim and, importantly, what they do not
 - The wire response for one success and one error per operation family
 
 An SDK-compat test using `github.com/oracle/oci-go-sdk` against

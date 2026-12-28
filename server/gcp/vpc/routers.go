@@ -82,32 +82,25 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if _, exists := h.routers.get(rp.Project, rp.ScopeName, req.Name); exists {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"router "+req.Name+" already exists")
-
+	if err := h.routers.checkFree(r.Context(), rp.Project, rp.ScopeName, req.Name, kindRouter); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
-		enrichRouter(body, rp, hostOf(r), req.Name, nil)); err != nil {
-		writeNetError(w, err, false)
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, req.Name,
+		enrichRouter(body, rp, hostOf(r), req.Name)); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	body, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"router "+rp.ResourceName+" not found")
-
+	body, err := h.routers.get(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName)
+	if err != nil {
+		writeLookupError(w, err, kindRouter, rp.ResourceName)
 		return
 	}
 
@@ -116,7 +109,13 @@ func (h *Handler) getRouter(w http.ResponseWriter, r *http.Request, rp gcprest.R
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listRouters(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	page, next, ok := gcplist.FilterPage(w, r, h.routers.list(rp.Project, rp.ScopeName), rawName)
+	bodies, err := h.routers.list(r.Context(), rp.Project, rp.ScopeName)
+	if err != nil {
+		writeNetError(w, err)
+		return
+	}
+
+	page, next, ok := gcplist.FilterPage(w, r, bodies, rawName)
 	if !ok {
 		return
 	}
@@ -141,11 +140,9 @@ func (h *Handler) listRouters(w http.ResponseWriter, r *http.Request, rp gcprest
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	prior, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"router "+rp.ResourceName+" not found")
-
+	prior, err := h.routers.get(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName)
+	if err != nil {
+		writeLookupError(w, err, kindRouter, rp.ResourceName)
 		return
 	}
 
@@ -154,26 +151,23 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName, prior)); err != nil {
-		writeNetError(w, err, false)
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName,
+		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName)); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "patch")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // updateRouter serves routers.update (PUT): the body replaces the stored
-// router, so a field it omits is cleared. The creation timestamp survives.
+// router, so a field it omits is cleared. The provider keeps the creation
+// timestamp.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	prior, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "router "+rp.ResourceName+" not found")
+	if _, err := h.routers.get(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+		writeLookupError(w, err, kindRouter, rp.ResourceName)
 		return
 	}
 
@@ -182,16 +176,13 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(body, rp, hostOf(r), rp.ResourceName, prior)); err != nil {
-		writeNetError(w, err, false)
+	if err := h.routers.put(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName,
+		enrichRouter(body, rp, hostOf(r), rp.ResourceName)); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "update")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // checkRouterNetwork requires the router's network and that it exists.
@@ -217,7 +208,7 @@ func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, bod
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if err := h.routers.delete(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+	if err := h.routers.delete(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
 		if cerrors.IsNotFound(err) {
 			gcprest.WriteError(w, http.StatusNotFound, "notFound",
 				"router "+rp.ResourceName+" not found")
@@ -225,15 +216,12 @@ func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 			return
 		}
 
-		writeNetError(w, err, true)
+		writeNetError(w, err)
 
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
-		resourceRouters, rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // NAT idle-timeout defaults real Compute stamps on every nat block that omits
@@ -274,17 +262,17 @@ func mergeRouterPatch(prior, patch json.RawMessage) json.RawMessage {
 	return merged
 }
 
-// enrichRouter stamps the server-assigned fields (kind, id, selfLink, region,
-// creationTimestamp) real Compute returns on a router, and fills the NAT
-// idle-timeout defaults on each nat block, while preserving everything the
-// caller sent (bgp, nats, interfaces). Without selfLink a Get returns a body
-// the Terraform google_compute_router provider dereferences unconditionally,
-// crashing its Read; without the timeout defaults a google_compute_router_nat
-// create never stops diffing. On patch, prior carries the stored body so the
-// original creationTimestamp survives a read-modify-write (adding a NAT).
+// enrichRouter stamps the server-assigned fields (kind, id, selfLink, region)
+// real Compute returns on a router, and fills the NAT idle-timeout defaults on
+// each nat block, while preserving everything the caller sent (bgp, nats,
+// interfaces). Without selfLink a Get returns a body the Terraform
+// google_compute_router provider dereferences unconditionally, crashing its
+// Read; without the timeout defaults a google_compute_router_nat create never
+// stops diffing. The provider keeps the original creationTimestamp across a
+// read-modify-write (adding a NAT).
 //
 //nolint:gocritic // rp is a request-scoped value
-func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name string, prior json.RawMessage) json.RawMessage {
+func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 		return raw
@@ -294,7 +282,6 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	body["id"] = numericID(rp.Project + "/" + rp.ScopeName + "/routers/" + name)
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeRegions, rp.ScopeName, resourceRouters, name)
 	body["region"] = host + "/compute/v1/projects/" + rp.Project + "/regions/" + rp.ScopeName
-	body["creationTimestamp"] = routerCreationTimestamp(body, prior)
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	applyNatDefaults(body)
@@ -330,26 +317,6 @@ func dropNullElements(v any) any {
 	}
 
 	return v
-}
-
-// routerCreationTimestamp keeps the creationTimestamp stable across a patch:
-// the caller's read-modify-write echoes the value we returned, and any stored
-// prior wins over it, so only a first insert stamps a fresh time.
-func routerCreationTimestamp(body map[string]any, prior json.RawMessage) string {
-	if prior != nil {
-		var p map[string]any
-		if err := json.Unmarshal(prior, &p); err == nil {
-			if ts, ok := p["creationTimestamp"].(string); ok && ts != "" {
-				return ts
-			}
-		}
-	}
-
-	if ts, ok := body["creationTimestamp"].(string); ok && ts != "" {
-		return ts
-	}
-
-	return nowRFC3339()
 }
 
 // applyNatDefaults fills the idle-timeout fields real Compute defaults on each

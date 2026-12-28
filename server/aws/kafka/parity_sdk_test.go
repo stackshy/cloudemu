@@ -36,7 +36,7 @@ type parityEnv struct {
 // tick runs one round of the serve scheduler at the current FakeClock time.
 func (e *parityEnv) tick() {
 	for _, tk := range e.cloud.Tickables() {
-		tk.Tick(e.clock.Now())
+		tk.Tick(context.Background(), e.clock.Now())
 	}
 }
 

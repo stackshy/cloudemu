@@ -5,9 +5,9 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // assignedEntityPrivateIP is the only entity kind a public IP can be assigned
@@ -55,7 +55,8 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.AllocateAddress(r.Context(), netdriver.ElasticIPConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.AllocateAddress(ctx, netdriver.ElasticIPConfig{
 		AllocationMethod: lifetime,
 		Tags:             withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
 	})
@@ -63,8 +64,6 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.AllocationID, req.CompartmentID)
 
 	// OCI assigns at create; the portable driver splits allocate from
 	// associate, so an associate that fails has to release the address the
@@ -92,7 +91,7 @@ func resolvePublicIPLifetime(
 ) (lifetime, privateIPID string, ok bool) {
 	lifetime = req.Lifetime
 	if lifetime == "" {
-		lifetime = vcnprovider.LifetimeReserved
+		lifetime = netdriver.OCILifetimeReserved
 	}
 
 	if req.PrivateIPID != nil {
@@ -101,7 +100,7 @@ func resolvePublicIPLifetime(
 
 	// An ephemeral address exists only as an attachment, so OCI refuses to
 	// create one that names no private IP.
-	if lifetime == vcnprovider.LifetimeEphemeral && privateIPID == "" {
+	if lifetime == netdriver.OCILifetimeEphemeral && privateIPID == "" {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
 			"privateIpId is required for an ephemeral public IP")
 
@@ -196,7 +195,7 @@ func (h *Handler) updatePublicIP(w http.ResponseWriter, r *http.Request, id stri
 // pinned to the private IP it was created on for its whole life, so OCI
 // refuses to move or unassign one and deleting it is the only way to let go.
 func (h *Handler) moveAssignment(ctx context.Context, info *netdriver.ElasticIP, privateIPID string) error {
-	if info.AllocationMethod == vcnprovider.LifetimeEphemeral && privateIPID != info.AssociationID {
+	if info.AllocationMethod == netdriver.OCILifetimeEphemeral && privateIPID != info.AssociationID {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"ephemeral public IP %s cannot be reassigned or unassigned; delete it instead", info.AllocationID)
 	}
@@ -357,7 +356,7 @@ func (h *Handler) toPublicIPResponse(info *netdriver.ElasticIP) publicIPResponse
 
 // publicIPScope reports the scope an address of the given lifetime lives at.
 func publicIPScope(lifetime string) string {
-	if lifetime == vcnprovider.LifetimeEphemeral {
+	if lifetime == netdriver.OCILifetimeEphemeral {
 		return publicIPScopeAD
 	}
 

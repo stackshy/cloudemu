@@ -3,16 +3,14 @@ package glue
 import (
 	"context"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// partitionData is a partition plus its own lock.
+// partitionData is a partition.
 type partitionData struct {
 	part driver.Partition
-	mu   sync.RWMutex
 }
 
 // requireTable errors with EntityNotFound if the parent table is absent, so a
@@ -39,9 +37,7 @@ func (m *Mock) checkPartitionValueCount(cat, db, table string, values []string) 
 		return nil // parent check already ran; nothing to validate against
 	}
 
-	td.mu.RLock()
 	want := len(td.table.PartitionKeys)
-	td.mu.RUnlock()
 
 	if want != len(values) {
 		return invalidInput(
@@ -105,9 +101,6 @@ func (m *Mock) GetPartition(
 		return nil, entityNotFound("Partition not found: %v", values)
 	}
 
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
-
 	out := copyPartition(pd.part)
 
 	return &out, nil
@@ -127,9 +120,6 @@ func (m *Mock) UpdatePartition(
 		return entityNotFound("Partition not found: %v", oldValues)
 	}
 
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
-
 	updated := copyPartition(p)
 	updated.CatalogID = cat
 	updated.DatabaseName = dbName
@@ -147,9 +137,11 @@ func (m *Mock) UpdatePartition(
 		return nil
 	}
 
-	pd.part = updated
+	return edit(m.partitions, oldKey, func(cur *partitionData) error {
+		cur.part = updated
 
-	return nil
+		return nil
+	})
 }
 
 // DeletePartition removes a partition by its values.
@@ -176,14 +168,12 @@ func (m *Mock) partitionFilter(cat, db, table, expr string) (partPredicate, map[
 		return nil, nil, nil
 	}
 
-	td.mu.RLock()
 	keys := td.table.PartitionKeys
 	idx := make(map[string]int, len(keys))
 
 	for i := range keys {
 		idx[keys[i].Name] = i
 	}
-	td.mu.RUnlock()
 
 	pred, err := compilePartitionFilter(expr)
 	if err != nil {
@@ -223,9 +213,7 @@ func (m *Mock) GetPartitions(
 			continue
 		}
 
-		pd.mu.RLock()
 		part := copyPartition(pd.part)
-		pd.mu.RUnlock()
 
 		if pred == nil || pred(part.Values, idx) {
 			all = append(all, part)

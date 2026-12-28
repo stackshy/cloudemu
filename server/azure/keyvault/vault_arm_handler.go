@@ -26,9 +26,9 @@
 package keyvault
 
 import (
-	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -44,16 +44,9 @@ func NewVaultARM(v secretsdriver.KeyVaultVaults) *VaultARMHandler {
 	return &VaultARMHandler{vaults: v}
 }
 
-// PurgeResourceGroup deletes every vault in the resource group, with its access
-// policies, secrets, keys and certificates, backing the resource-group cascade.
-func (h *VaultARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.vaults, subscription, resourceGroup)
-}
-
-// Matches claims ARM URLs targeting Microsoft.KeyVault/vaults. The provider name
-// is unique among Azure handlers, so registration order is unconstrained; it
-// registers before the permissive BlobStorage fallback.
-func (*VaultARMHandler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.KeyVault/vaults. The provider
+// name is unique among Azure handlers.
+func (*VaultARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -61,6 +54,18 @@ func (*VaultARMHandler) Matches(r *http.Request) bool {
 
 	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp) ||
 		isDeletedHSMPath(&rp) || isNameCheckPath(&rp))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *VaultARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(vaultProviderName, h.claims,
+		vaultResourceType,
+		typeDeletedVaults,
+		typeDeletedManagedHSMs,
+		resourceLocations,
+		checkNameAvailabilityType,
+		checkMhsmNameType,
+	)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

@@ -52,14 +52,12 @@ func TestCanConnectAWSAbsentSecurityGroupUnchanged(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(src[0].ID, vpcID))
 
 	dst, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dst[0].ID, vpcID))
 
 	query := ConnectivityQuery{
 		SrcInstanceID: src[0].ID,

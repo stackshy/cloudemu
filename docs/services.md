@@ -221,10 +221,11 @@ which `GET /n` returns.
 
 `ListBuckets` is the one collection OCI scopes by compartment, so it is the
 only route here that requires `compartmentId`; every other list is scoped by
-its bucket. Every list pages by `limit` and `page` (`start` for `ListObjects`)
-and returns the cursor as `opc-next-page`; an unspecified `limit` yields OCI's
-Object Storage page size of 1000, not the 100 the other OCI services default
-to. `copyObject` is asynchronous in real OCI, so it returns `202` with an
+its bucket. Every list pages by `limit` and `page` and returns the cursor as
+`opc-next-page`; `ListObjects` starts at the object name `start`, inclusive, and
+names the first object of the next page in `nextStartWith`. An unspecified
+`limit` yields OCI's Object Storage page size of 1000, not the 100 the other OCI
+services default to. `copyObject` is asynchronous in real OCI, so it returns `202` with an
 `opc-work-request-id` the shared work-request poller answers at
 `/workRequests/{id}`; every other mutation here is synchronous. A create into,
 or a move to, a compartment Identity does not know is `404
@@ -504,7 +505,7 @@ Not emulated: `/volumeBackupPolicies`, `/computeCapacityReservations`,
 `/dedicatedVmHosts` and `/instanceConsoleConnections`, which the compute driver
 has no shape for; the handler claims them so a caller gets a `501` naming the
 gap. Autoscaling policies live in OCI's separate Autoscaling API (`/20181001`),
-which this handler does not claim — the driver stores them so the portable API
+which this handler does not claim — the driver stores them so the Go API
 round-trips them. There is no key pair collection: an SSH public key is the
 `ssh_authorized_keys` instance metadata entry.
 
@@ -904,7 +905,7 @@ IPAM is fully covered (~69 operations). Cross-account/organization and live-netw
 
 ### IPAM metrics (`AWS/IPAM` CloudWatch namespace)
 
-IPAM publishes derived metrics through the CloudWatch service (ListMetrics / GetMetricStatistics): `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state.
+IPAM publishes derived metrics through the CloudWatch service (ListMetrics, GetMetricStatistics, GetMetricData and alarms), on the wire and in the Go library: `TotalActiveIpCount`; pool `PercentAllocated`/`PercentAssigned`/`PercentAvailable`/`Compliant`/`NoncompliantResourceCidrs`; scope `Managed`/`Unmanaged`/`Overlapping`/`Compliant`/`NoncompliantResourceCidrs`; public-IP insight counts; and resource utilization `VpcIPUsage`/`SubnetIPUsage`. Values are computed live from IPAM + VPC/subnet/EIP state, so there is no history: a query returns one datapoint with the current value, and an alarm compares that value in every period.
 
 ---
 
@@ -1753,10 +1754,10 @@ a source cluster and detach on promote; clone-on-read on every path.
 
 ### OCI Vault
 
-**Optional capability:** `server/oci/vault.Extras` — OCI keeps secret storage
-and key management in one service, addresses everything by OCID, scopes it to a
-compartment and a vault, and only ever *schedules* a deletion. None of that fits
-the portable seven. Its value types live in `providers/oci/vault`.
+**Optional capabilities:** `OCIVaults`, `OCIKeys`, `OCICrypto` and `OCISecrets`
+in `services/secrets/driver`. OCI keeps secret storage and key management in one
+service, addresses everything by OCID, scopes it to a compartment and a vault,
+and only ever *schedules* a deletion. None of that fits the portable seven.
 **Provider:** `providers/oci/vault` | **Wire:** `server/oci/vault`
 
 OCI publishes Vault under two API versions and CloudEmu claims both, because one
@@ -1944,7 +1945,7 @@ models no tag namespaces — use `freeformTags`. `autoKeyRotationDetails`,
 
 Every key version holds real key material, generated at create and rotate. It is
 saved in snapshots, so treat a snapshot of a vault as secret, and it never
-appears in a response. Keys from an older snapshot get theirs on first use.
+appears in a response.
 
 - `encrypt` and `decrypt` use AES-GCM (`AES_256_GCM`) with an AES key and
   RSA-OAEP (`RSA_OAEP_SHA_256` by default, or `RSA_OAEP_SHA_1`) with an RSA key.
@@ -2022,7 +2023,7 @@ portable model carries. Its value types live in `providers/oci/logging`.
 **Provider:** `providers/oci/logging` | **Wire:** `server/oci/logging`
 
 OCI publishes the service on three API surfaces, each at its own version
-prefix. They collapse onto one CloudEmu server, so `Matches` claims each
+prefix. They collapse onto one CloudEmu server, so the handler's routes claim each
 prefix's collections exactly. A top-level `/logs` collection belongs to the
 ingestion plane alone; the control plane nests logs under their log group.
 
@@ -2226,7 +2227,7 @@ ONS's 64 KB.
 
 `DeleteTopic` answers `204` and `ChangeTopicCompartment` answers `202`. Real
 ONS returns only an `opc-request-id` for both; CloudEmu additionally records a
-work request for each, resolvable through `server/oci/workrequest`, and returns
+work request for each, which the shared poller serves, and returns
 its `opc-work-request-id`, which SDK clients ignore. Every subscription
 mutation is synchronous.
 
@@ -2337,7 +2338,7 @@ retry. Each publish emits `PublishedMessages` and `DeliveredMessages` under
 
 A single portable interface backs every RDBMS handler. Engine selection (MySQL / PostgreSQL / Aurora / Neptune / DocumentDB / Redshift / Cloud SQL / Azure SQL / AlloyDB / …) is a field on the input config, not a separate driver.
 
-**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver (AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot`), plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config) lives in the optional `AlloyDB` capability. AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's and Managed Kafka's. The combined GCP server mounts all three: GKE keeps cluster lists and the clusters it owns, and AlloyDB gets its unique shapes (`clusters:restore`, `:createsecondary`, `instances`, `users`, `backups`, PATCH), creates with a `clusterId` GKE doesn't hold, and items only AlloyDB owns. GKE and AlloyDB never share a cluster name: a create reusing the other's name (in any location) is 409 `ALREADY_EXISTS`. An AlloyDB list needs the `/alloydb.googleapis.com/v1/` path alias (see docs/terraform.md).
+**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver (AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot`), plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config, backup updates) lives in the optional `AlloyDB` capability. A PATCH honors `updateMask`; without one it overwrites every field the emulator stores, like the real API. AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's and Managed Kafka's. The combined GCP server mounts all three: GKE keeps cluster lists and the clusters it owns, and AlloyDB gets its unique shapes (`clusters:restore`, `:createsecondary`, `instances`, `users`, `backups`, PATCH), creates with a `clusterId` GKE doesn't hold, and items only AlloyDB owns. GKE and AlloyDB never share a cluster name: a create reusing the other's name (in any location) is 409 `ALREADY_EXISTS`. An AlloyDB list needs the `/alloydb.googleapis.com/v1/` path alias (see docs/terraform.md).
 
 ### Instance Operations
 
@@ -2507,7 +2508,7 @@ cascade-delete children when their parent server/instance is deleted.
 | `Clonable` | `CloneInstance` | `cloudsql` |
 | `ReplicaPromotion` | `PromoteReplica` | `cloudsql` |
 | `ManagedInstances` | managed-instance CRUD + Start/Stop/Failover, managed-database CRUD/List | `sql` |
-| `AlloyDB` | AlloyDB cluster/instance create, CreateSecondary/Promote, instance Failover/Restart, `*Info` accessors | `alloydb` |
+| `AlloyDB` | AlloyDB cluster/instance create, CreateSecondary/Promote, instance Failover/Restart, UpdateAlloyDBBackup, `*Info` accessors | `alloydb` |
 
 Cloud SQL also serves the `startReplica`/`stopReplica` instance actions (mapped
 onto Start/Stop) and the static `tiers` (`/v1/projects/{p}/tiers`) and `flags`
@@ -2598,7 +2599,7 @@ An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` 
 
 ### Data plane (`providers/kubernetes/`)
 
-Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
+Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. The package is an engine without HTTP (`Do`, `Watch`, `Exec`, `Discovery`); `server/kubernetes` serves it. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
 
 **Real `kubectl` works end-to-end**, not just `client-go`: the server decodes the **protobuf** request bodies kubectl sends on writes (it accepts protobuf and replies JSON, which kubectl's `Accept` allows), and serves an **OpenAPI v3** discovery document (plus a protobuf **v2** for the legacy path) carrying every served GVK so `kubectl apply` validation passes. Verified against `kubectl` v1.36 across all three providers: `create/apply/scale/set image/patch/rollout/delete`, `get` with short names (`pvc`, `hpa`, `sts`, …), and cascade teardown.
 
@@ -2636,7 +2637,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 
 **Deterministic time**: every data-plane timestamp (creationTimestamp, pod start/conditions, managedFields) is sourced from an injectable clock (`APIServer.SetClock`); a `config.FakeClock` makes them fully deterministic for tests.
 
-**Persistence**: the data plane is part of the standalone server's [snapshot surface](persistence.md#kubernetes-data-plane). Every cluster's state (namespaces, pods, deployments, services/endpoints, all registry kinds, and CRDs + custom resources) is captured keyed by cluster UID, so a `--persist` stop/start or a crash restores each cluster under the same `/k8s/<uid>` endpoint with a pre-restart kubeconfig still valid. A watch open across the restart relists rather than resuming (no cross-restart event history).
+**Persistence**: the data plane is part of the standalone server's [snapshot surface](persistence.md#kubernetes). Every cluster's state (namespaces, pods, deployments, services/endpoints, all registry kinds, and CRDs + custom resources) is captured keyed by cluster UID, so a `--persist` stop/start or a crash restores each cluster under the same `/k8s/<uid>` endpoint with a pre-restart kubeconfig still valid. A watch open across the restart relists rather than resuming (no cross-restart event history).
 
 **Watch streaming**: each list endpoint accepts `?watch=true` and upgrades to a `Transfer-Encoding: chunked` JSON event stream (`{"type":"ADDED|MODIFIED|DELETED","object":{...}}`). Initial state replays as ADDED events on subscribe, and the request's `labelSelector`/`fieldSelector` filters both the initial snapshot and live events, so `client-go` `Informer` / `SharedIndexInformer` machinery (operator-sdk, Helm, ArgoCD, …) works, including selective informers. A fresh cluster bootstraps a synthetic Ready node (`cloudemu-node-0`), and each selector Service's endpoints are mirrored into a `discovery.k8s.io` **EndpointSlice** so EndpointSlice-mode consumers see the same backends as the `Endpoints` object.
 
@@ -2840,7 +2841,7 @@ AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime
 **Driver interfaces:** `services/databricks/driver/driver.go` (control plane), `services/databricks/driver/dataplane.go` (data plane)
 **AWS:** none | **Azure:** `databricks` | **GCP:** none
 
-Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints, SCIM identity, Unity Catalog) have no portable Go API; see [sdk-server.md](sdk-server.md).
+Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The data plane also has optional interfaces, found by type assertion: `driver.Secrets`, `driver.Tokens`, `driver.GitCredentials`, `driver.WorkspaceFiles`, `driver.DBFS`, `driver.Repos` and `driver.SQLWarehouses`. See [sdk-server.md](sdk-server.md).
 
 ### Workspace Operations (control plane)
 
@@ -2879,86 +2880,99 @@ synthesized (workspace-scoped) catalog rather than a live probe, and a VNet
 peering does not actually peer networks. The provider operations list is a
 static catalog of the RBAC operations the namespace exposes.
 
+The data-plane operations below take the `WorkspaceID` of a workspace, or `""` for the default workspace, which needs no ARM resource. Their data goes when the workspace is deleted.
+
+Optional interfaces, which `cp.Databricks` implements and other code finds by type assertion on `DataPlane`:
+
+| Interface | File in `services/databricks/driver` | Data |
+|-----------|--------------------------------------|------|
+| `Metastores` | `metastore.go` | Unity Catalog metastores and their workspaces, one metastore per region |
+| `UnityCatalogs` | `unitycatalog.go` | catalogs, schemas and tables of a metastore |
+| `UCStorage` | `ucstorage.go` | storage credentials, external locations and volumes of a metastore |
+| `Identities` | `scim.go` | users, groups and service principals of a workspace |
+| `Pipelines` | `pipelines.go` | Delta Live Tables pipelines of a workspace |
+| `ServingEndpoints` | `serving.go` | model serving endpoints of a workspace |
+
 ### Instance Pool Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `CreateInstancePool` | `(ctx, InstancePoolConfig) (*InstancePool, error)` |
-| `GetInstancePool` | `(ctx, id) (*InstancePool, error)` |
-| `ListInstancePools` | `(ctx) ([]InstancePool, error)` |
-| `EditInstancePool` | `(ctx, id, InstancePoolConfig) error` |
-| `DeleteInstancePool` | `(ctx, id) error` |
+| `CreateInstancePool` | `(ctx, workspaceID, InstancePoolConfig) (*InstancePool, error)` |
+| `GetInstancePool` | `(ctx, workspaceID, id) (*InstancePool, error)` |
+| `ListInstancePools` | `(ctx, workspaceID) ([]InstancePool, error)` |
+| `EditInstancePool` | `(ctx, workspaceID, id, InstancePoolConfig) error` |
+| `DeleteInstancePool` | `(ctx, workspaceID, id) error` |
 
 ### Cluster Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `CreateCluster` | `(ctx, ClusterConfig) (*Cluster, error)` |
-| `GetCluster` | `(ctx, id) (*Cluster, error)` |
-| `ListClusters` | `(ctx) ([]Cluster, error)` |
-| `EditCluster` | `(ctx, id, ClusterConfig) error` |
-| `DeleteCluster` | `(ctx, id) error` |
-| `PermanentDeleteCluster` | `(ctx, id) error` |
-| `StartCluster` | `(ctx, id) error` |
-| `RestartCluster` | `(ctx, id) error` |
-| `ResizeCluster` | `(ctx, id, numWorkers, autoscaleMin, autoscaleMax) error` |
-| `PinCluster` | `(ctx, id) error` |
-| `UnpinCluster` | `(ctx, id) error` |
-| `ListNodeTypes` | `(ctx) ([]NodeType, error)` |
-| `ListSparkVersions` | `(ctx) ([]SparkVersion, error)` |
-| `ListZones` | `(ctx) (zones, defaultZone, error)` |
+| `CreateCluster` | `(ctx, workspaceID, ClusterConfig) (*Cluster, error)` |
+| `GetCluster` | `(ctx, workspaceID, id) (*Cluster, error)` |
+| `ListClusters` | `(ctx, workspaceID) ([]Cluster, error)` |
+| `EditCluster` | `(ctx, workspaceID, id, ClusterConfig) error` |
+| `DeleteCluster` | `(ctx, workspaceID, id) error` |
+| `PermanentDeleteCluster` | `(ctx, workspaceID, id) error` |
+| `StartCluster` | `(ctx, workspaceID, id) error` |
+| `RestartCluster` | `(ctx, workspaceID, id) error` |
+| `ResizeCluster` | `(ctx, workspaceID, id, numWorkers, autoscaleMin, autoscaleMax) error` |
+| `PinCluster` | `(ctx, workspaceID, id) error` |
+| `UnpinCluster` | `(ctx, workspaceID, id) error` |
+| `ListNodeTypes` | `(ctx, workspaceID) ([]NodeType, error)` |
+| `ListSparkVersions` | `(ctx, workspaceID) ([]SparkVersion, error)` |
+| `ListZones` | `(ctx, workspaceID) (zones, defaultZone, error)` |
 
 ### Job Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `CreateJob` | `(ctx, JobConfig) (int64, error)` |
-| `GetJob` | `(ctx, id) (*Job, error)` |
-| `ListJobs` | `(ctx) ([]Job, error)` |
-| `UpdateJob` | `(ctx, id, JobConfig) error` |
-| `ResetJob` | `(ctx, id, JobConfig) error` |
-| `DeleteJob` | `(ctx, id) error` |
-| `RunJobNow` | `(ctx, id) (int64, error)` |
+| `CreateJob` | `(ctx, workspaceID, JobConfig) (int64, error)` |
+| `GetJob` | `(ctx, workspaceID, id) (*Job, error)` |
+| `ListJobs` | `(ctx, workspaceID) ([]Job, error)` |
+| `UpdateJob` | `(ctx, workspaceID, id, JobConfig) error` |
+| `ResetJob` | `(ctx, workspaceID, id, JobConfig) error` |
+| `DeleteJob` | `(ctx, workspaceID, id) error` |
+| `RunJobNow` | `(ctx, workspaceID, id) (int64, error)` |
 
 ### Run Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `SubmitRun` | `(ctx, runName) (int64, error)` |
-| `GetRun` | `(ctx, runID) (*Run, error)` |
-| `ListRuns` | `(ctx, jobID) ([]Run, error)` |
-| `CancelRun` | `(ctx, runID) error` |
-| `CancelAllRuns` | `(ctx, jobID) error` |
-| `DeleteRun` | `(ctx, runID) error` |
-| `RepairRun` | `(ctx, runID) (int64, error)` |
-| `GetRunOutput` | `(ctx, runID) (*RunOutput, error)` |
+| `SubmitRun` | `(ctx, workspaceID, runName) (int64, error)` |
+| `GetRun` | `(ctx, workspaceID, runID) (*Run, error)` |
+| `ListRuns` | `(ctx, workspaceID, jobID) ([]Run, error)` |
+| `CancelRun` | `(ctx, workspaceID, runID) error` |
+| `CancelAllRuns` | `(ctx, workspaceID, jobID) error` |
+| `DeleteRun` | `(ctx, workspaceID, runID) error` |
+| `RepairRun` | `(ctx, workspaceID, runID) (int64, error)` |
+| `GetRunOutput` | `(ctx, workspaceID, runID) (*RunOutput, error)` |
 
 ### Cluster Policy Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `CreateClusterPolicy` | `(ctx, ClusterPolicyConfig) (*ClusterPolicy, error)` |
-| `GetClusterPolicy` | `(ctx, policyID) (*ClusterPolicy, error)` |
-| `EditClusterPolicy` | `(ctx, policyID, ClusterPolicyConfig) error` |
-| `DeleteClusterPolicy` | `(ctx, policyID) error` |
-| `ListClusterPolicies` | `(ctx) ([]ClusterPolicy, error)` |
+| `CreateClusterPolicy` | `(ctx, workspaceID, ClusterPolicyConfig) (*ClusterPolicy, error)` |
+| `GetClusterPolicy` | `(ctx, workspaceID, policyID) (*ClusterPolicy, error)` |
+| `EditClusterPolicy` | `(ctx, workspaceID, policyID, ClusterPolicyConfig) error` |
+| `DeleteClusterPolicy` | `(ctx, workspaceID, policyID) error` |
+| `ListClusterPolicies` | `(ctx, workspaceID) ([]ClusterPolicy, error)` |
 
 ### Library Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `InstallLibraries` | `(ctx, clusterID, []LibrarySpec) error` |
-| `UninstallLibraries` | `(ctx, clusterID, []LibrarySpec) error` |
-| `ClusterLibraryStatuses` | `(ctx, clusterID) ([]LibraryStatus, error)` |
-| `AllClusterLibraryStatuses` | `(ctx) ([]ClusterLibraryStatuses, error)` |
+| `InstallLibraries` | `(ctx, workspaceID, clusterID, []LibrarySpec) error` |
+| `UninstallLibraries` | `(ctx, workspaceID, clusterID, []LibrarySpec) error` |
+| `ClusterLibraryStatuses` | `(ctx, workspaceID, clusterID) ([]LibraryStatus, error)` |
+| `AllClusterLibraryStatuses` | `(ctx, workspaceID) ([]ClusterLibraryStatuses, error)` |
 
 ### Permission Operations
 
 | Operation | Signature |
 |-----------|-----------|
-| `GetPermissions` | `(ctx, objectType, objectID) (*ObjectPermissions, error)` |
-| `SetPermissions` | `(ctx, objectType, objectID, acl) (*ObjectPermissions, error)` |
-| `UpdatePermissions` | `(ctx, objectType, objectID, acl) (*ObjectPermissions, error)` |
+| `GetPermissions` | `(ctx, workspaceID, objectType, objectID) (*ObjectPermissions, error)` |
+| `SetPermissions` | `(ctx, workspaceID, objectType, objectID, acl) (*ObjectPermissions, error)` |
+| `UpdatePermissions` | `(ctx, workspaceID, objectType, objectID, acl) (*ObjectPermissions, error)` |
 
 **Total: 70 operations**
 
@@ -3027,9 +3041,8 @@ cover every family above: models (+versions/evaluations), endpoints (+predict), 
 custom/batch-prediction/hyperparameter-tuning jobs, training & pipeline jobs, tuning jobs,
 cached contents, Feature Store (featurestores/entityTypes/features + online read/write),
 Feature Registry & online stores, Vector Search (indexes + index endpoints), ML metadata,
-tensorboards, schedules, notebook runtimes, and `generateContent`/`countTokens`. A portable
-Layer-1 wrapper (`vertexai/vertexai.go`), chaos injection (`chaos.WrapVertexAI`), and cost
-rates integrate Vertex with the cross-cutting layers like every other service.
+tensorboards, schedules, notebook runtimes, and `generateContent`/`countTokens`. The
+interceptors (service `vertexai`) and cost rates cover Vertex like every other service.
 **Total: 128 operations** (Go API/driver).
 
 ### Azure: Azure AI
@@ -3062,9 +3075,8 @@ Azure Monitor via `SetMonitoring`.
 | AML registries | cross-workspace registries CRUD + list |
 | AML scoring | online-endpoint `/score` data plane |
 
-Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`ai/ai.go`), chaos injection (`chaos.WrapAzureAI`), and cost rates
-integrate Azure AI with the cross-cutting layers like every other service.
+Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server. The
+interceptors (service `azureai`) and cost rates cover Azure AI like every other service.
 **Total: 92 operations** (Go API/driver): 31 CognitiveServices + 46 MachineLearningServices
 + 15 data plane, all exposed over the SDK-compat HTTP server.
 
@@ -3093,9 +3105,8 @@ push to Azure Monitor via `SetMonitoring`.
 | Aliases | create-or-update, get, list, delete |
 | Service statistics | counts + storage usage |
 
-Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
-Layer-1 wrapper (`search/search.go`), chaos injection (`chaos.WrapAzureSearch`), and
-cost rates integrate Azure AI Search with the cross-cutting layers like every other service.
+Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server. The
+interceptors (service `azuresearch`) and cost rates cover Azure AI Search like every other service.
 **Total: 53 operations** (Go API/driver): 19 control plane + 34 data plane.
 
 ---
@@ -3817,8 +3828,8 @@ created `ENABLED` with an ARN; a malformed EDS ARN is
 `EventDataStoreNotFoundException`; `DeleteEventDataStore` is a soft delete
 (→ `PENDING_DELETION`) unless termination protection is on.
 
-**Management events are recorded; Lake analytics are synthesized.** A
-post-dispatch observer derives a CloudTrail management event from each served
+**Management events are recorded; Lake analytics are synthesized.** The
+audit stage derives a CloudTrail management event from each served
 request (the operation name from `X-Amz-Target`/`Action`, the source service and
 access-key id from the SigV4 credential scope, and a read-only classification by
 verb prefix), so `LookupEvents` returns the real API activity (newest first,

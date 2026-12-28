@@ -1,27 +1,32 @@
 package vault
 
 import (
-	"cmp"
+	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // EnableKey returns a DISABLED key to ENABLED. Under AsyncSettle the key
 // reports ENABLING first.
-func (m *Mock) EnableKey(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) EnableKey(_ context.Context, id, ifMatch string) (*driver.OCIKeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateDisabled, StateEnabling, StateEnabled)
 }
 
 // DisableKey takes an ENABLED key out of use. Under AsyncSettle the key
 // reports DISABLING first.
-func (m *Mock) DisableKey(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) DisableKey(_ context.Context, id, ifMatch string) (*driver.OCIKeyInfo, error) {
 	return m.switchKey(id, ifMatch, StateEnabled, StateDisabling, StateDisabled)
 }
 
 // switchKey moves a key from one settled state to another, reporting the
 // transient state in between while the settle window lasts.
-func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*KeyInfo, error) {
+func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*driver.OCIKeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -39,14 +44,9 @@ func (m *Mock) switchKey(id, ifMatch, from, transient, to string) (*KeyInfo, err
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is %s, not %s", id, state, from)
 	}
 
-	k.LifecycleState = to
-	k.Etag = newEtag()
-
 	m.keySettle.Begin(id, transient, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultKeyStateSettle))
 
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.changeKeyLocked(id, func(k *keyData) { k.LifecycleState = to }), nil
 }
 
 // keyStateLocked is the state a key is in now: ENABLING or DISABLING while a
@@ -85,30 +85,33 @@ func (m *Mock) requireSettledKeyLocked(k *keyData) error {
 
 // markKeyPendingLocked moves a key into PENDING_DELETION, remembering the state a
 // cancellation restores. A switch still settling is cut short.
-func (m *Mock) markKeyPendingLocked(k *keyData, when string, withVault bool) {
-	m.keySettle.Clear(k.ID)
+func (m *Mock) markKeyPendingLocked(id, when string, withVault bool) *driver.OCIKeyInfo {
+	m.keySettle.Clear(id)
 
-	k.StateBeforeDeletion = k.LifecycleState
-	k.LifecycleState = StatePendingDeletion
-	k.TimeOfDeletion = when
-	k.PendingWithVault = withVault
-	k.Etag = newEtag()
+	return m.changeKeyLocked(id, func(k *keyData) {
+		k.StateBeforeDeletion = k.LifecycleState
+		k.LifecycleState = StatePendingDeletion
+		k.TimeOfDeletion = when
+		k.PendingWithVault = withVault
+	})
 }
 
-// restoreKey returns a key from PENDING_DELETION to its earlier state. A
-// snapshot taken before that state was recorded only ever held ENABLED keys.
+// restoreKey returns a key from PENDING_DELETION to its earlier state.
 func restoreKey(k *keyData) {
-	k.LifecycleState = cmp.Or(k.StateBeforeDeletion, StateEnabled)
+	k.LifecycleState = k.StateBeforeDeletion
 	k.StateBeforeDeletion = ""
 	k.TimeOfDeletion = ""
 	k.PendingWithVault = false
-	k.Etag = newEtag()
 }
 
 // ScheduleKeyVersionDeletion marks one key version for deletion at the given
 // time, which must fall between 7 and 30 days out. The key's current version
 // is refused: the key would have nothing left to encrypt with.
-func (m *Mock) ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleKeyVersionDeletion(
+	_ context.Context, keyID, versionID, at, ifMatch string,
+) (*driver.OCIKeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -132,17 +135,30 @@ func (m *Mock) ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) 
 		return nil, err
 	}
 
-	kv.TimeOfDeletion = when
-	kv.Etag = newEtag()
+	return m.setVersionDeletionLocked(versionID, when), nil
+}
 
-	info := toKeyVersionInfo(kv)
+// setVersionDeletionLocked stores when a key version is deleted, "" for never,
+// and returns it with its new etag. Callers hold mu and have found the version.
+func (m *Mock) setVersionDeletionLocked(id, when string) *driver.OCIKeyVersionInfo {
+	var info driver.OCIKeyVersionInfo
 
-	return &info, nil
+	m.keyVersions.Update(id, func(kv *keyVersionData) *keyVersionData {
+		kv.TimeOfDeletion = when
+		kv.Etag = newEtag()
+		info = toKeyVersionInfo(kv)
+
+		return kv
+	})
+
+	return &info
 }
 
 // CancelKeyVersionDeletion returns a key version scheduled for deletion to
 // ENABLED.
-func (m *Mock) CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelKeyVersionDeletion(_ context.Context, keyID, versionID, ifMatch string) (*driver.OCIKeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -156,12 +172,7 @@ func (m *Mock) CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*KeyV
 			"key version %s is not scheduled for deletion", versionID)
 	}
 
-	kv.TimeOfDeletion = ""
-	kv.Etag = newEtag()
-
-	info := toKeyVersionInfo(kv)
-
-	return &info, nil
+	return m.setVersionDeletionLocked(versionID, ""), nil
 }
 
 // mutableKeyVersionLocked reads a key version whose deletion is about to be

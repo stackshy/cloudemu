@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) routeTableOps() crud {
@@ -35,7 +36,8 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.net.CreateRouteTable(r.Context(), netdriver.RouteTableConfig{
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateRouteTable(ctx, netdriver.RouteTableConfig{
 		VPCID: req.VCNID,
 		Tags:  withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
 	})
@@ -43,8 +45,6 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	if req.RouteRules != nil {
 		info.Routes = toDriverRoutes(req.RouteRules)

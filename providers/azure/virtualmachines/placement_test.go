@@ -4,7 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestPlacementResourcesSurviveSnapshotAndPurge(t *testing.T) {
@@ -31,7 +34,7 @@ func TestPlacementResourcesSurviveSnapshotAndPurge(t *testing.T) {
 		t.Errorf("defaults/identity not applied: %+v", des)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +54,7 @@ func TestPlacementResourcesSurviveSnapshotAndPurge(t *testing.T) {
 		t.Errorf("des after restore: %+v, %v", back, err)
 	}
 
-	if err = dst.PurgeComputeResourceGroup(ctx, "s1", "rg1"); err != nil {
+	if err = dst.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}); err != nil {
 		t.Fatal(err)
 	}
 

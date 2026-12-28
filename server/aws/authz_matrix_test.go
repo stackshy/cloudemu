@@ -16,6 +16,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -91,13 +92,12 @@ const (
 )
 
 // matrixServer is the full AWS wire server under --enforce-auth, plus the
-// shared Kubernetes data plane so the authn-only plan is reachable.
+// shared Kubernetes data plane.
 func matrixServer(t *testing.T, mutate func(*Drivers)) (*httptest.Server, *awsprovider.Provider) {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	d := DriversFrom(cloud)
-	d.EnforceAuth = true
 	d.K8sAPI = kubernetes.NewAPIServer()
 
 	if mutate != nil {
@@ -154,10 +154,20 @@ func wantDenied(t *testing.T, status int, body, shape string) {
 	}
 }
 
+// wantDeniedRPC is wantDenied for a JSON-RPC service, whose refusals are a 400
+// that only the exception name tells from a bad request.
+func wantDeniedRPC(t *testing.T, status int, body, shape string) {
+	t.Helper()
+
+	if status != http.StatusBadRequest || !strings.Contains(body, accessDeny) || !strings.Contains(body, shape) {
+		t.Fatalf("status %d, body %s; want 400 %s with %s", status, body, accessDeny, shape)
+	}
+}
+
 func wantNotDenied(t *testing.T, status int, body string) {
 	t.Helper()
 
-	if status == http.StatusForbidden {
+	if status == http.StatusForbidden || strings.Contains(body, accessDeny) {
 		t.Fatalf("denied: %s", body)
 	}
 }
@@ -176,8 +186,11 @@ func TestAuthzMatrixQuery(t *testing.T) {
 	})
 
 	t.Run("iam CreateUser signed with a dynamodb scope", func(t *testing.T) {
+		// DynamoDB has no query protocol, so the call reaches no service.
 		status, body := doSigned(t, ts, dyn, form("dynamodb", createEvilUser))
-		wantDenied(t, status, body, xmlAccessDenied)
+		if status != http.StatusBadRequest || !strings.Contains(body, "InvalidAction") {
+			t.Fatalf("status %d, body %s, want 400 InvalidAction", status, body)
+		}
 	})
 
 	t.Run("GET ?Action=CreateUser signed for iam is iam:CreateUser", func(t *testing.T) {
@@ -304,7 +317,7 @@ func TestAuthzMatrixProtocolMixing(t *testing.T) {
 			body: `{"Namespace":"Mixed","MetricData":[{"MetricName":"M","Value":1}]}`, service: "monitoring",
 			header: map[string]string{"X-Amz-Target": "GraniteServiceVersion20100801.PutMetricData"},
 		})
-		wantDenied(t, status, body, accessDeny)
+		wantDeniedRPC(t, status, body, "cloudwatch:PutMetricData")
 	})
 
 	if names, _ := cloud.CloudWatch.ListMetrics(context.Background(), "Mixed"); len(names) != 0 {
@@ -379,7 +392,7 @@ func TestAuthzMatrixJSONRPCPrefixes(t *testing.T) {
 		{"elasticmapreduce", "ElasticMapReduce.ListClusters"},
 	} {
 		t.Run(tc.service, func(t *testing.T) {
-			if status, typ := signedJSONRPC(t, ts, boot, tc.service, tc.target); status == http.StatusForbidden {
+			if _, typ := signedJSONRPC(t, ts, boot, tc.service, tc.target); typ == accessDeny {
 				t.Fatalf("%s denied: %s", tc.target, typ)
 			}
 		})
@@ -414,10 +427,10 @@ func TestAuthzMatrixREST(t *testing.T) {
 		rq    sreq
 		shape string
 	}{
-		{"lambda CreateFunction", sreq{path: lambdaPath, ctype: "application/json", body: lambdaCreate, service: "lambda"}, lambdaDeny},
-		{"apigateway CreateRestApi", sreq{path: "/restapis", ctype: "application/json", body: `{"name":"a"}`, service: "apigateway"}, accessDeny},
+		{"lambda CreateFunction", sreq{path: lambdaPath, ctype: "application/json", body: lambdaCreate, service: "lambda"}, restDeny},
+		{"apigateway CreateRestApi", sreq{path: "/restapis", ctype: "application/json", body: `{"name":"a"}`, service: "apigateway"}, restDeny},
 		{"eks CreateCluster", sreq{path: "/clusters", ctype: "application/json", service: "eks",
-			body: `{"name":"c1","roleArn":"arn:aws:iam::123456789012:role/r","resourcesVpcConfig":{}}`}, accessDeny},
+			body: `{"name":"c1","roleArn":"arn:aws:iam::123456789012:role/r","resourcesVpcConfig":{}}`}, restDeny},
 	} {
 		t.Run(tc.name+" by a dynamodb-only user", func(t *testing.T) {
 			status, body := doSigned(t, ts, dyn, tc.rq)
@@ -439,7 +452,7 @@ func TestAuthzMatrixREST(t *testing.T) {
 		u := userWithPolicy(t, cloud, "denyone", allowAllDenyRestAPI)
 		status, body := doSigned(t, ts, u, sreq{path: "/restapis", ctype: "application/json",
 			body: `{"name":"denyone"}`, service: "apigateway"})
-		wantDenied(t, status, body, accessDeny)
+		wantDenied(t, status, body, restDeny)
 	})
 
 	t.Run("allow-all with one deny on s3 denies only that operation", func(t *testing.T) {
@@ -467,9 +480,11 @@ func TestAuthzMatrixREST(t *testing.T) {
 		}
 	})
 
-	t.Run("kubernetes data plane is authn-only", func(t *testing.T) {
+	t.Run("kubernetes data plane answers for itself", func(t *testing.T) {
 		status, body := doSigned(t, ts, dyn, sreq{method: http.MethodGet, path: "/k8s/none/api", service: "eks"})
-		wantNotDenied(t, status, body)
+		if status != http.StatusUnauthorized || !strings.Contains(body, `"kind":"Status"`) {
+			t.Fatalf("status %d %s, want the Kubernetes 401 for a signature, which is no cluster token", status, body)
+		}
 	})
 }
 
@@ -696,7 +711,7 @@ func between(s, open, closing string) string {
 }
 
 // TestAuthzMatrixBootstrap checks the shortcut principals are unrestricted on
-// every plan except an unmapped JSON-RPC target.
+// every plan except a JSON-RPC target that names no operation of the service.
 func TestAuthzMatrixBootstrap(t *testing.T) {
 	ts, cloud := matrixServer(t, nil)
 	boot := userWithPolicy(t, cloud, "boot", "")
@@ -710,16 +725,15 @@ func TestAuthzMatrixBootstrap(t *testing.T) {
 				form("ec2", "Action=DescribeInstances&Version=2016-11-15"),
 				form("sts", "Action=GetCallerIdentity&Version=2011-06-15"),
 				{path: lambdaPath, ctype: "application/json", body: strings.Replace(lambdaCreate, "f1", "fn-"+name, 1), service: "lambda"},
-				{method: http.MethodGet, path: "/k8s/none/api", service: "eks"},
 			} {
 				if status, body := doSigned(t, ts, creds, rq); status == http.StatusForbidden {
 					t.Fatalf("%s %s denied: %s", rq.method, rq.path, body)
 				}
 			}
 
-			status, _ := signedJSONRPC(t, ts, creds, "cloudtrail", "com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.DescribeTrails")
-			if status != http.StatusForbidden {
-				t.Fatalf("unmapped JSON-RPC target: status %d, want 403", status)
+			status, typ := signedJSONRPC(t, ts, creds, "cloudtrail", "CloudTrail_20131101.v2.DescribeTrails")
+			if status != http.StatusBadRequest || typ != accessDeny {
+				t.Fatalf("JSON-RPC target without an operation: %d %s, want 400 %s", status, typ, accessDeny)
 			}
 		})
 	}

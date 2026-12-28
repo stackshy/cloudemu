@@ -5,8 +5,7 @@
 //
 // This is a distinct service from API Gateway REST v1 (server/aws/apigateway,
 // rooted at /restapis): the two share no path prefix, so registering this
-// handler never shadows v1. Both must register before the S3 REST catch-all,
-// which would otherwise claim /v2/apis as a bucket path.
+// handler never shadows v1.
 package apigatewayv2
 
 import (
@@ -14,7 +13,8 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -72,11 +72,22 @@ func New(d driver.APIGatewayV2) *Handler {
 	return h
 }
 
-// Matches claims control-plane requests under /v2/apis and the tagging API
-// under /v2/tags/{arn}. No other AWS service uses these prefixes, and they are
-// disjoint from API Gateway REST v1 (/restapis, /tags); they must register
-// before S3's permissive REST catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "apigateway"
+
+// Routes declares the HTTP API management and tagging paths.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 4) //nolint:mnd // the four prefixes below.
+
+	for _, p := range []string{controlPrefix, tagsPrefix, vpcLinksPrefix, domainsPrefix} {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	return p == controlPrefix || strings.HasPrefix(p, controlPrefix+"/") || strings.HasPrefix(p, tagsPrefix) ||
@@ -316,7 +327,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
+		writeError(w, http.StatusBadRequest, excBadRequest, err.Error())
 		return false
 	}
 
@@ -330,31 +341,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "BadRequestException", "method not allowed")
-}
-
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg, "Message": msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "BadRequestException", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
-	}
+	writeError(w, http.StatusMethodNotAllowed, excBadRequest, "method not allowed")
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "apigateway" }
+func (*Handler) IAMService() string { return signingName }

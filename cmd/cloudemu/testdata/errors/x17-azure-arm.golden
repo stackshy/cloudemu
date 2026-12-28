@@ -1,0 +1,10 @@
+# https://learn.microsoft.com/en-us/azure/role-based-access-control/troubleshooting
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "AuthorizationFailed",
+    "message": "injected x17"
+  }
+}

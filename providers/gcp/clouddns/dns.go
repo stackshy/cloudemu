@@ -9,9 +9,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -28,29 +30,46 @@ type Mock struct {
 	healthChecks *memstore.Store[driver.HealthCheckInfo]
 	opts         *config.Options
 
+	// recMu guards the record sets as a whole: a change's check and writes,
+	// DeleteZone's empty check and delete, and every single record write
+	// hold it, so readers never see half a change.
+	recMu sync.RWMutex
+
 	// extMu serializes the check-then-write spans of the GCP-only extras
-	// (policies, response policies, rules, zone operations).
+	// (policies, response policies, rules, changes).
 	extMu            sync.Mutex
 	policies         *memstore.Store[driver.GCPPolicy]
 	responsePolicies *memstore.Store[driver.GCPResponsePolicy]
 	rules            *memstore.Store[driver.GCPResponsePolicyRule]
-	zoneOps          *memstore.Store[driver.ZoneOperation]
 	changes          *memstore.Store[[]driver.GCPChange]
+
+	// ops holds the managed zone operations.
+	ops opdriver.Store
+	// zoneLogs lets one caller at a time change a zone's operation log.
+	zoneLogs idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
-// New creates a new Cloud DNS mock with the given configuration options.
-func New(opts *config.Options) *Mock {
+// New creates a new Cloud DNS mock with the given configuration options. The
+// managed zone operations are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		zones:        memstore.New[driver.ZoneInfo](),
-		records:      memstore.New[driver.RecordInfo](),
-		healthChecks: memstore.New[driver.HealthCheckInfo](),
+		writes:       writes,
+		zones:        memstore.New[driver.ZoneInfo](counted),
+		records:      memstore.New[driver.RecordInfo](counted),
+		healthChecks: memstore.New[driver.HealthCheckInfo](counted),
 		opts:         opts,
 
-		policies:         memstore.New[driver.GCPPolicy](),
-		responsePolicies: memstore.New[driver.GCPResponsePolicy](),
-		rules:            memstore.New[driver.GCPResponsePolicyRule](),
-		zoneOps:          memstore.New[driver.ZoneOperation](),
-		changes:          memstore.New[[]driver.GCPChange](),
+		policies:         memstore.New[driver.GCPPolicy](counted),
+		responsePolicies: memstore.New[driver.GCPResponsePolicy](counted),
+		rules:            memstore.New[driver.GCPResponsePolicyRule](counted),
+		changes:          memstore.New[[]driver.GCPChange](counted),
+
+		ops: ops,
 	}
 }
 
@@ -188,6 +207,7 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		ForwardingConfig:   cloneForwarding(cfg.ForwardingConfig),
 		PeeringConfig:      clonePeering(cfg.PeeringConfig),
 		CloudLoggingConfig: mergeLogging(nil, cfg.CloudLoggingConfig),
+		CreatedAt:          m.opts.Clock.Now().UTC(),
 	}
 
 	m.zones.Set(id, zone)
@@ -197,24 +217,67 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 	return &result, nil
 }
 
-// DeleteZone deletes a Cloud DNS managed zone by ID.
-func (m *Mock) DeleteZone(_ context.Context, id string) error {
-	if !m.zones.Delete(id) {
+// DeleteZone deletes a Cloud DNS managed zone by ID. Like Cloud DNS it refuses
+// a zone that still holds a record set besides the apex SOA and NS ones
+// (containerNotEmpty), and deletes those with the zone.
+func (m *Mock) DeleteZone(ctx context.Context, id string) error {
+	release := m.zoneLogs.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.removeZone(id); err != nil {
+		return err
+	}
+
+	return m.deleteZoneOperations(ctx, id)
+}
+
+// removeZone drops an empty zone with its apex record sets and changes.
+func (m *Mock) removeZone(id string) error {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	zone, ok := m.zones.Get(id)
+	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "managed zone %q not found", id)
 	}
 
-	m.deleteZoneOperations(id)
-	m.changes.Delete(id)
+	records := m.records.Filter(func(_ string, r driver.RecordInfo) bool { return r.ZoneID == id })
 
-	// Delete all resource record sets belonging to this zone.
-	all := m.records.All()
-	for key, rec := range all {
-		if rec.ZoneID == id {
-			m.records.Delete(key)
+	for key := range records {
+		if !isApexRecordSet(&zone, records[key].Name, records[key].Type) {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonZoneNotEmpty,
+				"the managed zone still has user-created record sets and cannot be deleted")
 		}
 	}
 
+	m.zones.Delete(id)
+	m.changes.Delete(id)
+
+	for key := range records {
+		m.records.Delete(key)
+	}
+
 	return nil
+}
+
+// isApexRecordSet reports whether name and rtype are the zone's apex SOA or NS
+// record set, which Cloud DNS creates with the zone.
+func isApexRecordSet(zone *driver.ZoneInfo, name, rtype string) bool {
+	return name == zoneDNSName(zone) && (rtype == typeSOA || rtype == typeNS)
+}
+
+// zoneDNSName is the zone's DNS suffix: DNSName, else the tag snapshots taken
+// before DNSName carry, else the name.
+func zoneDNSName(zone *driver.ZoneInfo) string {
+	if zone.DNSName != "" {
+		return zone.DNSName
+	}
+
+	if v := zone.Tags[driver.GCPDNSNameTag]; v != "" {
+		return v
+	}
+
+	return zone.Name
 }
 
 // GetZone retrieves a Cloud DNS managed zone by ID.
@@ -294,6 +357,14 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	return m.createRecord(&cfg)
+}
+
+// createRecord is CreateRecord for a caller that holds recMu.
+func (m *Mock) createRecord(cfg *driver.RecordConfig) (*driver.RecordInfo, error) {
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", cfg.ZoneID)
 	}
@@ -306,7 +377,7 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.New(cerrors.InvalidArgument, "record type is required")
 	}
 
-	if err := m.ValidateRecordSet(&cfg); err != nil {
+	if err := m.ValidateRecordSet(cfg); err != nil {
 		return nil, err
 	}
 
@@ -338,7 +409,7 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	// racing on the same key can never both succeed (a Has-then-Set pair
 	// would let both callers observe "absent" before either writes).
 	if !m.records.SetIfAbsent(key, rec) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q of type %q already exists", cfg.Name, cfg.Type)
 	}
 
 	// Update zone record count.
@@ -354,6 +425,14 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 
 // DeleteRecord deletes a resource record set from the specified managed zone.
 func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) error {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	return m.deleteRecord(zoneID, name, recordType)
+}
+
+// deleteRecord is DeleteRecord for a caller that holds recMu.
+func (m *Mock) deleteRecord(zoneID, name, recordType string) error {
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return cerrors.Newf(cerrors.NotFound, "managed zone %q not found", zoneID)
 	}
@@ -384,7 +463,7 @@ func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) 
 	}
 
 	if deleted == 0 {
-		return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", name, recordType, zoneID)
+		return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", name, recordType)
 	}
 
 	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
@@ -397,6 +476,14 @@ func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) 
 
 // GetRecord retrieves a resource record set from the specified managed zone.
 func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
+	return m.getRecord(zoneID, name, recordType)
+}
+
+// getRecord is GetRecord for a caller that holds recMu.
+func (m *Mock) getRecord(zoneID, name, recordType string) (*driver.RecordInfo, error) {
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", zoneID)
 	}
@@ -420,11 +507,14 @@ func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*d
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", name, recordType, zoneID)
+	return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", name, recordType)
 }
 
 // ListRecords returns all resource record sets for the specified managed zone.
 func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", zoneID)
 	}
@@ -448,6 +538,9 @@ func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInf
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", cfg.ZoneID)
 	}
@@ -483,7 +576,7 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	// store's lock: a Get-then-Set pair could let a concurrent DeleteRecord
 	// land in between, silently resurrecting a record the caller just deleted.
 	if !m.records.Update(key, func(driver.RecordInfo) driver.RecordInfo { return rec }) {
-		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
+		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found", cfg.Name, cfg.Type)
 	}
 
 	result := rec

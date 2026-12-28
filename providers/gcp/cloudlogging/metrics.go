@@ -62,15 +62,6 @@ func setDescriptorDefaults(mm *driver.LogBasedMetric) {
 	}
 }
 
-// withDescriptorDefaults fills a metric restored from a snapshot that did not
-// record its descriptor.
-func withDescriptorDefaults(mm *driver.LogBasedMetric) *driver.LogBasedMetric {
-	out := *mm
-	setDescriptorDefaults(&out)
-
-	return &out
-}
-
 // normalizeMetric applies the descriptor defaults and validates a metric.
 func normalizeMetric(mm *driver.LogBasedMetric) error {
 	if !metricNamePattern.MatchString(mm.Name) {

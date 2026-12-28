@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -57,7 +58,7 @@ func postStatus(t *testing.T, url string, body any) int {
 	b, err := json.Marshal(body)
 	require.NoError(t, err)
 
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(b))
+	req, err := http.NewRequest(http.MethodPost, sdkconfig.WithAPIVersion(url, "2025-06-01"), bytes.NewReader(b))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -198,4 +199,34 @@ func TestRegenerateKeyKey2(t *testing.T) {
 	regen := do(t, http.MethodPost, url+base()+"/"+acct+"/regenerateKey", map[string]any{"keyName": "Key2"})
 	assert.NotEqual(t, keys["key2"], regen["key2"], "regenerated key2 must change")
 	assert.Equal(t, keys["key1"], regen["key1"], "key1 must be stable")
+}
+
+// TestSDKAccountIdentity verifies an account's managed identity reads back with
+// the ids Azure assigns and survives an update that does not send it.
+func TestSDKAccountIdentity(t *testing.T) {
+	c := newCSAccountsClientOn(t, newCSTLSServer(t))
+	ctx := context.Background()
+
+	poller, err := c.BeginCreate(ctx, rg, "acct-identity", armcognitiveservices.Account{
+		Location: to.Ptr("eastus"), Kind: to.Ptr("OpenAI"),
+		SKU:      &armcognitiveservices.SKU{Name: to.Ptr("S0")},
+		Identity: &armcognitiveservices.Identity{Type: to.Ptr(armcognitiveservices.ResourceIdentityTypeSystemAssigned)},
+	}, nil)
+	require.NoError(t, err)
+	_, err = poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	update, err := c.BeginUpdate(ctx, rg, "acct-identity", armcognitiveservices.Account{
+		Tags: map[string]*string{"k": to.Ptr("v")},
+	}, nil)
+	require.NoError(t, err)
+	_, err = update.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	got, err := c.Get(ctx, rg, "acct-identity", nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Identity)
+	assert.Equal(t, armcognitiveservices.ResourceIdentityTypeSystemAssigned, *got.Identity.Type)
+	require.NotNil(t, got.Identity.PrincipalID)
+	require.NotNil(t, got.Identity.TenantID)
 }

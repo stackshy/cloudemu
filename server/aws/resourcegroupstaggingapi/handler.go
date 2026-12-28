@@ -8,8 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -43,9 +44,9 @@ func New(engine *resourcediscovery.Engine) *Handler {
 	return &Handler{engine: engine}
 }
 
-// Matches returns true for an X-Amz-Target of "ResourceGroupsTaggingAPI_20170126.<Op>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: "tagging", Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches by X-Amz-Target operation.
@@ -64,7 +65,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "UntagResources":
 		h.untagResources(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
 	}
 }
@@ -151,7 +152,7 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Key == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "Key is required")
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", "Key is required")
 		return
 	}
 
@@ -230,10 +231,10 @@ const maxTagARNs = 20
 func validARNList(w http.ResponseWriter, arns []string) bool {
 	switch {
 	case len(arns) == 0:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			"1 validation error detected: ResourceARNList must have at least 1 element")
 	case len(arns) > maxTagARNs:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException",
 			fmt.Sprintf("1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
 				"constraint: Member must have length less than or equal to %d", maxTagARNs))
 	default:
@@ -348,7 +349,7 @@ func toTagList(tags map[string]string) []map[string]string {
 // cerrors phrasing. The ErrorMessage is a stable, AWS-plausible string keyed on
 // the surfaced error code.
 func failedResource(arn string, err error) map[string]string {
-	code := awsErrorCode(err)
+	code := errorTable().Resolve(err).Type
 
 	msg := "An internal error occurred while processing the resource"
 	if code == errInvalidParameter {
@@ -356,24 +357,6 @@ func failedResource(arn string, err error) map[string]string {
 	}
 
 	return map[string]string{"ErrorCode": code, "ErrorMessage": msg}
-}
-
-func awsErrorCode(err error) string {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		return errInvalidParameter
-	default:
-		return "InternalServiceException"
-	}
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, errInvalidParameter, err.Error())
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceException", err.Error())
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

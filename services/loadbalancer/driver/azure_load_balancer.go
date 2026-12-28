@@ -12,6 +12,10 @@ import "context"
 // same pattern as AzureNetworkInterfaces / AzureNetworkMetadata). AWS and GCP
 // do not implement it.
 
+// AzureCodeLoadBalancerInUse is the ARM code, carried as the error reason, of
+// deleting a load balancer a network interface still references.
+const AzureCodeLoadBalancerInUse = "InUseLoadBalancerCannotBeDeleted"
+
 // AzureLBFrontend is one frontendIPConfiguration on an Azure load balancer.
 type AzureLBFrontend struct {
 	Name             string
@@ -92,6 +96,13 @@ type AzureLBOutboundRule struct {
 	IdleTimeoutMin         int
 }
 
+// AzureLBPoolMember names one NIC ipConfiguration that joined a backend pool.
+type AzureLBPoolMember struct {
+	ResourceGroup    string
+	NetworkInterface string
+	IPConfiguration  string
+}
+
 // AzureLoadBalancer is the natively-stored ARM load balancer.
 type AzureLoadBalancer struct {
 	Name              string
@@ -109,6 +120,11 @@ type AzureLoadBalancer struct {
 	Tags              map[string]string
 	ProvisioningState string
 	ETag              string
+
+	// PoolMembers lists the NIC ipConfigurations in each backend pool, keyed by
+	// pool name. It is computed from the network interfaces on read and ignored
+	// on write.
+	PoolMembers map[string][]AzureLBPoolMember `json:",omitempty"`
 }
 
 // AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure
@@ -128,7 +144,13 @@ type AzureLoadBalancer struct {
 type AzureLoadBalancers interface {
 	CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name string, lb AzureLoadBalancer) (*AzureLoadBalancer, error)
 	GetAzureLoadBalancer(ctx context.Context, rg, name string) (*AzureLoadBalancer, error)
+	// DeleteAzureLoadBalancer removes the load balancer. While a network
+	// interface references one of its backend pools or inbound NAT rules it is
+	// refused with the reason AzureCodeLoadBalancerInUse.
 	DeleteAzureLoadBalancer(ctx context.Context, rg, name string) error
+	// PurgeAzureLoadBalancer removes the load balancer even while a network
+	// interface references it, for the resource group cascade.
+	PurgeAzureLoadBalancer(ctx context.Context, rg, name string) error
 	ListAzureLoadBalancers(ctx context.Context, rg string) ([]AzureLoadBalancer, error)
 
 	// UpsertAzureLBBackendPool adds poolName to the load balancer's backend

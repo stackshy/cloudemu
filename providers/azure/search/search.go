@@ -14,10 +14,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the full surface.
@@ -30,6 +32,8 @@ const (
 
 // Mock is the in-memory Azure AI Search service.
 type Mock struct {
+	containers.Reporter
+
 	services     *memstore.Store[*driver.Service]
 	adminKeys    *memstore.Store[*driver.AdminKeys]
 	queryKeys    *memstore.Store[*driver.QueryKey]
@@ -207,7 +211,9 @@ func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*drive
 // private links, private endpoint connections and every data-plane object
 // (indexes, documents, indexers, data sources, skillsets, synonym maps and
 // aliases), so a same-name recreate starts empty.
-func (m *Mock) DeleteService(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices", name)
+
 	if !m.services.Has(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
@@ -217,12 +223,12 @@ func (m *Mock) DeleteService(_ context.Context, resourceGroup, name string) erro
 	return nil
 }
 
-// PurgeResourceGroup deletes every search service in the resource group, with
+// Purge deletes every search service in the resource group, with
 // everything under it. It backs the ARM resource-group delete cascade. Services
 // record only their resource group (single estate).
-func (m *Mock) PurgeResourceGroup(_ context.Context, _, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for _, s := range m.services.All() {
-		if s.ResourceGroup != "" && strings.EqualFold(s.ResourceGroup, resourceGroup) {
+		if s.ResourceGroup != "" && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
 			m.dropService(s.ResourceGroup, s.Name)
 		}
 	}
