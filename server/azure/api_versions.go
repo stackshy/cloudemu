@@ -36,8 +36,13 @@ func apiVersionDate(version string) (date string, ok bool) {
 
 // typeOfPath returns the resource type an ARM path addresses: that of an
 // extension resource, not of the resource it hangs on. An action counts as a
-// nested type, which the catalog looks up as its parent.
+// nested type, which the catalog looks up as its parent. typ is empty for a move
+// of resources, which any version may ask for.
 func typeOfPath(urlPath string) (namespace, typ string) {
+	if isMovePath(urlPath) {
+		return providerResources, ""
+	}
+
 	own, segs := cutContainer(strings.Split(strings.Trim(urlPath, "/"), "/"))
 	namespace, types := innermostType(segs)
 
@@ -75,6 +80,18 @@ func cutContainer(segs []string) (own string, rest []string) {
 	}
 
 	return own + "/" + rest[0], rest
+}
+
+// isMovePath reports whether urlPath moves the resources of a group. Clients of
+// other providers have the call too, such as WebSiteManagementClient.Move of App
+// Service, and send a version of their own namespace.
+func isMovePath(urlPath string) bool {
+	const actionLen = 5 // subscriptions/{id}/resourceGroups/{name}/{action}
+
+	segs := strings.Split(strings.Trim(urlPath, "/"), "/")
+
+	return len(segs) == actionLen && strings.EqualFold(segs[2], "resourceGroups") &&
+		(strings.EqualFold(segs[4], "moveResources") || strings.EqualFold(segs[4], "validateMoveResources"))
 }
 
 // isProviderAction reports what the providers API of Microsoft.Resources asks

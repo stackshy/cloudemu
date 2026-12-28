@@ -78,7 +78,8 @@ func TestMoveResourcesReScopesStorageAccount(t *testing.T) {
 
 	c.wantStatus(http.MethodGet, acct, http.StatusOK)
 
-	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/moveResources", body); code != http.StatusAccepted {
+	// The App Service client sends a Microsoft.Web version.
+	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/moveResources?api-version=2023-12-01", body); code != http.StatusAccepted {
 		t.Fatalf("moveResources: status %d (%v)", code, out)
 	}
 
