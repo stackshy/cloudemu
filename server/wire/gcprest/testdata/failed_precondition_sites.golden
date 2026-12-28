@@ -69,9 +69,8 @@ providers/gcp/compute ModifyInstance | FailedPrecondition |  | 400 failedPrecond
 providers/gcp/compute SetCommonInstanceMetadataGCP | FailedPrecondition | conditionNotMet | 412 conditionNotMet | common instance metadata fingerprint does not match
 providers/gcp/compute SetDiskAutoDeleteGCP | FailedPrecondition |  | 400 failedPrecondition | disk %q is not attached to instance %q
 providers/gcp/compute SimulateMaintenanceEventGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be running to simulate a maintenance event.
-providers/gcp/compute UpdateStoppedInstanceGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be stopped before its %s can be changed.
 providers/gcp/compute transitionInstances | FailedPrecondition |  | 400 failedPrecondition | cannot %s instance %q: %v
-providers/gcp/compute var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
+providers/gcp/compute updateStopped | FailedPrecondition |  | 400 failedPrecondition | The instance must be stopped before its %s can be changed.
 providers/gcp/datacatalog DeleteTagTemplate | FailedPrecondition |  | 400 failedPrecondition | tag template %q still has %d dependent tag(s); set force=true to delete
 providers/gcp/datacatalog DeleteTagTemplateField | FailedPrecondition |  | 400 failedPrecondition | cannot delete the last field of a tag template
 providers/gcp/datafusion restartAllowed | FailedPrecondition |  | 400 failedPrecondition | instance is in state %s and cannot be restarted (must be ACTIVE)
@@ -177,6 +176,7 @@ server/gcp/vpc deleteAddress | FailedPrecondition | resourceInUseByAnotherResour
 server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | ...
 server/gcp/vpc deleteNetwork | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource 'projects/.../global/networks/...' is already being used by '...'
 services/backupdr/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current backup vault etag
+services/compute/driver var | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Supplied fingerprint does not match current fingerprint.
 services/iam/driver StaleRevision | Aborted | staleRevision | 409 aborted | role %s was modified since it was read
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is disabled
 services/kms/driver var | FailedPrecondition |  | 400 failedPrecondition | key is in an invalid state for this operation
