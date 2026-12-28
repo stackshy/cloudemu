@@ -70,6 +70,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // gkeDiscovery adapts the GKE mock to the resourcediscovery KubernetesClusters
@@ -266,6 +267,11 @@ func New(opts ...config.Option) *Provider {
 	}
 	p.NetworkConnectivity.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.ResourceManager.SetDefaultNetworks(p.VPC.Mock)
+
+	for _, s := range p.projectMembers() {
+		p.ResourceManager.AddPurger(s)
+	}
+
 	p.GCE.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	// Instances and internal forwarding rules lease their IPs in the VPC's
 	// subnetworks, the same store internal addresses lease from.
@@ -342,6 +348,21 @@ func New(opts ...config.Option) *Provider {
 	p.CloudAsset.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 
 	return p
+}
+
+// projectMembers are the services whose resources go when a deleted project is
+// purged.
+func (p *Provider) projectMembers() []scope.Purger {
+	return []scope.Purger{
+		p.GCS.Mock, p.GCE.Mock, p.Firestore.Mock, p.CloudFunctions.Mock, p.VPC.Mock, p.CloudMonitoring.Mock, p.IAM.Mock,
+		p.CloudDNS.Mock, p.LB.Mock, p.PubSub.Mock, p.SecretManager.Mock, p.CloudLogging.Mock, p.Eventarc.Mock, p.Bigtable.Mock,
+		p.BigQuery.Mock, p.VertexAI.Mock, p.Spanner.Mock, p.Dataproc.Mock, p.Datastream.Mock, p.CertificateManager.Mock,
+		p.PrivateCA.Mock, p.KMS.Mock, p.Dataplex.Mock, p.Metastore.Mock, p.VPCAccess.Mock, p.CloudIDS.Mock, p.ManagedKafka.Mock,
+		p.BackupDR.Mock, p.SecureSourceManager.Mock, p.NetworkConnectivity.Mock, p.Composer.Mock, p.CloudDeploy.Mock,
+		p.Workflows.Mock, p.Scheduler.Mock, p.CloudTasks.Mock, p.BinaryAuthorization.Mock, p.ServiceDirectory.Mock,
+		p.Dataform.Mock, p.APIGateway.Mock, p.DataCatalog.Mock, p.GKEBackup.Mock, p.GKEHub.Mock, p.DataFusion.Mock,
+		p.Filestore.Mock, p.CloudBilling.Mock, p.ServiceNetworking.Mock, p.ServiceUsage.Mock, p.CloudAsset.Mock, p.ResourceIAM.Mock,
+	}
 }
 
 // Tickables returns the services that do time-driven work, found by

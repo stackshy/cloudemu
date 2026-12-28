@@ -35,11 +35,16 @@ type DeleteGuard interface {
 	CheckDelete(ctx context.Context, s Scope) error
 }
 
-// Member is a Holder whose resources go with their container.
-type Member interface {
-	Holder
+// Purger is a service whose resources go with their container.
+type Purger interface {
 	// Purge deletes what the service has in s.
 	Purge(ctx context.Context, s Scope) error
+}
+
+// Member is a service that says what it has in a container and deletes it.
+type Member interface {
+	Holder
+	Purger
 }
 
 // Mover is a Member whose resources can move to another resource group, which

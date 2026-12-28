@@ -32,7 +32,7 @@ const (
 type Registry struct {
 	policy     Policy
 	holders    []scope.Holder
-	members    []scope.Member
+	purgers    []scope.Purger
 	validators []scope.Validator
 	extensions []scope.ExtensionMember
 	movers     []scope.Mover
@@ -45,7 +45,7 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.DeleteGuard, a scope.Holder, a scope.Member,
+// (scope.Containers), a scope.DeleteGuard, a scope.Holder, a scope.Purger,
 // a scope.Mover, a scope.ExtensionMember, a scope.TreeMover or a scope.Validator.
 func (r *Registry) Register(m any) {
 	if o, ok := m.(scope.Containers); ok {
@@ -76,14 +76,14 @@ func (r *Registry) Register(m any) {
 		r.treeMovers = append(r.treeMovers, t)
 	}
 
-	if mb, ok := m.(scope.Member); ok {
-		r.members = append(r.members, mb)
+	if p, ok := m.(scope.Purger); ok {
+		r.purgers = append(r.purgers, p)
 		// Stable, so members of one phase run in the order they joined.
-		slices.SortStableFunc(r.members, func(a, b scope.Member) int { return cmp.Compare(phase(a), phase(b)) })
+		slices.SortStableFunc(r.purgers, func(a, b scope.Purger) int { return cmp.Compare(phase(a), phase(b)) })
 	}
 }
 
-func phase(m scope.Member) int {
+func phase(m scope.Purger) int {
 	if p, ok := m.(scope.PurgePhaser); ok {
 		return p.PurgePhase()
 	}
@@ -122,6 +122,17 @@ func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.St
 	return mark(scope.StateDeleted)
 }
 
+// PurgeDue deletes what the members keep in the containers due, whose retention
+// is over.
+func (r *Registry) PurgeDue(ctx context.Context, due []scope.Scope) error {
+	errs := make([]error, 0, len(due))
+	for _, s := range due {
+		errs = append(errs, r.purge(ctx, s))
+	}
+
+	return errors.Join(errs...)
+}
+
 // purge runs every member, also after one fails: what can be deleted is. What
 // other services keep on the deleted resources and on the group goes too.
 func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
@@ -129,7 +140,7 @@ func (r *Registry) purge(ctx context.Context, s scope.Scope) error {
 
 	var errs []error
 
-	for _, m := range r.members {
+	for _, m := range r.purgers {
 		if err := m.Purge(collecting, s); err != nil {
 			errs = append(errs, err)
 		}

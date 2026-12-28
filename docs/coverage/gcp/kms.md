@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for KMS on GCP. Only GCP has this service (`kms-gcp`), so it has no Go interface shared with other clouds. See also [all GCP services](./README.md).
 
-## Operations (22)
+## Operations (23)
 
 - `AsymmetricDecrypt`
 - `AsymmetricSign`
@@ -23,6 +23,7 @@ This page lists what CloudEmu can do for KMS on GCP. Only GCP has this service (
 - `ListKeyRings`
 - `MacSign`
 - `MacVerify`
+- `Purge`
 - `RestoreCryptoKeyVersion`
 - `UpdateCryptoKey`
 - `UpdateCryptoKeyPrimaryVersion`

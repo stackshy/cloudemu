@@ -78,6 +78,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - `timeSeries.list` returns one point per minute for the metrics CloudEmu makes itself, instead of one per request.
 - A project with a lien cannot be deleted. The call answers 400 `FAILED_PRECONDITION` until you delete the lien.
 - An instance on a custom mode network needs a subnetwork. Without one you get 400 `invalid`; it used to run anyway. Name the subnetwork, or use an auto mode network.
+- A deleted project is gone for good after 30 days, with its resources, and can no longer be restored. Its id stays taken. AlloyDB, Artifact Registry, Cloud Run, Cloud SQL, FCM, GKE and Memorystore resources stay.
 
 ### OCI
 

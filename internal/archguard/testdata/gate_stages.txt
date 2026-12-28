@@ -2,7 +2,7 @@ aws:audit	stage	-	server/aws.newEventLog
 aws:authenticate	stage	-	server/aws.newSigV4Authenticator
 aws:authorize	stage	-	server/aws.newAuthorizer
 aws:lock	stage	-	server/aws.newGates no-op: the cloud has no management locks
-aws:parent	debt	D3	WS3-39
+aws:parent	stage	-	server/aws.newGates
 aws:scope	stage	-	server/aws.newScopeResolver
 azure:audit	stage	-	server/azure.newActivityLog
 azure:authenticate	stage	-	server/azure.newBearerAuthenticator
@@ -14,19 +14,19 @@ gcp:audit	stage	-	server/gcp.newAuditor
 gcp:authenticate	stage	-	server/gcp.newBearerAuthenticator
 gcp:authorize	stage	-	server/gcp.newGates no-op: D1-def-authz
 gcp:lock	stage	-	server/gcp.newGates no-op: the cloud has no management locks
-gcp:parent	debt	D3	WS3-39
+gcp:parent	stage	-	server/gcp.newContainerChecker
 gcp:scope	stage	-	server/gcp.newScopeResolver
 gcp_grpc:audit	stage	-	server/grpc.Pipeline.run
 gcp_grpc:authenticate	stage	-	server/grpc.Pipeline.run
 gcp_grpc:authorize	stage	-	server/grpc.Pipeline.run
 gcp_grpc:lock	stage	-	server/grpc.Pipeline.run
-gcp_grpc:parent	debt	D3	WS3-39
+gcp_grpc:parent	stage	-	server/grpc.Pipeline.run
 gcp_grpc:scope	stage	-	server/grpc.Pipeline.run
 kubernetes:audit	stage	-	server/kubernetes.newGates no-op: D1-def-audit
 kubernetes:authenticate	stage	-	server/kubernetes.newGates
 kubernetes:authorize	stage	-	server/kubernetes.newGates no-op: D1-def-authz
 kubernetes:lock	stage	-	server/kubernetes.newGates no-op: the cloud has no management locks
-kubernetes:parent	debt	D3	WS3-39
+kubernetes:parent	stage	-	server/kubernetes.newGates
 kubernetes:scope	stage	-	server/kubernetes.newScopeResolver
 oci:audit	stage	-	server/oci.newGates no-op: D1-def-audit
 oci:authenticate	stage	-	server/oci.newSignatureAuthenticator
