@@ -24,6 +24,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/dynamodb/tabl
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/aws/efs/file-system
@@ -106,6 +107,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/graceful/aws/efs/file-system
@@ -188,6 +190,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/rewind/aws/efs/file-system
@@ -270,6 +273,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/aws/efs/file-system
@@ -352,6 +356,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/graceful/aws/efs/file-system
@@ -434,6 +439,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/rewind/aws/efs/file-system

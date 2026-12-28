@@ -23,6 +23,9 @@ type Principal struct {
 	// known. Empty for a temporary STS credential, whose identity the STS
 	// handler tracks separately.
 	UserID string
+	// Session is the kind of STS session of a temporary credential, empty for a
+	// long-term key.
+	Session string
 }
 
 type principalKey struct{}

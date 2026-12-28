@@ -33,6 +33,8 @@ type ecrSnapshot struct {
 	PresignKey      []byte                                        `json:"presignKey,omitempty"`
 	// Uploads are the open layer uploads by upload id.
 	Uploads map[string]*uploadSnapshot `json:"uploads,omitempty"`
+	// Tokens are the authorization tokens in force, by the hash of their password.
+	Tokens map[string]registryToken `json:"tokens,omitempty"`
 }
 
 // uploadSnapshot is an open layer upload. An upload saved without bodies comes
@@ -127,6 +129,10 @@ func (m *Mock) Snapshot(_ context.Context, o snapshot.Options) (snapshot.Frozen,
 	}
 
 	snap.Uploads = m.snapshotUploads(bodies)
+
+	if m.tokens.Len() > 0 {
+		snap.Tokens = m.tokens.All()
+	}
 
 	return bodies.Frozen(snap), nil
 }
@@ -228,6 +234,12 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	if err := m.restoreUploads(seg, snap.Uploads); err != nil {
 		return err
+	}
+
+	m.tokens.Clear()
+
+	for key, t := range snap.Tokens {
+		m.tokens.Set(key, t)
 	}
 
 	m.registryPolicy = snap.RegistryPolicy

@@ -64,6 +64,7 @@ cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeContainers/aws/container/dependency-errors
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/dynamodb-shape
+cmd/cloudemu:TestServeEnforceAuth/aws/auth/ecr-registry-basic
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-layer-download
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/lambda-shape
@@ -81,6 +82,7 @@ cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/env-only
 cmd/cloudemu:TestServeEngineFlagsPointToEnginesImage/storage-dir
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/dynamodb-shape
+cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/ecr-registry-basic
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/eks-shape
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-layer-download
 cmd/cloudemu:TestServeEnginesImage/auth/aws/auth/lambda-shape
@@ -126,6 +128,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/aws/efs/file-system
@@ -210,6 +213,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/crash/aws/efs/file-system
@@ -294,6 +298,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/aws/dynamodb/table
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ec2/vpc
+cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ecr/auth-token
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ecr/layer-upload
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/ecs/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/aws/efs/file-system
@@ -434,6 +439,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/aws/efs/file-system
@@ -518,6 +524,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/aws/efs/file-system
@@ -602,6 +609,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/aws/dynamodb/table
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/dynamodb/transact-token
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ec2/reserved-instance
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ec2/vpc
+cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ecr/auth-token
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ecr/layer-upload
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/ecs/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/aws/efs/file-system

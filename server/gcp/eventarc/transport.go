@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -37,7 +36,7 @@ func (h *Handler) SetTransport(t Transport) { h.transport = t }
 // delivery is the part of the eventbus provider that routes events.
 type delivery interface {
 	DeliverToTrigger(ctx context.Context, bus, trigger string, event *ebdriver.Event) bool
-	MatchingTriggers(ctx context.Context, event *ebdriver.Event) []eaprov.TriggerRef
+	MatchingTriggers(ctx context.Context, event *ebdriver.Event) []ebdriver.EventarcTriggerRef
 }
 
 // CloudEvent attributes of an event carried on a Pub/Sub transport topic, in
@@ -159,7 +158,7 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 
 // routeEvent publishes event to the trigger's transport topic, or delivers it
 // directly when no transport is wired.
-func (h *Handler) routeEvent(ctx context.Context, d delivery, ref eaprov.TriggerRef, event *ebdriver.Event) {
+func (h *Handler) routeEvent(ctx context.Context, d delivery, ref ebdriver.EventarcTriggerRef, event *ebdriver.Event) {
 	rule, err := h.bus.GetRule(ctx, ref.Bus, ref.Name)
 	if err != nil {
 		return

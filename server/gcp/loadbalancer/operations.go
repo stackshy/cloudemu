@@ -12,7 +12,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -150,7 +149,7 @@ func (h *Handler) validateBackendServicePatch(ctx context.Context, rp gcprest.Re
 // applyBackendServicePatch merges req onto tg and bumps its generation. It
 // reports true, leaving tg untouched, when req carries a stale fingerprint.
 func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
-	if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
+	if req.Fingerprint != "" && !lbdriver.SameGCPFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
 		return true
 	}
 
@@ -1143,21 +1142,21 @@ func fingerprintOf(name string) string {
 // Reserved tag keys carry the GCP forwarding-rule fields the driver's load
 // balancer can't model.
 const (
-	frPortRangeTag   = providerlb.RulePortRangeTag
-	frProtocolTag    = providerlb.RuleProtocolTag
-	frSchemeTag      = providerlb.RuleSchemeTag
-	frIPAddressTag   = providerlb.RuleIPAddressTag
+	frPortRangeTag   = lbdriver.GCPRulePortRangeTag
+	frProtocolTag    = lbdriver.GCPRuleProtocolTag
+	frSchemeTag      = lbdriver.GCPRuleSchemeTag
+	frIPAddressTag   = lbdriver.GCPRuleIPAddressTag
 	frDescriptionTag = "cloudemu:gcpFrDescription"
 	frTargetTag      = "cloudemu:gcpFrTarget"
 	frNetworkTag     = "cloudemu:gcpFrNetwork"
-	frSubnetworkTag  = providerlb.RuleSubnetworkTag
+	frSubnetworkTag  = lbdriver.GCPRuleSubnetworkTag
 	// frNameTag/frScopeTag carry the client-facing name and scope key so a
 	// scope-prefixed driver record re-emits its real name at its real scope.
-	frNameTag  = providerlb.RuleNameTag
-	frScopeTag = providerlb.RuleScopeTag
+	frNameTag  = lbdriver.GCPRuleNameTag
+	frScopeTag = lbdriver.GCPRuleScopeTag
 	// frProjectTag carries the project that owns the rule, read by the
 	// provider when it leases the rule's subnet IP.
-	frProjectTag = providerlb.RuleProjectTag
+	frProjectTag = lbdriver.GCPRuleProjectTag
 )
 
 // createdStamp is the provider's creation time in RFC3339.

@@ -5,7 +5,6 @@ package ecr
 import (
 	"context"
 	"net/url"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -316,17 +315,19 @@ func (a *API) GetAccountSetting(ctx context.Context, name string) (string, strin
 		func(ctx context.Context) (string, string, error) { return a.Mock.GetAccountSetting(ctx, name) })
 }
 
-func (a *API) GetAuthorizationToken(ctx context.Context) (string, string, time.Time, error) {
+func (a *API) GetAuthorizationToken(ctx context.Context, holder *driver.TokenHolder) (*driver.AuthorizationToken, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetAuthorizationToken(ctx)
+		return a.Mock.GetAuthorizationToken(ctx, holder)
 	}
 
-	return intercept.Call3(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "GetAuthorizationToken", CanFail: true},
-		nil,
-		func(ctx context.Context) (string, string, time.Time, error) { return a.Mock.GetAuthorizationToken(ctx) })
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "GetAuthorizationToken", CanFail: true},
+		func() map[string]any { return map[string]any{"holder": holder} },
+		func(ctx context.Context) (*driver.AuthorizationToken, error) {
+			return a.Mock.GetAuthorizationToken(ctx, holder)
+		})
 }
 
 func (a *API) GetBlob(ctx context.Context, repository string, digest string) ([]byte, error) {

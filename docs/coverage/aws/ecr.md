@@ -23,6 +23,19 @@ AWS's `containerregistry` service · portable interface `driver.ContainerRegistr
 | `StartImageScan` | Image scanning |
 | `TagImage` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### RegistryCredentials
+
+RegistryCredentials issues and checks the credentials of an ECR registry. It
+
+| Operation | Description |
+| --- | --- |
+| `AuthenticateToken` | AuthenticateToken returns who a password acts as. A password the registry |
+| `GetAuthorizationToken` | GetAuthorizationToken returns a token that acts as holder for 12 hours. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

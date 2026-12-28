@@ -104,6 +104,10 @@ func awsRows() []servetest.Case {
 			Want: ecrUploadWant(),
 		},
 		{
+			Name: "aws/ecr/auth-token", EnforceAuth: true, Create: ecrTokenCreate, Read: ecrTokenRead, Check: ecrTokenCheck,
+			Want: servetest.Observed{"status": "200"},
+		},
+		{
 			Name: "aws/kms/import-token", Create: kmsImportCreate, Read: kmsImportRead, Check: kmsImportCheck,
 			Want: kmsImportWant(),
 		},

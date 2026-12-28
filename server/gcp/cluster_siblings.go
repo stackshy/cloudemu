@@ -4,6 +4,7 @@ import (
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
 	gkesrv "github.com/stackshy/cloudemu/v2/server/gcp/gke"
 	managedkafkasrv "github.com/stackshy/cloudemu/v2/server/gcp/managedkafka"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -20,10 +21,10 @@ var (
 	_ managedkafkasrv.ClusterSibling = alloyDBClusterSibling{}
 	_ managedkafkasrv.ClusterSibling = kafkaSibling{}
 	_ gkesrv.ClusterOwner            = alloyDBClusterSibling{}
-	_ alloydbsrv.GKENamer            = gkesrv.Backend(nil)
+	_ alloydbsrv.GKENamer            = gkedriver.GKE(nil)
 )
 
-type gkeClusterSibling struct{ m gkesrv.Backend }
+type gkeClusterSibling struct{ m gkedriver.GKE }
 
 func (s gkeClusterSibling) HasClusters(_, location string) bool { return s.m.HasClusters(location) }
 

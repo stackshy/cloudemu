@@ -18,8 +18,8 @@ type portRange struct{ from, to int }
 // portRange, else all of them.
 func rulePorts(tags map[string]string) []portRange {
 	var specs []string
-	if json.Unmarshal([]byte(tags[RulePortsTag]), &specs) != nil || len(specs) == 0 {
-		specs = []string{tags[RulePortRangeTag]}
+	if json.Unmarshal([]byte(tags[driver.GCPRulePortsTag]), &specs) != nil || len(specs) == 0 {
+		specs = []string{tags[driver.GCPRulePortRangeTag]}
 	}
 
 	out := make([]portRange, 0, len(specs))
@@ -45,7 +45,7 @@ func rulePorts(tags map[string]string) []portRange {
 
 // ruleProtocol is a rule's IPProtocol, TCP when the caller set none.
 func ruleProtocol(tags map[string]string) string {
-	if p := tags[RuleProtocolTag]; p != "" {
+	if p := tags[driver.GCPRuleProtocolTag]; p != "" {
 		return p
 	}
 
@@ -55,20 +55,20 @@ func ruleProtocol(tags map[string]string) string {
 // ruleSubnet names the subnetwork of a rule the same way for every form of the
 // reference.
 func ruleSubnet(tags map[string]string) string {
-	ref := tags[RuleSubnetworkTag]
+	ref := tags[driver.GCPRuleSubnetworkTag]
 
 	project := scope.FromPath(ref)
 	if project == "" {
-		project = tags[RuleProjectTag]
+		project = tags[driver.GCPRuleProjectTag]
 	}
 
-	return project + "/" + tags[RuleScopeTag] + "/" + ref[strings.LastIndex(ref, "/")+1:]
+	return project + "/" + tags[driver.GCPRuleScopeTag] + "/" + ref[strings.LastIndex(ref, "/")+1:]
 }
 
 // sameFrontend reports whether two internal rules would receive the same
 // traffic: one IP of one subnetwork, one protocol and an overlapping port.
 func sameFrontend(a, b map[string]string) bool {
-	if a[RuleIPAddressTag] != b[RuleIPAddressTag] || ruleSubnet(a) != ruleSubnet(b) || ruleProtocol(a) != ruleProtocol(b) {
+	if a[driver.GCPRuleIPAddressTag] != b[driver.GCPRuleIPAddressTag] || ruleSubnet(a) != ruleSubnet(b) || ruleProtocol(a) != ruleProtocol(b) {
 		return false
 	}
 
@@ -111,7 +111,7 @@ func (m *Mock) activateRule(arn, ip string) (active driver.LBInfo, err error) {
 func withIP(tags map[string]string, ip string) map[string]string {
 	out := maps.Clone(tags)
 	if ip != "" {
-		out[RuleIPAddressTag] = ip
+		out[driver.GCPRuleIPAddressTag] = ip
 	}
 
 	return out

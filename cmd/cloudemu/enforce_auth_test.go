@@ -76,6 +76,7 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/eks-shape", Opts: auth, Run: awsEKSAuthShape},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
+		{Name: "aws/auth/ecr-registry-basic", Opts: auth, Run: awsRegistryBasic},
 		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
 		{Name: "aws/auth/unknown-route-unauthenticated", Opts: auth, Run: awsUnknownRouteUnauthenticated},
 		{Name: "aws/auth/ocm-shape", Opts: auth, Run: ocmAuthShape},

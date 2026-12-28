@@ -12,24 +12,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 const targetPrefix = "AmazonEC2ContainerRegistry_V20150921."
-
-// authTokenProvider is the AWS-specific GetAuthorizationToken surface. ECR
-// registry auth is not part of the portable ContainerRegistry driver (Azure
-// ACR and GCP Artifact Registry authenticate differently), so the handler
-// type-asserts for it rather than widening the shared interface.
-type authTokenProvider interface {
-	GetAuthorizationToken(ctx context.Context) (token, proxyEndpoint string, expiresAt time.Time, err error)
-}
 
 // blobPresigner is the AWS-specific GetDownloadUrlForLayer surface.
 type blobPresigner interface {
@@ -174,32 +164,6 @@ func (h *Handler) routeScanning(w http.ResponseWriter, r *http.Request, op strin
 	}
 
 	return true
-}
-
-// getAuthorizationToken returns a docker-login credential. The response shape
-// matches the AWS SDK's AuthorizationData: a base64 token, an expiry, and the
-// registry proxy endpoint.
-func (h *Handler) getAuthorizationToken(w http.ResponseWriter, r *http.Request) {
-	auth, ok := h.registry.(authTokenProvider)
-	if !ok {
-		awsjson.WriteError(w, http.StatusBadRequest,
-			"ServerException", "authorization token not supported")
-		return
-	}
-
-	token, endpoint, expiresAt, err := auth.GetAuthorizationToken(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"authorizationData": []map[string]any{{
-			"authorizationToken": token,
-			"proxyEndpoint":      endpoint,
-			"expiresAt":          expiresAt.Unix(),
-		}},
-	})
 }
 
 // writePutImageErr maps PutImage errors. On an IMMUTABLE repository, re-pushing

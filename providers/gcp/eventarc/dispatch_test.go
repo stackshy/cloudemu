@@ -240,7 +240,7 @@ func TestDispatchPathPatternFilter(t *testing.T) {
 
 	pattern, err := json.Marshal([]eventFilter{
 		{Attribute: "type", Value: "google.cloud.firestore.document.v1.written"},
-		{Attribute: "document", Operator: OperatorMatchPathPattern, Value: "users/{id}"},
+		{Attribute: "document", Operator: driver.EventarcMatchPathPattern, Value: "users/{id}"},
 	})
 	require.NoError(t, err)
 

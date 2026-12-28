@@ -29,7 +29,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -402,7 +401,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	if err := validateGen1Create(&body); err != nil {
+	if err := h.gcp.ValidateGen1Function(body.Runtime, body.trigger()); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -452,19 +451,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	h.writeGen1Op(w, r, info, p)
 }
 
-// validateGen1Create applies the v1 create rules before any source is staged
-// or fetched.
-func validateGen1Create(body *cloudFunction) error {
-	if err := cfprov.ValidateRuntime("function.runtime", body.Runtime); err != nil {
-		return err
-	}
-
-	trigger := cfprov.Gen1Trigger{HTTPS: body.HTTPSTrigger != nil}
-	if et := body.EventTrigger; et != nil {
-		trigger.Event = &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource}
-	}
-
-	return cfprov.ValidateGen1Trigger(trigger)
+// trigger returns the trigger the body asks for, for the create rules.
+func (f *cloudFunction) trigger() sdrv.Gen1Trigger {
+	return sdrv.Gen1Trigger{HTTPS: f.HTTPSTrigger != nil, Event: f.metadata().EventTrigger}
 }
 
 // applyGen1CreateDefaults fills availableMemoryMb and timeout with the values

@@ -89,6 +89,14 @@ GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented
 | `DetachGCPNetworkEndpoints` |  |
 | `ListGCPNetworkEndpoints` |  |
 
+### GCPSSLPolicyCatalog
+
+GCPSSLPolicyCatalog is an OPTIONAL, type-asserted capability implemented only
+
+| Operation | Description |
+| --- | --- |
+| `ListSSLPolicyFeatures` | ListSSLPolicyFeatures returns the cipher suites a custom SSL policy may list |
+
 ### GCPSecurityPolicyRules
 
 GCPSecurityPolicyRules is an OPTIONAL, type-asserted capability implemented

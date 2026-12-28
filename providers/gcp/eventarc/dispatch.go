@@ -169,22 +169,16 @@ func (m *Mock) DeliverToTrigger(ctx context.Context, bus, trigger string, event 
 	return m.deliverRule(ctx, &rd.rule, event)
 }
 
-// TriggerRef names a trigger by its backing bus and id.
-type TriggerRef struct {
-	Bus  string
-	Name string
-}
-
 // MatchingTriggers lists the enabled triggers whose eventFilters match event,
 // for a Google source (such as Cloud Storage) that routes events to them.
-func (m *Mock) MatchingTriggers(_ context.Context, event *ebdriver.Event) []TriggerRef {
-	var out []TriggerRef
+func (m *Mock) MatchingTriggers(_ context.Context, event *ebdriver.Event) []ebdriver.EventarcTriggerRef {
+	var out []ebdriver.EventarcTriggerRef
 
 	for _, bd := range m.buses.SortedValues() {
 		for _, rd := range bd.rules.SortedValues() {
 			filters := decodeFilters(rd.rule.EventPattern)
 			if rd.rule.State == defaultTriggerState && len(filters) > 0 && eventMatchesFilters(event, filters) {
-				out = append(out, TriggerRef{Bus: bd.info.Name, Name: rd.rule.Name})
+				out = append(out, ebdriver.EventarcTriggerRef{Bus: bd.info.Name, Name: rd.rule.Name})
 			}
 		}
 	}
@@ -349,11 +343,8 @@ func eventMatchesFilters(event *ebdriver.Event, filters []eventFilter) bool {
 	return true
 }
 
-// OperatorMatchPathPattern is the one eventFilter operator Eventarc defines.
-const OperatorMatchPathPattern = "match-path-pattern"
-
 func filterMatches(f *eventFilter, got string) bool {
-	if f.Operator == OperatorMatchPathPattern {
+	if f.Operator == ebdriver.EventarcMatchPathPattern {
 		return MatchPathPattern(f.Value, got)
 	}
 

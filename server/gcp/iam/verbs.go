@@ -7,10 +7,10 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -164,8 +164,8 @@ func (h *Handler) heldPermissions(r *http.Request, resource string) (map[string]
 // custom role grants nothing.
 func (h *Handler) rolePermissions(r *http.Request, roleName string) []string {
 	// Predefined roles are "roles/{id}" and resolve through the catalog.
-	if strings.HasPrefix(roleName, rolecatalog.Prefix) {
-		return rolecatalog.Held(roleName)
+	if strings.HasPrefix(roleName, gcproles.Prefix) {
+		return gcproles.Held(roleName)
 	}
 
 	// A custom role resolves in the project or organization its name carries.
