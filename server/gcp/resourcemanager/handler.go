@@ -30,7 +30,6 @@ import (
 	"regexp"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -133,7 +132,7 @@ func (*Handler) claims(r *http.Request) bool {
 // Routes declares the projects, the policy verbs of an organization and the
 // operations.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(codec{gcprest.OnePlatform}, append(sharedpath.Routes(serviceLabel, h.claims,
+	return server.WithCodec(gcprest.ProjectsAPI{Answers: answersForProject}, append(sharedpath.Routes(serviceLabel, h.claims,
 		v1Projects,
 		v1Projects+"/{project}",
 		v3Projects,
@@ -145,21 +144,13 @@ func (h *Handler) Routes() []server.Route {
 	))
 }
 
-// codec leaves a missing project to the handler for the calls on a project
-// itself, such as get and undelete. The IAM policy is only for an active project.
-type codec struct{ gcprest.Codec }
+// answersForProject reports whether the handler answers for a missing project
+// itself: a call on the project, such as get and undelete. The IAM policy is
+// only for an active project.
+func answersForProject(path string) bool {
+	rt, ok := parse(path)
 
-// RefuseProject returns the refusal of p, or nil for a call the handler answers.
-func (c codec) RefuseProject(p *gcprest.MissingProject) error {
-	if rt, ok := parse(p.Path); ok && !gcpiam.IsVerb(rt.verb) {
-		return nil
-	}
-
-	if p.Deleted {
-		return c.Codec.RefuseProject(p)
-	}
-
-	return cerrors.New(cerrors.PermissionDenied, "The caller does not have permission")
+	return ok && !gcpiam.IsVerb(rt.verb)
 }
 
 // served reports whether this handler serves method on the route.
