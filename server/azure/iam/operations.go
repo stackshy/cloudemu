@@ -46,28 +46,12 @@ func (h *Handler) serveRoleAssignments(w http.ResponseWriter, r *http.Request, s
 func (h *Handler) createRoleAssignment(
 	w http.ResponseWriter, r *http.Request, scope, id string,
 ) {
-	if !iamdriver.IsGUID(id) {
-		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument,
-			"InvalidRoleAssignmentId", "The role assignment ID '"+id+"' is not valid. The role assignment ID must be a GUID."))
-		return
-	}
-
 	var in createRoleAssignmentInput
 	if !decodeJSONBody(w, r, &in) {
 		return
 	}
 
 	props := in.Properties
-
-	if props.RoleDefinitionID == "" {
-		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingProperty", "properties.roleDefinitionId is required"))
-		return
-	}
-
-	if props.PrincipalID == "" {
-		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingProperty", "properties.principalId is required"))
-		return
-	}
 
 	// properties.scope is read-only: the URL decides where the assignment lives.
 	props.Scope = scope
@@ -101,22 +85,20 @@ func (h *Handler) createRoleAssignment(
 	writeARMJSON(w, status, buildRoleAssignmentEnvelope(info))
 }
 
-// findRoleAssignment returns the assignment named id when its scope is at.
-// Role assignments are addressed by scope and name, so the same name asked
-// for at another scope is not found.
-func (h *Handler) findRoleAssignment(ctx context.Context, at, id string) (*iamdriver.RoleAssignmentInfo, bool) {
+// roleAssignmentAt returns the role assignment id when scope is its own.
+func (h *Handler) roleAssignmentAt(ctx context.Context, scope, id string) (*iamdriver.RoleAssignmentInfo, error) {
 	info, err := h.iam.GetRoleAssignment(ctx, id)
-	if err != nil || !strings.EqualFold(normalizeScope(info.Scope), at) {
-		return nil, false
+	if err != nil {
+		return nil, err
 	}
 
-	return info, true
+	return info, h.iam.CheckRoleAssignmentScope(info, scope)
 }
 
 func (h *Handler) getRoleAssignment(w http.ResponseWriter, r *http.Request, scope, id string) {
-	info, ok := h.findRoleAssignment(r.Context(), scope, id)
-	if !ok {
-		writeCErr(w, cerrors.NewReason(cerrors.NotFound, "RoleAssignmentNotFound", "The role assignment '"+id+"' is not found."))
+	info, err := h.roleAssignmentAt(r.Context(), scope, id)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -155,7 +137,7 @@ func (h *Handler) listRoleAssignments(w http.ResponseWriter, r *http.Request, sc
 
 func (h *Handler) deleteRoleAssignment(w http.ResponseWriter, r *http.Request, scope, id string) {
 	// Real Azure answers 204 for an assignment that is not there.
-	if _, ok := h.findRoleAssignment(r.Context(), scope, id); !ok {
+	if _, err := h.roleAssignmentAt(r.Context(), scope, id); err != nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

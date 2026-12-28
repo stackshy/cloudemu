@@ -344,17 +344,6 @@ Content-Type: application/json
 }
 
 [pairs]
-## serveDenyAssignments
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "DenyAssignmentNotFound",
-    "message": "deny assignment id not found"
-  }
-}
-
 ## writeARMError 400 InvalidArgument
 status: 400
 Content-Type: application/json

@@ -2572,6 +2572,9 @@ services/iam/driver.AccessTokens.AccessToken(context.Context, string) (*AccessTo
 services/iam/driver.AccessTokens.IssueAccessToken(context.Context, string, time.Duration) (*AccessToken, error)
 services/iam/driver.AccessTokens.RevokeAccessToken(context.Context, string)
 services/iam/driver.AccessTokens.RevokeAccountTokens(context.Context, string)
+services/iam/driver.AzureDenyAssignments.GetDenyAssignment(context.Context, string) (*DenyAssignmentInfo, error)
+services/iam/driver.AzureDenyAssignments.ListDenyAssignments(context.Context) ([]DenyAssignmentInfo, error)
+services/iam/driver.AzureRoleAssignments.CheckRoleAssignmentScope(*RoleAssignmentInfo, string) error
 services/iam/driver.AzureRoleAssignments.DeleteRoleAssignment(context.Context, string) (*RoleAssignmentInfo, error)
 services/iam/driver.AzureRoleAssignments.GetRoleAssignment(context.Context, string) (*RoleAssignmentInfo, error)
 services/iam/driver.AzureRoleAssignments.ListRoleAssignments(context.Context) ([]RoleAssignmentInfo, error)
