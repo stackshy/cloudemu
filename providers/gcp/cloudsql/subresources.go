@@ -403,7 +403,7 @@ func (m *Mock) DeleteSslCert(_ context.Context, instance, sha1FP string) error {
 // is a primary-instance operation; real Cloud SQL rejects it on a read replica.
 //
 //cloudemu:operation sqladmin
-func (m *Mock) FailoverInstance(_ context.Context, id string) error {
+func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -417,7 +417,7 @@ func (m *Mock) FailoverInstance(_ context.Context, id string) error {
 			"Cloud SQL instance %q is a read replica; failover applies to the primary", id)
 	}
 
-	m.emitInstanceMetrics(id, cpuMetricRunning, connRunning)
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connRunning)
 
 	return nil
 }
@@ -520,7 +520,7 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	}
 
 	release()
-	m.emitInstanceMetrics(out.ID, cpuMetricRunning, connRunning)
+	m.emitInstanceMetrics(ctx, out.ID, cpuMetricRunning, connRunning)
 
 	return out, nil
 }

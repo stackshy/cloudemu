@@ -396,7 +396,7 @@ type serviceMetricSink interface {
 
 // emitMetric publishes one Object Storage metric into the bucket's compartment,
 // if monitoring is wired. Callers must not hold mu.
-func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
+func (m *Mock) emitMetric(ctx context.Context, name string, value float64, unit, bucket string) {
 	m.mu.RLock()
 	sink, ok := m.monitoring.(serviceMetricSink)
 
@@ -410,7 +410,7 @@ func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
 		return
 	}
 
-	_ = sink.PostServiceMetricData(context.Background(), compartmentID, []mondriver.MetricDatum{{
+	_ = sink.PostServiceMetricData(ctx, compartmentID, []mondriver.MetricDatum{{
 		Namespace: metricNamespace, MetricName: name, Value: value, Unit: unit,
 		Dimensions: map[string]string{"bucketName": bucket, "resourceId": bucket},
 		Timestamp:  m.opts.Clock.Now(),

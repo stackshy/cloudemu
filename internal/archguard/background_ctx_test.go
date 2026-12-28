@@ -15,6 +15,7 @@ func rootContexts() []string {
 	return []string{
 		"providers/aws/sfn/background.go:newRunGroup",
 		"providers/azure/cosmosdb/container.go:Mock.childDeleted",
+		"providers/gcp/resourcemanager/resourcemanager.go:Mock.SetDefaultNetworks",
 		"providers/azure/monitor/activitylog.go:Mock.publishResourceEvent",
 	}
 }
@@ -29,7 +30,7 @@ func TestGuardNoBackgroundContextInProviders(t *testing.T) {
 
 	left := rootContexts()
 
-	for _, x := range s.ruleSites(t, prodFiles(s.files, []string{"providers/aws/", "providers/azure/"}), "", backgroundCtxSites) {
+	for _, x := range s.ruleSites(t, prodFiles(s.files, []string{"providers/"}), "", backgroundCtxSites) {
 		if i := slices.Index(left, x.key); i >= 0 {
 			left = slices.Delete(left, i, i+1)
 

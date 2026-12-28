@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -234,7 +235,7 @@ func controlPlaneIP(location, name string) string {
 // emitClusterMetrics pushes container.googleapis.com metrics for a cluster.
 // Real GKE samples per-container/per-node metrics; the mock emits a single
 // representative datum per metric per cluster so SDK consumers see traffic.
-func (m *Mock) emitClusterMetrics(clusterName string) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, clusterName string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -245,14 +246,16 @@ func (m *Mock) emitClusterMetrics(clusterName string) {
 		"cluster_name": clusterName,
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "container.googleapis.com", MetricName: "container/cpu/usage_time",
 			Value: cpuMetricRunning, Unit: "s", Dimensions: dims, Timestamp: now},
 		{Namespace: "container.googleapis.com", MetricName: "container/memory/used_bytes",
 			Value: memMetricRunning, Unit: "By", Dimensions: dims, Timestamp: now},
 		{Namespace: "container.googleapis.com", MetricName: "node/count",
 			Value: 1, Unit: "1", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // operationService is the Service of the operations GKE records. A record's
@@ -316,7 +319,7 @@ func (m *Mock) recordOperationAsync(opType, location, target string, now time.Ti
 }
 
 // CreateCluster registers a new cluster and any nested node pools.
-func (m *Mock) CreateCluster(_ context.Context, input *gkedriver.CreateClusterInput) (*gkedriver.Cluster, *gkedriver.Operation, error) {
+func (m *Mock) CreateCluster(ctx context.Context, input *gkedriver.CreateClusterInput) (*gkedriver.Cluster, *gkedriver.Operation, error) {
 	if input.Name == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
@@ -347,7 +350,7 @@ func (m *Mock) CreateCluster(_ context.Context, input *gkedriver.CreateClusterIn
 		return nil, nil, err
 	}
 
-	m.emitClusterMetrics(input.Name)
+	m.emitClusterMetrics(ctx, input.Name)
 
 	return cluster, op, nil
 }
@@ -1372,9 +1375,9 @@ func (m *Mock) SetNodePoolSize(
 
 // SetNodePoolAutoscaling toggles autoscaling and bounds.
 func (m *Mock) SetNodePoolAutoscaling(
-	_ context.Context, location, clusterName, name string, on bool, minNodes, maxNodes int64,
+	ctx context.Context, location, clusterName, name string, on bool, minNodes, maxNodes int64,
 ) (*gkedriver.Operation, error) {
-	current, err := m.GetNodePool(context.Background(), location, clusterName, name)
+	current, err := m.GetNodePool(ctx, location, clusterName, name)
 	if err != nil {
 		return nil, err
 	}

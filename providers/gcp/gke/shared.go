@@ -43,8 +43,8 @@ func (m *Mock) HasClusterNamed(name string) bool {
 // claims only polls of its own operations.
 //
 //cloudemu:nointercept route probe
-func (m *Mock) HasOperation(name string) bool {
-	_, err := operations.Owned(context.Background(), m.ops, operationService, name)
+func (m *Mock) HasOperation(ctx context.Context, name string) bool {
+	_, err := operations.Owned(ctx, m.ops, operationService, name)
 
 	return err == nil
 }

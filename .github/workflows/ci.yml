@@ -1542,6 +1542,7 @@ jobs:
           if turn; then
             go test -race -count=1 -run 'TestUnlockEffects' ./providers/aws/apprunner ./providers/aws/athena ./providers/aws/bedrockagent ./providers/aws/cloudwatchlogs ./providers/aws/dynamodb ./providers/aws/eks ./providers/aws/glue ./providers/aws/kendra ./providers/aws/kmscrypto ./providers/aws/memorydb ./providers/aws/networkfirewall ./providers/aws/rds ./providers/aws/redshift ./providers/aws/ssm
             go test -race -count=1 -run 'TestUnlockEffects' ./providers/azure/acr ./providers/azure/aks ./providers/azure/blobstorage ./providers/azure/loganalytics ./providers/azure/mysqlflex ./providers/azure/postgresflex ./providers/azure/servicebus ./providers/azure/sql
+            go test -race -count=1 -run 'TestUnlockEffects' ./providers/gcp/alloydb ./providers/gcp/artifactregistry ./providers/gcp/cloudlogging ./providers/gcp/cloudsql ./providers/gcp/gcs ./providers/gcp/gke ./providers/gcp/pubsub
             go test -race -count=1 -run 'TestEngineIntercepted' ./providers/kubernetes
             go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
           fi
