@@ -4742,6 +4742,12 @@ services/serverless/driver.GCPFunctions.NewGen1Function(context.Context, *Functi
 services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
 services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
 services/serverless/driver.GCPFunctions.ValidateGen1Function(string, Gen1Trigger) error
+services/serverless/driver.LambdaRequests.CheckCodeLocation(context.Context, string, string) error
+services/serverless/driver.LambdaRequests.CheckFunctionUpdate(context.Context, *LambdaFunction) error
+services/serverless/driver.LambdaRequests.CheckNewFunction(context.Context, *LambdaFunction) error
+services/serverless/driver.LambdaRequests.GetFunctionVersion(context.Context, string, string) (*FunctionVersion, error)
+services/serverless/driver.LambdaRequests.GetPermission(context.Context, string, string, string) (string, error)
+services/serverless/driver.LambdaRequests.UpdateFunctionCode(context.Context, string, []byte, []string) (*FunctionInfo, error)
 services/serverless/driver.LayerContents.GetLayerVersionContent(context.Context, string, int) ([]byte, error)
 services/serverless/driver.LayerLocations.OpenLayerLocation(context.Context, LayerLocation) ([]byte, error)
 services/serverless/driver.ScopedFunctionApps.DeleteFunctionScoped(context.Context, string, string, string) error

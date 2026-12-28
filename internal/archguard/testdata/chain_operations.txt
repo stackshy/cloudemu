@@ -221,7 +221,7 @@ server/aws/lambda:GetFunctionEventInvokeConfig	debt	H1	H1-def-driverless-provide
 server/aws/lambda:GetFunctionProvisionedConcurrencyConfig	debt	H1	H1-def-driverless-providers
 server/aws/lambda:GetFunctionURLConfig	debt	H1	H1-def-driverless-providers	2
 server/aws/lambda:GetLayerVersionPolicy	debt	H1	H1-def-driverless-providers
-server/aws/lambda:GetPolicy	debt	H1	H1-def-driverless-providers	2
+server/aws/lambda:GetPolicy	debt	H1	H1-def-driverless-providers
 server/aws/lambda:GetVersionAWSConfig	debt	H1	H1-def-driverless-providers
 server/aws/lambda:ListCodeSigningConfigTags	debt	H1	H1-def-driverless-providers	2
 server/aws/lambda:ListCodeSigningConfigs	debt	H1	H1-def-driverless-providers

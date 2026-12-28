@@ -37,6 +37,17 @@ This page lists what CloudEmu can do for Lambda on AWS. In Go, it is the interfa
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### LambdaRequests
+
+LambdaRequests is the optional AWS capability that checks Lambda requests
+
+- `CheckCodeLocation`: CheckCodeLocation checks the S3 object a request takes its code from.
+- `CheckFunctionUpdate`: CheckFunctionUpdate checks the fields an UpdateFunctionConfiguration
+- `CheckNewFunction`: CheckNewFunction checks the fields of a CreateFunction request.
+- `GetFunctionVersion`: GetFunctionVersion returns a published version or $LATEST.
+- `GetPermission`: GetPermission returns the JSON of one statement of the policy GetPolicy
+- `UpdateFunctionCode`: UpdateFunctionCode deploys a new package. Without architectures the
+
 ### LayerContents
 
 LayerContents reads back the zip a layer version was published with.

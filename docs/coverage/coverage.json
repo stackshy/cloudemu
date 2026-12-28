@@ -24424,6 +24424,36 @@
         ]
       },
       {
+        "name": "LambdaRequests",
+        "doc": "LambdaRequests is the optional AWS capability that checks Lambda requests",
+        "operations": [
+          {
+            "name": "CheckCodeLocation",
+            "doc": "CheckCodeLocation checks the S3 object a request takes its code from."
+          },
+          {
+            "name": "CheckFunctionUpdate",
+            "doc": "CheckFunctionUpdate checks the fields an UpdateFunctionConfiguration"
+          },
+          {
+            "name": "CheckNewFunction",
+            "doc": "CheckNewFunction checks the fields of a CreateFunction request."
+          },
+          {
+            "name": "GetFunctionVersion",
+            "doc": "GetFunctionVersion returns a published version or $LATEST."
+          },
+          {
+            "name": "GetPermission",
+            "doc": "GetPermission returns the JSON of one statement of the policy GetPolicy"
+          },
+          {
+            "name": "UpdateFunctionCode",
+            "doc": "UpdateFunctionCode deploys a new package. Without architectures the"
+          }
+        ]
+      },
+      {
         "name": "LayerContents",
         "doc": "LayerContents reads back the zip a layer version was published with.",
         "operations": [

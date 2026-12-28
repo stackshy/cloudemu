@@ -1,6 +1,7 @@
 package lambda
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -758,7 +759,8 @@ func (m *Mock) resolveQualifier(fd *funcData, qualifier string, routingKey []byt
 	}
 
 	if ad, ok := fd.aliases.Get(qualifier); ok {
-		return selectAliasVersion(&ad.alias, routingKey), nil
+		// An alias made without a version runs $LATEST.
+		return cmp.Or(selectAliasVersion(&ad.alias, routingKey), latestVersion), nil
 	}
 
 	if m.versionExists(fd, qualifier) {
