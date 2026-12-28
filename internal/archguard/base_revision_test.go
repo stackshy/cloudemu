@@ -20,8 +20,8 @@ const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 // They skip in the Test job, whose checkout has no history; the Ratchets job
 // runs them.
 func baseGuards() []string {
-	return []string{"TestGuardCompatCellsOnlyGrow", "TestGuardGuardsOnlyGrow", "TestGuardLintConfigOnlyGrows",
-		"TestGuardRatchetsOnlyShrink", "TestGuardRowFloorsOnlyRise"}
+	return []string{"TestGuardCompatCellsOnlyGrow", "TestGuardDeferralsOwnerApproved", "TestGuardGuardsOnlyGrow",
+		"TestGuardLintConfigOnlyGrows", "TestGuardRatchetsOnlyShrink", "TestGuardRowFloorsOnlyRise"}
 }
 
 // baseRevision returns the repository root and the commit the checkout is

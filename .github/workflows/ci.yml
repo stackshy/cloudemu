@@ -1745,7 +1745,7 @@ jobs:
       - name: ratchets only shrink, checks only grow
         env:
           CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
-        run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
+        run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardDeferralsOwnerApproved|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:
     name: Lint
