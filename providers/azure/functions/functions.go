@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -318,7 +319,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return &driver.InvokeOutput{StatusCode: 200, Payload: payload}, nil
 	}
 
-	payload, err := h(ctx, input.Payload)
+	payload, err := h(lifecycle.WithoutBoundary(ctx), input.Payload)
 	if err != nil {
 		m.emitMetric(ctx, input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1, "FunctionErrors": 1,

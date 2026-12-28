@@ -61,3 +61,37 @@ func TestUnlockEffects(t *testing.T) {
 		t.Error("the Lambda's own writes count as part of the caller's batch request")
 	}
 }
+
+// TestTransactWritesDeliverAfterUnlock calls the mock without a boundary, where
+// an effect runs at once.
+func TestTransactWritesDeliverAfterUnlock(t *testing.T) {
+	put := driver.TransactOp{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "1"}}
+
+	for name, call := range map[string]func(ctx context.Context, m *Mock) error{
+		"TransactWriteItems": func(ctx context.Context, m *Mock) error {
+			return m.TransactWriteItems(ctx, "t", []map[string]any{{"pk": "1"}}, nil)
+		},
+		"TransactWrite": func(ctx context.Context, m *Mock) error {
+			return m.TransactWrite(ctx, []driver.TransactOp{put}, "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			stream := &reentrantStream{}
+			stream.Back = func(ctx context.Context) { _ = m.PutItem(ctx, "audit", map[string]any{"pk": "1"}) }
+			m.SetStreamInvoker(stream)
+
+			newHashTable(m, "audit")
+
+			if err := m.CreateTable(context.Background(), driver.TableConfig{
+				Name: "t", PartitionKey: "pk", StreamEnabled: true, StreamViewType: ViewNewAndOld,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			lifecycletest.Returns(t, &stream.Reentrant, func(context.Context) error {
+				return call(context.Background(), m)
+			})
+		})
+	}
+}

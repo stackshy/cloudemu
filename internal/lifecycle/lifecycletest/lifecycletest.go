@@ -113,3 +113,39 @@ func Deferred(t *testing.T, r *Reentrant, call func(ctx context.Context) error) 
 		return err
 	})
 }
+
+// PerCall checks that the code of a user which run executes inside a call, a
+// function handler or a workflow task, sees the effects of each service call it
+// makes as soon as that call returned. run hands the ctx of the user's code to
+// body.
+func PerCall(t *testing.T, run func(ctx context.Context, body func(ctx context.Context)) error) {
+	t.Helper()
+
+	ctx, done := lifecycle.Boundary(context.Background())
+	defer done()
+
+	ran, seen := false, false
+
+	if err := run(ctx, func(ctx context.Context) {
+		ran = true
+
+		call, end := lifecycle.Boundary(ctx)
+		lifecycle.Defer(call, func(context.Context) { seen = true })
+
+		if seen {
+			t.Error("the effect ran before the service call was over")
+		}
+
+		end()
+
+		if !seen {
+			t.Error("the effect of a service call waits for the end of the user's code")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !ran {
+		t.Fatal("the user's code did not run")
+	}
+}

@@ -1376,32 +1376,44 @@ func filterStreamRecords(records []driver.StreamRecord, limit int, token string)
 func (m *Mock) TransactWriteItems(
 	ctx context.Context, table string, puts []map[string]any, deletes []map[string]any,
 ) error {
+	changes, err := m.transactWriteItemsLocked(table, puts, deletes)
+	if err != nil {
+		return err
+	}
+
+	m.deliverStreams(ctx, changes)
+
+	return nil
+}
+
+// transactWriteItemsLocked applies the writes under m.mu and returns their
+// change records, which the caller delivers after the unlock.
+func (m *Mock) transactWriteItemsLocked(
+	table string, puts []map[string]any, deletes []map[string]any,
+) (changes streamBatch, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	td, exists := m.tables[table]
 	if !exists {
-		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
+		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	puts, err := preparePuts(&td.config, puts)
+	puts, err = preparePuts(&td.config, puts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	for _, key := range deletes {
 		if err := validateKeySchema(td.config, key); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	var changes streamBatch
-
 	m.applyTransactPuts(&changes, td, puts)
 	m.applyTransactDeletes(&changes, td, deletes)
-	m.deliverStreams(ctx, changes)
 
-	return nil
+	return changes, nil
 }
 
 func (m *Mock) applyTransactPuts(changes *streamBatch, td *tableData, puts []map[string]any) {
