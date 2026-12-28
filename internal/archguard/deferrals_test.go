@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// deferralApprovalSection is the docs/architecture-rules.md section whose
+// deferralApprovalSection is the internal/archguard/RULES.md section whose
 // table lists the gaps the owner lets the code keep.
 const deferralApprovalSection = "Owner-approved deferrals"
 
@@ -113,7 +113,7 @@ const (
 )
 
 // approvedDeferrals reads the ids of the approval table of doc, a revision of
-// docs/architecture-rules.md.
+// internal/archguard/RULES.md.
 func approvedDeferrals(doc string) (map[string]bool, error) {
 	rows, err := servetest.ParseRulesTable(doc, deferralApprovalSection, "Id", "Owner decision")
 	if err != nil {

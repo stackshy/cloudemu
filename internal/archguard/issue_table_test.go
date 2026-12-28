@@ -16,7 +16,7 @@ import (
 )
 
 // TestGuardIssueTableClosed keeps the issue table of
-// docs/architecture-rules.md closed: an issue is fixed, or a row of the
+// internal/archguard/RULES.md closed: an issue is fixed, or a row of the
 // Deferrals table says what is left of it and where. Every place a Deferrals
 // row names exists. The ids, the statuses and the GitHub column are checked
 // where the tables are read, and TestGuardKnownIssueIDs checks the ratchets.

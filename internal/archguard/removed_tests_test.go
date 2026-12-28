@@ -22,7 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// removalSection is the docs/architecture-rules.md section whose table lists the
+// removalSection is the internal/archguard/RULES.md section whose table lists the
 // tests and rows the owner agreed to remove.
 const removalSection = "Owner-approved test removals"
 
@@ -81,7 +81,7 @@ func (a approvals) coversPackage(t *testing.T, root, dir string) bool {
 }
 
 // removalRows reads the "Owner-approved test removals" table of doc, a
-// revision of docs/architecture-rules.md. A revision without it approves nothing.
+// revision of internal/archguard/RULES.md. A revision without it approves nothing.
 func removalRows(doc string) (approvals, error) {
 	out := approvals{}
 

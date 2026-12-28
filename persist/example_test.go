@@ -10,8 +10,8 @@ import (
 )
 
 // Example saves an AWS provider's state and restores it into a fresh one,
-// the way docs/persistence.md shows. SnapshotServices fails when a provider
-// struct has a service without a snapshot tag.
+// from Go code. SnapshotServices fails when a provider struct has a service
+// without a snapshot tag.
 func Example() {
 	ctx := context.Background()
 

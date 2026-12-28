@@ -7,7 +7,7 @@ import (
 )
 
 // driverlessServices are the packages directly under services/ that hold code
-// of their own and wrap no driver (docs/STRUCTURE.md section 4).
+// of their own and wrap no driver (docs/architecture.md).
 func driverlessServices() []string {
 	return []string{"azureidentity", "cloudformation", "cost", "pricing", "resourcediscovery", "scope"}
 }
@@ -26,7 +26,7 @@ func engineViews() []string {
 // rate limit, errors and latency, and it covers only the methods someone
 // wrote; the generated intercept_gen.go of the provider covers every method.
 // Strict, no ratchet: a new driverless or engine package is added to the
-// lists above and to docs/STRUCTURE.md.
+// lists above and to docs/architecture.md.
 func TestGuardNoPortableWrappers(t *testing.T) {
 	for _, f := range portableFiles(repo(t).files) {
 		t.Errorf("%s: only driver/ holds code under services/<svc>. Rules go into the provider, and an interceptor "+

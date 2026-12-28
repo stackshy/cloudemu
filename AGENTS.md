@@ -2,7 +2,7 @@
 
 This page is for AI agents that change the cloudemu repository. People start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Do you only want an app to use cloudemu?** Then don't change this repository. Run the binary or the Docker image and change the endpoint of the app's SDK (`AWS_ENDPOINT_URL` or `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint). [llms.txt](llms.txt) has the exact settings, and [docs/getting-started.md](docs/getting-started.md) the details. Running cloudemu inside the process (`httptest.NewServer` or the typed Go API) is only for Go unit tests in code that already imports it.
+> **Do you only want an app to use cloudemu?** Then don't change this repository. Run the binary or the Docker image and change the endpoint of the app's SDK (`AWS_ENDPOINT_URL` or `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint). [llms.txt](llms.txt) has the exact settings, and [docs/connect.md](docs/connect.md) the details. Running cloudemu inside the process (`httptest.NewServer` or the typed Go API) is only for Go unit tests in code that already imports it.
 
 ## What cloudemu is
 
@@ -36,7 +36,7 @@ Go code that uses cloudemu as a library starts at step 3. More: [docs/architectu
 - A missing operation: the driver first, then the provider, then the handler.
 - Something that has to happen on every call: an interceptor.
 
-[Architecture details](docs/architecture-details.md) shows how to add an operation step by step, and [Structure](docs/STRUCTURE.md) says what files are called. If a test named `TestGuard...` fails, look it up in [Architecture rules](docs/architecture-rules.md).
+[How CloudEmu works](docs/architecture.md) shows how to add an operation step by step, and what files are called. Follow [the rules](docs/architecture.md#the-rules): they are the source of truth, and tests named `TestGuard...` check them. If one fails, its message says what to do.
 
 ## Build, test, lint
 
