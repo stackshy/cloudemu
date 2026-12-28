@@ -90,9 +90,9 @@ func TestRenderService_PerLanguageSummary(t *testing.T) {
 	}
 }
 
-// TestRenderService_Status asserts that only a passing client makes an
+// TestRenderService_CellSymbols asserts that only a passing client makes an
 // operation tested, and that an operation one provider lacks is named there.
-func TestRenderService_Status(t *testing.T) {
+func TestRenderService_CellSymbols(t *testing.T) {
 	rows := []entry{
 		{Service: "dns", Operation: "CreateZone", Providers: map[string]cell{
 			"aws": {Native: "Route53", Clients: map[string]string{"sdkGo": sdkPass}},

@@ -18,10 +18,10 @@ import (
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
-// TestUnservedProviderNotImplemented lists the operations of a resource
+// TestUnknownProviderNotImplemented lists the operations of a resource
 // provider cloudemu does not serve, at tenant scope, through the SDK's ARM
 // pipeline: it must read ARM's NotImplemented, not a storage error.
-func TestUnservedProviderNotImplemented(t *testing.T) {
+func TestUnknownProviderNotImplemented(t *testing.T) {
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
 	defer ts.Close()
 
