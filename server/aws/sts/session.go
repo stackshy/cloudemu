@@ -47,9 +47,13 @@ func Forbids(k iamdriver.SessionKind, action string) bool {
 }
 
 // mintCredentials issues temporary credentials that act as owner, for the
-// DurationSeconds of the request. It writes an InternalFailure and reports false
-// when the driver cannot issue them.
+// DurationSeconds and with the session policies of the request. It writes the
+// error and reports false when the driver refuses.
 func (h *Handler) mintCredentials(w http.ResponseWriter, r *http.Request, owner iamdriver.SessionOwner) (credentials, bool) {
+	if owner.Kind != iamdriver.SessionUser { // GetSessionToken takes no policy
+		readSessionPolicies(r, &owner)
+	}
+
 	s, err := h.sessions.IssueSession(r.Context(), durationFromForm(r), owner)
 	if err != nil {
 		writeErr(w, err)

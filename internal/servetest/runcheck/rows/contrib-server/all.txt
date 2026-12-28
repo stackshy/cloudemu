@@ -33,7 +33,9 @@ contrib/server:TestEnforceAuthRejectsInvalidSignature/public_operations_skip_the
 contrib/server:TestEnforceAuthRoute53
 contrib/server:TestEngineBodiesSurviveCrashAfterOverwrite
 contrib/server:TestEngineFunctionWorksAfterResetRewind
+contrib/server:TestEnginesListenOnTheServerHost
 contrib/server:TestFailedRestoreKeepsEngineData
+contrib/server:TestHelpIsNoError
 contrib/server:TestInitDir
 contrib/server:TestKubernetesEndpointReachable
 contrib/server:TestLocalFSPersistNeedsStorageDir

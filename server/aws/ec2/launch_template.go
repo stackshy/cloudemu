@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 	"net/url"
@@ -11,16 +12,26 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
+const codeInvalidLaunchTemplateID = "InvalidLaunchTemplateId.NotFound"
+
 // launchTemplateDataXML is the nested <launchTemplateData> element echoed on
 // version responses, carrying the instance parameters a version pins.
 type launchTemplateDataXML struct {
-	ImageID          string    `xml:"imageId,omitempty"`
-	InstanceType     string    `xml:"instanceType,omitempty"`
-	KeyName          string    `xml:"keyName,omitempty"`
-	SubnetID         string    `xml:"subnetId,omitempty"`
-	UserData         string    `xml:"userData,omitempty"`
-	SecurityGroupIDs []string  `xml:"securityGroupIdSet>item,omitempty"`
-	TagSpec          []tagItem `xml:"tagSpecificationSet>item>tagSet>item,omitempty"`
+	ImageID          string   `xml:"imageId,omitempty"`
+	InstanceType     string   `xml:"instanceType,omitempty"`
+	KeyName          string   `xml:"keyName,omitempty"`
+	SubnetID         string   `xml:"subnetId,omitempty"`
+	UserData         string   `xml:"userData,omitempty"`
+	SecurityGroupIDs []string `xml:"securityGroupIdSet>item,omitempty"`
+	// DisableAPITermination is left out when the template does not set it.
+	DisableAPITermination bool `xml:"disableApiTermination,omitempty"`
+
+	TagSpecs []launchTemplateTagSpecXML `xml:"tagSpecificationSet>item,omitempty"`
+}
+
+type launchTemplateTagSpecXML struct {
+	ResourceType string    `xml:"resourceType"`
+	Tags         []tagItem `xml:"tagSet>item"`
 }
 
 type launchTemplateXML struct {
@@ -118,28 +129,31 @@ func (h *Handler) createLaunchTemplate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteLaunchTemplate(w http.ResponseWriter, r *http.Request) {
-	name := r.Form.Get("LaunchTemplateName")
-	if name == "" {
-		name = r.Form.Get("LaunchTemplateId")
+	info, err := h.launchTemplate(r.Context(), r.Form.Get("LaunchTemplateName"), r.Form.Get("LaunchTemplateId"))
+	if err == nil {
+		err = h.compute.DeleteLaunchTemplate(r.Context(), info.Name)
 	}
 
-	// Fetch before deleting so the response can echo the deleted template (matches real AWS).
-	info, _ := h.compute.GetLaunchTemplate(r.Context(), name)
-
-	if err := h.compute.DeleteLaunchTemplate(r.Context(), name); err != nil {
+	if err != nil {
 		writeLaunchTemplateErr(w, err)
 		return
 	}
 
-	resp := deleteLaunchTemplateResponseXML{
-		Xmlns:     awsquery.Namespace,
-		RequestID: awsquery.RequestID,
-	}
-	if info != nil {
-		resp.LaunchTemplate = toLaunchTemplateXML(info)
+	awsquery.WriteXMLResponse(w, deleteLaunchTemplateResponseXML{
+		Xmlns:          awsquery.Namespace,
+		RequestID:      awsquery.RequestID,
+		LaunchTemplate: toLaunchTemplateXML(info),
+	})
+}
+
+// launchTemplate returns the template a request names by name or by id.
+func (h *Handler) launchTemplate(ctx context.Context, name, id string) (*computedriver.LaunchTemplate, error) {
+	finder, ok := h.compute.(computedriver.LaunchTemplateFinder)
+	if name != "" || !ok {
+		return h.compute.GetLaunchTemplate(ctx, name)
 	}
 
-	awsquery.WriteXMLResponse(w, resp)
+	return finder.LaunchTemplateByID(ctx, id)
 }
 
 // modifyLaunchTemplate handles Action=ModifyLaunchTemplate. It promotes the
@@ -172,27 +186,10 @@ func (h *Handler) modifyLaunchTemplate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeLaunchTemplates(w http.ResponseWriter, r *http.Request) {
-	names := awsquery.ListStrings(r.Form, "LaunchTemplateName")
-
-	var templates []computedriver.LaunchTemplate
-
-	if len(names) == 0 {
-		lts, err := h.compute.ListLaunchTemplates(r.Context())
-		if err != nil {
-			writeLaunchTemplateErr(w, err)
-			return
-		}
-
-		templates = lts
-	} else {
-		for _, n := range names {
-			lt, err := h.compute.GetLaunchTemplate(r.Context(), n)
-			if err != nil {
-				continue
-			}
-
-			templates = append(templates, *lt)
-		}
+	templates, err := h.launchTemplates(r)
+	if err != nil {
+		writeLaunchTemplateErr(w, err)
+		return
 	}
 
 	out := make([]launchTemplateXML, 0, len(templates))
@@ -206,6 +203,37 @@ func (h *Handler) describeLaunchTemplates(w http.ResponseWriter, r *http.Request
 		RequestID:       awsquery.RequestID,
 		LaunchTemplates: out,
 	})
+}
+
+// launchTemplates returns the templates a Describe names, or all of them. One
+// name or id that does not exist fails the call, as in EC2.
+func (h *Handler) launchTemplates(r *http.Request) ([]computedriver.LaunchTemplate, error) {
+	names, ids := awsquery.ListStrings(r.Form, "LaunchTemplateName"), awsquery.ListStrings(r.Form, "LaunchTemplateId")
+	if len(names) == 0 && len(ids) == 0 {
+		return h.compute.ListLaunchTemplates(r.Context())
+	}
+
+	var out []computedriver.LaunchTemplate
+
+	for _, name := range names {
+		lt, err := h.launchTemplate(r.Context(), name, "")
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, *lt)
+	}
+
+	for _, id := range ids {
+		lt, err := h.launchTemplate(r.Context(), "", id)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, *lt)
+	}
+
+	return out, nil
 }
 
 func (h *Handler) createLaunchTemplateVersion(w http.ResponseWriter, r *http.Request) {
@@ -295,6 +323,8 @@ func (h *Handler) getLaunchTemplateData(w http.ResponseWriter, r *http.Request) 
 // parseLaunchTemplateData reads the LaunchTemplateData.* parameter group into an
 // InstanceConfig. prefix is "LaunchTemplateData".
 func parseLaunchTemplateData(form url.Values, prefix string) computedriver.InstanceConfig {
+	specs := awsquery.TagSpecsAt(form, prefix+".TagSpecification")
+
 	return computedriver.InstanceConfig{
 		ImageID:      form.Get(prefix + ".ImageId"),
 		InstanceType: form.Get(prefix + ".InstanceType"),
@@ -306,7 +336,25 @@ func parseLaunchTemplateData(form url.Values, prefix string) computedriver.Insta
 		// DescribeLaunchTemplateVersions can re-encode it consistently.
 		UserData:       decodeUserData(form.Get(prefix + ".UserData")),
 		SecurityGroups: awsquery.ListStrings(form, prefix+".SecurityGroupId"),
+		Tags:           mergeTagSpecs(specs, resourceInstance),
+
+		TagSpecifications: toTagSpecifications(specs),
+
+		DisableAPITermination: form.Get(prefix+".DisableApiTermination") == formTrue,
 	}
+}
+
+// toTagSpecifications keeps the order. One without tags is left out.
+func toTagSpecifications(specs []awsquery.TagSpec) []computedriver.TagSpecification {
+	var out []computedriver.TagSpecification
+
+	for _, s := range specs {
+		if len(s.Tags) > 0 {
+			out = append(out, computedriver.TagSpecification{ResourceType: s.ResourceType, Tags: s.Tags})
+		}
+	}
+
+	return out
 }
 
 func toLaunchTemplateXML(lt *computedriver.LaunchTemplate) launchTemplateXML {
@@ -337,6 +385,16 @@ func toLaunchTemplateVersionXML(v *computedriver.LaunchTemplateVersion) launchTe
 
 //nolint:gocritic // hugeParam: value copy of a small config for read-only projection.
 func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDataXML {
+	tagSpecs := make([]launchTemplateTagSpecXML, 0, len(cfg.TagSpecifications))
+	for _, s := range cfg.TagSpecifications {
+		tagSpecs = append(tagSpecs, launchTemplateTagSpecXML{ResourceType: s.ResourceType, Tags: toTagItems(s.Tags)})
+	}
+
+	// The Go API and GetLaunchTemplateData may give only the tags of the instance.
+	if len(tagSpecs) == 0 && len(cfg.Tags) > 0 {
+		tagSpecs = []launchTemplateTagSpecXML{{ResourceType: resourceInstance, Tags: toTagItems(cfg.Tags)}}
+	}
+
 	return launchTemplateDataXML{
 		ImageID:          cfg.ImageID,
 		InstanceType:     cfg.InstanceType,
@@ -344,7 +402,9 @@ func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDat
 		SubnetID:         cfg.SubnetID,
 		UserData:         encodeUserData(cfg.UserData),
 		SecurityGroupIDs: cfg.SecurityGroups,
-		TagSpec:          toTagItems(cfg.Tags),
+		TagSpecs:         tagSpecs,
+
+		DisableAPITermination: cfg.DisableAPITermination,
 	}
 }
 
@@ -358,5 +418,5 @@ func writeLaunchTemplateErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidLaunchTemplateId.NotFound", "IncorrectState")
+	writeErrWithNotFound(w, err, codeInvalidLaunchTemplateID, "IncorrectState")
 }

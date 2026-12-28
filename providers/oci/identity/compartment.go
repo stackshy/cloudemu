@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -29,6 +30,7 @@ type compartment struct {
 	State        scope.State
 	Scope        scope.Scope
 	FreeformTags map[string]string
+	DefinedTags  map[string]map[string]string
 }
 
 // CreateCompartment creates a compartment under an existing parent.
@@ -64,6 +66,7 @@ func (m *Mock) CreateCompartment(_ context.Context, spec driver.OCICompartmentSp
 		State:        scope.StateActive,
 		Scope:        scope.Scope{Compartment: parentID},
 		FreeformTags: copyTags(spec.FreeformTags),
+		DefinedTags:  ocitags.CloneDefined(spec.DefinedTags),
 	}
 	m.compartments.Set(c.ID, c)
 
@@ -169,6 +172,10 @@ func (m *Mock) UpdateCompartment(
 
 		if upd.FreeformTags != nil {
 			edit.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		if upd.DefinedTags != nil {
+			edit.DefinedTags = ocitags.CloneDefined(upd.DefinedTags)
 		}
 
 		out = toCompartmentInfo(edit)
@@ -303,5 +310,6 @@ func toCompartmentInfo(c *compartment) *driver.OCICompartmentInfo {
 		TimeCreated:    c.TimeCreated,
 		LifecycleState: string(c.State),
 		FreeformTags:   copyTags(c.FreeformTags),
+		DefinedTags:    ocitags.CloneDefined(c.DefinedTags),
 	}
 }

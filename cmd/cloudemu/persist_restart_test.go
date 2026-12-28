@@ -345,8 +345,10 @@ func persistRefusesBadServices(t *testing.T, on servetest.Option) error {
 }
 
 const (
-	// p08aFailing is how long P08a lets saves fail: several 150 ms ticks.
-	p08aFailing = time.Second
+	// p08aFailing bounds the wait for two failed saves; a slow machine needs
+	// longer than the 150 ms between two of them.
+	p08aFailing = 15 * time.Second
+	p08aPoll    = 50 * time.Millisecond
 	// p08aRecover bounds the wait for health 200 once the state file is saved.
 	p08aRecover = 2 * time.Second
 )
@@ -449,20 +451,8 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 		return err
 	}
 
-	time.Sleep(p08aFailing)
-
-	code, body, err := inst.Admin().Health(ctx)
-	if err != nil {
+	if err := waitFailedSaves(ctx, inst, logStart, path); err != nil {
 		return err
-	}
-
-	if code != http.StatusServiceUnavailable || !strings.Contains(string(body), path) {
-		return fmt.Errorf("%w: health %d %s while saves fail, want 503 naming %s", errStatus, code, body, path)
-	}
-
-	if n := strings.Count(inst.Log()[logStart:], "error: save state file "+path); n < 2 {
-		return fmt.Errorf("%w: %d save errors naming %s in the log, want one per failed save:\n%s",
-			errUnexpected, n, path, inst.Log()[logStart:])
 	}
 
 	since := time.Now()
@@ -475,7 +465,8 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 	// health turns 200 right after the save that wrote the file returns.
 	deadline := time.Now().Add(p08aRecover)
 	for {
-		if code, body, err = inst.Admin().Health(ctx); err != nil {
+		code, body, err := inst.Admin().Health(ctx)
+		if err != nil {
 			return err
 		}
 
@@ -488,6 +479,29 @@ func persistFailedSaveIsLoud(t *testing.T, on servetest.Option) error {
 		}
 
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitFailedSaves waits until health answers 503 naming the state file and the
+// log holds an error for each of two saves: a failed save is tried again.
+func waitFailedSaves(ctx context.Context, inst *servetest.Instance, logStart int, path string) error {
+	for deadline := time.Now().Add(p08aFailing); ; time.Sleep(p08aPoll) {
+		code, body, err := inst.Admin().Health(ctx)
+		if err != nil {
+			return err
+		}
+
+		loud := code == http.StatusServiceUnavailable && strings.Contains(string(body), path)
+
+		n := strings.Count(inst.Log()[logStart:], "error: save state file "+path)
+		if loud && n >= 2 {
+			return nil
+		}
+
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: health %d %s and %d save errors while saves fail, want 503 naming %s and one error per failed save:\n%s",
+				errUnexpected, code, body, n, path, inst.Log()[logStart:])
+		}
 	}
 }
 

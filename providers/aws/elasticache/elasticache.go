@@ -307,7 +307,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	// Opt-in: back the cache with a real server, replacing the synthetic
 	// endpoint with the real host:port a client connects to.
-	if err = cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err = cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
 		m.mu.Lock()
 		delete(m.cacheRes, info.Name)
 		m.mu.Unlock()
@@ -461,6 +461,8 @@ func (m *Mock) buildCacheInfo(cfg *driver.CacheConfig) (driver.CacheInfo, error)
 		ARN:                     m.cacheARN(region, cfg.Name),
 		CreatedAt:               m.opts.Clock.Now().UTC().Format(time.RFC3339),
 		Tags:                    cloneTags(cfg.Tags),
+		AuthTokenEnabled:        cfg.AuthToken != "",
+		PrimaryKey:              cfg.AuthToken,
 		NumCacheNodes:           numNodes,
 		SubnetGroupName:         cfg.SubnetGroupName,
 		ParameterGroupName:      cfg.ParameterGroupName,

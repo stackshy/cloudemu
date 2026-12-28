@@ -217,7 +217,8 @@ func (m *Mock) assembleReplicationGroup(
 
 		AtRestEncryptionEnabled:   cfg.AtRestEncryptionEnabled,
 		TransitEncryptionEnabled:  cfg.TransitEncryptionEnabled,
-		AuthTokenEnabled:          cfg.AuthTokenEnabled,
+		AuthTokenEnabled:          cfg.AuthTokenEnabled || cfg.AuthToken != "",
+		AuthToken:                 cfg.AuthToken,
 		KmsKeyID:                  cfg.KmsKeyID,
 		SnapshotRetentionLimit:    cfg.SnapshotRetentionLimit,
 		SnapshotWindow:            cfg.SnapshotWindow,
@@ -293,7 +294,7 @@ func (m *Mock) provisionPrimaryEndpoint(ctx context.Context, rg *cachedriver.Rep
 		Endpoint: net.JoinHostPort(rg.PrimaryAddress, strconv.Itoa(rg.PrimaryPort)),
 	}
 
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, rg.AuthToken); err != nil {
 		return err
 	}
 
@@ -318,7 +319,7 @@ func (m *Mock) provisionConfigurationEndpoint(ctx context.Context, rg *cachedriv
 		Endpoint: net.JoinHostPort(rg.ConfigurationAddress, strconv.Itoa(rg.ConfigurationPort)),
 	}
 
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, rg.AuthToken); err != nil {
 		return err
 	}
 
@@ -652,6 +653,8 @@ func (m *Mock) retainPrimaryCluster(rg *cachedriver.ReplicationGroup) {
 		NumCacheNodes:           1,
 		SubnetGroupName:         rg.SubnetGroupName,
 		AutoMinorVersionUpgrade: true,
+		AuthTokenEnabled:        rg.AuthTokenEnabled,
+		PrimaryKey:              rg.AuthToken,
 	}
 
 	m.caches.Set(rg.ID, &cacheData{info: info, items: memstore.New[cacheItem]()})

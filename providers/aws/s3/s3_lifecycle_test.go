@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -515,8 +516,8 @@ func TestMultipartJourney(t *testing.T) {
 		t.Fatalf("ListMultipartUploads = %+v", ups)
 	}
 
-	// Complete listing parts in the (out-of-order) upload order; the S3 mock
-	// must sort by PartNumber ascending before assembly.
+	// The parts were uploaded out of order. S3 wants them listed in order.
+	sort.Slice(parts, func(i, j int) bool { return parts[i].PartNumber < parts[j].PartNumber })
 	e2eRequireNoErr(t, m.CompleteMultipartUpload(ctx, bucket, "assembled/object.bin", up.UploadID, parts), "CompleteMultipartUpload")
 
 	obj, err := m.GetObject(ctx, bucket, "assembled/object.bin")

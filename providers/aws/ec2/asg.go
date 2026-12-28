@@ -79,7 +79,7 @@ func (m *Mock) DeleteAutoScalingGroup(ctx context.Context, name string, forceDel
 	}
 
 	if forceDelete && len(asg.config.InstanceIDs) > 0 {
-		if err := m.TerminateInstances(ctx, asg.config.InstanceIDs); err != nil {
+		if err := m.terminate(ctx, asg.config.InstanceIDs); err != nil {
 			return err
 		}
 	}
@@ -195,7 +195,7 @@ func (m *Mock) scaleDown(ctx context.Context, asg *asgData, count int) error {
 	// Terminate newest first (last added).
 	toTerminate := slices.Clone(ids[len(ids)-count:])
 
-	if err := m.TerminateInstances(ctx, toTerminate); err != nil {
+	if err := m.terminate(ctx, toTerminate); err != nil {
 		return err
 	}
 

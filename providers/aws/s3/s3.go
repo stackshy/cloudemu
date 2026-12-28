@@ -117,6 +117,8 @@ type s3Version struct {
 	etag         string
 	lastModified string
 	metadata     map[string]string
+	// tags are the version's object tags. Each version keeps its own.
+	tags         map[string]string
 	deleteMarker bool
 	// systemProps are the version's S3 system-defined properties and storage
 	// class, so a version that becomes current again keeps them.
@@ -369,15 +371,16 @@ func (m *Mock) CreateBucketInRegion(_ context.Context, name, region string) erro
 	// Enforce the global S3 name namespace: a name held in ANY region blocks the
 	// create with BucketAlreadyExists, matching real S3. Reserving before the
 	// local Set also guards two concurrent regions racing the same name.
-	if !m.bucketNames.reserve(name) {
+	createdAt := m.opts.Clock.Now().UTC().Format(s3TimeFormat)
+	if !m.bucketNames.reserve(driver.BucketInfo{Name: name, Region: m.opts.Region, CreatedAt: createdAt}) {
 		return cerrors.Newf(cerrors.AlreadyExists, "bucket %q already exists", name)
 	}
 
-	if region == "" {
+	if region = bucketRegion(region); region == "" {
 		region = m.opts.Region
 	}
 
-	m.buckets.Set(name, newBucket(name, region, m.opts.Clock.Now().UTC().Format(s3TimeFormat)))
+	m.buckets.Set(name, newBucket(name, region, createdAt))
 
 	return nil
 }
@@ -711,6 +714,7 @@ func versionFromObject(obj *s3Object) *s3Version {
 		etag:         obj.ETag,
 		lastModified: obj.LastModified,
 		metadata:     obj.Metadata,
+		tags:         maps.Clone(obj.Tags),
 		systemProps:  obj.SystemProps,
 		lock:         obj.lock,
 		restore:      obj.restore,
@@ -1155,7 +1159,7 @@ func (m *Mock) resolveCopySourceVersion(
 
 	return &copySrcSnapshot{
 		data: data, size: v.size, contentType: v.contentType, etag: v.etag,
-		lastModified: v.lastModified, metadata: v.metadata, versionID: versionID,
+		lastModified: v.lastModified, metadata: v.metadata, tags: v.tags, versionID: versionID,
 		systemProps: v.systemProps,
 	}, nil
 }
@@ -1467,7 +1471,7 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 		return err
 	}
 
-	ordered, err := validateAndOrderParts(mp, parts, uploadID)
+	ordered, err := checkedParts(mp, parts, uploadID)
 	if err != nil {
 		return err
 	}
@@ -1506,12 +1510,20 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 	return nil
 }
 
-// validateAndOrderParts checks every requested part exists and (when the caller
-// supplied an ETag) matches the stored part, then returns the parts' bytes in
-// ascending PartNumber order. It works on one read of the parts, so a
-// concurrent UploadPart cannot change them between the check and the assembly.
-func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+// checkedParts returns the bytes of the requested parts, which have to be in
+// ascending order, uploaded, and (when the caller supplied an ETag) the same as
+// the stored part. It works on one read of the parts, so a concurrent
+// UploadPart cannot change them between the check and the assembly.
+func checkedParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+	for i := 1; i < len(parts); i++ {
+		if parts[i].PartNumber <= parts[i-1].PartNumber {
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPartOrder", "The list of parts was not in ascending order. "+
+				"The parts list must be specified in order by part number.")
+		}
+	}
+
 	all := partsByNumber(mp)
+	out := make([][]byte, 0, len(parts))
 
 	for _, p := range parts {
 		stored, exists := all[p.PartNumber]
@@ -1527,9 +1539,11 @@ func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploa
 			return nil, cerrors.Newf(cerrors.InvalidArgument,
 				"part %d ETag does not match the uploaded part in upload %q", p.PartNumber, uploadID)
 		}
+
+		out = append(out, stored)
 	}
 
-	return orderedPartData(all, parts), nil
+	return out, nil
 }
 
 // partsByNumber reads the upload's parts keyed by part number.
@@ -1541,22 +1555,6 @@ func partsByNumber(mp *multipartUpload) map[int][]byte {
 		if n, err := strconv.Atoi(k); err == nil {
 			out[n] = data
 		}
-	}
-
-	return out
-}
-
-// orderedPartData returns each requested part's bytes in ascending PartNumber
-// order. S3 assembles (and hashes) parts by ascending PartNumber regardless of
-// the order the client lists them in CompleteMultipartUpload; sorting keeps an
-// out-of-order (or unsorted-SDK) Complete from corrupting the object or ETag.
-func orderedPartData(allParts map[int][]byte, parts []driver.UploadPart) [][]byte {
-	ordered := append([]driver.UploadPart(nil), parts...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].PartNumber < ordered[j].PartNumber })
-
-	out := make([][]byte, 0, len(ordered))
-	for _, p := range ordered {
-		out = append(out, allParts[p.PartNumber])
 	}
 
 	return out
@@ -2062,6 +2060,7 @@ func objectFromVersion(key string, v *s3Version) *s3Object {
 		Key: key, Data: v.data, Size: v.size, ContentType: v.contentType,
 		ETag: v.etag, LastModified: v.lastModified, Metadata: maps.Clone(v.metadata),
 		VersionID: v.versionID, SystemProps: v.systemProps, lock: v.lock, restore: v.restore,
+		Tags: maps.Clone(v.tags),
 	}
 }
 
@@ -2201,73 +2200,6 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 	e := *cur
 
 	return &e, nil
-}
-
-// PutObjectTagging sets tags on an object.
-func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
-	if err := validateObjectTags(tags); err != nil {
-		return err
-	}
-
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, maps.Clone(tags))
-}
-
-// setObjectTags replaces key's current object with a copy carrying tags. It
-// runs inside vers.Mutate like every other writer of the current object (put,
-// copy, restore, lock changes), so no update is lost, and readers holding the
-// previous record never see it change.
-func setObjectTags(bkt *bucketMeta, key string, tags map[string]string) error {
-	return bkt.vers.Mutate(func(*versionState) error {
-		obj, ok := bkt.objects.Get(key)
-		if !ok {
-			return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
-		}
-
-		cp := *obj
-		cp.Tags = tags
-		bkt.objects.Set(key, &cp)
-
-		return nil
-	})
-}
-
-// GetObjectTagging returns tags for an object.
-func (m *Mock) GetObjectTagging(_ context.Context, bucket, key string) (map[string]string, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	if obj.Tags == nil {
-		return map[string]string{}, nil
-	}
-
-	copied := make(map[string]string, len(obj.Tags))
-	for k, v := range obj.Tags {
-		copied[k] = v
-	}
-
-	return copied, nil
-}
-
-// DeleteObjectTagging removes all tags from an object.
-func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, nil)
 }
 
 // PutBucketConfig stores an opaque bucket-configuration document (policy, cors,

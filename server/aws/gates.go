@@ -3,6 +3,7 @@ package aws
 import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
+	"github.com/stackshy/cloudemu/v2/server/aws/s3"
 )
 
 // authSigV4 is the scheme of every route that names none: AWS Signature
@@ -13,7 +14,7 @@ const authSigV4 server.AuthScheme = "sigv4"
 // whose default region d serves. The region scope always applies; EnforceAuth
 // turns on signatures and IAM.
 func newGates(d *Drivers, regions *RegionSet) server.Gates {
-	normalizers := []server.Normalizer{NormalizeQueryForm, regions.address}
+	normalizers := []server.Normalizer{NormalizeQueryForm, s3.NormalizePostObject, regions.address}
 	if d.EnforceAuth {
 		normalizers = append([]server.Normalizer{keepSignedBody}, normalizers...)
 	}

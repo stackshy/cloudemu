@@ -6853,6 +6853,15 @@
         ]
       },
       {
+        "name": "LaunchTemplateFinder",
+        "doc": "LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch",
+        "operations": [
+          {
+            "name": "LaunchTemplateByID"
+          }
+        ]
+      },
+      {
         "name": "LaunchTemplateModifier",
         "doc": "LaunchTemplateModifier is an AWS-only optional capability implementing",
         "operations": [
@@ -13251,6 +13260,15 @@
         ]
       },
       {
+        "name": "SessionPolicyEvaluator",
+        "doc": "SessionPolicyEvaluator is an optional capability: an IAM implementation that",
+        "operations": [
+          {
+            "name": "EvaluateSessionPolicy"
+          }
+        ]
+      },
+      {
         "name": "Sessions",
         "doc": "Sessions is an optional, AWS-only capability: the temporary security",
         "operations": [
@@ -18639,6 +18657,15 @@
           },
           {
             "name": "ModifyManagedPrefixList"
+          }
+        ]
+      },
+      {
+        "name": "SecurityGroupRuleRevoker",
+        "doc": "SecurityGroupRuleRevoker is the AWS-specific way to remove rules",
+        "operations": [
+          {
+            "name": "RevokeSecurityGroupRules"
           }
         ]
       },
@@ -25160,6 +25187,20 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountBuckets",
+        "doc": "AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a",
+        "operations": [
+          {
+            "name": "BucketInOtherRegion",
+            "doc": "BucketInOtherRegion returns the region that serves the bucket and the"
+          },
+          {
+            "name": "ListAccountBuckets",
+            "doc": "ListAccountBuckets lists the buckets of every region."
+          }
+        ]
+      },
+      {
         "name": "AccountEncryptionConfig",
         "doc": "AccountEncryptionConfig is an OPTIONAL Azure-specific capability,",
         "operations": [
@@ -25858,6 +25899,30 @@
         "operations": [
           {
             "name": "ValidateObjectTags"
+          }
+        ]
+      },
+      {
+        "name": "ObjectVersionTagger",
+        "doc": "ObjectVersionTagger is an OPTIONAL S3-specific capability: every object",
+        "operations": [
+          {
+            "name": "DeleteObjectVersionTagging"
+          },
+          {
+            "name": "GetObjectVersionTagging"
+          },
+          {
+            "name": "PutObjectVersionTagging"
+          }
+        ]
+      },
+      {
+        "name": "PostPolicyChecker",
+        "doc": "PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CheckPostPolicy"
           }
         ]
       },

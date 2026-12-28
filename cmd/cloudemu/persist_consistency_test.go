@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -616,6 +617,8 @@ const (
 	p09Reads  = 200
 	p09Run    = 5 * time.Second
 	p09Settle = 3 * time.Second // three save intervals
+	p09Wait   = 20 * time.Second
+	p09Poll   = 100 * time.Millisecond
 	p09Name   = "p09"
 )
 
@@ -628,9 +631,7 @@ func readsDoNotSave(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	time.Sleep(p09Settle)
-
-	before, err := os.Stat(inst.StateFile)
+	before, err := settledStateFile(inst.StateFile)
 	if err != nil {
 		return err
 	}
@@ -655,6 +656,33 @@ func readsDoNotSave(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return nil
+}
+
+// settledStateFile waits until the state file exists and no save has replaced
+// it for p09Settle: on a busy machine the first save can take several intervals.
+func settledStateFile(path string) (os.FileInfo, error) {
+	var last os.FileInfo
+
+	for since, deadline := time.Now(), time.Now().Add(p09Wait); time.Now().Before(deadline); time.Sleep(p09Poll) {
+		fi, err := os.Stat(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+
+		if err != nil || last == nil || !fi.ModTime().Equal(last.ModTime()) {
+			since = time.Now()
+		}
+
+		if err == nil {
+			last = fi
+		}
+
+		if last != nil && time.Since(since) >= p09Settle {
+			return last, nil
+		}
+	}
+
+	return nil, fmt.Errorf("%w: %s was not saved and left alone within %s", errUnexpected, path, p09Wait)
 }
 
 // p09Resources creates a resource group, a VNet, a VCN and a ConfigMap, and

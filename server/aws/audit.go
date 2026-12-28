@@ -55,18 +55,25 @@ func (eventLog) records(s server.Stage) bool {
 }
 
 // begin returns the function that records the event. The event is named once
-// the handler has run, because it reads the form the handler parsed.
+// the handler has run, because it reads the form the handler parsed. The caller
+// is looked up before, since the call may delete its own key.
 func (l eventLog) begin(r *http.Request, c *server.Call) func(server.Result) {
-	rec := l.regions.entryOf(r.Context()).events
+	entry := l.regions.entryOf(r.Context())
+
+	rec := entry.events
 	if rec == nil {
 		return func(server.Result) {}
 	}
+
+	caller := entry.identities.Resolve(r)
 
 	return func(res server.Result) {
 		ev, ok := managementEvent(c.Handler, r)
 		if !ok {
 			return
 		}
+
+		ev.CallerARN, ev.CallerID = caller.ARN, caller.UserID
 
 		if res.Status >= http.StatusBadRequest {
 			ev.ErrorCode, ev.ErrorMessage = eventError(&res)

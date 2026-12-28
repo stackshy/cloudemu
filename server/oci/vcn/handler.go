@@ -108,6 +108,7 @@ type Extras interface {
 	Created(id string) string
 	Defaults(vcnID string) netdriver.OCIDefaultResources
 	SetTags(id string, tags map[string]string) error
+	SetVCNDefinedTags(id string, tags map[string]map[string]string) error
 
 	VCNCIDRs(vcnID string) []string
 	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error

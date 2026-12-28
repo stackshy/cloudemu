@@ -70,6 +70,7 @@ type OCIVCNSpec struct {
 	CIDRBlock     string
 	CIDRBlocks    []string
 	Tags          map[string]string
+	DefinedTags   map[string]map[string]string
 }
 
 // OCIVCNFilter narrows a VCN listing. Empty fields match everything.

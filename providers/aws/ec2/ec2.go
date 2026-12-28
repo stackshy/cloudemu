@@ -26,6 +26,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -194,8 +195,8 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
-	// disableAPITermination is the termination-protection flag set via
-	// ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
+	// disableAPITermination is the termination-protection flag set at launch or
+	// via ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
 	// rejects TerminateInstances with OperationNotPermitted.
 	disableAPITermination bool
 	// sourceDestCheck mirrors the instance's source/destination check flag
@@ -683,11 +684,7 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 	for i := 0; i < count; i++ {
 		id := idgen.GenerateID("i-")
 
-		tags := make(map[string]string, len(cfg.Tags))
-
-		for k, v := range cfg.Tags {
-			tags[k] = v
-		}
+		tags := launchTags(&cfg)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
@@ -705,6 +702,8 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 			monitoring:         monitoringDisabled,
 			metadataOptions:    defaultMetadataOptions(),
 			iamInstanceProfile: iamProfile,
+
+			disableAPITermination: cfg.DisableAPITermination,
 		}
 
 		if cfg.Managed {
@@ -812,17 +811,19 @@ func (m *Mock) materializeInstanceVolumes(cfg driver.InstanceConfig, instanceID 
 			volType = defaultVolumeType
 		}
 
-		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now)
+		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now, volumeTags(&cfg))
 	}
 
 	if !bootCreated {
-		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now)
+		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now, volumeTags(&cfg))
 	}
 }
 
 // createAttachedVolume stores a new EBS volume already in-use and attached to
 // instanceID at device, carrying the attachment-scoped DeleteOnTermination flag.
-func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int, deleteOnTermination bool, az, now string) {
+func (m *Mock) createAttachedVolume(
+	instanceID, device, volType string, size int, deleteOnTermination bool, az, now string, tags map[string]string,
+) {
 	id := fmt.Sprintf("vol-%012d", m.volCounter.Add(1))
 
 	iops, throughput := ebsPerformanceDefaults(volType, size, 0, 0)
@@ -839,6 +840,7 @@ func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int
 		DeleteOnTermination: deleteOnTermination,
 		IOPS:                iops,
 		Throughput:          throughput,
+		Tags:                tags,
 	})
 }
 
@@ -1121,6 +1123,7 @@ func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error 
 	return m.transitionInstances(ctx, instanceIDs, rebootTransition)
 }
 
+// TerminateInstances terminates the instances a caller names.
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	// Termination protection: real EC2 rejects the whole call with
 	// OperationNotPermitted if any target has DisableApiTermination set.
@@ -1131,6 +1134,12 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 		}
 	}
 
+	return m.terminate(ctx, instanceIDs)
+}
+
+// terminate ends instances whether or not they are protected: the protection
+// holds for TerminateInstances, not for a scale-in or a canceled spot request.
+func (m *Mock) terminate(ctx context.Context, instanceIDs []string) error {
 	// The terminated events are published only after volumes and ENIs are
 	// released below, so a subscriber reacting to "terminated" (e.g. deleting
 	// the volume or subnet) never sees them still attached.
@@ -1348,7 +1357,7 @@ func validateInstanceFilters(filters []driver.DescribeFilter) error {
 // separately.
 func instanceFilterMatch(inst *instanceData, f driver.DescribeFilter, now time.Time) (matched, known bool) {
 	if field, ok := instanceFilterField(inst, f.Name, now); ok {
-		return containsValue(f.Values, field), true
+		return ec2filter.Match(f.Values, field), true
 	}
 
 	return matchesTagFilter(inst, f)
@@ -1412,10 +1421,10 @@ func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, kno
 	case len(f.Name) > 4 && f.Name[:4] == "tag:":
 		tagVal, ok := inst.Tags[f.Name[4:]]
 
-		return ok && containsValue(f.Values, tagVal), true
+		return ok && ec2filter.MatchTag(f.Values, tagVal), true
 	case f.Name == "tag-key":
 		for k := range inst.Tags {
-			if containsValue(f.Values, k) {
+			if ec2filter.MatchTag(f.Values, k) {
 				return true, true
 			}
 		}
@@ -1424,16 +1433,6 @@ func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, kno
 	default:
 		return false, false
 	}
-}
-
-func containsValue(values []string, target string) bool {
-	for _, v := range values {
-		if v == target {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {

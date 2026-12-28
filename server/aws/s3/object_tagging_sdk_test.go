@@ -123,3 +123,56 @@ func TestS3CreateMultipartUploadTaggingHeader(t *testing.T) {
 	assert.Equal(t, map[string]string{"kind": "archive"},
 		getObjectTags(t, client, bucket, "big.bin"))
 }
+
+// TestS3ObjectVersionTagging: the tagging calls act on the version they name,
+// and a delete marker has no tags.
+func TestS3ObjectVersionTagging(t *testing.T) {
+	client := newSuiteS3Client(t)
+	ctx := t.Context()
+	bucket, key := aws.String("tagging-versions"), aws.String("k")
+
+	suiteCreateBucket(t, client, *bucket)
+
+	_, err := client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket: bucket, VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
+	})
+	require.NoError(t, err)
+
+	put := func(tags string) *string {
+		out, perr := client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: bucket, Key: key, Body: bytes.NewReader([]byte(tags)), Tagging: aws.String(tags),
+		})
+		require.NoError(t, perr)
+
+		return out.VersionId
+	}
+	get := func(id *string) map[string]string {
+		out, gerr := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: bucket, Key: key, VersionId: id})
+		require.NoError(t, gerr)
+		assert.Equal(t, aws.ToString(id), aws.ToString(out.VersionId))
+
+		return tagMap(out.TagSet)
+	}
+
+	first, second := put("n=one"), put("n=two")
+	assert.Equal(t, map[string]string{"n": "one"}, get(first))
+	assert.Equal(t, map[string]string{"n": "two"}, get(second))
+
+	_, err = client.PutObjectTagging(ctx, &s3.PutObjectTaggingInput{
+		Bucket: bucket, Key: key, VersionId: first,
+		Tagging: &types.Tagging{TagSet: []types.Tag{{Key: aws.String("n"), Value: aws.String("old")}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"n": "old"}, get(first))
+	assert.Equal(t, map[string]string{"n": "two"}, get(nil))
+
+	_, err = client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: bucket, Key: key, VersionId: first})
+	require.NoError(t, err)
+	assert.Empty(t, get(first))
+
+	del, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: key})
+	require.NoError(t, err)
+
+	_, err = client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: bucket, Key: key, VersionId: del.VersionId})
+	require.ErrorContains(t, err, "MethodNotAllowed")
+}

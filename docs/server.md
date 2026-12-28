@@ -130,4 +130,13 @@ Upload a Python or Node function, invoke it, and the answer comes from your code
 
 A saved state remembers the database, but not the rows in it. After a restart it's there again, and empty.
 
-To connect to the Postgres or Redis from your own machine, run the server there: `go run . --db=postgres --cache=redis` in [contrib/server](../contrib/server/README.md).
+To reach the Postgres and Redis from your own programs, publish their ports too:
+
+```sh
+docker run --rm -p 4566:4566 -p 127.0.0.1:5432:5432 -p 127.0.0.1:6379:6379 \
+  -e CLOUDEMU_DB=postgres -e CLOUDEMU_CACHE=redis ghcr.io/stackshy/cloudemu:engines
+```
+
+Create the database or cache as usual, ask for its endpoint and connect with the user and password you chose. The first cache gets port 6379, the next one 6380.
+
+Keep the `127.0.0.1:` in front of the ports. A cache without a password lets in everyone who can reach it. A Postgres without a password can't be reached through a published Docker port, so set one.

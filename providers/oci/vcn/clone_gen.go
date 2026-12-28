@@ -194,6 +194,11 @@ func (x *vcnData) Clone() *vcnData {
 	c := *x
 	c.CIDRBlocks = slices.Clone(c.CIDRBlocks)
 	c.Tags = maps.Clone(c.Tags)
+	c.DefinedTags = maps.Clone(c.DefinedTags)
+	for k1, v2 := range c.DefinedTags {
+		v2 = maps.Clone(v2)
+		c.DefinedTags[k1] = v2
+	}
 
 	return &c
 }

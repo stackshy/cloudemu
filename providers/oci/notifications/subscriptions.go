@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -115,7 +116,7 @@ func (m *Mock) createSubscription(spec *driver.OCISubscriptionSpec) (*driver.OCI
 		CreatedTime:    m.opts.Clock.Now().UTC().UnixMilli(),
 		Etag:           idgen.GenerateID("etag-"),
 		FreeformTags:   maps.Clone(spec.FreeformTags),
-		DefinedTags:    cloneDefinedTags(spec.DefinedTags),
+		DefinedTags:    ocitags.CloneDefined(spec.DefinedTags),
 	}
 
 	// ONS does not ask a function subscription to confirm, so it starts ACTIVE
@@ -215,7 +216,7 @@ func (m *Mock) UpdateSubscription(_ context.Context, id string, patch driver.OCI
 		}
 
 		if patch.DefinedTags != nil {
-			sub.DefinedTags = cloneDefinedTags(patch.DefinedTags)
+			sub.DefinedTags = ocitags.CloneDefined(patch.DefinedTags)
 		}
 
 		return nil
