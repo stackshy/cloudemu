@@ -140,7 +140,7 @@ func (m *Mock) classicRules(a *driver.Attachment) []driver.PacketRule {
 }
 
 func peersFrom(ranges, tags, accounts []string) []driver.Peer {
-	out := make([]driver.Peer, 0, len(ranges)+len(tags)+len(accounts))
+	var out []driver.Peer
 
 	for _, r := range ranges {
 		out = append(out, driver.Peer{CIDR: r})
