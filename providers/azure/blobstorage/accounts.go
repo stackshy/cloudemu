@@ -255,7 +255,7 @@ func (m *Mock) dropContainer(key string) []memstore.Body {
 
 	m.containers.Delete(key)
 
-	return m.blobBodies(ctr, "")
+	return m.containerBodies(ctr)
 }
 
 // checkQualifiedContainer validates a qualified "account/name" container key

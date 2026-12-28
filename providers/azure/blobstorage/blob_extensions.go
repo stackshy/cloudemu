@@ -310,6 +310,12 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 		return "", nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
+	// Under recordMu an overwrite cannot drop the bytes the snapshot is about to use.
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
 	obj, ok := ctr.objects.Get(blob)
 	if !ok {
 		return "", nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
@@ -324,7 +330,6 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 		return "", nil, err
 	}
 
-	now := m.opts.Clock.Now().UTC()
 	snapshotID := now.Format(snapshotFormat) + fmt.Sprintf("%07dZ", seq)
 
 	snap := &blobObject{

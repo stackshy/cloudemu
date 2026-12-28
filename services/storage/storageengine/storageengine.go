@@ -80,32 +80,48 @@ func Load(ctx context.Context, engine config.StorageEngine, b memstore.Body) ([]
 	return slices.Clone(obj.Data), nil // the engine may keep the slice it returned
 }
 
-// Read returns the record get finds and its bytes. An overwrite may retire the
-// bytes between the two, so Read then takes the record that replaced it.
+// Read returns the record get finds and its bytes, see latest.
 func Read[R any](
 	ctx context.Context, engine config.StorageEngine, get func() (R, memstore.Body, error),
 ) (record R, data []byte, err error) {
+	return latest(get, func(b memstore.Body) ([]byte, error) { return Load(ctx, engine, b) })
+}
+
+// CopyRecord is Copy of the body of the record get finds, see latest. It returns
+// that record and the new body.
+func CopyRecord[R any](
+	ctx context.Context, engine config.StorageEngine, dst config.StorageRef, get func() (R, memstore.Body, error),
+) (record R, body memstore.Body, err error) {
+	return latest(get, func(b memstore.Body) (memstore.Body, error) { return Copy(ctx, engine, dst, b) })
+}
+
+// latest returns the record get finds and what use makes of its body. An
+// overwrite may retire the bytes between the two, so it then takes the record
+// that replaced it.
+func latest[R, T any](get func() (R, memstore.Body, error), use func(memstore.Body) (T, error)) (record R, out T, err error) {
+	var none T
+
 	record, body, err := get()
 
 	for err == nil {
-		data, err = Load(ctx, engine, body)
+		out, err = use(body)
 		if err == nil {
-			return record, data, nil
+			return record, out, nil
 		}
 
 		next, nextBody, getErr := get()
 		if getErr != nil {
-			return record, nil, getErr
+			return record, none, getErr
 		}
 
 		if same(body, nextBody) {
-			return record, nil, err
+			return record, none, err
 		}
 
 		record, body, err = next, nextBody, nil
 	}
 
-	return record, nil, err
+	return record, none, err
 }
 
 func same(a, b memstore.Body) bool {

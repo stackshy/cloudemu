@@ -40,15 +40,9 @@ func (m *Mock) SoftDeleteEnabled(_ context.Context) (bool, error) {
 // stamping the deletion time and the retention window so RemainingRetentionDays
 // can count down. The caller has already confirmed soft delete is active.
 //
-// The objects.Delete + softDeleted.Set pair runs under moveMu (the same lock
-// UndeleteBlob takes for the reverse move) so the blob is transferred between
-// the two stores atomically. Without it a racing Delete and Undelete on the same
-// blob could interleave their per-store writes and drop the blob from BOTH
-// stores (permanent loss).
+// It runs inside editBlob, like the reverse move of UndeleteBlob, so a racing
+// Delete and Undelete cannot drop the blob from both stores.
 func (m *Mock) softDeleteObject(ctr *containerMeta, key string, retentionDays int) {
-	m.moveMu.Lock()
-	defer m.moveMu.Unlock()
-
 	obj, ok := ctr.objects.Get(key)
 	if !ok {
 		return // another delete moved it first
@@ -97,15 +91,10 @@ func (m *Mock) UndeleteBlob(ctx context.Context, container, blob string) error {
 	return err
 }
 
+// undelete moves a soft-deleted blob back. It runs inside editBlob. The
+// objects.Set precedes softDeleted.Delete so a concurrent reader sees the blob in
+// both stores at worst, never in neither.
 func (m *Mock) undelete(ctr *containerMeta, container, blob string) error {
-	// The whole read-check-move runs under moveMu (the same lock softDeleteObject
-	// takes) so the soft-deleted lookup and the softDeleted→objects transfer are
-	// one atomic critical section against a racing Delete on the same blob. The
-	// objects.Set precedes softDeleted.Delete so a concurrent reader sees the blob
-	// in both stores at worst, never in neither.
-	m.moveMu.Lock()
-	defer m.moveMu.Unlock()
-
 	retained, ok := ctr.softDeleted.Get(blob)
 	if !ok {
 		if ctr.objects.Has(blob) {

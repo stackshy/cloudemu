@@ -201,12 +201,12 @@ type Mock struct {
 	// storage engine, so no engine call runs under accountMu and an account
 	// created again under the name cannot lose new bytes.
 	engineOps idempotency.Keys
-	// moveMu serializes every objects↔softDeleted transition (soft delete and
-	// Undelete) so a blob is atomically moved between the two stores: without
-	// one lock spanning both writes, a racing Delete and Undelete on the same
-	// blob can leave it in NEITHER store (permanent data loss). Held only
-	// across the two-store move, never while emitting metrics/events.
-	moveMu sync.Mutex
+	// recordMu serializes every change that adds, replaces, moves or removes the
+	// records of a blob: the live one, its versions, snapshots and soft-deleted
+	// copy. So a move between two of the stores is atomic, and the bodies a change
+	// leaves without a record are known exactly. It is never held for an engine
+	// call or while emitting metrics and events.
+	recordMu sync.Mutex
 	// bucketAttrs holds Azure storage-account attributes (SKU/kind/access tier/
 	// location/tags) per container, for the BucketAttributes discovery capability.
 	bucketAttrs *memstore.Store[driver.AccountAttributes]
@@ -479,7 +479,7 @@ func (m *Mock) DeleteBucket(ctx context.Context, name string) (err error) {
 	}
 
 	m.containers.Delete(name)
-	storageengine.Retire(ctx, m.opts.StorageEngine, m.blobBodies(ctr, "")...)
+	storageengine.Retire(ctx, m.opts.StorageEngine, m.containerBodies(ctr)...)
 
 	return nil
 }
@@ -679,28 +679,41 @@ func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObjec
 	})
 }
 
-// editBlob runs fn, which changes the records of one blob name. The bodies no
-// record of the name uses after it leave the storage engine.
+// editBlob runs fn, which changes the records of one blob name, under recordMu.
+// The bodies no record of the name uses after it leave the storage engine.
 func (m *Mock) editBlob(ctx context.Context, ctr *containerMeta, blob string, fn func()) {
+	storageengine.Retire(ctx, m.opts.StorageEngine, m.editRecords(ctr, blob, fn)...)
+}
+
+func (m *Mock) editRecords(ctr *containerMeta, blob string, fn func()) (gone []memstore.Body) {
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
 	if m.opts.StorageEngine == nil {
 		fn()
 
-		return
+		return nil
 	}
 
-	before := m.blobBodies(ctr, blob)
+	before := bodiesLocked(ctr, blob)
 
 	fn()
 
-	storageengine.Retire(ctx, m.opts.StorageEngine, storageengine.Dropped(before, m.blobBodies(ctr, blob))...)
+	return storageengine.Dropped(before, bodiesLocked(ctr, blob))
 }
 
-// blobBodies returns the bodies of the live blob, its versions, its snapshots
-// and its soft-deleted copy; of every blob in ctr when blob is empty.
-func (m *Mock) blobBodies(ctr *containerMeta, blob string) []memstore.Body {
-	m.moveMu.Lock()
-	defer m.moveMu.Unlock()
+// containerBodies returns the bodies of every blob in ctr.
+func (m *Mock) containerBodies(ctr *containerMeta) []memstore.Body {
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
 
+	return bodiesLocked(ctr, "")
+}
+
+// bodiesLocked returns the bodies of the live blob, its versions, its snapshots
+// and its soft-deleted copy; of every blob in ctr when blob is empty. The caller
+// holds recordMu.
+func bodiesLocked(ctr *containerMeta, blob string) []memstore.Body {
 	var out []memstore.Body
 
 	for _, records := range []*memstore.Store[*blobObject]{ctr.objects, ctr.versions, ctr.snapshots, ctr.softDeleted} {
@@ -803,8 +816,7 @@ func (m *Mock) copyBlobInternal(
 		return nil, cerrors.Newf(cerrors.NotFound, "source container %q not found", src.Bucket)
 	}
 
-	srcObj, ok := srcCtr.objects.Get(src.Key)
-	if !ok {
+	if !srcCtr.objects.Has(src.Key) {
 		return nil, cerrors.Newf(cerrors.NotFound, "source blob %q not found", src.Key)
 	}
 
@@ -818,14 +830,22 @@ func (m *Mock) copyBlobInternal(
 		return nil, err
 	}
 
+	srcObj, body, err := storageengine.CopyRecord(ctx, m.opts.StorageEngine, m.engineRef(dstBucket, dstKey),
+		func() (*blobObject, memstore.Body, error) {
+			obj, ok := srcCtr.objects.Get(src.Key)
+			if !ok {
+				return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "source blob %q not found", src.Key)
+			}
+
+			return obj, obj.Data, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+
 	meta := maps.Clone(srcObj.Metadata)
 	if replaceMeta {
 		meta = maps.Clone(overrideMeta)
-	}
-
-	body, err := storageengine.Copy(ctx, m.opts.StorageEngine, m.engineRef(dstBucket, dstKey), srcObj.Data)
-	if err != nil {
-		return nil, err
 	}
 
 	dstObj := &blobObject{
