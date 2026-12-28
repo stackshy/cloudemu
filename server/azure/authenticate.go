@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -20,7 +21,16 @@ import (
 // Azure audience, an un-expired "exp" on the provider's clock and a principal
 // claim) and NOT the signature. It only reads the Authorization header, so the
 // request body is left untouched for the handler.
-type bearerAuthenticator struct{ tokens iamdriver.AzureTokens }
+type bearerAuthenticator struct {
+	tokens iamdriver.AzureTokens
+	// audiences are the resources of a service that has its own: a token for
+	// another Azure service is refused there. Such a token may also name the
+	// host the request was sent to.
+	audiences []string
+	// token is the token to check when the caller sends it elsewhere than in
+	// a Bearer header.
+	token string
+}
 
 func newBearerAuthenticator(tokens iamdriver.AzureTokens) bearerAuthenticator {
 	return bearerAuthenticator{tokens: tokens}
@@ -32,7 +42,11 @@ func (bearerAuthenticator) Scope(*http.Request, *server.Call) error { return nil
 
 // Authenticate implements server.Authenticator.
 func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
-	token, ok := bearerToken(r)
+	token, ok := a.token, a.token != ""
+	if !ok {
+		token, ok = bearerToken(r)
+	}
+
 	if !ok {
 		// Storage tells a request with no credentials from one with a scheme
 		// it does not accept.
@@ -44,17 +58,11 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, reason, "Request is missing a Bearer authentication token")
 	}
 
-	return bearerContext(r, a.tokens, token)
-}
+	host := r.Host
 
-// bearerContext checks token and returns the context of r with its caller. A
-// service with a resource of its own names it in audiences: a token for another
-// Azure service is refused there. Such a token may also name the host the
-// request was sent to.
-func bearerContext(r *http.Request, tokens iamdriver.AzureTokens, token string, audiences ...string) (context.Context, error) {
-	p, err := tokens.VerifyToken(token, r.Host)
-	if err == nil && len(audiences) > 0 {
-		err = checkAudience(tokens, token, append(audiences, "https://"+r.Host)...)
+	p, err := a.tokens.VerifyToken(token, host)
+	if err == nil && len(a.audiences) > 0 {
+		err = checkAudience(a.tokens, token, append(slices.Clone(a.audiences), "https://"+host)...)
 	}
 
 	if err != nil {

@@ -80,8 +80,8 @@ func (a eventGridAuthenticator) Scope(r *http.Request, c *server.Call) error {
 // form, and a topic that takes no keys.
 func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
 	if r.Header.Get(headerSASKey) == "" && r.Header.Get(headerSASToken) == "" {
-		if token, ok := bearerToken(r); ok {
-			return bearerContext(r, a.tokens, token, eventGridAudience)
+		if _, ok := bearerToken(r); ok {
+			return bearerAuthenticator{tokens: a.tokens, audiences: []string{eventGridAudience}}.Authenticate(r, c)
 		}
 
 		if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, sasAuthPrefix) && !strings.HasPrefix(auth, sharedKeyPrefix) {

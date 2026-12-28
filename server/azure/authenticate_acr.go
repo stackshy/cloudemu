@@ -47,7 +47,7 @@ func (registryAuthenticator) Scope(r *http.Request, _ *server.Call) error {
 // Authenticate implements server.Authenticator.
 func (a registryAuthenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
 	req, ok := acr.ParseTokenRequest(r)
-	if ok && req.Exchange {
+	if ok && req.Exchange && req.Token != "" {
 		return a.entra(r, req.Token)
 	}
 

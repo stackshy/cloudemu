@@ -260,8 +260,8 @@ func (a storageAuthenticator) Authenticate(r *http.Request, c *server.Call) (con
 }
 
 func (a storageAuthenticator) signIn(r *storageRequest) (context.Context, error) {
-	if token, ok := bearerToken(r.Request); ok {
-		return bearerContext(r.Request, a.tokens, token, storageAudience)
+	if _, ok := bearerToken(r.Request); ok {
+		return bearerAuthenticator{tokens: a.tokens, audiences: []string{storageAudience}}.Authenticate(r.Request, nil)
 	}
 
 	if key, ok := azurestorage.ParseSharedKey(r.Request); ok {

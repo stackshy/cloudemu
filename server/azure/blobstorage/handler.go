@@ -181,7 +181,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Address returns the account r is addressed to, "" for the default account, and
 // the path below it.
 func (h *Handler) Address(r *http.Request) (account, path string) {
-	return h.resolveAccount(r, r.Host, r.URL.Path, r.URL.Query())
+	return h.resolveAccount(r, blobHostAccount(azurearm.StorageHost(r.Host)), r.URL.Path, r.URL.Query())
 }
 
 // resolveAccount applies the path-style account peel used by azblob's
@@ -199,14 +199,15 @@ func (h *Handler) Address(r *http.Request) (account, path string) {
 // the account in the host, so the whole path is the container and blob. The
 // host account is used only when it is an existing ARM storage account; the
 // default account "cloudemu" maps to the default namespace, and an unknown
-// account falls through to the path rules above, as before.
-func (h *Handler) resolveAccount(r *http.Request, host, path string, q url.Values) (account, rest string) {
+// account falls through to the path rules above, as before. hostAccount is empty
+// for any other host.
+func (h *Handler) resolveAccount(r *http.Request, hostAccount, path string, q url.Values) (account, rest string) {
 	accounts, ok := h.bucket.(storagedriver.AzureStorageAccounts)
 	if !ok {
 		return "", path
 	}
 
-	if acct, ok := vhostAccount(r, accounts, host); ok {
+	if acct, ok := vhostAccount(r, accounts, hostAccount); ok {
 		return acct, path
 	}
 
@@ -239,14 +240,22 @@ func (h *Handler) resolveAccount(r *http.Request, host, path string, q url.Value
 	return name, rest
 }
 
-// vhostAccount resolves the account of a virtual-host blob request. ok is
-// true when host is {account}.blob.{suffix} and the account is the default
-// account (mapped to the default namespace, "") or an existing ARM storage
-// account. Any other host, including an unknown account, leaves resolution to
-// the path rules.
-func vhostAccount(r *http.Request, accounts storagedriver.AzureStorageAccounts, host string) (string, bool) {
-	acct, svc, ok := azurearm.StorageHost(host)
-	if !ok || svc != "blob" {
+// blobHostAccount returns the account of a parsed {account}.blob.{suffix} host,
+// "" for any other host.
+func blobHostAccount(account, service string, ok bool) string {
+	if !ok || service != "blob" {
+		return ""
+	}
+
+	return account
+}
+
+// vhostAccount resolves the account acct a blob host names. ok is true when it
+// is the default account (mapped to the default namespace, "") or an existing
+// ARM storage account. No account or an unknown one leaves resolution to the
+// path rules.
+func vhostAccount(r *http.Request, accounts storagedriver.AzureStorageAccounts, acct string) (string, bool) {
+	if acct == "" {
 		return "", false
 	}
 
@@ -1461,7 +1470,7 @@ func (h *Handler) CopySource(r *http.Request) (account, container, blob string, 
 		return "", "", "", nil
 	}
 
-	account, path := h.resolveAccount(r, u.Host, u.Path, u.Query())
+	account, path := h.resolveAccount(r, blobHostAccount(azurearm.StorageHost(u.Host)), u.Path, u.Query())
 	container, blob = parseBlobPath(path)
 
 	return account, container, blob, u

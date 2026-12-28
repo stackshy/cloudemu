@@ -28,11 +28,10 @@ func (vaultAuthenticator) Scope(r *http.Request, _ *server.Call) error {
 }
 
 // Authenticate implements server.Authenticator.
-func (a vaultAuthenticator) Authenticate(r *http.Request, _ *server.Call) (context.Context, error) {
-	token, ok := bearerToken(r)
-	if !ok {
+func (a vaultAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
+	if _, ok := bearerToken(r); !ok {
 		return nil, cerrors.New(cerrors.Unauthenticated, "bearer token required")
 	}
 
-	return bearerContext(r, a.tokens, token, vaultAudience)
+	return bearerAuthenticator{tokens: a.tokens, audiences: []string{vaultAudience}}.Authenticate(r, c)
 }

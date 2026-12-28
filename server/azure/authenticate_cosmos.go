@@ -41,8 +41,9 @@ func (cosmosAuthenticator) Scope(*http.Request, *server.Call) error { return nil
 
 // Authenticate implements server.Authenticator.
 func (a cosmosAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
-	if token, ok := bearerToken(r); ok {
-		return bearerContext(r, a.tokens, token, cosmosAudience)
+	entra := bearerAuthenticator{tokens: a.tokens, audiences: []string{cosmosAudience}}
+	if _, ok := bearerToken(r); ok {
+		return entra.Authenticate(r, c)
 	}
 
 	token, ok := azurearm.ParseCosmosToken(r)
@@ -53,7 +54,11 @@ func (a cosmosAuthenticator) Authenticate(r *http.Request, c *server.Call) (cont
 
 	switch token.Type {
 	case azurearm.CosmosEntraToken:
-		return bearerContext(r, a.tokens, token.Signature, cosmosAudience)
+		if entra.token = token.Signature; entra.token == "" {
+			return nil, errCosmosKey()
+		}
+
+		return entra.Authenticate(r, c)
 	case azurearm.CosmosMasterToken:
 		return a.masterKey(r, c, token)
 	}

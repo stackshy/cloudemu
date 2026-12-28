@@ -1,7 +1,6 @@
 server/azure/aad/aad.go:baseURL	allow	-	writes the host into a URL of the response
-server/azure/authenticate.go:bearerContext	allow	-	checks the audience of the bearer token against the host	2
+server/azure/authenticate.go:bearerAuthenticator.Authenticate	allow	-	checks the audience of the bearer token against the host
 server/azure/blobstorage/findblobs.go:serviceEndpoint	allow	-	writes the host into a URL of the response
-server/azure/blobstorage/handler.go:Handler.Address	allow	-	reads the storage account with azurearm.StorageHost, the parser of the storage kind
 server/azure/cosmosaccount/handler.go:requestBaseURL	allow	-	writes the host into a URL of the response
 server/azure/cosmosdb/handler.go:Handler.accountProperties	allow	-	writes the host into a URL of the response
 server/azure/databricks/hostmeta/hostmeta.go:Handler.ServeHTTP	allow	-	writes the host into a URL of the response
