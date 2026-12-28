@@ -26,6 +26,10 @@ const (
 func (m *Mock) ImportCertificate(
 	_ context.Context, vault, name string, params *driver.KVImportCertificateParams,
 ) (*driver.KVCertificate, error) {
+	if len(params.Value) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "Certificate value is required.")
+	}
+
 	if err := validateObjectName(name); err != nil {
 		return nil, err
 	}

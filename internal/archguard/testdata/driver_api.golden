@@ -4642,18 +4642,23 @@ services/secrets/driver.KeyVaultSecrets.RecoverDeletedKeyVaultSecret(context.Con
 services/secrets/driver.KeyVaultSecrets.RestoreKeyVaultSecret(context.Context, string, []byte) (*KVSecret, error)
 services/secrets/driver.KeyVaultSecrets.SetKeyVaultSecret(context.Context, string, string, KVSetParams) (*KVSecret, error)
 services/secrets/driver.KeyVaultSecrets.UpdateKeyVaultSecret(context.Context, string, string, string, KVPatch) (*KVSecret, error)
+services/secrets/driver.KeyVaultVaults.AccessPolicyVault(context.Context, string, scope.Scope, string) (*KVVaultInfo, KVAccessPolicyUpdateKind, error)
+services/secrets/driver.KeyVaultVaults.CheckDeletedManagedHSM(context.Context, string) error
 services/secrets/driver.KeyVaultVaults.CheckManagedHSMNameAvailability(context.Context, string) KVNameAvailability
 services/secrets/driver.KeyVaultVaults.CheckVaultNameAvailability(context.Context, string) KVNameAvailability
 services/secrets/driver.KeyVaultVaults.CreateOrUpdateVault(context.Context, KVVaultConfig) (*KVVaultInfo, error)
 services/secrets/driver.KeyVaultVaults.DeleteVault(context.Context, string) error
 services/secrets/driver.KeyVaultVaults.GetDeletedVault(context.Context, string, string, string) (*KVDeletedVault, error)
 services/secrets/driver.KeyVaultVaults.GetVault(context.Context, string) (*KVVaultInfo, error)
+services/secrets/driver.KeyVaultVaults.GetVaultInScope(context.Context, string, scope.Scope) (*KVVaultInfo, error)
 services/secrets/driver.KeyVaultVaults.IsVaultSoftDeleted(string) bool
 services/secrets/driver.KeyVaultVaults.ListDeletedVaults(context.Context, string) ([]KVDeletedVault, error)
 services/secrets/driver.KeyVaultVaults.ListVaults(context.Context, scope.Scope) ([]KVVaultInfo, error)
 services/secrets/driver.KeyVaultVaults.PurgeDeletedVault(context.Context, string, string, string) error
+services/secrets/driver.KeyVaultVaults.SoftDeletedVaultError(string) error
 services/secrets/driver.KeyVaultVaults.UpdateVault(context.Context, string, func(*KVVaultInfo) error) (*KVVaultInfo, error)
 services/secrets/driver.KeyVaultVaults.UpdateVaultAccessPolicies(context.Context, string, KVAccessPolicyUpdateKind, []KVAccessPolicy) ([]KVAccessPolicy, error)
+services/secrets/driver.KeyVaultVaults.UpdateVaultInScope(context.Context, string, scope.Scope, func(*KVVaultInfo) error) (*KVVaultInfo, error)
 services/secrets/driver.OCICrypto.Decrypt(context.Context, *OCIDecryptInput) (*OCIDecryptedData, error)
 services/secrets/driver.OCICrypto.Encrypt(context.Context, *OCIEncryptInput) (*OCIEncryptedData, error)
 services/secrets/driver.OCICrypto.GenerateDataKey(context.Context, *OCIDataKeyInput) (*OCIDataKey, error)

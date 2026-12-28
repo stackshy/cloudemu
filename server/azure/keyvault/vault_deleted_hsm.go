@@ -20,7 +20,7 @@ func isDeletedHSMPath(rp *azurearm.ResourcePath) bool {
 // serveDeletedHSMs answers the deleted Managed HSM surface. Managed HSMs are
 // not emulated, so none is ever soft-deleted: the subscription list is empty
 // and every other shape is not found (the API has no location-level list).
-func (*VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+func (h *VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
@@ -43,5 +43,5 @@ func (*VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource 'Microsoft.KeyVault/deletedManagedHSMs/"+name+"' was not found."))
+	azurearm.WriteCErr(w, h.vaults.CheckDeletedManagedHSM(r.Context(), name))
 }

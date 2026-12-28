@@ -58,6 +58,7 @@ providers/azure/iam builtInReadOnly | FailedPrecondition | RoleDefinitionUpdateC
 providers/azure/iam putRoleAssignment | FailedPrecondition |  | table of server/azure/iam | Tenant ID, application ID, principal ID, and scope are not allowed to be updated.
 providers/azure/insights remove | FailedPrecondition |  | 409 Conflict | action group %q is in use by %s and cannot be deleted
 providers/azure/keyvault PurgeDeletedVault | FailedPrecondition |  | table of server/azure/keyvault | Vault %q has purge protection enabled and cannot be purged until %s.
+providers/azure/keyvault checkVaultPut | FailedPrecondition | Conflict | table of server/azure/keyvault | vault %s already exists in another resource group
 providers/azure/keyvault opKey | FailedPrecondition |  | table of server/azure/keyvault | key %q is disabled
 providers/azure/kusto locationChange | FailedPrecondition |  | table of server/azure/kusto | The provided location '%s' is not the same as the existing resource location '%s'.
 providers/azure/loadbalancer DeleteAzureLBBackendPool | FailedPrecondition |  | 409 Conflict | backend address pool %q is in use by %s and cannot be deleted
@@ -121,7 +122,6 @@ server/azure/blobstorage errConditionNotMet | Aborted |  | table of server/azure
 server/azure/deployments cancel | FailedPrecondition | DeploymentCannotBeCancelled | 409 DeploymentCannotBeCancelled | The deployment '...' cannot be canceled because it is in the terminal state '...'.
 server/azure/firewall deletePolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy ... is referenced by Azure Firewall ... and cannot be deleted. Remove the association first.
 server/azure/functions createOrUpdate | FailedPrecondition | Conflict | 409 Conflict | Website with given name ... already exists.
-server/azure/keyvault createOrUpdateVault | FailedPrecondition | Conflict | table of server/azure/keyvault | vault ... already exists in another resource group
 server/azure/keyvault writeDeletedVaultErr | FailedPrecondition | ConflictError | table of server/azure/keyvault | ...
 server/azure/servicebus serveDeadLetter | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot send to the dead-letter sub-queue
 server/azure/servicebus serveEntityData | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot receive directly from a topic; address a topic subscription

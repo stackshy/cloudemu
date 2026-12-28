@@ -34,11 +34,6 @@ func (h *CertsHandler) importCertificate(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if req.Value == "" {
-		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "Certificate value is required."))
-		return
-	}
-
 	params := secretsdriver.KVImportCertificateParams{
 		Value:      []byte(req.Value),
 		Password:   req.Pwd,

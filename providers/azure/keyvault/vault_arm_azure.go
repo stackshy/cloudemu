@@ -1,6 +1,7 @@
 package keyvault
 
 import (
+	"cmp"
 	"context"
 	"sort"
 
@@ -18,6 +19,10 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 		return nil, errors.New(errors.InvalidArgument, "vault name is required")
 	}
 
+	if err := m.checkVaultPut(&cfg); err != nil {
+		return nil, err
+	}
+
 	if cfg.Properties.TenantID == "" {
 		return nil, errors.New(errors.InvalidArgument, "the property 'tenantId' is required in the vault properties")
 	}
@@ -31,7 +36,7 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 
 	info := &driver.KVVaultInfo{
 		Name:       cfg.Name,
-		Location:   cfg.Location,
+		Location:   cmp.Or(cfg.Location, defaultLocation),
 		Scope:      cfg.Scope,
 		Tags:       copyTags(cfg.Tags),
 		Properties: copyVaultProperties(cfg.Properties),
@@ -57,6 +62,20 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	return cloneVaultInfo(info), nil
 }
 
+// defaultLocation is the region of a vault whose create named none.
+const defaultLocation = "eastus"
+
+// fillRestored gives a vault of an older state the defaults it was saved
+// without.
+func fillRestored(info *driver.KVVaultInfo) *driver.KVVaultInfo {
+	out := cloneVaultInfo(info)
+	out.Location = cmp.Or(out.Location, defaultLocation)
+	out.Properties.SKU.Family = cmp.Or(out.Properties.SKU.Family, "A")
+	out.Properties.SKU.Name = cmp.Or(out.Properties.SKU.Name, "standard")
+
+	return out
+}
+
 // defaultSoftDeleteRetentionDays is the ARM default for softDeleteRetentionInDays
 // when a create body omits it (Microsoft.KeyVault docs: default 90).
 const defaultSoftDeleteRetentionDays = 90
@@ -80,6 +99,8 @@ const defaultSoftDeleteRetentionDays = 90
 func applyVaultPropertyDefaults(p *driver.KVVaultProperties) {
 	enabled := true
 	p.EnableSoftDelete = &enabled
+	p.SKU.Family = cmp.Or(p.SKU.Family, "A")
+	p.SKU.Name = cmp.Or(p.SKU.Name, "standard")
 
 	if p.SoftDeleteRetentionInDays == 0 {
 		p.SoftDeleteRetentionInDays = defaultSoftDeleteRetentionDays
