@@ -91,7 +91,7 @@ func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver
 
 // AddIngressRule adds an ingress security rule to an NSG.
 func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	rule.CIDR = orAnywhere(rule.CIDR)
+	defaultSource(&rule)
 
 	if err := driver.ValidateSecurityRule(&rule); err != nil {
 		return err
@@ -114,7 +114,7 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 
 // AddEgressRule adds an egress security rule to an NSG.
 func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	rule.CIDR = orAnywhere(rule.CIDR)
+	defaultSource(&rule)
 
 	if err := driver.ValidateSecurityRule(&rule); err != nil {
 		return err
@@ -137,7 +137,7 @@ func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.Secu
 
 // RemoveIngressRule removes a matching ingress rule from an NSG.
 func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	rule.CIDR = orAnywhere(rule.CIDR)
+	defaultSource(&rule)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -156,7 +156,7 @@ func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.
 
 // RemoveEgressRule removes a matching egress rule from an NSG.
 func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
-	rule.CIDR = orAnywhere(rule.CIDR)
+	defaultSource(&rule)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -201,6 +201,14 @@ func (m *Mock) RemoveSecurityGroupTags(_ context.Context, id string, keys []stri
 	}
 
 	return nil
+}
+
+// defaultSource opens a rule to every address when it names no source or
+// destination of any kind.
+func defaultSource(rule *driver.SecurityRule) {
+	if rule.IPv6CIDR == "" && rule.PrefixListID == "" && rule.ReferencedGroupID == "" {
+		rule.CIDR = orAnywhere(rule.CIDR)
+	}
 }
 
 func nsgNotFound(id string) error {
@@ -376,7 +384,7 @@ func (m *Mock) addNSGRule(ctx context.Context, nsgID string, r *driver.OCINSGRul
 	}
 
 	rule := r.Rule
-	rule.CIDR = orAnywhere(rule.CIDR)
+	defaultSource(&rule)
 
 	return driver.OCINSGRule{ID: driver.OCIRuleID(direction, &rule), Egress: r.Egress, Rule: rule}, add(ctx, nsgID, rule)
 }

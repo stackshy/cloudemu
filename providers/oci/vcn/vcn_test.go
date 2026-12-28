@@ -3,6 +3,7 @@ package vcn_test
 import (
 	"context"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -572,6 +573,39 @@ func TestSecurityGroupRules(t *testing.T) {
 	err = m.AddIngressRule(ctx, "ocid1.networksecuritygroup.oc1.iad.missing", rule)
 	require.Error(t, err)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
+}
+
+// Only a rule that names no source of any kind is open to every address.
+func TestSecurityGroupRuleDefaultSource(t *testing.T) {
+	m := newMock(t)
+	ctx := t.Context()
+
+	nsg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "web", VPCID: newVCN(t, m, vcnCIDR).ID})
+	require.NoError(t, err)
+
+	rules := []driver.SecurityRule{
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, ReferencedGroupID: nsg.ID},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, IPv6CIDR: "2001:db8::/32"},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22, PrefixListID: "pl-1"},
+		{Protocol: "tcp", FromPort: 22, ToPort: 22},
+	}
+	for _, rule := range rules {
+		require.NoError(t, m.AddIngressRule(ctx, nsg.ID, rule))
+		require.NoError(t, m.AddEgressRule(ctx, nsg.ID, rule))
+	}
+
+	got, err := m.GetNSG(ctx, nsg.ID)
+	require.NoError(t, err)
+
+	want := slices.Clone(rules)
+	want[3].CIDR = "0.0.0.0/0"
+	assert.Equal(t, want, got.IngressRules)
+	assert.Equal(t, want, got.EgressRules)
+
+	for _, rule := range rules {
+		require.NoError(t, m.RemoveIngressRule(ctx, nsg.ID, rule))
+		require.NoError(t, m.RemoveEgressRule(ctx, nsg.ID, rule))
+	}
 }
 
 func TestSecurityGroupDeleteRefusesWithMembers(t *testing.T) {
