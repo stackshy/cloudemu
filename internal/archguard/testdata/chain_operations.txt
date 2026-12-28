@@ -53,7 +53,7 @@ server/aws/ec2:TagResource	debt	H1	H1-def-driverless-providers
 server/aws/ec2:UntagResource	debt	H1	H1-def-driverless-providers
 server/aws/ecr:BatchGetRepositoryScanningConfiguration	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CancelLayerUpload	debt	H1	H1-def-driverless-providers
-server/aws/ecr:CompleteLayerUpload	debt	H1	H1-def-driverless-providers	2
+server/aws/ecr:CompleteLayerUpload	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreatePullThroughCacheRule	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreateRepositoryCreationTemplate	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreateRepositoryFromTemplate	debt	H1	H1-def-driverless-providers
@@ -73,10 +73,10 @@ server/aws/ecr:GetRegistryScanningConfiguration	debt	H1	H1-def-driverless-provid
 server/aws/ecr:GetRepositoryPolicy	debt	H1	H1-def-driverless-providers
 server/aws/ecr:GetSignedBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:ImageScanFindings	debt	H1	H1-def-driverless-providers
-server/aws/ecr:LayerUploadStatus	debt	H1	H1-def-driverless-providers	3
+server/aws/ecr:LayerUploadStatus	debt	H1	H1-def-driverless-providers	2
 server/aws/ecr:ListRepositoryTags	debt	H1	H1-def-driverless-providers
 server/aws/ecr:LookupImage	debt	H1	H1-def-driverless-providers	3
-server/aws/ecr:MissingBlobs	debt	H1	H1-def-driverless-providers	2
+server/aws/ecr:MissingBlobs	debt	H1	H1-def-driverless-providers
 server/aws/ecr:MountBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:PresignBlobDownload	debt	H1	H1-def-driverless-providers
 server/aws/ecr:PresignLayerDownload	debt	H1	H1-def-driverless-providers
@@ -90,7 +90,7 @@ server/aws/ecr:PutReplicationConfiguration	debt	H1	H1-def-driverless-providers
 server/aws/ecr:SetRepositoryPolicy	debt	H1	H1-def-driverless-providers
 server/aws/ecr:StartLayerUpload	debt	H1	H1-def-driverless-providers	2
 server/aws/ecr:StartLifecyclePolicyPreview	debt	H1	H1-def-driverless-providers
-server/aws/ecr:StatBlob	debt	H1	H1-def-driverless-providers	3
+server/aws/ecr:StatBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:TagRepository	debt	H1	H1-def-driverless-providers
 server/aws/ecr:UntagRepository	debt	H1	H1-def-driverless-providers
 server/aws/ecr:UpdatePullThroughCacheRule	debt	H1	H1-def-driverless-providers

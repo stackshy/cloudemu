@@ -1598,6 +1598,9 @@ services/containerregistry/driver.ContainerRegistry.PutImage(context.Context, *I
 services/containerregistry/driver.ContainerRegistry.PutLifecyclePolicy(context.Context, string, LifecyclePolicy) error
 services/containerregistry/driver.ContainerRegistry.StartImageScan(context.Context, string, string) (*ScanResult, error)
 services/containerregistry/driver.ContainerRegistry.TagImage(context.Context, string, string, string) error
+services/containerregistry/driver.ImageSelector.SelectImages(context.Context, string, []ImageID, string) ([]ImageDetail, error)
+services/containerregistry/driver.LayerPusher.CheckLayers(context.Context, string, []string) ([]LayerAvailability, error)
+services/containerregistry/driver.LayerPusher.FinishLayerUpload(context.Context, string, string, []string) (string, error)
 services/containerregistry/driver.RegistryCredentials.AuthenticateToken(context.Context, string) (TokenHolder, error)
 services/containerregistry/driver.RegistryCredentials.GetAuthorizationToken(context.Context, *TokenHolder) (*AuthorizationToken, error)
 services/cosmospostgresql/driver.CosmosPostgreSQL.CheckNameAvailability(context.Context, string, string) (*NameAvailability, error)

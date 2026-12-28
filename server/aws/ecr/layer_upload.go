@@ -5,11 +5,11 @@ import (
 	"encoding/base64"
 	stderrors "errors"
 	"net/http"
-	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 // The legacy JSON layer-upload operations (InitiateLayerUpload,
@@ -23,20 +23,15 @@ const (
 	layerPartSize = 10 * 1024 * 1024
 	// maxLayerPartBytes is the UploadLayerPart blob limit, 20 MiB.
 	maxLayerPartBytes = 20 * 1024 * 1024
-	maxLayerDigests   = 100
 	defaultLayerMedia = "application/vnd.docker.image.rootfs.diff.tar.gzip"
 )
-
-var layerDigestPattern = regexp.MustCompile(`^[a-zA-Z0-9\-_+.]+:[a-fA-F0-9]+$`)
 
 // layerBackend is the provider surface the legacy layer operations use.
 type layerBackend interface {
 	StartLayerUpload(ctx context.Context, repository string) (string, error)
 	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
 	LayerUploadStatus(ctx context.Context, repository, uploadID string) (int64, error)
-	CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error)
-	StatBlob(ctx context.Context, repository, digest string) (int64, error)
-	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
+	crdriver.LayerPusher
 }
 
 func (h *Handler) routeLayers(w http.ResponseWriter, r *http.Request, op string) bool {
@@ -158,33 +153,8 @@ func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.LayerDigests) == 0 || len(req.LayerDigests) > maxLayerDigests {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "layerDigests must contain between 1 and 100 digests"))
-		return
-	}
-
-	size, err := be.LayerUploadStatus(r.Context(), req.RepositoryName, req.UploadID)
+	digest, err := be.FinishLayerUpload(r.Context(), req.RepositoryName, req.UploadID, req.LayerDigests)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if size == 0 {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
-			"EmptyUploadException", "The layer upload is empty: no layer parts were uploaded for upload "+req.UploadID))
-
-		return
-	}
-
-	digest := req.LayerDigests[0]
-	if _, serr := be.StatBlob(r.Context(), req.RepositoryName, digest); serr == nil {
-		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists,
-			"LayerAlreadyExistsException", "The image layer already exists in the repository "+req.RepositoryName))
-
-		return
-	}
-
-	if _, err = be.CompleteLayerUpload(r.Context(), req.RepositoryName, req.UploadID, digest, nil); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -210,55 +180,31 @@ func (h *Handler) batchCheckLayerAvailability(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if len(req.LayerDigests) == 0 || len(req.LayerDigests) > maxLayerDigests {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "layerDigests must contain between 1 and 100 digests"))
-		return
-	}
-
-	missing, err := be.MissingBlobs(r.Context(), req.RepositoryName, req.LayerDigests)
+	checked, err := be.CheckLayers(r.Context(), req.RepositoryName, req.LayerDigests)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	gone := make(map[string]bool, len(missing))
-	for _, d := range missing {
-		gone[d] = true
-	}
-
 	layers := []map[string]any{}
 	failures := []map[string]any{}
 
-	for _, d := range req.LayerDigests {
-		if fail := layerDigestFailure(d); fail != nil {
-			failures = append(failures, fail)
-			continue
+	for _, l := range checked {
+		switch {
+		case l.FailureCode != "":
+			failures = append(failures, map[string]any{
+				keyLayerDigest: l.Digest, keyFailureCode: l.FailureCode, keyFailureReason: l.FailureReason,
+			})
+		case !l.Available:
+			layers = append(layers, map[string]any{keyLayerDigest: l.Digest, keyLayerAvailability: "UNAVAILABLE"})
+		default:
+			layers = append(layers, map[string]any{
+				keyLayerDigest: l.Digest, keyLayerAvailability: "AVAILABLE", "layerSize": l.Size, "mediaType": defaultLayerMedia,
+			})
 		}
-
-		if gone[d] {
-			layers = append(layers, map[string]any{keyLayerDigest: d, keyLayerAvailability: "UNAVAILABLE"})
-			continue
-		}
-
-		size, _ := be.StatBlob(r.Context(), req.RepositoryName, d)
-		layers = append(layers, map[string]any{
-			keyLayerDigest: d, keyLayerAvailability: "AVAILABLE", "layerSize": size, "mediaType": defaultLayerMedia,
-		})
 	}
 
 	wire.WriteJSON(w, map[string]any{"layers": layers, keyFailures: failures})
-}
-
-// layerDigestFailure returns the LayerFailure for a malformed digest, or nil.
-func layerDigestFailure(d string) map[string]any {
-	switch {
-	case d == "":
-		return map[string]any{keyLayerDigest: d, keyFailureCode: "MissingLayerDigest", keyFailureReason: "The layer digest is missing."}
-	case !layerDigestPattern.MatchString(d):
-		return map[string]any{keyLayerDigest: d, keyFailureCode: "InvalidLayerDigest", keyFailureReason: "The layer digest is not valid."}
-	default:
-		return nil
-	}
 }
 
 // accountID returns the registry id, or "" when the backend cannot tell.

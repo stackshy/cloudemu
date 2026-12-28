@@ -254,13 +254,3 @@ func artifactMediaType(manifest string) string {
 
 	return doc.Config.MediaType
 }
-
-// imageReference picks the digest if present, otherwise the tag, the form the
-// driver's findImage resolves.
-func imageReference(id imageIDJSON) string {
-	if id.ImageDigest != "" {
-		return id.ImageDigest
-	}
-
-	return id.ImageTag
-}

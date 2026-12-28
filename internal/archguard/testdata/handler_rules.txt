@@ -12,7 +12,7 @@ server/aws/configservice	debt	G1	G1-def-server-rules	5
 server/aws/costexplorer	debt	G1	G1-def-server-rules	21
 server/aws/dynamodb	debt	G1	G1-def-server-rules	50
 server/aws/ec2	debt	G1	G1-def-server-rules	67
-server/aws/ecr	debt	G1	G1-def-server-rules	24
+server/aws/ecr	debt	G1	G1-def-server-rules	19
 server/aws/eks	debt	G1	G1-def-server-rules
 server/aws/elasticache	debt	G1	G1-def-server-rules	14
 server/aws/elbv2	debt	G1	G1-def-server-rules	13

@@ -7836,6 +7836,30 @@
         ]
       },
       {
+        "name": "ImageSelector",
+        "doc": "ImageSelector is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "SelectImages",
+            "doc": "SelectImages returns the images ids name, or every image with the tag"
+          }
+        ]
+      },
+      {
+        "name": "LayerPusher",
+        "doc": "LayerPusher is an OPTIONAL capability, discovered by type assertion: AWS ECR",
+        "operations": [
+          {
+            "name": "CheckLayers",
+            "doc": "CheckLayers reports each digest in the order asked for."
+          },
+          {
+            "name": "FinishLayerUpload",
+            "doc": "FinishLayerUpload stores the upload as a layer and returns its digest."
+          }
+        ]
+      },
+      {
         "name": "RegistryCredentials",
         "doc": "RegistryCredentials issues and checks the credentials of an ECR registry. It",
         "operations": [
