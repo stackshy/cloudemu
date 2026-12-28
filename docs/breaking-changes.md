@@ -34,7 +34,9 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 
 **Metrics age as in the cloud.** Old datapoints are merged into longer periods and later dropped. One-second data in CloudWatch is kept for 3 hours, for example. Azure Monitor keeps 93 days, OCI 90 days and Cloud Monitoring up to 24 months. If a query for old data comes back empty, ask for a longer period.
 
-**Paging tokens from an older version are refused.** This is true for lists in S3, Azure Blob, Cloud Storage and OCI, and for queries in Cosmos DB, Firestore and OCI NoSQL. Start the list again.
+**Paging tokens from an older version are refused.** This is true for most lists in every cloud, and for queries in Cosmos DB, Firestore and OCI NoSQL. Start the list again.
+
+**Firestore sorts mixed types like Google does.** If one field holds different types, `orderBy` now returns null first, then booleans, numbers, timestamps, strings and the rest. Before, numbers came first.
 
 ### AWS
 
