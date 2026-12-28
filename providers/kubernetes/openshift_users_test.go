@@ -20,7 +20,7 @@ func openShiftWithUser(t *testing.T) (*APIServer, string) {
 
 	api := NewAPIServer()
 	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
-	api.PutHTPasswdProvider(uid, "dev", map[string]string{"alice": hash})
+	api.PutHTPasswdProvider(uid, "dev", "", map[string]string{"alice": hash})
 
 	return api, uid
 }
@@ -117,7 +117,7 @@ func TestLoginDuringChangesRace(t *testing.T) {
 		defer close(done)
 
 		for range 20 {
-			api.PutHTPasswdProvider(uid, "other", map[string]string{"bob": "x"})
+			api.PutHTPasswdProvider(uid, "other", "", map[string]string{"bob": "x"})
 			api.DeleteIdentityProvider(uid, "other")
 		}
 	}()
@@ -129,4 +129,62 @@ func TestLoginDuringChangesRace(t *testing.T) {
 	}
 
 	<-done
+}
+
+// TestLoginMappingMethod: two htpasswd providers know a user alice. The mapping
+// method of the second one says which User its alice becomes, if any.
+func TestLoginMappingMethod(t *testing.T) {
+	hash, err := HashPassword("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for method, want := range map[string]string{
+		"": "", mappingClaim: "", mappingLookup: "", mappingAdd: "alice", mappingGenerate: "alice2",
+	} {
+		t.Run(method, func(t *testing.T) {
+			api, uid := openShiftWithUser(t)
+			api.PutHTPasswdProvider(uid, "second", method, map[string]string{"alice": hash})
+
+			if token, _ := api.Login(uid, "alice", "right"); api.OAuthTokenUser(uid, token) != "alice" {
+				t.Fatal("alice of the first provider cannot log in")
+			}
+
+			for _, when := range []string{"first", "second"} {
+				token, ok := api.Login(uid, "alice", "other")
+				if got := api.OAuthTokenUser(uid, token); got != want || ok != (want != "") {
+					t.Errorf("%s login of the other alice = %q, %v, want %q", when, got, ok, want)
+				}
+			}
+
+			if token, _ := api.Login(uid, "alice", "right"); api.OAuthTokenUser(uid, token) != "alice" {
+				t.Error("alice of the first provider lost her User")
+			}
+		})
+	}
+}
+
+// TestLoginNeedsUserOfIdentity: a login is refused once the User of its
+// Identity is gone, and works again when the Identity is deleted too.
+func TestLoginNeedsUserOfIdentity(t *testing.T) {
+	api, uid := openShiftWithUser(t)
+
+	if _, ok := api.Login(uid, "alice", "right"); !ok {
+		t.Fatal("alice cannot log in")
+	}
+
+	for _, step := range []struct {
+		resource, name string
+		login          bool
+	}{{resourceUsers, "alice", false}, {resourceIdentities, "dev:alice", true}} {
+		if _, err := api.Do(t.Context(), uid, Request{
+			Verb: VerbDelete, Group: apiGroupOSUser, Version: "v1", Resource: step.resource, Name: step.name,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, ok := api.Login(uid, "alice", "right"); ok != step.login {
+			t.Errorf("login without %s %s = %v, want %v", step.resource, step.name, ok, step.login)
+		}
+	}
 }

@@ -45,7 +45,7 @@ func addUsers(t *testing.T, api *kubernetes.APIServer, uid, password string, use
 		hashes[u] = hash
 	}
 
-	api.PutHTPasswdProvider(uid, "test-users", hashes)
+	api.PutHTPasswdProvider(uid, "test-users", "", hashes)
 }
 
 // TestOpenShift_ConfigGroupInDiscovery asserts an OpenShift cluster advertises

@@ -87,7 +87,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 ### Kubernetes and OpenShift
 
 - Kubernetes errors read as they do from a real API server, for example `configmaps "x" not found`.
-- The OpenShift login checks passwords, even without `--enforce-auth`. For ARO, use `kubeadmin` with the password from `az aro list-credentials`. Other users need an htpasswd identity provider. A wrong password gets 401.
+- The OpenShift login checks passwords, even without `--enforce-auth`. For ARO, use `kubeadmin` with the password from `az aro list-credentials`. Other users need an htpasswd identity provider. A wrong password gets 401. With the mapping method `claim`, the default, a first login is refused when a user of that name belongs to another identity provider.
 
 ### With `--enforce-auth`
 

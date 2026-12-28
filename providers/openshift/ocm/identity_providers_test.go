@@ -112,6 +112,10 @@ func TestIdentityProviderErrors(t *testing.T) {
 	wantCode(t, "missing cluster", err, cerrors.NotFound)
 	_, err = m.CreateIdentityProvider(ctx, id, &driver.IdentityProviderInput{Name: "x"})
 	wantCode(t, "no type", err, cerrors.InvalidArgument)
+	_, err = m.CreateIdentityProvider(ctx, id, &driver.IdentityProviderInput{Name: "x", Type: "Nonsense"})
+	wantCode(t, "unknown type", err, cerrors.InvalidArgument)
+	_, err = m.CreateIdentityProvider(ctx, id, &driver.IdentityProviderInput{Name: "x", Type: driver.TypeHTPasswd, MappingMethod: "steal"})
+	wantCode(t, "unknown mapping method", err, cerrors.InvalidArgument)
 	_, err = m.CreateIdentityProvider(ctx, id, &driver.IdentityProviderInput{
 		Name: "twice", Type: driver.TypeHTPasswd, Users: []driver.HTPasswdUserInput{alice, alice},
 	})

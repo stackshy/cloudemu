@@ -34,14 +34,14 @@ func TestOpenShiftVirtualResources(t *testing.T) {
 	uid, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	plain, _ := api.RegisterCluster()
 
-	token := api.mintOAuthToken(uid, "test", "alice")
+	token, _ := api.mintOAuthToken(uid, loginProvider{name: "test"}, "alice")
 	alice := api.OAuthTokenUser(uid, token)
 
 	if alice != "alice" || api.OAuthTokenUser(uid, "other") != "" || api.OAuthTokenUser(plain, token) != "" {
 		t.Fatalf("token of alice belongs to %q", alice)
 	}
 
-	if api.mintOAuthToken("none", "test", "alice") != "" || api.OAuthTokenUser("none", token) != "" {
+	if _, unknown := api.mintOAuthToken("none", loginProvider{name: "test"}, "alice"); unknown || api.OAuthTokenUser("none", token) != "" {
 		t.Fatal("an unknown cluster has OAuth tokens")
 	}
 

@@ -60,6 +60,14 @@ func (m *Mock) CreateIdentityProvider(
 		return nil, cerrors.New(cerrors.InvalidArgument, "the name and the type of an identity provider are required")
 	}
 
+	if !slices.Contains(driver.IdentityProviderTypes(), in.Type) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Identity provider type '%s' is not supported", in.Type)
+	}
+
+	if in.MappingMethod != "" && !slices.Contains(driver.MappingMethods(), in.MappingMethod) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Mapping method '%s' is not supported", in.MappingMethod)
+	}
+
 	idp := driver.IdentityProvider{
 		ID: idgen.GenerateID(""), ClusterID: clusterID, Name: in.Name, Type: in.Type,
 		MappingMethod: cmp.Or(in.MappingMethod, defaultMappingMethod), Settings: in.Settings,
@@ -204,7 +212,7 @@ func (m *Mock) push(idp *driver.IdentityProvider) {
 		hashes[u.Username] = u.Hash
 	}
 
-	api.PutHTPasswdProvider(uid, idp.Name, hashes)
+	api.PutHTPasswdProvider(uid, idp.Name, idp.MappingMethod, hashes)
 }
 
 // dataPlane returns the Kubernetes server of a cluster and its UID there, or nil

@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ const (
 	providerTypeHTPasswd   = "HTPasswd"
 	htpasswdKey            = "htpasswd"
 	fieldIdentityProviders = "identityProviders"
+	fieldMappingMethod     = "mappingMethod"
 	keyName                = "name"
 	kindOAuth              = "OAuth"
 	kindIdentity           = "Identity"
@@ -62,9 +64,10 @@ func (s *APIServer) SetKubeadminPassword(uid, password string) {
 }
 
 // PutHTPasswdProvider adds the htpasswd identity provider name to cluster uid,
-// with the users of hashes, a map from a name to a bcrypt hash. One that exists
-// gets these users instead of its own.
-func (s *APIServer) PutHTPasswdProvider(uid, name string, hashes map[string]string) {
+// with the users of hashes, a map from a name to a bcrypt hash. mappingMethod says
+// how they map to Users; "" means claim. A provider that exists gets these users
+// instead of its own.
+func (s *APIServer) PutHTPasswdProvider(uid, name, mappingMethod string, hashes map[string]string) {
 	cs := s.openShift(uid)
 	if cs == nil {
 		return
@@ -77,7 +80,7 @@ func (s *APIServer) PutHTPasswdProvider(uid, name string, hashes map[string]stri
 	cs.putSecretDataLocked(openShiftConfigNS, secret, htpasswdKey, htpasswdFile(hashes))
 	cs.editProvidersLocked(func(providers []any) []any {
 		return append(withoutProvider(providers, name), map[string]any{
-			keyName: name, "mappingMethod": "claim", fieldType: providerTypeHTPasswd,
+			keyName: name, fieldMappingMethod: cmp.Or(mappingMethod, mappingClaim), fieldType: providerTypeHTPasswd,
 			htpasswdKey: map[string]any{"fileData": map[string]any{keyName: secret}},
 		})
 	})
@@ -104,20 +107,26 @@ func (s *APIServer) DeleteIdentityProvider(uid, name string) {
 }
 
 // Login checks a name and a password against the users of cluster uid. When they
-// are right it returns a new token of the user; else, and for an unknown
-// cluster, ok is false.
+// are right and the identity maps to a User it returns a new token of that User;
+// else, and for an unknown cluster, ok is false.
 func (s *APIServer) Login(uid, user, password string) (token string, ok bool) {
 	cs := s.openShift(uid)
 	if cs == nil {
 		return "", false
 	}
 
-	provider, ok := cs.authenticate(user, password)
-	if !ok {
-		return "", false
+	// The comparison is slow on purpose, so it runs without the lock.
+	for _, h := range cs.loginHashes(user) {
+		if bcrypt.CompareHashAndPassword(h.hash, []byte(password)) != nil {
+			continue
+		}
+
+		if token, ok = s.mintOAuthToken(uid, h.provider, user); ok {
+			return token, true
+		}
 	}
 
-	return s.mintOAuthToken(uid, provider, user), true
+	return "", false
 }
 
 // openShift returns the state of cluster uid, or nil when it is unknown or no
@@ -130,23 +139,17 @@ func (s *APIServer) openShift(uid string) *ClusterState {
 	return nil
 }
 
-// loginHash is a hash a password may match, and the identity provider it is of.
-type loginHash struct {
-	provider string
-	hash     []byte
+// loginProvider is an identity provider at a login. kubeadmin belongs to none,
+// the zero value.
+type loginProvider struct {
+	name          string
+	mappingMethod string
 }
 
-// authenticate returns the identity provider that knows user with password,
-// "" for kubeadmin, which belongs to none.
-func (s *ClusterState) authenticate(user, password string) (provider string, ok bool) {
-	// The comparison is slow on purpose, so it runs without the lock.
-	for _, h := range s.loginHashes(user) {
-		if bcrypt.CompareHashAndPassword(h.hash, []byte(password)) == nil {
-			return h.provider, true
-		}
-	}
-
-	return "", false
+// loginHash is a hash a password may match, and the identity provider it is of.
+type loginHash struct {
+	provider loginProvider
+	hash     []byte
 }
 
 func (s *ClusterState) loginHashes(user string) []loginHash {
@@ -173,7 +176,8 @@ func (s *ClusterState) loginHashes(user string) []loginHash {
 		if sec, ok := s.secrets[secretKey(openShiftConfigNS, secret)]; ok {
 			if hash := hashOf(sec.Data[htpasswdKey], user); hash != nil {
 				name, _ := idp[keyName].(string)
-				out = append(out, loginHash{provider: name, hash: hash})
+				method, _ := idp[fieldMappingMethod].(string)
+				out = append(out, loginHash{provider: loginProvider{name, cmp.Or(method, mappingClaim)}, hash: hash})
 			}
 		}
 	}

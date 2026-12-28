@@ -65,6 +65,8 @@ func TestIdentityProviderRequests(t *testing.T) {
 		t.Errorf("GitHub provider = %+v", got)
 	}
 
+	call(http.MethodPost, idps, `{"type":"Nonsense","name":"q"}`, http.StatusBadRequest)
+
 	if list := call(http.MethodGet, idps, "", http.StatusOK); list.Kind != "IdentityProviderList" || list.Total != 2 {
 		t.Errorf("list = %+v", list)
 	}

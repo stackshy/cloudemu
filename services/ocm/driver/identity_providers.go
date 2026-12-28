@@ -9,6 +9,18 @@ import (
 // their passwords itself. The others sign users in elsewhere.
 const TypeHTPasswd = "HTPasswdIdentityProvider"
 
+// IdentityProviderTypes are the types OCM knows, its IdentityProviderType enum.
+func IdentityProviderTypes() []string {
+	return []string{
+		TypeHTPasswd, "GithubIdentityProvider", "GitlabIdentityProvider", "GoogleIdentityProvider",
+		"LDAPIdentityProvider", "OpenIDIdentityProvider",
+	}
+}
+
+// MappingMethods are the ways an identity maps to a user, OCM's
+// IdentityProviderMappingMethod enum.
+func MappingMethods() []string { return []string{"add", "claim", "generate", "lookup"} }
+
 // IdentityProviders is where the users of a cluster come from.
 type IdentityProviders interface {
 	CreateIdentityProvider(ctx context.Context, clusterID string, input *IdentityProviderInput) (*IdentityProvider, error)

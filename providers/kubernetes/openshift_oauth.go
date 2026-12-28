@@ -1,6 +1,9 @@
 package kubernetes
 
 import (
+	"slices"
+	"strconv"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -41,47 +44,125 @@ func (s *APIServer) OAuthTokenUser(uid, token string) string {
 	return cs.oauthTokens[token]
 }
 
-// mintOAuthToken issues a fresh OpenShift-style bearer token for user of cluster
-// uid and records the token->user mapping for whoami. A user of an identity
-// provider gets a User and an Identity on the first login; kubeadmin, of no
-// provider, has neither. It returns "" when uid is unknown.
-func (s *APIServer) mintOAuthToken(uid, provider, user string) string {
+// mintOAuthToken issues a fresh OpenShift-style bearer token for user of the
+// identity provider idp in cluster uid and records the token->user mapping for
+// whoami. A user of an identity provider gets a User and an Identity on the
+// first login; kubeadmin, of no provider, has neither. ok is false when the
+// identity maps to no User, and when uid is unknown.
+func (s *APIServer) mintOAuthToken(uid string, idp loginProvider, user string) (token string, ok bool) {
 	cs := s.Lookup(uid)
 	if cs == nil {
-		return ""
+		return "", false
 	}
-
-	token := "sha256~" + newUID() + newUID()
 
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	if idp.name != "" {
+		if user = cs.userOfIdentityLocked(idp, user); user == "" {
+			return "", false
+		}
+	}
+
+	token = "sha256~" + newUID() + newUID()
 	cs.oauthTokens[token] = user
 
-	if provider != "" {
-		u := cs.addUserObjectLocked(resourceUsers, newUserObject(user, provider+":"+user))
-		cs.addUserObjectLocked(resourceIdentities, newIdentityObject(provider, user, u))
-	}
-
-	return token
+	return token, true
 }
 
-// addUserObjectLocked stores a new user.openshift.io object unless one of its
-// name exists, and returns the stored one. The caller holds s.mu.
-func (s *ClusterState) addUserObjectLocked(resource string, obj *unstructured.Unstructured) *unstructured.Unstructured {
-	st := s.reg.getStore(apiGroupOSUser, "v1", resource)
-	if st == nil {
-		return obj
+// userOfIdentityLocked returns the name of the User that login at idp maps to,
+// or "" when OpenShift refuses the login. A first login makes the Identity, and
+// from then on the Identity and its User must both exist and name each other.
+// The caller holds s.mu.
+func (s *ClusterState) userOfIdentityLocked(idp loginProvider, login string) string {
+	users := s.reg.getStore(apiGroupOSUser, "v1", resourceUsers)
+	identities := s.reg.getStore(apiGroupOSUser, "v1", resourceIdentities)
+
+	if users == nil || identities == nil {
+		return login
 	}
 
-	key := objKey("", obj.GetName())
-	if stored, ok := st.items[key]; ok {
-		return stored
+	identity := idp.name + ":" + login
+
+	if id, ok := identities.items[objKey("", identity)]; ok {
+		name, _, _ := unstructured.NestedString(id.Object, "user", keyName)
+		uid, _, _ := unstructured.NestedString(id.Object, "user", "uid")
+
+		if u := users.items[objKey("", name)]; u != nil && string(u.GetUID()) == uid && hasIdentity(u, identity) {
+			return name
+		}
+
+		return ""
+	}
+
+	u := s.provisionUserLocked(users, idp.mappingMethod, login, identity)
+	if u == nil {
+		return ""
+	}
+
+	s.putUserObjectLocked(identities, newIdentityObject(idp.name, login, u))
+
+	return u.GetName()
+}
+
+// The mapping methods of an identity provider: what a first login does when a
+// User of the same name exists.
+// See "Understanding identity provider configuration" in the OpenShift docs.
+const (
+	mappingClaim    = "claim"    // refuse it
+	mappingLookup   = "lookup"   // always refuse it: an admin makes the User and the Identity
+	mappingGenerate = "generate" // make a User of another name
+	mappingAdd      = "add"      // map the identity to it too
+)
+
+// provisionUserLocked returns the User a new identity maps to, or nil when the
+// mapping method allows none. The caller holds s.mu.
+func (s *ClusterState) provisionUserLocked(users *registryStore, method, login, identity string) *unstructured.Unstructured {
+	if method == mappingLookup {
+		return nil
+	}
+
+	name := login
+
+	for n := 2; ; n++ {
+		u := users.items[objKey("", name)]
+
+		switch {
+		case u == nil:
+			return s.putUserObjectLocked(users, newUserObject(name, identity))
+		case hasIdentity(u, identity):
+			return u
+		case method == mappingAdd:
+			ids, _, _ := unstructured.NestedStringSlice(u.Object, resourceIdentities)
+			u = u.DeepCopy()
+			_ = unstructured.SetNestedStringSlice(u.Object, append(ids, identity), resourceIdentities)
+
+			return s.putUserObjectLocked(users, u)
+		case method != mappingGenerate:
+			return nil
+		}
+
+		name = login + strconv.Itoa(n)
+	}
+}
+
+func hasIdentity(user *unstructured.Unstructured, identity string) bool {
+	ids, _, _ := unstructured.NestedStringSlice(user.Object, resourceIdentities)
+
+	return slices.Contains(ids, identity)
+}
+
+// putUserObjectLocked stores a new or changed user.openshift.io object and
+// returns it. The caller holds s.mu.
+func (s *ClusterState) putUserObjectLocked(st *registryStore, obj *unstructured.Unstructured) *unstructured.Unstructured {
+	key, event := objKey("", obj.GetName()), EventAdded
+	if _, ok := st.items[key]; ok {
+		event = EventModified
 	}
 
 	s.stampRegistryRVLocked(obj)
 	st.items[key] = obj
-	st.watch.publish(EventAdded, "", *obj.DeepCopy())
+	st.watch.publish(event, "", *obj.DeepCopy())
 
 	return obj
 }
