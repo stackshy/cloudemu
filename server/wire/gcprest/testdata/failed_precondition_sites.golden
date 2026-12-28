@@ -190,6 +190,7 @@ services/resourcemanager/driver CheckProject | FailedPrecondition | ProjectPendi
 services/securesourcemanager/driver var | Aborted | etagMismatch | 409 aborted | etag does not match the current branch rule; re-read and retry
 services/storage/driver CheckPublicAccess | FailedPrecondition | PublicAccessNotPermitted | 400 failedPrecondition | Public access is not permitted on this storage account.
 services/storage/driver CheckRead | FailedPrecondition | conditionNotMet | 412 conditionNotMet | ...
+services/storage/driver Refusal | FailedPrecondition | StorageAccountInAnotherResourceGroup | 400 failedPrecondition | The account ... is already in another resource group in this subscription.
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Object restore is already in progress
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | This action is not allowed against this storage tier.
 services/storage/driver var | FailedPrecondition |  | 400 failedPrecondition | Versioning must be 'Enabled' on the bucket to apply a Object Lock configuration

@@ -57,12 +57,15 @@ func (*Mock) CheckContainerName(container string) error {
 	}
 }
 
+// blobAccess lets anyone read the blobs of a container, but not list them.
+const blobAccess = "blob"
+
 // CheckAccessLevel refuses an unknown public access level.
 //
 //cloudemu:nointercept a check of Create Container and Set Container ACL; no Azure operation
 func (*Mock) CheckAccessLevel(level string) error {
 	switch level {
-	case "", "container", "blob":
+	case "", "container", blobAccess:
 		return nil
 	default:
 		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidHeaderValue", "x-ms-blob-public-access must be container or blob")

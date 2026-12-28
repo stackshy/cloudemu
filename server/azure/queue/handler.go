@@ -258,7 +258,7 @@ func (h *Handler) metadataOp(w http.ResponseWriter, r *http.Request, queue strin
 		return
 	}
 
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -266,9 +266,9 @@ func (h *Handler) metadataOp(w http.ResponseWriter, r *http.Request, queue strin
 
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		getQueueMetadata(w, r, svc, url)
+		getQueueMetadata(w, r, svc, queueURL)
 	case http.MethodPut:
-		setQueueMetadata(w, r, svc, url)
+		setQueueMetadata(w, r, svc, queueURL)
 	default:
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
@@ -328,9 +328,9 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue stri
 // handleDuplicateCreate answers a Create Queue on a name that already exists:
 // 204 when nothing would change, else the refusal of the backend.
 func handleDuplicateCreate(w http.ResponseWriter, svc mqdriver.AzureQueueStorage, queue string, requested map[string]string) {
-	url, err := svc.StorageQueueURL(queue)
+	queueURL, err := svc.StorageQueueURL(queue)
 	if err == nil {
-		err = svc.CheckStorageQueueAgain(url, requested)
+		err = svc.CheckStorageQueueAgain(queueURL, requested)
 	}
 
 	if err != nil {
@@ -342,13 +342,13 @@ func handleDuplicateCreate(w http.ResponseWriter, svc mqdriver.AzureQueueStorage
 }
 
 func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.mq.DeleteQueue(r.Context(), url); err != nil {
+	if err := h.mq.DeleteQueue(r.Context(), queueURL); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -383,7 +383,7 @@ func (h *Handler) messagesOp(w http.ResponseWriter, r *http.Request, queue strin
 }
 
 func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -409,7 +409,7 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 	}
 
 	out, err := h.mq.SendMessage(r.Context(), mqdriver.SendMessageInput{
-		QueueURL:          url,
+		QueueURL:          queueURL,
 		Body:              req.MessageText,
 		DelaySeconds:      visTimeout,
 		MessageTTLSeconds: &ttlSeconds,
@@ -431,7 +431,7 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 }
 
 func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -446,7 +446,7 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 
 	visTimeout := atoiDefault(q.Get("visibilitytimeout"), 0)
 
-	msgs, err := h.dequeueMessages(r, url, maxMsgs, visTimeout)
+	msgs, err := h.dequeueMessages(r, queueURL, maxMsgs, visTimeout)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -494,7 +494,7 @@ func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 		return
 	}
 
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -505,7 +505,7 @@ func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 		return
 	}
 
-	msgs, err := svc.PeekMessages(r.Context(), url, maxMsgs)
+	msgs, err := svc.PeekMessages(r.Context(), queueURL, maxMsgs)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -526,13 +526,13 @@ func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 }
 
 func (h *Handler) clearQueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.mq.PurgeQueue(r.Context(), url); err != nil {
+	if err := h.mq.PurgeQueue(r.Context(), queueURL); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -554,7 +554,7 @@ func (h *Handler) messageIDOp(w http.ResponseWriter, r *http.Request, queue, msg
 
 // deleteMessage handles DELETE /{queue}/messages/{messageid}?popreceipt=….
 func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -566,12 +566,12 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue st
 	}
 
 	popReceipt := r.URL.Query().Get("popreceipt")
-	if err := svc.CheckPopReceipt(popReceipt); err != nil {
+	if err = svc.CheckPopReceipt(popReceipt); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.mq.DeleteMessage(r.Context(), url, decodePopReceipt(popReceipt)); err != nil {
+	if err := h.mq.DeleteMessage(r.Context(), queueURL, decodePopReceipt(popReceipt)); err != nil {
 		// The queue was already resolved, so a NotFound here means the message or
 		if cerrors.IsNotFound(err) {
 			writeErr(w, wire.WithReason(err, azurestorage.ReasonMessageNotFound))
@@ -596,7 +596,7 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 		return
 	}
 
-	url, err := h.resolveQueueURL(queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -605,7 +605,7 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 	q := r.URL.Query()
 
 	popReceipt := q.Get("popreceipt")
-	if err := svc.CheckPopReceipt(popReceipt); err != nil {
+	if err = svc.CheckPopReceipt(popReceipt); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -621,7 +621,7 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 		return
 	}
 
-	res, err := svc.UpdateMessage(r.Context(), url, msgID, decodePopReceipt(popReceipt), visTimeout, body)
+	res, err := svc.UpdateMessage(r.Context(), queueURL, msgID, decodePopReceipt(popReceipt), visTimeout, body)
 	if err != nil {
 		// The queue was already resolved, so a NotFound here means the message
 		// or its pop receipt did not match.

@@ -317,7 +317,10 @@ func (m *Mock) SetBucketAttributes(name string, attrs driver.AccountAttributes) 
 }
 
 // defaultAccountLocation is the region of an account created without one.
-const defaultAccountLocation = "eastus"
+const (
+	defaultAccountLocation = "eastus"
+	defaultAccountSKU      = "Standard_LRS"
+)
 
 // BucketAttributes implements the storage BucketAttributes optional capability,
 // returning the seeded attributes or the real-Azure defaults (Standard_LRS /
@@ -325,11 +328,11 @@ const defaultAccountLocation = "eastus"
 func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.AccountAttributes, error) {
 	a, ok := m.bucketAttrs.Get(bucket)
 	if !ok {
-		return driver.AccountAttributes{SKU: "Standard_LRS", Kind: "StorageV2", AccessTier: "Hot", Location: defaultAccountLocation}, nil
+		return driver.AccountAttributes{SKU: defaultAccountSKU, Kind: "StorageV2", AccessTier: accessTierHot, Location: defaultAccountLocation}, nil
 	}
 
 	if a.SKU == "" {
-		a.SKU = "Standard_LRS"
+		a.SKU = defaultAccountSKU
 	}
 
 	if a.Kind == "" {
@@ -337,7 +340,7 @@ func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.Accoun
 	}
 
 	if a.AccessTier == "" {
-		a.AccessTier = "Hot"
+		a.AccessTier = accessTierHot
 	}
 
 	if a.Location == "" {
@@ -355,7 +358,7 @@ func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.Accoun
 func (m *Mock) UpdateBucketAttributes(
 	_ context.Context, name string, fn func(driver.AccountAttributes) driver.AccountAttributes,
 ) (driver.AccountAttributes, error) {
-	m.bucketAttrs.SetIfAbsent(name, driver.AccountAttributes{SKU: "Standard_LRS", Kind: "StorageV2", AccessTier: "Hot"})
+	m.bucketAttrs.SetIfAbsent(name, driver.AccountAttributes{SKU: defaultAccountSKU, Kind: "StorageV2", AccessTier: accessTierHot})
 
 	var updated driver.AccountAttributes
 

@@ -122,7 +122,7 @@ func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, ext blobEx
 		return
 	}
 
-	status, err := ext.SetBlobTier(r.Context(), container, blob, r.Header.Get("x-ms-access-tier"))
+	status, err := ext.SetBlobTier(r.Context(), container, blob, r.Header.Get("X-Ms-Access-Tier"))
 	if err != nil {
 		writeErr(w, err)
 		return

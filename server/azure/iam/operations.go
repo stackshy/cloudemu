@@ -85,14 +85,14 @@ func (h *Handler) createRoleAssignment(
 	writeARMJSON(w, status, buildRoleAssignmentEnvelope(info))
 }
 
-// roleAssignmentAt returns the role assignment id when scope is its own.
-func (h *Handler) roleAssignmentAt(ctx context.Context, scope, id string) (*iamdriver.RoleAssignmentInfo, error) {
+// roleAssignmentAt returns the role assignment id when at is its own scope.
+func (h *Handler) roleAssignmentAt(ctx context.Context, at, id string) (*iamdriver.RoleAssignmentInfo, error) {
 	info, err := h.iam.GetRoleAssignment(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	return info, h.iam.CheckRoleAssignmentScope(info, scope)
+	return info, h.iam.CheckRoleAssignmentScope(info, at)
 }
 
 func (h *Handler) getRoleAssignment(w http.ResponseWriter, r *http.Request, scope, id string) {

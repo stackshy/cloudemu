@@ -94,11 +94,15 @@ func (m *Mock) CheckAccountScope(_ context.Context, name string, in scope.Scope)
 
 // RegenerateAccountKey replaces one of the four keys of an account.
 func (m *Mock) RegenerateAccountKey(ctx context.Context, name, kind string) error {
-	role := map[string]string{
-		"primary": "primary", "secondary": "secondary",
-		"primaryreadonly": "primary-readonly", "secondaryreadonly": "secondary-readonly",
-	}[strings.ToLower(kind)]
-	if role == "" {
+	role := strings.ToLower(kind)
+
+	switch role {
+	case "primary", "secondary":
+	case "primaryreadonly":
+		role = "primary-readonly"
+	case "secondaryreadonly":
+		role = "secondary-readonly"
+	default:
 		return cerrors.NewReason(cerrors.InvalidArgument, reasonBadRequest,
 			"Invalid keyKind '"+kind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly.")
 	}
@@ -107,6 +111,7 @@ func (m *Mock) RegenerateAccountKey(ctx context.Context, name, kind string) erro
 		next := make(map[string]int, len(cur.KeyVersions)+1)
 		maps.Copy(next, cur.KeyVersions)
 		next[role]++
+
 		cur.KeyVersions = next
 
 		return cur

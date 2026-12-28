@@ -283,9 +283,19 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
-	result := cd.info
+	result := withDefaults(cd.info)
 
 	return &result, nil
+}
+
+// withDefaults fills what a cache of an older saved state lacks.
+//
+//nolint:gocritic // hugeParam: a copy of the stored record is what the caller gets
+func withDefaults(info driver.CacheInfo) driver.CacheInfo {
+	info.Location = cmp.Or(info.Location, defaultLocation)
+	info.RedisVersion = cmp.Or(info.RedisVersion, defaultRedisVersion)
+
+	return info
 }
 
 // ListCaches lists all Azure Cache for Redis instances.
@@ -297,7 +307,7 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		if !cd.info.Scope.Matches(filter) {
 			continue
 		}
-		caches = append(caches, cd.info)
+		caches = append(caches, withDefaults(cd.info))
 	}
 
 	return caches, nil
@@ -316,7 +326,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
 		updated := *cd
 		applyCacheConfig(&updated.info, &cfg)
-		result = updated.info
+		result = withDefaults(updated.info)
 
 		return &updated
 	})

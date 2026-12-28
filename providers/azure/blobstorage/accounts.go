@@ -403,7 +403,7 @@ const (
 // knownAccountSKU reports whether Azure has a storage account SKU of that name.
 func knownAccountSKU(name string) bool {
 	switch name {
-	case "Standard_LRS", "Standard_GRS", "Standard_RAGRS", "Standard_ZRS", "Standard_GZRS", "Standard_RAGZRS",
+	case defaultAccountSKU, "Standard_GRS", "Standard_RAGRS", "Standard_ZRS", "Standard_GZRS", "Standard_RAGZRS",
 		"Premium_LRS", "Premium_ZRS",
 		"StandardV2_LRS", "StandardV2_GRS", "StandardV2_ZRS", "StandardV2_GZRS",
 		"PremiumV2_LRS", "PremiumV2_ZRS":
