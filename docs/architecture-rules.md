@@ -186,6 +186,146 @@ Two other changes need a row too:
 
 | File | Key | Class | Owner decision |
 |---|---|---|---|
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/compute/driver.AzureResourceGroupPurger.PurgeComputeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.AllClusterLibraryStatuses(context.Context) ([]ClusterLibraryStatuses, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CancelAllRuns(context.Context, int64) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CancelRun(context.Context, int64) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ClusterLibraryStatuses(context.Context, string) ([]LibraryStatus, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CreateCluster(context.Context, ClusterConfig) (*Cluster, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CreateClusterPolicy(context.Context, ClusterPolicyConfig) (*ClusterPolicy, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CreateInstancePool(context.Context, InstancePoolConfig) (*InstancePool, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.CreateJob(context.Context, JobConfig) (int64, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.DeleteCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.DeleteClusterPolicy(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.DeleteInstancePool(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.DeleteJob(context.Context, int64) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.DeleteRun(context.Context, int64) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.EditCluster(context.Context, string, ClusterConfig) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.EditClusterPolicy(context.Context, string, ClusterPolicyConfig) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.EditInstancePool(context.Context, string, InstancePoolConfig) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetCluster(context.Context, string) (*Cluster, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetClusterPolicy(context.Context, string) (*ClusterPolicy, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetInstancePool(context.Context, string) (*InstancePool, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetJob(context.Context, int64) (*Job, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetPermissions(context.Context, string, string) (*ObjectPermissions, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetRun(context.Context, int64) (*Run, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.GetRunOutput(context.Context, int64) (*RunOutput, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.InstallLibraries(context.Context, string, []LibrarySpec) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListClusterPolicies(context.Context) ([]ClusterPolicy, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListClusters(context.Context) ([]Cluster, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListInstancePools(context.Context) ([]InstancePool, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListJobs(context.Context) ([]Job, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListNodeTypes(context.Context) ([]NodeType, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListRuns(context.Context, int64) ([]Run, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListSparkVersions(context.Context) ([]SparkVersion, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ListZones(context.Context) ([]string, string, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.PermanentDeleteCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.PinCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.RepairRun(context.Context, int64) (int64, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ResetJob(context.Context, int64, JobConfig) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.ResizeCluster(context.Context, string, int32, int32, int32) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.RestartCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.RunJobNow(context.Context, int64) (int64, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.SetPermissions(context.Context, string, string, []AccessControl) (*ObjectPermissions, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.StartCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.SubmitRun(context.Context, string) (int64, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.UninstallLibraries(context.Context, string, []LibrarySpec) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.UnpinCluster(context.Context, string) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.UpdateJob(context.Context, int64, JobConfig) error` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/databricks/driver.DataPlane.UpdatePermissions(context.Context, string, string, []AccessControl) (*ObjectPermissions, error)` | break | #2064, for #2082: OD-2: workspace id |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/devcenter/driver.DevCenters.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/digitaltwins/driver.DigitalTwins.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/elasticsan/driver.ElasticSans.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/eventbus/driver.EventGrid.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/eventhub/driver.Namespaces.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/healthcareapis/driver.HealthcareAPIs.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/iam/driver.AzureRoleAssignments.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/insights/driver.Resources.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/insightscomponents/driver.Components.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/iothub/driver.IoTHubs.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/kusto/driver.Clusters.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/loadtesting/driver.LoadTests.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/logging/driver.AzureLogging.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/logic/driver.Workflows.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/managedgrafana/driver.ManagedGrafana.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/managedidentity/driver.ManagedIdentities.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/managedlustre/driver.ManagedLustre.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/messagequeue/driver.AzureNamespaces.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/mongocluster/driver.MongoClusters.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(ActivityLogQuery) []ActivityLogEvent` | break | #2064, for #2082: OWNER-DECISIONS 23 |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/purview/driver.Purview.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/recoveryservices/driver.RecoveryServices.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/redisenterprise/driver.RedisEnterprise.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/resourcegroups/driver.ResourceGroups.RecordMove(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/signalr/driver.SignalRService.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/sqlvirtualmachine/driver.SQLVirtualMachines.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/storage/driver.AzureStorageAccounts.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/streamanalytics/driver.StreamAnalytics.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/synapse/driver.Workspaces.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/tagsatscope/driver.TagsAtScope.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/driver_api_breaks.txt` | `services/webpubsub/driver.WebPubSubService.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
+| `internal/archguard/testdata/gate_stages.txt` | `azure:scope` | stage | #2064, for #2082: scope stage |
+| `internal/archguard/testdata/gate_stages.txt` | `gcp:scope` | stage | #2064, for #2082: scope stage |
+| `internal/archguard/testdata/gate_stages.txt` | `kubernetes:scope` | stage | #2064, for #2082: scope stage |
+| `internal/archguard/testdata/gate_stages.txt` | `oci:scope` | stage | #2064, for #2082: scope stage |
+| `internal/archguard/testdata/server_state.txt` | `internal/idempotency.Keys.held` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/idempotency.keyLock.mu` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/lifecycle.Group.cur` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/lifecycle.Pool.running` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/lifecycle.generation.wg` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/memstore.Chunk.hash` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/memstore.Counter.n` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/memstore.Store.idx` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/monitoring/metricstore.Store.gen` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/monitoring/metricstore.Store.mu` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/monitoring/metricstore.Store.series` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/monitoring/metricstore.Store.watchers` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/snapshot.Gate.paused` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/snapshot.Gate.scopes` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/snapshot.pause.changed` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/snapshot.pause.over` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `internal/snapshot.pause.retired` | building-block | #2064, for #2082: building-block |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.App.installMu` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.App.installWarnings` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.App.providerSet` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.App.stuck` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.engineSet.closed` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.engineSet.drained` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.engineSet.inflight` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.engineSet.mu` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.flusher.skippedSince` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.flusher.skips` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit.scheduler.cancel` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit/install.go:startStep:lifecycle.NewGroup` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit/serverkit.go:New:chaos.New` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit/serverkit.go:New:inject.NewInjector` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/server_state.txt` | `server/serverkit/serverkit.go:New:snapshot.NewGate` | process | #2064, for #2082: process |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/apigateway.Mock.authCache` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/lambda.Mock.locationKey` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/s3.versionState.removed` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/sfn.execData.gen` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/aws/sqs.Mock.active` | derived | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/containerinstances.groupData.handle` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/eventgrid.Mock.resourceEvents` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/monitor.Mock.webhooks` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/resourcegroups.Mock.deleting` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/resourcegroups.Mock.failures` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/resourcegroups.Mock.members` | callback | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/azure/resourcegroups.Mock.moving` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/gcp/eventarc.Mock.deliveries` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/gcp/firestore.Mock.transactions` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/gcp/monitoring.Mock.webhooks` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/gcp/pubsub.Mock.deliveries` | transient | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/snapshot_coverage.txt` | `providers/gcp/resourcemanager.Mock.members` | callback | #2064, for #2082: not saved on purpose |
+| `internal/archguard/testdata/data_plane_hosts.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/error_as.txt` | `*` | debt | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/error_writer.txt` | `*` | debt | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/json_tags.txt` | `*` | debt | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/keyed_pages.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/server_wiring.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/server_wiring.txt` | `*` | debt | #2064, for #2082: new check, the list may only shrink |
+| `internal/archguard/testdata/test_skips.txt` | `*` | allow | #2064, for #2082: new check, the list may only shrink |
 
 ## Guard replacements
 
