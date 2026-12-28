@@ -50,6 +50,7 @@ cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/cross-process-restore/gcp/securesourcemanager/instance+repository+rule
@@ -115,6 +116,7 @@ cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/graceful/gcp/securesourcemanager/instance+repository+rule
@@ -180,6 +182,7 @@ cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/rewind/gcp/securesourcemanager/instance+repository+rule
@@ -245,6 +248,7 @@ cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/cross-process-restore/gcp/securesourcemanager/instance+repository+rule
@@ -310,6 +314,7 @@ cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/graceful/gcp/securesourcemanager/instance+repository+rule
@@ -375,6 +380,7 @@ cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/rewind/gcp/securesourcemanager/instance+repository+rule

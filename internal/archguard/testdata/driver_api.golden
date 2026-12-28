@@ -4291,11 +4291,15 @@ services/resourceiam/driver.ResourceIAM.DeleteIamPolicies(context.Context, strin
 services/resourceiam/driver.ResourceIAM.GetIamPolicy(context.Context, string) (Policy, error)
 services/resourceiam/driver.ResourceIAM.SetIamPolicy(context.Context, string, Policy, string) (Policy, error)
 services/resourceiam/driver.ResourceIAM.TestIamPermissions(context.Context, string, []string) ([]string, error)
+services/resourcemanager/driver.ResourceManager.CreateLien(context.Context, *Lien) (*Lien, error)
 services/resourcemanager/driver.ResourceManager.CreateProject(context.Context, *CreateProjectInput) (*Project, error)
+services/resourcemanager/driver.ResourceManager.DeleteLien(context.Context, string) error
 services/resourcemanager/driver.ResourceManager.DeleteProject(context.Context, string) (*Project, error)
 services/resourcemanager/driver.ResourceManager.GetAncestry(context.Context, string) ([]ResourceID, error)
+services/resourcemanager/driver.ResourceManager.GetLien(context.Context, string) (*Lien, error)
 services/resourcemanager/driver.ResourceManager.GetOperation(context.Context, string) (Operation, error)
 services/resourcemanager/driver.ResourceManager.GetProject(context.Context, string) (*Project, error)
+services/resourcemanager/driver.ResourceManager.ListLiens(context.Context, string) ([]*Lien, error)
 services/resourcemanager/driver.ResourceManager.ListProjects(context.Context, *ListProjectsInput) ([]*Project, error)
 services/resourcemanager/driver.ResourceManager.MoveProject(context.Context, string, ResourceID) (*Project, error)
 services/resourcemanager/driver.ResourceManager.RecordOperation(context.Context, Operation) string

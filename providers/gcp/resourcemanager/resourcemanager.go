@@ -37,6 +37,7 @@ var _ driver.ResourceManager = (*Mock)(nil)
 
 type state struct {
 	Projects map[string]*driver.Project `json:"projects"`
+	Liens    map[string]*driver.Lien    `json:"liens"` // by name
 }
 
 // DefaultNetworks gives a new project its default network.
@@ -63,6 +64,7 @@ func New(o *config.Options, ops opdriver.Store) *Mock {
 		opts: o, clock: o.Clock, ops: ops, members: containers.NewRegistry(containers.SoftDelete), st: newState(),
 	}
 	m.addPresets(&m.st)
+	m.members.Register(m)
 
 	return m
 }
@@ -78,7 +80,7 @@ func (m *Mock) SetDefaultNetworks(n DefaultNetworks) {
 }
 
 func newState() state {
-	return state{Projects: map[string]*driver.Project{}}
+	return state{Projects: map[string]*driver.Project{}, Liens: map[string]*driver.Lien{}}
 }
 
 // nextNumber returns the next number after base. It counts on the shared id
@@ -272,7 +274,7 @@ func (m *Mock) change(id string, apply func(*driver.Project)) (*driver.Project, 
 	}
 
 	if p.State != driver.StateActive {
-		return nil, cerrors.New(cerrors.FailedPrecondition, "project "+p.ID+" is not ACTIVE: "+p.State)
+		return nil, notActive(p)
 	}
 
 	apply(p)
@@ -281,7 +283,12 @@ func (m *Mock) change(id string, apply func(*driver.Project)) (*driver.Project, 
 	return copyProject(p), nil
 }
 
-// DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
+func notActive(p *driver.Project) error {
+	return cerrors.New(cerrors.FailedPrecondition, "project "+p.ID+" is not ACTIVE: "+p.State)
+}
+
+// DeleteProject moves the project to DELETE_REQUESTED. It is idempotent. A
+// project with a lien stays.
 //
 //cloudemu:operation lro
 func (m *Mock) DeleteProject(ctx context.Context, id string) (*driver.Project, error) {
@@ -365,7 +372,7 @@ func (m *Mock) list(keep func(*driver.Project) bool) []*driver.Project {
 	return out
 }
 
-// Snapshot serializes every project.
+// Snapshot serializes every project and lien.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -383,6 +390,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	if st.Projects == nil {
 		st.Projects = map[string]*driver.Project{}
+	}
+
+	if st.Liens == nil {
+		st.Liens = map[string]*driver.Lien{}
 	}
 
 	m.addPresets(&st)

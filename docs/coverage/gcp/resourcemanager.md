@@ -3,13 +3,17 @@
 
 This page lists what CloudEmu can do for ResourceManager on GCP. In Go, it is the interface `driver.ResourceManager` of the `resourcemanager` service. See also [all GCP services](./README.md).
 
-## Operations (11)
+## Operations (15)
 
+- `CreateLien`: CreateLien puts a lien on the project in.Parent names.
 - `CreateProject`: CreateProject registers an ACTIVE project. The id stays reserved after
-- `DeleteProject`: DeleteProject moves the project to DELETE_REQUESTED. It is idempotent.
+- `DeleteLien`
+- `DeleteProject`: DeleteProject moves the project to DELETE_REQUESTED. It is idempotent. A
 - `GetAncestry`: GetAncestry returns the project and the resources above it, bottom up.
+- `GetLien`
 - `GetOperation`
 - `GetProject`
+- `ListLiens`: ListLiens returns the liens of the project parent names, oldest first.
 - `ListProjects`: ListProjects returns the created projects in id order.
 - `MoveProject`: MoveProject puts an ACTIVE project under parent.
 - `RecordOperation`: RecordOperation stores a completed operation that no change above left,

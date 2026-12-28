@@ -121,8 +121,9 @@ providers/gcp/pubsub SeekToSnapshot | FailedPrecondition |  | 400 failedPrecondi
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | a schema revision the topic is pinned to has been deleted
 providers/gcp/pubsub checkConforms | FailedPrecondition |  | 400 failedPrecondition | the topic's schema has been deleted
 providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were concurrent policy changes; please retry the whole read-modify-write with the new etag
+providers/gcp/resourcemanager CheckDelete | FailedPrecondition | ProjectHasLien | 400 failedPrecondition | A lien to prevent deletion was placed on the project%s. Remove the lien to allow deletion.
 providers/gcp/resourcemanager UndeleteProject | FailedPrecondition |  | 400 failedPrecondition | project ... is not in DELETE_REQUESTED state
-providers/gcp/resourcemanager change | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
+providers/gcp/resourcemanager notActive | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
 providers/gcp/secretmanager DeleteSecretWithEtag | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
 providers/gcp/secretmanager DestroySecretVersion | FailedPrecondition |  | 400 failedPrecondition | version %q is already destroyed
 providers/gcp/secretmanager GetSecretValue | FailedPrecondition |  | 400 failedPrecondition | Secret Version %q is in %s state.

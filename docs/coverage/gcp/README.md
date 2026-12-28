@@ -51,7 +51,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [PrivateCA](./privateca.md): 26 operations
 - [PubSub](./pubsub.md): 14 operations
 - [ResourceIAM](./resourceiam.md): 4 operations
-- [ResourceManager](./resourcemanager.md): 11 operations
+- [ResourceManager](./resourcemanager.md): 15 operations
 - [Scheduler](./scheduler.md): 8 operations
 - [SecretManager](./secretmanager.md): 7 operations
 - [SecureSourceManager](./securesourcemanager.md): 19 operations

@@ -160,7 +160,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `resourcegroups`: Azure [ResourceGroups](./azure/resourcegroups.md) (7 operations)
 - `resourcegroupstaggingapi`: AWS [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) (5 operations)
 - `resourceiam`: GCP [ResourceIAM](./gcp/resourceiam.md) (4 operations)
-- `resourcemanager`: GCP [ResourceManager](./gcp/resourcemanager.md) (11 operations)
+- `resourcemanager`: GCP [ResourceManager](./gcp/resourcemanager.md) (15 operations)
 - `route53resolver`: AWS [Route53Resolver](./aws/route53resolver.md) (72 operations)
 - `rpregistration`: Azure [RPRegistration](./azure/rpregistration.md) (4 operations)
 - `s3control`: AWS [S3Control](./aws/s3control.md) (3 operations)

@@ -23,6 +23,12 @@ type Containers interface {
 	State(ctx context.Context, s Scope) (State, bool)
 }
 
+// DeleteGuard can keep a container from being deleted, as a GCP lien does.
+type DeleteGuard interface {
+	// CheckDelete returns the error of a delete of s that must not happen.
+	CheckDelete(ctx context.Context, s Scope) error
+}
+
 // Member is a service that keeps resources in containers.
 type Member interface {
 	// Holds returns the id of a resource the service has in s, or "".

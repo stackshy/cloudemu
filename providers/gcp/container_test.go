@@ -12,7 +12,8 @@ import (
 )
 
 // TestGuardContainersPerCloud: Resource Manager is the one service that says
-// which projects exist, and every service the provider runs answers through the
+// which projects exist and keeps one with a lien, and every service the provider
+// runs answers through the
 // project check. A service that keeps the resources of a project as a
 // scope.Member needs a registration with Resource Manager first, or they outlive
 // their project.
@@ -20,6 +21,10 @@ func TestGuardContainersPerCloud(t *testing.T) {
 	p := New()
 
 	containers, member := reflect.TypeFor[scope.Containers](), reflect.TypeFor[scope.Member]()
+
+	if _, ok := any(p.ResourceManager).(scope.DeleteGuard); !ok {
+		t.Error("Resource Manager does not consult the liens before it deletes a project")
+	}
 
 	v := reflect.ValueOf(p).Elem()
 	for i := range v.NumField() {

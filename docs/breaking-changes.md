@@ -76,6 +76,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - Polling an operation that nobody started answers 404. It used to say done.
 - Alert policies with threshold and absence conditions now really fire and notify their channels.
 - `timeSeries.list` returns one point per minute for the metrics CloudEmu makes itself, instead of one per request.
+- A project with a lien cannot be deleted. The call answers 400 `FAILED_PRECONDITION` until you delete the lien.
 
 ### OCI
 

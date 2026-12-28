@@ -24,6 +24,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	crm "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/pubsub/v1"
 
@@ -44,6 +45,7 @@ func TestServeContainers(t *testing.T) {
 		{Name: "azure/container/vm-missing-nic", Run: azureVMMissingNIC},
 		{Name: "gcp/container/never-created-project", Run: gcpNeverCreatedProject},
 		{Name: "gcp/container/pending-deletion", Run: gcpPendingDeletion},
+		{Name: "gcp/container/lien", Run: gcpLien},
 	})
 }
 
@@ -570,6 +572,48 @@ func gcpPendingDeletion(t *testing.T, inst *servetest.Instance) error {
 
 	if len(list.Topics) != 1 || list.Topics[0].Name != "projects/"+project+"/topics/before" {
 		return fmt.Errorf("%w: topics after the undelete = %+v", errUnexpected, list.Topics)
+	}
+
+	return nil
+}
+
+// gcpLien: a lien keeps its project from being deleted.
+func gcpLien(t *testing.T, inst *servetest.Instance) error {
+	const project = "g44-lien"
+
+	ctx := t.Context()
+
+	if err := gcpEnsureProject(ctx, inst, project); err != nil {
+		return err
+	}
+
+	svc, err := crmv1.NewService(ctx, gcpOpts(inst, "/")...)
+	if err != nil {
+		return err
+	}
+
+	lien, err := svc.Liens.Create(&crmv1.Lien{
+		Parent: "projects/" + project, Restrictions: []string{"resourcemanager.projects.delete"}, Reason: "keep", Origin: "row",
+	}).Context(ctx).Do()
+	if err != nil {
+		return fmt.Errorf("create the lien: %w", err)
+	}
+
+	_, err = svc.Projects.Delete(project).Context(ctx).Do()
+	if err := wantAPIError("delete a project with a lien", err, http.StatusBadRequest, ""); err != nil {
+		return err
+	}
+
+	if !strings.Contains(err.Error(), "Remove the lien to allow deletion") {
+		return fmt.Errorf("%w: delete a project with a lien: %w", errUnexpected, err)
+	}
+
+	if _, err := svc.Liens.Delete(lien.Name).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("delete the lien: %w", err)
+	}
+
+	if _, err := svc.Projects.Delete(project).Context(ctx).Do(); err != nil {
+		return fmt.Errorf("delete the project without a lien: %w", err)
 	}
 
 	return nil

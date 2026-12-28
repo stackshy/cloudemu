@@ -48,6 +48,7 @@ cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
 cmd/cloudemu:TestServeChaos/serve/chaos-gcs-latency
+cmd/cloudemu:TestServeContainers/gcp/container/lien
 cmd/cloudemu:TestServeContainers/gcp/container/never-created-project
 cmd/cloudemu:TestServeContainers/gcp/container/pending-deletion
 cmd/cloudemu:TestServeEnforceAuth/gcp/auth/bearer
@@ -131,6 +132,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/gcp/securesourcemanager/instance+repository+rule
@@ -212,6 +214,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/crash/gcp/securesourcemanager/instance+repository+rule
@@ -293,6 +296,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/schema
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/seek
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/scheduler/job
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeEnginesImage/state/volume/gcp/securesourcemanager/instance+repository+rule
@@ -392,6 +396,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/gcp/securesourcemanager/instance+repository+rule
@@ -473,6 +478,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/crash/gcp/securesourcemanager/instance+repository+rule
@@ -554,6 +560,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/schema
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/seek
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/pubsub/topic+subscription
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/resourceiam/project-policy
+cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/resourcemanager/lien
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/scheduler/job
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/secretmanager/secret+versions
 cmd/cloudemu:TestServeStateRoundTrip/volume/gcp/securesourcemanager/instance+repository+rule

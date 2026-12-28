@@ -36,6 +36,7 @@ type Registry struct {
 	extensions []scope.ExtensionMember
 	movers     []scope.Mover
 	treeMovers []scope.TreeMover
+	guards     []scope.DeleteGuard
 	owner      scope.Containers
 }
 
@@ -43,11 +44,15 @@ type Registry struct {
 func NewRegistry(p Policy) *Registry { return &Registry{policy: p} }
 
 // Register adds m in every role it implements: the owner of the containers
-// (scope.Containers), a scope.Member, a scope.Mover, a scope.ExtensionMember, a
-// scope.TreeMover or a scope.Validator.
+// (scope.Containers), a scope.DeleteGuard, a scope.Member, a scope.Mover, a
+// scope.ExtensionMember, a scope.TreeMover or a scope.Validator.
 func (r *Registry) Register(m any) {
 	if o, ok := m.(scope.Containers); ok {
 		r.owner = o
+	}
+
+	if g, ok := m.(scope.DeleteGuard); ok {
+		r.guards = append(r.guards, g)
 	}
 
 	if v, ok := m.(scope.Validator); ok {
@@ -81,11 +86,17 @@ func phase(m scope.Member) int {
 	return scope.PurgePhaseDefault
 }
 
-// Delete deletes the container s by the policy. mark stores a state of the
+// Delete deletes the container s by the policy, unless a guard refuses. mark stores a state of the
 // container; it takes and releases the owner's lock itself, because the members
 // are called between two marks and may read the container. When a member fails
 // the container is marked active again and the error is returned.
 func (r *Registry) Delete(ctx context.Context, s scope.Scope, mark func(scope.State) error) error {
+	for _, g := range r.guards {
+		if err := g.CheckDelete(ctx, s); err != nil {
+			return err
+		}
+	}
+
 	if r.policy == SoftDelete {
 		return mark(scope.StateDeleteRequested)
 	}

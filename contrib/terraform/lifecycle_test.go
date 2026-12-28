@@ -918,17 +918,18 @@ func (r stateResource) address(key any) string {
 
 // importIDFormats lists the resource types whose import ID is not their id
 // attribute, as a template of attribute names, from each provider's import
-// documentation.
+// documentation. {name:base} is the last path segment of the attribute.
 func importIDFormats() map[string]string {
 	return map[string]string{
-		"aws_cloudwatch_log_stream":   "{log_group_name}:{name}",
-		"aws_ecs_cluster":             "{name}",
-		"aws_kinesis_stream":          "{name}",
-		"aws_route_table_association": "{subnet_id}/{route_table_id}",
+		"aws_cloudwatch_log_stream":    "{log_group_name}:{name}",
+		"aws_ecs_cluster":              "{name}",
+		"aws_kinesis_stream":           "{name}",
+		"aws_route_table_association":  "{subnet_id}/{route_table_id}",
+		"google_resource_manager_lien": "{parent:base}/{name}",
 	}
 }
 
-var importAttr = regexp.MustCompile(`\{([a-z0-9_]+)\}`)
+var importAttr = regexp.MustCompile(`\{([a-z0-9_]+)(:base)?\}`)
 
 func importID(typ string, values map[string]any) (string, error) {
 	format, ok := importIDFormats()[typ]
@@ -939,11 +940,15 @@ func importID(typ string, values map[string]any) (string, error) {
 	var missing []string
 
 	id := importAttr.ReplaceAllStringFunc(format, func(m string) string {
-		name := m[1 : len(m)-1]
+		name, base := strings.CutSuffix(m[1:len(m)-1], ":base")
 
 		v, ok := values[name].(string)
 		if !ok || v == "" {
 			missing = append(missing, name)
+		}
+
+		if base {
+			return v[strings.LastIndex(v, "/")+1:]
 		}
 
 		return v
