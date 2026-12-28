@@ -1,11 +1,3 @@
-server/aws/ecr/dataplane.go	debt	F1	WS3-05m	5
-server/aws/ecr/dataplane_blobs.go	debt	F1	WS3-05m	5
-server/aws/ecr/dataplane_manifests.go	debt	F1	WS3-05m	15
-server/aws/lambda/authz.go	debt	F1	WS3-05m
-server/aws/lambda/functionurl_invoke.go	debt	F1	WS3-05m	2
-server/aws/resourceexplorer2/handler.go	debt	F1	WS3-05m
-server/aws/resourceexplorer2/index.go	debt	F1	WS3-05m
-server/aws/resourceexplorer2/view.go	debt	F1	WS3-05m	2
 server/azure/aad/aad.go	debt	F1	WS3-07m
 server/azure/acr/registry.go	debt	F1	WS3-07m	3
 server/azure/acr/webhook.go	debt	F1	WS3-07m
@@ -431,11 +423,8 @@ server/oci/vcn/subnet.go	debt	F1	WS3-14	2
 server/oci/vcn/vcn.go	debt	F1	WS3-14	6
 server/oci/vcn/vnic.go	debt	F1	WS3-14	2
 server/oci/workrequest/workrequest.go	debt	F1	WS3-14	2
-server/wire/awsjson/awsjson.go	debt	F1	WS3-05m
-server/wire/awsjson/rest.go	debt	F1	WS3-05m
 server/wire/azurearm/azurearm.go	debt	F1	WS3-07m
 server/wire/azurestorage/azurestorage.go	debt	F1	WS3-07m	2
-server/wire/distribution/distribution.go	debt	F1	WS3-05m	2
 server/wire/gcprest/gcprest.go	debt	F1	WS3-08m
 server/wire/gcsxml/gcsxml.go	debt	F1	WS3-08m
 server/wire/ocirest/ocirest.go	debt	F1	WS3-14

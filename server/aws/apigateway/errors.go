@@ -8,7 +8,16 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
+// Exceptions that answer more than one error.
+const (
+	excAPIGateway = "ApiGatewayException"
+	excForbidden  = "ForbiddenException"
+)
+
 const excBadRequest = "BadRequestException"
+
+// reasonImportTooLarge is an API definition over the import limit.
+const reasonImportTooLarge = "ImportTooLarge"
 
 // errorTable holds the API Gateway exceptions that differ from the shared ones.
 // https://docs.aws.amazon.com/apigateway/latest/api/API_CreateRestApi.html
@@ -18,19 +27,21 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: excBadRequest},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: excBadRequest},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequestsException"},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "ApiGatewayException"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: excAPIGateway},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: "LimitExceededException"},
 		cerrors.Unauthenticated:    awsjson.Unauthorized(),
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadGateway: {excAPIGateway},
+	})}).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		excForbidden:                   awsjson.RESTErrors().Codes[cerrors.PermissionDenied].Named(excForbidden),
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "BadRequestException"},
+		reasonImportTooLarge:           {Status: http.StatusRequestEntityTooLarge, Type: excBadRequest},
+		awsjson.ReasonTooLarge:         {Status: http.StatusRequestEntityTooLarge, Type: "RequestEntityTooLargeException"},
 	}})
 }
 
 // writeErr writes err as API Gateway answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
-}
-
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, map[string]string{"message": msg, "Message": msg})
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, map[string]string{"message": msg, "Message": msg})
 }

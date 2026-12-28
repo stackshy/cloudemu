@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // roleARNPattern is the Role constraint from the Lambda API model.
@@ -28,7 +30,7 @@ func checkModelConstraints(w http.ResponseWriter, role string, env *envEnvelope)
 		return true
 	}
 
-	writeError(w, http.StatusBadRequest, "ValidationException", msg)
+	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", msg))
 
 	return false
 }

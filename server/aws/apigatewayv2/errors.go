@@ -23,16 +23,15 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: excTooManyRequests},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerErrorException"},
 		cerrors.ResourceExhausted:  {Status: http.StatusTooManyRequests, Type: excTooManyRequests},
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "BadRequestException"},
+		awsjson.ReasonTooLarge:         {Status: http.StatusRequestEntityTooLarge, Type: "RequestEntityTooLargeException"},
+		awsjson.ReasonNotSupported:     {Status: http.StatusNotImplemented, Type: "NotImplementedException"},
 	}})
 }
 
 // writeErr writes err as API Gateway v2 answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	e := errorTable().Resolve(err)
-	writeError(w, e.Status, e.Type, cerrors.Message(err))
-}
-
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	awsjson.WriteRESTError(w, status, errType, msg, map[string]string{"message": msg, "Message": msg})
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, map[string]string{"message": msg, "Message": msg})
 }

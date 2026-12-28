@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
@@ -45,39 +46,20 @@ type errorField struct {
 }
 
 // writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
+func writeError(w http.ResponseWriter, e awsjson.Entry, msg string) {
 	body := errorBody{Message: msg}
-	if errType == driver.ExValidation {
+	if e.Type == driver.ExValidation {
 		body.Reason = reasonOther
 	}
 
-	writeErrorBody(w, status, errType, &body)
+	awsjson.WriteRESTError(w, e, msg, &body)
 }
 
-func writeErrorBody(w http.ResponseWriter, status int, errType string, body *errorBody) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(body)
-}
-
-// statusForException returns the HTTP status for a Grafana exception name.
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExResourceNotFound:
-		return http.StatusNotFound
-	case driver.ExValidation:
-		return http.StatusBadRequest
-	case driver.ExConflict:
-		return http.StatusConflict
-	case driver.ExAccessDenied:
-		return http.StatusForbidden
-	case driver.ExQuotaExceeded:
-		return http.StatusPaymentRequired
-	default:
-		return http.StatusInternalServerError
-	}
+// errorTable holds the Grafana exceptions, by code and by name.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors()).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExValidation},
+	}})
 }
 
 // writeErr maps a driver error to the precise Grafana exception. Tagged
@@ -88,13 +70,17 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) {
-		writeErrorBody(w, statusForException(apiErr.Exception), apiErr.Exception, apiErrorBody(apiErr, msg))
+		awsjson.WriteRESTError(w, errorTable().Resolve(wire.WithReason(err, apiErr.Exception)), msg, apiErrorBody(apiErr, msg))
 
 		return
 	}
 
-	e := awsjson.RESTErrors().Resolve(err)
-	writeError(w, e.Status, e.Type, msg)
+	writeError(w, errorTable().Resolve(err), msg)
+}
+
+// writeValidation writes a ValidationException with the members of body.
+func writeValidation(w http.ResponseWriter, body *errorBody) {
+	awsjson.WriteRESTError(w, errorTable().Reasons[driver.ExValidation], body.Message, body)
 }
 
 // apiErrorBody fills the members the API model gives apiErr's exception.
@@ -116,11 +102,11 @@ func apiErrorBody(apiErr *driver.APIError, msg string) *errorBody {
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExResourceNotFound, "unsupported path: "+path)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, driver.ExValidation, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // decodeBody unmarshals the request body into v. An empty body is accepted (e.g.
@@ -133,8 +119,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		writeErrorBody(w, http.StatusBadRequest, driver.ExValidation,
-			&errorBody{Message: "invalid JSON: " + err.Error(), Reason: reasonCannotParse})
+		writeValidation(w, &errorBody{Message: "invalid JSON: " + err.Error(), Reason: reasonCannotParse})
 
 		return false
 	}

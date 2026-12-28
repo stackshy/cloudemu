@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
@@ -37,7 +38,7 @@ func (d *DataPlane) serveBlob(w http.ResponseWriter, r *http.Request, rt route) 
 	}
 
 	if !digestPattern.MatchString(rt.ref) {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeDigestInvalid, "invalid digest "+strconv.Quote(rt.ref))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeDigestInvalid, "invalid digest "+strconv.Quote(rt.ref)))
 		return
 	}
 
@@ -287,8 +288,8 @@ func (d *DataPlane) patchUpload(w http.ResponseWriter, r *http.Request, rt route
 
 	start, ok := chunkStart(r.Header.Get(headerContentRange), len(data))
 	if !ok {
-		distribution.WriteError(w, http.StatusRequestedRangeNotSatisfiable, distribution.CodeBlobUploadInvalid,
-			"invalid Content-Range "+strconv.Quote(r.Header.Get(headerContentRange)))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, excInvalidLayerPart,
+			"invalid Content-Range "+strconv.Quote(r.Header.Get(headerContentRange))))
 
 		return
 	}
@@ -311,7 +312,8 @@ func (d *DataPlane) patchUpload(w http.ResponseWriter, r *http.Request, rt route
 func (d *DataPlane) completeUpload(w http.ResponseWriter, r *http.Request, rt route) {
 	digest := r.URL.Query().Get("digest")
 	if !digestPattern.MatchString(digest) {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeDigestInvalid, "missing or invalid digest "+strconv.Quote(digest))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeDigestInvalid,
+			"missing or invalid digest "+strconv.Quote(digest)))
 		return
 	}
 
@@ -352,7 +354,7 @@ func (d *DataPlane) cancelUpload(w http.ResponseWriter, r *http.Request, rt rout
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodeBlobUploadInvalid, "reading upload body: "+err.Error())
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeBlobUploadInvalid, "reading upload body: "+err.Error()))
 		return nil, false
 	}
 
@@ -467,7 +469,7 @@ func paginateTags(w http.ResponseWriter, q url.Values, tags []string) (page []st
 
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		distribution.WriteError(w, http.StatusBadRequest, distribution.CodePaginationInvalid, "invalid n "+strconv.Quote(raw))
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodePaginationInvalid, "invalid n "+strconv.Quote(raw)))
 		return nil, "", false
 	}
 

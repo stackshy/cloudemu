@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -83,9 +84,15 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFound", func(w http.ResponseWriter, r *http.Request) { notFound(w, "path") })
-	pair("writeError 400", func(w http.ResponseWriter, r *http.Request) { writeError(w, 400, servetest.ErrorGoldenMessage) })
-	pair("writeError 404", func(w http.ResponseWriter, r *http.Request) { writeError(w, 404, servetest.ErrorGoldenMessage) })
-	pair("writeError 405", func(w http.ResponseWriter, r *http.Request) { writeError(w, 405, servetest.ErrorGoldenMessage) })
+	pair("writeError 400", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
+	})
+	pair("writeError 404", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, servetest.ErrorGoldenMessage))
+	})
+	pair("writeError 405", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

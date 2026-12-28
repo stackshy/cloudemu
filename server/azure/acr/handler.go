@@ -268,5 +268,5 @@ func (h *Handler) serveManifests(w http.ResponseWriter, r *http.Request, repo, d
 
 // writeErr emits an ACR-style error body with the given HTTP status.
 func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	distribution.WriteError(w, status, code, msg)
+	distribution.WriteErrorDetail(w, distribution.Entry{Status: status, Code: code}, msg, nil)
 }

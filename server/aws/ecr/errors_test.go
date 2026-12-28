@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
-	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -468,49 +467,49 @@ func TestErrorsGolden(t *testing.T) {
 		awsjson.WriteErrorFields(w, errorTable().Reasons[excInvalidLayerPart], servetest.ErrorGoldenMessage, nil)
 	})
 	pair("distribution.WriteError 400 BLOB_UPLOAD_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "BLOB_UPLOAD_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "BLOB_UPLOAD_INVALID", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 DIGEST_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "DIGEST_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "DIGEST_INVALID", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 MANIFEST_BLOB_UNKNOWN", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "MANIFEST_BLOB_UNKNOWN", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MANIFEST_BLOB_UNKNOWN", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 MANIFEST_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "MANIFEST_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 PAGINATION_NUMBER_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "PAGINATION_NUMBER_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "PAGINATION_NUMBER_INVALID", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 TAG_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "TAG_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "TAG_INVALID", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 400 UNKNOWN", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 400, "UNKNOWN", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "UNKNOWN", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 401 UNAUTHORIZED", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 401, "UNAUTHORIZED", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.New(cerrors.Unauthenticated, servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 403 DENIED", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 403, "DENIED", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 404 MANIFEST_UNKNOWN", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 404, "MANIFEST_UNKNOWN", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MANIFEST_UNKNOWN", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 404 NAME_UNKNOWN", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 404, "NAME_UNKNOWN", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 404 UNSUPPORTED", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 404, "UNSUPPORTED", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "UNSUPPORTED", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 405 UNSUPPORTED", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 405, "UNSUPPORTED", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 413 SIZE_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 413, "SIZE_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, "SIZE_INVALID", servetest.ErrorGoldenMessage))
 	})
 	pair("distribution.WriteError 416 BLOB_UPLOAD_INVALID", func(w http.ResponseWriter, r *http.Request) {
-		distribution.WriteError(w, 416, "BLOB_UPLOAD_INVALID", servetest.ErrorGoldenMessage)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, excInvalidLayerPart, servetest.ErrorGoldenMessage))
 	})
 	pair("writeS3Error 403 AccessDenied", func(w http.ResponseWriter, r *http.Request) {
 		writeS3Error(w, 403, "AccessDenied", servetest.ErrorGoldenMessage)

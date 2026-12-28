@@ -37,18 +37,6 @@ type errorBody struct {
 // typed exception.
 const genericErrorType = "BadRequest"
 
-// writeError writes a restJson1 error response for a protocol-level fault. EFS
-// error bodies carry both ErrorCode and Message; the header selects the typed
-// exception (always BadRequest here).
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeErrorBody(w, status, genericErrorType,
-		errorBody{Type: genericErrorType, ErrorCode: genericErrorType, Message: msg})
-}
-
-func writeErrorBody(w http.ResponseWriter, status int, errType string, body errorBody) {
-	awsjson.WriteRESTError(w, status, errType, body.Message, body)
-}
-
 // errorTable holds the EFS errors of a file system, the resource most calls name.
 // A limit is a 403, as a denied call is.
 // https://docs.aws.amazon.com/efs/latest/ug/API_CreateFileSystem.html
@@ -58,11 +46,14 @@ func errorTable() wire.Table[awsjson.Entry] {
 	return shared.With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
 		cerrors.NotFound:           {Status: http.StatusNotFound, Type: "FileSystemNotFound"},
 		cerrors.AlreadyExists:      {Status: http.StatusConflict, Type: "FileSystemAlreadyExists"},
-		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: "BadRequest"},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: genericErrorType},
 		cerrors.FailedPrecondition: {Status: http.StatusConflict, Type: "FileSystemInUse"},
 		cerrors.Throttled:          {Status: http.StatusTooManyRequests, Type: "TooManyRequests"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServerError"},
 		cerrors.ResourceExhausted:  shared.Codes[cerrors.PermissionDenied].Named("FileSystemLimitExceeded"),
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: genericErrorType},
+		awsjson.ReasonUnknownPath:      {Status: http.StatusNotFound, Type: genericErrorType},
 	}})
 }
 
@@ -130,15 +121,15 @@ func writeErr(w http.ResponseWriter, err error) {
 		body.FileSystemID = resourceID
 	}
 
-	writeErrorBody(w, e.Status, e.Type, body)
+	awsjson.WriteRESTError(w, e, body.Message, body)
 }
 
 func notFound(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, "unsupported path: "+path)
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, awsjson.ReasonUnknownPath, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // decodeJSON decodes the request body into v. An empty body is treated as an
@@ -151,7 +142,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}

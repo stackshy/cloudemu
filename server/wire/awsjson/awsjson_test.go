@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // TestWriteErrorSetsErrortypeHeader guards that the shared awsJson error
@@ -14,9 +16,9 @@ import (
 func TestWriteErrorSetsErrortypeHeader(t *testing.T) {
 	const errType = "ResourceNotFoundException"
 
-	t.Run("WriteError", func(t *testing.T) {
+	t.Run("WriteCErr", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		WriteError(rec, 400, errType, "no such thing")
+		WriteCErr(rec, Errors(), cerrors.New(cerrors.NotFound, "no such thing"))
 
 		if got := rec.Header().Get("X-Amzn-Errortype"); got != errType {
 			t.Fatalf("X-Amzn-Errortype = %q, want %q", got, errType)

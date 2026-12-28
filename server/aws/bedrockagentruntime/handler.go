@@ -42,6 +42,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
@@ -128,7 +129,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt := findRoute(r)
 	if rt == nil {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+r.URL.Path)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+r.URL.Path))
 
 		return
 	}
@@ -172,8 +173,7 @@ func segments(r *http.Request) []string {
 func capabilityOf[T any](d bedrockagentruntimedriver.BedrockAgentRuntime, w http.ResponseWriter, op string) (T, bool) {
 	c, ok := d.(T)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "ValidationException",
-			"The operation "+op+" is not supported by this Bedrock Agent runtime backend.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "The operation "+op+" is not supported by this Bedrock Agent runtime backend."))
 	}
 
 	return c, ok
@@ -194,8 +194,8 @@ func queryPage(w http.ResponseWriter, r *http.Request, sizeParam string) (bedroc
 	if raw := q.Get(sizeParam); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "ValidationException",
-				"1 validation error detected: Value '"+raw+"' at '"+sizeParam+"' failed to satisfy constraint: Member must be an integer")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument,
+				"1 validation error detected: Value '"+raw+"' at '"+sizeParam+"' failed to satisfy constraint: Member must be an integer"))
 
 			return page, false
 		}

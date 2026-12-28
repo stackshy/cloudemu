@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -51,28 +52,28 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("writeError 400 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "ServiceQuotaExceededException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.ResourceExhausted, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 400, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 403, "AccessDeniedException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.PermissionDenied, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ResourceNotFoundException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 405 ValidationException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 405, "ValidationException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 409 ConflictException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 409, "ConflictException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 429 ThrottlingException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 429, "ThrottlingException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Throttled, servetest.ErrorGoldenMessage))
 	})
 	pair("writeError 500 InternalServerException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 500, "InternalServerException", servetest.ErrorGoldenMessage)
+		writeErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

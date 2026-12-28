@@ -160,13 +160,17 @@ func TestErrorsGolden(t *testing.T) {
 	})
 	reason("writeUploadError MaxBytesError{}", func(w http.ResponseWriter, r *http.Request) { writeUploadError(w, &http.MaxBytesError{}) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
-	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) { writeError(w, 400, "ValidationException", errorBody{}) })
-	pair("writeError 402 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 402, "ServiceQuotaExceededException", errorBody{})
+	pair("writeError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["ValidationException"], errorBody{})
 	})
-	pair("writeError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) { writeError(w, 403, "AccessDeniedException", errorBody{}) })
+	pair("writeError 402 ServiceQuotaExceededException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["ServiceQuotaExceededException"], errorBody{})
+	})
+	pair("writeError 403 AccessDeniedException", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, errorTable().Reasons["AccessDeniedException"], errorBody{})
+	})
 	pair("writeError 404 ResourceNotFoundException", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, 404, "ResourceNotFoundException", errorBody{})
+		writeError(w, errorTable().Reasons["ResourceNotFoundException"], errorBody{})
 	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)

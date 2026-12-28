@@ -8,17 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/internal/jsonerror"
 )
 
-// WriteError writes a JSON error response with the given status. It sets
-// both the `__type` body member and the `X-Amzn-Errortype` HTTP header: real
-// AWS awsJson1.0/1.1 services emit the header on every error, and botocore /
-// the AWS CLI read it (preferring it over the body) to resolve the modeled
-// exception type, so omitting it leaves those clients unable to recognize the
-// error, even though the Go SDK falls back to the body.
-func WriteError(w http.ResponseWriter, status int, errType, msg string) {
-	WriteErrorFields(w, Entry{Status: status, Type: errType}, msg, nil)
-}
-
-// writeErrorQueryCompat writes a JSON error response like WriteError, plus
+// writeErrorQueryCompat writes the answer e like WriteErrorFields, plus
 // the X-Amzn-Query-Error header that AWS services migrated from the legacy
 // Query protocol to AwsJson (the "awsQueryCompatible" Smithy trait) emit on
 // every error response. Real aws-sdk-go-v2 exception types read this header
@@ -34,7 +24,10 @@ func writeErrorQueryCompat(w http.ResponseWriter, e Entry, msg string) {
 	WriteErrorFields(w, e, msg, nil)
 }
 
-// WriteErrorFields writes the answer e with additional
+// WriteErrorFields writes the answer e, with the `__type` body member and the
+// X-Amzn-Errortype header that awsJson1.0/1.1 services emit on every error.
+// botocore and the AWS CLI read the header before the body to resolve the modeled
+// exception, so without it they do not recognize the error. extra holds additional
 // top-level members alongside __type and Message. DynamoDB uses this for
 // ConditionalCheckFailedException, which returns the conflicting item in an
 // Item member when ReturnValuesOnConditionCheckFailure=ALL_OLD.

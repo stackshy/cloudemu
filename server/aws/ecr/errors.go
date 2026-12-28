@@ -10,6 +10,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
+// Exceptions that answer more than one error.
+const (
+	excLimitExceeded = "LimitExceededException"
+)
+
 const codeServiceUnavailable = "ServiceUnavailable"
 
 // codeServer as a reason answers a feature the provider does not have.
@@ -27,7 +32,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: "ThrottlingException"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: codeServer},
 		cerrors.Unimplemented:      {Status: http.StatusBadRequest, Type: "UnknownOperationException"},
-		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: "LimitExceededException"},
+		cerrors.ResourceExhausted:  {Status: http.StatusBadRequest, Type: excLimitExceeded},
 		cerrors.Unavailable:        {Status: http.StatusServiceUnavailable, Type: codeServiceUnavailable},
 		cerrors.Unauthenticated:    {Status: http.StatusBadRequest, Type: "UnrecognizedClientException"},
 		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
@@ -40,7 +45,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 			"LifecyclePolicyNotFoundException",
 			"LifecyclePolicyPreviewInProgressException",
 			"LifecyclePolicyPreviewNotFoundException",
-			"LimitExceededException",
+			excLimitExceeded,
 			"PullThroughCacheRuleAlreadyExistsException",
 			"PullThroughCacheRuleNotFoundException",
 			"RegistryPolicyNotFoundException",
@@ -93,7 +98,15 @@ func registryErrors() wire.Table[distribution.Entry] {
 			excDigestMismatch:     {Status: http.StatusBadRequest, Code: distribution.CodeDigestInvalid},
 			excInvalidLayerPart:   {Status: http.StatusRequestedRangeNotSatisfiable, Code: distribution.CodeBlobUploadInvalid},
 		},
-	})
+	}).With(wire.Table[distribution.Entry]{Reasons: distribution.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			distribution.CodeBlobUploadInvalid, distribution.CodeDigestInvalid, distribution.CodeManifestBlobUnknown,
+			distribution.CodePaginationInvalid, distribution.CodeTagInvalid, distribution.CodeUnknown,
+		},
+		// The referrers API answers UNSUPPORTED with a 404: clients then use the tag schema.
+		http.StatusNotFound:              {distribution.CodeManifestUnknown, distribution.CodeUnsupported},
+		http.StatusRequestEntityTooLarge: {distribution.CodeSizeInvalid},
+	})})
 }
 
 // writeBackendErr writes a provider error as the registry answers it.
