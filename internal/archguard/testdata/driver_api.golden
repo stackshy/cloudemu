@@ -295,6 +295,7 @@ services/appflow/driver.AppFlow.UpdateFlow(context.Context, *UpdateFlowInput) (*
 services/applicationgateway/driver.AzureApplicationGateways.CreateOrUpdateAzureApplicationGateway(context.Context, string, string, AzureAppGateway) (*AzureAppGateway, bool, error)
 services/applicationgateway/driver.AzureApplicationGateways.DeleteAzureApplicationGateway(context.Context, string, string) error
 services/applicationgateway/driver.AzureApplicationGateways.GetAzureApplicationGateway(context.Context, string, string) (*AzureAppGateway, error)
+services/applicationgateway/driver.AzureApplicationGateways.GetAzureApplicationGatewayChild(context.Context, string, string, string, string) (*AzureAppGatewayChild, error)
 services/applicationgateway/driver.AzureApplicationGateways.ListAzureApplicationGateways(context.Context, string) ([]AzureAppGateway, error)
 services/applicationgateway/driver.AzureApplicationGateways.SetAzureApplicationGatewayOperationalState(context.Context, string, string, string) (*AzureAppGateway, error)
 services/apprunner/driver.AppRunner.CreateAutoScalingConfiguration(context.Context, *CreateAutoScalingConfigurationInput) (*AutoScalingConfiguration, error)
