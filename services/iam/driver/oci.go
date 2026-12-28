@@ -93,6 +93,25 @@ type OCICompartmentInfo struct {
 	DeleteFailure string
 }
 
+// OCICompartmentFilter narrows a compartment listing. ParentID is the
+// compartment whose direct children are listed, or every descendant with
+// InSubtree. An empty Name or LifecycleState matches all; the state is
+// compared without case.
+type OCICompartmentFilter struct {
+	ParentID       string
+	InSubtree      bool
+	Name           string
+	LifecycleState string
+}
+
+// OCICompartmentFinder lists compartments the way ListCompartments of the OCI
+// API does.
+type OCICompartmentFinder interface {
+	// FindCompartments returns the compartments filter selects. An unknown
+	// lifecycle state is an InvalidArgument error.
+	FindCompartments(ctx context.Context, filter OCICompartmentFilter) ([]OCICompartmentInfo, error)
+}
+
 // OCIDynamicGroupSpec describes a dynamic group to create. A dynamic group grants
 // an identity to compute instances, functions and other resources whose
 // attributes satisfy its matching rule, rather than to users added one by one.

@@ -504,6 +504,21 @@ func (a *API) Evaluate(ctx context.Context, req *driver.OCIAccessRequest) (bool,
 		func(ctx context.Context) (bool, error) { return a.Mock.Evaluate(ctx, req) })
 }
 
+func (a *API) FindCompartments(ctx context.Context, filter driver.OCICompartmentFilter) ([]driver.OCICompartmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindCompartments(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "FindCompartments", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.OCICompartmentInfo, error) {
+			return a.Mock.FindCompartments(ctx, filter)
+		})
+}
+
 func (a *API) GetCompartment(ctx context.Context, id string) (*driver.OCICompartmentInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

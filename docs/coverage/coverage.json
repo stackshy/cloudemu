@@ -13169,6 +13169,16 @@
         ]
       },
       {
+        "name": "OCICompartmentFinder",
+        "doc": "OCICompartmentFinder lists compartments the way ListCompartments of the OCI",
+        "operations": [
+          {
+            "name": "FindCompartments",
+            "doc": "FindCompartments returns the compartments filter selects. An unknown"
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [

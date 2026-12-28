@@ -717,7 +717,7 @@ func (a *App) buildProvider(
 			Seed: &seed.Target{
 				Storage: cloud.ObjectStorage.Mock, Database: cloud.NoSQL.Mock,
 				Secrets: cloud.Vault.Mock, Compute: cloud.Compute.Mock,
-				OCIUsers: cloud.Identity,
+				OCIUsers: cloud.Identity, OCICompartment: cloud.CompartmentID,
 			},
 		})
 	}

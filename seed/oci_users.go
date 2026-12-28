@@ -1,10 +1,12 @@
 package seed
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -45,11 +47,13 @@ func validateOCIUsers(users []OCIUser, d OCIUsers) error {
 	return nil
 }
 
-func applyOCIUsers(ctx context.Context, users []OCIUser, d OCIUsers, ignoreExisting bool) error {
+func applyOCIUsers(ctx context.Context, users []OCIUser, t *Target, ignoreExisting bool) error {
+	d, compartment := t.OCIUsers, cmp.Or(t.OCICompartment, config.DefaultTenancyOCID)
+
 	for i := range users {
 		u := &users[i]
 
-		id, err := ociUserID(ctx, u, d, ignoreExisting)
+		id, err := ociUserID(ctx, u, compartment, d, ignoreExisting)
 		if err != nil {
 			return fmt.Errorf("seed oci user %q: %w", u.Name, err)
 		}
@@ -67,8 +71,10 @@ func applyOCIUsers(ctx context.Context, users []OCIUser, d OCIUsers, ignoreExist
 // ociUserID creates u and returns its OCID. With ignoreExisting it returns that
 // of the user that is there already, so a key added to the fixtures later is
 // uploaded too.
-func ociUserID(ctx context.Context, u *OCIUser, d OCIUsers, ignoreExisting bool) (string, error) {
-	made, err := d.CreateOCIUser(ctx, iamdriver.OCIPrincipalSpec{ID: u.ID, Name: u.Name, Description: u.Name})
+func ociUserID(ctx context.Context, u *OCIUser, compartment string, d OCIUsers, ignoreExisting bool) (string, error) {
+	made, err := d.CreateOCIUser(ctx, iamdriver.OCIPrincipalSpec{
+		ID: u.ID, CompartmentID: compartment, Name: u.Name, Description: u.Name,
+	})
 	if err == nil {
 		return made.ID, nil
 	}

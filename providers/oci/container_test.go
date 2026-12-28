@@ -39,7 +39,8 @@ func TestGuardContainersPerCloudOCI(t *testing.T) {
 func TestCompartmentWithAVCNStays(t *testing.T) {
 	p, ctx := New(), t.Context()
 
-	c, err := p.Identity.CreateCompartment(ctx, iamdriver.OCICompartmentSpec{ParentID: config.DefaultTenancyOCID, Name: "net"})
+	c, err := p.Identity.CreateCompartment(ctx, iamdriver.OCICompartmentSpec{ParentID: config.DefaultTenancyOCID, Name: "net",
+		Description: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}

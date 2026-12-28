@@ -548,7 +548,6 @@ server/oci/identity:GetOCIGroup	debt	H1	H1-def-driverless-providers
 server/oci/identity:GetOCIGroupMembership	debt	H1	H1-def-driverless-providers
 server/oci/identity:GetOCIUser	debt	H1	H1-def-driverless-providers
 server/oci/identity:GetStatementPolicy	debt	H1	H1-def-driverless-providers
-server/oci/identity:ListCompartments	debt	H1	H1-def-driverless-providers
 server/oci/identity:ListOCIDynamicGroups	debt	H1	H1-def-driverless-providers
 server/oci/identity:ListOCIGroupMemberships	debt	H1	H1-def-driverless-providers
 server/oci/identity:ListOCIGroups	debt	H1	H1-def-driverless-providers

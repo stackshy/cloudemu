@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -34,6 +35,10 @@ type compartment struct {
 //
 //cloudemu:operation workrequest
 func (m *Mock) CreateCompartment(_ context.Context, spec driver.OCICompartmentSpec) (*driver.OCICompartmentInfo, error) {
+	if err := checkCompartmentSpec(&spec); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -41,7 +46,7 @@ func (m *Mock) CreateCompartment(_ context.Context, spec driver.OCICompartmentSp
 		return nil, err
 	}
 
-	parentID := m.compartmentOr(spec.ParentID)
+	parentID := spec.ParentID
 	if !m.compartmentExists(parentID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "parent compartment %q not found", parentID)
 	}
@@ -105,6 +110,23 @@ func (m *Mock) ListCompartments(_ context.Context, parentID string, inSubtree bo
 	}
 
 	return out, nil
+}
+
+// FindCompartments implements driver.OCICompartmentFinder.
+func (m *Mock) FindCompartments(ctx context.Context, filter driver.OCICompartmentFilter) ([]driver.OCICompartmentInfo, error) {
+	infos, err := m.ListCompartments(ctx, filter.ParentID, filter.InSubtree)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := checkCompartmentState(filter.LifecycleState); err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(infos, func(c driver.OCICompartmentInfo) bool {
+		return (filter.Name != "" && c.Name != filter.Name) ||
+			(filter.LifecycleState != "" && !strings.EqualFold(c.LifecycleState, filter.LifecycleState))
+	}), nil
 }
 
 // UpdateCompartment applies the mutable fields of a compartment.

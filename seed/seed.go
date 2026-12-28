@@ -121,6 +121,8 @@ type Target struct {
 
 	// OCIUsers is where OCI keeps the users that sign requests.
 	OCIUsers OCIUsers
+	// OCICompartment holds the seeded users; empty is the default tenancy.
+	OCICompartment string
 }
 
 // Load parses fixtures from JSON bytes.
@@ -349,7 +351,7 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 		return err
 	}
 
-	if err := applyOCIUsers(ctx, f.OCIUsers, t.OCIUsers, o.ignoreExisting); err != nil {
+	if err := applyOCIUsers(ctx, f.OCIUsers, &t, o.ignoreExisting); err != nil {
 		return err
 	}
 
