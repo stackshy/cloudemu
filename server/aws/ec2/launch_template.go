@@ -15,13 +15,16 @@ import (
 // launchTemplateDataXML is the nested <launchTemplateData> element echoed on
 // version responses, carrying the instance parameters a version pins.
 type launchTemplateDataXML struct {
-	ImageID          string    `xml:"imageId,omitempty"`
-	InstanceType     string    `xml:"instanceType,omitempty"`
-	KeyName          string    `xml:"keyName,omitempty"`
-	SubnetID         string    `xml:"subnetId,omitempty"`
-	UserData         string    `xml:"userData,omitempty"`
-	SecurityGroupIDs []string  `xml:"securityGroupIdSet>item,omitempty"`
-	TagSpec          []tagItem `xml:"tagSpecificationSet>item>tagSet>item,omitempty"`
+	ImageID          string   `xml:"imageId,omitempty"`
+	InstanceType     string   `xml:"instanceType,omitempty"`
+	KeyName          string   `xml:"keyName,omitempty"`
+	SubnetID         string   `xml:"subnetId,omitempty"`
+	UserData         string   `xml:"userData,omitempty"`
+	SecurityGroupIDs []string `xml:"securityGroupIdSet>item,omitempty"`
+	// DisableAPITermination is left out when the template does not set it.
+	DisableAPITermination bool `xml:"disableApiTermination,omitempty"`
+
+	TagSpec []tagItem `xml:"tagSpecificationSet>item>tagSet>item,omitempty"`
 }
 
 type launchTemplateXML struct {
@@ -324,6 +327,8 @@ func parseLaunchTemplateData(form url.Values, prefix string) computedriver.Insta
 		// DescribeLaunchTemplateVersions can re-encode it consistently.
 		UserData:       decodeUserData(form.Get(prefix + ".UserData")),
 		SecurityGroups: awsquery.ListStrings(form, prefix+".SecurityGroupId"),
+
+		DisableAPITermination: form.Get(prefix+".DisableApiTermination") == formTrue,
 	}
 }
 
@@ -363,6 +368,8 @@ func toLaunchTemplateDataXML(cfg computedriver.InstanceConfig) launchTemplateDat
 		UserData:         encodeUserData(cfg.UserData),
 		SecurityGroupIDs: cfg.SecurityGroups,
 		TagSpec:          toTagItems(cfg.Tags),
+
+		DisableAPITermination: cfg.DisableAPITermination,
 	}
 }
 

@@ -195,8 +195,8 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
-	// disableAPITermination is the termination-protection flag set via
-	// ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
+	// disableAPITermination is the termination-protection flag set at launch or
+	// via ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
 	// rejects TerminateInstances with OperationNotPermitted.
 	disableAPITermination bool
 	// sourceDestCheck mirrors the instance's source/destination check flag
@@ -706,6 +706,8 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 			monitoring:         monitoringDisabled,
 			metadataOptions:    defaultMetadataOptions(),
 			iamInstanceProfile: iamProfile,
+
+			disableAPITermination: cfg.DisableAPITermination,
 		}
 
 		if cfg.Managed {

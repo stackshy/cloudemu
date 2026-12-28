@@ -45,6 +45,9 @@ type InstanceConfig struct {
 	// reference to the profile's ARN and ID. Ignored by Azure/GCP.
 	IamInstanceProfileARN  string
 	IamInstanceProfileName string
+	// DisableAPITermination launches the instance with termination protection
+	// (AWS). Ignored by Azure/GCP.
+	DisableAPITermination bool
 	// Identity is the ARM managed-identity block to attach at launch (Azure
 	// VM identity.type / identity.userAssignedIdentities), when set. Only
 	// Type and UserAssigned (the caller-supplied identity resource IDs) are

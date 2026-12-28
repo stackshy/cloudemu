@@ -185,6 +185,10 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.IamInstanceProfileName = v
 	}
 
+	if v := form.Get("DisableApiTermination"); v != "" {
+		cfg.DisableAPITermination = v == formTrue
+	}
+
 	if tags := mergeTagSpecs(awsquery.TagSpecs(form), "instance"); len(tags) > 0 {
 		cfg.Tags = tags
 	}

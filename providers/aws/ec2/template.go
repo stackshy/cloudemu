@@ -270,6 +270,10 @@ func mergeInstanceConfig(base, override driver.InstanceConfig) driver.InstanceCo
 		out.Tags = override.Tags
 	}
 
+	if override.DisableAPITermination {
+		out.DisableAPITermination = true
+	}
+
 	return out
 }
 
@@ -421,6 +425,8 @@ func (m *Mock) GetLaunchTemplateData(_ context.Context, instanceID string) (*dri
 		SubnetID:       inst.SubnetID,
 		SecurityGroups: sg,
 		Tags:           copyTags(inst.Tags),
+
+		DisableAPITermination: inst.disableAPITermination,
 	}
 
 	return cfg, nil
