@@ -15,6 +15,7 @@ import (
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -30,13 +31,18 @@ type Entry struct {
 	router *server.Router
 	scope  awsauthz.Scope
 	events cloudtraildriver.EventRecorder
+	// identities says who made the call an event is about.
+	identities *awsidentity.Resolver
 }
 
 // newEntry returns the region d serves.
 func newEntry(p *awsprovider.Provider, d *Drivers) *Entry {
 	recorder, _ := d.CloudTrail.(cloudtraildriver.EventRecorder)
 
-	return &Entry{Provider: p, scope: serverScope(d), events: recorder}
+	return &Entry{
+		Provider: p, scope: serverScope(d), events: recorder,
+		identities: awsidentity.New(d.AccountID, d.authorizer(), d.STS),
+	}
 }
 
 // regionHolder guards a single region's lazy construction. once ensures the

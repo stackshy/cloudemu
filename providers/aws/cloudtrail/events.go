@@ -50,6 +50,10 @@ func (m *Mock) RecordEvent(e *driver.Event) {
 		e.EventID = idgen.GenerateID("")
 	}
 
+	if e.Username == "" {
+		e.Username = callerName(e.CallerARN)
+	}
+
 	if e.CloudTrailEvent == "" {
 		e.CloudTrailEvent = m.cloudTrailEventJSON(e, now)
 	}
@@ -80,12 +84,7 @@ func (m *Mock) cloudTrailEventJSON(e *driver.Event, now time.Time) string {
 		"managementEvent":    true,
 		"eventCategory":      "Management",
 		"recipientAccountId": m.opts.AccountID,
-		"userIdentity": map[string]any{
-			"type":        "IAMUser",
-			"accountId":   m.opts.AccountID,
-			"accessKeyId": e.AccessKeyID,
-			"userName":    e.Username,
-		},
+		"userIdentity":       m.userIdentity(e),
 	}
 
 	if e.ErrorCode != "" {
