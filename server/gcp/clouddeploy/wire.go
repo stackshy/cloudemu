@@ -14,6 +14,8 @@ import (
 // maxBodyBytes caps a decoded request body.
 const maxBodyBytes = 8 << 20
 
+const updateTimeField = "updateTime"
+
 // outputKeys are the computed / output-only body keys CloudEmu populates itself.
 // They are stripped from an incoming request body so a caller cannot pin them,
 // and re-injected from the stored resource on every read.
@@ -21,7 +23,7 @@ const maxBodyBytes = 8 << 20
 //nolint:gochecknoglobals // immutable lookup set
 var outputKeys = map[string]bool{
 	"name": true, "uid": true, "pipelineUid": true, "createTime": true,
-	"updateTime": true, "etag": true, "condition": true, targetIDField: true,
+	updateTimeField: true, "etag": true, "condition": true, targetIDField: true,
 }
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
@@ -104,7 +106,7 @@ func putScalars(m map[string]json.RawMessage, r *cdriver.Resource) error {
 		return err
 	}
 
-	if err := putJSON(m, "updateTime", formatTime(r.UpdateTime)); err != nil {
+	if err := putJSON(m, updateTimeField, formatTime(r.UpdateTime)); err != nil {
 		return err
 	}
 
@@ -131,8 +133,8 @@ func pipelineCondition(updateTime time.Time) map[string]any {
 	stamp := formatTime(updateTime)
 
 	return map[string]any{
-		"pipelineReadyCondition":  map[string]any{"status": true, "updateTime": stamp},
-		"targetsPresentCondition": map[string]any{"status": true, "updateTime": stamp},
+		"pipelineReadyCondition":  map[string]any{"status": true, updateTimeField: stamp},
+		"targetsPresentCondition": map[string]any{"status": true, updateTimeField: stamp},
 	}
 }
 

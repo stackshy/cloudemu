@@ -37,12 +37,22 @@ func checkForwarding(fwd *driver.ForwardingConfig) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "invalid forwarding target ipv4Address %q", t.IPv4Address)
 		}
 
-		if t.ForwardingPath != "" && t.ForwardingPath != "default" && t.ForwardingPath != "private" {
+		if !validForwardingPath(t.ForwardingPath) {
 			return cerrors.New(cerrors.InvalidArgument, "forwardingPath must be one of default, private")
 		}
 	}
 
 	return nil
+}
+
+// validForwardingPath reports whether p is a forwardingPath, or left out.
+func validForwardingPath(p string) bool {
+	switch p {
+	case "", "default", "private":
+		return true
+	default:
+		return false
+	}
 }
 
 // checkChangeShape applies the rules of a change that do not depend on the

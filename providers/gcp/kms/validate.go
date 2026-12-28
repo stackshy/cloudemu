@@ -82,15 +82,20 @@ func resolveKeyConfig(in *driver.GCPKeyConfig) (*driver.GCPKeyConfig, error) {
 	}
 
 	cfg.DestroyScheduledDuration = cmp.Or(cfg.DestroyScheduledDuration, defaultDestroyScheduledDuration)
+
+	return &cfg, checkDurations(&cfg)
+}
+
+func checkDurations(cfg *driver.GCPKeyConfig) error {
 	if _, ok := driver.ParseGCPDuration(cfg.DestroyScheduledDuration); !ok {
-		return nil, cerrors.New(cerrors.InvalidArgument, "invalid destroyScheduledDuration")
+		return cerrors.New(cerrors.InvalidArgument, "invalid destroyScheduledDuration")
 	}
 
 	if _, ok := driver.ParseGCPDuration(cfg.RotationPeriod); cfg.RotationPeriod != "" && !ok {
-		return nil, cerrors.New(cerrors.InvalidArgument, "invalid rotationPeriod")
+		return cerrors.New(cerrors.InvalidArgument, "invalid rotationPeriod")
 	}
 
-	return &cfg, nil
+	return nil
 }
 
 func checkKeyPatch(p *driver.GCPKeyPatch) error {
