@@ -13765,6 +13765,22 @@
         "name": "UpdateStreamWarmThroughput"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "ShardSubscription",
+        "doc": "ShardSubscription is an open enhanced fan-out subscription. Its first event",
+        "operations": [
+          {
+            "name": "Close",
+            "doc": "Close ends the subscription. It is safe to call more than once."
+          },
+          {
+            "name": "Next",
+            "doc": "Next waits for the next event: new records, a heartbeat of an idle shard"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Kinesis"
     }

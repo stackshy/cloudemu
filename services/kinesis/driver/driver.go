@@ -228,6 +228,9 @@ type SubscribeToShardResult struct {
 	// Idle is set on a Renewal that found nothing new on an open shard less
 	// than one heartbeat after LastEventAt: there is nothing to push yet.
 	Idle bool
+	// Subscription continues the subscription this call opened. It is nil on a
+	// Renewal.
+	Subscription ShardSubscription
 }
 
 // ShardFilter narrows ListShards to a subset of shards. Type is one of the

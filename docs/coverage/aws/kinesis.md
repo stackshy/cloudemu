@@ -47,6 +47,19 @@ AWS's `kinesis` service · portable interface `driver.Kinesis` · [AWS index](./
 | `UpdateStreamMode` |  |
 | `UpdateStreamWarmThroughput` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### ShardSubscription
+
+ShardSubscription is an open enhanced fan-out subscription. Its first event
+
+| Operation | Description |
+| --- | --- |
+| `Close` | Close ends the subscription. It is safe to call more than once. |
+| `Next` | Next waits for the next event: new records, a heartbeat of an idle shard |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

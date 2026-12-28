@@ -43,7 +43,7 @@ func eventWithin(
 // frozen FakeClock sends none and advancing it sends one.
 func TestSubscribeToShardHeartbeatFollowsClock(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	f := newLiveFixtureWith(t, time.Minute, fc, nil)
+	f := newLiveFixtureWith(t, fc, nil)
 
 	stream, _ := f.subscribe(t, "clock", kinesistypes.ShardIteratorTypeLatest)
 	defer stream.Close()
