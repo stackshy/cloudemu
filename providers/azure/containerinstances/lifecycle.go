@@ -1,6 +1,7 @@
 package containerinstances
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -17,8 +18,8 @@ import (
 const (
 	// aciDNSSuffix is the DNS zone ACI assigns public container-group FQDNs under.
 	aciDNSSuffix = "azurecontainer.io"
-	// defaultIPLocation is used when a Public group is created without a location.
-	defaultIPLocation = "eastus"
+	// defaultLocation is the region of a group created without one.
+	defaultLocation = "eastus"
 
 	octetMask     = 0xFF
 	octetCount    = 4
@@ -46,12 +47,7 @@ func assignIPAddress(in *driver.IPAddress, location string) *driver.IPAddress {
 	}
 
 	if out.DNSNameLabel != "" && out.FQDN == "" {
-		loc := location
-		if loc == "" {
-			loc = defaultIPLocation
-		}
-
-		out.FQDN = out.DNSNameLabel + "." + loc + "." + aciDNSSuffix
+		out.FQDN = out.DNSNameLabel + "." + location + "." + aciDNSSuffix
 	}
 
 	return &out
@@ -195,10 +191,7 @@ func (m *Mock) ExecContainer(
 		}
 	}
 
-	loc := data.group.Location
-	if loc == "" {
-		loc = defaultIPLocation
-	}
+	loc := cmp.Or(data.group.Location, defaultLocation)
 
 	return &driver.ExecSession{
 		WebSocketURI: "wss://" + loc + "." + aciDNSSuffix + "/exec/" + group + "/" + container,

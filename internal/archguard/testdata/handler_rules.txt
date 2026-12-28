@@ -45,7 +45,6 @@ server/azure/aad	debt	G1	G1-def-server-rules
 server/azure/batch	debt	G1	G1-def-server-rules
 server/azure/blobstorage	debt	G1	G1-def-server-rules	4
 server/azure/cache	debt	G1	G1-def-server-rules
-server/azure/containerinstances	debt	G1	G1-def-server-rules
 server/azure/cosmosdb	debt	G1	G1-def-server-rules	2
 server/azure/databricks/dbfs	debt	G1	G1-def-server-rules
 server/azure/databricks/scim	debt	G1	G1-def-server-rules
