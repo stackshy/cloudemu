@@ -633,16 +633,13 @@ server/oci/objectstorage:UpdateBucket	debt	H1	H1-def-driverless-providers
 server/oci/objectstorage:UpdateObjectStorageTier	debt	H1	H1-def-driverless-providers
 server/oci/objectstorage:UpdateRetentionRule	debt	H1	H1-def-driverless-providers
 server/oci/vcn:AddVCNCIDR	debt	H1	H1-def-driverless-providers
-server/oci/vcn:AddVCNCIDRs	debt	H1	H1-def-driverless-providers
 server/oci/vcn:ChangeCompartment	debt	H1	H1-def-driverless-providers
 server/oci/vcn:ConnectLocalPeeringGateways	debt	H1	H1-def-driverless-providers
 server/oci/vcn:CreateLocalPeeringGateway	debt	H1	H1-def-driverless-providers
 server/oci/vcn:CreatePrivateIP	debt	H1	H1-def-driverless-providers
 server/oci/vcn:DeleteLocalPeeringGateway	debt	H1	H1-def-driverless-providers
 server/oci/vcn:DeletePrivateIP	debt	H1	H1-def-driverless-providers
-server/oci/vcn:DescribeLocalPeeringGateways	debt	H1	H1-def-driverless-providers	2
-server/oci/vcn:DescribePrivateIPs	debt	H1	H1-def-driverless-providers	3
-server/oci/vcn:DescribeVNICs	debt	H1	H1-def-driverless-providers
+server/oci/vcn:DescribeLocalPeeringGateways	debt	H1	H1-def-driverless-providers
 server/oci/vcn:RemoveVCNCIDR	debt	H1	H1-def-driverless-providers
 server/oci/vcn:ReplaceNetworkACLRules	debt	H1	H1-def-driverless-providers	2
 server/oci/vcn:ReplaceRoutes	debt	H1	H1-def-driverless-providers	2

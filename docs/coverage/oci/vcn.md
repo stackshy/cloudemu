@@ -81,6 +81,34 @@ NetworkInterfaces is an OPTIONAL capability, discovered by type assertion.
 - `DescribeNetworkInterfaces`
 - `DetachNetworkInterface`
 
+### OCINetwork
+
+OCINetwork is the part of OCI Core Networking the portable driver cannot
+
+- `AddNSGRules`: AddNSGRules returns the rules as they were stored.
+- `AssignPublicIP`: AssignPublicIP moves a public IP to a private IP. An empty privateIPID
+- `CreatePublicIP`
+- `CreateServiceGateway`
+- `CreateVCN`
+- `DeletePublicIP`: DeletePublicIP unassigns a public IP and deletes it.
+- `FindPrivateIPs`
+- `FindVCNs`
+- `GetDHCPOptions`
+- `GetInternetGateway`
+- `GetLocalPeeringGateway`
+- `GetNATGateway`
+- `GetNSG`
+- `GetPrivateIP`
+- `GetPublicIP`
+- `GetSecurityList`
+- `GetServiceGateway`
+- `GetVCN`
+- `GetVCNRouteTable`
+- `GetVCNSubnet`
+- `GetVNIC`
+- `RemoveNSGRules`
+- `UpdateNSGRules`: UpdateNSGRules replaces the rules the given ids name.
+
 ### PacketRules
 
 PacketRules is implemented by a networking provider that says which packet

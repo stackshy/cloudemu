@@ -18497,6 +18497,85 @@
         ]
       },
       {
+        "name": "OCINetwork",
+        "doc": "OCINetwork is the part of OCI Core Networking the portable driver cannot",
+        "operations": [
+          {
+            "name": "AddNSGRules",
+            "doc": "AddNSGRules returns the rules as they were stored."
+          },
+          {
+            "name": "AssignPublicIP",
+            "doc": "AssignPublicIP moves a public IP to a private IP. An empty privateIPID"
+          },
+          {
+            "name": "CreatePublicIP"
+          },
+          {
+            "name": "CreateServiceGateway"
+          },
+          {
+            "name": "CreateVCN"
+          },
+          {
+            "name": "DeletePublicIP",
+            "doc": "DeletePublicIP unassigns a public IP and deletes it."
+          },
+          {
+            "name": "FindPrivateIPs"
+          },
+          {
+            "name": "FindVCNs"
+          },
+          {
+            "name": "GetDHCPOptions"
+          },
+          {
+            "name": "GetInternetGateway"
+          },
+          {
+            "name": "GetLocalPeeringGateway"
+          },
+          {
+            "name": "GetNATGateway"
+          },
+          {
+            "name": "GetNSG"
+          },
+          {
+            "name": "GetPrivateIP"
+          },
+          {
+            "name": "GetPublicIP"
+          },
+          {
+            "name": "GetSecurityList"
+          },
+          {
+            "name": "GetServiceGateway"
+          },
+          {
+            "name": "GetVCN"
+          },
+          {
+            "name": "GetVCNRouteTable"
+          },
+          {
+            "name": "GetVCNSubnet"
+          },
+          {
+            "name": "GetVNIC"
+          },
+          {
+            "name": "RemoveNSGRules"
+          },
+          {
+            "name": "UpdateNSGRules",
+            "doc": "UpdateNSGRules replaces the rules the given ids name."
+          }
+        ]
+      },
+      {
         "name": "PacketRules",
         "doc": "PacketRules is implemented by a networking provider that says which packet",
         "operations": [

@@ -3778,6 +3778,29 @@ services/networking/driver.Networking.UpdateSecurityGroupTags(context.Context, s
 services/networking/driver.Networking.UpdateSubnetTags(context.Context, string, map[string]string) error
 services/networking/driver.Networking.UpdateVPCTags(context.Context, string, map[string]string) error
 services/networking/driver.NetworkingUnwrapper.UnwrapNetworking() Networking
+services/networking/driver.OCINetwork.AddNSGRules(context.Context, string, []OCINSGRule) ([]OCINSGRule, error)
+services/networking/driver.OCINetwork.AssignPublicIP(context.Context, string, string) error
+services/networking/driver.OCINetwork.CreatePublicIP(context.Context, OCIPublicIPSpec) (*ElasticIP, error)
+services/networking/driver.OCINetwork.CreateServiceGateway(context.Context, OCIServiceGatewaySpec) (*VPCEndpoint, error)
+services/networking/driver.OCINetwork.CreateVCN(context.Context, OCIVCNSpec) (*VPCInfo, error)
+services/networking/driver.OCINetwork.DeletePublicIP(context.Context, string) error
+services/networking/driver.OCINetwork.FindPrivateIPs(context.Context, OCIPrivateIPFilter) ([]OCIPrivateIP, error)
+services/networking/driver.OCINetwork.FindVCNs(context.Context, OCIVCNFilter) ([]VPCInfo, error)
+services/networking/driver.OCINetwork.GetDHCPOptions(context.Context, string) (*OCIDHCPOptions, error)
+services/networking/driver.OCINetwork.GetInternetGateway(context.Context, string) (*InternetGateway, error)
+services/networking/driver.OCINetwork.GetLocalPeeringGateway(context.Context, string) (*OCILocalPeeringGateway, error)
+services/networking/driver.OCINetwork.GetNATGateway(context.Context, string) (*NATGateway, error)
+services/networking/driver.OCINetwork.GetNSG(context.Context, string) (*SecurityGroupInfo, error)
+services/networking/driver.OCINetwork.GetPrivateIP(context.Context, string) (*OCIPrivateIP, error)
+services/networking/driver.OCINetwork.GetPublicIP(context.Context, string) (*ElasticIP, error)
+services/networking/driver.OCINetwork.GetSecurityList(context.Context, string) (*NetworkACL, error)
+services/networking/driver.OCINetwork.GetServiceGateway(context.Context, string) (*VPCEndpoint, error)
+services/networking/driver.OCINetwork.GetVCN(context.Context, string) (*VPCInfo, error)
+services/networking/driver.OCINetwork.GetVCNRouteTable(context.Context, string) (*RouteTable, error)
+services/networking/driver.OCINetwork.GetVCNSubnet(context.Context, string) (*SubnetInfo, error)
+services/networking/driver.OCINetwork.GetVNIC(context.Context, string) (*OCIVNIC, error)
+services/networking/driver.OCINetwork.RemoveNSGRules(context.Context, string, []string) error
+services/networking/driver.OCINetwork.UpdateNSGRules(context.Context, string, []OCINSGRule) ([]OCINSGRule, error)
 services/networking/driver.PacketRules.Attach(context.Context, *Attachment) error
 services/networking/driver.PacketRules.PacketRules(context.Context, *Attachment) ([]RuleLayer, error)
 services/networking/driver.PrefixLists.CreateManagedPrefixList(context.Context, PrefixListConfig) (*PrefixList, error)
