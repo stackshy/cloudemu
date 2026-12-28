@@ -34,9 +34,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - name: install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: govulncheck (report-only)
@@ -58,9 +58,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - name: install gosec
         run: go install github.com/securego/gosec/v2/cmd/gosec@latest
       - name: gosec (report-only)
@@ -83,9 +83,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            gomod-${{ runner.os }}-root-
+            gomod-${{ runner.os }}-
       - uses: github/codeql-action/init@v3
         with:
           languages: go

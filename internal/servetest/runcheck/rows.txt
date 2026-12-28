@@ -15,13 +15,15 @@
 # of listed rows: TestGuardRowFloorsOnlyRise compares it with the base branch.
 
 # Real-user (<leg>): ./cmd/cloudemu and ./internal/servetest on the binary.
-realuser-binary/aws 563
+realuser-binary/aws 323
+realuser-binary/aws-state 612
 realuser-binary/azure 562
 realuser-binary/gcp 422
 realuser-binary/other 246
 
 # Real-user (<leg>): the same packages on the Docker image.
-realuser-image/aws 420
+realuser-image/aws 344
+realuser-image/aws-state 697
 realuser-image/azure 402
 realuser-image/gcp 316
 realuser-image/other 232
@@ -47,14 +49,17 @@ terraform/oci 10
 # Real-user nightly (<leg>): ./cmd/cloudemu at large sizes, every round-trip
 # mode on the image, and the load rows on a race-built serve.
 nightly-binary/aws 143
+nightly-binary/aws-state 600
 nightly-binary/azure 192
 nightly-binary/gcp 132
 nightly-binary/other 107
 nightly-image/aws 120
+nightly-image/aws-state 1100
 nightly-image/azure 140
 nightly-image/gcp 100
 nightly-image/other 100
-nightly-race/aws 2
+nightly-race/aws 1
+nightly-race/aws-state 1
 nightly-race/azure 1
 nightly-race/gcp 1
 nightly-race/other 1

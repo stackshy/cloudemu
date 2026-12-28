@@ -18,8 +18,9 @@ var goTestCmd = regexp.MustCompile(`(^|[\s;(|&])go test( |$)`)
 
 // TestGuardShardsCoverEveryPackage keeps the Test shards whole: the matrix
 // lists the shards 1..n, and the vet and test step, run for every shard with
-// the strategy values GitHub gives it, vets and tests every package of
-// go list ./... in exactly one shard. Every go test command of the workflow
+// the strategy values GitHub gives it, tests every package of go list ./... in
+// exactly one shard, with -vet=all, which runs every check of go vet on it,
+// also on a package without tests. Every go test command of the workflow
 // runs with -count=1, so no guard passes from a test cache that cannot see
 // the files it reads.
 func TestGuardShardsCoverEveryPackage(t *testing.T) {
@@ -96,13 +97,9 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 			continue
 		}
 
-		vet, test, flags := shardCalls(r.calls)
-		if len(flags) > 0 {
-			out = append(out, fmt.Sprintf("shard %d/%d runs go vet or go test with %v, which shardFlags does not list", i+1, len(shards), flags))
-		}
-
-		if !slices.Equal(vet, test) {
-			out = append(out, fmt.Sprintf("shard %d/%d vets %d and tests %d packages, want the same", i+1, len(shards), len(vet), len(test)))
+		test, problems := shardCalls(r.calls)
+		for _, p := range problems {
+			out = append(out, fmt.Sprintf("shard %d/%d %s", i+1, len(shards), p))
 		}
 
 		for _, p := range test {
@@ -119,47 +116,39 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 	return out
 }
 
-// shardFlags are the flags the vet and test commands of a shard may have. Any
-// other could leave tests out or keep a result.
+// vetFlag makes go test run every check of go vet on the packages it tests.
+const vetFlag = "-vet=all"
+
+// shardFlags are the flags the test command of a shard may have. Any other
+// could leave tests or checks out or keep a result.
 func shardFlags() []string {
-	return []string{"-count=1", "-vet=off", "-ldflags=-w", "-coverprofile=coverage.out"}
+	return []string{"-count=1", vetFlag, "-ldflags=-w", "-coverprofile=coverage.out"}
 }
 
-// shardCalls returns the packages one shard vets and tests, sorted, and the
-// flags shardFlags does not list.
-func shardCalls(calls []string) (vet, test, flags []string) {
+// shardCalls returns the packages one shard tests, and what is wrong with its
+// commands: a go test without vetFlag or with a flag shardFlags does not list.
+func shardCalls(calls []string) (test, problems []string) {
 	for _, c := range calls {
 		f := strings.Fields(c)
-		if len(f) < 2 || f[0] != "go" {
+		if len(f) < 2 || f[0] != "go" || f[1] != "test" {
 			continue
 		}
 
-		var pkgs []string
-
-		for _, a := range f[2:] {
-			if f[1] == "vet" || f[1] == "test" {
-				if strings.HasPrefix(a, "-") && !slices.Contains(shardFlags(), a) {
-					flags = append(flags, a)
-				}
-			}
-
-			if !strings.HasPrefix(a, "-") {
-				pkgs = append(pkgs, a)
-			}
+		if !slices.Contains(f, vetFlag) {
+			problems = append(problems, "runs go test without "+vetFlag)
 		}
 
-		switch f[1] {
-		case "vet":
-			vet = append(vet, pkgs...)
-		case "test":
-			test = append(test, pkgs...)
+		for _, a := range f[2:] {
+			switch {
+			case !strings.HasPrefix(a, "-"):
+				test = append(test, a)
+			case !slices.Contains(shardFlags(), a):
+				problems = append(problems, fmt.Sprintf("runs go test with %s, which shardFlags does not list", a))
+			}
 		}
 	}
 
-	slices.Sort(vet)
-	slices.Sort(test)
-
-	return vet, test, flags
+	return test, problems
 }
 
 // checkCountOne wants -count=1 on every go test command of the workflow.
@@ -230,11 +219,16 @@ func TestShardsCoverEveryPackageCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go test -count=1", "go test -count=1 -short", 1) })
 			})
 		}, "which shardFlags does not list"},
-		"vet-one-shard": {func(wf *ciWorkflow) {
+		"vet-off": {func(wf *ciWorkflow) {
 			editJob(wf, testLegName, func(j *ciJob) {
-				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "go vet $pkgs", "go vet ./cmd/cloudemu", 1) })
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "-count=1 "+vetFlag, "-count=1 -vet=off", 1) })
 			})
-		}, "want the same"},
+		}, "without " + vetFlag},
+		"vet-some-checks": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "-count=1 "+vetFlag, "-count=1", 1) })
+			})
+		}, "without " + vetFlag},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)

@@ -21,7 +21,7 @@ A test calls `servetest.Start` and gets a running server. Everything stays on 12
 
 A test case, or row, is named `<cloud>/<service>/<resource>`, for example `aws/s3/bucket`. Rows that belong to no cloud start with `serve/`, `cli/` or `library/`. A name is used once. The empty part between the two slashes in the command at the top stands for the mode, so that one row runs in every mode.
 
-CI splits the tests into four legs that run side by side: `aws`, `azure`, `gcp` and `other`. The name of the row picks the leg. OCI, Kubernetes, OpenShift and tests that use several clouds go to `other`. If the name does not say it, pass `servetest.WithLeg`.
+CI splits the tests into five legs that run side by side: `aws`, `aws-state`, `azure`, `gcp` and `other`. The name of the row picks the leg. `aws-state` holds the AWS state rows, which take the longest. OCI, Kubernetes, OpenShift and tests that use several clouds go to `other`. If the name does not say it, pass `servetest.WithLeg`.
 
 Skip a test only through `servetest`, for example with `RequireTool` or `SkipInShort`. A plain `t.Skip` fails CI, because nobody would notice that the test no longer runs.
 
@@ -92,7 +92,7 @@ A Kusto cluster and its database must exist before you query them. A client that
 
 A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Tidy and the contrib modules.
 
-CI builds the binary and the image once. Each leg runs its rows on the binary first and then on the image.
+CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 
 CI also knows which rows have to run. The lists are in `internal/servetest/runcheck/rows`, one per job and leg. A row that is missing, skipped or not on the list fails the job. When you add a row, the job prints the lines to add. For a lot of rows, download the results of the run and let the tool write them:
 
