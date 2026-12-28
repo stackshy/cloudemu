@@ -16,6 +16,12 @@ const (
 	AzureCodeInvalidResourceReference = "InvalidResourceReference"
 	// AzureCodePublicIPAddressInUse refuses a NAT gateway the public IP another resource holds.
 	AzureCodePublicIPAddressInUse = "PublicIPAddressInUse"
+	// AzureCodePublicIPAddressCannotBeAssignedToMultipleIPConfigs refuses a network interface such an address.
+	AzureCodePublicIPAddressCannotBeAssignedToMultipleIPConfigs = "PublicIPAddressCannotBeAssignedToMultipleIpConfigs"
+	// AzureCodeStandardSkuPublicIPAddressesCannotBeDynamic refuses a dynamic address of the Standard SKU.
+	AzureCodeStandardSkuPublicIPAddressesCannotBeDynamic = "StandardSkuPublicIPAddressesCannotBeDynamic"
+	// AzureCodeInvalidCIDRNotation refuses an address space that is no list of ranges.
+	AzureCodeInvalidCIDRNotation = "InvalidCIDRNotation"
 	// The codes of a bad subnet range and of deleting a resource in use.
 	AzureCodeInUseSubnetCannotBeDeleted               = "InUseSubnetCannotBeDeleted"
 	AzureCodeInUseNetworkSecurityGroupCannotBeDeleted = "InUseNetworkSecurityGroupCannotBeDeleted"
@@ -76,7 +82,7 @@ type AzureSubnetRules interface {
 	// blocks, outside the virtual network, or taken by another subnet of it.
 	CheckSubnetRanges(ctx context.Context, vpcID, name string, prefixes []string) error
 	// CheckSubnetsInSpace refuses an address space for the virtual network that
-	// leaves out one of its subnets.
+	// is no list of CIDR blocks or that leaves out one of its subnets.
 	CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []AzureSubnetRange) error
 }
 

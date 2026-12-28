@@ -1,0 +1,179 @@
+# setup network a
+PUT rg:Microsoft.Network/virtualNetworks/a?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}, "subnets": [{"name": "s", "properties": {"addressPrefix": "10.0.1.0/24"}}]}}
+
+# setup network b
+PUT rg:Microsoft.Network/virtualNetworks/b?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.1.0.0/16"]}, "subnets": [{"name": "s", "properties": {"addressPrefix": "10.1.1.0/24"}}]}}
+
+# setup network c
+PUT rg:Microsoft.Network/virtualNetworks/c?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}, "subnets": [{"name": "s", "properties": {"addressPrefix": "10.0.1.0/24"}}]}}
+
+# peering without a remote network
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {}}
+
+# peering with an empty remote id
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": ""}}}
+
+# peering with a broken remote id
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "nope"}}}
+
+# peering with a remote id of another type
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/x"}}}
+
+# peering to a missing network
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost"}}}
+
+# peering to itself
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a"}}}
+
+# peering with an overlap
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/c"}}}
+
+# get a missing peering
+GET rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+
+# delete a missing peering
+DELETE rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+
+# setup first side
+PUT rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/b"}}}
+
+# first side is initiated
+GET rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+
+# setup second side
+PUT rg:Microsoft.Network/virtualNetworks/b/virtualNetworkPeerings/q?api-version=2023-09-01
+{"properties": {"remoteVirtualNetwork": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/RG/providers/Microsoft.Network/virtualNetworks/a"}}}
+
+# first side is connected
+GET rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+
+# second side is connected
+GET rg:Microsoft.Network/virtualNetworks/b/virtualNetworkPeerings/q?api-version=2023-09-01
+
+# setup delete the first side
+DELETE rg:Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p?api-version=2023-09-01
+
+# second side is disconnected
+GET rg:Microsoft.Network/virtualNetworks/b/virtualNetworkPeerings/q?api-version=2023-09-01
+
+# standard address with dynamic allocation
+PUT rg:Microsoft.Network/publicIPAddresses/bad?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Dynamic"}}
+
+# standard address with dynamic allocation, lower case
+PUT rg:Microsoft.Network/publicIPAddresses/bad?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "standard"}, "properties": {"publicIPAllocationMethod": "dynamic"}}
+
+# dynamic address without a sku
+PUT rg:Microsoft.Network/publicIPAddresses/dyn?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIPAllocationMethod": "Dynamic"}}
+
+# setup address one
+PUT rg:Microsoft.Network/publicIPAddresses/one?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {}}
+
+# an existing address becomes dynamic
+PUT rg:Microsoft.Network/publicIPAddresses/one?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Dynamic"}}
+
+# setup address two
+PUT rg:Microsoft.Network/publicIPAddresses/two?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {}}
+
+# gateway with a broken address id
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "nope"}]}}
+
+# gateway with an address id of another type
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a"}]}}
+
+# gateway with a missing address
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/ghost"}]}}
+
+# setup gateway with address one
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one"}]}}
+
+# setup the same gateway again
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one"}]}}
+
+# second gateway with the same address
+PUT rg:Microsoft.Network/natGateways/m?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one"}]}}
+
+# interface with a broken subnet id
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "nope"}}}]}}
+
+# interface with a network id as subnet
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a"}}}]}}
+
+# interface with a missing network
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost/subnets/s"}}}]}}
+
+# interface with a missing subnet
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/ghost"}}}]}}
+
+# interface with a broken address id
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "nope"}}}]}}
+
+# interface with a missing address
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/ghost"}}}]}}
+
+# interface with the address of a gateway
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one"}}}]}}
+
+# interface with a broken security group id
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}}}], "networkSecurityGroup": {"id": "nope"}}}
+
+# interface with a missing security group
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}}}], "networkSecurityGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/ghost"}}}
+
+# the address is refused before the security group
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/ghost"}}}], "networkSecurityGroup": {"id": "nope"}}}
+
+# setup interface with address two
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two"}}}]}}
+
+# setup the same interface again
+PUT rg:Microsoft.Network/networkInterfaces/i?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two"}}}]}}
+
+# second interface with the same address
+PUT rg:Microsoft.Network/networkInterfaces/j?api-version=2023-09-01
+{"location": "eastus", "properties": {"ipConfigurations": [{"name": "c", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two"}}}]}}
+
+# gateway with the address of an interface
+PUT rg:Microsoft.Network/natGateways/m?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two"}]}}
+
+# existing gateway takes the address of an interface
+PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two"}]}}
+
+# get a missing ip configuration
+GET rg:Microsoft.Network/networkInterfaces/i/ipConfigurations/ghost?api-version=2023-09-01

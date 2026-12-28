@@ -38,3 +38,6 @@
 == create a network with a bad range
 400 application/json
 {"error":{"code":"InvalidCIDRNotation","message":"The address prefix 10.0.0 in virtual network bad is not a valid CIDR notation."}}
+== create a network with host bits in its range
+400 application/json
+{"error":{"code":"InvalidCIDRNotation","message":"The address prefix 10.1.2.3/16 in virtual network bad is not valid. For the given prefix length, the address prefix should be 10.1.0.0/16."}}

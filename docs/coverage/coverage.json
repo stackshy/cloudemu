@@ -18282,6 +18282,31 @@
           },
           {
             "name": "DeleteAzureRouteTableMetadata",
+      {
+        "name": "AzureNetworkLookup",
+        "doc": "AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by",
+        "operations": [
+          {
+            "name": "FindAzureNATGateway"
+          },
+          {
+            "name": "FindAzureNSG"
+          },
+          {
+            "name": "FindAzurePublicIP"
+          },
+          {
+            "name": "FindAzureRouteTable"
+          },
+          {
+            "name": "FindAzureSubnet",
+            "doc": "FindAzureSubnet takes the driver id of the network and the subnet's name."
+          },
+          {
+            "name": "FindAzureVNet"
+          }
+        ]
+      },
             "doc": "DeleteAzureRouteTableMetadata drops the stored metadata for id (called when"
           },
           {

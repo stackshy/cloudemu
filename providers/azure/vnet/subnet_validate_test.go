@@ -114,6 +114,11 @@ func TestSubnetRanges(t *testing.T) {
 		require.Equal(t, driver.AzureCodeNetcfgSubnetRangeOutsideVnet, cerrors.ReasonOf(err))
 	}
 
+	for _, bad := range []string{"10.0.0", "10.1.2.3/16"} {
+		err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.1.0.0/16", bad}, nil)
+		require.Equal(t, driver.AzureCodeInvalidCIDRNotation, cerrors.ReasonOf(err))
+	}
+
 	_, over := create("c", "10.0.1.0/28")
 
 	for _, err := range []error{over, m.UpdateSubnetCIDR(ctx, b, "10.0.0.0/20")} {

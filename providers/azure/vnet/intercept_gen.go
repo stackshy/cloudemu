@@ -1011,6 +1011,96 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
+func (a *API) FindAzureNATGateway(ctx context.Context, resourceGroup string, name string) (*driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNATGateway(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureNATGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.NATGateway, error) {
+			return a.Mock.FindAzureNATGateway(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureNSG(ctx context.Context, resourceGroup string, name string) (*driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNSG(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureNSG", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.SecurityGroupInfo, error) {
+			return a.Mock.FindAzureNSG(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzurePublicIP(ctx context.Context, resourceGroup string, name string) (*driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzurePublicIP(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzurePublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.ElasticIP, error) {
+			return a.Mock.FindAzurePublicIP(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureRouteTable(ctx context.Context, resourceGroup string, name string) (*driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureRouteTable(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureRouteTable", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.RouteTable, error) {
+			return a.Mock.FindAzureRouteTable(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureSubnet(ctx context.Context, vnetID string, name string) (*driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureSubnet(ctx, vnetID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureSubnet", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetID": vnetID, "name": name} },
+		func(ctx context.Context) (*driver.SubnetInfo, error) {
+			return a.Mock.FindAzureSubnet(ctx, vnetID, name)
+		})
+}
+
+func (a *API) FindAzureVNet(ctx context.Context, resourceGroup string, name string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureVNet", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.VPCInfo, error) {
+			return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) GetAzureApplicationSecurityGroup(ctx context.Context, resourceGroup string, name string) (driver.AzureApplicationSecurityGroup, bool) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

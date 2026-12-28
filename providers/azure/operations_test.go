@@ -438,7 +438,8 @@ func remove(name, target string, call func(ctx context.Context) error) opStep {
 
 func TestNetworkOperations(t *testing.T) {
 	checkOperations(t, "Microsoft.Network", func(e opEnv) []opStep {
-		m := vnet.NewAPI(vnet.New(e.opts), e.chain, "vnet")
+		mock := vnet.New(e.opts)
+		m := vnet.NewAPI(mock, e.chain, "vnet")
 
 		var vpc, subnet, nsg, table, ip, nat string
 
@@ -500,7 +501,12 @@ func TestNetworkOperations(t *testing.T) {
 			}),
 			remove("route", "/routes/r", func(ctx context.Context) error { return m.DeleteAzureRoute(ctx, table, "r") }),
 			put("peering", west, "/virtualNetworkPeerings/p", func(ctx context.Context) error {
-				return errOf(m.UpsertAzureVNetPeering(ctx, vpc, netdriver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: "/remote"}))
+				remote, err := mock.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.1.0.0/16"})
+				if err != nil {
+					return err
+				}
+
+				return errOf(m.UpsertAzureVNetPeering(ctx, vpc, netdriver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: remote.ID}))
 			}),
 			remove("peering", "/virtualNetworkPeerings/p", func(ctx context.Context) error { return m.DeleteAzureVNetPeering(ctx, vpc, "p") }),
 			put("public ip", west, "", func(ctx context.Context) error {

@@ -22,7 +22,6 @@ package vnet
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"strings"
 
@@ -391,11 +390,6 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	prefixes := vnetPrefixes(&req)
 
-	if msg := invalidCIDRMessage(prefixes, rp.ResourceName); msg != "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidCIDRNotation, msg))
-		return
-	}
-
 	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
 		req.Properties.Subnets); verr != nil {
 		azurearm.WriteCErr(w, verr)
@@ -428,25 +422,6 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	}
 
 	writeAcceptedAsync(w, r, h.vnetResponse(r.Context(), info, rp))
-}
-
-// invalidCIDRMessage returns the ARM message for the first prefix that is not
-// a canonical CIDR (it must parse and carry no host bits), or "" when every
-// prefix is valid.
-func invalidCIDRMessage(prefixes []string, vnetName string) string {
-	for _, p := range prefixes {
-		ip, ipNet, err := net.ParseCIDR(p)
-		if err != nil {
-			return "The address prefix " + p + " in virtual network " + vnetName + " is not a valid CIDR notation."
-		}
-
-		if !ip.Equal(ipNet.IP) {
-			return "The address prefix " + p + " in virtual network " + vnetName +
-				" is not valid. For the given prefix length, the address prefix should be " + ipNet.String() + "."
-		}
-	}
-
-	return ""
 }
 
 // vnetPrefixes extracts the full address-prefix list from a vnet request.
@@ -1059,23 +1034,6 @@ func tagsWithout(in map[string]string, key string) map[string]string {
 	return out
 }
 
-// findSubnetInVNet resolves a subnet by (vnet, name): subnet names are only
-// unique within a vnet, mirroring subnetCIDR's scoped lookup.
-func findSubnetInVNet(ctx context.Context, n netdriver.Networking, vpcID, name string) (*netdriver.SubnetInfo, error) {
-	subs, err := n.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range subs {
-		if subs[i].VPCID == vpcID && tagOr(subs[i].Tags, armSubnetTag, "") == name {
-			return &subs[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "subnet %s not found", name)
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSubnet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	// A subnet is addressed under its parent virtual network; resolve that vnet
@@ -1401,15 +1359,6 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request, rp azur
 		skuTier = req.SKU.Tier
 	}
 
-	// Standard SKU public IPs only support static allocation.
-	if strings.EqualFold(sku, "Standard") && strings.EqualFold(req.Properties.PublicIPAllocationMethod, "Dynamic") {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonStandardSkuPublicIPAddressesCannotBeDynamic,
-			"Standard sku publicIp /subscriptions/"+rp.Subscription+"/resourceGroups/"+rp.ResourceGroup+
-				"/providers/Microsoft.Network/publicIPAddresses/"+rp.ResourceName+" must have AllocationMethod set to Static."))
-
-		return
-	}
-
 	tags := mergeTags(req.Tags, armPublicIPTag, rp.ResourceName)
 	tags = mergeTags(tags, armPublicIPRGTag, rp.ResourceGroup)
 
@@ -1531,99 +1480,6 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request, rp azure
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-// Lookup helpers: driver indexes by its own ID, so we match by tag.
-
-func findVNetByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.VPCInfo, error) {
-	infos, err := n.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNameTag, "") == name {
-			return &infos[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", name)
-}
-
-// findVNetInGroup resolves a virtual network by both its ARM name and resource
-// group, so a same-named vnet in a different group is not returned. rg == ""
-// falls back to name-only (an unscoped lookup, e.g. a legacy path with no
-// group). Resource-group comparison is case-insensitive, matching ARM.
-//
-//nolint:dupl // mirrors findNSGInGroup over a distinct resource type and tag by design
-func findVNetInGroup(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.VPCInfo, error) {
-	infos, err := n.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNameTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armVNetRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", name)
-}
-
-// findNSGInGroup resolves a network security group by both its ARM name and
-// resource group; see findVNetInGroup for the rg semantics.
-//
-//nolint:dupl // mirrors findVNetInGroup over a distinct resource type and tag by design
-func findNSGInGroup(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := n.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNSGTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armNSGRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", name)
-}
-
-// findPublicIPByName matches by both the ARM name tag and, when rg is
-// non-empty, the resource-group tag: a public IP in a different resource
-// group with the same name must not match (see armPublicIPRGTag).
-func findPublicIPByName(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.ElasticIP, error) {
-	infos, err := n.DescribeAddresses(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armPublicIPTag, "") != name {
-			continue
-		}
-
-		if rg != "" && tagOr(infos[i].Tags, armPublicIPRGTag, "") != rg {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "publicIPAddress %s not found", name)
 }
 
 // Response shaping helpers.

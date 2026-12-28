@@ -70,7 +70,8 @@ func applyNATGatewayDefaults(cfg driver.NATGatewayConfig) driver.NATGatewayConfi
 // resource at a time.
 //
 //cloudemu:operation arm
-func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+//nolint:gocritic // hugeParam: the driver interface passes cfg by value.
+func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
 	var vpcID string
 
 	if cfg.SubnetID != "" {
@@ -83,6 +84,12 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	}
 
 	id := idgen.GenerateID("natgw-")
+
+	allocationID, err := m.natGatewayAllocation(ctx, id, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg = applyNATGatewayDefaults(cfg)
 
 	nat := &natGatewayData{
@@ -98,13 +105,13 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 		Zones:              append([]string(nil), cfg.Zones...),
 	}
 
-	if cfg.AllocationID != "" {
-		publicIP, err := m.bindNATGatewayAllocation(cfg.AllocationID)
+	if allocationID != "" {
+		publicIP, err := m.bindNATGatewayAllocation(allocationID)
 		if err != nil {
 			return nil, err
 		}
 
-		nat.AllocationID = cfg.AllocationID
+		nat.AllocationID = allocationID
 		nat.PublicIP = publicIP
 	}
 
@@ -113,6 +120,33 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	info := toNATGatewayInfo(nat)
 
 	return &info, nil
+}
+
+// natGatewayAllocation returns the allocation a NAT gateway binds: the first of
+// the public IPs the caller names by ARM id, or the allocation it holds.
+func (m *Mock) natGatewayAllocation(ctx context.Context, gatewayID string, cfg *driver.NATGatewayConfig) (string, error) {
+	if len(cfg.PublicIPIDs) == 0 {
+		return cfg.AllocationID, nil
+	}
+
+	id := cfg.PublicIPIDs[0]
+
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || ref.Type != typePublicIPs {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed publicIpAddresses[0].id %q", id)
+	}
+
+	pip, err := m.FindAzurePublicIP(ctx, ref.ResourceGroup, ref.Name)
+	if err != nil {
+		return "", err
+	}
+
+	if owner := m.publicIPOwner(id, pip.AllocationID, "", gatewayID); owner != "" {
+		return "", cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressInUse,
+			"public IP %q is already associated with %s", id, owner)
+	}
+
+	return pip.AllocationID, nil
 }
 
 // bindNATGatewayAllocation atomically marks the given Elastic IP allocation as
@@ -203,13 +237,17 @@ func (m *Mock) deleteNATGateway(ctx context.Context, id string) (err error) {
 //
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors CreateNATGateway's driver signature.
-func (m *Mock) UpdateAzureNATGateway(_ context.Context, id string, cfg driver.NATGatewayConfig) error {
+func (m *Mock) UpdateAzureNATGateway(ctx context.Context, id string, cfg driver.NATGatewayConfig) error {
 	cfg = applyNATGatewayDefaults(cfg)
-	allocationID := cfg.AllocationID
 
 	nat, ok := m.natGateways.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "NAT gateway %q not found", id)
+	}
+
+	allocationID, err := m.natGatewayAllocation(ctx, id, &cfg)
+	if err != nil {
+		return err
 	}
 
 	newPublicIP := nat.PublicIP

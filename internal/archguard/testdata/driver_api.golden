@@ -3684,6 +3684,12 @@ services/networking/driver.AzureNetworkInterfaces.ListNetworkInterfaces(context.
 services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGRule(context.Context, string, string) error
 services/networking/driver.AzureNetworkMetadata.DeleteAzureRoute(context.Context, string, string) error
+services/networking/driver.AzureNetworkLookup.FindAzureNATGateway(context.Context, string, string) (*NATGateway, error)
+services/networking/driver.AzureNetworkLookup.FindAzureNSG(context.Context, string, string) (*SecurityGroupInfo, error)
+services/networking/driver.AzureNetworkLookup.FindAzurePublicIP(context.Context, string, string) (*ElasticIP, error)
+services/networking/driver.AzureNetworkLookup.FindAzureRouteTable(context.Context, string, string) (*RouteTable, error)
+services/networking/driver.AzureNetworkLookup.FindAzureSubnet(context.Context, string, string) (*SubnetInfo, error)
+services/networking/driver.AzureNetworkLookup.FindAzureVNet(context.Context, string, string) (*VPCInfo, error)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureRouteTableMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureVNetMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureVNetPeering(context.Context, string, string) error

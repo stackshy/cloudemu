@@ -108,6 +108,17 @@ AzureNetworkInterfaces is the Azure-specific network-interface surface,
 - `GetNetworkInterface`
 - `ListNetworkInterfaces`
 
+### AzureNetworkLookup
+
+AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by
+
+- `FindAzureNATGateway`
+- `FindAzureNSG`
+- `FindAzurePublicIP`
+- `FindAzureRouteTable`
+- `FindAzureSubnet`: FindAzureSubnet takes the driver id of the network and the subnet's name.
+- `FindAzureVNet`
+
 ### AzureNetworkMetadata
 
 AzureNetworkMetadata is an OPTIONAL, type-asserted capability. The Azure

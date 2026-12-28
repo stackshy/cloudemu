@@ -118,13 +118,9 @@ func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request, rp az
 		cfg.SKU = req.SKU.Name
 	}
 
-	allocationID, err := h.resolveNATGatewayAllocation(r.Context(), rp, req.Properties.PublicIPAddresses)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	for _, ip := range req.Properties.PublicIPAddresses {
+		cfg.PublicIPIDs = append(cfg.PublicIPIDs, ip.ID)
 	}
-
-	cfg.AllocationID = allocationID
 
 	info, err := h.upsertNATGateway(r.Context(), rp.ResourceGroup, rp.ResourceName, cfg)
 	if err != nil {
@@ -135,44 +131,6 @@ func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request, rp az
 	body := h.natGatewayResponse(r.Context(), info, rp)
 
 	writeAcceptedAsync(w, r, body)
-}
-
-// resolveNATGatewayAllocation resolves the first entry of a natGateways PUT
-// body's properties.publicIpAddresses to the driver Elastic IP allocation id
-// CreateNATGateway expects. Real Azure supports multiple public IPs per NAT
-// gateway; this mock binds only the first, matching the cross-cloud driver
-// model's single AllocationID. It rejects a public IP already claimed by a NIC
-// or another NAT gateway (a static public IP binds to one owner), excluding this
-// NAT gateway on an idempotent re-PUT.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) resolveNATGatewayAllocation(
-	ctx context.Context, rp azurearm.ResourcePath, publicIPAddresses []armIDRef,
-) (string, error) {
-	if len(publicIPAddresses) == 0 {
-		return "", nil
-	}
-
-	pipID := publicIPAddresses[0].ID
-
-	pipRP, ok := azurearm.ParsePath(pipID)
-	if !ok || pipRP.ResourceType != typePublicIP {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed publicIpAddresses[0].id %q", pipID)
-	}
-
-	pip, err := findPublicIPByName(ctx, h.net, pipRP.ResourceGroup, pipRP.ResourceName)
-	if err != nil {
-		return "", err
-	}
-
-	if kind, owner, claimed := h.publicIPClaimant(
-		ctx, pipID, pip.AllocationID, claimKindNAT, rp.ResourceGroup, rp.ResourceName,
-	); claimed {
-		return "", cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.AzureCodePublicIPAddressInUse,
-			"public IP %q is already associated with %s %q", pipID, kind, owner)
-	}
-
-	return pip.AllocationID, nil
 }
 
 // upsertNATGateway reuses an existing NAT gateway of the same name (idempotent
@@ -244,29 +202,6 @@ func (h *Handler) listNATGateways(w http.ResponseWriter, r *http.Request, rp azu
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-// findNATGatewayByName matches by both the ARM name tag and, when rg is
-// non-empty, the resource-group tag (see armNATGatewayRGTag).
-func findNATGatewayByName(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.NATGateway, error) {
-	infos, err := n.DescribeNATGateways(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNATGatewayTag, "") != name {
-			continue
-		}
-
-		if rg != "" && tagOr(infos[i].Tags, armNATGatewayRGTag, "") != rg {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "natGateway %s not found", name)
 }
 
 //nolint:gocritic // rp is a request-scoped value

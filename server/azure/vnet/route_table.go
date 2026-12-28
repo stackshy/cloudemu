@@ -189,29 +189,6 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 	writeAcceptedAsync(w, r, nil)
 }
 
-// findRouteTableInGroup resolves a route table by both its ARM name and resource
-// group; see findNSGInGroup for the rg semantics.
-func (h *Handler) findRouteTableInGroup(ctx context.Context, rg, name string) (*netdriver.RouteTable, error) {
-	infos, err := h.net.DescribeRouteTables(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armRouteTableTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armRouteTableRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "routeTable %s not found", name)
-}
-
 // Response shaping.
 
 //nolint:gocritic // rp is a request-scoped value

@@ -148,7 +148,7 @@ func TestNICInUseError(t *testing.T) {
 	ctx := context.Background()
 	m := newNICMock(t)
 
-	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", dynamicConfig("subnet-1"))
 	require.NoError(t, err)
 	require.NoError(t, m.AttachNetworkInterface(ctx, "rg", "nic", "vm-1"))
 
@@ -204,7 +204,13 @@ func TestPeeringOverlapEnforcedByProvider(t *testing.T) {
 	vpc, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
 	require.NoError(t, err)
 
-	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.0.128.0/17"}})
+	same, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.128.0/17"})
+	require.NoError(t, err)
+
+	other, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.1.0.0/16"})
+	require.NoError(t, err)
+
+	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: same.ID})
 
 	assert.Equal(t, driver.AzureReasonVnetAddressSpacesOverlap, cerrors.ReasonOf(err))
 
@@ -212,8 +218,9 @@ func TestPeeringOverlapEnforcedByProvider(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"10.0.0.0/16"}, overlap.Prefixes)
 
-	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.1.0.0/16"}})
+	p, err := m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteVirtualNetworkID: other.ID})
 	require.NoError(t, err)
+	assert.Equal(t, []string{"10.1.0.0/16"}, p.RemoteAddressSpace)
 }
 
 // A zone group put racing an endpoint delete never writes the endpoint back.

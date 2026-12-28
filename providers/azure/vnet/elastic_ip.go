@@ -34,6 +34,8 @@ type eipData struct {
 	Location string
 }
 
+const typePublicIPs = "publicIPAddresses"
+
 // defaultLocation is the region of a resource created without one.
 const defaultLocation = "eastus"
 
@@ -137,8 +139,12 @@ func (m *Mock) publicAddress(allocID string) string {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the Networking driver interface.
 func (m *Mock) AllocateAddress(
-	_ context.Context, cfg driver.ElasticIPConfig,
+	ctx context.Context, cfg driver.ElasticIPConfig,
 ) (*driver.ElasticIP, error) {
+	if err := m.checkPublicIPAllocation(ctx, &cfg); err != nil {
+		return nil, err
+	}
+
 	allocID := idgen.GenerateID("ipalloc-")
 
 	// Real Azure fills omitted fields with its own defaults (Standard/Regional
@@ -171,6 +177,19 @@ func (m *Mock) AllocateAddress(
 	return &info, nil
 }
 
+// checkPublicIPAllocation refuses a dynamic address of the Standard SKU, which
+// supports static allocation only.
+func (m *Mock) checkPublicIPAllocation(ctx context.Context, cfg *driver.ElasticIPConfig) error {
+	if !strings.EqualFold(cfg.SKU, "Standard") || !strings.EqualFold(cfg.AllocationMethod, allocationDynamic) {
+		return nil
+	}
+
+	id := m.taggedID(ctx, cfg.Tags, tagPublicIPGroup, tagPublicIPName, typePublicIPs)
+
+	return cerrors.NewReason(cerrors.InvalidArgument, driver.AzureCodeStandardSkuPublicIPAddressesCannotBeDynamic,
+		"Standard sku publicIp "+id+" must have AllocationMethod set to Static.")
+}
+
 // UpdateAzurePublicIP overwrites the mutable fields of an existing public IP in
 // place (keyed by its allocation id), applying the same SKU/allocation-method
 // defaults as AllocateAddress and recomputing the DNS FQDN, so a repeat ARM
@@ -179,7 +198,11 @@ func (m *Mock) AllocateAddress(
 //
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors AllocateAddress's driver signature.
-func (m *Mock) UpdateAzurePublicIP(_ context.Context, allocationID string, cfg driver.ElasticIPConfig) error {
+func (m *Mock) UpdateAzurePublicIP(ctx context.Context, allocationID string, cfg driver.ElasticIPConfig) error {
+	if err := m.checkPublicIPAllocation(ctx, &cfg); err != nil {
+		return err
+	}
+
 	cfg = applyPublicIPDefaults(cfg)
 
 	found := m.eips.Update(allocationID, func(e *eipData) *eipData {

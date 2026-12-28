@@ -223,8 +223,32 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	return nil
 }
 
-// CheckSubnetsInSpace refuses an address space that leaves out a subnet.
+// checkAddressSpace refuses a prefix that is no CIDR block or carries host bits.
+func checkAddressSpace(vnetName string, space []string) error {
+	for _, p := range space {
+		ip, block, err := net.ParseCIDR(p)
+		if err != nil {
+			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
+				"The address prefix %s in virtual network %s is not a valid CIDR notation.", p, vnetName)
+		}
+
+		if !ip.Equal(block.IP) {
+			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
+				"The address prefix %s in virtual network %s is not valid. For the given prefix length, the address prefix should be %s.",
+				p, vnetName, block)
+		}
+	}
+
+	return nil
+}
+
+// CheckSubnetsInSpace refuses an address space that is not valid or leaves out
+// a subnet.
 func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
+	if err := checkAddressSpace(vnetName, space); err != nil {
+		return err
+	}
+
 	for _, subnet := range subnets {
 		_, candidate, err := net.ParseCIDR(subnet.CIDR)
 		if err != nil || cidrWithinAny(candidate, space) {

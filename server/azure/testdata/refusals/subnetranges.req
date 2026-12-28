@@ -53,3 +53,7 @@ PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
 # create a network with a bad range
 PUT rg:Microsoft.Network/virtualNetworks/bad?api-version=2023-09-01
 {"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0"]}}}
+
+# create a network with host bits in its range
+PUT rg:Microsoft.Network/virtualNetworks/bad?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16", "10.1.2.3/16"]}, "subnets": [{"name": "s", "properties": {"addressPrefix": "192.168.0.0/24"}}]}}
