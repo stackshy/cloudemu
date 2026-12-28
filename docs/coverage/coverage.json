@@ -15570,6 +15570,18 @@
         ]
       },
       {
+        "name": "NameFilter",
+        "doc": "NameFilter is implemented by drivers that find load balancers and target",
+        "operations": [
+          {
+            "name": "DescribeLoadBalancersByName"
+          },
+          {
+            "name": "DescribeTargetGroupsByName"
+          }
+        ]
+      },
+      {
         "name": "RuleGetter",
         "doc": "RuleGetter is implemented by drivers that can fetch a single listener rule",
         "operations": [

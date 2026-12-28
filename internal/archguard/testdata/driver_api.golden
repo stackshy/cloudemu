@@ -3092,6 +3092,8 @@ services/loadbalancer/driver.LoadBalancer.ModifyListener(context.Context, Modify
 services/loadbalancer/driver.LoadBalancer.PutLBAttributes(context.Context, string, LBAttributes) error
 services/loadbalancer/driver.LoadBalancer.RegisterTargets(context.Context, string, []Target) error
 services/loadbalancer/driver.LoadBalancer.SetTargetHealth(context.Context, string, string, string) error
+services/loadbalancer/driver.NameFilter.DescribeLoadBalancersByName(context.Context, []string, []string) ([]LBInfo, error)
+services/loadbalancer/driver.NameFilter.DescribeTargetGroupsByName(context.Context, []string, []string) ([]TargetGroupInfo, error)
 services/loadbalancer/driver.RuleGetter.GetRule(context.Context, string) (*RuleInfo, error)
 services/loadbalancer/driver.RuleModifier.ModifyRule(context.Context, ModifyRuleInput) (*RuleInfo, error)
 services/loadbalancer/driver.RuleModifier.SetRulePriorities(context.Context, []RulePriorityPair) ([]RuleInfo, error)

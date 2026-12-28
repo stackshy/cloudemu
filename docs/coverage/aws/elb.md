@@ -82,6 +82,13 @@ ListenerGetter is implemented by drivers that can fetch a single listener by
 
 - `GetListener`
 
+### NameFilter
+
+NameFilter is implemented by drivers that find load balancers and target
+
+- `DescribeLoadBalancersByName`
+- `DescribeTargetGroupsByName`
+
 ### RuleGetter
 
 RuleGetter is implemented by drivers that can fetch a single listener rule

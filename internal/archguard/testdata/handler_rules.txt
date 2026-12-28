@@ -15,7 +15,7 @@ server/aws/ec2	debt	G1	G1-def-server-rules	67
 server/aws/ecr	debt	G1	G1-def-server-rules	18
 server/aws/eks	debt	G1	G1-def-server-rules
 server/aws/elasticache	debt	G1	G1-def-server-rules	14
-server/aws/elbv2	debt	G1	G1-def-server-rules	13
+server/aws/elbv2	debt	G1	G1-def-server-rules	5
 server/aws/eventbridge	debt	G1	G1-def-server-rules	2
 server/aws/guardduty	debt	G1	G1-def-server-rules
 server/aws/iam	debt	G1	G1-def-server-rules

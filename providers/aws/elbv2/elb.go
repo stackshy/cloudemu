@@ -2,8 +2,10 @@
 package elbv2
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +34,7 @@ var (
 	_ driver.ListenerCertificateStore  = (*Mock)(nil)
 	_ driver.SSLPolicyDescriber        = (*Mock)(nil)
 	_ driver.AccountLimitsDescriber    = (*Mock)(nil)
+	_ driver.NameFilter                = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
@@ -185,6 +188,9 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "load balancer name is required")
 	}
+
+	cfg.Type = cmp.Or(cfg.Type, "application")
+	cfg.Scheme = cmp.Or(cfg.Scheme, "internet-facing")
 
 	// Real ELBv2 rejects a second load balancer with the same name in the
 	// account/region with DuplicateLoadBalancerName.
@@ -731,6 +737,48 @@ func (m *Mock) DescribeTargetGroups(_ context.Context, arns []string) ([]driver.
 	}
 
 	return describeResources(m.tgs, arns), nil
+}
+
+// DescribeLoadBalancersByName returns the load balancers arns or names select.
+func (m *Mock) DescribeLoadBalancersByName(ctx context.Context, arns, names []string) ([]driver.LBInfo, error) {
+	found, err := byName(m.lbs, "load balancer", arns, names, func(lb *driver.LBInfo) (name, arn string) { return lb.Name, lb.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeLoadBalancers(ctx, found)
+}
+
+// DescribeTargetGroupsByName returns the target groups arns or names select.
+func (m *Mock) DescribeTargetGroupsByName(ctx context.Context, arns, names []string) ([]driver.TargetGroupInfo, error) {
+	found, err := byName(m.tgs, "target group", arns, names, func(tg *driver.TargetGroupInfo) (name, arn string) { return tg.Name, tg.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeTargetGroups(ctx, found)
+}
+
+// byName adds the ARNs of the resources called names to arns. Names that find
+// nothing are not found, because no ARN at all means every resource.
+func byName[T any](store *memstore.Store[T], kind string, arns, names []string, id func(*T) (name, arn string)) ([]string, error) {
+	out := slices.Clone(arns)
+	all := store.All()
+
+	for _, want := range names {
+		for key := range all {
+			item := all[key]
+			if name, arn := id(&item); name == want {
+				out = append(out, arn)
+			}
+		}
+	}
+
+	if len(out) == 0 && len(names) > 0 {
+		return nil, errors.Newf(errors.NotFound, "%s %q not found", kind, names[0])
+	}
+
+	return out, nil
 }
 
 // describeResources is a generic helper for Describe* methods that list or filter by keys.
