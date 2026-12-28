@@ -447,6 +447,8 @@ type NetworkInterface struct {
 	PrivateIP       string
 	MacAddress      string
 	SourceDestCheck bool
+	// SecurityGroups are the ids of the security groups the interface is in.
+	SecurityGroups []string
 }
 
 // Azure network interface (Microsoft.Network/networkInterfaces) is an

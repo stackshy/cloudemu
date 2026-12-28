@@ -3,6 +3,7 @@ package ec2
 import (
 	"encoding/xml"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,6 +29,7 @@ type networkInterfaceXML struct {
 	PrivateIPAddress   string            `xml:"privateIpAddress,omitempty"`
 	MacAddress         string            `xml:"macAddress,omitempty"`
 	SourceDestCheck    bool              `xml:"sourceDestCheck"`
+	Groups             []groupItem       `xml:"groupSet>item,omitempty"`
 	Attachment         *eniAttachmentXML `xml:"attachment,omitempty"`
 	Tags               []tagItem         `xml:"tagSet>item,omitempty"`
 }
@@ -100,14 +102,19 @@ func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	out := make([]networkInterfaceXML, 0, len(enis))
+	enis = slices.DeleteFunc(enis, func(e netdriver.NetworkInterface) bool { return !eniMatchesFilters(&e, filters) })
 
+	var groups []string
 	for i := range enis {
-		if !eniMatchesFilters(&enis[i], filters) {
-			continue
-		}
+		groups = append(groups, enis[i].SecurityGroups...)
+	}
 
-		out = append(out, toNetworkInterfaceXML(&enis[i]))
+	slices.Sort(groups)
+	names := h.securityGroupNames(r.Context(), slices.Compact(groups))
+
+	out := make([]networkInterfaceXML, 0, len(enis))
+	for i := range enis {
+		out = append(out, toNetworkInterfaceXML(&enis[i], names))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(e networkInterfaceXML) string { return e.NetworkInterfaceID })
@@ -134,12 +141,6 @@ func eniFilterField(eni *netdriver.NetworkInterface, name string) (string, bool)
 		return eni.ID, true
 	case filterDescription:
 		return eni.Description, true
-	case "group-id":
-		// ENIs don't model security-group membership, so this filter is
-		// recognized but matches no interface. That is what the SG-delete
-		// preflight (Terraform lists group-id ENIs before dropping a group)
-		// needs: no interface uses the group, so the delete proceeds.
-		return "", true
 	case "source-dest-check":
 		return boolFilterValue(eni.SourceDestCheck), true
 	default:
@@ -186,6 +187,10 @@ func eniAttachmentFilterField(eni *netdriver.NetworkInterface, name string) (str
 // cannot be mistaken for a result.
 func validateENIFilters(filters []awsquery.Filter) error {
 	for _, f := range filters {
+		if f.Name == groupIDFilter {
+			continue
+		}
+
 		if _, ok := eniFilterField(&netdriver.NetworkInterface{}, f.Name); !ok {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"The filter '%s' is invalid", f.Name)
@@ -197,6 +202,14 @@ func validateENIFilters(filters []awsquery.Filter) error {
 
 func eniMatchesFilters(eni *netdriver.NetworkInterface, filters []awsquery.Filter) bool {
 	for _, f := range filters {
+		if f.Name == groupIDFilter {
+			if !slices.ContainsFunc(eni.SecurityGroups, func(id string) bool { return ec2filter.Match(f.Values, id) }) {
+				return false
+			}
+
+			continue
+		}
+
 		field, ok := eniFilterField(eni, f.Name)
 		if !ok {
 			return false
@@ -234,7 +247,7 @@ func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request)
 	awsquery.WriteXMLResponse(w, createNetworkInterfaceResponseXML{
 		Xmlns:            awsquery.Namespace,
 		RequestID:        awsquery.RequestID,
-		NetworkInterface: toNetworkInterfaceXML(eni),
+		NetworkInterface: toNetworkInterfaceXML(eni, h.securityGroupNames(r.Context(), eni.SecurityGroups)),
 	})
 }
 
@@ -379,7 +392,9 @@ func writeENIDeleteErr(w http.ResponseWriter, err error) {
 	writeENIErr(w, err)
 }
 
-func toNetworkInterfaceXML(e *netdriver.NetworkInterface) networkInterfaceXML {
+// toNetworkInterfaceXML renders e. groupNames maps the ids of its security
+// groups to their names.
+func toNetworkInterfaceXML(e *netdriver.NetworkInterface, groupNames map[string]string) networkInterfaceXML {
 	x := networkInterfaceXML{
 		NetworkInterfaceID: e.ID,
 		VpcID:              e.VPCID,
@@ -399,6 +414,10 @@ func toNetworkInterfaceXML(e *netdriver.NetworkInterface) networkInterfaceXML {
 			DeviceIndex:  e.DeviceIndex,
 			Status:       stateAttached,
 		}
+	}
+
+	for _, id := range e.SecurityGroups {
+		x.Groups = append(x.Groups, groupItem{GroupID: id, GroupName: groupNames[id]})
 	}
 
 	return x

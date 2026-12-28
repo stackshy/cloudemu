@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -446,6 +447,7 @@ func toENIInfo(e *eniData) driver.NetworkInterface {
 		PrivateIP:       e.PrivateIP,
 		MacAddress:      e.MacAddress,
 		SourceDestCheck: e.SourceDestCheck,
+		SecurityGroups:  slices.Clone(e.SecurityGroups),
 		Tags:            copyTags(e.Tags),
 	}
 }
