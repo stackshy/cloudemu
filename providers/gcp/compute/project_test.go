@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -91,5 +93,41 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 
 	if _, ok := m.GetInstanceTemplateGCP("", "", "it"); !ok {
 		t.Error("default-project template gone after deleting p-b's")
+	}
+}
+
+func TestRestoreKeepsProject(t *testing.T) {
+	bg := context.Background()
+	pb := scope.WithProject(bg, "p-b")
+	src := newTestMock()
+
+	if _, err := src.RunInstances(bg, driver.InstanceConfig{ImageID: "img"}, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := src.CreateVolume(pb, driver.VolumeConfig{Size: 10}); err != nil {
+		t.Fatal(err)
+	}
+
+	seg, err := snapshottest.Take(bg, src, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst := newTestMock()
+	if err := dst.Restore(bg, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]struct {
+		ctx         context.Context
+		insts, vols int
+	}{"default project": {bg, 1, 0}, "p-b": {pb, 0, 1}} {
+		insts, _ := dst.DescribeInstances(want.ctx, nil, nil)
+		vols, _ := dst.DescribeVolumes(want.ctx, nil)
+
+		if len(insts) != want.insts || len(vols) != want.vols {
+			t.Errorf("%s: %d instances and %d volumes, want %d and %d", name, len(insts), len(vols), want.insts, want.vols)
+		}
 	}
 }

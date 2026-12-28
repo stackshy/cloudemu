@@ -1,9 +1,11 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -211,5 +213,49 @@ func TestEngineSetConcurrentCallsAndClose(t *testing.T) {
 
 	if got := rec.Count("database.Provision") + failed; got != 64 {
 		t.Fatalf("%d calls reached the engine or failed, want 64", got)
+	}
+}
+
+// failingCache is a CacheEngine whose Close fails.
+type failingCache struct {
+	*enginetest.Cache
+	err error
+}
+
+func (e failingCache) Close() error { return e.err }
+
+// An engine that fails to close is reported and does not keep the others open.
+// An engine without a Close is left alone.
+func TestEngineCloseErrorReported(t *testing.T) {
+	var (
+		rec enginetest.Recorder
+		out bytes.Buffer
+	)
+
+	failed := errors.New("teardown failed")
+	app := newTestApp(t, Config{
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Engines: Engines{
+			Cache: failingCache{rec.Cache(), failed}, Database: newHeldDatabase(nil), Function: rec.Function(), Compute: rec.Compute(),
+		},
+		Out: &out,
+	})
+
+	if err := app.engines.closeEngines(); !errors.Is(err, failed) {
+		t.Fatalf("closeEngines = %v, want %v", err, failed)
+	}
+
+	app.closeEngines(t.Context(), app.providerSet.engineSet)
+
+	if !strings.Contains(out.String(), "warning: closing engines: ") || !strings.Contains(out.String(), failed.Error()) {
+		t.Errorf("output = %q, want a warning with the engine's error", out.String())
+	}
+
+	for _, call := range []string{"function.Close", "compute.Close"} {
+		if n := rec.Count(call); n != 2 {
+			t.Errorf("%s ran %d times in 2 closes", call, n)
+		}
 	}
 }

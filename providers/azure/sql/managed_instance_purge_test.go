@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -46,5 +48,32 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 
 	if _, err := m.GetManagedDatabase(ctx, "mi-gone", "db1"); err == nil {
 		t.Error("managed database of a purged instance survived")
+	}
+}
+
+// A restored managed instance keeps its scope, so deleting its resource group
+// still takes it.
+func TestPurgeRestoredManagedInstance(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	in := scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}
+
+	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "mi", SubnetID: subnetIn("rg1"), Scope: in})
+	requireNoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, seg))
+
+	mi, err := dst.GetManagedInstance(ctx, "mi")
+	requireNoError(t, err)
+	assertEqual(t, in, mi.Scope)
+
+	requireNoError(t, dst.Purge(ctx, in))
+
+	if _, err := dst.GetManagedInstance(ctx, "mi"); err == nil {
+		t.Error("restored instance survived its group's purge")
 	}
 }

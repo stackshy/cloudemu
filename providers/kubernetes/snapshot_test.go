@@ -471,3 +471,27 @@ func TestMintOAuthTokenPublishesUser(t *testing.T) {
 		t.Error("no ADDED watch event for the minted user")
 	}
 }
+
+// Each namespace of a restored OpenShift cluster has its project, or `oc get
+// projects` would stay empty.
+func TestRestoreKeepsProjects(t *testing.T) {
+	src := NewAPIServer()
+	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := NewAPIServer()
+	if err := dst.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	projects := dst.Lookup(uid).reg.getStore(apiGroupOSProject, "v1", "projects")
+	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
+		if _, ok := projects.items[objKey("", name)]; !ok {
+			t.Errorf("restored cluster has no project for namespace %q", name)
+		}
+	}
+}
