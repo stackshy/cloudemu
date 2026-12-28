@@ -5,7 +5,7 @@ CloudEmu emulates more than 200 cloud services. This page helps you find yours, 
 - **Is my API call there?** Look in the [coverage pages](coverage/README.md). They list every service and operation, and they're generated from the code.
 - **Is it enough for my test?** Look in [what isn't real](#what-isnt-real) and [service by service](#service-by-service) below.
 
-Kubernetes and OCI have [their](kubernetes.md) [own](oci-services.md) pages.
+[Kubernetes](kubernetes.md) and [Oracle Cloud](oci-services.md) have their own pages.
 
 <a id="master-table"></a>
 

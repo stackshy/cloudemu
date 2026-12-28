@@ -32,8 +32,9 @@
 - [Standalone server](docs/standalone-server.md): run cloudemu as a local dev cloud via `cloudemu serve` or the Docker image — the "point any app in any language at it" mode.
 - [Getting started](docs/getting-started.md): run cloudemu locally and point an app at it in five minutes.
 - [Architecture](docs/architecture.md): the three-layer design (driver interfaces → interceptors → provider backends) how a call travels, and where a change goes.
-- [SDK-compat server](docs/sdk-server.md): per-handler wire-protocol details and limitations.
-- [Services](docs/services.md): prose per-service capability reference.
+- [Inside a Go test](docs/sdk-server.md): real SDK clients against an in-process server.
+- [Services](docs/services.md): the common services and where they differ from the real cloud.
+- [Kubernetes](docs/kubernetes.md) and [Oracle Cloud](docs/oci-services.md).
 - [Integration](docs/integration.md): wiring cloudemu into an existing app and test suite.
 
 ## Behavior & features

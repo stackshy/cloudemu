@@ -78,7 +78,7 @@ If the Docker image does not start on Apple Silicon, add `--platform linux/amd64
 
 Your app keeps its code. You only tell its SDK where to send the calls, and any credentials will do.
 
-For AWS, that is an environment variable. Current AWS SDKs, the AWS CLI and the Terraform AWS provider all read it:
+For AWS, that is an environment variable. Current AWS SDKs and the AWS CLI read it by themselves (for Terraform, see below):
 
 ```sh
 export AWS_ENDPOINT_URL=http://127.0.0.1:4566

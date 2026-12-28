@@ -15,6 +15,8 @@ New here? Start with [Getting started](getting-started.md). It takes a few minut
 **See what it can do**
 
 - [Services](services.md): the common services, and where they differ from the real cloud
+- [Kubernetes](kubernetes.md): clusters you can deploy to with `kubectl` and Helm
+- [Oracle Cloud](oci-services.md): what the OCI services do
 - [All operations](coverage/README.md): the full list, made from the code
 - [Features](features.md): metrics, alarms, permissions, costs and more
 - [Service integrations](service-integrations.md): an S3 upload that starts a Lambda, and what else reaches what
