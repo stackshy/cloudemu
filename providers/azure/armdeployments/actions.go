@@ -105,9 +105,15 @@ func (m *Mock) deployment(sub, rg, name string) (*driver.Deployment, error) {
 	return d, nil
 }
 
-func fillOperations(d *driver.Deployment) {
+// view returns a copy of a stored deployment, with the default of what its
+// operations did.
+func view(stored *driver.Deployment) driver.Deployment {
+	d := stored.Clone()
+
 	for i := range d.Operations {
 		op := &d.Operations[i]
 		op.ProvisioningOperation = cmp.Or(op.ProvisioningOperation, provisioningCreate)
 	}
+
+	return d
 }

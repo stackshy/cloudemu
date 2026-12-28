@@ -67,6 +67,10 @@ func TestCancelAndOperations(t *testing.T) {
 		t.Errorf("operation = %+v, %v, want a Create", op, err)
 	}
 
+	if d, ok := m.store.Get(key("s", "rg", "d")); !ok || d.Operations[0].ProvisioningOperation != "" {
+		t.Errorf("the default is stored, so an old state would change when it is restored: %+v", d.Operations)
+	}
+
 	_, _, err = m.GetDeploymentOperation(ctx, "s", "rg", "d", "ghost")
 	wantReason(t, err, driver.ReasonOperationNotFound)
 }

@@ -53,12 +53,9 @@ func (m *Mock) CreateOrUpdateDeployment(_ context.Context, d *driver.Deployment)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	stored := d.Clone()
-	fillOperations(&stored)
-
 	k := key(d.Subscription, d.ResourceGroup, d.Name)
 	existed = m.store.Has(k)
-	m.store.Set(k, stored)
+	m.store.Set(k, d.Clone())
 
 	return existed, nil
 }
@@ -77,9 +74,9 @@ func (m *Mock) Recorded(sub, rg, name string) (*driver.Deployment, bool) {
 		return nil, false
 	}
 
-	d = d.Clone()
+	out := view(&d)
 
-	return &d, true
+	return &out, true
 }
 
 // DeleteDeployment removes a deployment, reporting whether it existed.
@@ -101,7 +98,8 @@ func (m *Mock) ListDeployments(_ context.Context, sub, rg string) ([]driver.Depl
 
 	for k := range all {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, all[k].Clone())
+			d := all[k]
+			out = append(out, view(&d))
 		}
 	}
 
