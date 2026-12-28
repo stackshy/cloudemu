@@ -113,16 +113,8 @@ func asPutObject(r *http.Request, fields map[string]string, file []byte) *http.R
 		redirect: fields["success_action_redirect"], status: fields["success_action_status"],
 	})
 
-	switch {
-	case fields["x-amz-signature"] != "" || fields["x-amz-credential"] != "":
-		ctx = sigv4.WithPostPolicy(ctx, &sigv4.PostPolicy{
-			Policy: policy, Credential: fields["x-amz-credential"],
-			Date: fields["x-amz-date"], Signature: fields["x-amz-signature"],
-		})
-	case fields["awsaccesskeyid"] != "":
-		ctx = sigv4.WithPostPolicy(ctx, &sigv4.PostPolicy{
-			Policy: policy, AccessKeyID: fields["awsaccesskeyid"], Signature: fields["signature"],
-		})
+	if signed := postPolicy(fields, policy); signed != nil {
+		ctx = sigv4.WithPostPolicy(ctx, signed)
 	}
 
 	out := r.Clone(ctx)
@@ -159,6 +151,22 @@ func asPutObject(r *http.Request, fields map[string]string, file []byte) *http.R
 	}
 
 	return out
+}
+
+// postPolicy returns the signed policy of a form, in either signature version, or
+// nil for a form that names no signer.
+func postPolicy(fields map[string]string, policy string) *sigv4.PostPolicy {
+	switch {
+	case fields["x-amz-signature"] != "" || fields["x-amz-credential"] != "":
+		return &sigv4.PostPolicy{
+			Policy: policy, Credential: fields["x-amz-credential"],
+			Date: fields["x-amz-date"], Signature: fields["x-amz-signature"],
+		}
+	case fields["awsaccesskeyid"] != "":
+		return &sigv4.PostPolicy{Policy: policy, AccessKeyID: fields["awsaccesskeyid"], Signature: fields["signature"]}
+	}
+
+	return nil
 }
 
 // postHeader reports whether a form field is a header of PutObject. A field
