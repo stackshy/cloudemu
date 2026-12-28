@@ -79,8 +79,6 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
-	prev, replaced := h.objectResourceForEvent(r, bucket, key, nil)
-
 	info, err := h.softDelete.RestoreObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(r.URL.Query()))
 	if err != nil {
 		writeErr(w, err)
@@ -90,5 +88,4 @@ func (h *Handler) restoreObject(w http.ResponseWriter, r *http.Request, bucket, 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
 	writeResource(w, r, resource)
-	h.emitWritten(r, bucket, &resource, &prev, replaced)
 }

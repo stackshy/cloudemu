@@ -49,6 +49,7 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	functions  FunctionInvoker
 	cloudRun   CloudRunInvoker
+	transport  TransportPublisher
 	httpClient outbound.Client
 	// deliveries runs the HTTP endpoint deliveries of published events; Close
 	// and Restore stop them.

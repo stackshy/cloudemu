@@ -31,8 +31,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -152,30 +152,13 @@ type Handler struct {
 	settings   settingsStore
 	keys       keyVerifier
 
-	// publisher emits object-change events to Pub/Sub for matching bucket
-	// notification configs. Nil (the default) makes object events a no-op, so
-	// object writes/deletes still succeed without Pub/Sub wired.
-	publisher TopicPublisher
-
-	// clock stamps a notification's eventTime.
-	clock config.Clock
-
-	// functionInvoker delivers an object-change event directly to every gen2
-	// Cloud Function whose Cloud Storage eventTrigger is bound to the bucket,
-	// the Eventarc-backed delivery a real gen2 storage trigger uses, independent
-	// of the legacy notificationConfig -> Pub/Sub -> function chain publisher
-	// drives above. Nil (the default) makes gen2 storage-trigger delivery a
-	// no-op, so object writes/deletes still succeed without it wired.
-	functionInvoker FunctionInvoker
-
 	// resumable is the optional capability holding resumable upload sessions;
 	// nil makes the resumable endpoints report not-implemented.
 	resumable storagedriver.ResumableUploads
 }
 
-// New returns a GCS handler backed by b. clock stamps notification event
-// times.
-func New(b storagedriver.Bucket, clock config.Clock) *Handler {
+// New returns a GCS handler backed by b.
+func New(b storagedriver.Bucket) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
 	lifecycle, _ := b.(lifecycleRawStore)
 	iamCfg, _ := b.(iamConfigStore)
@@ -199,7 +182,6 @@ func New(b storagedriver.Bucket, clock config.Clock) *Handler {
 		keys:       keys,
 
 		bucket:    b,
-		clock:     clock,
 		ext:       ext,
 		lifecycle: lifecycle,
 		iamCfg:    iamCfg,
@@ -295,7 +277,7 @@ func isVersionToken(seg string) bool {
 
 // ServeHTTP routes the request based on URL path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(withDeliveryDepth(r))
+	r = r.WithContext(eventContext(r))
 	r = fromDownloadPath(r)
 
 	if rest, ok := uploadPath(r.URL.Path); ok {
@@ -1290,8 +1272,6 @@ func (h *Handler) storeObject(
 		err  error
 	)
 
-	prev, replaced := h.objectResourceForEvent(r, bucket, name, nil)
-
 	if h.ext != nil {
 		info, err = h.ext.PutObjectGCS(r.Context(), bucket, name, data, contentType, metadata, attrs, pre)
 		if err != nil {
@@ -1314,8 +1294,6 @@ func (h *Handler) storeObject(
 	h.withObjectACL(r, &resource)
 	showHashes(&resource, info)
 	writeResource(w, r, resource)
-
-	h.emitWritten(r, bucket, &resource, &prev, replaced)
 }
 
 func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, name string) {
@@ -1495,7 +1473,6 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
 	writeResource(w, r, resource)
-	h.emitObjectEvent(r, bucket, &resource, eventTypeObjectMetadataUpdate, nil)
 }
 
 func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1727,10 +1704,6 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 	q := r.URL.Query()
 	gen := parseGeneration(q)
 
-	// Capture the object resource for the OBJECT_DELETE event before it is
-	// removed (best-effort: skip the event when it can't be read).
-	deletedRes, haveRes := h.objectResourceForEvent(r, bucket, key, gen)
-
 	if h.ext != nil {
 		if err := h.ext.DeleteObjectGCS(r.Context(), bucket, key, gen, parsePrecondition(q)); err != nil {
 			writeErr(w, err)
@@ -1742,29 +1715,6 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 	}
 
 	w.WriteHeader(http.StatusNoContent)
-
-	if !haveRes {
-		return
-	}
-
-	event := eventTypeObjectDelete
-	if gen == nil && h.versioningEnabled(r.Context(), bucket) {
-		event = eventTypeObjectArchive
-	}
-
-	h.emitObjectEvent(r, bucket, &deletedRes, event, nil)
-}
-
-// objectResourceForEvent reads the object's current metadata as an
-// objectResource for a notification event, returning ok=false when it can't be
-// read (a missing object or a driver without head support).
-func (h *Handler) objectResourceForEvent(r *http.Request, bucket, key string, gen *int64) (objectResource, bool) {
-	info, err := h.headObject(r, bucket, key, gen)
-	if err != nil || info == nil {
-		return objectResource{}, false
-	}
-
-	return toObjectResource(info, bucket, r), true
 }
 
 // directMedia handles direct /{bucket}/{object} URLs for media download.
@@ -1807,87 +1757,23 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 }
 
 func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
-	generation := info.Generation
-	if generation == 0 {
-		generation = 1
-	}
-
-	metageneration := info.Metageneration
-	if metageneration == 0 {
-		metageneration = 1
-	}
-
-	genStr := strconv.FormatInt(generation, 10)
-
-	storageClass := info.StorageClass
-	if storageClass == "" {
-		storageClass = defaultStorageClass
-	}
-
-	// timeCreated is fixed at first write; updated advances on overwrite or a
-	// metadata patch. Providers that don't track a distinct creation time leave
-	// Created empty, so fall back to LastModified.
-	created := info.Created
-	if created == "" {
-		created = info.LastModified
-	}
-
-	res := objectResource{
-		Kind:                    "storage#object",
-		ID:                      bucket + "/" + info.Key + "/" + genStr,
-		Name:                    info.Key,
-		Bucket:                  bucket,
-		Generation:              genStr,
-		Metageneration:          strconv.FormatInt(metageneration, 10),
-		ContentType:             info.ContentType,
-		Size:                    strconv.FormatInt(info.Size, 10),
-		MD5Hash:                 info.MD5,
-		CRC32C:                  info.CRC32C,
-		ETag:                    info.ETag,
-		StorageClass:            storageClass,
-		CacheControl:            info.CacheControl,
-		ContentEncoding:         info.ContentEncoding,
-		ContentDisposition:      info.ContentDisposition,
-		ContentLanguage:         info.ContentLanguage,
-		TimeCreated:             created,
-		Updated:                 info.LastModified,
-		TimeDeleted:             info.Deleted,
-		Metadata:                info.Metadata,
-		TemporaryHold:           info.TemporaryHold,
-		EventBasedHold:          info.EventBasedHold,
-		RetentionExpirationTime: info.RetentionExpiration,
-		SelfLink:                selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key),
-		MediaLink:               selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key+"?alt=media"),
-		ComponentCount:          info.ComponentCount,
-		SoftDeleteTime:          info.SoftDeleteTime,
-		HardDeleteTime:          info.HardDeleteTime,
-	}
-
-	if info.RetentionMode != "" {
-		res.Retention = &retentionConfig{Mode: info.RetentionMode, RetainUntilTime: info.RetainUntilTime}
-	}
-
-	// Hashes of a customer-encrypted object are only shown to a request that
-	// carries the key (showHashes).
-	if info.CustomerKeySHA256 != "" {
-		res.CustomerEncryption = &customerEncryption{EncryptionAlgorithm: encryptionAES256, KeySha256: info.CustomerKeySHA256}
-		res.MD5Hash, res.CRC32C = "", ""
-	}
-
-	return res
+	return objectResource{Resource: gcsobject.New(info, bucket, baseURL(r))}
 }
 
 func toObjectResourceFromInfo(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
 	return toObjectResource(info, bucket, r)
 }
 
-func selfLink(r *http.Request, suffix string) string {
+func selfLink(r *http.Request, suffix string) string { return baseURL(r) + suffix }
+
+// baseURL is the scheme and host the caller used.
+func baseURL(r *http.Request) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
 	}
 
-	return scheme + "://" + r.Host + suffix
+	return scheme + "://" + r.Host
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -1935,20 +1821,20 @@ func extractBoundary(ct string) string {
 
 // uploadMetadata is the JSON metadata part of a multipart upload.
 type uploadMetadata struct {
-	Name               string            `json:"name"`
-	ContentType        string            `json:"contentType,omitempty"`
-	CacheControl       string            `json:"cacheControl,omitempty"`
-	ContentEncoding    string            `json:"contentEncoding,omitempty"`
-	ContentDisposition string            `json:"contentDisposition,omitempty"`
-	ContentLanguage    string            `json:"contentLanguage,omitempty"`
-	StorageClass       string            `json:"storageClass,omitempty"`
-	Metadata           map[string]string `json:"metadata,omitempty"`
-	ACL                []aclResource     `json:"acl,omitempty"`
-	MD5Hash            string            `json:"md5Hash,omitempty"`
-	CRC32C             string            `json:"crc32c,omitempty"`
-	Retention          *retentionConfig  `json:"retention,omitempty"`
-	TemporaryHold      bool              `json:"temporaryHold,omitempty"`
-	EventBasedHold     *bool             `json:"eventBasedHold,omitempty"`
+	Name               string               `json:"name"`
+	ContentType        string               `json:"contentType,omitempty"`
+	CacheControl       string               `json:"cacheControl,omitempty"`
+	ContentEncoding    string               `json:"contentEncoding,omitempty"`
+	ContentDisposition string               `json:"contentDisposition,omitempty"`
+	ContentLanguage    string               `json:"contentLanguage,omitempty"`
+	StorageClass       string               `json:"storageClass,omitempty"`
+	Metadata           map[string]string    `json:"metadata,omitempty"`
+	ACL                []aclResource        `json:"acl,omitempty"`
+	MD5Hash            string               `json:"md5Hash,omitempty"`
+	CRC32C             string               `json:"crc32c,omitempty"`
+	Retention          *gcsobject.Retention `json:"retention,omitempty"`
+	TemporaryHold      bool                 `json:"temporaryHold,omitempty"`
+	EventBasedHold     *bool                `json:"eventBasedHold,omitempty"`
 }
 
 // parseMultipart extracts metadata, payload, and payload content-type from a

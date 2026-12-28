@@ -20,6 +20,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // gen2FnParent is the v2 Cloud Functions parent every test below deploys
@@ -233,7 +234,7 @@ func TestGen2FunctionDoesNotFireAfterDelete(t *testing.T) {
 // Streams -> Lambda write-back regression tests. It wires the pubsub and
 // cloudfunctions wire handlers directly (rather than through
 // newServerWithFunctions) so the handler can drive the recursive publish
-// in-process through the exact same PublishToTopic entrypoint GCS
+// in-process through the exact same PublishEvent entrypoint GCS
 // object-change notifications use, keeping ctx (and its recursion depth)
 // flowing on one goroutine's call stack, the scenario the guard exists for.
 func TestGen2PubsubTriggerRecursionBounded(t *testing.T) {
@@ -241,7 +242,6 @@ func TestGen2PubsubTriggerRecursionBounded(t *testing.T) {
 
 	psHandler := pubsub.New(cloud.PubSub, "")
 	cfHandler := cloudfunctions.New(cloud.CloudFunctions)
-	psHandler.SetFunctionInvoker(cfHandler)
 
 	srv := httptest.NewServer(server.MustNew(servetest.OpenGates("gcp"), cfHandler, psHandler))
 	t.Cleanup(srv.Close)
@@ -261,12 +261,12 @@ func TestGen2PubsubTriggerRecursionBounded(t *testing.T) {
 		invocations++
 		mu.Unlock()
 
-		psHandler.PublishToTopic(ctx, project, "loopback", []byte("again"), nil)
+		cloud.PubSub.PublishEvent(ctx, project, "loopback", &mqdriver.PubSubMessage{Data: "again"})
 
 		return nil, nil
 	})
 
-	psHandler.PublishToTopic(context.Background(), project, "loopback", []byte("start"), nil)
+	cloud.PubSub.PublishEvent(context.Background(), project, "loopback", &mqdriver.PubSubMessage{Data: "start"})
 
 	mu.Lock()
 	got := invocations

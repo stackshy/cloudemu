@@ -80,14 +80,17 @@ func (m *Mock) retire(bkt *bucketMeta, key string, replaced *gcsObject, now stri
 }
 
 // replaceObject makes obj the live generation of its key and retires the one it
-// replaced. The caller holds the object.
-func (m *Mock) replaceObject(ctx context.Context, bkt *bucketMeta, obj, replaced *gcsObject, now string) {
+// replaced. It returns the events of the write. The caller holds the object.
+func (m *Mock) replaceObject(ctx context.Context, bkt *bucketMeta, obj, replaced *gcsObject, now string) []objectChange {
 	unlock := m.lockWrites(bkt.Name)
+	previous, _ := bkt.objects.Get(obj.Key)
 	gone := m.retire(bkt, obj.Key, replaced, now)
 	bkt.objects.Set(obj.Key, obj)
 	unlock()
 
 	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
+
+	return m.written(bkt, obj, previous)
 }
 
 // deleteLive removes the live generation obj for good. A bucket with a soft

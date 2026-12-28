@@ -293,6 +293,16 @@ func New(opts ...config.Option) *Provider {
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
 	p.Eventarc.SetFunctionInvoker(p.CloudFunctions.Mock)
 	p.Eventarc.SetCloudRunInvoker(p.CloudRun.Mock)
+	// An object change publishes to the topics of the bucket's notification
+	// configs and reaches the storage triggers of functions and Eventarc.
+	p.GCS.SetEventPublisher(p.PubSub.Mock)
+	p.GCS.SetEventReceivers(p.CloudFunctions.Mock, p.Eventarc.Mock)
+	// Pub/Sub carries the events of Eventarc triggers, and a publish invokes the
+	// functions with a trigger on the topic.
+	p.Eventarc.SetTransportPublisher(p.PubSub.Mock)
+	p.PubSub.SetTriggerDeliverer(p.Eventarc.Mock)
+	p.PubSub.SetFunctionInvoker(p.CloudFunctions.Mock)
+	p.CloudMonitoring.SetPubSubPublisher(p.PubSub.Mock)
 	p.CloudRun.SetSecretSource(p.SecretManager.Mock)
 	// A 2nd gen function is served by a Cloud Run service of its own, so a
 	// request to that service runs the function.

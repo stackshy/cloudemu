@@ -41,8 +41,6 @@ func (h *Handler) copyObject(
 		return
 	}
 
-	prev, replaced := h.objectResourceForEvent(r, req.DstBucket, req.DstKey, nil)
-
 	res, err := h.rewriter.RewriteObjectGCS(r.Context(), req)
 	if err != nil {
 		writeErr(w, err)
@@ -54,14 +52,13 @@ func (h *Handler) copyObject(
 		return
 	}
 
-	h.finishCopy(w, r, req, res, rewrite, &prev, replaced)
+	h.finishCopy(w, r, req, res, rewrite)
 }
 
-// finishCopy applies the destination ACL, answers with the new object and
-// emits its events.
+// finishCopy applies the destination ACL, answers with the new object.
 func (h *Handler) finishCopy(
 	w http.ResponseWriter, r *http.Request, req *storagedriver.GCSRewriteRequest,
-	res *storagedriver.GCSRewriteResult, rewrite bool, prev *objectResource, replaced bool,
+	res *storagedriver.GCSRewriteResult, rewrite bool,
 ) {
 	t := aclTarget{bucket: req.DstBucket, scope: aclScopeObject, object: req.DstKey}
 	if aclErr := h.applyACLRequest(r.Context(), t, r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
@@ -81,8 +78,6 @@ func (h *Handler) finishCopy(
 	} else {
 		writeJSON(w, http.StatusOK, resource)
 	}
-
-	h.emitWritten(r, req.DstBucket, &resource, prev, replaced)
 }
 
 // rewriteResponse builds the storage#rewriteResponse body; resource is nil
