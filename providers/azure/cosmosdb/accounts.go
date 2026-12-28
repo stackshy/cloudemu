@@ -112,9 +112,10 @@ func (m *Mock) RegenerateAccountKey(ctx context.Context, name, kind string) erro
 		maps.Copy(next, cur.KeyVersions)
 		next[role]++
 
-		cur.KeyVersions = next
+		updated := cur
+		updated.KeyVersions = next
 
-		return cur
+		return updated
 	})
 
 	return err

@@ -320,6 +320,7 @@ func (m *Mock) SetBucketAttributes(name string, attrs driver.AccountAttributes) 
 const (
 	defaultAccountLocation = "eastus"
 	defaultAccountSKU      = "Standard_LRS"
+	defaultAccountKind     = "StorageV2"
 )
 
 // BucketAttributes implements the storage BucketAttributes optional capability,
@@ -328,7 +329,7 @@ const (
 func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.AccountAttributes, error) {
 	a, ok := m.bucketAttrs.Get(bucket)
 	if !ok {
-		return driver.AccountAttributes{SKU: defaultAccountSKU, Kind: "StorageV2", AccessTier: accessTierHot, Location: defaultAccountLocation}, nil
+		return driver.AccountAttributes{SKU: defaultAccountSKU, Kind: defaultAccountKind, AccessTier: accessTierHot, Location: defaultAccountLocation}, nil
 	}
 
 	if a.SKU == "" {
@@ -336,7 +337,7 @@ func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.Accoun
 	}
 
 	if a.Kind == "" {
-		a.Kind = "StorageV2"
+		a.Kind = defaultAccountKind
 	}
 
 	if a.AccessTier == "" {
@@ -358,7 +359,7 @@ func (m *Mock) BucketAttributes(_ context.Context, bucket string) (driver.Accoun
 func (m *Mock) UpdateBucketAttributes(
 	_ context.Context, name string, fn func(driver.AccountAttributes) driver.AccountAttributes,
 ) (driver.AccountAttributes, error) {
-	m.bucketAttrs.SetIfAbsent(name, driver.AccountAttributes{SKU: defaultAccountSKU, Kind: "StorageV2", AccessTier: accessTierHot})
+	m.bucketAttrs.SetIfAbsent(name, driver.AccountAttributes{SKU: defaultAccountSKU, Kind: defaultAccountKind, AccessTier: accessTierHot})
 
 	var updated driver.AccountAttributes
 

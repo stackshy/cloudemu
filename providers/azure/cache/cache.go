@@ -307,7 +307,9 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		if !cd.info.Scope.Matches(filter) {
 			continue
 		}
-		caches = append(caches, withDefaults(cd.info))
+
+		info := withDefaults(cd.info)
+		caches = append(caches, info)
 	}
 
 	return caches, nil
