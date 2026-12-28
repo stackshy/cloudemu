@@ -1,0 +1,47 @@
+package s3
+
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+// globalEndpointRegion is the region whose endpoint creates buckets anywhere.
+const globalEndpointRegion = "us-east-1"
+
+var _ driver.AccountBuckets = (*Mock)(nil)
+
+// ListAccountBuckets implements driver.AccountBuckets.
+func (m *Mock) ListAccountBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
+	if m.bucketNames == nil {
+		return m.ListBuckets(ctx)
+	}
+
+	return m.bucketNames.list(), nil
+}
+
+// BucketInOtherRegion implements driver.AccountBuckets.
+func (m *Mock) BucketInOtherRegion(_ context.Context, name string) (string, error) {
+	if m.buckets.Has(name) {
+		return "", nil
+	}
+
+	b, ok := m.bucketNames.find(name)
+	if !ok || b.Region == m.opts.Region {
+		return "", nil
+	}
+
+	return b.Region, nil
+}
+
+// checkLocationConstraint refuses a LocationConstraint for another region. Only
+// the endpoint of us-east-1 creates buckets elsewhere.
+func (m *Mock) checkLocationConstraint(constraint string) error {
+	if constraint == "" || constraint == m.opts.Region || m.opts.Region == globalEndpointRegion {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.InvalidArgument, "IllegalLocationConstraintException",
+		"The %s location constraint is incompatible for the region specific endpoint this request was sent to.", constraint)
+}

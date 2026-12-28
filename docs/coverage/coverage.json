@@ -25028,6 +25028,20 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountBuckets",
+        "doc": "AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a",
+        "operations": [
+          {
+            "name": "BucketInOtherRegion",
+            "doc": "BucketInOtherRegion returns the region that serves the bucket, or \"\" when"
+          },
+          {
+            "name": "ListAccountBuckets",
+            "doc": "ListAccountBuckets lists the buckets of every region."
+          }
+        ]
+      },
+      {
         "name": "AccountEncryptionConfig",
         "doc": "AccountEncryptionConfig is an OPTIONAL Azure-specific capability,",
         "operations": [

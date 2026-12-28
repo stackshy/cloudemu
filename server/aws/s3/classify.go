@@ -475,5 +475,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	op, a := classify(r)
+	if h.inOtherRegion(w, r, op, &a) {
+		return
+	}
+
 	dispatchTable[op](h, w, r, &a)
 }

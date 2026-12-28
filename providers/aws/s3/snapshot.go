@@ -356,7 +356,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		// Re-claim the name in the shared cross-region namespace so a post-restore
 		// CreateBucket still sees restored names as taken. A nil reservation (the
 		// single-region library path) makes this a no-op.
-		m.bucketNames.reserve(name)
+		m.bucketNames.reserve(driver.BucketInfo{Name: name, Region: m.opts.Region, CreatedAt: bkt.CreatedAt})
 	}
 
 	return nil

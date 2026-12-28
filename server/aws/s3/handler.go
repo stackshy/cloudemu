@@ -90,12 +90,15 @@ type Handler struct {
 	// creator is set when the driver creates a bucket together with its
 	// CreateBucketConfiguration (region and tags) in one step.
 	creator driver.BucketCreator
+	// account is set when the driver knows the buckets of the other regions.
+	account driver.AccountBuckets
 }
 
 // New returns an S3 handler backed by b.
 func New(b driver.Bucket) *Handler {
 	h := &Handler{bucket: b}
 	h.versionTags, _ = b.(driver.ObjectVersionTagger)
+	h.account, _ = b.(driver.AccountBuckets)
 
 	if vb, ok := b.(driver.VersionedBucket); ok {
 		h.versioned = vb
@@ -210,7 +213,12 @@ func parsePath(path string) (bucket, key string) {
 }
 
 func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
-	buckets, err := h.bucket.ListBuckets(r.Context())
+	list := h.bucket.ListBuckets
+	if h.account != nil {
+		list = h.account.ListAccountBuckets
+	}
+
+	buckets, err := list(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return

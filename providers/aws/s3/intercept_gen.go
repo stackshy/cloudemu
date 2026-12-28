@@ -39,6 +39,19 @@ func (a *API) AbortMultipartUpload(ctx context.Context, bucket string, key strin
 		func(ctx context.Context) error { return a.Mock.AbortMultipartUpload(ctx, bucket, key, uploadID) })
 }
 
+func (a *API) BucketInOtherRegion(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BucketInOtherRegion(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "BucketInOtherRegion", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (string, error) { return a.Mock.BucketInOtherRegion(ctx, name) })
+}
+
 func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []driver.UploadPart) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -591,6 +604,19 @@ func (a *API) HeadObjectVersion(ctx context.Context, bucket string, key string, 
 		func(ctx context.Context) (*driver.ObjectInfo, error) {
 			return a.Mock.HeadObjectVersion(ctx, bucket, key, versionID)
 		})
+}
+
+func (a *API) ListAccountBuckets(ctx context.Context) ([]driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAccountBuckets(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListAccountBuckets", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.BucketInfo, error) { return a.Mock.ListAccountBuckets(ctx) })
 }
 
 func (a *API) ListBucketMetricsConfigurations(ctx context.Context, bucket string) ([]driver.MetricsConfiguration, error) {

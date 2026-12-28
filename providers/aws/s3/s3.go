@@ -371,7 +371,8 @@ func (m *Mock) CreateBucketInRegion(_ context.Context, name, region string) erro
 	// Enforce the global S3 name namespace: a name held in ANY region blocks the
 	// create with BucketAlreadyExists, matching real S3. Reserving before the
 	// local Set also guards two concurrent regions racing the same name.
-	if !m.bucketNames.reserve(name) {
+	createdAt := m.opts.Clock.Now().UTC().Format(s3TimeFormat)
+	if !m.bucketNames.reserve(driver.BucketInfo{Name: name, Region: m.opts.Region, CreatedAt: createdAt}) {
 		return cerrors.Newf(cerrors.AlreadyExists, "bucket %q already exists", name)
 	}
 
@@ -379,7 +380,7 @@ func (m *Mock) CreateBucketInRegion(_ context.Context, name, region string) erro
 		region = m.opts.Region
 	}
 
-	m.buckets.Set(name, newBucket(name, region, m.opts.Clock.Now().UTC().Format(s3TimeFormat)))
+	m.buckets.Set(name, newBucket(name, region, createdAt))
 
 	return nil
 }

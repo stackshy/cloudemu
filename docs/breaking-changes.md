@@ -53,6 +53,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - S3 `CompleteMultipartUpload` refuses a part list that is not in ascending order with `InvalidPartOrder`. Sort the parts by number.
 - A load balancer takes one listener per port. A second one gets `DuplicateListener`.
 - STS refuses a `DurationSeconds` below 900 or above the maximum with `ValidationError`.
+- S3 buckets are served by the region they were created in, as on AWS. A request for another region gets `PermanentRedirect` with the right one in `x-amz-bucket-region`, and a bucket created with a `LocationConstraint` is in that region. Use a client for the region of the bucket.
 - Revoking a security group rule that does not exist fails with `InvalidPermission.NotFound`, except in the default VPC.
 - CloudTrail also shows failed calls, with `errorCode` and `errorMessage`. Filter them out if you count events.
 

@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/aws/s3"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
@@ -145,12 +146,15 @@ func (s *RegionSet) Server() *server.Server { return s.server }
 // region the provider was configured with.
 func (s *RegionSet) Known(region string) bool { return region == s.home || awsregions.Known(region) }
 
+// bucketEndpointRegion is the region whose endpoint creates S3 buckets anywhere.
+const bucketEndpointRegion = "us-east-1"
+
 type addressedKey struct{}
 
 // address is a normalizer. It reads the region a request names, once, for the
 // router and the scope stage: the one in its credential scope or registry
 // Host, else the region of the API an unsigned execute-api request invokes,
-// else the default region. It builds nothing and does not trust the name yet.
+// else the default region. A bucket goes to the region it is created in. It builds nothing and does not trust the name yet.
 func (s *RegionSet) address(r *http.Request) *http.Request {
 	region := requestRegion(r)
 	if region == "" {
@@ -158,6 +162,13 @@ func (s *RegionSet) address(r *http.Request) *http.Request {
 
 		if apiID, _, ok := strings.Cut(r.Host, ".execute-api."); ok {
 			region = s.apiRegion(apiID)
+		}
+	}
+
+	// The us-east-1 endpoint creates a bucket in the region it is asked for.
+	if region == bucketEndpointRegion {
+		if bucket := s3.BucketRegion(r); bucket != "" && s.Known(bucket) {
+			region = bucket
 		}
 	}
 

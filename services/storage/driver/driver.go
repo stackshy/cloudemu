@@ -121,6 +121,16 @@ type BucketCreator interface {
 	CreateBucketWithOptions(ctx context.Context, name string, opts CreateBucketOptions) error
 }
 
+// AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a
+// driver that serves one region of an account with buckets in several.
+type AccountBuckets interface {
+	// ListAccountBuckets lists the buckets of every region.
+	ListAccountBuckets(ctx context.Context) ([]BucketInfo, error)
+	// BucketInOtherRegion returns the region that serves the bucket, or "" when
+	// it is this one or there is no such bucket.
+	BucketInOtherRegion(ctx context.Context, name string) (string, error)
+}
+
 // BucketInfo describes a storage bucket.
 type BucketInfo struct {
 	Name      string
