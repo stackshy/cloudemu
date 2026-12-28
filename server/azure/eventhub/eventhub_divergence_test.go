@@ -379,7 +379,7 @@ func TestSDKPremiumPartitionCountIsBounded(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	nsClient, err := armeventhub.NewNamespacesClient(subID, fakeCred{}, clientOpts(ts))
+	nsClient, err := armeventhub.NewNamespacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewNamespacesClient: %v", err)
 	}
@@ -396,7 +396,7 @@ func TestSDKPremiumPartitionCountIsBounded(t *testing.T) {
 		t.Fatalf("poll namespace create: %v", err)
 	}
 
-	ehClient, err := armeventhub.NewEventHubsClient(subID, fakeCred{}, clientOpts(ts))
+	ehClient, err := armeventhub.NewEventHubsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewEventHubsClient: %v", err)
 	}
