@@ -28,6 +28,8 @@ const (
 // reason and the code of the answer.
 const (
 	ReasonAuthorizationPermissionMismatch         = "AuthorizationPermissionMismatch"
+	ReasonAuthorizationResourceTypeMismatch       = "AuthorizationResourceTypeMismatch"
+	ReasonAuthorizationServiceMismatch            = "AuthorizationServiceMismatch"
 	ReasonBlobAlreadyExists                       = "BlobAlreadyExists"
 	ReasonCommandsInBatchActOnDifferentPartitions = "CommandsInBatchActOnDifferentPartitions"
 	ReasonContainerNotFound                       = "ContainerNotFound"
@@ -45,6 +47,7 @@ const (
 	ReasonMissingRequiredHeader                   = "MissingRequiredHeader"
 	ReasonOutOfRangeInput                         = "OutOfRangeInput"
 	ReasonOutOfRangeQueryParameterValue           = "OutOfRangeQueryParameterValue"
+	ReasonResourceNotFound                        = "ResourceNotFound"
 	ReasonTableAlreadyExists                      = "TableAlreadyExists"
 	ReasonTableNotFound                           = "TableNotFound"
 	ReasonUnsupportedHTTPVerb                     = "UnsupportedHttpVerb"
@@ -93,10 +96,13 @@ func Errors() wire.Table[Entry] {
 		},
 		http.StatusForbidden: {
 			ReasonAuthorizationPermissionMismatch,
+			ReasonAuthorizationResourceTypeMismatch,
+			ReasonAuthorizationServiceMismatch,
 		},
 		http.StatusNotFound: {
 			ReasonContainerNotFound,
 			ReasonMessageNotFound,
+			ReasonResourceNotFound,
 			ReasonTableNotFound,
 		},
 		http.StatusMethodNotAllowed: {

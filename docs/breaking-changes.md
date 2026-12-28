@@ -65,6 +65,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - What-If shows a resource it cannot read as `Unsupported`, where it said `Create`.
 - The Activity Log has a `Started` event and a `Succeeded` or `Failed` event for each write, and names operations after the innermost resource, such as `Microsoft.Network/virtualNetworks/subnets/write`. Adjust filters that count events or match names.
 - More kinds of resources show up in resource lists and in Resource Graph, so counts can go up.
+- A SAS token for a queue or a table is held to its permissions, its time window and its table, and one that names a stored access policy to the limits of that policy. A SAS token for a container or a queue cannot create or delete it. Sign one with the permissions you need, or use the account key.
 
 ### Google Cloud
 
@@ -90,6 +91,9 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 
 ### With `--enforce-auth`
 
+- **Azure Storage** takes the account keys and the SAS tokens signed with them. A wrong key or a changed SAS token gets 403 `AuthenticationFailed`. An Entra token has to be for `https://storage.azure.com`.
+- **Azure Key Vault and Cosmos DB** refuse an Entra token for another service, such as Resource Manager. Ask for one for `https://vault.azure.net` or `https://cosmos.azure.com`. Cosmos DB also takes its master keys.
+- **Azure Container Registry** takes only the access tokens it issued itself. The SDK gets one by itself. With `curl`, post your Entra token to `/oauth2/exchange` and the answer to `/oauth2/token`.
 - **OCI** needs requests signed with an API key that a user uploaded, or the admin token.
 - **Kubernetes** needs the token from the cluster's kubeconfig, or the admin token. For EKS and GKE, get a token the normal way, such as `aws eks get-token`; the fixed cluster token does not work there. Download old kubeconfigs again.
 - **ECR** takes the user `AWS` and the password from `GetAuthorizationToken`, which is valid for 12 hours. A SigV4 signature no longer works for the registry. The caller needs IAM permission for the ECR actions, such as `ecr:PutImage`.

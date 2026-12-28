@@ -48,6 +48,15 @@ AzureRegistryManager is the Azure-specific ACR management-plane surface,
 - `UpdateReplication`
 - `UpdateWebhook`
 
+### AzureRegistryTokens
+
+AzureRegistryTokens issues and checks the tokens of an Azure container registry: a
+
+- `IssueAccessToken`
+- `IssueRefreshToken`
+- `VerifyAccessToken`
+- `VerifyRefreshToken`: VerifyRefreshToken and VerifyAccessToken return who a token acts as. A
+
 ### AzureRepositoryWriter
 
 AzureRepositoryWriter is the Azure-specific ACR data-plane surface for

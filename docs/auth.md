@@ -76,6 +76,8 @@ The project must exist. `cloudemu-local` always does, and `--gcp-project` adds o
 
 `az login` with a service principal and the `azurerm` Terraform provider get their tokens from CloudEmu and keep working. A token must have the right audience, must not be expired and must name a principal. CloudEmu can't check its signature, because only Microsoft has that key.
 
+Keys work too. Blob, Queue and Table Storage take the account keys and the SAS tokens you sign with them. Cosmos DB takes its master keys and Event Grid its access keys. The container registry swaps your Entra token for its own, as the SDK does by itself.
+
 ## OCI: add an API key
 
 Create a user and upload the public half of your key with the admin token:
@@ -157,7 +159,11 @@ What isn't there: API keys (`?key=`), public objects (`allUsers`), user credenti
 
 ## Azure in detail
 
-The audience of a token can be Resource Manager, Graph, a data-plane host such as `https://storage.azure.com`, or CloudEmu's own address. The token endpoint sets it from the `scope` or `resource` you ask for.
+The audience of a token can be Resource Manager, Graph, a data-plane host such as `https://storage.azure.com`, or CloudEmu's own address. The token endpoint sets it from the `scope` or `resource` you ask for. Storage, Key Vault and Cosmos DB refuse a token for another service.
+
+A wrong account key or a changed SAS token gets a 403 `AuthenticationFailed`, and so does a request signed more than 15 minutes ago. Anyone can read a container with public access. In any other container a read without credentials answers 404.
+
+What isn't there: SAS tokens for Service Bus and Event Hubs, the `api-key` of AI Search and Azure OpenAI, user delegation SAS tokens, Cosmos DB resource tokens, and the admin user of a container registry. Use an Entra token there.
 
 Only the client credentials flow exists. Device code, authorize and logout answer `invalid_request`. The metadata, OpenID and token endpoints are open to everybody.
 

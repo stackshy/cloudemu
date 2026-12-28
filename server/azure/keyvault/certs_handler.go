@@ -68,11 +68,11 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 // Routes declares the certificate collections on a vault host and, on the bare host, under
 // the vault name.
 func (*CertsHandler) Routes() []server.Route {
-	return server.WithCodec(azurearm.DataPlane(errorTable("CertificateNotFound")), vaultRoutes(certsPrefix, deletedCertsPrefix))
+	return server.WithCodec(azurearm.DataPlane(errorTable("CertificateNotFound")).WithChallenge(challenge),
+		vaultRoutes(certsPrefix, deletedCertsPrefix))
 }
 
-// ServeHTTP answers the bearer challenge for unauthenticated requests, then
-// routes on the vault-stripped path and method.
+// ServeHTTP routes on the vault-stripped path and method.
 func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, kvPath := vaultScope(r)
 

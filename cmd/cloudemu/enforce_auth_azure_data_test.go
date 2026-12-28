@@ -47,22 +47,14 @@ func azureDataAuthRows() []serveRow {
 	auth := []servetest.Option{servetest.WithEnforceAuth("")}
 
 	return []serveRow{
-		{Name: "azure/auth/sharedkey", Opts: auth, Run: azureSharedKey,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `AuthenticationFailed`}},
-		{Name: "azure/auth/tampered-sas", Opts: auth, Run: azureTamperedSAS,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `AuthenticationFailed`}},
-		{Name: "azure/auth/anonymous-public-container", Opts: auth, Run: azureAnonymousPublic,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `status 401, want \[200\]`}},
-		{Name: "azure/auth/anonymous-private-container", Opts: auth, Run: azureAnonymousPrivate,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `status 401, want \[404\]`}},
-		{Name: "azure/auth/acr-exchange", Opts: auth, Run: azureRegistryExchange,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `oauth2/exchange`}},
-		{Name: "azure/auth/cosmos-master-key", Opts: auth, Run: azureCosmosMasterKey,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `RESPONSE 401`}},
-		{Name: "azure/auth/eventgrid-publish-key", Opts: auth, Run: azureEventGridKey,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `RESPONSE 401`}},
-		{Name: "azure/auth/key-vault-audience", Opts: auth, Run: azureVaultAudience,
-			Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `status 200, want 401`}},
+		{Name: "azure/auth/sharedkey", Opts: auth, Run: azureSharedKey},
+		{Name: "azure/auth/tampered-sas", Opts: auth, Run: azureTamperedSAS},
+		{Name: "azure/auth/anonymous-public-container", Opts: auth, Run: azureAnonymousPublic},
+		{Name: "azure/auth/anonymous-private-container", Opts: auth, Run: azureAnonymousPrivate},
+		{Name: "azure/auth/acr-exchange", Opts: auth, Run: azureRegistryExchange},
+		{Name: "azure/auth/cosmos-master-key", Opts: auth, Run: azureCosmosMasterKey},
+		{Name: "azure/auth/eventgrid-publish-key", Opts: auth, Run: azureEventGridKey},
+		{Name: "azure/auth/key-vault-audience", Opts: auth, Run: azureVaultAudience},
 	}
 }
 

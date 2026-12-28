@@ -105,7 +105,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	_, resolved := h.resolve(r)
+	_, resolved := h.Address(r)
 	path := strings.TrimPrefix(resolved, "/")
 
 	if path == "" {
@@ -127,14 +127,17 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurestorage.Table(errorTable()), []server.Route{
 		{
-			Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceTable)},
 			Owns:  azurearm.OutsideSubscriptions,
 		},
-		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
 	})
 }
+
+// AuthScheme is how the callers of the table service sign in.
+const AuthScheme server.AuthScheme = "azure-table"
 
 // storageService is the resource provider namespace of the service.
 const storageService = "Microsoft.Storage"
@@ -174,7 +177,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	azurearm.SetStorageRequestIDs(w, r)
 	w.Header().Set("Dataserviceversion", "3.0")
 
-	account, resolved := h.resolve(r)
+	account, resolved := h.Address(r)
 	path := strings.TrimPrefix(resolved, "/")
 
 	switch {

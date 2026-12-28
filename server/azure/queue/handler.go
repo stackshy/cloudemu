@@ -124,7 +124,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	_, path := h.resolve(r)
+	_, path := h.Address(r)
 	queue, sub, _ := parseQueuePath(path)
 	q := r.URL.Query()
 
@@ -149,14 +149,17 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
 		{
-			Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
 			Owns:  azurearm.OutsideSubscriptions,
 		},
-		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
 	})
 }
+
+// AuthScheme is how the callers of the queue service sign in.
+const AuthScheme server.AuthScheme = "azure-queue"
 
 // storageService is the resource provider namespace of the service.
 const storageService = "Microsoft.Storage"
@@ -192,7 +195,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
 	azurearm.SetStorageRequestIDs(w, r)
 
-	account, path := h.resolve(r)
+	account, path := h.Address(r)
 	queue, sub, msgID := parseQueuePath(path)
 	q := r.URL.Query()
 

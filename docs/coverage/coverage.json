@@ -7637,6 +7637,25 @@
         ]
       },
       {
+        "name": "AzureRegistryTokens",
+        "doc": "AzureRegistryTokens issues and checks the tokens of an Azure container registry: a",
+        "operations": [
+          {
+            "name": "IssueAccessToken"
+          },
+          {
+            "name": "IssueRefreshToken"
+          },
+          {
+            "name": "VerifyAccessToken"
+          },
+          {
+            "name": "VerifyRefreshToken",
+            "doc": "VerifyRefreshToken and VerifyAccessToken return who a token acts as. A"
+          }
+        ]
+      },
+      {
         "name": "AzureRepositoryWriter",
         "doc": "AzureRepositoryWriter is the Azure-specific ACR data-plane surface for",
         "operations": [

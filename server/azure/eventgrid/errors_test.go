@@ -70,7 +70,11 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 	pair("writeNamespaceNotFound", func(w http.ResponseWriter, r *http.Request) { writeNamespaceNotFound(w, new(nsPath)) })
 	pair("writeParentNotFound", func(w http.ResponseWriter, r *http.Request) { writeParentNotFound(w, "childType", "parentID") })
-	pair("writePublishUnauthorized", func(w http.ResponseWriter, r *http.Request) { writePublishUnauthorized(w) })
+	pair("writePublishUnauthorized", func(w http.ResponseWriter, r *http.Request) {
+		// The authenticate stage refuses the publisher through the route's codec.
+		NewPublishHandler(nil).Routes()[0].Codec.WriteError(w, r, cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
+			"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key."))
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

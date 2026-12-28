@@ -25,7 +25,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -229,6 +228,17 @@ func (h *Handler) hostAccount(r *http.Request) string {
 	return ""
 }
 
+// Address returns the account r is addressed to, "" for the default account, and
+// the path below it.
+func (h *Handler) Address(r *http.Request) (account, path string) {
+	account, path = h.splitAccount(r.URL.Path)
+	if account == "" {
+		account = h.hostAccount(r)
+	}
+
+	return account, path
+}
+
 // accountLister is the optional capability the shared database driver exposes to
 // enumerate the Cosmos databaseAccounts registered through the ARM control
 // plane (providers/azure/cosmosdb implements it; DynamoDB/Firestore don't).
@@ -264,7 +274,7 @@ func (h *Handler) isAccount(name string) bool {
 // registered, and "" otherwise. Only a request signed with the Cosmos auth
 // scheme counts, so blob paths that merely look similar are never claimed.
 func (h *Handler) unknownAccount(r *http.Request) string {
-	if !isCosmosAuth(r.Header.Get("Authorization")) {
+	if _, ok := azurearm.ParseCosmosToken(r); !ok {
 		return ""
 	}
 
@@ -278,20 +288,6 @@ func (h *Handler) unknownAccount(r *http.Request) string {
 	}
 
 	return ""
-}
-
-// isCosmosAuth reports whether an Authorization header uses the Cosmos token
-// format ("type=master|resource|aad&ver=1.0&sig=...", usually URL-encoded),
-// which no Storage client sends.
-func isCosmosAuth(auth string) bool {
-	if decoded, err := url.QueryUnescape(auth); err == nil {
-		auth = decoded
-	}
-
-	auth = strings.ToLower(auth)
-
-	return strings.HasPrefix(auth, "type=master&") || strings.HasPrefix(auth, "type=resource&") ||
-		strings.HasPrefix(auth, "type=aad&")
 }
 
 // claims returns true for the Cosmos data plane URLs we serve: the account
@@ -339,9 +335,13 @@ func isServedPath(rest string) bool {
 // shows only in stored state, so the data plane is a group the router asks.
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.JSONDataPlane(azurearm.CosmosErrors()), []server.Route{{
-		Service: armProvider, DataPlane: scope.DataPlaneCosmos, Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims,
+		Service: armProvider, DataPlane: scope.DataPlaneCosmos, Auth: AuthScheme,
+		Group: dataPlaneGroup, Owns: azurearm.OffStorageHost, Probe: h.claims,
 	}})
 }
+
+// AuthScheme is how the callers of the Cosmos DB data plane sign in.
+const AuthScheme server.AuthScheme = "azure-cosmos"
 
 // dataPlaneGroup is the route group of the Cosmos DB data plane.
 const dataPlaneGroup = "azure-cosmos-data-plane"
@@ -354,10 +354,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account, rest := h.splitAccount(r.URL.Path)
-	if account == "" {
-		account = h.hostAccount(r)
-	}
+	account, rest := h.Address(r)
 
 	if rest == "/" {
 		h.accountProperties(w, r)

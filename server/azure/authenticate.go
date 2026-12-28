@@ -44,7 +44,19 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, reason, "Request is missing a Bearer authentication token")
 	}
 
-	p, err := a.tokens.VerifyToken(token, r.Host)
+	return bearerContext(r, a.tokens, token, "")
+}
+
+// bearerContext checks token and returns the context of r with its caller. A
+// service with a resource of its own names it in audience: a token for another
+// Azure service is refused there. Such a token may also name the host the
+// request was sent to.
+func bearerContext(r *http.Request, tokens iamdriver.AzureTokens, token, audience string) (context.Context, error) {
+	p, err := tokens.VerifyToken(token, r.Host)
+	if err == nil && audience != "" {
+		err = checkAudience(tokens, token, audience, "https://"+r.Host)
+	}
+
 	if err != nil {
 		return nil, cerrors.NewReason(cerrors.Unauthenticated, azurestorage.ReasonBadToken, cerrors.Message(err))
 	}
@@ -52,6 +64,22 @@ func (a bearerAuthenticator) Authenticate(r *http.Request, _ *server.Call) (cont
 	ctx := authctx.WithAzurePrincipal(r.Context(), authctx.AzurePrincipal{ObjectID: p.ObjectID, AppID: p.AppID, TenantID: p.TenantID})
 
 	return authctx.WithCaller(ctx, callerOf(p.ObjectID, p.AppID)), nil
+}
+
+// checkAudience reports whether token is for one of the resources audiences,
+// with or without a slash at the end.
+func checkAudience(tokens iamdriver.AzureTokens, token string, audiences ...string) error {
+	var err error
+
+	for _, aud := range audiences {
+		for _, form := range []string{aud, aud + "/"} {
+			if _, err = tokens.VerifyTokenFor(token, form); err == nil {
+				return nil
+			}
+		}
+	}
+
+	return err
 }
 
 // callerOf is the caller behind a token: the signed-in user, or the
@@ -81,4 +109,17 @@ func bearerToken(r *http.Request) (string, bool) {
 	}
 
 	return token, true
+}
+
+// handlerAs returns the handler of c as a T, with the property overlay around
+// it taken off.
+func handlerAs[T any](c *server.Call) (h T, ok bool) {
+	inner := c.Handler
+	if o, wrapped := inner.(*overlayHandler); wrapped {
+		inner = o.Handler
+	}
+
+	h, ok = inner.(T)
+
+	return h, ok
 }

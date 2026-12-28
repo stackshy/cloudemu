@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -98,16 +99,31 @@ func (*NamespaceDataPlaneHandler) Routes() []server.Route {
 	}
 
 	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
-		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid, Auth: AuthScheme,
 		Match: server.Match{Hosts: hosts, Methods: []string{http.MethodPost}}, Owns: isNamespaceOp,
 	}})
+}
+
+// AccessKeys returns the access keys of namespace ns. checked is false when it
+// does not exist.
+func (h *NamespaceDataPlaneHandler) AccessKeys(ctx context.Context, ns string) (keys []string, checked bool, err error) {
+	k, err := h.queues.NamespaceKeysByName(ctx, ns)
+	if cerrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+
+	if err != nil {
+		return nil, true, err
+	}
+
+	return []string{k.Key1, k.Key2}, true, nil
 }
 
 func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ns := hostResource(r)
 	op, _ := parseNamespaceOp(r.URL.Path)
 
-	keys, err := h.queues.NamespaceKeysByName(r.Context(), ns)
+	_, err := h.queues.NamespaceKeysByName(r.Context(), ns)
 	if cerrors.IsNotFound(err) {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The namespace "+ns+" was not found."))
 		return
@@ -115,14 +131,6 @@ func (h *NamespaceDataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	if !publishAuthorized(r, []string{keys.Key1, keys.Key2}, time.Now()) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
-			"Request must contain one of the following authorization signature: Authorization: SharedAccessKey, "+
-				"Authorization: SharedAccessSignature, or a Microsoft Entra bearer token."))
-
 		return
 	}
 

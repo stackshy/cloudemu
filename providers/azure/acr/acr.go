@@ -72,6 +72,8 @@ type Mock struct {
 	registries   *memstore.Store[*registryData]
 	webhooks     *memstore.Store[*driver.AzureWebhook]
 	replications *memstore.Store[*driver.AzureReplication]
+	// signingKeys holds the key the registry tokens are signed with.
+	signingKeys *memstore.Store[[]byte]
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -115,6 +117,7 @@ func New(opts *config.Options) *Mock {
 		registries:   memstore.New[*registryData](counted),
 		webhooks:     memstore.New[*driver.AzureWebhook](counted),
 		replications: memstore.New[*driver.AzureReplication](counted),
+		signingKeys:  memstore.New[[]byte](counted),
 	}
 }
 

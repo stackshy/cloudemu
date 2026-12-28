@@ -232,7 +232,6 @@ func acrTokenRow() servetest.Case {
 
 	return servetest.Case{
 		Name: "azure/acr/refresh-token", EnforceAuth: true, Want: servetest.Observed{"catalog": "200"},
-		Gap: &servetest.Gap{Issues: []string{"D2"}, Symptom: `/oauth2/exchange: status 401`},
 		Create: func(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 			refresh, err := token(ctx, e, "/oauth2/exchange", "grant_type=access_token&access_token="+
 				azureJWT(armAudience, time.Now().Add(time.Hour)), "refresh_token")

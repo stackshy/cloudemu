@@ -1,6 +1,7 @@
-package eventgrid
+package azure
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -8,6 +9,14 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
+	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
@@ -20,12 +29,77 @@ const (
 	sharedKeyPrefix = "SharedAccessKey "
 )
 
+// eventGridKeys is a handler of an Event Grid endpoint, which knows the access
+// keys of the topic or namespace name. checked is false for a name without
+// keys: one that does not exist, or a backend that keeps none.
+type eventGridKeys interface {
+	AccessKeys(ctx context.Context, name string) (keys []string, checked bool, err error)
+}
+
+// eventGridAuthenticator checks the callers of an Event Grid endpoint: an access
+// key, a SAS token or an Entra token. Event Grid keys are checked with
+// authentication off too.
+type eventGridAuthenticator struct {
+	tokens    iamdriver.AzureTokens
+	dataPlane dataPlaneScope
+	clock     config.Clock
+}
+
+// Scope implements server.Authenticator.
+func (a eventGridAuthenticator) Scope(r *http.Request, c *server.Call) error {
+	h, ok := handlerAs[eventGridKeys](c)
+	if !ok {
+		return nil
+	}
+
+	p, _ := a.dataPlane.parent(c.Route, r)
+
+	keys, checked, err := h.AccessKeys(r.Context(), p.Key)
+	if err != nil {
+		return err
+	}
+
+	if !checked || publishAuthorized(r, keys, a.clock.Now()) {
+		return nil
+	}
+
+	return errEventGridAuth(c)
+}
+
+// Authenticate implements server.Authenticator. Scope checked a key or a SAS
+// token; what is left is the Entra token.
+func (a eventGridAuthenticator) Authenticate(r *http.Request, c *server.Call) (context.Context, error) {
+	if r.Header.Get(headerSASKey) == "" && r.Header.Get(headerSASToken) == "" {
+		if token, ok := bearerToken(r); ok {
+			return bearerContext(r, a.tokens, token, "")
+		}
+
+		if auth := r.Header.Get("Authorization"); !strings.HasPrefix(auth, sasAuthPrefix) && !strings.HasPrefix(auth, sharedKeyPrefix) {
+			return nil, errEventGridAuth(c)
+		}
+	}
+
+	p, _ := a.dataPlane.parent(c.Route, r)
+
+	return authctx.WithCaller(r.Context(), authctx.Caller{Cloud: cloudName, Kind: authctx.KindApp, ID: p.Key, Display: p.Key}), nil
+}
+
+func errEventGridAuth(c *server.Call) error {
+	accepted := "Authorization: SharedAccessKey, Authorization: SharedAccessSignature, or a Microsoft Entra bearer token."
+	if _, ok := handlerAs[*eventgridsrv.PublishHandler](c); ok {
+		accepted = "aeg-sas-token, aeg-sas-key."
+	}
+
+	return cerrors.NewReason(cerrors.Unauthenticated, azurearm.ReasonUnauthorized,
+		"Request must contain one of the following authorization signature: "+accepted)
+}
+
 // publishAuthorized reports whether r carries a credential Event Grid accepts
 // for a resource whose access keys are keys: an aeg-sas-key (or, on a
 // namespace, "Authorization: SharedAccessKey") equal to one of the keys, an
 // aeg-sas-token (or "Authorization: SharedAccessSignature") signed with one of
 // them and not expired, or a Microsoft Entra bearer token. Bearer tokens are
-// accepted without verification, like the ARM endpoint.
+// accepted here; Authenticate verifies them.
 func publishAuthorized(r *http.Request, keys []string, now time.Time) bool {
 	if k := r.Header.Get(headerSASKey); k != "" {
 		return keyMatches(k, keys)

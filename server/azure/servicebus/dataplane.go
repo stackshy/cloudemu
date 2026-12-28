@@ -564,8 +564,9 @@ func readMessageBody(w http.ResponseWriter, r *http.Request, limit int64) (strin
 	}
 
 	if int64(len(body)) > limit {
-		writeDataPlaneError(w, http.StatusForbidden,
+		tooLarge := cerrors.New(cerrors.PermissionDenied,
 			"The message size exceeds the maximum of "+strconv.FormatInt(limit, 10)+" bytes the entity accepts.")
+		writeDataPlaneError(w, azurearm.DataPlaneErrors().Resolve(tooLarge).Status, cerrors.Message(tooLarge))
 
 		return "", false
 	}

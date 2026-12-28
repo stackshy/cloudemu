@@ -73,11 +73,10 @@ func NewKeys(s secretsdriver.Secrets) *KeysHandler {
 // Routes declares the key collections on a vault host and, on the bare host, under
 // the vault name.
 func (*KeysHandler) Routes() []server.Route {
-	return server.WithCodec(azurearm.DataPlane(errorTable("KeyNotFound")), vaultRoutes(keysPrefix, deletedKeysPrefix))
+	return server.WithCodec(azurearm.DataPlane(errorTable("KeyNotFound")).WithChallenge(challenge), vaultRoutes(keysPrefix, deletedKeysPrefix))
 }
 
-// ServeHTTP answers the bearer challenge for unauthenticated requests, then
-// routes on the vault-stripped path and method.
+// ServeHTTP routes on the vault-stripped path and method.
 func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, kvPath := vaultScope(r)
 

@@ -1536,6 +1536,10 @@ services/containerregistry/driver.AzureRegistryManager.RegenerateRegistryCredent
 services/containerregistry/driver.AzureRegistryManager.UpdateRegistry(context.Context, string, string, AzureRegistryUpdate) (*AzureRegistry, error)
 services/containerregistry/driver.AzureRegistryManager.UpdateReplication(context.Context, string, string, string, AzureReplicationUpdate) (*AzureReplication, error)
 services/containerregistry/driver.AzureRegistryManager.UpdateWebhook(context.Context, string, string, string, AzureWebhookUpdate) (*AzureWebhook, error)
+services/containerregistry/driver.AzureRegistryTokens.IssueAccessToken(context.Context, AzureTokenHolder) (string, error)
+services/containerregistry/driver.AzureRegistryTokens.IssueRefreshToken(context.Context, AzureTokenHolder) (string, error)
+services/containerregistry/driver.AzureRegistryTokens.VerifyAccessToken(context.Context, string) (AzureTokenHolder, error)
+services/containerregistry/driver.AzureRegistryTokens.VerifyRefreshToken(context.Context, string) (AzureTokenHolder, error)
 services/containerregistry/driver.AzureRepositoryWriter.DeleteTag(context.Context, string, string) error
 services/containerregistry/driver.AzureRepositoryWriter.GetManifestAttributes(context.Context, string, string) (AzureChangeableAttributes, error)
 services/containerregistry/driver.AzureRepositoryWriter.GetRepositoryAttributes(context.Context, string) (AzureChangeableAttributes, error)

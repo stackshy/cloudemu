@@ -117,12 +117,15 @@ func (*Handler) claims(r *http.Request) bool {
 // of another Azure service.
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
-		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
-		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
 			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
 	})
 }
+
+// AuthScheme is how the callers of the blob service sign in.
+const AuthScheme server.AuthScheme = "azure-blob"
 
 // storageService is the resource provider namespace of the service.
 const storageService = "Microsoft.Storage"
@@ -142,7 +145,7 @@ func ownsBareHost(r *http.Request) bool {
 
 // ServeHTTP routes the request based on path shape and query params.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	account, path := h.resolveAccount(r, r.Host, r.URL.Path, r.URL.Query())
+	account, path := h.Address(r)
 	container, blob := parseBlobPath(path)
 	q := r.URL.Query()
 
@@ -152,10 +155,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("X-Ms-Version", xmsVersion)
 	azurearm.SetStorageRequestIDs(w, r)
-
-	if enforceSAS(w, r, blob) {
-		return
-	}
 
 	switch {
 	case container == "" && q.Get("comp") == compList:
@@ -174,6 +173,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.blobOp(w, r, container, blob)
 	}
+}
+
+// Address returns the account r is addressed to, "" for the default account, and
+// the path below it.
+func (h *Handler) Address(r *http.Request) (account, path string) {
+	return h.resolveAccount(r, r.Host, r.URL.Path, r.URL.Query())
 }
 
 // resolveAccount applies the path-style account peel used by azblob's

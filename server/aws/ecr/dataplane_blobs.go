@@ -99,7 +99,7 @@ func (d *DataPlane) servePresignedBlob(w http.ResponseWriter, r *http.Request) {
 
 	region, accountID, repo, digest, ok := parseStarportBlobPath(r.URL.Path)
 	if !ok {
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", "Access Denied")
+		writePresignedErr(w, cerrors.New(cerrors.PermissionDenied, "Access Denied"))
 		return
 	}
 

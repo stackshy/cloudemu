@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ import (
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // routed is a handler that declares the routes it is given.
@@ -559,6 +561,8 @@ func declaredServers(t *testing.T) map[string][]server.Handler {
 func TestGuardRoutesDeclared(t *testing.T) {
 	t.Run("kubernetes mounts", checkKubernetesMounts)
 
+	t.Run("azure data planes", checkAzureDataPlaneAuth)
+
 	own := map[string][]string{"aws": {"apigateway.invocationCodec", "apigatewayv2.invocationCodec"}}
 
 	for name, hs := range declaredServers(t) {
@@ -570,6 +574,36 @@ func TestGuardRoutesDeclared(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// checkAzureDataPlaneAuth fails when a route of an Azure data plane does not
+// say how its callers sign in. The data planes of entraOnly take the bearer
+// tokens of Resource Manager and nothing else (D2-def-azure-data-plane-keys).
+func checkAzureDataPlaneAuth(t *testing.T) {
+	t.Helper()
+
+	entraOnly := []string{
+		scope.DataPlaneCognitive, scope.DataPlaneDatabricks, scope.DataPlaneKusto,
+		scope.DataPlaneNotificationHubs, scope.DataPlaneSearch, scope.DataPlaneServiceBus,
+	}
+	checked := 0
+
+	srv, ok := azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())).(*server.Server)
+	require.True(t, ok)
+
+	for _, h := range server.HandlersOf(srv) {
+		for _, r := range h.Routes() {
+			if r.DataPlane == "" || slices.Contains(entraOnly, r.DataPlane) {
+				continue
+			}
+
+			checked++
+
+			assert.NotEmpty(t, r.Auth, "%T: a %s route names no Auth", h, r.DataPlane)
+		}
+	}
+
+	assert.NotZero(t, checked)
 }
 
 // checkKubernetesMounts fails when a cloud's server serves /k8s/ itself rather

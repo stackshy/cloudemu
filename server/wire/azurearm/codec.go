@@ -1,6 +1,7 @@
 package azurearm
 
 import (
+	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -18,23 +19,32 @@ var ARM = Codec{write: WriteCErr} //nolint:gochecknoglobals // an immutable code
 // Resource Manager's; DataPlane and JSONDataPlane build a data plane's.
 type Codec struct {
 	write func(w http.ResponseWriter, err error)
+	// challenge replaces Challenge, for a service that names its own resource.
+	challenge string
+}
+
+// WithChallenge returns c with the WWW-Authenticate header challenge.
+func (c Codec) WithChallenge(challenge string) Codec {
+	c.challenge = challenge
+
+	return c
 }
 
 // DataPlane is the codec of a data plane with a nested error body.
 func DataPlane(errs wire.Table[DataPlaneEntry]) Codec {
-	return Codec{func(w http.ResponseWriter, err error) { WriteDataPlaneCErr(w, errs, err) }}
+	return Codec{write: func(w http.ResponseWriter, err error) { WriteDataPlaneCErr(w, errs, err) }}
 }
 
 // JSONDataPlane is the codec of a data plane with a flat error body.
 func JSONDataPlane(errs wire.Table[JSONDataPlaneEntry]) Codec {
-	return Codec{func(w http.ResponseWriter, err error) { WriteJSONDataPlaneCErr(w, errs, err) }}
+	return Codec{write: func(w http.ResponseWriter, err error) { WriteJSONDataPlaneCErr(w, errs, err) }}
 }
 
 // WriteError writes err as the API answers it, with the challenge when the
 // caller has to authenticate.
 func (c Codec) WriteError(w http.ResponseWriter, _ *http.Request, err error) {
 	if cerrors.GetCode(err) == cerrors.Unauthenticated {
-		w.Header().Set("WWW-Authenticate", Challenge)
+		w.Header().Set("WWW-Authenticate", cmp.Or(c.challenge, Challenge))
 	}
 
 	c.write(w, err)

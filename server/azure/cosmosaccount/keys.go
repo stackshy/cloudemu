@@ -53,6 +53,16 @@ func accountKey(name, role string, versions map[string]int) string {
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// MasterKeys returns the keys of account name that open its data plane:
+// readWrite holds the primary and secondary key, readOnly the two that only
+// read. attrs is the state of the account, which counts key rotations.
+func MasterKeys(name string, attrs *dbdriver.AccountAttributes) (readWrite, readOnly []string) {
+	v := attrs.KeyVersions
+
+	return []string{accountKey(name, rolePrimary, v), accountKey(name, roleSecondary, v)},
+		[]string{accountKey(name, rolePrimaryReadonly, v), accountKey(name, roleSecondaryReadonly, v)}
+}
+
 // keyVersions returns the account's key regeneration counts.
 func (h *Handler) keyVersions(r *http.Request, name string) map[string]int {
 	if h.attrs == nil {
