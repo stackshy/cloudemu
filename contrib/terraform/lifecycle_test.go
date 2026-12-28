@@ -224,6 +224,7 @@ func lifecycleRows() []lifecycleRow {
 			"oci/compute", "oci/identity", "oci/logging", "oci/monitoring", "oci/notifications", "oci/objectstorage",
 			"oci/operations", "oci/vcn",
 		}},
+		{Name: "oci-core-enforce-auth", Fixture: "oci-core", EnforceAuth: true, Leg: legOCI, Backends: serve},
 		{Name: "s3-bucket-metric", Leg: legAWS, Backends: serve, Services: []string{"aws@<region>/cloudwatch", "aws@<region>/s3"}},
 	}
 }
@@ -389,7 +390,7 @@ func legVars(t *testing.T, leg string, tg *target) map[string]string {
 	case legK8s:
 		return eksClusterVars(t, tg)
 	case legOCI:
-		return ociVars(t)
+		return ociVars(t, tg)
 	default:
 		return map[string]string{"endpoint": tg.url[servetest.AWS]}
 	}
@@ -602,8 +603,9 @@ func httpJSON(ctx context.Context, hc *http.Client, method, url, body string) ([
 }
 
 // ociVars writes the API signing key the oracle/oci provider signs with and
-// returns its path and fingerprint. serve does not check the signature.
-func ociVars(t *testing.T) map[string]string {
+// returns its path and fingerprint. The seeded user of the fixtures holds it, as
+// serve checks the signature under --enforce-auth.
+func ociVars(t *testing.T, tg *target) map[string]string {
 	t.Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, ociKeyBits)
@@ -622,6 +624,11 @@ func ociVars(t *testing.T) map[string]string {
 	path := filepath.Join(t.TempDir(), "oci_api_key.pem")
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	require.NoError(t, os.WriteFile(path, pemKey, 0o600))
+
+	require.NoError(t, tg.inst.Admin().Seed(t.Context(), map[string]any{"ociUsers": []map[string]any{{
+		"id": "ocid1.user.oc1..aaaaaaaacloudemuterraform", "name": "terraform",
+		"apiKeys": []string{string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))},
+	}}}))
 
 	return map[string]string{"private_key_path": path, "fingerprint": strings.Join(hexes, ":")}
 }

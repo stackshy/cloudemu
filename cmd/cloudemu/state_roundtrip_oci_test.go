@@ -30,6 +30,7 @@ func ociRows() []servetest.Case {
 	return []servetest.Case{
 		{Name: "oci/vcn", Create: ociVCNCreate, Read: ociVCNRead, Want: ociVCNWant()},
 		{Name: "oci/compartment", Create: ociCompartmentCreate, Read: ociCompartmentRead, Want: ociCompartmentWant()},
+		{Name: "oci/identity/api-key", Create: ociAPIKeyCreate, Read: ociAPIKeyRead, Want: ociAPIKeyWant()},
 		{
 			Name: "oci/identity/compartment-deleting", Create: ociCompartmentDeleteCreate, Read: ociCompartmentDeleteRead,
 			Want: ociCompartmentDeleteWant(),
@@ -179,6 +180,38 @@ func ociObjectStorage(inst *servetest.Instance) (objectstorage.ObjectStorageClie
 	c.Host = inst.URL[servetest.OCI]
 
 	return c, err
+}
+
+// ociAPIKeyCreate uploads an API key for a new user.
+func ociAPIKeyCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	userID, fp, _, err := ociUserWithAPIKey(ctx, e.Inst, "rt-api-key")
+
+	return servetest.Ref{"user": userID, "fingerprint": fp}, err
+}
+
+func ociAPIKeyWant() servetest.Observed {
+	return servetest.Observed{"keys": "1", "state": "ACTIVE", "sameKey": "true"}
+}
+
+func ociAPIKeyRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := ociIdentity(e.Inst)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.ListApiKeys(ctx, identity.ListApiKeysRequest{UserId: common.String(r["user"]), RequestMetadata: ociNoRetry()})
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	obs := servetest.Observed{"keys": strconv.Itoa(len(out.Items))}
+
+	for _, k := range out.Items {
+		obs["state"], obs["value"] = string(k.LifecycleState), deref(k.KeyValue)
+		obs["sameKey"] = strconv.FormatBool(deref(k.Fingerprint) == r["fingerprint"])
+	}
+
+	return obs, nil
 }
 
 // ociCompartmentDeleteCreate deletes an empty compartment, and one that holds a

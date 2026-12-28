@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"sync"
@@ -185,8 +186,13 @@ func (m *Mock) createPrincipal(
 		}
 	}
 
+	id := cmp.Or(spec.ID, idgen.GlobalOCID(kind, m.opts.Realm))
+	if store.Has(id) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", kind, id)
+	}
+
 	p := &principal{
-		ID:           idgen.GlobalOCID(kind, m.opts.Realm),
+		ID:           id,
 		Name:         spec.Name,
 		Description:  spec.Description,
 		TimeCreated:  m.now(),

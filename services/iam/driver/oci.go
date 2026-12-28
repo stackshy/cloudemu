@@ -43,6 +43,8 @@ type OCIUpdate struct {
 
 // OCIPrincipalSpec describes a compartment-scoped user or group to create.
 type OCIPrincipalSpec struct {
+	// ID is the OCID a seed gives the principal. Empty makes a new one.
+	ID            string
 	CompartmentID string
 	Name          string
 	Description   string

@@ -155,6 +155,13 @@ Someone has to have the first AWS key. Create it with a seed, then use it to mak
     { "accessKeyId": "AKIAADMIN00000000001", "secretAccessKey": "change-me" } ] }] }
 ```
 
+On OCI, seed the first user with the public half of its API signing key. `id` is the user OCID in your OCI config file:
+
+```json
+{ "ociUsers": [{ "id": "ocid1.user.oc1..aaaaaaaaexample", "name": "admin",
+    "apiKeys": ["-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"] }] }
+```
+
 ## Useful commands
 
 Like `snapshot`, these talk to the server you started with `cloudemu start`.

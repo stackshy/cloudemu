@@ -93,6 +93,13 @@ curl -X POST http://localhost:4571/20160918/users/<user OCID>/apiKeys -H "Author
 
 Put the tenancy, the user OCID, the `fingerprint` from the answer and your private key into the OCI config file. The SDKs and the CLI sign with it. (OCI runs only if you start it, with `--providers aws,azure,gcp,oci`.)
 
+You can also put the user and its public key into a [seed file](standalone-server.md#resetting-state-between-tests-_cloudemu). You pick the user OCID there, so you can write the OCI config file before the server starts:
+
+```json
+{ "ociUsers": [{ "id": "ocid1.user.oc1..aaaaaaaaexample", "name": "admin",
+    "apiKeys": ["-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"] }] }
+```
+
 ## Kubernetes
 
 Use the kubeconfig that the cloud gives you, as usual. Each kind of cluster takes the token its cloud hands out:
