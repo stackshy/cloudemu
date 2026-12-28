@@ -1,27 +1,62 @@
 # Features
 
-Creating and deleting resources is the easy part of a cloud. Most bugs hide in what happens in between: an alarm that never fires, a message that arrives twice, a policy that denies too much. CloudEmu copies that behavior too, and it adds a few things a real cloud doesn't have, such as a clock you can move.
+Creating a bucket is the easy part. The bugs hide in what comes after: the queue is down, the alarm never fires, the policy is wrong. Here you can try all of that without hurting anybody.
 
-The CLI examples expect a running server (`cloudemu start`) and these settings:
+- [Break a service](#break-a-service)
+- [Test an alarm](#test-an-alarm)
+- [Test your IAM policies](#test-your-iam-policies)
+- [Can A reach B?](#can-a-reach-b)
+- [What would this cost?](#what-would-this-cost)
+- [Move the clock](#move-the-clock)
+- [Record and replay](#record-and-replay)
+
+The examples need a running server (`cloudemu start`) and a terminal that [points at it](getting-started.md#2-put-a-file-into-s3).
+
+## Break a service
+
+What does your app do when S3 is down? Find out:
 
 ```sh
-export AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+cloudemu chaos apply --scenario outage --native s3 --duration 30s
 ```
 
-<a id="1-auto-metric-generation"></a>
+```
+   your app --> S3 call --> [ outage, 30 seconds ] --> "service unavailable"
+                                     |
+                              30 seconds later
+                                     |
+   your app --> S3 call ------------------------> works again
+```
 
-## Metrics and alarms
+- `--scenario` is what goes wrong: `outage`, `latency`, `failure` or `throttle`.
+- `--native` is the service it happens to, by the name its cloud uses, such as `s3` or `gcs`.
+- `--duration` is how long. After that it ends by itself.
 
-Launch an instance and it has metrics, as if it had been running for a few minutes:
+`latency` also takes `--latency 200ms`, the extra time per call. `failure` takes `--rate 0.2`, so one call in five fails. `throttle` takes `--rps 10`, the calls per second that still pass.
+
+To stop early, run `cloudemu chaos stop`.
+
+For one exact error, use `inject`. It stays until you take it away:
 
 ```sh
-aws ec2 run-instances --image-id ami-12345678 --instance-type t2.micro
-aws cloudwatch list-metrics --namespace AWS/EC2
+cloudemu inject set --native s3 --operation PutObject --code Throttled --policy countdown --n 3
+cloudemu inject clear --native s3
 ```
 
-You get CPU, network and disk values. They are made up but steady: 25 percent CPU while the machine runs, 0 when you stop it. Azure VMs and Compute Engine instances do the same in Azure Monitor and Cloud Monitoring. Most other services publish metrics as well when you use them.
+- `--operation` is the call that fails. Leave it out and all calls of the service fail. It's the name of our Go method, which can differ from the API. If nothing happens, leave it out.
+- `--code` is the error, such as `Throttled`, `NotFound`, `PermissionDenied` or `Unavailable`.
+- `--policy countdown --n 3` fails only the first three calls, which is what you want when you test retries. Without a policy every call fails.
 
-Alarms work. This one fires a moment after you push the value:
+With `serve` or Docker, send the same options over HTTP:
+
+```sh
+curl -X POST http://127.0.0.1:4566/_cloudemu/chaos -d '{"scenario":"outage","native":"s3","duration":"30s"}'
+curl -X DELETE http://127.0.0.1:4566/_cloudemu/chaos
+```
+
+## Test an alarm
+
+This alarm goes off when a queue gets too long:
 
 ```sh
 aws cloudwatch put-metric-alarm --alarm-name queue-too-long \
@@ -33,49 +68,109 @@ aws cloudwatch put-metric-data --namespace MyApp --metric-name QueueLength --val
 aws cloudwatch describe-alarms --query 'MetricAlarms[0].StateValue'     # "ALARM"
 ```
 
-The alarm then runs its actions, for example an SNS topic that sends to a queue. The change is in the alarm history. Alarms are checked when a new value arrives and once a second (`--tick-interval`).
+- `--namespace` and `--metric-name` say which number the alarm watches.
+- `--threshold` and `--comparison-operator` say when it is too much.
+- `--period` is the length of one look in seconds, and `--evaluation-periods` how many of them have to be bad.
 
-[Metric names](#metric-names) and [anomaly bands](#anomaly-bands) are at the end of this page.
+Add `--alarm-actions <topic ARN>` and the alarm sends a message to that SNS topic.
 
-## Permissions
+Virtual machines publish metrics by themselves: 25 percent CPU while they run and 0 when they're stopped. Azure Monitor and Cloud Monitoring work the same way.
 
-CloudEmu reads real IAM policy documents. A `Deny` beats an `Allow`, no match means no, and `*` and `?` work as wildcards. From Go you can ask directly:
+## Test your IAM policies
 
-```go
-ok, err := aws.IAM.CheckPermission(ctx, "user1", "s3:DeleteObject", "arn:aws:s3:::my-bucket/file.txt")
+Normally CloudEmu lets everybody in. With `--enforce-auth` it checks the signature of every call, and on AWS your policies decide:
+
+```sh
+cloudemu serve --enforce-auth --admin-token devtoken
 ```
 
-By default the server lets everybody in and checks nothing. Start it with `--enforce-auth` to have policies applied to real requests. [Auth and IAM](auth.md) shows how.
-
-## Queues
-
-**Duplicates.** Send the same message to a FIFO queue twice within five minutes and it is stored once. The second call returns the ID of the first message.
-
-**Dead letters.** Give a queue a dead-letter queue and a limit, and a message that was received too often without being deleted moves over:
-
-```go
-dlq, _ := aws.SQS.CreateQueue(ctx, driver.QueueConfig{Name: "orders-dlq"})
-
-aws.SQS.CreateQueue(ctx, driver.QueueConfig{
-    Name: "orders",
-    DeadLetterQueue: &driver.DeadLetterConfig{
-        TargetQueueURL:  dlq.URL,
-        MaxReceiveCount: 3,
-    },
-})
+```
+   call with Bob's key
+          |
+          v
+   Is the signature right?  -- no -->  403
+          |
+         yes
+          v
+   Do Bob's policies allow it?  -- no -->  AccessDenied
+          |
+         yes
+          v
+       S3 answers
 ```
 
-## Databases
+To create the first user you need the admin token, because nobody has a key yet:
 
-DynamoDB, Firestore and Cosmos DB understand their own query languages, so you send the same expressions as in production.
+```sh
+curl -X POST http://localhost:4566/_cloudemu/seed -H "Authorization: Bearer devtoken" \
+  -d '{"iamUsers":[{"name":"admin","accessKeys":[{"accessKeyId":"AKIAADMIN00000000001","secretAccessKey":"adminsecret"}]}]}'
+```
 
-- **DynamoDB** has key conditions, filters, conditional writes, projections and update expressions, with number, string and binary sets.
-- **Firestore** has structured queries with all field operators, `AND` and `OR`, ordering, cursors and field selection.
-- **Cosmos DB** has SQL with `WHERE`, `ORDER BY`, `OFFSET`/`LIMIT`, `DISTINCT`, `TOP`, `SELECT VALUE` and `COUNT`, `SUM`, `AVG`, `MIN` and `MAX`.
+From here on it's the normal AWS CLI. The admin creates Bob, who may only list buckets:
 
-Secondary indexes, transactions, time to live and change streams work too. A DynamoDB item whose time is up disappears from reads. It isn't deleted, so you won't see it in the stream.
+```sh
+export AWS_ENDPOINT_URL=http://localhost:4566 AWS_DEFAULT_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=AKIAADMIN00000000001 AWS_SECRET_ACCESS_KEY=adminsecret
 
-<a id="7-cost-tracking"></a>
+aws s3 mb s3://photos
+aws iam create-user --user-name bob
+aws iam create-access-key --user-name bob
+aws iam put-user-policy --user-name bob --policy-name list-buckets --policy-document \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:ListAllMyBuckets","Resource":"*"}]}'
+```
+
+Now take Bob's key. `aws s3 ls` works, and `aws s3 ls s3://photos` answers `AccessDenied` and names the permission that is missing.
+
+Good to know:
+
+- **A user without any policy may do everything here.** That's why the admin needs none. The real AWS would refuse everything.
+- S3 bucket policies aren't checked.
+- S3, Lambda, Route 53 and CloudFront check the resource in a policy. Most others check only the operation. For services such as EKS you need a grant for the whole service, like `eks:*`.
+- Azure, Google Cloud, OCI and Kubernetes check who you are, but not what you may do.
+- It's made for tests. Don't use it to protect a server that others can reach.
+
+### Keys for the other clouds
+
+**Azure**: `az login` and Terraform get their tokens from CloudEmu. You have nothing to do.
+
+**Google Cloud**: create a service account and a key, with the admin token as bearer token. The key file already points at CloudEmu, so SDKs and `gcloud` can use it:
+
+```sh
+P=http://localhost:4569/v1/projects/cloudemu-local/serviceAccounts
+curl -X POST $P -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" -d '{"accountId":"my-app"}'
+curl -X POST $P/my-app@cloudemu-local.iam.gserviceaccount.com/keys \
+  -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
+
+export GOOGLE_APPLICATION_CREDENTIALS=$PWD/key.json
+```
+
+**OCI**: create the user and its key when the server starts, with a [test data](server.md#load-test-data) file on the OCI port. You choose the user OCID, so you can write your OCI config file first:
+
+```json
+{ "ociUsers": [{ "id": "ocid1.user.oc1..aaaaaaaaexample", "name": "admin",
+    "apiKeys": ["-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"] }] }
+```
+
+## Can A reach B?
+
+Will the web server reach the database? Ask before you deploy:
+
+```console
+$ cloudemu net can-connect i-web i-db --port 5432
+NO: no ingress rule allows tcp:5432 from 10.0.1.4
+```
+
+```
+   i-web  --->  rules going out  --->  same or peered network?  --->  rules coming in  --->  i-db
+```
+
+- The first two values are the IDs of the machines. Both have to be running.
+- `--port` is the port on the second machine.
+- `--protocol` is `tcp` if you don't say. It can also be `udp`, `icmp` or `-1` for all.
+
+CloudEmu sends no packets. It reads the networks and rules you have and works out the answer, for AWS, Azure, Google Cloud and OCI.
+
+`cloudemu net trace i-web 8.8.8.8` shows where the route table sends the traffic: to an internet gateway, a NAT gateway, a peering, or nowhere.
 
 ## What would this cost?
 
@@ -84,172 +179,35 @@ $ cloudemu cost
 PROVIDER/SERVICE         EST. MONTHLY
 aws/compute                        $9.11
 TOTAL                              $9.11
-note: rough estimate of always-on resources and stored objects; requests, DB throughput and data transfer are excluded
 ```
 
-This looks at the resources that exist and adds up rough list prices. It's good for spotting that your Terraform starts six NAT gateways, and no replacement for the real bill. The same numbers are at `/_cloudemu/cost`.
+This is what your machines, databases, disks, clusters and stored files would cost in a month if they ran all the time. Requests and data transfer aren't in it. It's good for noticing that your Terraform starts six NAT gateways. It doesn't replace the real bill.
 
-FinOps tools can read costs through the APIs they already use: Cost Explorer, Savings Plans and Service Quotas on AWS, Cost Management on Azure, and Cloud Billing on GCP.
-
-In Go, `cost.Estimate` gives you the same list. There is also `cost.New()`, a small calculator for calls. It doesn't watch your calls, so you tell it what happened:
-
-```go
-tracker := cost.New()
-tracker.Record("storage", "PutObject", 100)
-tracker.SetRate("compute", "RunInstances", 0.0464)
-fmt.Println(tracker.TotalCost(), tracker.CostByService())
-```
-
-<a id="8-interceptors-recording-metrics-rate-limiting-error-injection"></a>
-
-## Watch, slow down or break your calls
-
-From Go you can put interceptors in front of every service. They see each call, whether it comes from Go or from an SDK through the server.
-
-```go
-clock := config.RealClock{}
-rec := recorder.New(clock)            // remembers every call
-col := metrics.NewCollector(clock)    // counts calls, errors and duration
-lim := ratelimit.New(100, 10, clock)  // 100 requests a second, 10 at once
-inj := inject.NewInjector()           // makes calls fail
-
-aws := cloudemu.NewAWS(config.WithInterceptors(rec, col, lim, inj))
-
-// Every 5th GetObject is throttled.
-inj.Set(inject.Rule{Service: "storage", Operation: "GetObject"},
-    cerrors.New(cerrors.Throttled, "slow down"), inject.NewNthCall(5))
-
-aws.S3.PutObject(ctx, "photos", "cat.jpg", data, "image/jpeg", nil)
-
-rec.CallCountFor("storage", "PutObject")                                   // 1
-metrics.NewQuery(col).ByName("calls_total").ByLabel("native", "s3").Count() // 1
-```
-
-(`cerrors` is `github.com/stackshy/cloudemu/v2/errors`. The other packages are in `features/`.)
-
-A rule matches on `Cloud`, `Service` (`storage`), `Native` (`s3`) and `Operation` (the Go method). An empty field matches everything. Which of the matching calls fail is up to the policy.
-
-`inject.NewNthCall(5)` fails every fifth call, as above. `inject.Always{}` fails all of them, `inject.NewCountdown(3)` only the first three, which is what you want to test a retry. `inject.NewProbabilistic(0.1)` fails about one in ten.
-
-The order of the list doesn't matter. The recorder always sees what the caller sees, injected errors included. Calls that services make among themselves are not intercepted.
-
-`config.WithLatency(20 * time.Millisecond)` makes every call from Go slower. For a server, use `cloudemu serve --latency 20ms`.
-
-You don't need Go for any of the failures. [Chaos](chaos.md) does it from the command line and over HTTP, and has outages that end by themselves.
+`--json` prints every resource with its price.
 
 ## Move the clock
 
-Nobody wants to wait five minutes in a test. Everything in CloudEmu that depends on time asks one clock, and you can bring your own:
+Nobody wants to wait five minutes in a test. In Go you can bring your own clock:
 
 ```go
-clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+clock := config.NewFakeClock(time.Now())
 aws := cloudemu.NewAWS(config.WithClock(clock))
 
-aws.SQS.SendMessage(ctx, msg)   // stored
-aws.SQS.SendMessage(ctx, msg)   // a duplicate, dropped
-
 clock.Advance(6 * time.Minute)
-aws.SQS.SendMessage(ctx, msg)   // the five minutes are over, stored again
 ```
 
-It also controls alarms, metric timestamps, time to live and every `CreatedAt`.
-
-## Find everything
-
-What did that Terraform run create? The clouds have their own search APIs for this, and they work here.
-
-On AWS you can use Resource Explorer or the Resource Groups Tagging API, on Azure Resource Graph, and on GCP Cloud Asset Inventory. For example:
-
-```sh
-aws resourcegroupstaggingapi get-resources
-```
-
-They all read the same list, which covers compute, networks, storage, databases, functions, clusters, queues, secrets and much more. A tag you set through one API shows up everywhere.
-
-In Go, each provider has the list as `ResourceDiscovery`:
-
-```go
-all, _ := aws.ResourceDiscovery.ListAll(ctx)
-prod, _ := aws.ResourceDiscovery.SearchByTag(ctx, "env", "prod")
-```
-
-`List` filters by service, type, region and tags. `TagResourceByARN` and `UntagResourceByARN` change tags.
+Everything that depends on time follows it: alarms, expiry dates, and the five minutes in which a FIFO queue drops duplicates.
 
 ## Record and replay
 
-CloudEmu can write down every request and answer, and play them back later without any state behind it:
+CloudEmu can write down every answer and play it back later:
 
 ```sh
 cloudemu serve --vcr record --vcr-cassette ./session.json    # use it, then stop it
 cloudemu serve --vcr replay --vcr-cassette ./session.json    # same answers again
 ```
 
-A request that isn't in the recording gets a 501. Add `--vcr-strict=false` and CloudEmu answers it itself. The recording is written when the server stops.
+- `--vcr` is `record` or `replay`.
+- `--vcr-cassette` is the file with the recording. It's written when you stop the server.
 
-## Service quotas
-
-AWS Service Quotas lists the usual limits, and you can ask for more. Nobody approves the request, so it stays `PENDING`. To change a value from Go, call `aws.ServiceQuotas.SetQuotaValue(service, code, value)`. CloudEmu reports quotas but never enforces them.
-
-## Saved states
-
-You can keep your resources over a restart, and save and load states by name while the server runs. See [Saving your state](persistence.md).
-
-<a id="11-real-data-plane-engines-opt-in"></a>
-
-## Real engines
-
-Normally a database in CloudEmu is only a description of a database. If you want to run SQL against it, you can put a real Postgres or MySQL behind it. The same goes for Redis, for the code of your functions, for containers and for virtual machines. See [Real engines](real-engines.md).
-
----
-
-The rest of this page is for looking things up.
-
-## Metric names
-
-Virtual machines publish these. A launch gives each one five values, one minute apart. Starting, stopping, rebooting and terminating add one more.
-
-On AWS they are in the namespace `AWS/EC2`, and you find them by `InstanceId`:
-
-```
-CPUUtilization  NetworkIn  NetworkOut  DiskReadOps  DiskWriteOps
-```
-
-On Azure the namespace is `Microsoft.Compute/virtualMachines`, by `resourceId`:
-
-```
-Percentage CPU
-Network In Total
-Network Out Total
-Disk Read Operations/Sec
-Disk Write Operations/Sec
-```
-
-On GCP it is `compute.googleapis.com`, by `instance_id`:
-
-```
-instance/cpu/utilization
-instance/network/received_bytes_count
-instance/network/sent_bytes_count
-instance/disk/read_ops_count
-instance/disk/write_ops_count
-```
-
-While a machine runs, CPU is 25 (0.25 on GCP), network 1024 in and 512 out, and disk 100 reads and 50 writes. A stopped machine reports 0.
-
-Some other AWS services publish these:
-
-- `AWS/DynamoDB`, by `TableName`: `ConsumedReadCapacityUnits` and `ConsumedWriteCapacityUnits`. By `TableName` and `Operation`: `SuccessfulRequestLatency` and `ReturnedItemCount`.
-- `AWS/Lambda`, by `FunctionName`: `Invocations`, `Errors`, `Throttles`, `ConcurrentExecutions` and `Duration`.
-- `AWS/ECR`, by `RepositoryName`: `RepositoryPullCount`. A push publishes nothing, as on AWS.
-- `AWS/Kinesis`, by `StreamName`: `IncomingBytes`, `IncomingRecords` and everything that starts with `PutRecord.`, `PutRecords.` or `GetRecords.`.
-- `AWS/States`, by `StateMachineArn`: `ExecutionsStarted`, `ExecutionsSucceeded`, `ExecutionsFailed`, `ExecutionsAborted`, `ExecutionsTimedOut` and `ExecutionTime`.
-- `AWS/ApiGateway`, by `ApiName`, alone or with `Stage`: `Count`, `4XXError`, `5XXError`, `Latency` and `IntegrationLatency`.
-- `AWS/Athena`, by `QueryState`, `QueryType` and `WorkGroup`: `TotalExecutionTime`, `EngineExecutionTime` and `ProcessedBytes`, if the workgroup publishes metrics.
-
-## Anomaly bands
-
-A CloudWatch alarm can compare a metric with `ANOMALY_DETECTION_BAND(m1, k)`. AWS trains a model for this. CloudEmu does something simpler: the band is the average of the last two weeks, plus and minus `k` standard deviations (2 if you leave it out).
-
-A value needs at least 3 earlier ones. Until then there is no band, and the alarm treats the period as missing data. There are no seasons and no trends: `MetricTimezone` and `PeriodicSpikes` are stored but change nothing. `ExcludedTimeRanges` is respected.
-
-A detector is `PENDING_TRAINING` until its metric has values in 3 different minutes, then `TRAINED`. When its values are older than two weeks, it reports `TRAINED_INSUFFICIENT_DATA`.
+When you replay, a request that isn't in the recording gets a 501.

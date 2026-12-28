@@ -15,7 +15,7 @@ Your code needs only an empty `provider "aws" {}` block. The script writes the e
 
 It uses your `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, or your `AWS_PROFILE`, if you set them. That's what you need with `--enforce-auth`. Otherwise it logs in as `test` / `test`. No secret goes into the file.
 
-The [Terraform page](../../docs/terraform.md) shows how to write the provider block yourself, and how to use Azure and Google Cloud.
+The [Terraform page](../../docs/connect.md#terraform) shows how to write the provider block yourself, and how to use Azure and Google Cloud.
 
 ## Run the tests
 
@@ -32,7 +32,7 @@ Without `CLOUDEMU_TF_LEG` all of them run, which takes long. `CLOUDEMU_TF_LEG=aw
 
 The Azure tests need Linux, because Go on macOS ignores `SSL_CERT_FILE`. On a Mac, build them with `GOOS=linux go test -c` and run them in a container with OpenTofu.
 
-[Testing like a real user](../../docs/real-user-tests.md#terraform) explains every step.
+[Testing like a real user](../../docs/contributing/testing.md#terraform) explains every step.
 
 ## Known limits
 

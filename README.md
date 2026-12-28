@@ -135,7 +135,7 @@ cloudCfg := cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceCon
 }}
 ```
 
-This port is HTTPS with a certificate cloudemu makes itself. [How to trust it](docs/standalone-server.md#trusting-the-azure-self-signed-cert-any-language).
+This port is HTTPS with a certificate cloudemu makes itself. [How to trust it](docs/connect.md#the-azure-certificate).
 
 <img src="docs/assets/readme/icons/terraform.svg" width="16" height="16" alt=""> **Terraform and OpenTofu**
 
@@ -144,7 +144,7 @@ ln -s "$PWD/contrib/terraform/cloudemu-tf" /usr/local/bin/cloudemu-tf
 cloudemu-tf init && cloudemu-tf apply      # your config needs only: provider "aws" {}
 ```
 
-Azure and Google Cloud work too: see [Terraform](docs/terraform.md).
+Azure and Google Cloud work too: see [Connect your code](docs/connect.md#terraform).
 
 <img src="docs/assets/readme/icons/kubernetes.svg" width="16" height="16" alt=""> **Kubernetes**
 
@@ -164,20 +164,20 @@ S3 on `localhost` needs path-style addressing in the Go and JS SDKs. Otherwise t
 
 ## What you get
 
-New to it? [What CloudEmu can do](docs/capabilities.md) gives you the overview in a minute.
+New to it? [Services](docs/services.md) gives you the overview.
 
 There are 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services, and Kubernetes clusters you can deploy to. [Look up a service or operation](docs/coverage/README.md). That list is generated from the code.
 
-Services work together as they do in the cloud. Upload a file to S3 and your Lambda gets the event. Publish to SNS and the message lands in SQS. Step Functions, EventBridge, Event Grid and Pub/Sub push deliver too. [All the connections](docs/service-integrations.md).
+Services work together as they do in the cloud. Upload a file to S3 and your Lambda gets the event. Publish to SNS and the message lands in SQS. Step Functions, EventBridge, Event Grid and Pub/Sub push deliver too. [All the connections](docs/services.md#they-react-to-each-other).
 
 You can also:
 
-- fill it with test data from a JSON file, reset it between tests, or save a state and come back to it later ([server](docs/standalone-server.md))
-- keep everything across restarts with `--persist` ([persistence](docs/persistence.md))
-- run your real Lambda code, Redis, Postgres, MySQL and containers with the `:engines` image ([real engines](docs/real-engines.md))
-- check signatures and IAM policies with `--enforce-auth` ([auth](docs/auth.md))
-- make calls fail or slow down with `cloudemu inject` and `cloudemu chaos` ([chaos](docs/chaos.md))
-- ask why one machine can't reach another with `cloudemu net` ([topology](docs/topology.md))
+- fill it with test data from a JSON file, reset it between tests, or save a state and come back to it later ([server](docs/server.md#load-test-data))
+- keep everything across restarts with `--persist` ([how](docs/server.md#keep-your-data))
+- run your real Lambda code, Redis, Postgres, MySQL and containers with the `:engines` image ([how](docs/server.md#run-real-databases-functions-and-containers))
+- check signatures and IAM policies with `--enforce-auth` ([how](docs/features.md#test-your-iam-policies))
+- make calls fail or slow down with `cloudemu inject` and `cloudemu chaos` ([features](docs/features.md#break-a-service))
+- ask why one machine can't reach another with `cloudemu net` ([features](docs/features.md#can-a-reach-b))
 - see what your setup would cost with `cloudemu cost`
 
 ### What it does not do
@@ -198,7 +198,7 @@ To make an app use cloudemu:
 3. Run the app as it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
 4. Check support in [`docs/coverage/coverage.json`](docs/coverage/coverage.json). Do not guess from prose.
 
-Do not add a `_test.go` file, import the Go module or mock SDK clients to integrate an app. More: [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) · [docs/integration.md](docs/integration.md)
+Do not add a `_test.go` file, import the Go module or mock SDK clients to integrate an app. More: [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) · [docs/getting-started.md](docs/getting-started.md)
 
 ## Docs
 

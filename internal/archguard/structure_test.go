@@ -34,7 +34,7 @@ func movedPaths() map[string]string {
 	return map[string]string{"services/kubernetes": "providers/kubernetes"}
 }
 
-// TestGuardStructure keeps the layout of docs/STRUCTURE.md: (a) no directory
+// TestGuardStructure keeps the layout of docs/architecture.md: (a) no directory
 // under providers/<cloud> or server/<cloud> repeats the cloud as a prefix;
 // (b) a directory directly under providers/ or server/ is a cloud or a
 // listed shared package; (c) the repo's top-level directories are the
@@ -112,7 +112,7 @@ func fileNameSites(files []string) []site {
 		stem := strings.TrimSuffix(strings.TrimSuffix(base, path.Ext(base)), "_test")
 
 		if stem == "misc" || stem == "common" || strings.HasPrefix(base, "e2e_") || strings.HasPrefix(base, "audit_") {
-			out = append(out, site{key: f, pos: f + ": name the file after its feature (docs/STRUCTURE.md " +
+			out = append(out, site{key: f, pos: f + ": name the file after its feature (docs/architecture.md " +
 				"section 3), not misc, common, e2e_ or audit_"})
 		}
 	}
@@ -122,7 +122,7 @@ func fileNameSites(files []string) []site {
 
 // sameFileNameSites returns every non-test Go file under
 // providers/<cloud>/<service>/ (driver packages aside) that has no
-// same-named non-test file anywhere under server/<cloud>/ (docs/STRUCTURE.md
+// same-named non-test file anywhere under server/<cloud>/ (docs/architecture.md
 // section 3). The service's own <service>.go, clone.go, tags.go and the
 // generated clone_gen.go and intercept_gen.go are provider-only by the
 // section 4 template.
@@ -152,7 +152,7 @@ func sameFileNameSites(files []string) []site {
 		}
 
 		out = append(out, site{key: f, pos: f + ": no file named " + base + " under server/" + parts[1] + "/; a feature " +
-			"has the same file name in every layer (docs/STRUCTURE.md section 3)"})
+			"has the same file name in every layer (docs/architecture.md)"})
 	}
 
 	return out
@@ -217,12 +217,12 @@ func structureProblems(dirs, topLevel []string) []string {
 		layer, top := parts[0], parts[1]
 
 		if len(parts) == 2 && !slices.Contains(clouds(), top) && !slices.Contains(layerDirs()[layer], top) {
-			out = append(out, d+": not a cloud or a listed shared package of "+layer+"/ (docs/STRUCTURE.md)")
+			out = append(out, d+": not a cloud or a listed shared package of "+layer+"/ (docs/architecture.md)")
 		}
 
 		if len(parts) > 2 && slices.Contains(clouds(), top) {
 			if base := path.Base(d); len(base) > len(top) && strings.HasPrefix(base, top) {
-				out = append(out, d+": drop the redundant '"+top+"' prefix (docs/STRUCTURE.md section 2.2)")
+				out = append(out, d+": drop the redundant '"+top+"' prefix (docs/architecture.md)")
 			}
 		}
 	}

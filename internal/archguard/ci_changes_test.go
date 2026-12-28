@@ -28,7 +28,7 @@ func classifyCases() []classifyCase {
 		{path: "internal/servetest/testdata/issues/valid.md", content: "x", root: "true"},
 		{path: "internal/servetest/runcheck/rows.txt", content: "x 1", root: "true"},
 		{path: "docs/architecture.md", content: "x", root: "true"},
-		{path: "docs/architecture-rules.md", content: "x", root: "true"},
+		{path: "internal/archguard/RULES.md", content: "x", root: "true"},
 		{path: "AGENTS.md", content: "x", root: "true"},
 		{path: "README.md", content: "docker run --rm cloudemu", root: "true"},
 		{path: "contrib/server/README.md", content: "docker run x", root: "true"},

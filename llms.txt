@@ -16,7 +16,7 @@ Without Docker: `pip install cloudemu`, `npm install --save-dev cloudemu` or `br
 - GCP: `http://127.0.0.1:4569` without authentication. The project `cloudemu-local` exists; `--project-id` names another.
 - GCP Cloud Storage in Go: the endpoint is `http://127.0.0.1:4569/storage/v1/`, with `option.WithoutAuthentication()`.
 - GCP Cloud Storage in Python: `storage.Client(project="cloudemu-local", credentials=AnonymousCredentials(), client_options={"api_endpoint": "http://127.0.0.1:4569"})`. In Node.js: `new Storage({projectId: "cloudemu-local", apiEndpoint: "http://127.0.0.1:4569", authClient: new PassThroughClient()})`, with `PassThroughClient` from `google-auth-library`. These two add `/storage/v1` themselves.
-- Azure: Resource Manager is `https://127.0.0.1:4568` with a self-signed certificate ([how to trust it](docs/standalone-server.md#trusting-the-azure-self-signed-cert-any-language)). The subscription is `00000000-0000-0000-0000-000000000000`.
+- Azure: Resource Manager is `https://127.0.0.1:4568` with a self-signed certificate ([how to trust it](docs/connect.md#the-azure-certificate)). The subscription is `00000000-0000-0000-0000-000000000000`.
 - Kubernetes: create an EKS, AKS or GKE cluster and use its kubeconfig. The API server is `https://127.0.0.1:4570`.
 - OCI: `http://127.0.0.1:4571`, only if you start the server with `--providers aws,azure,gcp,oci`.
 
@@ -30,10 +30,10 @@ An operation marked `(optional)` is not in every cloud on its line. The page of 
 
 ## What it does not do
 
-- It runs no code, containers, virtual machines or database servers by default. A Lambda answers with its input, and an RDS database has no port to connect to. The image `ghcr.io/stackshy/cloudemu:engines` runs Lambda, Azure Functions and Cloud Functions code (Python and Node.js), Redis, Postgres, MySQL and containers. Each engine has a flag, such as `--functions=subprocess` for Lambda: [Real engines](docs/real-engines.md).
-- It checks no credentials by default. With `--enforce-auth`, AWS checks signatures and IAM policies. Azure, GCP, OCI and Kubernetes only check who is calling, so roles and permissions there have no effect: [Auth](docs/auth.md).
-- State is in memory. When the server stops, everything is lost unless you use `--persist` or a snapshot: [Persistence](docs/persistence.md).
-- Pods show as Running, but no container starts: [Kubernetes](docs/kubernetes.md).
+- It runs no code, containers, virtual machines or database servers by default. A Lambda answers with its input, and an RDS database has no port to connect to. The image `ghcr.io/stackshy/cloudemu:engines` runs Lambda, Azure Functions and Cloud Functions code (Python and Node.js), Redis, Postgres, MySQL and containers. Each engine has a flag, such as `--functions=subprocess` for Lambda: [Real engines](docs/server.md#run-real-databases-functions-and-containers).
+- It checks no credentials by default. With `--enforce-auth`, AWS checks signatures and IAM policies. Azure, GCP, OCI and Kubernetes only check who is calling, so roles and permissions there have no effect: [IAM policies](docs/features.md#test-your-iam-policies).
+- State is in memory. When the server stops, everything is lost unless you use `--persist` or a snapshot: [Keep your data](docs/server.md#keep-your-data).
+- Pods show as Running, but no container starts: [Kubernetes](docs/services.md#kubernetes).
 - EventBridge Scheduler, Cloud Scheduler and Cloud Tasks never fire. SNS sends no email or SMS. Secrets Manager calls no rotation function.
 - Security groups and firewalls block no traffic. `cloudemu net can-connect` tells you whether they would.
 - AI models give made-up answers.
@@ -45,23 +45,16 @@ A request goes to the server, which finds the handler of the service. The handle
 ## Use it in tests
 
 - `curl -X POST http://127.0.0.1:4566/_cloudemu/reset` empties all clouds.
-- `curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json` loads test data: [The server](docs/standalone-server.md).
-- `cloudemu snapshot save <name>` and `cloudemu snapshot load <name>` go back to a saved state: [Persistence](docs/persistence.md).
-- `cloudemu inject` makes calls fail, and `cloudemu chaos` slows a service down or takes it offline: [Chaos](docs/chaos.md).
+- `curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json` loads test data: [The server](docs/server.md#load-test-data).
+- `cloudemu snapshot save <name>` and `cloudemu snapshot load <name>` go back to a saved state: [Save points](docs/server.md#save-points).
+- `cloudemu inject` makes calls fail, and `cloudemu chaos` slows a service down or takes it offline: [Features](docs/features.md#break-a-service).
 
 ## Docs
 
-- [What CloudEmu can do](docs/capabilities.md): an overview by cloud, to decide whether it fits.
-- [Getting started](docs/getting-started.md): the first run, step by step.
-- [Connect your app](docs/integration.md): endpoints in code, and test suites.
-- [Terraform](docs/terraform.md): Terraform, OpenTofu and the Azure CLI.
+- [Getting started](docs/getting-started.md): the first run, in five minutes.
+- [The server](docs/server.md): start it, load test data, keep your data, run real databases.
+- [Connect your code](docs/connect.md#terraform): Terraform, OpenTofu and the Azure CLI.
 - [Examples](examples/local-dev): small apps in Python and Node.js, and a Terraform setup.
-- [Services](docs/services.md): where the common services differ from the real cloud.
-- [Service integrations](docs/service-integrations.md): which service triggers which.
-- [Oracle Cloud](docs/oci-services.md): what the OCI services do.
-- [Features](docs/features.md): metrics, alarms, costs, and a clock you can move from Go.
-- [Topology](docs/topology.md): find out why one machine can't reach another.
-- [Inside a Go test](docs/sdk-server.md): only for Go code that already imports cloudemu.
-- [Server reference](docs/standalone-server-reference.md): every flag and every `/_cloudemu` call.
-- [Breaking changes](docs/breaking-changes.md): what to change when you update.
+- [Services](docs/services.md): what there is, which service triggers which, where they differ from the real cloud, and Oracle Cloud.
+- [Features](docs/features.md): alarms, failures on purpose, why one machine can't reach another, costs, IAM policies, and a clock you can move from Go.
 - [AGENTS.md](AGENTS.md): for agents that change cloudemu itself.
