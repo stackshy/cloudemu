@@ -544,3 +544,51 @@
 == firestore import address
 400 application/json
 {"error":{"code":400,"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","errors":[{"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== storage bucket without a name
+400 application/json
+{"error":{"code":400,"message":"bucket name required","errors":[{"message":"bucket name required","domain":"global","reason":"invalid"}]}}
+== storage missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage layout of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage policy of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage permissions on a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage notifications of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage folders of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage patch metageneration match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage patch metageneration not match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationNotMatch","errors":[{"message":"conditionNotMet: ifMetagenerationNotMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage patch of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket \"refused-none\" not found","errors":[{"message":"bucket \"refused-none\" not found","domain":"global","reason":"notFound"}]}}
+== storage patch of a missing bucket with another metageneration
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage delete metageneration match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage key algorithm
+400 application/json
+{"error":{"code":400,"message":"Missing or invalid encryption algorithm; expected AES256.","errors":[{"message":"Missing or invalid encryption algorithm; expected AES256.","domain":"global","reason":"customerEncryptionAlgorithmIsInvalid"}]}}
+== storage key format
+400 application/json
+{"error":{"code":400,"message":"The encryption key must be a base64-encoded 256-bit key.","errors":[{"message":"The encryption key must be a base64-encoded 256-bit key.","domain":"global","reason":"customerEncryptionKeyFormatIsInvalid"}]}}
+== storage key hash
+400 application/json
+{"error":{"code":400,"message":"The SHA256 hash of the encryption key does not match.","errors":[{"message":"The SHA256 hash of the encryption key does not match.","domain":"global","reason":"customerEncryptionKeySha256IsInvalid"}]}}
+== storage HMAC key without an account
+400 application/json
+{"error":{"code":400,"message":"serviceAccountEmail query parameter required","errors":[{"message":"serviceAccountEmail query parameter required","domain":"global","reason":"invalid"}]}}
