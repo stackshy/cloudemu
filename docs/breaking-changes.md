@@ -190,3 +190,5 @@ Behavior that changes on purpose in the next release. Read it before you upgrade
 - Go library: `DriversFromWithAlloyDB` of the GCP server is gone; `DriversFrom` has AlloyDB beside GKE. `QueryInput` of the database driver has no `ScanForward` field, which never did anything; use `SortDescending` (FINAL-ARCH).
 - GCP: `POST /v1/projects/{project}:exportAssets` of Cloud Asset answers 403 in a project that does not exist or is pending deletion, like the other calls of the API (FINAL-ARCH).
 - Go library: `New` of the Azure `insights` provider needs options; nil no longer means the real clock (FINAL-ARCH).
+- Go library: `DeleteZone` of Cloud DNS refuses a zone that still has records of its own, as the API does. It used to delete them too.
+- Go library: `Close` of a provider leaves the engines you passed in open. Close them yourself, see [real-engines.md](real-engines.md).
