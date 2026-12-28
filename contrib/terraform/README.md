@@ -25,7 +25,7 @@ You need `tofu` or `terraform`:
 
 ```bash
 cd contrib/terraform
-CLOUDEMU_TF_LEG=aws go test -count=1 ./...     # or azure, gcp, k8s, oci
+CLOUDEMU_TF_LEG=aws go test -count=1 -timeout 40m ./...     # or azure, gcp, k8s, oci
 ```
 
 Without `CLOUDEMU_TF_LEG` all of them run, which takes long. `CLOUDEMU_TF_LEG=aws-serve` runs only against `cloudemu serve`, and `aws-inprocess` only inside the test. To test a binary or an image that you built, set `CLOUDEMU_BIN` or `CLOUDEMU_IMAGE`.
@@ -33,6 +33,10 @@ Without `CLOUDEMU_TF_LEG` all of them run, which takes long. `CLOUDEMU_TF_LEG=aw
 The Azure tests need Linux, because Go on macOS ignores `SSL_CERT_FILE`. On a Mac, build them with `GOOS=linux go test -c` and run them in a container with OpenTofu.
 
 [Testing like a real user](../../docs/real-user-tests.md#terraform) explains every step.
+
+## Known limits
+
+An `aws_network_interface` with `security_groups` shows a change in every plan, because CloudEmu doesn't give the groups back. It does know them: a group that an interface uses can't be deleted, as on AWS.
 
 ## Add a test
 
