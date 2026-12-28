@@ -168,7 +168,7 @@ type NoLocks struct{}
 func (NoLocks) Check(context.Context, *Call) error { return nil }
 
 // AuthorizationNotModeled allows every caller. Deferral is the id of the row
-// in the Deferrals table of docs/architecture-rules.md that says so.
+// in the Deferrals table of internal/archguard/RULES.md that says so.
 type AuthorizationNotModeled struct{ Deferral string }
 
 // Authorize implements Authorizer.
@@ -177,7 +177,7 @@ func (AuthorizationNotModeled) Authorize(r *http.Request, _ *Call) (context.Cont
 }
 
 // NoAudit records nothing. Deferral is the id of the row in the Deferrals
-// table of docs/architecture-rules.md that says so.
+// table of internal/archguard/RULES.md that says so.
 type NoAudit struct{ Deferral string }
 
 // Records implements AuditSink.

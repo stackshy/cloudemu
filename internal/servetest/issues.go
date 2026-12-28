@@ -25,7 +25,7 @@ const (
 )
 
 // RulesDoc is the file that holds the issue, Deferrals and guard tables.
-const RulesDoc = "docs/architecture-rules.md"
+const RulesDoc = "internal/archguard/RULES.md"
 
 const (
 	issuesSection    = "Open architecture issues"
@@ -34,9 +34,9 @@ const (
 )
 
 var (
-	// ErrNoRepoRoot means no parent directory holds docs/architecture-rules.md.
+	// ErrNoRepoRoot means no parent directory holds internal/archguard/RULES.md.
 	ErrNoRepoRoot = errors.New("servetest: no parent directory holds " + RulesDoc)
-	// ErrBadTable means a table in docs/architecture-rules.md breaks its format.
+	// ErrBadTable means a table in internal/archguard/RULES.md breaks its format.
 	ErrBadTable = errors.New("servetest: bad table")
 )
 
@@ -57,7 +57,7 @@ func deferralIDPattern() *regexp.Regexp {
 func githubPattern() *regexp.Regexp { return regexp.MustCompile(`^(-|#\d+)$`) }
 
 // RepoRoot returns the repository root: the closest parent of the working
-// directory that holds docs/architecture-rules.md. Tests of contrib modules find
+// directory that holds internal/archguard/RULES.md. Tests of contrib modules find
 // the root module this way too.
 func RepoRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -80,7 +80,7 @@ func RepoRoot() (string, error) {
 }
 
 // RulesTable returns the rows of the first table under the "## section"
-// heading of docs/architecture-rules.md. The table header must equal columns.
+// heading of internal/archguard/RULES.md. The table header must equal columns.
 func RulesTable(section string, columns ...string) ([][]string, error) {
 	var rows [][]string
 
@@ -96,12 +96,12 @@ func RulesTable(section string, columns ...string) ([][]string, error) {
 }
 
 // ParseRulesTable is RulesTable on doc, the text of a revision
-// of docs/architecture-rules.md, such as the base branch's.
+// of internal/archguard/RULES.md, such as the base branch's.
 func ParseRulesTable(doc, section string, columns ...string) ([][]string, error) {
 	return readTable(strings.NewReader(doc), section, columns)
 }
 
-// Issues parses the issue table of docs/architecture-rules.md, keyed by id.
+// Issues parses the issue table of internal/archguard/RULES.md, keyed by id.
 func Issues() (map[string]Issue, error) {
 	var out map[string]Issue
 
@@ -116,7 +116,7 @@ func Issues() (map[string]Issue, error) {
 	return out, err
 }
 
-// Deferrals parses the Deferrals table of docs/architecture-rules.md.
+// Deferrals parses the Deferrals table of internal/archguard/RULES.md.
 func Deferrals() ([]Deferral, error) {
 	var out []Deferral
 
@@ -132,7 +132,7 @@ func Deferrals() ([]Deferral, error) {
 }
 
 // ParseDeferrals is Deferrals on doc, the text of a revision of
-// docs/architecture-rules.md.
+// internal/archguard/RULES.md.
 func ParseDeferrals(doc string) ([]Deferral, error) {
 	return parseDeferrals(strings.NewReader(doc))
 }

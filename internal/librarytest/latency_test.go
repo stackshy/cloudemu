@@ -1,4 +1,4 @@
-package cloudemu
+package librarytest
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -18,7 +19,7 @@ func TestLibraryLatency(t *testing.T) {
 	opt := config.WithLatency(latency)
 
 	// Built outside the timed call.
-	aws, azure, gcp, oci := NewAWS(opt), NewAzure(opt), NewGCP(opt), NewOCI(opt)
+	aws, azure, gcp, oci := cloudemu.NewAWS(opt), cloudemu.NewAzure(opt), cloudemu.NewGCP(opt), cloudemu.NewOCI(opt)
 
 	rows := []struct {
 		name string

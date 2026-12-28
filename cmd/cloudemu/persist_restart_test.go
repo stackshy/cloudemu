@@ -670,7 +670,7 @@ const (
 
 // persistMetadataOnly: with --persist-metadata-only the bucket and the
 // object's metadata come back after a restart, and the object is empty, with
-// the ETag of an empty object, as docs/persistence.md says.
+// the ETag of an empty object.
 func persistMetadataOnly(t *testing.T, on servetest.Option) error {
 	inst := servetest.Start(t, on, servetest.WithProviders(servetest.AWS),
 		servetest.WithPersist("scheduled"), servetest.WithFlags("--persist-metadata-only"))
