@@ -42,6 +42,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -175,7 +176,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secret Manager path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Secret Manager path"))
 		return
 	}
 
@@ -265,7 +266,7 @@ func (h *Handler) serveVersionVerb(w http.ResponseWriter, r *http.Request, rt *r
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Secret Manager operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Secret Manager operation"))
 }
 
 // getOnly runs fn for GET requests, else replies 400 unsupported.

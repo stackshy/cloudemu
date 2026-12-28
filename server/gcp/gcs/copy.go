@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -17,12 +18,12 @@ func (h *Handler) copyObject(
 	w http.ResponseWriter, r *http.Request, srcBucket, srcKey string, tail []string, rewrite bool,
 ) {
 	if len(tail) < pathBOObj || tail[0] != "b" || tail[2] != "o" {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed copy target")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed copy target"))
 		return
 	}
 
 	if h.rewriter == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "copy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "copy not supported"))
 		return
 	}
 
@@ -137,7 +138,7 @@ func decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GC
 		if token := q.Get("rewriteToken"); token != "" {
 			gen, offset, ok := decodeRewriteToken(token)
 			if !ok {
-				writeError(w, http.StatusBadRequest, "invalid", "Invalid rewrite token")
+				writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid rewrite token"))
 				return false
 			}
 
@@ -161,7 +162,7 @@ func decodeRewriteBody(w http.ResponseWriter, r *http.Request, req *storagedrive
 
 	var meta uploadMetadata
 	if err := json.Unmarshal(raw, &meta); err != nil {
-		writeError(w, http.StatusBadRequest, "parseError", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonParseError, err.Error()))
 		return false
 	}
 

@@ -8,15 +8,13 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
-	// payloadFormatJSONAPIV1 attaches the object resource JSON as the message
-	// data; payloadFormatNone sends attributes only.
-	payloadFormatJSONAPIV1 = "JSON_API_V1"
-
 	// GCS object-change event types published to a notification config's topic.
 	eventTypeObjectFinalize = "OBJECT_FINALIZE"
 	eventTypeObjectDelete   = "OBJECT_DELETE"
@@ -117,12 +115,12 @@ type notificationsListResponse struct {
 // a config, GET lists them.
 func (h *Handler) notificationCollection(w http.ResponseWriter, r *http.Request, bucket string) {
 	if h.ext == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "notifications not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 		return
 	}
 
 	if !h.bucketExists(r, bucket) {
-		writeError(w, http.StatusNotFound, "notFound", "bucket "+bucket+" not found")
+		writeErr(w, cerrors.New(cerrors.NotFound, "bucket "+bucket+" not found"))
 		return
 	}
 
@@ -132,7 +130,7 @@ func (h *Handler) notificationCollection(w http.ResponseWriter, r *http.Request,
 	case http.MethodGet:
 		h.listNotifications(w, r, bucket)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -140,7 +138,7 @@ func (h *Handler) notificationCollection(w http.ResponseWriter, r *http.Request,
 // fetches a config, DELETE removes it.
 func (h *Handler) notificationResourceOp(w http.ResponseWriter, r *http.Request, bucket, id string) {
 	if h.ext == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "notifications not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 		return
 	}
 
@@ -150,7 +148,7 @@ func (h *Handler) notificationResourceOp(w http.ResponseWriter, r *http.Request,
 	case http.MethodDelete:
 		h.deleteNotification(w, r, bucket, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -160,19 +158,9 @@ func (h *Handler) createNotification(w http.ResponseWriter, r *http.Request, buc
 		return
 	}
 
-	if body.Topic == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "topic required")
-		return
-	}
-
-	payloadFormat := body.PayloadFormat
-	if payloadFormat == "" {
-		payloadFormat = payloadFormatJSONAPIV1
-	}
-
 	cfg, err := h.ext.CreateNotificationConfig(r.Context(), bucket, &storagedriver.GCSNotificationConfig{
 		Topic:            body.Topic,
-		PayloadFormat:    payloadFormat,
+		PayloadFormat:    body.PayloadFormat,
 		EventTypes:       body.EventTypes,
 		CustomAttributes: body.CustomAttributes,
 		ObjectNamePrefix: body.ObjectNamePrefix,
@@ -361,7 +349,7 @@ func (h *Handler) emitToConfig(
 	}
 
 	var data []byte
-	if cfg.PayloadFormat == payloadFormatJSONAPIV1 {
+	if cfg.PayloadFormat == storagedriver.GCSPayloadFormatJSON {
 		data, _ = json.Marshal(res)
 	}
 

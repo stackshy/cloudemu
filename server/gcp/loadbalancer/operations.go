@@ -31,7 +31,7 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
 		return
 	}
 
@@ -94,7 +94,7 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 ) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver cannot patch backend services"))
 		return
 	}
 
@@ -332,8 +332,8 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 	// it here would orphan the dependent (a dangling listener, or a url-map whose
 	// service no longer resolves).
 	if ref := h.backendServiceInUse(r.Context(), rp, rp.ResourceName, tg.ARN); ref != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
-			"The backend_service resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+			"The backend_service resource '"+rp.ResourceName+"' is already being used by '"+ref+"'"))
 
 		return
 	}
@@ -359,7 +359,7 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
 		return
 	}
 
@@ -1261,7 +1261,7 @@ func tagOrDefault(tags map[string]string, key, def string) string {
 func conflictIfExists(w http.ResponseWriter, findErr error, msg string) bool {
 	switch {
 	case findErr == nil:
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", msg)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, msg))
 		return true
 	case !cerrors.IsNotFound(findErr):
 		gcprest.WriteCErr(w, findErr)

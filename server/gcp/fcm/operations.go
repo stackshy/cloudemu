@@ -46,7 +46,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	}
 
 	if body.Message == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "message is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "message is required"))
 		return
 	}
 
@@ -116,15 +116,15 @@ func validTarget(w http.ResponseWriter, m *fcmMessage) bool {
 	}
 
 	if targets == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"exactly one of token, topic, condition is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonCanonicalInvalid,
+			"exactly one of token, topic, condition is required"))
 
 		return false
 	}
 
 	if targets > 1 {
-		gcprest.WriteError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"exactly one of token, topic, condition may be set")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonCanonicalInvalid,
+			"exactly one of token, topic, condition may be set"))
 
 		return false
 	}

@@ -94,7 +94,7 @@ func (s *siteScan) tree(t *testing.T, root string) {
 	}
 }
 
-// pkg reads one package and the services and internal packages it imports.
+// pkg reads one package and the services, internal and gcprest packages it imports.
 func (s *siteScan) pkg(rel string) error {
 	if s.seen[rel] {
 		return nil
@@ -144,7 +144,7 @@ func (s *siteScan) imports(file *ast.File) error {
 		}
 
 		rel, ok := strings.CutPrefix(p, modulePath+"/")
-		if !ok || !strings.HasPrefix(rel, "services/") && !strings.HasPrefix(rel, "internal/") {
+		if !ok || !strings.HasPrefix(rel, "services/") && !strings.HasPrefix(rel, "internal/") && rel != "server/wire/gcprest" {
 			continue
 		}
 

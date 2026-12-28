@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -109,8 +110,8 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
+		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found"))
 }
 
 // diskTypeScopeKnown reports whether rp addresses a zone or region in the

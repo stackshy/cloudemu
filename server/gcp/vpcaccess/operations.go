@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
@@ -33,7 +34,7 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", connectorIDParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, connectorIDParam+" is required"))
 		return
 	}
 
@@ -78,7 +79,7 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 		func(a, b vpcdriver.Resource) bool { return a.ID < b.ID },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -87,7 +88,7 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 	for i := range page.Items {
 		raw, mErr := toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 

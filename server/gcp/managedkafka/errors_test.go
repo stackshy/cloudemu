@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -27,19 +28,19 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	pair("gcprest.WriteError 400 invalid", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 400, "invalid", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 404 notFound", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 404, "notFound", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 405 methodNotAllowed", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 405, "methodNotAllowed", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 409 alreadyExists", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 409, "alreadyExists", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, servetest.ErrorGoldenMessage))
 	})
 	pair("gcprest.WriteError 500 internalError", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, 500, "internalError", servetest.ErrorGoldenMessage)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

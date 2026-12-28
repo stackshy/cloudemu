@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -74,7 +75,7 @@ type instancesRequest struct {
 func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, add bool) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -115,7 +116,7 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 func (h *Handler) listInstanceGroupInstances(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 

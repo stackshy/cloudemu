@@ -54,7 +54,7 @@ type peeringRequest struct {
 func (h *Handler) serveNetworkAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) bool {
 	if read := h.networkReadAction(rp.Action); read != nil {
 		if r.Method != http.MethodGet {
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 			return true
 		}
 
@@ -68,7 +68,7 @@ func (h *Handler) serveNetworkAction(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return true
 	}
 
@@ -95,11 +95,11 @@ func (h *Handler) routeNetworkAction(w http.ResponseWriter, r *http.Request, rp 
 	switch rp.Action {
 	case addPeeringAction, removePeeringAction, updatePeeringAction:
 		if r.Method != wantMethod {
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown network action "+rp.Action)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown network action "+rp.Action))
 		return
 	}
 

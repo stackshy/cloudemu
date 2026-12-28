@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -47,7 +48,7 @@ func (h *Handler) decodeInsert(
 	}
 
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 

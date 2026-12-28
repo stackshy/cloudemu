@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
@@ -48,14 +49,14 @@ func decodeBody(
 ) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	in, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
 	// The gapic REST client sends enums as numbers; store the value names.
 	raw, err := gcpenum.Normalize(in, enums)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, "", false
 	}
 
@@ -63,7 +64,7 @@ func decodeBody(
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -156,7 +157,7 @@ func storedEnumNames(enums gcpenum.Fields, k string, v json.RawMessage) json.Raw
 func writeResource(w http.ResponseWriter, rt *route, lvl *level, res *dpdriver.Resource) {
 	raw, err := renderResource(rt, lvl, res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -170,7 +171,7 @@ func writeResource(w http.ResponseWriter, rt *route, lvl *level, res *dpdriver.R
 func writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dpdriver.Operation, res *dpdriver.Resource) {
 	raw, err := renderResource(rt, lvl, res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

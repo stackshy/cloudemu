@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
@@ -62,12 +63,12 @@ type permissions struct {
 // The caller has already checked that the resource exists.
 func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s Store) {
 	if r.Method != http.MethodPost && (verb != VerbGet || r.Method != http.MethodGet) {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	if s == nil {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "no resource IAM driver is configured")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "no resource IAM driver is configured"))
 		return
 	}
 
@@ -85,7 +86,7 @@ func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s Store) {
 	case VerbTest:
 		testPermissions(w, r, name, s)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown IAM verb "+verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown IAM verb "+verb))
 	}
 }
 

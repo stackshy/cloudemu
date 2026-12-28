@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -112,8 +113,8 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 	// Real GCP rejects changing the machine type of an instance that is not
 	// TERMINATED (stopped) with a 400. The VM must be stopped first.
 	if gcpStatusFor(inst.State) != statusTerminated {
-		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
-			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed.")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet,
+			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed."))
 
 		return
 	}
@@ -171,7 +172,7 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	device := r.URL.Query().Get("deviceName")
 	if device == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "deviceName is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "deviceName is required"))
 		return
 	}
 
@@ -196,7 +197,7 @@ func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	if detached == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "no attached disk with deviceName "+device)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no attached disk with deviceName "+device))
 		return
 	}
 
@@ -267,7 +268,7 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	name := r.URL.Query().Get("accessConfig")
 	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "accessConfig is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "accessConfig is required"))
 		return
 	}
 
@@ -292,7 +293,7 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	if !found {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "no accessConfig named "+name)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no accessConfig named "+name))
 		return
 	}
 
@@ -356,6 +357,6 @@ func fingerprintMatches(incoming, current string) bool {
 // writeConditionNotMet responds with GCP's 412 conditionNotMet, returned when a
 // stale fingerprint loses the optimistic-concurrency check on an update verb.
 func writeConditionNotMet(w http.ResponseWriter, what string) {
-	gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet",
-		what+" does not match; the resource was modified concurrently")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Aborted, gcprest.ReasonConditionNotMet,
+		what+" does not match; the resource was modified concurrently"))
 }

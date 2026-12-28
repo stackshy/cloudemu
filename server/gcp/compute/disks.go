@@ -69,7 +69,7 @@ type diskListResponse struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disks must be created in a zone")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disks must be created in a zone"))
 		return
 	}
 
@@ -84,7 +84,7 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disk name required"))
 		return
 	}
 
@@ -185,8 +185,8 @@ func (h *Handler) deleteDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	host := hostFromRequest(r)
 	if users := h.diskUsersByName(r.Context(), host, rp.Project); len(users[rp.ResourceName]) > 0 {
 		diskLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "disks", rp.ResourceName)
-		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource",
-			"The disk resource '"+diskLink+"' is already being used by '"+users[rp.ResourceName][0]+"'")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
+			"The disk resource '"+diskLink+"' is already being used by '"+users[rp.ResourceName][0]+"'"))
 
 		return
 	}
@@ -232,7 +232,7 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 	newSize := int(req.SizeGb)
 	if newSize < vol.Size {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk size cannot be reduced")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "disk size cannot be reduced"))
 		return
 	}
 
@@ -330,7 +330,7 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshot name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "snapshot name required"))
 		return
 	}
 
@@ -593,7 +593,7 @@ func canonicalSourceImage(ref string) string {
 func conflictIfExists(w http.ResponseWriter, findErr error, msg string) bool {
 	switch {
 	case findErr == nil:
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", msg)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists, msg))
 		return true
 	case !cerrors.IsNotFound(findErr):
 		gcprest.WriteCErr(w, findErr)

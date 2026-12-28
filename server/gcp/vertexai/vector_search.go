@@ -3,6 +3,7 @@ package vertexai
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -54,7 +55,7 @@ func (h *Handler) indexAction(w http.ResponseWriter, r *http.Request, p *vPath) 
 	case "removeDatapoints":
 		h.removeDatapoints(w, r, p.name)
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown index action: "+p.action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown index action: "+p.action))
 	}
 }
 
@@ -222,7 +223,7 @@ func (h *Handler) indexEndpointAction(w http.ResponseWriter, r *http.Request, p 
 	case "findNeighbors":
 		h.findNeighbors(w, r, p.name)
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown indexEndpoint action: "+p.action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown indexEndpoint action: "+p.action))
 	}
 }
 

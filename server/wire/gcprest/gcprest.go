@@ -153,9 +153,9 @@ type errorDetail struct {
 	Reason  string `json:"reason"`
 }
 
-// google.rpc.Code enum NAMEs used by the mapping below. Kept as named
-// constants because they are referenced from both canonicalStatus (as the
-// mapped result) and isCanonicalCode (as the already-canonical passthrough set).
+// The google.rpc.Code names of the status field. An answer without one, such as a
+// 405, has no status.
+// https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto
 const (
 	codeInvalidArgument    = "INVALID_ARGUMENT"
 	codeNotFound           = "NOT_FOUND"
@@ -169,80 +169,6 @@ const (
 	codeInternal           = "INTERNAL"
 	codeUnauthenticated    = "UNAUTHENTICATED"
 )
-
-// canonicalStatus maps a Google JSON-API error `reason` (the camelCase token
-// carried in errors[].reason, e.g. "notFound") to the canonical
-// google.rpc.Code enum NAME real GCP returns in the top-level `status` field
-// (all-caps SNAKE_CASE, e.g. "NOT_FOUND"). See
-// https://cloud.google.com/apis/design/errors and the google.rpc.Code enum.
-// Reasons without a canonical code (e.g. HTTP 405 "methodNotAllowed", which has
-// no google.rpc.Code) return "" so the omitempty `status` field is dropped,
-// matching real GCP, which omits `status` for those responses.
-func canonicalStatus(reason string) string {
-	// Some callers (e.g. eventarc, fcm, vertexai) already pass a canonical
-	// google.rpc.Code NAME as the reason. Return it unchanged so a canonical
-	// input is never silently dropped by the camelCase mapping below.
-	if isCanonicalCode(reason) {
-		return reason
-	}
-
-	return camelReasonToCode(reason)
-}
-
-// camelReasonToCode maps a camelCase JSON-API reason token to its canonical
-// google.rpc.Code NAME, or "" when the reason has no canonical code.
-func camelReasonToCode(reason string) string {
-	switch reason {
-	case "notFound":
-		return codeNotFound
-	case "alreadyExists":
-		return codeAlreadyExists
-	case "invalid", "invalidArgument", "badRequest", "required":
-		return codeInvalidArgument
-	case reasonConditionNotMet, reasonFailedPrecondition, reasonResourceInUse,
-		"containerNotEmpty", "cnameResourceRecordSetConflict":
-		return codeFailedPrecondition
-	case "aborted":
-		return codeAborted
-	case reasonForbidden:
-		return codePermissionDenied
-	case reasonRateLimit, reasonIPSpaceExhausted:
-		return codeResourceExhausted
-	case "notImplemented":
-		return codeUnimplemented
-	case "backendError":
-		return codeUnavailable
-	case "internalError":
-		return codeInternal
-	default:
-		return ""
-	}
-}
-
-// isCanonicalCode reports whether s is already one of the google.rpc.Code enum
-// NAMEs (all-caps SNAKE_CASE). The set is explicit so a typo'd or garbage
-// reason cannot pass through as if it were canonical. See
-// https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto.
-func isCanonicalCode(s string) bool {
-	switch s {
-	//nolint:misspell // google.rpc.Code enum name is CANCELLED (two Ls)
-	case "OK", "CANCELLED", "UNKNOWN", codeInvalidArgument, "DEADLINE_EXCEEDED",
-		codeNotFound, codeAlreadyExists, codePermissionDenied, codeResourceExhausted,
-		codeFailedPrecondition, codeAborted, "OUT_OF_RANGE", codeUnimplemented,
-
-		codeInternal, codeUnavailable, "DATA_LOSS", codeUnauthenticated:
-		return true
-	default:
-		return false
-	}
-}
-
-// WriteError writes a GCP-style JSON error response. reason is the Google
-// JSON-API camelCase token surfaced in errors[].reason; the top-level `status`
-// field carries the canonical google.rpc.Code NAME derived from it.
-func WriteError(w http.ResponseWriter, status int, reason, msg string) {
-	writeEntry(w, Entry{HTTP: status, Status: canonicalStatus(reason), Reason: reason}, msg)
-}
 
 // reasonRateLimit is the reason of a throttled call.
 const reasonRateLimit = "rateLimitExceeded"
@@ -258,9 +184,23 @@ const reasonForbidden = "forbidden"
 // that is not the current one, and a resource still in use.
 const (
 	reasonFailedPrecondition = "failedPrecondition"
-	reasonConditionNotMet    = "conditionNotMet"
-	reasonResourceInUse      = "resourceInUseByAnotherResource"
+	ReasonConditionNotMet    = "conditionNotMet"
+	ReasonResourceInUse      = "resourceInUseByAnotherResource"
 	reasonDatasetInUse       = "resourceInUse"
+)
+
+// Reasons of a request an API refuses with an answer of its own. Each but
+// ReasonStateNotMet is the token in errors[0].
+const (
+	ReasonBadRequest       = "badRequest"
+	ReasonCanonicalInvalid = codeInvalidArgument
+	ReasonInternal         = "internal"
+	ReasonInvalidArgument  = "invalidArgument"
+	ReasonMethodNotAllowed = "methodNotAllowed"
+	ReasonRequired         = "required"
+	// ReasonStateNotMet is a resource in the wrong state: conditionNotMet with a
+	// 400, where a stale fingerprint is a 412.
+	ReasonStateNotMet = "stateNotMet"
 )
 
 // Entry is how a Google REST API answers one error: the HTTP status, the
@@ -293,9 +233,17 @@ func Errors() wire.Table[Entry] {
 		},
 		Reasons: map[string]Entry{
 			reasonIPSpaceExhausted: {http.StatusBadRequest, codeResourceExhausted, reasonIPSpaceExhausted},
-			reasonConditionNotMet:  {http.StatusPreconditionFailed, codeFailedPrecondition, reasonConditionNotMet},
-			reasonResourceInUse:    {http.StatusBadRequest, codeFailedPrecondition, reasonResourceInUse},
+			ReasonConditionNotMet:  {http.StatusPreconditionFailed, codeFailedPrecondition, ReasonConditionNotMet},
+			ReasonResourceInUse:    {http.StatusBadRequest, codeFailedPrecondition, ReasonResourceInUse},
 			reasonDatasetInUse:     {http.StatusBadRequest, codeFailedPrecondition, reasonDatasetInUse},
+			ReasonStateNotMet:      {http.StatusBadRequest, codeFailedPrecondition, ReasonConditionNotMet},
+			ReasonInvalidArgument:  {http.StatusBadRequest, codeInvalidArgument, ReasonInvalidArgument},
+			ReasonCanonicalInvalid: {http.StatusBadRequest, codeInvalidArgument, ReasonCanonicalInvalid},
+			ReasonBadRequest:       {http.StatusBadRequest, codeInvalidArgument, ReasonBadRequest},
+			ReasonRequired:         {http.StatusBadRequest, codeInvalidArgument, ReasonRequired},
+			// google.rpc has no code for these two, so the answer has no status.
+			ReasonMethodNotAllowed: {HTTP: http.StatusMethodNotAllowed, Reason: ReasonMethodNotAllowed},
+			ReasonInternal:         {HTTP: http.StatusInternalServerError, Reason: ReasonInternal},
 		},
 	}
 }
@@ -339,7 +287,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 

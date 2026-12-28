@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -163,15 +164,15 @@ func (h *Handler) setName(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 	}
 
 	if body.CurrentName != rp.ResourceName {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'currentName': '"+body.CurrentName+"'. Must match the instance's current name.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Invalid value for field 'currentName': '"+body.CurrentName+"'. Must match the instance's current name."))
 
 		return
 	}
 
 	if existing, err := findInZone(r.Context(), h.compute, body.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+body.Name+"' already exists")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
+			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+body.Name+"' already exists"))
 
 		return
 	}
@@ -253,7 +254,7 @@ func (h *Handler) updateAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	gcprest.WriteError(w, http.StatusBadRequest, "invalid", "no accessConfig named "+name)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no accessConfig named "+name))
 }
 
 // nicTarget resolves the instance of a network interface verb; the emulator
@@ -270,8 +271,8 @@ func (h *Handler) nicTarget(
 	}
 
 	if nic := r.URL.Query().Get("networkInterface"); nic != nicName {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'networkInterface': '"+nic+"'. No such network interface.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Invalid value for field 'networkInterface': '"+nic+"'. No such network interface."))
 
 		return nil, false
 	}
@@ -398,8 +399,8 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	running := gcpStatusFor(inst.State) != statusTerminated
 
 	if change.restart && running && allowed != actionRestart {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance."))
 
 		return
 	}
@@ -580,7 +581,7 @@ func planReplacedBlocks(change *instanceChange, inst *computedriver.Instance, re
 // is not valid for the instance's current status.
 func writeStateErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet", cerrors.Message(err))
+		gcprest.WriteCErr(w, wire.WithReason(err, gcprest.ReasonStateNotMet))
 		return
 	}
 

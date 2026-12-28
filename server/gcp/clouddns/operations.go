@@ -75,14 +75,12 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 // a 400 and returns false so the caller stops.
 func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 	if !isValidZoneName(req.Name) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?"))
 		return false
 	}
 
 	if req.DNSName == "" || !strings.HasSuffix(req.DNSName, ".") {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"dnsName is required and must be a fully qualified name ending with a dot")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "dnsName is required and must be a fully qualified name ending with a dot"))
 		return false
 	}
 
@@ -90,8 +88,7 @@ func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 	case "", visibilityPublic, visibilityPrivate:
 		return true
 	default:
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for 'entity.managedZone.visibility': '"+req.Visibility+"'")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for 'entity.managedZone.visibility': '"+req.Visibility+"'"))
 
 		return false
 	}
@@ -101,7 +98,7 @@ func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 // 400 on a violation.
 func validatePrivateConfig(w http.ResponseWriter, private bool, fwd *dnsdriver.ForwardingConfig, peer *dnsdriver.PeeringConfig) bool {
 	if msg := privateConfigError(private, fwd, peer); msg != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 		return false
 	}
 
@@ -516,14 +513,14 @@ func (h *Handler) checkChange(w http.ResponseWriter, id string, info *dnsdriver.
 	dropEmptyTargets(req.Deletions)
 
 	if name, rtype, dup := duplicateRRSet(req.Deletions); dup {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"the change's deletions list the resource record set "+name+" ("+rtype+") more than once")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"the change's deletions list the resource record set "+name+" ("+rtype+") more than once"))
 		return false
 	}
 
 	if name, rtype, dup := duplicateRRSet(req.Additions); dup {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"the change's additions list the resource record set "+name+" ("+rtype+") more than once")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"the change's additions list the resource record set "+name+" ("+rtype+") more than once"))
 		return false
 	}
 
@@ -594,9 +591,9 @@ func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJ
 		}
 
 		if bad, ok := cerrors.DetailOf[dnsdriver.InvalidRecordValue](err); ok {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
 				"Invalid value for 'entity.change.additions["+strconv.Itoa(i)+"].rrdata["+strconv.Itoa(bad.Index)+"]': '"+
-					bad.Value+"'")
+					bad.Value+"'"))
 
 			return false
 		}
@@ -627,8 +624,7 @@ func checkApexDeletions(w http.ResponseWriter, dnsName string, req *changeJSON) 
 	for i := range req.Deletions {
 		d := &req.Deletions[i]
 		if isApexRRSet(d.Name, d.Type, dnsName) && !adding[rrsetKey(d.Name, d.Type)] {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"the resource record set at the zone apex ("+d.Type+") cannot be deleted")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "the resource record set at the zone apex ("+d.Type+") cannot be deleted"))
 			return false
 		}
 	}
@@ -658,16 +654,16 @@ func checkAdditionShapes(w http.ResponseWriter, dnsName string, req *changeJSON)
 		a := &req.Additions[i]
 
 		if !completeAddition(a) {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"an addition must have a name, type, a non-negative ttl, and at least one rrdata")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+				"an addition must have a name, type, a non-negative ttl, and at least one rrdata"))
 			return false
 		}
 
 		// Cloud DNS requires every record set's name to be the zone's own DNS
 		// name or a subdomain of it; a name from an unrelated domain is rejected.
 		if !isWithinZone(a.Name, dnsName) {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"the resource record set name "+a.Name+" is not within the managed zone's DNS name "+dnsName)
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+				"the resource record set name "+a.Name+" is not within the managed zone's DNS name "+dnsName))
 			return false
 		}
 	}
@@ -787,7 +783,7 @@ func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt *route)
 func sortChanges(w http.ResponseWriter, r *http.Request, all []dnsdriver.GCPChange) bool {
 	q := r.URL.Query()
 	if by := q.Get("sortBy"); by != "" && !strings.EqualFold(by, "changeSequence") {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortBy': '"+by+"'")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for 'parameters.sortBy': '"+by+"'"))
 		return false
 	}
 
@@ -796,7 +792,7 @@ func sortChanges(w http.ResponseWriter, r *http.Request, all []dnsdriver.GCPChan
 	case "descending":
 		slices.Reverse(all)
 	default:
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortOrder': '"+order+"'")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for 'parameters.sortOrder': '"+order+"'"))
 		return false
 	}
 
@@ -817,8 +813,7 @@ func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt *route) {
 		}
 	}
 
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"change "+rt.changeID+" not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "change "+rt.changeID+" not found"))
 }
 
 // rrsetKey identifies a record set by name+type within a zone.
@@ -882,7 +877,7 @@ type pageRange struct {
 func paginate(w http.ResponseWriter, r *http.Request, total int) (pageRange, string, bool) {
 	start, err := wire.DecodeOffset(r.URL.Query().Get("pageToken"))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return pageRange{}, "", false
 	}
 

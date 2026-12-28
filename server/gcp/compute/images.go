@@ -71,7 +71,7 @@ type imageListResponse struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertImage(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "images are global resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "images are global resources"))
 		return
 	}
 
@@ -82,7 +82,7 @@ func (h *Handler) insertImage(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "image name required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "image name required"))
 		return
 	}
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
@@ -32,7 +33,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", col.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
 		return
 	}
 
@@ -78,7 +79,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 		func(a, b nccdriver.Resource) bool { return a.ID < b.ID },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -87,7 +88,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	for i := range page.Items {
 		raw, mErr := col.toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -137,7 +138,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 func writeResource(w http.ResponseWriter, col *collection, res *nccdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -151,7 +152,7 @@ func writeResource(w http.ResponseWriter, col *collection, res *nccdriver.Resour
 func writeResourceOperation(w http.ResponseWriter, col *collection, op *nccdriver.Operation, res *nccdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

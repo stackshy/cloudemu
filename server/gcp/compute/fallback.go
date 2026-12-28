@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -33,6 +34,5 @@ func (h *Fallback) Routes() []server.Route {
 
 // ServeHTTP writes a GCP-style JSON 501 for an unimplemented compute path.
 func (*Fallback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-		"not implemented: "+r.Method+" "+r.URL.Path)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 }

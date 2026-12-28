@@ -199,8 +199,8 @@ func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcpre
 	// automaticRestart and onHostMaintenance can be changed live, but moving
 	// between preemptible/SPOT and STANDARD needs the instance stopped.
 	if gcpStatusFor(inst.State) != statusTerminated && changesPreemption(current, sched) {
-		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
-			"Instance "+rp.ResourceName+" must be stopped before its preemptibility or provisioning model can be changed.")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet,
+			"Instance "+rp.ResourceName+" must be stopped before its preemptibility or provisioning model can be changed."))
 
 		return
 	}
@@ -253,8 +253,8 @@ func (h *Handler) updateShieldedInstanceConfig(w http.ResponseWriter, r *http.Re
 	}
 
 	if gcpStatusFor(inst.State) != statusTerminated {
-		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
-			"Instance "+rp.ResourceName+" must be stopped before its shielded instance config can be changed.")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet,
+			"Instance "+rp.ResourceName+" must be stopped before its shielded instance config can be changed."))
 
 		return
 	}

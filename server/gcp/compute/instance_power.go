@@ -62,8 +62,8 @@ func (h *Handler) powerAction(
 
 	if err := op(r.Context(), []string{inst.ID}); err != nil {
 		if cerrors.IsFailedPrecondition(err) {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"Instance '"+rp.ResourceName+"' is in status '"+gcpStatusFor(inst.State)+"', which does not allow "+opType+".")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+				"Instance '"+rp.ResourceName+"' is in status '"+gcpStatusFor(inst.State)+"', which does not allow "+opType+"."))
 			return
 		}
 
@@ -86,13 +86,13 @@ func (h *Handler) setDiskAutoDelete(w http.ResponseWriter, r *http.Request, rp g
 
 	device := q.Get("deviceName")
 	if device == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'deviceName' not specified")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required field 'deviceName' not specified"))
 		return
 	}
 
 	autoDelete, err := strconv.ParseBool(q.Get("autoDelete"))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'autoDelete' not specified")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required field 'autoDelete' not specified"))
 		return
 	}
 
@@ -114,8 +114,8 @@ func (h *Handler) setDiskAutoDelete(w http.ResponseWriter, r *http.Request, rp g
 	}
 
 	if idx < 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'deviceName': '"+device+"'. No disk with this device name is attached to the instance.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Invalid value for field 'deviceName': '"+device+"'. No disk with this device name is attached to the instance."))
 
 		return
 	}

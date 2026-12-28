@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -111,11 +112,11 @@ func (h *Handler) routeResourceAction(w http.ResponseWriter, r *http.Request, rp
 
 func writeUnknownVerb(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "The requested URL was not found: "+r.URL.Path)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The requested URL was not found: "+r.URL.Path))
 		return
 	}
 
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // setProxyField applies a target proxy set* verb: the reference is checked and
@@ -191,7 +192,7 @@ func (h *Handler) securityPolicyAction(w http.ResponseWriter, r *http.Request, r
 
 	priority, err := strconv.Atoi(r.URL.Query().Get("priority"))
 	if err != nil && rp.Action != actionAddRule {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for field 'priority'.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'priority'."))
 		return true
 	}
 

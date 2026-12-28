@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -50,7 +51,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", m.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, m.idParam+" is required"))
 		return
 	}
 
@@ -131,7 +132,7 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, rt *rout
 		func(a, b pcadriver.Resource) bool { return a.ID < b.ID },
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -140,7 +141,7 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, rt *rout
 	for i := range page.Items {
 		raw, mErr := m.toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -220,8 +221,8 @@ func (h *Handler) lroPatch(ctx context.Context, coll string, cfg *pcadriver.Conf
 // rejected. The others return a completed LRO with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.coll == certificatesColl {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
-			"certificates cannot be deleted; revoke them instead")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed,
+			"certificates cannot be deleted; revoke them instead"))
 		return
 	}
 
@@ -255,7 +256,7 @@ func (h *Handler) driverDelete(ctx context.Context, rt *route) (*pcadriver.Opera
 func writeResource(w http.ResponseWriter, m meta, res *pcadriver.Resource) {
 	raw, err := m.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -267,7 +268,7 @@ func writeResource(w http.ResponseWriter, m meta, res *pcadriver.Resource) {
 func writeResourceOperation(w http.ResponseWriter, m meta, op *pcadriver.Operation, res *pcadriver.Resource) {
 	raw, err := m.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
