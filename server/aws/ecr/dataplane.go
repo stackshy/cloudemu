@@ -549,6 +549,7 @@ var operationNames = map[operationKey]string{
 	{routeUpload, methodStartUpload}:   opInitiateLayerUpload,
 	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
 	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
+	{routeReferrers, http.MethodGet}:   opBatchGetImage, // ListImageReferrers needs ecr:BatchGetImage
 }
 
 // templateRepoCreator is the provider surface that creates a repository from a

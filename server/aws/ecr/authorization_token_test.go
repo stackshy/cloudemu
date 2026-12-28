@@ -195,6 +195,12 @@ func TestRegistryActionsAuthorized(t *testing.T) {
 		}
 	}
 
+	// A client asks for referrers before it falls back to the tag schema.
+	reader := reg.login(t, "reader", "ecr:BatchGetImage")
+	if status, msg := reg.call(t, http.MethodGet, "/v2/app/referrers/sha256:"+strings.Repeat("a", 64), reader); status != http.StatusNotFound {
+		t.Errorf("GET referrers = %d %s, want 404", status, msg)
+	}
+
 	if status, _ := reg.call(t, http.MethodPost, "/v2/app/blobs/uploads/", auth); status != http.StatusForbidden {
 		t.Errorf("a push of a pull-only user = %d, want 403", status)
 	}
