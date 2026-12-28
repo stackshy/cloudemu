@@ -55,9 +55,11 @@ ts := httptest.NewServer(gcpserver.NewFromProvider(
 defer ts.Close()
 
 client, err := storage.NewClient(ctx,
-	option.WithEndpoint(ts.URL),
+	option.WithEndpoint(ts.URL+"/storage/v1/"),
 	option.WithoutAuthentication())
 ```
+
+Only Cloud Storage needs `/storage/v1/`. Other clients take `ts.URL`.
 
 `gcpserver` is `github.com/stackshy/cloudemu/v2/server/gcp`, and `config` is `github.com/stackshy/cloudemu/v2/config`.
 
