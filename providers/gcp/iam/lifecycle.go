@@ -456,6 +456,11 @@ func (m *Mock) PatchRole(ctx context.Context, name string, rev int, doc string) 
 		return nil, err
 	}
 
+	err = checkRoleDefinition(doc)
+	if err != nil {
+		return nil, err
+	}
+
 	stored, err := withRoleRevision(doc, rev+1)
 	if err != nil {
 		return nil, err
@@ -542,6 +547,10 @@ func withRoleRevision(doc string, rev int) (string, error) {
 // revision under the lifecycle lock, so concurrent patches of different
 // fields both land and each one counts.
 func (m *Mock) PatchServiceAccount(_ context.Context, name string, tags map[string]string) (*driver.UserInfo, error) {
+	if err := checkAccountText(tags); err != nil {
+		return nil, err
+	}
+
 	return m.editUser(name, func(u *userData) {
 		for k, v := range tags {
 			u.Tags[k] = v

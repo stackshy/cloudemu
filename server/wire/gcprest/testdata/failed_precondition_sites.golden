@@ -95,6 +95,7 @@ providers/gcp/iam CreateRole | FailedPrecondition |  | 400 failedPrecondition | 
 providers/gcp/iam DeletePolicyVersion | FailedPrecondition |  | 400 failedPrecondition | cannot delete the default version %q of policy %q
 providers/gcp/iam UndeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q can no longer be undeleted
 providers/gcp/iam UndeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q is not deleted
+providers/gcp/iam checkKeyDelete | FailedPrecondition |  | 400 failedPrecondition | Google-managed service account keys cannot be deleted, disabled or enabled.
 providers/gcp/iam checkKeyQuota | FailedPrecondition |  | 400 failedPrecondition | Precondition check failed.
 providers/gcp/iam liveRoleAt | FailedPrecondition |  | 400 failedPrecondition | ...
 providers/gcp/kms DestroyCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | CryptoKeyVersion in state %s cannot be destroyed
