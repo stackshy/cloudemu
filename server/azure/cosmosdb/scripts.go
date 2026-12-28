@@ -83,7 +83,7 @@ func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, se
 
 func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table, seg string, fam scriptFamily) {
 	switch {
-	case r.Method == http.MethodGet || (r.Method == http.MethodPost && isQuery(r)):
+	case r.Method == http.MethodGet || IsQuery(r):
 		if r.Method == http.MethodPost {
 			_, _ = decodeQueryBody(w, r)
 		}

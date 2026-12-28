@@ -20,7 +20,7 @@ func (h *Handler) documentCollection(w http.ResponseWriter, r *http.Request, acc
 	case http.MethodPost:
 		// Cosmos overloads POST /docs for both create and query depending on
 		// the x-ms-documentdb-isquery header.
-		if isQuery(r) {
+		if IsQuery(r) {
 			h.queryDocuments(w, r, table)
 			return
 		}

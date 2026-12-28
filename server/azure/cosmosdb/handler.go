@@ -475,7 +475,7 @@ func (h *Handler) databaseCollection(w http.ResponseWriter, r *http.Request, acc
 		// Cosmos overloads POST /dbs: a create (JSON body with an id) or, when the
 		// isquery flag is set, a query the SDK's database pager fires. Drain the
 		// query body but ignore its predicate: we list all databases.
-		if isQuery(r) {
+		if IsQuery(r) {
 			_, _ = decodeQueryBody(w, r)
 			h.writeDatabaseList(w, account)
 
@@ -620,6 +620,16 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 func (h *Handler) containerCollection(w http.ResponseWriter, r *http.Request, account, db string) {
 	switch r.Method {
 	case http.MethodPost:
+		// The SDK's container pager sends a query. As for databases, its
+		// predicate is ignored: we list all containers.
+		if IsQuery(r) {
+			if _, ok := decodeQueryBody(w, r); ok {
+				h.listContainers(w, r, account, db)
+			}
+
+			return
+		}
+
 		h.createContainer(w, r, account, db)
 	case http.MethodGet:
 		h.listContainers(w, r, account, db)
@@ -793,9 +803,14 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 	writeJSON(w, http.StatusOK, documentsList{RID: listRID, Documents: page, Count: len(page)})
 }
 
-// isQuery returns true when the request is a Cosmos query (POST /docs with
-// the documentdb-isquery flag).
-func isQuery(r *http.Request) bool {
+// IsQuery reports whether r is a Cosmos query: a POST with the
+// documentdb-isquery flag. It is the only POST that reads, so a read-only key
+// may send it.
+func IsQuery(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+
 	if strings.EqualFold(r.Header.Get("X-Ms-Documentdb-Isquery"), "true") {
 		return true
 	}
