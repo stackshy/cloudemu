@@ -232,7 +232,14 @@ func TestStopEndsWaitingRequests(t *testing.T) {
 			before := arrived.Load()
 
 			ended := make(chan error, 1)
-			go func() { ended <- wait() }()
+
+			var end time.Time
+
+			go func() {
+				err := wait()
+				end = time.Now()
+				ended <- err
+			}()
 
 			waitParked(t, app.gate, func() bool { return arrived.Load() > before })
 
@@ -242,12 +249,13 @@ func TestStopEndsWaitingRequests(t *testing.T) {
 				t.Errorf("shutdown: %v", err)
 			}
 
-			if took := time.Since(start); took > promptStop {
-				t.Errorf("shutdown took %s", took)
-			}
-
 			if err := <-ended; err != nil {
 				t.Errorf("the open request: %v", err)
+			}
+
+			// The final save is not part of it: its time is the disk's.
+			if took := end.Sub(start); took > promptStop {
+				t.Errorf("the open request ended %s after the stop began", took)
 			}
 
 			again := restarted(t, cfg)
