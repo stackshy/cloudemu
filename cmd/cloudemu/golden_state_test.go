@@ -72,8 +72,10 @@ func TestGoldenStateRestores(t *testing.T) {
 
 // freshGoldenState reads the golden without its meta, which an export of the
 // admin endpoint does not have, and with its times moved from meta.createdAt to
-// now, by whole minutes: metric points are kept at the start of a minute. The
-// cluster CA is a new one, because the golden holds no private key.
+// the coming minute. They move by whole minutes, because metric points are kept
+// at the start of a minute, and not to the past: an alarm evaluated a minute ago
+// is due, and the server evaluates it again during the restore. The cluster CA
+// is a new one, because the golden holds no private key.
 func freshGoldenState(t *testing.T) []byte {
 	t.Helper()
 
@@ -103,9 +105,9 @@ func freshGoldenState(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 
-	now := taken.Add(time.Since(taken).Truncate(time.Minute))
+	next := taken.Add(time.Since(taken).Truncate(time.Minute) + time.Minute)
 
-	err = shiftTimes(state, taken, now)
+	err = shiftTimes(state, taken, next)
 	if err != nil {
 		t.Fatal(err)
 	}
