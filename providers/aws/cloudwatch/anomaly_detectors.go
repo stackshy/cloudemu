@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 
@@ -28,6 +29,7 @@ const (
 	detectorSingleKeyPrefix     = "S|"
 	detectorMathKeyPrefix       = "M|"
 	detectorKeySeparator        = "\x00"
+	maxDetectorTypes            = 2
 	anomalyTrainingSettle       = 2 * time.Second
 )
 
@@ -178,10 +180,14 @@ func (m *Mock) DeleteAnomalyDetector(_ context.Context, d driver.AnomalyDetector
 	return nil
 }
 
-// DescribeAnomalyDetectors returns every detector with its training state,
-// sorted by key. The state reads metric data, which is done outside alarmMu
+// DescribeAnomalyDetectors returns the matching detectors with their training
+// state, sorted by key. The state reads metric data, which is done outside alarmMu
 // so a long read never blocks alarm evaluation.
-func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDetector, error) {
+func (m *Mock) DescribeAnomalyDetectors(_ context.Context, f *driver.AnomalyDetectorFilter) ([]driver.AnomalyDetector, error) {
+	if err := checkDetectorTypes(f.Types); err != nil {
+		return nil, err
+	}
+
 	m.alarmMu.Lock()
 	recs := m.anomalyDetectors.All()
 	m.alarmMu.Unlock()
@@ -198,6 +204,10 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDete
 
 	for _, k := range keys {
 		rec := recs[k]
+		if !detectorMatches(&rec.Detector, f) {
+			continue
+		}
+
 		state, first := m.detectorState(rec, now)
 
 		if first {
@@ -212,6 +222,43 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDete
 	}
 
 	return out, nil
+}
+
+func checkDetectorTypes(types []string) error {
+	if len(types) > maxDetectorTypes {
+		return refuse(reasonParameterValue, "AnomalyDetectorTypes can have at most 2 members.")
+	}
+
+	for _, t := range types {
+		if t != driver.DetectorTypeSingleMetric && t != driver.DetectorTypeMetricMath {
+			return refuse(reasonParameterValue, "The value "+t+
+				" for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH.")
+		}
+	}
+
+	return nil
+}
+
+func detectorMatches(d *driver.AnomalyDetector, f *driver.AnomalyDetectorFilter) bool {
+	if len(d.Metrics) > 0 {
+		return slices.Contains(f.Types, driver.DetectorTypeMetricMath)
+	}
+
+	if len(f.Types) > 0 && !slices.Contains(f.Types, driver.DetectorTypeSingleMetric) {
+		return false
+	}
+
+	if !optionalMatch(f.Namespace, d.Namespace) || !optionalMatch(f.MetricName, d.MetricName) {
+		return false
+	}
+
+	for k, v := range f.Dimensions {
+		if have, ok := d.Dimensions[k]; !ok || have != v {
+			return false
+		}
+	}
+
+	return true
 }
 
 // detectorState is the training state at now. first is true when the

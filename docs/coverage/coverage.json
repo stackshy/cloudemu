@@ -17295,6 +17295,15 @@
             "doc": "GCPCreate creates a resource under parent (projects/{p}, or a service"
           },
           {
+      {
+        "name": "AnomalyDetectorFinder",
+        "doc": "AnomalyDetectorFinder is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DescribeAnomalyDetectors"
+          }
+        ]
+      },
             "name": "GCPDelete"
           },
           {
@@ -17328,6 +17337,16 @@
             "doc": "ListMetricDefinitions returns the platform metrics of namespace (a"
           }
         ]
+      {
+        "name": "MetricAlarmFinder",
+        "doc": "MetricAlarmFinder is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DescribeAlarmsForMetric",
+            "doc": "DescribeAlarmsForMetric returns the alarms on exactly this metric, by name."
+          }
+        ]
+      },
       },
       {
         "name": "OCIMetricWriter",

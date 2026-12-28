@@ -8,7 +8,6 @@ server/aws/cloudwatch:DeleteAnomalyDetector	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:DeleteCompositeAlarms	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:DeleteDashboards	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:DeleteMetricStream	debt	H1	H1-def-driverless-providers	2
-server/aws/cloudwatch:DescribeAnomalyDetectors	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:GetDashboard	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:GetMetricStream	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:ListDashboards	debt	H1	H1-def-driverless-providers	2

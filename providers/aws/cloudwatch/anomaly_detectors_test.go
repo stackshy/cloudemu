@@ -308,7 +308,9 @@ func TestAnomalyDetectorSnapshot(t *testing.T) {
 func describeDetectors(t *testing.T, m *Mock) []driver.AnomalyDetector {
 	t.Helper()
 
-	out, err := m.DescribeAnomalyDetectors(context.Background())
+	out, err := m.DescribeAnomalyDetectors(context.Background(), &driver.AnomalyDetectorFilter{
+		Types: []string{driver.DetectorTypeSingleMetric, driver.DetectorTypeMetricMath},
+	})
 	requireNoError(t, err)
 
 	return out

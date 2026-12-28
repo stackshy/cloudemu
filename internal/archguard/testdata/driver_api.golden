@@ -3475,6 +3475,7 @@ services/mongocluster/driver.MongoClusters.ListFirewallRules(context.Context, st
 services/monitoring/driver.ActivityLogRecorder.ListActivityLogEvents(context.Context, ActivityLogQuery) ([]ActivityLogEvent, error)
 services/monitoring/driver.ActivityLogRecorder.RecordActivityLogEvent(*ActivityLogEvent)
 services/monitoring/driver.GCPMonitoring.GCPCreate(context.Context, string, string, string, map[string]any) (map[string]any, error)
+services/monitoring/driver.AnomalyDetectorFinder.DescribeAnomalyDetectors(context.Context, *AnomalyDetectorFilter) ([]AnomalyDetector, error)
 services/monitoring/driver.GCPMonitoring.GCPDelete(context.Context, string, string, bool) error
 services/monitoring/driver.GCPMonitoring.GCPGet(context.Context, string, string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPList(context.Context, string, string, string) ([]map[string]any, error)
@@ -3483,6 +3484,7 @@ services/monitoring/driver.GCPMonitoring.GCPListTimeSeries(context.Context, *GCP
 services/monitoring/driver.GCPMonitoring.GCPUpdate(context.Context, string, string, map[string]any, []string) (map[string]any, error)
 services/monitoring/driver.GCPMonitoring.GCPWriteTimeSeries(context.Context, string, []GCPTimeSeries) error
 services/monitoring/driver.MetricDefinitionLister.ListMetricDefinitions(context.Context, string) ([]MetricDefinition, error)
+services/monitoring/driver.MetricAlarmFinder.DescribeAlarmsForMetric(context.Context, *AlarmMetricFilter) ([]AlarmInfo, error)
 services/monitoring/driver.MetricStatisticsReader.GetMetricStatistics(context.Context, *MetricStatisticsInput) ([]MetricStatistics, error)
 services/monitoring/driver.Monitoring.CreateAlarm(context.Context, AlarmConfig) error
 services/monitoring/driver.Monitoring.CreateNotificationChannel(context.Context, NotificationChannelConfig) (*NotificationChannelInfo, error)

@@ -16,19 +16,12 @@ import (
 // detector operations.
 type anomalyDetectorStore interface {
 	PutAnomalyDetector(ctx context.Context, d mondriver.AnomalyDetector) error
-	DescribeAnomalyDetectors(ctx context.Context) ([]mondriver.AnomalyDetector, error)
+	mondriver.AnomalyDetectorFinder
 	DeleteAnomalyDetector(ctx context.Context, d mondriver.AnomalyDetector) error
 }
 
-// Anomaly detector types for DescribeAnomalyDetectors.
-const (
-	detectorTypeSingle = "SINGLE_METRIC"
-	detectorTypeMath   = "METRIC_MATH"
-)
-
 // Limits from the API reference.
 const (
-	maxDetectorTypes          = 2
 	maxDetectorPageSize       = 100
 	errUnknownOperation       = "UnknownOperationException"
 	errMsgDetectorDoesntExist = "The anomaly detector does not exist."
@@ -144,23 +137,16 @@ func (h *Handler) describeAnomalyDetectorsCore(
 		return describeAnomalyDetectorsResult{}, err
 	}
 
-	types, size, offset, err := describeDetectorParams(in)
+	matched, err := store.DescribeAnomalyDetectors(ctx, &mondriver.AnomalyDetectorFilter{
+		Types: in.AnomalyDetectorTypes, Namespace: in.Namespace, MetricName: in.MetricName, Dimensions: toDimensionMap(in.Dimensions),
+	})
 	if err != nil {
 		return describeAnomalyDetectorsResult{}, err
 	}
 
-	all, err := store.DescribeAnomalyDetectors(ctx)
+	size, offset, err := detectorPage(in)
 	if err != nil {
 		return describeAnomalyDetectorsResult{}, err
-	}
-
-	wantDims := toDimensionMap(in.Dimensions)
-	matched := make([]mondriver.AnomalyDetector, 0, len(all))
-
-	for i := range all {
-		if detectorMatches(&all[i], in, wantDims, types) {
-			matched = append(matched, all[i])
-		}
 	}
 
 	from, to, next := pageWindow(len(matched), offset, size)
@@ -173,68 +159,20 @@ func (h *Handler) describeAnomalyDetectorsCore(
 	return res, nil
 }
 
-// describeDetectorParams validates the type list and the paging inputs.
-func describeDetectorParams(in *describeAnomalyDetectorsInput) (types map[string]bool, size, offset int, err error) {
-	if len(in.AnomalyDetectorTypes) > maxDetectorTypes {
-		return nil, 0, 0, newWireError(errInvalidParameterValue, "AnomalyDetectorTypes can have at most 2 members.")
-	}
-
-	types = map[string]bool{}
-
-	for _, t := range in.AnomalyDetectorTypes {
-		if t != detectorTypeSingle && t != detectorTypeMath {
-			return nil, 0, 0, newWireError(errInvalidParameterValue, "The value "+t+
-				" for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH.")
-		}
-
-		types[t] = true
-	}
-
-	if len(types) == 0 {
-		types[detectorTypeSingle] = true
-	}
-
+func detectorPage(in *describeAnomalyDetectorsInput) (size, offset int, err error) {
 	size = maxDetectorPageSize
 
 	if in.MaxResults != nil {
 		size = *in.MaxResults
 		if size < 1 || size > maxDetectorPageSize {
-			return nil, 0, 0, newWireError(errInvalidParameterValue, "The value "+strconv.Itoa(size)+
+			return 0, 0, newWireError(errInvalidParameterValue, "The value "+strconv.Itoa(size)+
 				" for parameter MaxResults is not valid. It must be between 1 and 100.")
 		}
 	}
 
 	offset, err = offsetFromToken(in.NextToken, errInvalidNextToken)
 
-	return types, size, offset, err
-}
-
-// detectorMatches applies the filters. Namespace, MetricName and Dimensions
-// only narrow single-metric detectors. A detector matches a dimension filter
-// when it has every filter dimension, maybe among others: the API returns
-// all the models "of multiple metrics that have these dimensions".
-func detectorMatches(
-	d *mondriver.AnomalyDetector, in *describeAnomalyDetectorsInput, wantDims map[string]string, types map[string]bool,
-) bool {
-	if len(d.Metrics) > 0 {
-		return types[detectorTypeMath]
-	}
-
-	if !types[detectorTypeSingle] {
-		return false
-	}
-
-	if !optionalMatch(in.Namespace, d.Namespace) || !optionalMatch(in.MetricName, d.MetricName) {
-		return false
-	}
-
-	for k, v := range wantDims {
-		if have, ok := d.Dimensions[k]; !ok || have != v {
-			return false
-		}
-	}
-
-	return true
+	return size, offset, err
 }
 
 // resolveDetector reads the detector identity from the one form the request

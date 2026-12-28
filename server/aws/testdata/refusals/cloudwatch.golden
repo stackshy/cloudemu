@@ -226,6 +226,22 @@ X-Amzn-Query-Error: InvalidParameterValue;Sender
 400 application/cbor
 X-Amzn-Query-Error: InvalidParameterValue;Sender
 {"__type":"InvalidParameterValueException","message":"Each excluded time range needs a StartTime before its EndTime."}
+== alarms for no namespace
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter Namespace is required."}
+== alarms for no metric
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter MetricName is required."}
+== detector type
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The value X for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH."}
+== detector types
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"AnomalyDetectorTypes can have at most 2 members."}
 == detector delete
 404 application/cbor
 X-Amzn-Query-Error: ResourceNotFoundException;Sender
