@@ -227,6 +227,7 @@ github.com/stackshy/cloudemu/v2/providers/oci/vcn.*vcnData
 github.com/stackshy/cloudemu/v2/providers/oci/vcn.*vnicData
 github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver.Child
 github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver.Policy
+github.com/stackshy/cloudemu/v2/services/aks/driver.ManagedCluster
 github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver.Resource
 github.com/stackshy/cloudemu/v2/services/apimanagement/driver.*ChildResource
 github.com/stackshy/cloudemu/v2/services/apimanagement/driver.*Children

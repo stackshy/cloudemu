@@ -62,8 +62,7 @@ type ManagedCluster struct {
 	OIDCIssuerEnabled bool
 	OIDCIssuerURL     string
 
-	// AADProfile is the Microsoft Entra integration, nil without one. Nothing
-	// changes a stored profile in place.
+	// AADProfile is the Microsoft Entra integration, nil without one.
 	AADProfile *AADProfile `json:",omitempty"`
 	// DisableLocalAccounts mirrors properties.disableLocalAccounts: the static
 	// credentials of the cluster are refused and no longer handed out.

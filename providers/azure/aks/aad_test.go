@@ -161,3 +161,36 @@ func TestAdminKubeconfigRefusedWithoutLocalAccounts(t *testing.T) {
 		t.Errorf("user kubeconfig without local accounts:\n%s", user)
 	}
 }
+
+// TestClusterResultIsACopy: a caller that changes a returned cluster, or the
+// input it sent, does not change the stored one.
+func TestClusterResultIsACopy(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	created := putAADCluster(t, m, func(in *driver.ClusterInput) {
+		in.AADProfile = &driver.AADProfile{Managed: true, TenantID: "t1", AdminGroupObjectIDs: []string{"g1"}}
+	})
+
+	listed, err := m.ListClusters(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := m.GetCluster(ctx, "rg-1", "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []*driver.ManagedCluster{created, &listed[0], read} {
+		c.AADProfile.TenantID = "changed"
+		c.AADProfile.AdminGroupObjectIDs[0] = "changed"
+	}
+
+	stored, err := m.GetCluster(ctx, "rg-1", "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantAAD(t, "stored", stored, "t1", false, "g1")
+}

@@ -266,7 +266,7 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, input driver.ClusterIn
 	m.emitClusterMetrics(ctx, input.Subscription, input.ResourceGroup, input.Name,
 		float64(totalNodeCount(input.AgentPools)), podMetricRunning)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -606,7 +606,7 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*driver.ManagedCl
 		return nil, cerrors.Newf(cerrors.NotFound, "managed cluster %q not found in resource group %q", name, rg)
 	}
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -627,7 +627,7 @@ func (m *Mock) UpdateClusterTags(_ context.Context, rg, name string, tags map[st
 	cluster.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, cluster)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
@@ -709,7 +709,7 @@ func (m *Mock) ListClustersByResourceGroup(_ context.Context, rg string) ([]driv
 	out := make([]driver.ManagedCluster, 0, len(all))
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
-		out = append(out, c)
+		out = append(out, c.Clone())
 	}
 
 	sortClustersByName(out)
@@ -729,7 +729,7 @@ func (m *Mock) ListClusters(_ context.Context) ([]driver.ManagedCluster, error) 
 
 	//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 	for _, c := range all {
-		out = append(out, c)
+		out = append(out, c.Clone())
 	}
 
 	sortClustersByName(out)
@@ -814,7 +814,7 @@ func (m *Mock) setClusterPower(rg, name, clusterState, poolState string) (*drive
 	m.clusters.Set(key, cluster)
 	m.setPoolsPowerState(rg, name, poolState)
 
-	out := cluster
+	out := cluster.Clone()
 
 	return &out, nil
 }
