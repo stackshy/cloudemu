@@ -50,12 +50,8 @@ func passwordHash(in driver.HTPasswdUserInput) (string, error) {
 	return kubernetes.HashPassword(in.Password)
 }
 
-// CreateIdentityProvider adds an identity provider to a cluster. Users of an
-// htpasswd provider can log in to the cluster at once; the emulator stores the
-// other types but signs nobody in with them.
-func (m *Mock) CreateIdentityProvider(
-	_ context.Context, clusterID string, in *driver.IdentityProviderInput,
-) (*driver.IdentityProvider, error) {
+// newIdentityProvider checks the input and returns the provider to store.
+func newIdentityProvider(clusterID string, in *driver.IdentityProviderInput) (*driver.IdentityProvider, error) {
 	if in.Name == "" || in.Type == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "the name and the type of an identity provider are required")
 	}
@@ -86,6 +82,20 @@ func (m *Mock) CreateIdentityProvider(
 		idp.Users = append(idp.Users, user)
 	}
 
+	return &idp, nil
+}
+
+// CreateIdentityProvider adds an identity provider to a cluster. Users of an
+// htpasswd provider can log in to the cluster at once; the emulator stores the
+// other types but signs nobody in with them.
+func (m *Mock) CreateIdentityProvider(
+	_ context.Context, clusterID string, in *driver.IdentityProviderInput,
+) (*driver.IdentityProvider, error) {
+	idp, err := newIdentityProvider(clusterID, in)
+	if err != nil {
+		return nil, err
+	}
+
 	m.idpMu.Lock()
 	defer m.idpMu.Unlock()
 
@@ -100,9 +110,9 @@ func (m *Mock) CreateIdentityProvider(
 	}
 
 	m.idps.Set(idpKey(clusterID, idp.ID), idp.Clone())
-	m.push(&idp)
+	m.push(idp)
 
-	return &idp, nil
+	return idp, nil
 }
 
 // GetIdentityProvider returns one identity provider of a cluster.
