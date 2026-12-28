@@ -55,6 +55,7 @@ const (
 type Backend interface {
 	dbdriver.Database
 	dbdriver.CosmosDocuments
+	dbdriver.CosmosAccounts
 
 	Meta() dbdriver.CosmosMeta
 }
@@ -107,11 +108,6 @@ func dbNS(account, db string) string {
 	return nsPrefix(account) + db
 }
 
-// databaseExists reports whether database db has been created in account.
-func (h *Handler) databaseExists(account, db string) bool {
-	return h.db.Meta().DatabaseExists(dbNS(account, db))
-}
-
 // registerDatabase records that database (account, db) exists, returning false
 // when it already did, which the data-plane create maps to a 409. The ARM
 // control plane creates or replaces through Meta.PutDatabase instead. Both
@@ -139,8 +135,8 @@ func tsOf(t time.Time) int64 {
 // when the database doesn't exist. Shared by the data-plane DELETE /dbs/{db} and
 // the ARM BeginDeleteSQLDatabase so both tear a database down identically.
 func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string) error {
-	if !h.databaseExists(account, db) {
-		return cerrors.New(cerrors.NotFound, "database not found")
+	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+		return err
 	}
 
 	tables, err := h.db.ListTables(ctx)
@@ -239,34 +235,12 @@ func (h *Handler) Address(r *http.Request) (account, path string) {
 	return account, path
 }
 
-// accountLister is the optional capability the shared database driver exposes to
-// enumerate the Cosmos databaseAccounts registered through the ARM control
-// plane (providers/azure/cosmosdb implements it; DynamoDB/Firestore don't).
-type accountLister interface {
-	AccountTables() []string
-}
-
 // isAccount reports whether name is a registered Cosmos databaseAccount. The
 // data-plane handler shares the very driver the account control plane writes to,
 // so it can distinguish a real account prefix from an unrelated leading segment
 // (a blob container, a default-account "dbs"/"offers") and only peel the former.
 func (h *Handler) isAccount(name string) bool {
-	if name == "" {
-		return false
-	}
-
-	lister, ok := h.db.(accountLister)
-	if !ok {
-		return false
-	}
-
-	for _, a := range lister.AccountTables() {
-		if a == name {
-			return true
-		}
-	}
-
-	return false
+	return name != "" && h.db.CheckAccount(name) == nil
 }
 
 // unknownAccount returns the account name a Cosmos data-plane request
@@ -350,8 +324,10 @@ const dataPlaneGroup = "azure-cosmos-data-plane"
 // optional /{account} prefix that scopes the data plane to one account.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if name := h.unknownAccount(r); name != "" {
-		writeErr(w, cerrors.New(cerrors.NotFound, "The database account '"+name+"' does not exist."))
-		return
+		if err := h.db.CheckAccount(name); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	account, rest := h.Address(r)
@@ -499,21 +475,15 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 		return
 	}
 
-	if body.ID == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "database id required"))
-		return
-	}
-
-	if !validResourceID(body.ID) {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
+	if err := h.db.Meta().CheckDatabaseID(body.ID); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	key := dbNS(account, body.ID)
 
 	if !h.registerDatabase(account, body.ID) {
-		writeErr(w, cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists."))
-
+		writeErr(w, h.db.Meta().DatabaseTaken(key))
 		return
 	}
 
@@ -556,8 +526,8 @@ func accountDBName(key, account string) (string, bool) {
 func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, account, db string) {
 	switch r.Method {
 	case http.MethodGet:
-		if !h.databaseExists(account, db) {
-			writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
+		if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+			writeErr(w, err)
 			return
 		}
 
@@ -639,8 +609,8 @@ func (h *Handler) containerCollection(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, account, db string) {
-	if !h.databaseExists(account, db) {
-		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
+	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -650,13 +620,8 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 		return
 	}
 
-	if body.ID == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "container id required"))
-		return
-	}
-
-	if !validResourceID(body.ID) {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage))
+	if err := h.db.Meta().CheckContainerID(body.ID); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -689,8 +654,8 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 }
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
-	if !h.databaseExists(account, db) {
-		writeErr(w, cerrors.New(cerrors.NotFound, "database not found"))
+	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+		writeErr(w, err)
 		return
 	}
 

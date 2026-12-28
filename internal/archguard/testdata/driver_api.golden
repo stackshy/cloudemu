@@ -1654,13 +1654,34 @@ services/database/driver.Backuper.RestoreTableToPointInTime(context.Context, str
 services/database/driver.ContributorInsighter.DescribeContributorInsights(context.Context, string, string) (string, float64, error)
 services/database/driver.ContributorInsighter.ListContributorInsights(context.Context, string) ([]ContributorInsightsSummary, error)
 services/database/driver.ContributorInsighter.UpdateContributorInsights(context.Context, string, string, bool) (string, error)
+services/database/driver.CosmosAccounts embeds TableAttributes
+services/database/driver.CosmosAccounts.AccountNameExists(context.Context, string) error
+services/database/driver.CosmosAccounts.AccountTables() []string
+services/database/driver.CosmosAccounts.CheckAccount(string) error
+services/database/driver.CosmosAccounts.CheckAccountName(context.Context, string, scope.Scope) error
+services/database/driver.CosmosAccounts.CheckAccountScope(context.Context, string, scope.Scope) error
+services/database/driver.CosmosAccounts.RegenerateAccountKey(context.Context, string, string) error
+services/database/driver.CosmosAccounts.SetTableAttributes(string, AccountAttributes)
+services/database/driver.CosmosAccounts.UpdateTableAttributes(context.Context, string, func(AccountAttributes) AccountAttributes) (AccountAttributes, error)
+services/database/driver.CosmosDocuments.CheckDocumentSize(int) error
+services/database/driver.CosmosDocuments.CheckNewDocument(string, map[string]any, *string) error
+services/database/driver.CosmosDocuments.CheckReplacement(string, map[string]any, string) error
 services/database/driver.CosmosDocuments.DeleteDocument(context.Context, string, map[string]any, string) (map[string]any, error)
 services/database/driver.CosmosDocuments.PatchDocument(context.Context, string, map[string]any, *CosmosPatch, string) (map[string]any, error)
 services/database/driver.CosmosDocuments.WriteDocument(context.Context, string, map[string]any, CosmosWriteMode, string) (map[string]any, bool, error)
+services/database/driver.CosmosMeta.CheckContainerID(string) error
+services/database/driver.CosmosMeta.CheckDatabase(string) error
+services/database/driver.CosmosMeta.CheckDatabaseID(string) error
+services/database/driver.CosmosMeta.CheckOffer(string) error
+services/database/driver.CosmosMeta.CheckResourceNames(string, string) error
+services/database/driver.CosmosMeta.CheckScriptID(string, string) error
+services/database/driver.CosmosMeta.CheckScriptResource(*CosmosScript, string) error
+services/database/driver.CosmosMeta.CheckThroughput(*CosmosOffer) error
 services/database/driver.CosmosMeta.ContainerSettings(string) CosmosContainerSettings
 services/database/driver.CosmosMeta.ContainerUpdatedAt(string) time.Time
 services/database/driver.CosmosMeta.DatabaseExists(string) bool
 services/database/driver.CosmosMeta.DatabaseKeys() []string
+services/database/driver.CosmosMeta.DatabaseTaken(string) error
 services/database/driver.CosmosMeta.DatabaseUpdatedAt(string) time.Time
 services/database/driver.CosmosMeta.DeleteContainer(string)
 services/database/driver.CosmosMeta.DeleteDatabase(string)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -99,6 +100,42 @@ func (s *Meta) DatabaseExists(key string) bool {
 	_, ok := s.databases[key]
 
 	return ok
+}
+
+// CheckDatabase answers not found for a database that is not recorded.
+func (s *Meta) CheckDatabase(key string) error {
+	if !s.DatabaseExists(key) {
+		return cerrors.New(cerrors.NotFound, "database not found")
+	}
+
+	return nil
+}
+
+// DatabaseTaken is the refusal of a database that RegisterDatabase found.
+func (*Meta) DatabaseTaken(string) error {
+	return cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists.")
+}
+
+// CheckOffer answers not found for a resource without its own throughput.
+func (s *Meta) CheckOffer(key string) error {
+	if _, ok := s.Offer(key); !ok {
+		return cerrors.New(cerrors.NotFound, "offer not found")
+	}
+
+	return nil
+}
+
+// CheckThroughput refuses an update that sets no throughput.
+func (*Meta) CheckThroughput(o *driver.CosmosOffer) error {
+	if o == nil {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource is required")
+	}
+
+	if o.Throughput <= 0 && o.AutoscaleMax <= 0 {
+		return cerrors.New(cerrors.InvalidArgument, "either throughput or autoscaleSettings.maxThroughput is required")
+	}
+
+	return nil
 }
 
 // DeleteDatabase forgets a database and its own offer.

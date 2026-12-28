@@ -134,7 +134,8 @@ func answers(calls []rawCall) []byte {
 	}
 
 	for _, rg := range []string{"rg", "rg2"} {
-		send(&rawCall{method: http.MethodPut, url: refusalSub + "/resourcegroups/" + rg + "?api-version=2021-04-01", body: `{"location":"eastus"}`})
+		url := refusalSub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+		send(&rawCall{method: http.MethodPut, url: url, body: `{"location":"eastus"}`})
 	}
 
 	for i := range calls {

@@ -64,25 +64,16 @@ func fromOffer(o dbdriver.CosmosOffer) offerState {
 	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}
 }
 
-// offerKeyByRID resolves an offer's resource id back to the resource key.
-func (h *Handler) offerKeyByRID(rid string) (string, bool) {
+// offerKeyByRID resolves an offer's resource id back to the resource key, or
+// "" when no offer has it.
+func (h *Handler) offerKeyByRID(rid string) string {
 	for _, key := range h.db.Meta().OfferKeys() {
 		if resourceRID(key) == rid {
-			return key, true
+			return key
 		}
 	}
 
-	return "", false
-}
-
-// offerByID returns the offer of the resource whose _rid is rid.
-func (h *Handler) offerByID(rid string) (offerState, bool) {
-	key, ok := h.offerKeyByRID(rid)
-	if !ok {
-		return offerState{}, false
-	}
-
-	return h.getOffer(key)
+	return ""
 }
 
 func (st offerState) toOffer() dbdriver.CosmosOffer {
@@ -156,7 +147,7 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 	offers := []map[string]any{}
 
 	if rid != "" {
-		if st, found := h.offerByID(rid); found {
+		if st, found := h.getOffer(h.offerKeyByRID(rid)); found {
 			offers = append(offers, offerDocument(rid, st))
 		}
 	}
@@ -169,19 +160,21 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
-	st, found := h.offerByID(rid)
-	if !found {
-		writeErr(w, cerrors.New(cerrors.NotFound, "offer not found"))
+	key := h.offerKeyByRID(rid)
+	if err := h.db.Meta().CheckOffer(key); err != nil {
+		writeErr(w, err)
 		return
 	}
+
+	st, _ := h.getOffer(key)
 
 	writeJSON(w, http.StatusOK, offerDocument(rid, st))
 }
 
 func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid string) {
-	key, found := h.offerKeyByRID(rid)
-	if !found {
-		writeErr(w, cerrors.New(cerrors.NotFound, "offer not found"))
+	key := h.offerKeyByRID(rid)
+	if err := h.db.Meta().CheckOffer(key); err != nil {
+		writeErr(w, err)
 		return
 	}
 
