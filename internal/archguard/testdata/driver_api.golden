@@ -4148,6 +4148,10 @@ services/parameterstore/driver.ParameterStore.GetParameters(context.Context, []s
 services/parameterstore/driver.ParameterStore.GetParametersByPath(context.Context, GetByPathInput) ([]Parameter, error)
 services/parameterstore/driver.ParameterStore.LabelParameterVersion(context.Context, string, int64, []string) (int64, []string, error)
 services/parameterstore/driver.ParameterStore.PutParameter(context.Context, PutConfig) (int64, string, error)
+services/parameterstore/driver.ParameterTags.CheckTagResourceType(context.Context, string) error
+services/parameterstore/driver.ParameterTags.ListParameterTags(context.Context, string) (map[string]string, error)
+services/parameterstore/driver.ParameterTags.TagParameter(context.Context, string, map[string]string) error
+services/parameterstore/driver.ParameterTags.UntagParameter(context.Context, string, []string) error
 services/parameterstore/driver.RunCommand.CancelCommand(context.Context, string, []string) error
 services/parameterstore/driver.RunCommand.GetCommandInvocation(context.Context, string, string, string) (*CommandInvocation, error)
 services/parameterstore/driver.RunCommand.ListCommandInvocations(context.Context, CommandQuery, bool) ([]CommandInvocation, error)

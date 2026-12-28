@@ -39,6 +39,19 @@ func (a *API) CancelCommand(ctx context.Context, commandID string, instanceIDs [
 		func(ctx context.Context) error { return a.Mock.CancelCommand(ctx, commandID, instanceIDs) })
 }
 
+func (a *API) CheckTagResourceType(ctx context.Context, resourceType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTagResourceType(ctx, resourceType)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "parameterstore", Native: a.native, Operation: "CheckTagResourceType", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceType": resourceType} },
+		func(ctx context.Context) error { return a.Mock.CheckTagResourceType(ctx, resourceType) })
+}
+
 func (a *API) CreateDocument(ctx context.Context, in *ssmdriver.CreateDocumentInput) (*ssmdriver.DocumentDescription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

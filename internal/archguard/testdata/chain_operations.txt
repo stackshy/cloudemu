@@ -312,9 +312,6 @@ server/aws/sqs:SetQueueAttributesRaw	debt	H1	H1-def-driverless-providers
 server/aws/sqs:StartMessageMoveTask	debt	H1	H1-def-driverless-providers
 server/aws/sqs:TagQueue	debt	H1	H1-def-driverless-providers
 server/aws/sqs:UntagQueue	debt	H1	H1-def-driverless-providers
-server/aws/ssm:ListParameterTags	debt	H1	H1-def-driverless-providers
-server/aws/ssm:TagParameter	debt	H1	H1-def-driverless-providers
-server/aws/ssm:UntagParameter	debt	H1	H1-def-driverless-providers
 server/aws/sts:EvaluateAssumeRoleTrust	debt	H1	H1-def-driverless-providers
 server/azure/aks:CreateOrUpdateAgentPool	debt	H1	H1-def-driverless-providers
 server/azure/aks:CreateOrUpdateCluster	debt	H1	H1-def-driverless-providers

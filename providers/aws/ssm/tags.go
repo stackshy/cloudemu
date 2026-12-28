@@ -4,7 +4,10 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
+
+var _ ssmdriver.ParameterTags = (*Mock)(nil)
 
 // TagParameter adds or overwrites tags on a parameter (SSM AddTagsToResource
 // with ResourceType=Parameter).
@@ -71,4 +74,21 @@ func (m *Mock) ListParameterTags(_ context.Context, name string) (map[string]str
 	}
 
 	return out, nil
+}
+
+// CheckTagResourceType refuses a resource type SSM can't tag. The emulator holds
+// none of the types other than parameters and documents, so every id of them is
+// unknown.
+func (*Mock) CheckTagResourceType(_ context.Context, resourceType string) error {
+	switch resourceType {
+	case "Parameter", "Document":
+		return nil
+	case "ManagedInstance", "MaintenanceWindow", "PatchBaseline", "OpsItem", "OpsMetadata", "Automation", "Association":
+		return ssmErrf(excInvalidResourceID, errors.NotFound,
+			"The resource ID isn't valid. Verify that you entered the correct ID and try again.")
+	default:
+		return ssmErrf(excInvalidResourceType, errors.InvalidArgument,
+			"The resource type isn't valid. For example, if you are attempting to tag an EC2 instance, "+
+				"the instance must be a registered managed node.")
+	}
 }

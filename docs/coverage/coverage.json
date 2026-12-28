@@ -20059,6 +20059,25 @@
         ]
       },
       {
+        "name": "ParameterTags",
+        "doc": "ParameterTags is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CheckTagResourceType",
+            "doc": "CheckTagResourceType returns nil for a resource type whose tags the"
+          },
+          {
+            "name": "ListParameterTags"
+          },
+          {
+            "name": "TagParameter"
+          },
+          {
+            "name": "UntagParameter"
+          }
+        ]
+      },
+      {
         "name": "RunCommand",
         "doc": "RunCommand is an OPTIONAL capability, discovered by type assertion.",
         "operations": [

@@ -33,7 +33,7 @@ server/aws/s3control	debt	G1	G1-def-server-rules
 server/aws/sagemaker	debt	G1	G1-def-server-rules
 server/aws/savingsplans	debt	G1	G1-def-server-rules
 server/aws/secretsmanager	debt	G1	G1-def-server-rules
-server/aws/ssm	debt	G1	G1-def-server-rules	9
+server/aws/ssm	debt	G1	G1-def-server-rules	4
 server/aws/sts	debt	G1	G1-def-server-rules	2
 server/aws/vpclattice	debt	G1	G1-def-server-rules
 server/aws/wafv2	debt	G1	G1-def-server-rules	3
