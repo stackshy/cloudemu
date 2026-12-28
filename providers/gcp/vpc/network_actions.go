@@ -149,28 +149,6 @@ func (m *Mock) SwitchToCustomModeGCP(ctx context.Context, name string) error {
 	return m.RemoveVPCTags(ctx, v.ID, []string{driver.GCPAutoModeTag})
 }
 
-// CheckNetworkUnusedGCP implements driver.GCPNetworks.
-func (m *Mock) CheckNetworkUnusedGCP(ctx context.Context, name string) error {
-	project := m.project(ctx)
-	path := "projects/" + project + "/global/networks/" + name
-
-	user := m.routeUser(project, name)
-	if user == "" {
-		user = m.GCPNetworkUser(ctx, path)
-	}
-
-	if user == "" {
-		user = m.peeringRangeUser(project, name)
-	}
-
-	if user == "" {
-		return nil
-	}
-
-	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.GCPReasonResourceInUse,
-		"The network resource '%s' is already being used by '%s'", path, user)
-}
-
 // routeUser returns the first route, else the first router, of project on the
 // network.
 func (m *Mock) routeUser(project, network string) string {

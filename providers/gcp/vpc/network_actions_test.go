@@ -105,21 +105,35 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 	p := m.project(ctx)
 
 	addr := &driver.GCPAddress{Project: p, Scope: driver.GCPScopeGlobal, Name: "a", Body: json.RawMessage(`{"name":"a"}`)}
-	body, err := m.NewAddressGCP(ctx, addr)
+	body, needsIP, err := m.NewAddressGCP(ctx, addr)
 	requireNoError(t, err)
 
 	var got map[string]any
 	requireNoError(t, json.Unmarshal(body, &got))
 
-	if got["addressType"] != "EXTERNAL" || got["networkTier"] != "PREMIUM" || got["address"] == "" {
+	if needsIP || got["addressType"] != "EXTERNAL" || got["networkTier"] != "PREMIUM" || got["address"] == "" {
 		t.Errorf("address = %v, want an external premium one with an IP", got)
 	}
 
-	again, err := m.NewAddressGCP(ctx, addr)
+	again, _, err := m.NewAddressGCP(ctx, addr)
 	requireNoError(t, err)
 
 	if string(again) != string(body) {
 		t.Errorf("the IP of an address changes: %s, then %s", body, again)
+	}
+
+	for body, want := range map[string]bool{
+		`{"addressType":"INTERNAL"}`:                                true,
+		`{"addressType":"INTERNAL","address":"10.0.0.9"}`:           false,
+		`{"addressType":"INTERNAL","subnetwork":"s"}`:               false,
+		`{"purpose":"VPC_PEERING","network":"n","prefixLength":16}`: false,
+	} {
+		_, needsIP, err := m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: "us-central1", Name: "b", Body: json.RawMessage(body)})
+		requireNoError(t, err)
+
+		if needsIP != want {
+			t.Errorf("needsIP of %s = %v, want %v", body, needsIP, want)
+		}
 	}
 
 	for want, body := range map[string]string{
@@ -129,7 +143,7 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 		"'resource.network' not specified": `{"purpose":"VPC_PEERING"}`,
 		"between 8 and 29":                 `{"purpose":"VPC_PEERING","network":"n","prefixLength":4}`,
 	} {
-		_, err := m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: driver.GCPScopeGlobal, Name: "b", Body: json.RawMessage(body)})
+		_, _, err := m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: driver.GCPScopeGlobal, Name: "b", Body: json.RawMessage(body)})
 		wantRefusal(t, err, want)
 	}
 }
@@ -166,7 +180,10 @@ func TestCheckNewRouteAndRouterGCP(t *testing.T) {
 
 	wantRefusal(t, m.CheckNewRouterGCP(ctx, key, body), "router router already exists")
 	wantRefusal(t, m.CheckRouterGCP(ctx, json.RawMessage(`{}`)), "'resource.network' not specified")
-	wantRefusal(t, m.CheckNetworkUnusedGCP(ctx, "net"), "is already being used by")
+
+	net, err := m.FindNetworkGCP(ctx, "net")
+	requireNoError(t, err)
+	wantRefusal(t, m.DeleteVPC(ctx, net.ID), "is already being used by 'projects/"+p+"/regions/us-central1/routers/router'")
 
 	stored, err := m.GetGCPNetResource(ctx, key)
 	requireNoError(t, err)

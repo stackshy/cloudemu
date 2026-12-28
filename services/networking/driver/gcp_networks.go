@@ -78,10 +78,6 @@ type GCPNetworks interface {
 	// SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its
 	// subnetworks stay, as ordinary ones.
 	SwitchToCustomModeGCP(ctx context.Context, name string) error
-	// CheckNetworkUnusedGCP returns GCPReasonResourceInUse while a route, router,
-	// VPN gateway, packet mirroring, firewall policy or VPC_PEERING range is on
-	// the network called name. DeleteVPC looks at the subnetworks and firewalls.
-	CheckNetworkUnusedGCP(ctx context.Context, name string) error
 
 	// FindSubnetworkGCP matches every region when region is empty.
 	FindSubnetworkGCP(ctx context.Context, name, region string) (*SubnetInfo, error)
@@ -100,8 +96,10 @@ type GCPNetworks interface {
 // are stored as sent.
 type GCPNetworkChecks interface {
 	// NewAddressGCP returns the body of a new address with its type, tier and
-	// external IP filled in. InsertGCPAddress picks an internal one.
-	NewAddressGCP(ctx context.Context, addr *GCPAddress) (json.RawMessage, error)
+	// external IP filled in. InsertGCPAddress picks the IP of one in a subnetwork
+	// and a VPC_PEERING range. needsIP is true for any other internal address
+	// without an IP: the caller gives it one from AllocateGCPAddressIP.
+	NewAddressGCP(ctx context.Context, addr *GCPAddress) (body json.RawMessage, needsIP bool, err error)
 	// ExternalIPGCP is the IP of the external address name in scope, as long as
 	// no other one has it. A Cloud NAT gateway gets one too, without an address.
 	ExternalIPGCP(ctx context.Context, scope, name string) string

@@ -159,8 +159,8 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 }
 
 // DeleteVPC deletes the VPC network with the given ID. Real GCP refuses to
-// delete a network that still has child resources (subnetworks or firewall
-// rules) answering resourceInUseByAnotherResource; the children must be removed
+// delete a network that still has child resources (subnetworks, firewall
+// rules or what GCPNetworkUser finds) answering resourceInUseByAnotherResource; the children must be removed
 // first. The subnetworks of an auto mode network go with it: all of them, or
 // none while one leases an IP. Enforcing this in the driver (not only in the
 // wire handler) means the typed Go API and the in-process library get the same

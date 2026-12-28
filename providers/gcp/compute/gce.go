@@ -566,12 +566,14 @@ func (m *Mock) ResumeInstancesGCP(ctx context.Context, instanceIDs []string) err
 }
 
 // SetDiskAutoDeleteGCP flips the autoDelete flag of the disk attached to
-// instanceID, which instances.delete then honors. GCP-specific; reached via a
-// type assertion from the GCE handler.
+// instanceID, which instances.delete then honors, and the one in the disk list
+// of the instance.
 //
 //cloudemu:operation compute
-func (m *Mock) SetDiskAutoDeleteGCP(_ context.Context, volumeID, instanceID string, autoDelete bool) error {
+func (m *Mock) SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error {
 	var opErr error
+
+	device, listed := m.listedDevice(ctx, instanceID, volumeID)
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		if old.State != stateInUse || old.AttachedTo != instanceID {
@@ -584,11 +586,15 @@ func (m *Mock) SetDiskAutoDeleteGCP(_ context.Context, volumeID, instanceID stri
 
 		return &clone
 	})
-	if !found {
+	if !found && !listed {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	return opErr
+	if opErr != nil || !listed {
+		return opErr
+	}
+
+	return m.setListedAutoDelete(instanceID, device, autoDelete)
 }
 
 //

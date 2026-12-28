@@ -73,6 +73,7 @@ type Handler struct {
 
 // gceDriver has the rules of Compute Engine.
 type gceDriver interface {
+	computedriver.GCPDisks
 	computedriver.GCPResources
 	computedriver.GCPInstanceSettings
 	computedriver.GCPInstanceTemplates

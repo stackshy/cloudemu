@@ -99,7 +99,7 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 - `CreateGCPNetResource`: CreateGCPNetResource validates body, fills the server-assigned fields and
 - `DeleteGCPNetResource`: DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse
 - `GCPEffectivePolicies`: GCPEffectivePolicies returns the network firewall policies that apply to
-- `GCPNetworkUser`: GCPNetworkUser returns the path of the first VPN gateway, packet
+- `GCPNetworkUser`: GCPNetworkUser returns the path of the first route, router, VPN
 - `GCPVPNGatewayStatus`: GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by
 - `GetGCPNetResource`
 - `GetGCPPolicyAssociation`
@@ -138,7 +138,6 @@ GCPNetworks finds GCP networks and subnetworks by name and checks requests
 
 - `CheckConnectorRangeGCP`: CheckConnectorRangeGCP checks the network of a Serverless VPC Access
 - `CheckNetworkPatchGCP`: CheckNetworkPatchGCP checks new settings of the network with driver id.
-- `CheckNetworkUnusedGCP`: CheckNetworkUnusedGCP returns GCPReasonResourceInUse while a route, router,
 - `CheckSubnetworkExpansionGCP`: CheckSubnetworkExpansionGCP checks a wider primary range.
 - `CheckSubnetworkPatchGCP`: CheckSubnetworkPatchGCP checks a new role and new secondary ranges of the
 - `FindNetworkGCP`

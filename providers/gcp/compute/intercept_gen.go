@@ -535,6 +535,19 @@ func (a *API) DetachVolume(ctx context.Context, volumeID string, arg2 string, ar
 		})
 }
 
+func (a *API) DiskOfDeviceGCP(ctx context.Context, instanceID string, device string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DiskOfDeviceGCP(ctx, instanceID, device)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DiskOfDeviceGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "device": device} },
+		func(ctx context.Context) (string, error) { return a.Mock.DiskOfDeviceGCP(ctx, instanceID, device) })
+}
+
 func (a *API) ExecuteScalingPolicy(ctx context.Context, asgName string, policyName string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1095,26 +1108,6 @@ func (a *API) SetDesiredCapacity(ctx context.Context, name string, desired int) 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SetDesiredCapacity", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "desired": desired} },
 		func(ctx context.Context) error { return a.Mock.SetDesiredCapacity(ctx, name, desired) })
-}
-
-func (a *API) SetDeviceAutoDeleteGCP(ctx context.Context, instanceID string, device string, autoDelete bool) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.SetDeviceAutoDeleteGCP(ctx, instanceID, device, autoDelete)
-	}
-
-	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SetDeviceAutoDeleteGCP", CanFail: true, OpKind: "compute"},
-		func() map[string]any {
-			return map[string]any{"instanceID": instanceID, "device": device, "autoDelete": autoDelete}
-		},
-		func(ctx context.Context) error {
-			return a.Mock.SetDeviceAutoDeleteGCP(ctx, instanceID, device, autoDelete)
-		},
-		func(ctx context.Context) (opdriver.Start, bool) {
-			return a.Mock.setDeviceAutoDeleteGCPOperation(ctx, instanceID, device, autoDelete)
-		})
 }
 
 func (a *API) SetDiskAutoDeleteGCP(ctx context.Context, volumeID string, instanceID string, autoDelete bool) error {

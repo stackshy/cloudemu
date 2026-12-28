@@ -59,7 +59,7 @@ GCPDisks grows disks and attaches them with their auto-delete flag.
 
 - `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device.
 - `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
-- `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance.
+- `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 
 ### GCPImages
 
@@ -87,8 +87,8 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 - `AddAccessConfigGCP`
 - `DeleteAccessConfigGCP`
 - `DetachDeviceGCP`: DetachDeviceGCP detaches the disk an instance has as device.
+- `DiskOfDeviceGCP`: DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
-- `SetDeviceAutoDeleteGCP`
 - `SetMachineTypeGCP`
 - `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
 - `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.

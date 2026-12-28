@@ -138,8 +138,9 @@ type GCPNetResourceStore interface {
 	// GCPEffectivePolicies returns the network firewall policies that apply to
 	// the network at networkPath, adding the regional ones when region is set.
 	GCPEffectivePolicies(ctx context.Context, networkPath, region string) ([]json.RawMessage, error)
-	// GCPNetworkUser returns the path of the first VPN gateway, packet
-	// mirroring or firewall policy that refers to the network, or "".
+	// GCPNetworkUser returns the path of the first route, router, VPN
+	// gateway, packet mirroring, firewall policy or VPC_PEERING range that
+	// refers to the network, or "". DeleteVPC refuses while there is one.
 	GCPNetworkUser(ctx context.Context, networkPath string) string
 	// GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by
 	// peer gateway.

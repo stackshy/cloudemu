@@ -234,19 +234,6 @@ func (a *API) CheckNetworkPatchGCP(ctx context.Context, id string, s *driver.GCP
 		func(ctx context.Context) error { return a.Mock.CheckNetworkPatchGCP(ctx, id, s) })
 }
 
-func (a *API) CheckNetworkUnusedGCP(ctx context.Context, name string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckNetworkUnusedGCP(ctx, name)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckNetworkUnusedGCP", CanFail: true},
-		func() map[string]any { return map[string]any{"name": name} },
-		func(ctx context.Context) error { return a.Mock.CheckNetworkUnusedGCP(ctx, name) })
-}
-
 func (a *API) CheckNewRouteGCP(ctx context.Context, project string, body json.RawMessage) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1192,7 +1179,7 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 		})
 }
 
-func (a *API) NewAddressGCP(ctx context.Context, addr *driver.GCPAddress) (json.RawMessage, error) {
+func (a *API) NewAddressGCP(ctx context.Context, addr *driver.GCPAddress) (json.RawMessage, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1200,9 +1187,9 @@ func (a *API) NewAddressGCP(ctx context.Context, addr *driver.GCPAddress) (json.
 		return a.Mock.NewAddressGCP(ctx, addr)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "NewAddressGCP", CanFail: true},
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "NewAddressGCP", CanFail: true},
 		func() map[string]any { return map[string]any{"addr": addr} },
-		func(ctx context.Context) (json.RawMessage, error) { return a.Mock.NewAddressGCP(ctx, addr) })
+		func(ctx context.Context) (json.RawMessage, bool, error) { return a.Mock.NewAddressGCP(ctx, addr) })
 }
 
 func (a *API) NewNetworkGCP(ctx context.Context, n *driver.GCPNewNetwork) (*driver.VPCConfig, error) {

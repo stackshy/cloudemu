@@ -185,6 +185,11 @@ func TestInstanceSettingsGCP(t *testing.T) {
 	spot := json.RawMessage(`{"provisioningModel":"SPOT"}`)
 	on := true
 
+	deviceErr := func(device string) error {
+		_, err := m.DiskOfDeviceGCP(ctx, id, device)
+		return err
+	}
+
 	running := map[string]func() error{
 		"before the machine type can be changed":  func() error { return m.SetMachineTypeGCP(ctx, id, "e2-small") },
 		"before its preemptibility or provisi":    func() error { return m.SetSchedulingGCP(ctx, id, spot) },
@@ -193,8 +198,8 @@ func TestInstanceSettingsGCP(t *testing.T) {
 		"Must match the instance's current name":  func() error { return m.RenameInstanceGCP(ctx, id, "other", "new") },
 		"deviceName is required":                  func() error { return m.DetachDeviceGCP(ctx, id, "") },
 		"no attached disk with deviceName none":   func() error { return m.DetachDeviceGCP(ctx, id, "none") },
-		"Required field 'deviceName'":             func() error { return m.SetDeviceAutoDeleteGCP(ctx, id, "", true) },
-		"No disk with this device name":           func() error { return m.SetDeviceAutoDeleteGCP(ctx, id, "none", true) },
+		"Required field 'deviceName'":             func() error { return deviceErr("") },
+		"No disk with this device name":           func() error { return deviceErr("none") },
 		"accessConfig is required":                func() error { return m.DeleteAccessConfigGCP(ctx, id, "") },
 		"no accessConfig named none":              func() error { return m.DeleteAccessConfigGCP(ctx, id, "none") },
 		"deletionProtection field set to true":    func() error { return m.RemoveInstance(ctx, id) },
@@ -203,7 +208,7 @@ func TestInstanceSettingsGCP(t *testing.T) {
 		assert.ErrorContains(t, call(), want)
 	}
 
-	require.NoError(t, m.SetDeviceAutoDeleteGCP(ctx, id, "data", true))
+	require.NoError(t, m.SetDiskAutoDeleteGCP(ctx, dataDisk(t, m, id), id, true))
 	require.NoError(t, m.UpdateAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{SetPublicPtr: true}))
 	require.NoError(t, m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: "second"}))
 
@@ -259,6 +264,16 @@ func TestKnownGCPZone(t *testing.T) {
 
 // TestConcurrentInstanceEditsGCP: edits of the same instance lose none of each
 // other.
+// dataDisk returns the id of the disk the instance has as "data".
+func dataDisk(t *testing.T, m *Mock, instanceID string) string {
+	t.Helper()
+
+	id, err := m.DiskOfDeviceGCP(t.Context(), instanceID, "data")
+	assert.NoError(t, err)
+
+	return id
+}
+
 func TestConcurrentInstanceEditsGCP(t *testing.T) {
 	const workers = 20
 
@@ -271,7 +286,7 @@ func TestConcurrentInstanceEditsGCP(t *testing.T) {
 	for w := range workers {
 		wg.Go(func() {
 			assert.NoError(t, m.AddAccessConfigGCP(ctx, id, &driver.GCPAccessConfig{Name: fmt.Sprintf("ac%d", w)}))
-			assert.NoError(t, m.SetDeviceAutoDeleteGCP(ctx, id, "data", w%2 == 0))
+			assert.NoError(t, m.SetDiskAutoDeleteGCP(ctx, dataDisk(t, m, id), id, w%2 == 0))
 
 			_, err := m.FindInstanceGCP(ctx, "vm", testZone)
 			assert.NoError(t, err)

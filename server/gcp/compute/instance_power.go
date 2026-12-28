@@ -86,5 +86,11 @@ func (h *Handler) setDiskAutoDelete(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	h.finishInstanceOp(w, r, h.gce.SetDeviceAutoDeleteGCP(r.Context(), inst.ID, q.Get("deviceName"), autoDelete))
+	diskID, err := h.gce.DiskOfDeviceGCP(r.Context(), inst.ID, q.Get("deviceName"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	h.finishInstanceOp(w, r, h.gce.SetDiskAutoDeleteGCP(r.Context(), diskID, inst.ID, autoDelete))
 }

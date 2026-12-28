@@ -41,7 +41,9 @@ type GCPInstanceSettings interface {
 
 	// DetachDeviceGCP detaches the disk an instance has as device.
 	DetachDeviceGCP(ctx context.Context, instanceID, device string) error
-	SetDeviceAutoDeleteGCP(ctx context.Context, instanceID, device string, autoDelete bool) error
+	// DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
+	// instance has as device.
+	DiskOfDeviceGCP(ctx context.Context, instanceID, device string) (string, error)
 
 	AddAccessConfigGCP(ctx context.Context, instanceID string, ac *GCPAccessConfig) error
 	// UpdateAccessConfigGCP changes the PTR settings of the config ac names.

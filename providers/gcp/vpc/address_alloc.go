@@ -430,29 +430,28 @@ func addressValues() []struct {
 }
 
 // NewAddressGCP implements driver.GCPNetworkChecks.
-func (m *Mock) NewAddressGCP(ctx context.Context, addr *driver.GCPAddress) (json.RawMessage, error) {
+func (m *Mock) NewAddressGCP(_ context.Context, addr *driver.GCPAddress) (body json.RawMessage, needsIP bool, err error) {
 	if m.addresses.Has(addressKey(addr.Project, addr.Scope, addr.Name)) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "address %s already exists", addr.Name)
+		return nil, false, cerrors.Newf(cerrors.AlreadyExists, "address %s already exists", addr.Name)
 	}
 
 	var obj map[string]any
-	if err := json.Unmarshal(addr.Body, &obj); err != nil || obj == nil {
-		return nil, cerrors.New(cerrors.InvalidArgument, "address body must be a JSON object")
+	if err = json.Unmarshal(addr.Body, &obj); err != nil || obj == nil {
+		return nil, false, cerrors.New(cerrors.InvalidArgument, "address body must be a JSON object")
 	}
 
-	if err := checkNewName(addr.Name); err != nil {
-		return nil, err
+	if refused := checkNewName(addr.Name); refused != nil {
+		return nil, false, refused
 	}
 
-	if err := checkAddressFields(obj); err != nil {
-		return nil, err
+	if refused := checkAddressFields(obj); refused != nil {
+		return nil, false, refused
 	}
 
-	if err := m.fillAddress(ctx, addr, obj); err != nil {
-		return nil, err
-	}
+	needsIP = m.fillAddress(addr, obj)
+	body, err = json.Marshal(obj)
 
-	return json.Marshal(obj)
+	return body, needsIP, err
 }
 
 func checkAddressFields(obj map[string]any) error {
@@ -484,14 +483,15 @@ func checkAddressFields(obj map[string]any) error {
 
 // fillAddress sets the type, the tier and the IP that the caller left out. An
 // INTERNAL address in a subnetwork and a VPC_PEERING range get theirs when they
-// are stored.
-func (m *Mock) fillAddress(ctx context.Context, addr *driver.GCPAddress, obj map[string]any) error {
+// are stored. It reports whether the address still needs an IP of the reserved
+// range.
+func (m *Mock) fillAddress(addr *driver.GCPAddress, obj map[string]any) bool {
 	if str(obj, fieldAddressType) == "" {
 		obj[fieldAddressType] = addressTypeExternal
 	}
 
 	if needsPeeringRange(obj) {
-		return nil
+		return false
 	}
 
 	external := str(obj, fieldAddressType) == addressTypeExternal
@@ -499,20 +499,16 @@ func (m *Mock) fillAddress(ctx context.Context, addr *driver.GCPAddress, obj map
 		obj[fieldNetworkTier] = defaultNetworkTier
 	}
 
-	switch {
-	case str(obj, fieldAddress) != "":
-		return nil
-	case external:
-		obj[fieldAddress] = m.publicIP(addr)
-		return nil
-	case internalAddressSubnet(addr, obj) != "":
-		return nil
+	if str(obj, fieldAddress) != "" {
+		return false
 	}
 
-	ip, err := m.AllocateGCPAddressIP(ctx)
-	obj[fieldAddress] = ip
+	if external {
+		obj[fieldAddress] = m.publicIP(addr)
+		return false
+	}
 
-	return err
+	return internalAddressSubnet(addr, obj) == ""
 }
 
 // ExternalIPGCP implements driver.GCPNetworkChecks.

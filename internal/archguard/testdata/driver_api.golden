@@ -1355,8 +1355,8 @@ services/compute/driver.GCPInstanceGroupManagers.UpdateInstanceGroupManagerGCP(c
 services/compute/driver.GCPInstanceSettings.AddAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
 services/compute/driver.GCPInstanceSettings.DeleteAccessConfigGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.DetachDeviceGCP(context.Context, string, string) error
+services/compute/driver.GCPInstanceSettings.DiskOfDeviceGCP(context.Context, string, string) (string, error)
 services/compute/driver.GCPInstanceSettings.RenameInstanceGCP(context.Context, string, string, string) error
-services/compute/driver.GCPInstanceSettings.SetDeviceAutoDeleteGCP(context.Context, string, string, bool) error
 services/compute/driver.GCPInstanceSettings.SetMachineTypeGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.SetSchedulingGCP(context.Context, string, json.RawMessage) error
 services/compute/driver.GCPInstanceSettings.UpdateAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
@@ -3686,12 +3686,11 @@ services/networking/driver.GCPNetworkChecks.CheckNewRouteGCP(context.Context, st
 services/networking/driver.GCPNetworkChecks.CheckNewRouterGCP(context.Context, GCPNetKey, json.RawMessage) error
 services/networking/driver.GCPNetworkChecks.CheckRouterGCP(context.Context, json.RawMessage) error
 services/networking/driver.GCPNetworkChecks.ExternalIPGCP(context.Context, string, string) string
-services/networking/driver.GCPNetworkChecks.NewAddressGCP(context.Context, *GCPAddress) (json.RawMessage, error)
+services/networking/driver.GCPNetworkChecks.NewAddressGCP(context.Context, *GCPAddress) (json.RawMessage, bool, error)
 services/networking/driver.GCPNetworkLookup embeds SubnetIPs
 services/networking/driver.GCPNetworkLookup.ResolveGCPInterface(context.Context, *GCPInterface) (*GCPMembership, error)
 services/networking/driver.GCPNetworks.CheckConnectorRangeGCP(context.Context, string, string) error
 services/networking/driver.GCPNetworks.CheckNetworkPatchGCP(context.Context, string, *GCPNetworkSettings) error
-services/networking/driver.GCPNetworks.CheckNetworkUnusedGCP(context.Context, string) error
 services/networking/driver.GCPNetworks.CheckSubnetworkExpansionGCP(context.Context, string, string) error
 services/networking/driver.GCPNetworks.CheckSubnetworkPatchGCP(context.Context, string, string, []GCPSecondaryRange) error
 services/networking/driver.GCPNetworks.FindNetworkGCP(context.Context, string) (*VPCInfo, error)

@@ -158,39 +158,52 @@ func (m *Mock) DetachDeviceGCP(ctx context.Context, instanceID, device string) e
 	})
 }
 
-// SetDeviceAutoDeleteGCP sets whether the disk an instance has as device goes
-// with the instance.
-//
-//cloudemu:operation compute
-func (m *Mock) SetDeviceAutoDeleteGCP(ctx context.Context, instanceID, device string, autoDelete bool) error {
+// DiskOfDeviceGCP implements driver.GCPInstanceSettings.
+func (m *Mock) DiskOfDeviceGCP(ctx context.Context, instanceID, device string) (string, error) {
 	if device == "" {
-		return cerrors.NewReason(cerrors.InvalidArgument, reasonRequired, "Required field 'deviceName' not specified")
+		return "", cerrors.NewReason(cerrors.InvalidArgument, reasonRequired, "Required field 'deviceName' not specified")
 	}
 
-	missing := cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'deviceName': '%s'. No disk with this device name is attached to the instance.", device)
-
-	vol, err := m.diskOfDevice(ctx, instanceID, device, missing)
+	vol, err := m.diskOfDevice(ctx, instanceID, device, cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field 'deviceName': '%s'. No disk with this device name is attached to the instance.", device))
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	if vol != nil {
-		if err := m.SetDiskAutoDeleteGCP(ctx, vol.ID, instanceID, autoDelete); err != nil {
-			return err
+	if vol == nil {
+		return device, nil
+	}
+
+	return vol.ID, nil
+}
+
+// listedDevice returns the device name under which the disk list of an instance
+// has the disk that DiskOfDeviceGCP calls diskID.
+func (m *Mock) listedDevice(ctx context.Context, instanceID, diskID string) (string, bool) {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok {
+		return "", false
+	}
+
+	disks := driver.GCPDisksOf(inst.Tags)
+	for i := range disks {
+		if id, err := m.DiskOfDeviceGCP(ctx, instanceID, disks[i].DeviceName); err == nil && id == diskID {
+			return disks[i].DeviceName, true
 		}
 	}
 
+	return "", false
+}
+
+// setListedAutoDelete sets the flag of device in the disk list of an instance.
+func (m *Mock) setListedAutoDelete(instanceID, device string, autoDelete bool) error {
 	return m.editInstance(instanceID, func(inst *instanceData) error {
 		disks := driver.GCPDisksOf(inst.Tags)
 
-		i := deviceIndex(disks, device)
-		if i < 0 {
-			return missing
+		if i := deviceIndex(disks, device); i >= 0 {
+			disks[i].AutoDelete = autoDelete
+			inst.setTag(driver.GCPDisksTag, encodeTag(disks))
 		}
-
-		disks[i].AutoDelete = autoDelete
-		inst.setTag(driver.GCPDisksTag, encodeTag(disks))
 
 		return nil
 	})

@@ -524,22 +524,17 @@ func (h *Handler) deleteNetwork(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	// The provider refuses to delete a network still referenced by a subnetwork
-	// or firewall (see vpc.Mock.DeleteVPC), so the guard is authoritative at the
+	// The provider refuses to delete a network that another resource
+	// still refers to (see vpc.Mock.DeleteVPC), so the guard is authoritative at the
 	// driver layer and protects every caller, not just the wire. Real GCP answers
 	// 400 resourceInUseByAnotherResource. Re-derive the child's user-facing name so
 	// the message names the resource the caller typed, not the provider error's
 	// internal driver id. An auto mode
 	// network's own subnetworks go with it.
-	if err := h.gce.CheckNetworkUnusedGCP(r.Context(), rp.ResourceName); err != nil {
-		writeNetError(w, err)
-		return
-	}
-
 	if err := h.net.DeleteVPC(r.Context(), v.ID); err != nil {
 		if cerrors.ReasonOf(err) == netdriver.GCPReasonResourceInUse {
 			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
-				h.networkInUseMessage(r.Context(), v.ID, rp.ResourceName, err)))
+				h.networkInUseMessage(r.Context(), v.ID, rp, err)))
 
 			return
 		}
@@ -948,15 +943,22 @@ func (h *Handler) aggregatedListSubnetworks(w http.ResponseWriter, r *http.Reque
 }
 
 // networkInUseMessage renders the user-facing resourceInUseByAnotherResource
-// body for a network delete the provider rejected, naming the first referencing
-// child (subnetwork, then firewall) by the real resource name the caller typed
+// body for a network delete the provider rejected, naming the resource
+// GCPNetworkUser finds, else the first subnetwork, then firewall, by the real resource name the caller typed
 // rather than the internal driver id the provider's error carries. The guard
 // itself lives in the provider (vpc.Mock.DeleteVPC); this only re-derives the
 // name for the message. A resource in an auto subnetwork is already named by its
 // path, so that error keeps the provider's text.
-func (h *Handler) networkInUseMessage(ctx context.Context, vpcID, netName string, refused error) string {
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) networkInUseMessage(ctx context.Context, vpcID string, rp gcprest.ResourcePath, refused error) string {
+	path := "projects/" + rp.Project + "/global/networks/" + rp.ResourceName
+	if user := h.gce.GCPNetworkUser(ctx, path); user != "" {
+		return "The network resource '" + path + "' is already being used by '" + user + "'"
+	}
+
 	usedBy := func(child string) string {
-		return "The network resource '" + netName + "' is already being used by '" + child + "'"
+		return "The network resource '" + rp.ResourceName + "' is already being used by '" + child + "'"
 	}
 
 	if subs, err := h.net.DescribeSubnets(ctx, nil); err == nil {

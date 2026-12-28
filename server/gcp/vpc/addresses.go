@@ -179,7 +179,7 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	filled, err := h.gce.NewAddressGCP(r.Context(), &netdriver.GCPAddress{
+	filled, needsIP, err := h.gce.NewAddressGCP(r.Context(), &netdriver.GCPAddress{
 		Project: rp.Project, Scope: scopeOf(rp), Name: named.Name, Body: raw,
 	})
 	if err != nil {
@@ -187,8 +187,17 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
+	ip := ""
+
+	if needsIP {
+		if ip, err = h.gce.AllocateGCPAddressIP(r.Context()); err != nil {
+			writeAddressErr(w, err)
+			return
+		}
+	}
+
 	err = h.addresses.insert(r.Context(), rp.Project, scopeOf(rp), named.Name,
-		enrichAddress(filled, rp, hostOf(r), named.Name))
+		enrichAddress(filled, rp, hostOf(r), named.Name, ip))
 	if err != nil {
 		writeAddressErr(w, err)
 		return
@@ -199,10 +208,10 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 
 // enrichAddress adds the fields that name the address and its place to a body
 // the provider filled: kind, id, status, selfLink, region and the self link of
-// its subnetwork.
+// its subnetwork, and ip when it is set.
 //
 //nolint:gocritic // rp is a request-scoped value
-func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name string) json.RawMessage {
+func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name, ip string) json.RawMessage {
 	var body map[string]any
 	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 		return raw
@@ -212,6 +221,10 @@ func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name stri
 		region, subnet := subnetRefParts(subnetRef, rp.ScopeName)
 		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
 			resourceSubnetworks, subnet)
+	}
+
+	if ip != "" {
+		body["address"] = ip
 	}
 
 	body["kind"] = "compute#address"

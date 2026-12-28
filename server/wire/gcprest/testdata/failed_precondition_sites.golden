@@ -149,7 +149,6 @@ providers/gcp/vertexai setRuntimeState | FailedPrecondition |  | 400 failedPreco
 providers/gcp/vertexai setScheduleState | FailedPrecondition |  | 400 failedPrecondition | schedule %q is %s; cannot transition to %s
 providers/gcp/vpc AssociateAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is already associated
 providers/gcp/vpc AttachInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is already attached
-providers/gcp/vpc CheckNetworkUnusedGCP | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The network resource '%s' is already being used by '%s'
 providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The resource '%s' is already being used by '%s'
 providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The resource '%s' is already being used: remove its associations first
 providers/gcp/vpc DeleteInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is still attached

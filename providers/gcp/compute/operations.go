@@ -291,10 +291,6 @@ func (m *Mock) detachDeviceGCPOperation(ctx context.Context, instanceID, _ strin
 	return m.instanceOperation(ctx, instanceID, "detachDisk")
 }
 
-func (m *Mock) setDeviceAutoDeleteGCPOperation(ctx context.Context, instanceID, _ string, _ bool) (opdriver.Start, bool) {
-	return m.instanceOperation(ctx, instanceID, "setDiskAutoDelete")
-}
-
 func (m *Mock) addAccessConfigGCPOperation(ctx context.Context, instanceID string, _ *driver.GCPAccessConfig) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "addAccessConfig")
 }
