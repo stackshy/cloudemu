@@ -164,6 +164,45 @@ func (a *API) AttachNetworkInterface(ctx context.Context, resourceGroup string, 
 		func(ctx context.Context) error { return a.Mock.AttachNetworkInterface(ctx, resourceGroup, name, vmID) })
 }
 
+func (a *API) CheckSubnetRanges(ctx context.Context, vpcID string, name string, prefixes []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetRanges(ctx, vpcID, name, prefixes)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetRanges", CanFail: true},
+		func() map[string]any { return map[string]any{"vpcID": vpcID, "name": name, "prefixes": prefixes} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetRanges(ctx, vpcID, name, prefixes) })
+}
+
+func (a *API) CheckSubnetUnused(ctx context.Context, subnetID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetUnused(ctx, subnetID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetUnused", CanFail: true},
+		func() map[string]any { return map[string]any{"subnetID": subnetID} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetUnused(ctx, subnetID) })
+}
+
+func (a *API) CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetsInSpace(ctx, vnetName, space, subnets)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetsInSpace", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetName": vnetName, "space": space, "subnets": subnets} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetsInSpace(ctx, vnetName, space, subnets) })
+}
+
 func (a *API) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -1,15 +1,15 @@
-# create a network without a location
+# setup create a network without a location
 PUT rg:Microsoft.Network/virtualNetworks/v?api-version=2023-09-01
 {"properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]},"subnets":[{"name":"s","properties":{"addressPrefix":"10.0.0.0/24"}}]}}
 
-# create a security group without a location
+# setup create a security group without a location
 PUT rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
 {"properties":{}}
 
-# get the security group
+# setup get the security group
 GET rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
 
-# create a public address without a location
+# setup create a public address without a location
 PUT rg:Microsoft.Network/publicIPAddresses/ip?api-version=2023-09-01
 {"properties":{}}
 
@@ -65,10 +65,10 @@ GET rg:Microsoft.Network/privateLinkServices/pls?api-version=2023-09-01
 PUT rg:Microsoft.Network/networkWatchers/nw?api-version=2023-09-01
 {"properties":{}}
 
-# create an interface without a location
+# setup create an interface without a location
 PUT rg:Microsoft.Network/networkInterfaces/nic?api-version=2023-09-01
 {"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"}}}]}}
 
-# create in another region
+# setup create in another region
 PUT rg:Microsoft.Network/networkSecurityGroups/west?api-version=2023-09-01
 {"location":"westus","properties":{}}

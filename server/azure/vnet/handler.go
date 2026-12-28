@@ -421,7 +421,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	// Materialize any inline subnets so they become real, addressable children
 	// (Subnets.Get resolves them) rather than a body-only echo, and make this
 	// PUT authoritative over the whole subnets collection.
-	if err := h.materializeSubnets(r.Context(), rp.Subscription, info.ID, req.Properties.Subnets); err != nil {
+	if err := h.materializeSubnets(r.Context(), info.ID, req.Properties.Subnets); err != nil {
 		azurearm.WriteCErr(w, err)
 
 		return
@@ -506,21 +506,19 @@ func (p *subnetRequestProps) pluralPrefixTag() string {
 	return strings.Join(list, ",")
 }
 
-// validateSubnetCIDRs validates every candidate prefix a subnet request carries
-// (real ARM validates each), preserving the single-prefix error for a request
-// that carries none.
+// validateSubnetCIDRs validates every prefix a subnet request carries. One that
+// carries none is checked as an empty prefix.
 func (h *Handler) validateSubnetCIDRs(ctx context.Context, vpcID, subnetName string, prefixes []string) error {
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
+	if !ok {
+		return nil
+	}
+
 	if len(prefixes) == 0 {
-		return h.validateSubnetCIDR(ctx, vpcID, subnetName, "")
+		prefixes = []string{""}
 	}
 
-	for _, cidr := range prefixes {
-		if err := h.validateSubnetCIDR(ctx, vpcID, subnetName, cidr); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return rules.CheckSubnetRanges(ctx, vpcID, subnetName, prefixes)
 }
 
 // upsertVNet reuses an existing virtual network of the same name (so a repeated
@@ -567,7 +565,7 @@ func (h *Handler) upsertVNet(ctx context.Context, rg, name string, prefixes []st
 // empty array, by contrast, is a request to delete every subnet; nil vs.
 // non-nil is exactly what encoding/json's Unmarshal already distinguishes for
 // a JSON array field, so no extra presence-tracking is needed here.
-func (h *Handler) materializeSubnets(ctx context.Context, subscription, vpcID string, subs []subnetRequest) error {
+func (h *Handler) materializeSubnets(ctx context.Context, vpcID string, subs []subnetRequest) error {
 	if subs == nil {
 		return nil
 	}
@@ -590,7 +588,7 @@ func (h *Handler) materializeSubnets(ctx context.Context, subscription, vpcID st
 		return err
 	}
 
-	return h.deleteOmittedSubnets(ctx, subscription, haveByName, wanted)
+	return h.deleteOmittedSubnets(ctx, haveByName, wanted)
 }
 
 // upsertWantedSubnets creates every named subnet in subs that isn't already in
@@ -709,18 +707,14 @@ func inlineSubnetTags(sub *subnetRequest) map[string]string {
 }
 
 // deleteOmittedSubnets removes every previously-existing subnet whose name
-// isn't in wanted, refusing (without deleting anything further) the first one
-// still in use by a NIC: the same guard deleteSubnet applies standalone.
-func (h *Handler) deleteOmittedSubnets(ctx context.Context, subscription string, haveByName map[string]netdriver.SubnetInfo,
+// isn't in wanted. It stops at the first one DeleteSubnet refuses, because a NIC
+// still uses it.
+func (h *Handler) deleteOmittedSubnets(ctx context.Context, haveByName map[string]netdriver.SubnetInfo,
 	wanted map[string]struct{},
 ) error {
 	for name, info := range haveByName {
 		if _, ok := wanted[name]; ok {
 			continue
-		}
-
-		if err := h.subnetFree(ctx, subscription, name, info.ID); err != nil {
-			return err
 		}
 
 		if err := h.net.DeleteSubnet(ctx, info.ID); err != nil {
@@ -799,19 +793,6 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// A virtual network with a subnet still bound to a network interface cannot
-	// be deleted; ARM answers 400 with this code, which armnetwork switches on.
-	if h.vnetSubnetInUse(r.Context(), rp.ResourceName) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInUseSubnetCannotBeDeleted,
-			"virtual network "+rp.ResourceName+" has a subnet in use by a network interface"))
-
-		return
-	}
-
-	if meta, ok := h.azureMeta(); ok {
-		meta.DeleteAzureVNetMetadata(r.Context(), info.ID)
-	}
-
 	// DeleteVPC cascade-deletes the child subnets at the driver layer (the single
 	// source of truth), so they stop being globally addressable with their parent.
 	if err := h.net.DeleteVPC(r.Context(), info.ID); err != nil {
@@ -819,42 +800,11 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
+	if meta, ok := h.azureMeta(); ok {
+		meta.DeleteAzureVNetMetadata(r.Context(), info.ID)
+	}
+
 	writeAcceptedAsync(w, r, nil)
-}
-
-// vnetSubnetInUse reports whether any network interface's ipConfiguration
-// references a subnet of the named virtual network.
-func (h *Handler) vnetSubnetInUse(ctx context.Context, vnetName string) bool {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return false
-	}
-
-	nics, err := svc.ListNetworkInterfaces(ctx, "")
-	if err != nil {
-		return false
-	}
-
-	for i := range nics {
-		for j := range nics[i].IPConfigs {
-			if subnetVNetName(nics[i].IPConfigs[j].SubnetID) == vnetName {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// subnetVNetName extracts the virtual-network name from an ARM subnet resource
-// id (.../virtualNetworks/{vnet}/subnets/{name}).
-func subnetVNetName(subnetID string) string {
-	sp, ok := azurearm.ParsePath(subnetID)
-	if !ok || sp.ResourceType != typeVNet {
-		return ""
-	}
-
-	return sp.ResourceName
 }
 
 // Subnet operations.
@@ -1192,14 +1142,6 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	// A subnet still bound to a NIC ipConfiguration cannot be deleted; real
-	// ARM answers 400 InUseSubnetCannotBeDeleted (verified against the real
-	// error: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/error-codes/publicipaddr-inusesubnet-netsecgrp-error).
-	if ferr := h.subnetFree(r.Context(), rp.Subscription, rp.SubResourceName, info.ID); ferr != nil {
-		azurearm.WriteCErr(w, ferr)
-		return
-	}
-
 	if err := h.net.DeleteSubnet(r.Context(), info.ID); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -1208,28 +1150,13 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	writeAcceptedAsync(w, r, nil)
 }
 
-// subnetFree returns ARM's InUseSubnetCannotBeDeleted error when a NIC
-// ipConfiguration still uses the subnet, and nil otherwise.
-func (h *Handler) subnetFree(ctx context.Context, subscription, subnetName, subnetDriverID string) error {
-	nic, ipConfig, inUse := h.subnetUser(ctx, subnetDriverID)
-	if !inUse {
-		return nil
-	}
-
-	ipcID := azurearm.BuildResourceID(subscription, nic.ResourceGroup, providerName, typeNIC, nic.Name) +
-		"/" + subResIPConfigs + "/" + ipConfig
-
-	return cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInUseSubnetCannotBeDeleted,
-		"Subnet "+subnetName+" is in use by "+ipcID+
-			" and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.")
-}
-
 // checkOmittedSubnetsFree refuses, before a VNet PUT changes anything, a body
 // whose subnets list leaves out a subnet a NIC still uses.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.ResourcePath, subs []subnetRequest) error {
-	if subs == nil {
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
+	if subs == nil || !ok {
 		return nil
 	}
 
@@ -1254,41 +1181,12 @@ func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.Resou
 			continue
 		}
 
-		if ferr := h.subnetFree(ctx, rp.Subscription, name, stored[i].ID); ferr != nil {
+		if ferr := rules.CheckSubnetUnused(ctx, stored[i].ID); ferr != nil {
 			return ferr
 		}
 	}
 
 	return nil
-}
-
-// subnetUser returns the first network interface ipConfiguration bound to the
-// subnet: the NIC's resource group and name and the ipConfiguration name.
-func (h *Handler) subnetUser(ctx context.Context, subnetDriverID string) (nic *netdriver.AzureNIC, ipConfig string, ok bool) {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return nil, "", false
-	}
-
-	nics, err := svc.ListNetworkInterfaces(ctx, "")
-	if err != nil {
-		return nil, "", false
-	}
-
-	subs, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return nil, "", false
-	}
-
-	for i := range nics {
-		for j := range nics[i].IPConfigs {
-			if resolveSubnetDriverID(ctx, h.net, subs, nics[i].IPConfigs[j].SubnetID) == subnetDriverID {
-				return &nics[i], nics[i].IPConfigs[j].Name, true
-			}
-		}
-	}
-
-	return nil, "", false
 }
 
 // resolveSubnetDriverID maps an ARM subnet resource id
@@ -1445,33 +1343,13 @@ func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	// Real ARM refuses to delete an NSG still associated with any subnet or NIC,
-	// answering 400 InUseNetworkSecurityGroupCannotBeDeleted and naming the
-	// associated resources; the association must be dropped first.
-	//
-	// The reference scan reads the subnets/NICs stores and the delete writes the
-	// security-groups store: two independent memstores. Their per-store locks
-	// cannot span both, so this check-then-delete is not atomic; a subnet PUT
-	// that associates the NSG in the same instant may slip through. Real ARM has
-	// the same eventual-consistency window, and making it atomic would need a
-	// cross-store lock the emulator does not model, so the narrow gap is
-	// accepted here.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
-
-	if refs := append(h.nsgAssociatedSubnets(r.Context(), id), h.nsgAssociatedNICs(r.Context(), id)...); len(refs) > 0 {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInUseNetworkSecurityGroupCannotBeDeleted,
-			inUseMessage("Network security group", rp.ResourceName, refs)))
-
+	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
+		writeDeleteErr(w, err)
 		return
 	}
 
 	if meta, ok := h.azureMeta(); ok {
 		meta.DeleteAzureNSGMetadata(r.Context(), info.ID)
-	}
-
-	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
-		writeDeleteErr(w, err)
-		return
 	}
 
 	writeAcceptedAsync(w, r, nil)
@@ -1618,34 +1496,8 @@ func (h *Handler) deletePublicIP(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	// A NIC's ipConfiguration reference doesn't go through
-	// AssociateAddress/eip.AssociationID (that's reserved for AWS-style
-	// instance/NAT-gateway attachment), so it needs its own in-use check here
-	// (the same scan the ipConfiguration back-reference already does). This scan
-	// reads the NICs store while ReleaseAddress deletes from the public-IP store,
-	// so it shares the same non-atomic, ARM-like consistency window documented on
-	// the NSG guard; the eip's own association guard (ReleaseAddress) is atomic.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIP, rp.ResourceName)
-
-	if h.publicIPConfigurationRef(r.Context(), rp.Subscription, id) != nil {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPublicIPAddressCannotBeDeleted,
-			"Public IP address "+id+" can not be deleted since it is still allocated to a network interface ipConfiguration."))
-
-		return
-	}
-
 	if err := h.net.ReleaseAddress(r.Context(), info.AllocationID); err != nil {
-		// A public IP still bound to a NIC/NAT gateway: ARM answers 400 with
-		// this specific code, naming the ARM resource id (never the internal
-		// allocation id), not the generic 409 WriteCErr would emit.
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPublicIPAddressCannotBeDeleted,
-				"Public IP address "+id+" can not be deleted since it is still allocated to a resource."))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
-
 		return
 	}
 
@@ -2020,19 +1872,6 @@ func subnetResourceID(nsgARMID, vnetName, subnetName string) string {
 		"/subnets/" + subnetName
 }
 
-// inUseMessage renders the ARM "cannot be deleted, still in use" body shared by
-// the NSG / route table / NAT gateway delete-in-use guards, naming the
-// associated resources the caller must disassociate first.
-func inUseMessage(resourceType, name string, refs []armIDRef) string {
-	ids := make([]string, 0, len(refs))
-	for i := range refs {
-		ids = append(ids, refs[i].ID)
-	}
-
-	return resourceType + " " + name + " cannot be deleted because it is in use by the following resources: " +
-		strings.Join(ids, ", ") + ". In order to delete the resource, remove the association with the listed resource(s)."
-}
-
 // nicResourceID builds a NIC ARM id sharing the subscription of nsgARMID,
 // used only for the NSG's read-only associated-NICs back-reference.
 func nicResourceID(nsgARMID, nicResourceGroup, nicName string) string {
@@ -2098,7 +1937,7 @@ func (h *Handler) toPublicIPResponse(
 // publicIPConfigurationRef scans network interfaces for an ipConfiguration
 // referencing the public IP with the given ARM id, matching the back-reference
 // a real publicIPAddresses GET reports once a NIC attaches the address (mirrors
-// vnetResponse's subnet-by-VPCID scan and vnetSubnetInUse's NIC scan).
+// vnetResponse's subnet-by-VPCID scan).
 func (h *Handler) publicIPConfigurationRef(ctx context.Context, sub, publicIPARMID string) *armIDRef {
 	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
 	if !ok {

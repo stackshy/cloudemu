@@ -154,7 +154,15 @@ func (m *Mock) bindNATGatewayAllocation(allocationID string) (string, error) {
 // bound Elastic IP allocation so it can be released or reused.
 //
 //cloudemu:operation arm
-func (m *Mock) DeleteNATGateway(ctx context.Context, id string) (err error) {
+func (m *Mock) DeleteNATGateway(ctx context.Context, id string) error {
+	if err := m.checkNATGatewayUnused(ctx, id); err != nil {
+		return err
+	}
+
+	return m.deleteNATGateway(ctx, id)
+}
+
+func (m *Mock) deleteNATGateway(ctx context.Context, id string) (err error) {
 	defer m.Extensions().DeletedID(ctx, &err, m.natGatewayID(ctx, id))
 
 	var allocationID string

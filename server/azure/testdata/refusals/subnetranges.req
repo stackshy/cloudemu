@@ -1,0 +1,55 @@
+# setup create the network
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16", "10.2.0.0/16"]}, "subnets": [{"name": "a", "properties": {"addressPrefix": "10.0.1.0/24"}}]}}
+
+# create a subnet without a prefix
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {}}
+
+# create a subnet with a bad prefix
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.0.9"}}
+
+# create a subnet outside the network
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.9.0.0/24"}}
+
+# create a subnet larger than the network
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.0.0.0/8"}}
+
+# create a subnet over another
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.0.0.0/20"}}
+
+# create a subnet with one bad prefix of two
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefixes": ["10.0.2.0/24", "10.0.1.0/25"]}}
+
+# setup create a subnet in the second range
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.2.1.0/24"}}
+
+# move a subnet over another
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.0.1.0/24"}}
+
+# move a subnet out of the network
+PUT rg:Microsoft.Network/virtualNetworks/vn/subnets/b?api-version=2023-09-01
+{"properties": {"addressPrefix": "10.9.1.0/24"}}
+
+# take the range of a subnet out of the network
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}}}
+
+# add an inline subnet outside the network
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16", "10.2.0.0/16"]}, "subnets": [{"name": "a", "properties": {"addressPrefix": "10.0.1.0/24"}}, {"name": "b", "properties": {"addressPrefix": "10.2.1.0/24"}}, {"name": "c", "properties": {"addressPrefix": "10.9.0.0/24"}}]}}
+
+# add an inline subnet over another
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16", "10.2.0.0/16"]}, "subnets": [{"name": "a", "properties": {"addressPrefix": "10.0.1.0/24"}}, {"name": "b", "properties": {"addressPrefix": "10.2.1.0/24"}}, {"name": "c", "properties": {"addressPrefix": "10.0.1.0/28"}}]}}
+
+# create a network with a bad range
+PUT rg:Microsoft.Network/virtualNetworks/bad?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0"]}}}

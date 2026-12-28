@@ -222,10 +222,17 @@ func clearEIPAssociation(e *eipData) *eipData {
 // be associated between the check and the delete (no check-then-act race).
 //
 //cloudemu:operation arm
-func (m *Mock) ReleaseAddress(
-	ctx context.Context, allocationID string,
-) (err error) {
-	defer m.Extensions().DeletedID(ctx, &err, m.publicIPID(ctx, allocationID))
+func (m *Mock) ReleaseAddress(ctx context.Context, allocationID string) error {
+	if err := m.checkPublicIPUnused(ctx, allocationID); err != nil {
+		return err
+	}
+
+	return m.releaseAddress(ctx, allocationID)
+}
+
+func (m *Mock) releaseAddress(ctx context.Context, allocationID string) (err error) {
+	id := m.publicIPID(ctx, allocationID)
+	defer m.Extensions().DeletedID(ctx, &err, id)
 
 	var associated bool
 
@@ -242,6 +249,10 @@ func (m *Mock) ReleaseAddress(
 			cerrors.NotFound,
 			"public IP %q not found", allocationID,
 		)
+	}
+
+	if associated && id != "" {
+		return publicIPInUse(id, "a resource")
 	}
 
 	if associated {

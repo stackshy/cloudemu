@@ -16,6 +16,14 @@ const (
 	AzureCodeInvalidResourceReference = "InvalidResourceReference"
 	// AzureCodePublicIPAddressInUse refuses a NAT gateway the public IP another resource holds.
 	AzureCodePublicIPAddressInUse = "PublicIPAddressInUse"
+	// The codes of a bad subnet range and of deleting a resource in use.
+	AzureCodeInUseSubnetCannotBeDeleted               = "InUseSubnetCannotBeDeleted"
+	AzureCodeInUseNetworkSecurityGroupCannotBeDeleted = "InUseNetworkSecurityGroupCannotBeDeleted"
+	AzureCodeInUseRouteTableCannotBeDeleted           = "InUseRouteTableCannotBeDeleted"
+	AzureCodeInUseNatGatewayCannotBeDeleted           = "InUseNatGatewayCannotBeDeleted"
+	AzureCodeNetcfgSubnetRangeOutsideVnet             = "NetcfgSubnetRangeOutsideVnet"
+	AzureCodeNetcfgSubnetRangesOverlap                = "NetcfgSubnetRangesOverlap"
+	AzureCodePublicIPAddressCannotBeDeleted           = "PublicIPAddressCannotBeDeleted"
 	// AzureCodeEffectiveRoutesUnavailable refuses the effective routes of a
 	// network interface that is not on a running virtual machine.
 	AzureCodeEffectiveRoutesUnavailable = "BadRequest"
@@ -51,6 +59,25 @@ type AzureEffectiveRoutes interface {
 	// attached, or whose virtual machine does not run, is refused with the
 	// reason AzureCodeEffectiveRoutesUnavailable.
 	ListAzureEffectiveRoutes(ctx context.Context, resourceGroup, name string) ([]AzureEffectiveRoute, error)
+}
+
+// AzureSubnetRange is a subnet and its address prefix.
+type AzureSubnetRange struct {
+	Name string
+	CIDR string
+}
+
+// AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
+// implements them.
+type AzureSubnetRules interface {
+	// CheckSubnetUnused refuses a subnet that a network interface still uses.
+	CheckSubnetUnused(ctx context.Context, subnetID string) error
+	// CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR
+	// blocks, outside the virtual network, or taken by another subnet of it.
+	CheckSubnetRanges(ctx context.Context, vpcID, name string, prefixes []string) error
+	// CheckSubnetsInSpace refuses an address space for the virtual network that
+	// leaves out one of its subnets.
+	CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []AzureSubnetRange) error
 }
 
 // AzureResourceID is a parsed ARM id of a resource in a resource group, or of
