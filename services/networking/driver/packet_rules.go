@@ -25,7 +25,8 @@ type Attachment struct {
 	ServiceAccounts             []string
 }
 
-// Peer is the other side of the traffic a rule matches. One field is set.
+// Peer is the other side of the traffic a rule matches. One field is set, and
+// VPCIDs may narrow it.
 type Peer struct {
 	CIDR                       string
 	SecurityGroupID            string
@@ -35,6 +36,8 @@ type Peer struct {
 	// Outside names senders or receivers that are no instance, or that the
 	// emulator cannot resolve: a service tag, a geolocation, a threat list.
 	Outside string
+	// VPCIDs are the networks the instance must be in, any one when it is empty.
+	VPCIDs []string
 }
 
 // PacketAction is what a rule does with traffic it matches.

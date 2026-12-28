@@ -1,6 +1,7 @@
 package vpc
 
 import (
+	"cmp"
 	"context"
 	"net/netip"
 	"slices"
@@ -210,7 +211,7 @@ func (m *Mock) policyLayers(ctx context.Context, a *driver.Attachment) ([]driver
 
 			for _, r := range list(p, fieldRules) {
 				rule, _ := r.(map[string]any)
-				layer.Rules = append(layer.Rules, policyRules(str(p, fieldName), network, rule, a)...)
+				layer.Rules = append(layer.Rules, m.policyRules(str(p, fieldName), network, rule, a)...)
 			}
 
 			driver.SortPacketRules(layer.Rules)
@@ -253,7 +254,7 @@ func (m *Mock) networkPolicies(ctx context.Context, network, scope string) ([]ma
 
 // policyRules returns the packet rules of one policy rule, none when it does not
 // apply to a.
-func policyRules(policy, network string, rule map[string]any, a *driver.Attachment) []driver.PacketRule {
+func (m *Mock) policyRules(policy, network string, rule map[string]any, a *driver.Attachment) []driver.PacketRule {
 	disabled, _ := rule["disabled"].(bool)
 	targets := texts(list(rule, "targetResources"))
 
@@ -279,7 +280,7 @@ func policyRules(policy, network string, rule map[string]any, a *driver.Attachme
 	priority, _ := rulePriority(rule)
 
 	base := driver.PacketRule{
-		SourceID: policy, Priority: int(priority), Egress: egress, Peers: policyPeers(match, side, ranges),
+		SourceID: policy, Priority: int(priority), Egress: egress, Peers: m.policyPeers(a, match, side, ranges),
 	}
 
 	configs := list(match, "layer4Configs")
@@ -294,8 +295,45 @@ func policyRules(policy, network string, rule map[string]any, a *driver.Attachme
 }
 
 // policyPeers returns the peers of a policy rule. side is sideSource or
-// "dest".
-func policyPeers(match map[string]any, side string, ranges []string) []driver.Peer {
+// "dest". Every peer is an instance, so traffic from or to the internet has none.
+func (m *Mock) policyPeers(a *driver.Attachment, match map[string]any, side string, ranges []string) []driver.Peer {
+	var vpcs []string
+
+	const field = "NetworkContext"
+
+	switch cmp.Or(str(match, side+field), str(match, side+"NetworkType")) {
+	case "INTERNET":
+		return []driver.Peer{{Outside: side + field}}
+	case "INTRA_VPC":
+		vpcs = []string{a.VPCID}
+	case "VPC_NETWORKS":
+		if vpcs = m.networkIDs(a.VPCID, texts(list(match, side+"Networks"))); len(vpcs) == 0 {
+			return []driver.Peer{{Outside: side + field}}
+		}
+	}
+
+	out := addressPeers(match, side, ranges)
+	for i := range out {
+		out[i].VPCIDs = vpcs
+	}
+
+	return out
+}
+
+// networkIDs returns the ids of the networks that refs name, full or relative to
+// the project of the network vpcID.
+func (m *Mock) networkIDs(vpcID string, refs []string) []string {
+	own, _ := parseRef(m.networkPathOf(vpcID))
+
+	paths := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		paths = append(paths, relativeRef(ref, own.Project, driver.GCPScopeGlobal, "networks"))
+	}
+
+	return slices.DeleteFunc(m.vpcs.Keys(), func(id string) bool { return !slices.Contains(paths, m.networkPathOf(id)) })
+}
+
+func addressPeers(match map[string]any, side string, ranges []string) []driver.Peer {
 	var out []driver.Peer
 
 	for _, field := range []string{"SecureTags", "Fqdns", "RegionCodes", "ThreatIntelligences", "AddressGroups"} {

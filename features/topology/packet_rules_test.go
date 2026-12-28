@@ -17,7 +17,11 @@ type fakeNetworking struct {
 	layers map[string][]netdriver.RuleLayer
 }
 
-func (*fakeNetworking) Attach(context.Context, *netdriver.Attachment) error { return nil }
+func (*fakeNetworking) Attach(_ context.Context, a *netdriver.Attachment) error {
+	a.VPCID = "net"
+
+	return nil
+}
 
 func (f *fakeNetworking) PacketRules(_ context.Context, a *netdriver.Attachment) ([]netdriver.RuleLayer, error) {
 	return f.layers[a.InstanceID], nil
@@ -90,6 +94,14 @@ func TestCanConnectFollowsLayers(t *testing.T) {
 		},
 		"service account peer": {
 			dst: []netdriver.RuleLayer{plain(rule(in, netdriver.PacketAllow, 443, netdriver.Peer{ServiceAccount: "app@x"}))}, want: true,
+		},
+		"peer in the network": {
+			dst:  []netdriver.RuleLayer{plain(rule(in, netdriver.PacketAllow, 443, netdriver.Peer{CIDR: anyAddress, VPCIDs: []string{"net"}}))},
+			want: true,
+		},
+		"peer in another network": {
+			dst:    []netdriver.RuleLayer{plain(rule(in, netdriver.PacketAllow, 443, netdriver.Peer{CIDR: anyAddress, VPCIDs: []string{"x"}}))},
+			reason: "no ingress rule",
 		},
 		"peer outside": {
 			dst:    []netdriver.RuleLayer{plain(rule(in, netdriver.PacketAllow, 443, netdriver.Peer{Outside: "Internet"}))},

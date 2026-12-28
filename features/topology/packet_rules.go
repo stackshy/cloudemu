@@ -110,6 +110,10 @@ func (t *traffic) matchedPeer(r *netdriver.PacketRule) *netdriver.Peer {
 }
 
 func isPeer(p *netdriver.Peer, a *netdriver.Attachment) bool {
+	if len(p.VPCIDs) > 0 && !slices.Contains(p.VPCIDs, a.VPCID) {
+		return false
+	}
+
 	switch {
 	case p.CIDR != "":
 		return ipInCIDR(a.PrivateIP, p.CIDR)

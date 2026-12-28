@@ -1,6 +1,8 @@
 package vpc
 
 import (
+	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,4 +60,48 @@ func TestPacketRulesOfFirewalls(t *testing.T) {
 	layers, err = m.PacketRules(t.Context(), &driver.Attachment{VPCID: "unknown"})
 	require.NoError(t, err)
 	assert.Empty(t, layers)
+}
+
+// TestPolicyNetworkContext: the network context of a policy rule narrows its
+// peers, all instances, to the networks it names.
+func TestPolicyNetworkContext(t *testing.T) {
+	m := newTestMock()
+
+	vpc := func(name string) string {
+		v, err := m.CreateVPC(t.Context(), driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{NetworkNameTag: name}})
+		require.NoError(t, err)
+
+		return v.ID
+	}
+
+	own, other := vpc("net"), vpc("other")
+	network := m.networkPathOf(own)
+	key, ok := parseRef(network)
+	require.True(t, ok)
+
+	const any4 = "0.0.0.0/0"
+
+	for match, want := range map[string]driver.Peer{
+		`"srcNetworkContext":"INTERNET"`:     {Outside: "srcNetworkContext"},
+		`"srcNetworkType":"INTERNET"`:        {Outside: "srcNetworkContext"},
+		`"srcNetworkContext":"NON_INTERNET"`: {CIDR: any4},
+		`"srcNetworkContext":"INTRA_VPC"`:    {CIDR: any4, VPCIDs: []string{own}},
+		`"srcNetworkContext":"VPC_NETWORKS","srcNetworks":["` + m.networkPathOf(other) + `"]`: {CIDR: any4, VPCIDs: []string{other}},
+		`"srcNetworkContext":"VPC_NETWORKS","srcNetworks":["global/networks/none"]`:           {Outside: "srcNetworkContext"},
+	} {
+		t.Run(match, func(t *testing.T) {
+			policy := driver.GCPNetKey{Collection: ColFirewallPolicies, Project: key.Project, Scope: driver.GCPScopeGlobal, Name: "p"}
+			require.NoError(t, m.PutGCPNetResource(t.Context(), policy, json.RawMessage(
+				`{"name":"p","associations":[{"name":"a","attachmentTarget":"`+network+`"}],"rules":[{"priority":10,"action":"allow",`+
+					`"direction":"INGRESS","match":{"srcIpRanges":["`+any4+`"],`+match+`,"layer4Configs":[{"ipProtocol":"tcp","ports":["22"]}]}}]}`)))
+
+			layers, err := m.PacketRules(t.Context(), &driver.Attachment{VPCID: own, PrivateIP: "10.0.0.2"})
+			require.NoError(t, err)
+
+			i := slices.IndexFunc(layers, func(l driver.RuleLayer) bool { return l.Name == "firewall policy" })
+			require.GreaterOrEqual(t, i, 0)
+			require.Len(t, layers[i].Rules, 1)
+			assert.Equal(t, []driver.Peer{want}, layers[i].Rules[0].Peers)
+		})
+	}
 }
