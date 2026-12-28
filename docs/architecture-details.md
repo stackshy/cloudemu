@@ -127,7 +127,7 @@ p.EC2.SetMonitoring(p.CloudWatch.Mock)
 
 With this line a new instance shows up in CloudWatch with metrics. SNS delivers to SQS and S3 events reach Lambda in the same way. The connection uses the `.Mock` inside the API, so a call between services does not run the interceptors a second time.
 
-Each service field has a tag, such as `snapshot:"sqs"`. It is the name of the service in a saved state.
+Each service field has a tag, such as `snapshot:"sqs"`. It is the name of the service in a saved state, so you can rename the field and old snapshots still load. A global AWS service, such as IAM or Route 53, has `,global` in its tag. It is saved once, and all the others once per region.
 
 ## State
 
@@ -180,7 +180,7 @@ So a request steps aside while it waits. We call that parking. It happens by its
 
 ## Real engines
 
-By default everything stays in memory. An option such as `config.WithDatabaseEngine` puts a real program behind one part of a service: a database, a cache, a function runtime, containers, or files on disk for object bytes. The code is in the modules `contrib/realengine` and `contrib/dockerengine`.
+By default everything stays in memory. An option such as `config.WithDatabaseEngine` puts something real behind one part of a service: a database, a cache, a function runtime, containers, or files on disk for objects. The code is in the modules `contrib/realengine` and `contrib/dockerengine`.
 
 In Go you own the engine you pass in, and you close it. `serve` closes its engines itself. See [real-engines.md](real-engines.md).
 
@@ -193,7 +193,7 @@ A few packages read more than one service. They use only the driver interfaces, 
 
 ## Kubernetes and OCI
 
-The Kubernetes API behind EKS, AKS, GKE and OpenShift clusters is one engine for all clouds, `providers/kubernetes`. Its HTTP side is `server/kubernetes`, which runs the same pipeline.
+The Kubernetes API behind EKS, AKS, GKE and OpenShift clusters is one engine for all clouds, `providers/kubernetes`. Its HTTP side is `server/kubernetes`, which runs the same pipeline. See [kubernetes.md](kubernetes.md) for what it can do.
 
 OCI is not finished. It is built like the other clouds, one service at a time. A field of `providers/oci.Provider` whose service does not exist yet is `nil`. Resource discovery does not return native OCIDs yet. The [coverage pages](coverage/README.md) list what exists, for OCI and for every other cloud.
 
