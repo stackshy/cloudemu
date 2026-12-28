@@ -51,7 +51,7 @@ server/azure/databricks/wsfs	debt	G1	G1-def-server-rules
 server/azure/deployments	debt	G1	G1-def-server-rules	7
 server/azure/disks	debt	G1	G1-def-server-rules	7
 server/azure/eventgrid	debt	G1	G1-def-server-rules	5
-server/azure/functions	debt	G1	G1-def-server-rules	11
+server/azure/functions	debt	G1	G1-def-server-rules	3
 server/azure/iam	debt	G1	G1-def-server-rules	2
 server/azure/images	debt	G1	G1-def-server-rules	12
 server/azure/keyvault	debt	G1	G1-def-server-rules	2

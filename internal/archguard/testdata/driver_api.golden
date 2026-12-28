@@ -4789,6 +4789,8 @@ services/serverless/driver.AppServicePlans.CreateAppServicePlan(context.Context,
 services/serverless/driver.AppServicePlans.DeleteAppServicePlan(context.Context, string, string, string) error
 services/serverless/driver.AppServicePlans.GetAppServicePlan(context.Context, string, string, string) (*AppServicePlan, error)
 services/serverless/driver.AppServicePlans.ListAppServicePlans(context.Context, string, string) ([]AppServicePlan, error)
+services/serverless/driver.FunctionApps.CheckSiteName(string) error
+services/serverless/driver.FunctionApps.CheckSiteOwner(context.Context, string, string, string) error
 services/serverless/driver.FunctionApps.CreateSiteFunction(context.Context, string, SiteFunction) (*SiteFunction, bool, error)
 services/serverless/driver.FunctionApps.DeleteSiteFunction(context.Context, string, string) error
 services/serverless/driver.FunctionApps.DeleteSiteMeta(context.Context, string, string, string) error
@@ -4802,6 +4804,7 @@ services/serverless/driver.FunctionApps.PatchSiteMeta(context.Context, string, s
 services/serverless/driver.FunctionApps.SetPublishingPolicy(context.Context, string, string, string, string, bool) (*SiteMeta, error)
 services/serverless/driver.FunctionApps.SetSiteConfigBlob(context.Context, string, string, string, string, json.RawMessage) (*SiteMeta, error)
 services/serverless/driver.FunctionApps.SetSiteState(context.Context, string, string, string, string) (*SiteMeta, error)
+services/serverless/driver.FunctionApps.SiteConfigDocument(context.Context, string, string, string, string) (json.RawMessage, error)
 services/serverless/driver.FunctionApps.SiteNameOwnedElsewhere(context.Context, string, string, string) bool
 services/serverless/driver.FunctionApps.UpdateAppSettings(context.Context, string, string, string, map[string]string) (*SiteMeta, error)
 services/serverless/driver.FunctionApps.UpsertSiteMeta(context.Context, SiteMeta) (*SiteMeta, error)

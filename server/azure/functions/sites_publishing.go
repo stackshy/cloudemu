@@ -135,15 +135,20 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "name is required"))
+	store, ok := h.siteStore()
+	if !ok {
+		azurearm.WriteJSON(w, http.StatusOK, checkNameResponse{NameAvailable: true})
 		return
 	}
 
 	isSite := strings.EqualFold(req.Type, "Site") || strings.EqualFold(req.Type, providerName+"/"+resourceType)
 
-	store, ok := h.siteStore()
-	if !ok || !isSite || !store.IsSiteNameTaken(r.Context(), req.Name) {
+	if err := store.CheckSiteName(req.Name); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !isSite || !store.IsSiteNameTaken(r.Context(), req.Name) {
 		azurearm.WriteJSON(w, http.StatusOK, checkNameResponse{NameAvailable: true})
 		return
 	}
