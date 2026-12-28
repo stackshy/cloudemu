@@ -62,7 +62,12 @@ func parsePostPolicy(encoded string) (*postPolicy, error) {
 
 // postFieldExempt reports whether a field needs no condition in the document.
 func postFieldExempt(name string) bool {
-	return name == "x-amz-signature" || strings.HasPrefix(name, "x-ignore-")
+	switch name {
+	case "x-amz-signature", "awsaccesskeyid", "signature":
+		return true
+	}
+
+	return strings.HasPrefix(name, "x-ignore-")
 }
 
 // checkPostCondition checks one condition and notes the field it is about in

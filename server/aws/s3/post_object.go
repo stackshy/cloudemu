@@ -113,10 +113,15 @@ func asPutObject(r *http.Request, fields map[string]string, file []byte) *http.R
 		redirect: fields["success_action_redirect"], status: fields["success_action_status"],
 	})
 
-	if fields["x-amz-signature"] != "" || fields["x-amz-credential"] != "" {
+	switch {
+	case fields["x-amz-signature"] != "" || fields["x-amz-credential"] != "":
 		ctx = sigv4.WithPostPolicy(ctx, &sigv4.PostPolicy{
 			Policy: policy, Credential: fields["x-amz-credential"],
 			Date: fields["x-amz-date"], Signature: fields["x-amz-signature"],
+		})
+	case fields["awsaccesskeyid"] != "":
+		ctx = sigv4.WithPostPolicy(ctx, &sigv4.PostPolicy{
+			Policy: policy, AccessKeyID: fields["awsaccesskeyid"], Signature: fields["signature"],
 		})
 	}
 
