@@ -106,6 +106,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - **Azure Container Registry** takes only the access tokens it issued itself. The SDK gets one by itself. With `curl`, post your Entra token to `/oauth2/exchange` and the answer to `/oauth2/token`.
 - **OCI** needs requests signed with an API key that a user uploaded, or the admin token.
 - **Kubernetes** needs the token from the cluster's kubeconfig, or the admin token. For EKS and GKE, get a token the normal way, such as `aws eks get-token`; the fixed cluster token does not work there. Download old kubeconfigs again.
+- **AWS access keys** set to `Inactive` are refused with `InvalidClientTokenId`. Set the key back to `Active` to use it.
 - **ECR** takes the user `AWS` and the password from `GetAuthorizationToken`, which is valid for 12 hours. A SigV4 signature no longer works for the registry. The caller needs IAM permission for the ECR actions, such as `ecr:PutImage`.
 - **SQS and other query calls** are checked as the action of their own service, so SQS needs `sqs:SendMessage`.
 - **ROSA** (the OpenShift Cluster Manager API) takes the admin token or an access token from its token endpoint, not an AWS signature. Seed offline tokens with `ocmOfflineTokens`.
