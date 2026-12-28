@@ -153,7 +153,7 @@ A test of a provider or a handler sits next to the code. The others have places 
 
 - With real SDKs and CLIs, against `serve` and the image: `cmd/cloudemu/<feature>_test.go`
 - With Terraform: `contrib/terraform/`
-- Of the Go library as a whole: the root folder
+- Of the Go library as a whole: `internal/librarytest/<topic>_test.go`, one file per topic, such as `storage_test.go`. The root folder has no tests.
 - Of the in-process server: `internal/compat`
 - Of the architecture rules: `internal/archguard/`
 

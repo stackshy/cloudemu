@@ -1,4 +1,4 @@
-package cloudemu
+package librarytest
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
@@ -73,7 +74,7 @@ func TestLibraryModifyInstanceChild(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	az, gcp := NewAzure(), NewGCP()
+	az, gcp := cloudemu.NewAzure(), cloudemu.NewGCP()
 	azID := stoppedInstance(t, ctx, az.VirtualMachines)
 	gcpID := stoppedInstance(t, ctx, gcp.GCE)
 
