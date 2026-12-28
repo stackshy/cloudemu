@@ -103,20 +103,6 @@ type unaryFilter struct {
 // ("EQUAL") or its protobuf number (5), as the REST client does.
 type fieldOp string
 
-//nolint:gochecknoglobals // static lookup table
-var fieldOpNames = map[int]fieldOp{
-	1:  "LESS_THAN",
-	2:  "LESS_THAN_OR_EQUAL",
-	3:  "GREATER_THAN",
-	4:  "GREATER_THAN_OR_EQUAL",
-	5:  "EQUAL",
-	6:  "NOT_EQUAL",
-	7:  "ARRAY_CONTAINS",
-	8:  "IN",
-	9:  "ARRAY_CONTAINS_ANY",
-	10: "NOT_IN",
-}
-
 func (o *fieldOp) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {
 		var v string
@@ -147,9 +133,6 @@ const (
 	compositeOr  compositeOp = "OR"
 )
 
-//nolint:gochecknoglobals // static lookup table
-var compositeOpNames = map[int]compositeOp{1: compositeAnd, 2: compositeOr}
-
 func (o *compositeOp) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {
 		var v string
@@ -175,9 +158,6 @@ func (o *compositeOp) UnmarshalJSON(b []byte) error {
 // unaryOp decodes a UnaryFilter operator name or number (IS_NAN=2, IS_NULL=3,
 // IS_NOT_NAN=4, IS_NOT_NULL=5).
 type unaryOp string
-
-//nolint:gochecknoglobals // static lookup table
-var unaryOpNames = map[int]unaryOp{2: "IS_NAN", 3: "IS_NULL", 4: "IS_NOT_NAN", 5: "IS_NOT_NULL"}
 
 func (o *unaryOp) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {

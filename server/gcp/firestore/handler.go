@@ -1091,3 +1091,23 @@ func writeError(w http.ResponseWriter, status int, statusCode, msg string) {
 // joined with NUL bytes), neither of which a real Firestore error message
 // ever contains.
 func writeErr(w http.ResponseWriter, err error) { errFromDriver(err).write(w) }
+
+//nolint:gochecknoglobals // static lookup table
+var fieldOpNames = map[int]fieldOp{
+	1:  "LESS_THAN",
+	2:  "LESS_THAN_OR_EQUAL",
+	3:  "GREATER_THAN",
+	4:  "GREATER_THAN_OR_EQUAL",
+	5:  "EQUAL",
+	6:  "NOT_EQUAL",
+	7:  "ARRAY_CONTAINS",
+	8:  "IN",
+	9:  "ARRAY_CONTAINS_ANY",
+	10: "NOT_IN",
+}
+
+//nolint:gochecknoglobals // static lookup table
+var compositeOpNames = map[int]compositeOp{1: compositeAnd, 2: compositeOr}
+
+//nolint:gochecknoglobals // static lookup table
+var unaryOpNames = map[int]unaryOp{2: "IS_NAN", 3: "IS_NULL", 4: "IS_NOT_NAN", 5: "IS_NOT_NULL"}
