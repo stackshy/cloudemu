@@ -23,6 +23,10 @@ func (m *Mock) InsertGCPBackendBucket(ctx context.Context, res driver.GCPResourc
 	res.Collection = driver.GCPBackendBucketCollection
 	res.Scope = backendBucketScope
 
+	if err := checkBackendBucket(res.Body); err != nil {
+		return err
+	}
+
 	err := m.PutGCPResource(ctx, res)
 	if cerrors.IsAlreadyExists(err) {
 		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'backendBuckets/%s' already exists", res.Name)
@@ -47,7 +51,7 @@ func (m *Mock) ListGCPBackendBuckets(ctx context.Context) ([]driver.GCPResource,
 }
 
 // UpdateGCPBackendBucket applies mutate to the named backend bucket under the
-// store lock. A mutate error leaves the stored record unchanged.
+// store lock. A mutate error or a refused body leaves the stored record unchanged.
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateGCPBackendBucket(ctx context.Context, name string, mutate func(*driver.GCPResource) error) error {
@@ -58,6 +62,10 @@ func (m *Mock) UpdateGCPBackendBucket(ctx context.Context, name string, mutate f
 			next := res
 			if err := mutate(&next); err != nil {
 				mutateErr = err
+				return res
+			}
+
+			if mutateErr = checkBackendBucket(next.Body); mutateErr != nil {
 				return res
 			}
 

@@ -189,7 +189,7 @@ func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp
 	stripClientKeyNames(body)
 	applyBackendBucketDefaults(body)
 
-	if err := h.validateBackendBucket(r.Context(), body, true); err != nil {
+	if err := h.requireStorageBucket(r.Context(), body[fieldBucketName]); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -211,8 +211,8 @@ func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp
 // mutateBackendBucket serves backendBuckets.patch (merge=true, RFC 7386 JSON
 // merge patch: only members present in the body change, nested objects such as
 // cdnPolicy merge member-by-member, null removes) and backendBuckets.update
-// (merge=false, full replace). The merged result is validated under the store
-// lock, so a rejected change leaves the stored record untouched.
+// (merge=false, full replace). The provider checks the merged result under the
+// store lock, so a rejected change leaves the stored record untouched.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateBackendBucket(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
@@ -239,10 +239,6 @@ func (h *Handler) mutateBackendBucket(w http.ResponseWriter, r *http.Request, rp
 		next := nextBackendBucketBody(res.Body, body, merge)
 		next["name"] = res.Name
 		carryKeyNames(res.Body, next)
-
-		if err := h.validateBackendBucket(r.Context(), next, false); err != nil {
-			return err
-		}
 
 		res.Body = next
 
@@ -372,28 +368,6 @@ func (h *Handler) requireStorageBucket(ctx context.Context, v any) error {
 
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"Invalid value for field 'resource.bucketName': '%s'. The referenced Cloud Storage bucket cannot be found.", name)
-}
-
-// validateBackendBucket checks a complete backend-bucket body: bucketName is
-// required (and, on insert, must name an existing Cloud Storage bucket), and
-// compressionMode / cdnPolicy must hold values the real API accepts.
-func (h *Handler) validateBackendBucket(ctx context.Context, body map[string]any, checkBucket bool) error {
-	bucket, _ := body[fieldBucketName].(string)
-	if bucket == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'resource.bucketName': ''. Required.")
-	}
-
-	if checkBucket {
-		if err := h.requireStorageBucket(ctx, bucket); err != nil {
-			return err
-		}
-	}
-
-	if err := validateCompressionMode(body["compressionMode"]); err != nil {
-		return err
-	}
-
-	return validateCDNPolicy(body["cdnPolicy"])
 }
 
 // stripOutputOnly drops server-owned members from a request body.
