@@ -34,7 +34,12 @@ func (a *App) install(fill func(context.Context, *providerSet) error) (warnings 
 
 	ctx := context.Background()
 
-	fresh, err := a.buildSet(a.sel, a.newDataPlane(a.k8sBackend != nil), &a.engines)
+	engines := a.engines
+	if a.reaper != nil {
+		engines.Storage = a.reaper
+	}
+
+	fresh, err := a.buildSet(a.sel, a.newDataPlane(a.k8sBackend != nil), &engines)
 	if err == nil && fill != nil {
 		err = fill(ctx, fresh)
 	}
@@ -74,6 +79,11 @@ func (a *App) installSet(ctx context.Context, fresh *providerSet, filled bool) (
 	defer cancel()
 
 	warnings = a.retireSet(ctx, old)
+	// The old set is closed, so none of its deletes can come after this.
+	if a.reaper != nil {
+		a.reaper.Restored(fresh.stored)
+	}
+
 	if filled {
 		warnings = append(warnings, reconcileSet(ctx, fresh)...)
 	}
@@ -274,6 +284,8 @@ func (s *providerSet) restoreInto(ctx context.Context, state *persist.Capture) e
 	if err != nil {
 		return err
 	}
+
+	s.stored = state.Stored
 
 	if err := persist.Apply(ctx, state, targets, s.awsRegionEnsure()); err != nil {
 		return err

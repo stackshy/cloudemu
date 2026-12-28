@@ -53,7 +53,8 @@ func TestUnlockEffectsSDK(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 
 	bucket := client.Bucket("bucket1")
-	require.NoError(t, bucket.Create(ctx, "demo", nil))
+	// A soft-deleted object would keep its bytes.
+	require.NoError(t, bucket.Create(ctx, "demo", &storage.BucketAttrs{SoftDeletePolicy: &storage.SoftDeletePolicy{}}))
 
 	put := func(key string) error {
 		w := bucket.Object(key).NewWriter(ctx)
@@ -66,7 +67,12 @@ func TestUnlockEffectsSDK(t *testing.T) {
 	deleted := make(chan error, 1)
 	go func() { deleted <- bucket.Object("gone").Delete(ctx) }()
 
-	<-eng.deleting
+	select {
+	case <-eng.deleting:
+	case <-ctx.Done():
+		require.FailNow(t, "the engine was not asked to delete the bytes")
+	}
+
 	require.NoError(t, put("other"))
 	close(eng.release)
 	require.NoError(t, <-deleted)

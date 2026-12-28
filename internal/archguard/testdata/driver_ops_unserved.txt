@@ -73,6 +73,8 @@ services/networking/driver.GCPNetworkLookup.ResolveGCPInterface	allow	-	the comp
 services/networking/driver.IPAMMetrics.IpamMetrics	allow	-	the CloudWatch provider reads the pool metrics with it
 services/networking/driver.Networking.GetFlowLogRecords	drift	-	serve does not deliver flow log records to the log group or bucket of the flow log (no unit yet: reported with DR-serve-parity-guards)
 services/networking/driver.NetworkingUnwrapper.UnwrapNetworking	allow	-	finds the capabilities of a driver a Go user wraps
+services/networking/driver.PacketRules.Attach	allow	-	the topology engine calls it; clients see the verdict through /_cloudemu/net/can-connect
+services/networking/driver.PacketRules.PacketRules	allow	-	the topology engine calls it; clients see the verdict through /_cloudemu/net/can-connect
 services/networking/driver.SubnetIPs.ReleaseSubnetIP	allow	-	the compute and load balancer providers lease subnet addresses with it
 services/networking/driver.SubnetIPs.ReserveSubnetIP	allow	-	the compute and load balancer providers lease subnet addresses with it
 services/operations/driver.Recorder.Record	allow	-	the interceptor stage and the providers record operations; the server reads them

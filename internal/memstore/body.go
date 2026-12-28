@@ -76,9 +76,35 @@ func (c *Chunk) UnmarshalJSON(b []byte) error {
 // Body is the content of an object as immutable chunks. It is a value: an edit
 // returns a new Body and leaves every Body and chunk that exists as it is, so
 // a copy of the struct is a snapshot of the content. The zero Body is empty.
+//
+// The bytes of a stored Body are in a storage engine (StoredBody). It has a
+// length and no chunks: read it with storageengine.Load.
 type Body struct {
 	chunks []*Chunk
 	size   int64
+	stored *StoredRef
+}
+
+// StoredRef names bytes in a storage engine. Its fields are those of
+// config.StorageRef, which this package cannot import.
+type StoredRef struct {
+	Namespace string `json:"namespace"`
+	Bucket    string `json:"bucket"`
+	Key       string `json:"key"`
+	Version   string `json:"version,omitempty"`
+}
+
+// StoredBody returns the Body of the size bytes at ref. Nothing writes other
+// bytes to ref while a Body names it.
+func StoredBody(ref StoredRef, size int64) Body { return Body{size: size, stored: &ref} }
+
+// Stored returns where the bytes of b are when a storage engine holds them.
+func (b Body) Stored() (ref StoredRef, ok bool) {
+	if b.stored == nil {
+		return StoredRef{}, false
+	}
+
+	return *b.stored, true
 }
 
 // NewBody returns a Body holding a copy of b, in chunks of PageChunkSize, so

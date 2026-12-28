@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,15 +152,10 @@ func TestS3BlobstoreE2E(t *testing.T) {
 	}
 
 	// 6. The proof: read the real backing file directly off disk and compare.
-	onDisk := filepath.Join(eng.Root(), "ns", "aws%2Fs3%2F123456789012", "buckets", bucket, "current", "reports%2Fq3.txt")
+	onDisk := filepath.Join(eng.Root(), "ns", "aws%2Fs3%2F123456789012", "buckets", bucket, "versions", "reports%2Fq3.txt")
 
-	raw, err := os.ReadFile(onDisk)
-	if err != nil {
-		t.Fatalf("read backing file %s: %v", onDisk, err)
-	}
-
-	if !bytes.Equal(raw, body) {
-		t.Fatalf("backing file bytes mismatch: got %q, want %q", raw, body)
+	if files := filesIn(t, onDisk); len(files) != 1 || files[0] != string(body) {
+		t.Fatalf("backing files in %s = %q, want one with %q", onDisk, files, body)
 	}
 
 	// 7. DeleteObject then GetObject must 404, and the backing file is gone.
@@ -182,9 +176,10 @@ func TestS3BlobstoreE2E(t *testing.T) {
 		t.Fatalf("GetObject after delete: want NoSuchKey, got %v", err)
 	}
 
-	if _, statErr := os.Stat(onDisk); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("backing file still present after delete: %v", statErr)
+	if files := filesIn(t, onDisk); len(files) != 0 {
+		t.Fatalf("backing files after the delete = %q, want none", files)
 	}
+
 }
 
 // TestS3KeysKeepTheirBytes runs keysKeepTheirBytes with the real S3 SDK, on

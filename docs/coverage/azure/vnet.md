@@ -184,11 +184,29 @@ AzurePublicIPPrefixes is the Azure-only public-IP-prefix surface. Keyed by
 - `ListAzurePublicIPPrefixes`: ListAzurePublicIPPrefixes returns the prefixes in a resource group, or all
 - `PutAzurePublicIPPrefix`: PutAzurePublicIPPrefix creates or replaces a prefix in place (a repeat
 
+### AzureSecurityGroupLinks
+
+AzureSecurityGroupLinks is implemented by the Azure networking provider.
+
+| Operation | Description |
+| --- | --- |
+| `ListAzureEffectiveNSGs` |  |
+| `SetAzureSubnetNSG` | SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it. |
+
 ### NetworkInterfaceAttacher
 
 NetworkInterfaceAttacher is the AWS-specific ENI attach surface
 
 - `AttachNetworkInterface`
+
+### PacketRules
+
+PacketRules is implemented by a networking provider that says which packet
+
+| Operation | Description |
+| --- | --- |
+| `Attach` | Attach fills the fields of a that networking owns. |
+| `PacketRules` | PacketRules returns the layers of an attachment that Attach has filled, the |
 
 ### SubnetCIDRUpdater
 

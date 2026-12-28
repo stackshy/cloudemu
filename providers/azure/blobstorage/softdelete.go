@@ -84,12 +84,20 @@ func remainingRetentionDays(obj *blobObject, now time.Time) (remaining int, expi
 // blob to active. It is a no-op success when the blob is already active (nothing
 // soft-deleted), and NotFound when neither an active nor a live soft-deleted
 // blob of that name exists.
-func (m *Mock) UndeleteBlob(_ context.Context, container, blob string) error {
+func (m *Mock) UndeleteBlob(ctx context.Context, container, blob string) error {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
+	var err error
+
+	m.editBlob(ctx, ctr, blob, func() { err = m.undelete(ctr, container, blob) })
+
+	return err
+}
+
+func (m *Mock) undelete(ctr *containerMeta, container, blob string) error {
 	// The whole read-check-move runs under moveMu (the same lock softDeleteObject
 	// takes) so the soft-deleted lookup and the softDeleted→objects transfer are
 	// one atomic critical section against a racing Delete on the same blob. The
@@ -127,8 +135,10 @@ func (m *Mock) UndeleteBlob(_ context.Context, container, blob string) error {
 // soft-deleted blobs matching opts.Prefix, sorted by name. Records whose
 // retention window has elapsed are purged and omitted (lazy expiry: there is no
 // background sweeper).
+//
+//nolint:gocritic // hugeParam: driver.AzureSoftDeleteBlob takes the options by value.
 func (m *Mock) ListDeletedBlobs(
-	_ context.Context, container string, opts driver.ListOptions,
+	ctx context.Context, container string, opts driver.ListOptions,
 ) (*driver.DeletedBlobListResult, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
@@ -147,7 +157,7 @@ func (m *Mock) ListDeletedBlobs(
 
 		remaining, expired := remainingRetentionDays(obj, now)
 		if expired {
-			ctr.softDeleted.Delete(key)
+			m.editBlob(ctx, ctr, obj.Key, func() { ctr.softDeleted.Delete(key) })
 
 			continue
 		}

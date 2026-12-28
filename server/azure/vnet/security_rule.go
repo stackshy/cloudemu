@@ -9,67 +9,31 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// Azure port/prefix wildcard and the service tags the default rules reference.
 const (
-	anyPrefix         = "*"
-	anyPortRange      = "*"
-	protoAny          = "*"
-	accessAllow       = "Allow"
-	accessDeny        = "Deny"
-	directionInbound  = "Inbound"
-	directionOutbound = "Outbound"
-	tagVirtualNetwork = "VirtualNetwork"
-	tagAzureLB        = "AzureLoadBalancer"
-	tagInternet       = "Internet"
-
+	protoAny              = "*"
 	provisioningSucceeded = "Succeeded"
 )
-
-// defaultRuleSpec is the static shape of one built-in default security rule.
-type defaultRuleSpec struct {
-	name      string
-	priority  int
-	direction string
-	access    string
-	src       string
-	dst       string
-}
-
-// azureDefaultRules are the six rules Azure stamps on every network security
-// group. They cannot be created or removed by callers; a Get always echoes
-// them under defaultSecurityRules. Priorities and service tags match the
-// Microsoft.Network defaults exactly.
-//
-//nolint:gochecknoglobals // fixed platform constant, read-only lookup table
-var azureDefaultRules = [...]defaultRuleSpec{
-	{"AllowVnetInBound", 65000, directionInbound, accessAllow, tagVirtualNetwork, tagVirtualNetwork},
-	{"AllowAzureLoadBalancerInBound", 65001, directionInbound, accessAllow, tagAzureLB, anyPrefix},
-	{"DenyAllInBound", 65500, directionInbound, accessDeny, anyPrefix, anyPrefix},
-	{"AllowVnetOutBound", 65000, directionOutbound, accessAllow, tagVirtualNetwork, tagVirtualNetwork},
-	{"AllowInternetOutBound", 65001, directionOutbound, accessAllow, anyPrefix, tagInternet},
-	{"DenyAllOutBound", 65500, directionOutbound, accessDeny, anyPrefix, anyPrefix},
-}
 
 // defaultSecurityRules builds the six built-in default rules for the NSG whose
 // ARM id is nsgID.
 func defaultSecurityRules(nsgID string) []securityRule {
-	out := make([]securityRule, 0, len(azureDefaultRules))
+	rules := netdriver.AzureDefaultNSGRules()
+	out := make([]securityRule, 0, len(rules))
 
-	for i := range azureDefaultRules {
-		spec := azureDefaultRules[i]
+	for i := range rules {
+		r := &rules[i]
 		out = append(out, securityRule{
-			Name: spec.name,
-			ID:   nsgID + "/defaultSecurityRules/" + spec.name,
+			Name: r.Name,
+			ID:   nsgID + "/defaultSecurityRules/" + r.Name,
 			Properties: securityRuleProps{
-				Description:              "",
-				Protocol:                 protoAny,
-				SourceAddressPrefix:      spec.src,
-				DestinationAddressPrefix: spec.dst,
-				SourcePortRange:          anyPortRange,
-				DestinationPortRange:     anyPortRange,
-				Access:                   spec.access,
-				Priority:                 spec.priority,
-				Direction:                spec.direction,
+				Protocol:                 r.Protocol,
+				SourceAddressPrefix:      r.SourceAddressPrefix,
+				DestinationAddressPrefix: r.DestinationAddressPrefix,
+				SourcePortRange:          r.SourcePortRange,
+				DestinationPortRange:     r.DestinationPortRange,
+				Access:                   r.Access,
+				Priority:                 r.Priority,
+				Direction:                r.Direction,
 				ProvisioningState:        provisioningSucceeded,
 			},
 		})

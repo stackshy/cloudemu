@@ -45,6 +45,8 @@ func (a *App) fillFromStateDir(ctx context.Context, set *providerSet) error {
 		return a.stateError(err)
 	}
 
+	a.releaseSaved = a.holdStorage()
+
 	return nil
 }
 
@@ -87,7 +89,7 @@ func processUser() string {
 
 // saveState writes what changed since the last save to the state directory.
 func (a *App) saveState(ctx context.Context, includeBodies bool) error {
-	frozen, err := a.takeCapture(ctx, persist.Options{
+	frozen, release, err := a.takeCapture(ctx, persist.Options{
 		IncludeBodies: includeBodies, Saved: a.state.Saved, Unchanged: a.state.Unchanged,
 	})
 	if err != nil {
@@ -99,6 +101,12 @@ func (a *App) saveState(ctx context.Context, includeBodies bool) error {
 	// ctx limits the wait for the capture. A write that began is not cut off:
 	// on a stop there is no later save.
 	_, err = a.state.Save(context.WithoutCancel(ctx), frozen)
+	if err == nil {
+		// What the state directory names now replaces what it named before.
+		release, a.releaseSaved = a.releaseSaved, release
+	}
+
+	release(context.WithoutCancel(ctx))
 
 	return err
 }

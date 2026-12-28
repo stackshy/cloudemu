@@ -97,10 +97,8 @@ var _ driver.Bucket = (*Mock)(nil)
 // Optional driver capabilities, discovered by type assertion.
 var _ driver.VersionedBucket = (*Mock)(nil)
 
-// objectData is one stored object at its current version. Data is empty once a
-// StorageEngine holds the bytes instead, so Size is tracked independently and
-// Head/List stay correct after the offload. MultipartMD5 is set only on an
-// object a multipart commit assembled.
+// objectData is one stored object at its current version. MultipartMD5 is set
+// only on an object a multipart commit assembled.
 type objectData struct {
 	Name         string
 	Data         memstore.Body

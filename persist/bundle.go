@@ -58,7 +58,8 @@ var (
 	// ErrDamaged means the bundle is not what its end marker says.
 	ErrDamaged = errors.New("damaged snapshot")
 
-	errParse = errors.New("parse snapshot")
+	errParse  = errors.New("parse snapshot")
+	errStored = errors.New("the object bodies are in a storage engine: Freeze with Options.LoadStored to put them in a bundle")
 )
 
 // endMarker closes a bundle. SHA256 is over what tally adds up.
@@ -180,6 +181,10 @@ func (b *bundleWriter) providers(ctx context.Context, f *Frozen, bodies snapshot
 			seg, err := snapshot.Encode(ctx, f.providers[provider][name], bodies)
 			if err != nil {
 				return fmt.Errorf("encode %s: %w", service, err)
+			}
+
+			if len(seg.Stored) > 0 {
+				return fmt.Errorf("encode %s: %w", service, errStored)
 			}
 
 			b.key(name)

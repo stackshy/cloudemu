@@ -51,6 +51,8 @@ You can remove the container and start a new one on the same volume, and your re
 
 A directory of your own machine works too, but the container runs as user 65532 and can't write there by default. Create the directory first, then add `-v "$PWD/state:/data"` and `--user "$(id -u):$(id -g)"` to the command.
 
+If you also use `--storage=localfs`, keep its `--storage-dir` together with the state file. The state only says where the bytes of an object are. A file from `cloudemu snapshot save` has the bytes in it and loads anywhere.
+
 Always mount the directory and never the state file alone. Docker doesn't let CloudEmu replace a file that is a mount, so it refuses to start on one.
 
 ## Save points

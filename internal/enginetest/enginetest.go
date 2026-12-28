@@ -311,6 +311,16 @@ type Storage struct {
 	objs map[config.StorageRef]config.StorageObject
 }
 
+// Objects returns Refs without the versions: whose bytes the engine holds.
+func (e *Storage) Objects() []config.StorageRef {
+	refs := e.Refs()
+	for i := range refs {
+		refs[i].Version = ""
+	}
+
+	return refs
+}
+
 // Refs returns the references of the bytes the engine holds, in no set order.
 func (e *Storage) Refs() []config.StorageRef {
 	e.mu.Lock()

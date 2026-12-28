@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
@@ -111,14 +111,14 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) (err error
 		return err
 	}
 
-	m.purgeBytes(ctx, blobs)
+	storageengine.Retire(ctx, m.opts.StorageEngine, blobs...)
 
 	return nil
 }
 
 // dropAccount removes the records of an account and of everything it holds,
 // and returns the blobs whose bytes a wired storage engine still keeps.
-func (m *Mock) dropAccount(name string) ([]config.StorageRef, error) {
+func (m *Mock) dropAccount(name string) ([]memstore.Body, error) {
 	m.accountMu.Lock()
 	defer m.accountMu.Unlock()
 
@@ -126,7 +126,7 @@ func (m *Mock) dropAccount(name string) ([]config.StorageRef, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "storage account %q not found", name)
 	}
 
-	var blobs []config.StorageRef
+	var blobs []memstore.Body
 	for _, key := range m.accountContainerKeys(name) {
 		blobs = append(blobs, m.dropContainer(key)...)
 	}
@@ -194,7 +194,7 @@ func (m *Mock) ForceDeleteContainer(ctx context.Context, container string) error
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	m.purgeBytes(ctx, m.dropContainer(container))
+	storageengine.Retire(ctx, m.opts.StorageEngine, m.dropContainer(container)...)
 
 	return nil
 }
@@ -245,9 +245,9 @@ func (m *Mock) accountContainerKeys(account string) []string {
 	return out
 }
 
-// dropContainer removes a container and returns the live blobs whose bytes a
+// dropContainer removes a container and returns the bodies of its blobs, which a
 // wired storage engine still keeps.
-func (m *Mock) dropContainer(key string) []config.StorageRef {
+func (m *Mock) dropContainer(key string) []memstore.Body {
 	ctr, ok := m.containers.Get(key)
 	if !ok {
 		return nil
@@ -255,24 +255,7 @@ func (m *Mock) dropContainer(key string) []config.StorageRef {
 
 	m.containers.Delete(key)
 
-	if m.opts.StorageEngine == nil {
-		return nil
-	}
-
-	blobs := make([]config.StorageRef, 0, ctr.objects.Len())
-	for blobKey := range ctr.objects.All() {
-		blobs = append(blobs, m.engineRef(key, blobKey))
-	}
-
-	return blobs
-}
-
-// purgeBytes deletes blob bytes from the storage engine (best effort, like
-// DeleteObject). The caller holds no lock: the engine is real I/O.
-func (m *Mock) purgeBytes(ctx context.Context, blobs []config.StorageRef) {
-	for _, ref := range blobs {
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, ref)
-	}
+	return m.blobBodies(ctr, "")
 }
 
 // checkQualifiedContainer validates a qualified "account/name" container key

@@ -91,7 +91,7 @@ func (s *resumableUploads) snapshot(bodies *snapshot.Bodies) map[string]*resumab
 
 // restore adds the saved sessions. One whose bytes were left out of the
 // snapshot holds none, so its client sends them again from the start.
-func (s *resumableUploads) restore(seg snapshot.Segment, saved map[string]*resumableUploadSnapshot) error {
+func (s *resumableUploads) restore(seg *snapshot.Segment, saved map[string]*resumableUploadSnapshot) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

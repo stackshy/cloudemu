@@ -20,6 +20,8 @@ If you start the server or container fresh each time and use an SDK, a CLI or Te
 
 **Engines clean up differently.** Deleting a database or cache works even when the real engine behind it does not stop. If containers stay behind, look for `engine teardown failed` in the log.
 
+**`cloudemu net can-connect` follows the rules of each cloud.** Network ACLs, Azure network security groups, Google Cloud firewall policies and OCI security lists count now, so a connection that was a YES can be a NO. The answer names the rule. [Can A reach B?](topology.md) has the details.
+
 **`--latency` slows down gRPC calls too.** Raise the timeout of a gRPC client if it now runs out.
 
 ## If you use Terraform or an SDK
@@ -140,6 +142,9 @@ Some calls also behave differently from Go, because they follow the same rules a
 - Role assignments, VMs, disk encryption sets, Pub/Sub messages and metrics are checked, so bad input returns an error.
 - `DeleteZone` of Cloud DNS refuses a zone that still has records.
 - Queries in Cosmos DB, Firestore and OCI NoSQL tell the string `"5"` from the number 5. Cosmos DB also enforces unique keys and TTLs.
+- `topology.CanConnect` needs a networking service that implements `driver.PacketRules`. Without it you get `Unimplemented`.
+- The network security group of an Azure subnet is in `SubnetInfo.NetworkSecurityGroupID`, not in a tag.
+- A storage engine of your own gets a random `Version` with every `Put` and `Copy`, and `Delete` can come later than the delete of the object.
 - `config.WithLatency` really delays calls. It did nothing before.
 - A server you build by hand with `RPRegistration` needs the methods of `rpregistration/driver.Catalog`. `cloud.RPRegistration` has them.
 - `Close` of a provider leaves the engines you passed in open. [Close them yourself](real-engines.md).

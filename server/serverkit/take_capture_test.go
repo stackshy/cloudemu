@@ -443,7 +443,7 @@ func BenchmarkPauseDuration(b *testing.B) {
 	for range b.N {
 		start := time.Now()
 
-		if _, err := app.takeCapture(b.Context(), persist.Options{IncludeBodies: true}); err != nil {
+		if _, _, err := app.takeCapture(b.Context(), persist.Options{IncludeBodies: true}); err != nil {
 			b.Fatal(err)
 		}
 

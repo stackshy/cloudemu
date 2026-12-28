@@ -77,13 +77,14 @@ If you load a saved state from Go, call `ReconcileEngines(ctx)` on the services 
 
 ## Files on disk
 
-With `--storage=localfs`, each object is one file:
+With `--storage=localfs`, every write of an object is a new file:
 
 ```
-<storage-dir>/ns/<account>/buckets/<bucket>/current/<key>
 <storage-dir>/ns/<account>/buckets/<bucket>/versions/<key>/<version>
 ```
 
 `<account>` is `aws/s3/<account>`, `azure/blob/<subscription>/<account>`, `gcp/gcs/<project>` or `oci/objectstorage/<namespace>`, written as one name. Every character except `a-z`, `0-9`, `-`, `_` and `.` becomes `%XX`, so `Reports/q3.txt` is the file `%52eports%2Fq3.txt`. A key that gets longer than 255 bytes becomes `~` and its SHA-256.
+
+`<version>` is random and has nothing to do with the version ID you see in the cloud. Because no file is ever written twice, a saved state still finds the bytes it had when you saved it. The file goes away when no object and no saved state needs it. After a crash, a reset or a rewind, a few files can stay behind.
 
 Add `--persist` to find the buckets again after a restart. A storage directory from an older version is not read, so start with an empty one.

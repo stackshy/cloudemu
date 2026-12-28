@@ -273,11 +273,6 @@ func createAzureVM(ctx context.Context, inst *servetest.Instance, rg, name strin
 		return nil, err
 	}
 
-	nics, err := armnetwork.NewInterfacesClient(azureSub, cred, opts)
-	if err != nil {
-		return nil, err
-	}
-
 	vms, err := armcompute.NewVirtualMachinesClient(azureSub, cred, opts)
 	if err != nil {
 		return nil, err
@@ -299,20 +294,48 @@ func createAzureVM(ctx context.Context, inst *servetest.Instance, rg, name strin
 		return nil, fmt.Errorf("subnet: %w", err)
 	}
 
+	if _, err := azureVMInSubnet(ctx, inst, rg, name, subnet.ID, nil); err != nil {
+		return nil, err
+	}
+
+	return vms, nil
+}
+
+// azureVMInSubnet creates a VM with one network interface in a subnet, with a
+// network security group on the interface when nsgID is set, and returns its ARM
+// id.
+func azureVMInSubnet(ctx context.Context, inst *servetest.Instance, rg, name string, subnetID, nsgID *string) (string, error) {
+	cred, opts := sdkconfig.AzureCredential(), azureOpts(inst)
+
+	nics, err := armnetwork.NewInterfacesClient(azureSub, cred, opts)
+	if err != nil {
+		return "", err
+	}
+
+	vms, err := armcompute.NewVirtualMachinesClient(azureSub, cred, opts)
+	if err != nil {
+		return "", err
+	}
+
+	var nsg *armnetwork.SecurityGroup
+	if nsgID != nil {
+		nsg = &armnetwork.SecurityGroup{ID: nsgID}
+	}
+
 	np, err := nics.BeginCreateOrUpdate(ctx, rg, name+"-nic", armnetwork.Interface{
 		Location: to.Ptr("eastus"),
 		Properties: &armnetwork.InterfacePropertiesFormat{IPConfigurations: []*armnetwork.InterfaceIPConfiguration{{
 			Name:       to.Ptr("ipconfig1"),
-			Properties: &armnetwork.InterfaceIPConfigurationPropertiesFormat{Subnet: &armnetwork.Subnet{ID: subnet.ID}},
-		}}},
+			Properties: &armnetwork.InterfaceIPConfigurationPropertiesFormat{Subnet: &armnetwork.Subnet{ID: subnetID}},
+		}}, NetworkSecurityGroup: nsg},
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("nic: %w", err)
+		return "", fmt.Errorf("nic: %w", err)
 	}
 
 	nic, err := np.PollUntilDone(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("nic: %w", err)
+		return "", fmt.Errorf("nic: %w", err)
 	}
 
 	vp, err := vms.BeginCreateOrUpdate(ctx, rg, name, armcompute.VirtualMachine{
@@ -331,14 +354,15 @@ func createAzureVM(ctx context.Context, inst *servetest.Instance, rg, name strin
 		},
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("vm: %w", err)
+		return "", fmt.Errorf("vm: %w", err)
 	}
 
-	if _, err := vp.PollUntilDone(ctx, nil); err != nil {
-		return nil, fmt.Errorf("vm: %w", err)
+	vm, err := vp.PollUntilDone(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("vm: %w", err)
 	}
 
-	return vms, nil
+	return deref(vm.ID), nil
 }
 
 func gcpLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation, error) {

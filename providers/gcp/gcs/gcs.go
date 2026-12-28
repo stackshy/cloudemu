@@ -55,9 +55,7 @@ var (
 )
 
 type gcsObject struct {
-	Key string
-	// Data is empty when the StorageEngine holds the bytes; Size is always the
-	// size of the object.
+	Key                string
 	Data               memstore.Body //clonegen:share
 	Size               int64
 	ContentType        string
@@ -101,10 +99,6 @@ type gcsObject struct {
 	// Empty for the live generation.
 	Deleted string
 }
-
-// offloaded reports whether the object's bytes are not in Data: the
-// StorageEngine holds them.
-func (o *gcsObject) offloaded() bool { return o.Data.Len() != o.Size }
 
 type gcsMultipartUpload struct {
 	id          string
@@ -395,7 +389,7 @@ func toInfo(o *gcsObject) driver.ObjectInfo {
 	}
 }
 
-func (m *Mock) DeleteBucket(_ context.Context, name string) error {
+func (m *Mock) DeleteBucket(ctx context.Context, name string) error {
 	bkt, ok := m.buckets.Get(name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", name)
@@ -408,6 +402,10 @@ func (m *Mock) DeleteBucket(_ context.Context, name string) error {
 	}
 
 	m.buckets.Delete(name)
+
+	for _, chain := range bkt.softDeleted.All() {
+		storageengine.Retire(ctx, m.opts.StorageEngine, bodiesOf(chain)...)
+	}
 
 	return nil
 }
@@ -518,7 +516,7 @@ func (m *Mock) writeObject(ctx context.Context, bkt *bucketMeta, key string, w *
 		return nil, err
 	}
 
-	replaced, err := m.prepareReplace(ctx, bkt, current, exists)
+	replaced, err := m.prepareReplace(bkt, current, exists)
 	if err != nil {
 		return nil, err
 	}
@@ -531,19 +529,9 @@ func (m *Mock) writeObject(ctx context.Context, bkt *bucketMeta, key string, w *
 	metaCopy := make(map[string]string, len(w.metadata))
 	maps.Copy(metaCopy, w.metadata)
 
-	stored := memstore.NewBody(w.data)
-
-	if m.opts.StorageEngine != nil {
-		ref := bkt.engineRef(key)
-
-		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: w.data, ContentType: w.contentType, Metadata: metaCopy,
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		stored = memstore.Body{}
+	body, err := m.newBody(ctx, bkt, key, w.data, w.contentType, metaCopy)
+	if err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
@@ -552,7 +540,7 @@ func (m *Mock) writeObject(ctx context.Context, bkt *bucketMeta, key string, w *
 
 	obj := &gcsObject{
 		Key:                key,
-		Data:               stored,
+		Data:               body,
 		Size:               int64(len(w.data)),
 		ContentType:        w.contentType,
 		LastModified:       now,
@@ -579,7 +567,7 @@ func (m *Mock) writeObject(ctx context.Context, bkt *bucketMeta, key string, w *
 		obj.RetentionMode, obj.RetainUntil = r.Mode, r.RetainUntilTime
 	}
 
-	m.replaceObject(bkt, obj, replaced, now)
+	m.replaceObject(ctx, bkt, obj, replaced, now)
 
 	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
@@ -710,12 +698,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, errNoSuchBucket(bucket)
 	}
 
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	dataCopy, err := m.objectBytes(ctx, bkt, obj)
+	obj, dataCopy, err := m.readGeneration(ctx, bkt, key, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -736,21 +719,34 @@ func (b *bucketMeta) engineRef(key string) config.StorageRef {
 	return config.StorageRef{Namespace: "gcp/gcs/" + b.Project, Bucket: b.Name, Key: key}
 }
 
-// objectBytes returns a copy of an object's bytes, loading them from the
-// storage engine when one is wired and the in-memory copy was dropped.
-func (m *Mock) objectBytes(ctx context.Context, bkt *bucketMeta, obj *gcsObject) ([]byte, error) {
-	if m.opts.StorageEngine != nil && obj.offloaded() {
-		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, bkt.engineRef(obj.Key))
-		if err != nil {
-			return nil, err
+// newBody returns the body of a generation about to be stored, in the storage
+// engine when one is configured.
+func (m *Mock) newBody(
+	ctx context.Context, bkt *bucketMeta, key string, data []byte, contentType string, metadata map[string]string,
+) (memstore.Body, error) {
+	ref := bkt.engineRef(key)
+
+	return storageengine.Store(ctx, m.opts.StorageEngine, config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: metadata,
+	})
+}
+
+// objectBytes returns a copy of the bytes of obj.
+func (m *Mock) objectBytes(ctx context.Context, obj *gcsObject) ([]byte, error) {
+	return storageengine.Load(ctx, m.opts.StorageEngine, obj.Data)
+}
+
+// readGeneration returns a generation of key, the live one when generation is
+// nil, and its bytes.
+func (m *Mock) readGeneration(ctx context.Context, bkt *bucketMeta, key string, generation *int64) (*gcsObject, []byte, error) {
+	return storageengine.Read(ctx, m.opts.StorageEngine, func() (*gcsObject, memstore.Body, error) {
+		obj, ok := findGeneration(bkt, key, generation)
+		if !ok {
+			return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
 		}
 
-		if ok {
-			return data, nil
-		}
-	}
-
-	return obj.Data.Bytes(), nil
+		return obj, obj.Data, nil
+	})
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -808,27 +804,16 @@ func (m *Mock) removeObject(
 	// Versioning-enabled live delete archives the current generation (it becomes
 	// noncurrent): real GCS retains it, listable via versions=true.
 	if versioning {
-		gone, err := m.detach(ctx, bkt, current)
-		if err != nil {
-			return err
-		}
-
 		unlock := m.lockWrites(bkt.Name)
 		defer unlock()
 
-		archiveVersion(bkt, key, gone, m.opts.Clock.Now().UTC().Format(gcsTimeFormat))
+		archiveVersion(bkt, key, current, m.opts.Clock.Now().UTC().Format(gcsTimeFormat))
 		bkt.objects.Delete(key)
 
 		return nil
 	}
 
-	if err := m.deleteLive(ctx, bkt, current); err != nil {
-		return err
-	}
-
-	// Best-effort byte purge: the in-memory delete already succeeded, so a
-	// backing cleanup failure must not fail an idempotent object delete.
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, bkt.engineRef(key))
+	m.deleteLive(ctx, bkt, current)
 
 	return nil
 }
@@ -850,26 +835,20 @@ func (m *Mock) deleteGeneration(
 			return err
 		}
 
-		if err := m.deleteLive(ctx, bkt, current); err != nil {
-			return err
-		}
-
-		m.purgeIfGone(ctx, bkt, key)
+		m.deleteLive(ctx, bkt, current)
 
 		return nil
 	}
 
-	if err := m.deleteVersion(bkt, key, gen); err != nil {
-		return err
-	}
+	gone, err := m.deleteVersion(bkt, key, gen)
+	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 
-	m.purgeIfGone(ctx, bkt, key)
-
-	return nil
+	return err
 }
 
-// deleteVersion removes one noncurrent generation of key.
-func (m *Mock) deleteVersion(bkt *bucketMeta, key string, gen int64) error {
+// deleteVersion removes one noncurrent generation of key and returns the bodies
+// nothing uses any more.
+func (m *Mock) deleteVersion(bkt *bucketMeta, key string, gen int64) ([]memstore.Body, error) {
 	unlock := m.lockWrites(bkt.Name)
 	defer unlock()
 
@@ -877,17 +856,17 @@ func (m *Mock) deleteVersion(bkt *bucketMeta, key string, gen int64) error {
 
 	i := slices.IndexFunc(versions, func(v *gcsObject) bool { return v.Generation == gen })
 	if i < 0 {
-		return cerrors.Newf(cerrors.NotFound, "object %q generation %d not found in bucket %q", key, gen, bkt.Name)
+		return nil, cerrors.Newf(cerrors.NotFound, "object %q generation %d not found in bucket %q", key, gen, bkt.Name)
 	}
 
 	if err := m.objectImmutable(bkt, versions[i], false); err != nil {
-		return err
+		return nil, err
 	}
 
-	m.softDelete(bkt, versions[i])
+	gone := m.softDelete(bkt, versions[i])
 	setChain(bkt.versions, key, slices.Concat(versions[:i], versions[i+1:]))
 
-	return nil
+	return gone, nil
 }
 
 // setChain replaces key's chain; an empty one is removed.
@@ -900,16 +879,6 @@ func setChain(chains *memstore.Store[[]*gcsObject], key string, chain []*gcsObje
 	chains.Set(key, chain)
 }
 
-// purgeIfGone drops the storage-engine bytes for a key only once no live or
-// archived generation references it (the engine is keyed by bucket/key).
-func (m *Mock) purgeIfGone(ctx context.Context, bkt *bucketMeta, key string) {
-	if bkt.objects.Has(key) || bkt.versions.Has(key) {
-		return
-	}
-
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, bkt.engineRef(key))
-}
-
 // GetObjectGCS returns an object's bytes+info, selecting a specific generation
 // when generation is non-nil (else the live object).
 func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*driver.Object, error) {
@@ -918,12 +887,7 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 		return nil, errNoSuchBucket(bucket)
 	}
 
-	obj, ok := findGeneration(bkt, key, generation)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	dataCopy, err := m.objectBytes(ctx, bkt, obj)
+	obj, dataCopy, err := m.readGeneration(ctx, bkt, key, generation)
 	if err != nil {
 		return nil, err
 	}
@@ -1017,7 +981,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return cerrors.Newf(cerrors.NotFound, "destination bucket %q not found", dstBucket)
 	}
 
-	if err := m.writeCopy(ctx, dstBkt, dstKey, srcBkt, srcObj); err != nil {
+	if err := m.writeCopy(ctx, dstBkt, dstKey, srcObj); err != nil {
 		return err
 	}
 
@@ -1031,28 +995,16 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 
 // writeCopy stores a copy of srcObj as a new generation of dstKey. The caller
 // holds both objects.
-func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string, srcBkt *bucketMeta, srcObj *gcsObject) error {
+func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string, srcObj *gcsObject) error {
 	dstCurrent, dstExists := dstBkt.objects.Get(dstKey)
 
-	replaced, err := m.prepareReplace(ctx, dstBkt, dstCurrent, dstExists)
+	replaced, err := m.prepareReplace(dstBkt, dstCurrent, dstExists)
 	if err != nil {
 		return err
 	}
 
-	stored := srcObj.Data
-
 	meta := make(map[string]string, len(srcObj.Metadata))
 	maps.Copy(meta, srcObj.Metadata)
-
-	if m.opts.StorageEngine != nil {
-		err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			dstBkt.engineRef(dstKey), srcBkt.engineRef(srcObj.Key))
-		if err != nil {
-			return err
-		}
-
-		stored = memstore.Body{}
-	}
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
@@ -1061,8 +1013,13 @@ func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string,
 		return err
 	}
 
-	m.replaceObject(dstBkt, &gcsObject{
-		Key: dstKey, Data: stored, Size: srcObj.Size, ContentType: srcObj.ContentType,
+	body, err := storageengine.Copy(ctx, m.opts.StorageEngine, dstBkt.engineRef(dstKey), srcObj.Data)
+	if err != nil {
+		return err
+	}
+
+	m.replaceObject(ctx, dstBkt, &gcsObject{
+		Key: dstKey, Data: body, Size: srcObj.Size, ContentType: srcObj.ContentType,
 		LastModified: copyNow, Created: copyNow, RetentionRef: copyNow,
 		Metadata: meta, Generation: m.gen.Add(1), Metageneration: 1,
 		MD5: srcObj.MD5, CRC32C: srcObj.CRC32C,
@@ -1237,24 +1194,9 @@ func (m *Mock) writeMultipart(ctx context.Context, bkt *bucketMeta, key string, 
 
 	current, exists := bkt.objects.Get(key)
 
-	replaced, err := m.prepareReplace(ctx, bkt, current, exists)
+	replaced, err := m.prepareReplace(bkt, current, exists)
 	if err != nil {
 		return err
-	}
-
-	stored := memstore.NewBody(data)
-
-	if m.opts.StorageEngine != nil {
-		ref := bkt.engineRef(key)
-
-		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: mp.contentType,
-		})
-		if err != nil {
-			return err
-		}
-
-		stored = memstore.Body{}
 	}
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
@@ -1264,11 +1206,16 @@ func (m *Mock) writeMultipart(ctx context.Context, bkt *bucketMeta, key string, 
 		return err
 	}
 
+	body, err := m.newBody(ctx, bkt, key, data, mp.contentType, nil)
+	if err != nil {
+		return err
+	}
+
 	md5b64, crc32cb64 := checksums(data)
 
-	m.replaceObject(bkt, &gcsObject{
+	m.replaceObject(ctx, bkt, &gcsObject{
 		Key:            key,
-		Data:           stored,
+		Data:           body,
 		Size:           int64(len(data)),
 		ContentType:    mp.contentType,
 		LastModified:   completeNow,

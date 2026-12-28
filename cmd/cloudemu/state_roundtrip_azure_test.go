@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,7 @@ func azureRows() []servetest.Case {
 		{Name: "azure/kusto/table", Create: azKustoTableCreate, Read: azKustoTableRead, Want: azKustoTableWant()},
 		{Name: "azure/virtualmachines/network", Create: azVMNetCreate, Read: azVMNetRead, Want: azVMNetWant()},
 		{Name: "azure/vnet/network+subnet", Create: azVNetCreate, Read: azVNetRead, Want: azVNetWant()},
+		{Name: "azure/vnet/subnet-nsg", Create: azSubnetNSGCreate, Read: azSubnetNSGRead, Want: azSubnetNSGWant()},
 		{Name: "azure/sql/server+database", Create: azSQLCreate, Read: azSQLRead, Want: azSQLWant()},
 		{Name: "azure/keyvault/vault+secret", Create: azKeyVaultCreate, Read: azKeyVaultRead, Want: azKeyVaultWant()},
 		{Name: "azure/monitor/metrics", Create: azMetricsCreate, Read: azMetricsRead, Check: azMetricsCheck, Want: azMetricsWant()},
@@ -3230,4 +3232,84 @@ func azVMNetRead(ctx context.Context, e *servetest.Env, _ servetest.Ref) (servet
 		"vm.nic": vm.Properties.NetworkProfile.NetworkInterfaces[0].ID, "nic.vm": nic.Properties.VirtualMachine.ID,
 		"nic.subnet": conf.Subnet.ID, "nic.ip": conf.PrivateIPAddress,
 	}, nil
+}
+
+const subnetNSGGroup, subnetNSGVNet, subnetNSGName = "rt-subnet-nsg", "rt-nsg-vnet", "rt-nsg"
+
+// azSubnetNSGCreate puts a network security group on a subnet.
+func azSubnetNSGCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	if err := azGroup(ctx, e.Inst, subnetNSGGroup, nil); err != nil {
+		return nil, err
+	}
+
+	nsgID, err := azureDenyNSG(ctx, e.Inst, subnetNSGGroup, subnetNSGName, "22")
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := armnetwork.NewVirtualNetworksClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := c.BeginCreateOrUpdate(ctx, subnetNSGGroup, subnetNSGVNet, armnetwork.VirtualNetwork{
+		Location: to.Ptr(azLocation),
+		Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+			AddressSpace: &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.31.0.0/16")}},
+			Subnets: []*armnetwork.Subnet{{
+				Name: to.Ptr(vnetSubnet),
+				Properties: &armnetwork.SubnetPropertiesFormat{
+					AddressPrefix: to.Ptr("10.31.1.0/24"), NetworkSecurityGroup: &armnetwork.SecurityGroup{ID: nsgID},
+				},
+			}},
+		},
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := p.PollUntilDone(ctx, azPollOpts()); err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"group": subnetNSGGroup, "vnet": subnetNSGVNet, "subnet": vnetSubnet}, nil
+}
+
+func azSubnetNSGWant() servetest.Observed {
+	return servetest.Observed{"nsg": subnetNSGName, "subnets": vnetSubnet}
+}
+
+// azSubnetNSGRead reads the association from both sides.
+func azSubnetNSGRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	sc, err := armnetwork.NewSubnetsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	s, err := sc.Get(ctx, r["group"], r["vnet"], r["subnet"], nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	gc, err := armnetwork.NewSecurityGroupsClient(azureSubscription, sdkCred(), azureOpts(e.Inst))
+	if err != nil {
+		return nil, err
+	}
+
+	g, err := gc.Get(ctx, r["group"], subnetNSGName, nil)
+	if err != nil {
+		return nil, notFound(err)
+	}
+
+	out := servetest.Observed{"nsg": "", "subnets": ""}
+
+	if s.Properties.NetworkSecurityGroup != nil {
+		out["nsg"] = path.Base(deref(s.Properties.NetworkSecurityGroup.ID))
+	}
+
+	for _, sub := range g.Properties.Subnets {
+		out["subnets"] += path.Base(deref(sub.ID))
+	}
+
+	return out, nil
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -115,21 +114,13 @@ func TestAzureBlobStoreE2E(t *testing.T) {
 	// 7. Prove persistence: the copied blob's bytes are a real file on disk
 	// under the engine root, and the deleted original's file is gone.
 	// The default subscription and the default account name the namespace.
-	dir := filepath.Join(eng.Root(), "ns", "azure%2Fblob%2F123456789012%2F"+blobstorage.AccountName, "buckets", container, "current")
-	copyPath := filepath.Join(dir, copyKey)
-
-	onDisk, err := os.ReadFile(copyPath)
-	if err != nil {
-		t.Fatalf("read engine file %s: %v", copyPath, err)
+	dir := filepath.Join(eng.Root(), "ns", "azure%2Fblob%2F123456789012%2F"+blobstorage.AccountName, "buckets", container, "versions")
+	if files := filesIn(t, filepath.Join(dir, copyKey)); len(files) != 1 || files[0] != string(body) {
+		t.Errorf("engine files of the copy = %q, want one with %q", files, body)
 	}
 
-	if !bytes.Equal(onDisk, body) {
-		t.Errorf("on-disk bytes mismatch: got=%q want=%q", onDisk, body)
-	}
-
-	origPath := filepath.Join(dir, key)
-	if _, err := os.Stat(origPath); !os.IsNotExist(err) {
-		t.Errorf("expected deleted blob's engine file to be gone, stat err=%v", err)
+	if files := filesIn(t, filepath.Join(dir, key)); len(files) != 0 {
+		t.Errorf("engine files of the deleted blob = %q, want none", files)
 	}
 }
 

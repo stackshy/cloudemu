@@ -34,6 +34,7 @@ func TestEngineCallDoesNotHoldBucketLock(t *testing.T) {
 			rec := &enginetest.Recorder{}
 			m := newEngineMock(rec.Storage())
 			require.NoError(t, m.CreateBucket(ctx, testBucket))
+			require.NoError(t, m.SetBucketSoftDeletePolicyGCS(ctx, testBucket, 0))
 			require.NoError(t, m.PutObject(ctx, testBucket, "a", []byte("hello"), "text/plain", nil))
 
 			rec.During(t, tc.call, func() error { return tc.op(m) }, func() error {

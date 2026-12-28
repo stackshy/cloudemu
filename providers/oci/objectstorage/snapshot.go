@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -154,7 +155,7 @@ func snapshotBucket(bkt *bucketData, bodies *snapshot.Bodies) *bucketSnapshot {
 
 	for name, obj := range bkt.objects.All() {
 		bs.Objects[name] = &objectSnapshot{
-			Name: obj.Name, Body: bodyRef(bodies, obj.Data, obj.Size), Size: obj.Size,
+			Name: obj.Name, Body: bodies.Ref(obj.Data), Size: obj.Size,
 			ContentType: obj.ContentType, ContentMD5: obj.ContentMD5, MultipartMD5: obj.MultipartMD5, ETag: obj.ETag,
 			TimeCreated: obj.TimeCreated, TimeModified: obj.TimeModified,
 			Metadata: obj.Metadata, StorageTier: obj.StorageTier, VersionID: obj.VersionID,
@@ -207,7 +208,7 @@ func snapshotVersions(bkt *bucketData, bs *bucketSnapshot, bodies *snapshot.Bodi
 
 		for _, v := range chain {
 			out = append(out, &versionSnapshot{
-				VersionID: v.versionID, Body: bodyRef(bodies, v.data, v.size), Size: v.size,
+				VersionID: v.versionID, Body: bodies.Ref(v.data), Size: v.size,
 				ContentType: v.contentType, ContentMD5: v.contentMD5, MultipartMD5: v.multipartMD5, ETag: v.etag,
 				TimeModified: v.timeModified, Metadata: v.metadata,
 				StorageTier: v.storageTier, DeleteMarker: v.deleteMarker,
@@ -266,16 +267,6 @@ func snapshotRetention(bkt *bucketData, bs *bucketSnapshot) {
 	}
 }
 
-// bodyRef returns the ref of an object's bytes, or nil when the StorageEngine
-// holds them.
-func bodyRef(bodies *snapshot.Bodies, data memstore.Body, size int64) *snapshot.BodyRef {
-	if data.Len() != size {
-		return nil
-	}
-
-	return bodies.Ref(data)
-}
-
 // Restore rebuilds every bucket under its original name, with its objects,
 // version history, PARs, retention rules, lifecycle policy and uncommitted
 // multipart uploads intact.
@@ -289,7 +280,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	defer m.mu.Unlock()
 
 	for name, bs := range snap.Buckets {
-		bkt, err := restoreBucket(seg, bs, m.namespace, memstore.WithCounter(m.writes))
+		bkt, err := m.restoreBucket(&seg, bs, m.namespace, memstore.WithCounter(m.writes))
 		if err != nil {
 			return fmt.Errorf("objectstorage: bucket %s: %w", name, err)
 		}
@@ -300,7 +291,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	return nil
 }
 
-func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string, counted memstore.Option) (*bucketData, error) {
+// oldRef is the reference an older build gave the bytes of an object version.
+func (m *Mock) oldRef(bucket, key, version string) config.StorageRef {
+	ref := m.engineRef(bucket, key)
+	ref.Version = version
+
+	return ref
+}
+
+func (m *Mock) restoreBucket(seg *snapshot.Segment, bs *bucketSnapshot, namespace string, counted memstore.Option) (*bucketData, error) {
 	bkt := &bucketData{
 		ID: bs.ID, Name: bs.Name, Namespace: namespace, CompartmentID: bs.CompartmentID,
 		CreatedBy: bs.CreatedBy, TimeCreated: bs.TimeCreated, ETag: bs.ETag,
@@ -317,7 +316,9 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string, c
 	}
 
 	for name, os := range bs.Objects {
-		c, err := restoreContent(seg, os.Body, content{size: os.Size, md5: os.ContentMD5, multipartMD5: os.MultipartMD5})
+		saved := &content{size: os.Size, md5: os.ContentMD5, multipartMD5: os.MultipartMD5}
+
+		c, err := restoreContent(seg, os.Body, saved, m.oldRef(bs.Name, name, os.VersionID))
 		if err != nil {
 			return nil, fmt.Errorf("object %s: %w", name, err)
 		}
@@ -330,7 +331,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string, c
 		})
 	}
 
-	if err := restoreVersions(seg, bkt, bs); err != nil {
+	if err := m.restoreVersions(seg, bkt, bs); err != nil {
 		return nil, err
 	}
 
@@ -340,7 +341,7 @@ func restoreBucket(seg snapshot.Segment, bs *bucketSnapshot, namespace string, c
 	return bkt, restoreMultiparts(seg, bkt, bs, counted)
 }
 
-func restoreMultiparts(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot, counted memstore.Option) error {
+func restoreMultiparts(seg *snapshot.Segment, bkt *bucketData, bs *bucketSnapshot, counted memstore.Option) error {
 	for id, ms := range bs.Multiparts {
 		mp := &multipartUpload{
 			id: id, object: ms.Object, contentType: ms.ContentType, metadata: ms.Metadata,
@@ -373,11 +374,16 @@ type content struct {
 }
 
 // restoreContent returns saved with the bytes ref names. An object whose bytes
-// were left out of the snapshot comes back empty, with the MD5 of no bytes; one
-// whose bytes the StorageEngine holds keeps its size.
-func restoreContent(seg snapshot.Segment, ref *snapshot.BodyRef, saved content) (content, error) {
+// were left out of the snapshot comes back empty, with the MD5 of no bytes. at is
+// where an older build, which saves no ref then, put the bytes in the
+// StorageEngine.
+func restoreContent(seg *snapshot.Segment, ref *snapshot.BodyRef, saved *content, at config.StorageRef) (content, error) {
 	if ref == nil {
-		return saved, nil
+		if saved.size > 0 {
+			saved.body = memstore.StoredBody(memstore.StoredRef(at), saved.size)
+		}
+
+		return *saved, nil
 	}
 
 	body, omitted, err := seg.Body(*ref)
@@ -387,15 +393,16 @@ func restoreContent(seg snapshot.Segment, ref *snapshot.BodyRef, saved content) 
 
 	saved.body, saved.size = body, body.Len()
 
-	return saved, err
+	return *saved, err
 }
 
-func restoreVersions(seg snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
+func (m *Mock) restoreVersions(seg *snapshot.Segment, bkt *bucketData, bs *bucketSnapshot) error {
 	for name, chain := range bs.Versions {
 		out := make([]*objectVersion, 0, len(chain))
 
 		for _, v := range chain {
-			c, err := restoreContent(seg, v.Body, content{size: v.Size, md5: v.ContentMD5, multipartMD5: v.MultipartMD5})
+			c, err := restoreContent(seg, v.Body, &content{size: v.Size, md5: v.ContentMD5, multipartMD5: v.MultipartMD5},
+				m.oldRef(bs.Name, name, v.VersionID))
 			if err != nil {
 				return fmt.Errorf("object %s version %s: %w", name, v.VersionID, err)
 			}

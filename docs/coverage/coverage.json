@@ -17458,6 +17458,19 @@
         ]
       },
       {
+        "name": "AzureSecurityGroupLinks",
+        "doc": "AzureSecurityGroupLinks is implemented by the Azure networking provider.",
+        "operations": [
+          {
+            "name": "ListAzureEffectiveNSGs"
+          },
+          {
+            "name": "SetAzureSubnetNSG",
+            "doc": "SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; \"\" removes it."
+          }
+        ]
+      },
+      {
         "name": "ClientVPN",
         "doc": "ClientVPN is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
@@ -18091,6 +18104,20 @@
         "operations": [
           {
             "name": "UnwrapNetworking"
+          }
+        ]
+      },
+      {
+        "name": "PacketRules",
+        "doc": "PacketRules is implemented by a networking provider that says which packet",
+        "operations": [
+          {
+            "name": "Attach",
+            "doc": "Attach fills the fields of a that networking owns."
+          },
+          {
+            "name": "PacketRules",
+            "doc": "PacketRules returns the layers of an attachment that Attach has filled, the"
           }
         ]
       },

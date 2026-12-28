@@ -163,6 +163,7 @@ cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/synapse/workspace+s
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/network+subnet
+cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeEnginesImage/state/admin-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/activitylog/failed-event
@@ -258,6 +259,7 @@ cmd/cloudemu:TestServeEnginesImage/state/crash/azure/synapse/workspace+sql-pool+
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/network+subnet
+cmd/cloudemu:TestServeEnginesImage/state/crash/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeEnginesImage/state/crash/azure/webpubsub/service
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/activitylog/failed-event
@@ -353,6 +355,7 @@ cmd/cloudemu:TestServeEnginesImage/state/volume/azure/synapse/workspace+sql-pool
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/virtualmachines/network
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/vnet/network+subnet
+cmd/cloudemu:TestServeEnginesImage/state/volume/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeEnginesImage/state/volume/azure/webpubsub/service
 cmd/cloudemu:TestServeInject/azure/deployments/what-if-read-error
 cmd/cloudemu:TestServeListing/azure/blob-marker
@@ -480,6 +483,7 @@ cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/synapse/workspace+sql-p
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/network+subnet
+cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeStateRoundTrip/admin-restore/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/activitylog/failed-event
@@ -575,6 +579,7 @@ cmd/cloudemu:TestServeStateRoundTrip/crash/azure/synapse/workspace+sql-pool+spar
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/network+subnet
+cmd/cloudemu:TestServeStateRoundTrip/crash/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeStateRoundTrip/crash/azure/webpubsub/service
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/acr/registry+webhook+replication
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/activitylog/failed-event
@@ -670,6 +675,7 @@ cmd/cloudemu:TestServeStateRoundTrip/volume/azure/synapse/workspace+sql-pool+spa
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/tablestorage/table+entity
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/virtualmachines/network
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/vnet/network+subnet
+cmd/cloudemu:TestServeStateRoundTrip/volume/azure/vnet/subnet-nsg
 cmd/cloudemu:TestServeStateRoundTrip/volume/azure/webpubsub/service
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-conflict
 cmd/cloudemu:TestServeWireErrors/azure/error/arm-not-found

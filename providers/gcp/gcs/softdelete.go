@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 const (
@@ -48,107 +49,87 @@ func (m *Mock) BucketSoftDeletePolicyGCS(_ context.Context, bucket string) (seco
 	return s.softDeleteSeconds, s.softDeleteEffective, nil
 }
 
-// detach returns a copy of obj that stays readable after the storage engine
-// entry for its key is overwritten or removed: engine-held bytes are read back.
-func (m *Mock) detach(ctx context.Context, bkt *bucketMeta, obj *gcsObject) (*gcsObject, error) {
-	cp := obj.Clone()
-
-	if cp.offloaded() && m.opts.StorageEngine != nil {
-		data, err := m.objectBytes(ctx, bkt, obj)
-		if err != nil {
-			return nil, err
-		}
-
-		cp.Data = memstore.NewBody(data)
-	}
-
-	return cp, nil
-}
-
 // prepareReplace enforces WORM protection on the live object about to be
-// overwritten. It returns a copy of that object when it has to be retained, as
-// a noncurrent version or a soft-deleted one, else nil.
-func (m *Mock) prepareReplace(ctx context.Context, bkt *bucketMeta, current *gcsObject, exists bool) (*gcsObject, error) {
+// overwritten and returns that object, nil when there is none.
+func (m *Mock) prepareReplace(bkt *bucketMeta, current *gcsObject, exists bool) (*gcsObject, error) {
 	if !exists {
 		return nil, nil //nolint:nilnil // nothing is being replaced
 	}
 
-	s := bkt.settings.Load()
-
-	if err := m.objectImmutable(bkt, current, s.versioning); err != nil {
+	if err := m.objectImmutable(bkt, current, bkt.settings.Load().versioning); err != nil {
 		return nil, err
 	}
 
-	if !s.versioning && s.softDeleteSeconds <= 0 {
-		return nil, nil //nolint:nilnil // nothing keeps the old generation
-	}
-
-	return m.detach(ctx, bkt, current)
+	return current, nil
 }
 
 // retire keeps a replaced generation: noncurrent on a versioned bucket,
-// soft-deleted otherwise. The caller holds the record lock.
-func (m *Mock) retire(bkt *bucketMeta, key string, replaced *gcsObject, now string) {
+// soft-deleted otherwise. It returns the bodies nothing uses any more. The
+// caller holds the record lock.
+func (m *Mock) retire(bkt *bucketMeta, key string, replaced *gcsObject, now string) []memstore.Body {
 	if replaced == nil {
-		return
+		return nil
 	}
 
 	if bkt.settings.Load().versioning {
 		archiveVersion(bkt, key, replaced, now)
-		return
+		return nil
 	}
 
-	m.softDelete(bkt, replaced)
+	return m.softDelete(bkt, replaced)
 }
 
 // replaceObject makes obj the live generation of its key and retires the one it
 // replaced. The caller holds the object.
-func (m *Mock) replaceObject(bkt *bucketMeta, obj, replaced *gcsObject, now string) {
+func (m *Mock) replaceObject(ctx context.Context, bkt *bucketMeta, obj, replaced *gcsObject, now string) {
 	unlock := m.lockWrites(bkt.Name)
-	defer unlock()
-
-	m.retire(bkt, obj.Key, replaced, now)
+	gone := m.retire(bkt, obj.Key, replaced, now)
 	bkt.objects.Set(obj.Key, obj)
+	unlock()
+
+	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 }
 
 // deleteLive removes the live generation obj for good. A bucket with a soft
-// delete policy keeps a copy, readable after the engine drops the bytes; else
-// nothing is read. The caller holds the object.
-func (m *Mock) deleteLive(ctx context.Context, bkt *bucketMeta, obj *gcsObject) error {
-	gone := obj
-
-	if bkt.settings.Load().softDeleteSeconds > 0 {
-		var err error
-		if gone, err = m.detach(ctx, bkt, obj); err != nil {
-			return err
-		}
-	}
-
+// delete policy keeps it as soft-deleted. The caller holds the object.
+func (m *Mock) deleteLive(ctx context.Context, bkt *bucketMeta, obj *gcsObject) {
 	unlock := m.lockWrites(bkt.Name)
-	defer unlock()
-
-	m.softDelete(bkt, gone)
+	gone := m.softDelete(bkt, obj)
 	bkt.objects.Delete(obj.Key)
+	unlock()
 
-	return nil
+	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 }
 
 // softDelete records a permanently deleted generation for the bucket's
-// retention window. The caller holds the record lock.
-func (m *Mock) softDelete(bkt *bucketMeta, obj *gcsObject) {
-	m.purgeExpired(bkt)
+// retention window. It returns the bodies nothing uses any more: those of the
+// generations whose window is over and, without a window, that of obj. The caller
+// holds the record lock.
+func (m *Mock) softDelete(bkt *bucketMeta, obj *gcsObject) (gone []memstore.Body) {
+	gone = m.purgeExpired(bkt)
 
 	seconds := bkt.settings.Load().softDeleteSeconds
 	if seconds <= 0 {
-		return
+		return append(gone, obj.Data)
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	gone := obj.Clone()
-	gone.SoftDeleteTime = now.Format(gcsTimeFormat)
-	gone.HardDeleteTime = now.Add(time.Duration(seconds) * time.Second).Format(gcsTimeFormat)
+	kept := obj.Clone()
+	kept.SoftDeleteTime = now.Format(gcsTimeFormat)
+	kept.HardDeleteTime = now.Add(time.Duration(seconds) * time.Second).Format(gcsTimeFormat)
 
-	addSoftDeleted(bkt, gone)
+	addSoftDeleted(bkt, kept)
+
+	return gone
+}
+
+func bodiesOf(chain []*gcsObject) []memstore.Body {
+	out := make([]memstore.Body, 0, len(chain))
+	for _, o := range chain {
+		out = append(out, o.Data)
+	}
+
+	return out
 }
 
 func addSoftDeleted(bkt *bucketMeta, obj *gcsObject) {
@@ -165,14 +146,15 @@ func addSoftDeleted(bkt *bucketMeta, obj *gcsObject) {
 	})
 }
 
-// purgeExpired drops the soft-deleted generations past their hardDeleteTime.
+// purgeExpired drops the soft-deleted generations past their hardDeleteTime and
+// returns their bodies.
 // It looks at them only once the earliest one has expired; as those instants
 // are whole seconds, a busy bucket is swept at most once a second. The caller
 // holds the record lock.
-func (m *Mock) purgeExpired(bkt *bucketMeta) {
+func (m *Mock) purgeExpired(bkt *bucketMeta) (gone []memstore.Body) {
 	now := m.opts.Clock.Now()
 	if next := bkt.softExpiry.Load(); next.IsZero() || now.Before(next) {
-		return
+		return nil
 	}
 
 	var next time.Time
@@ -181,6 +163,8 @@ func (m *Mock) purgeExpired(bkt *bucketMeta) {
 		kept := unexpired(chain, now)
 		if len(kept) != len(chain) {
 			setChain(bkt.softDeleted, key, kept)
+
+			gone = append(gone, storageengine.Dropped(bodiesOf(chain), bodiesOf(kept))...)
 		}
 
 		for _, o := range kept {
@@ -195,6 +179,8 @@ func (m *Mock) purgeExpired(bkt *bucketMeta) {
 
 		return nil
 	})
+
+	return gone
 }
 
 // unexpired returns the generations whose hardDeleteTime is still ahead.
@@ -256,7 +242,7 @@ func (m *Mock) RestoreObjectGCS(
 		return nil, restoreMiss(bkt, key, generation)
 	}
 
-	data, err := m.objectBytes(ctx, bkt, obj)
+	data, err := m.objectBytes(ctx, obj)
 	if err != nil {
 		return nil, err
 	}

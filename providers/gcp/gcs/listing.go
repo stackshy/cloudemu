@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // ListObjects lists the live objects of a bucket, one page at a time.
@@ -97,16 +98,18 @@ func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driv
 }
 
 // ListSoftDeletedGCS lists the bucket's soft-deleted generations.
-func (m *Mock) ListSoftDeletedGCS(_ context.Context, bucket string, opts *driver.ListOptions) (*driver.ListResult, error) {
+func (m *Mock) ListSoftDeletedGCS(ctx context.Context, bucket string, opts *driver.ListOptions) (*driver.ListResult, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
 	unlock := m.lockWrites(bkt.Name)
-	defer unlock()
+	gone := m.purgeExpired(bkt)
 
-	m.purgeExpired(bkt)
+	unlock()
+
+	storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 
 	return listGenerations(bkt.softDeleted, opts, func(key string) []*gcsObject {
 		chain, _ := bkt.softDeleted.Get(key)

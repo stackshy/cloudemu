@@ -10,8 +10,8 @@ NO: no ingress rule allows tcp:5432 from 10.0.1.4
 It reads the networks, rules and machines you have right now, and works out the answer. It sends no packets.
 
 ```
-  i-web  --->  egress rules   --->  same VPC, or   --->  ingress rules  --->  i-db
-               of i-web             a peering?           of i-db
+  i-web  --->  same VPC, or   --->  egress rules   --->  ingress rules  --->  i-db
+               a peering?           of i-web             of i-db
                   |                     |                     |
                   no                    no                    no
                   v                     v                     v
@@ -20,7 +20,14 @@ It reads the networks, rules and machines you have right now, and works out the 
 
 Both machines have to be running.
 
-Three things are not in that answer: route tables, network ACLs and rules that name a prefix list. To look at routes and ACLs, use the calls below.
+The rules are those of the cloud you ask:
+
+- **AWS** has security groups. Between two subnets the network ACLs count too, and they also have to let the answer back.
+- **Azure** has network security groups on the network interface and on the subnet. Without any group, everything may pass.
+- **Google Cloud** has firewall rules and network firewall policies, in order of priority. Policies of a folder or an organization don't count here.
+- **OCI** has security lists and network security groups. One rule that allows is enough.
+
+The default rules of each cloud count as well. Route tables don't. To look at routes, use `trace`.
 
 ## From the command line
 
@@ -77,7 +84,7 @@ ips, err := engine.Resolve(ctx, "api.example.com")
 
 ## What comes back
 
-**`CanConnect`** gives you `Allowed`, a `Reason` in words, the `Path`, and in `SGVerdict` the security group rules that decided. `ACLVerdict` is always nil.
+**`CanConnect`** gives you `Allowed`, a `Reason` in words, the `Path`, and in `SGVerdict` the rules that decided. If a network ACL stopped the traffic, `ACLVerdict` says which rule it was.
 
 **`TraceRoute`** and `Path` are lists of hops with a `Type`, a `ResourceID` and a `Detail`. The type is `instance`, `subnet`, `route-table`, `gateway`, `nat-gateway`, `peering`, `local` or `blocked`.
 

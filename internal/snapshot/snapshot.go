@@ -29,6 +29,10 @@ type Options struct {
 	// generation of a service, named <provider key>/<service>, already. It is
 	// not frozen then.
 	Unchanged func(service string, s Versioned, generation uint64) bool
+	// LoadStored reads a body out of the storage engine, for a destination
+	// that takes the bytes along, such as a bundle. When it is nil the snapshot
+	// says where the bytes are and needs the same engine on restore.
+	LoadStored func(ctx context.Context, ref memstore.StoredRef) ([]byte, error)
 }
 
 // Snapshottable is implemented by every service that owns durable state.
@@ -71,6 +75,9 @@ type Segment struct {
 	Bodies BodySource
 	// Digests names the chunks State refers to, sorted. Encode sets it.
 	Digests []string
+	// Stored names the bodies State leaves in the storage engine. Encode sets
+	// it.
+	Stored []memstore.StoredRef
 }
 
 // Decode reads State into the value v points to, as memstore.Decode does.

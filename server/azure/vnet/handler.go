@@ -70,13 +70,9 @@ const (
 	// property), so both the subnet response and the NAT gateway's
 	// read-only subnets list can reflect the association.
 	armSubnetNATTag = "cloudemu:azureSubnetNATGateway"
-	// armSubnetNSGTag stores the full ARM resource id of the network security
-	// group a subnet is associated with (set via the subnet's own
-	// networkSecurityGroup property), mirroring armSubnetNATTag.
-	armSubnetNSGTag = "cloudemu:azureSubnetNSG"
 	// armSubnetRouteTableTag stores the full ARM resource id of the route table a
 	// subnet is associated with (set via the subnet's own routeTable property),
-	// mirroring armSubnetNSGTag.
+	// mirroring armSubnetNATTag.
 	armSubnetRouteTableTag = "cloudemu:azureSubnetRouteTable"
 	// armSubnetPENPTag / armSubnetPLSNPTag store a subnet's
 	// privateEndpointNetworkPolicies / privateLinkServiceNetworkPolicies
@@ -633,11 +629,16 @@ func (h *Handler) upsertWantedSubnets(
 			return nil, verr
 		}
 
-		if _, err := h.net.CreateSubnet(ctx, netdriver.SubnetConfig{
+		cfg := netdriver.SubnetConfig{
 			VPCID:     vpcID,
 			CIDRBlock: primaryPrefix(prefixes),
 			Tags:      inlineSubnetTags(&subs[i]),
-		}); err != nil {
+		}
+		if nsg := subs[i].Properties.NetworkSecurityGroup; nsg != nil {
+			cfg.NetworkSecurityGroupID = nsg.ID
+		}
+
+		if _, err := h.net.CreateSubnet(ctx, cfg); err != nil {
 			return nil, err
 		}
 	}
@@ -685,7 +686,7 @@ func inlineRefID(ref *armIDRef) string {
 }
 
 // inlineSubnetTags builds the tag set for a subnet materialized from a
-// whole-VNet PUT body, carrying over its NAT gateway / NSG references.
+// whole-VNet PUT body, carrying over its NAT gateway and route table references.
 func inlineSubnetTags(sub *subnetRequest) map[string]string {
 	tags := mergeTags(nil, armSubnetTag, sub.Name)
 
@@ -695,10 +696,6 @@ func inlineSubnetTags(sub *subnetRequest) map[string]string {
 
 	if sub.Properties.NatGateway != nil {
 		tags = mergeTags(tags, armSubnetNATTag, sub.Properties.NatGateway.ID)
-	}
-
-	if sub.Properties.NetworkSecurityGroup != nil {
-		tags = mergeTags(tags, armSubnetNSGTag, sub.Properties.NetworkSecurityGroup.ID)
 	}
 
 	if sub.Properties.RouteTable != nil {
@@ -1008,10 +1005,6 @@ func (h *Handler) upsertSubnet(
 		tags = mergeTags(tags, armSubnetNATTag, natGatewayID)
 	}
 
-	if nsgID != "" {
-		tags = mergeTags(tags, armSubnetNSGTag, nsgID)
-	}
-
 	if routeTableID != "" {
 		tags = mergeTags(tags, armSubnetRouteTableTag, routeTableID)
 	}
@@ -1020,6 +1013,8 @@ func (h *Handler) upsertSubnet(
 		VPCID:     vpcID,
 		CIDRBlock: cidr,
 		Tags:      tags,
+
+		NetworkSecurityGroupID: nsgID,
 	})
 }
 
@@ -1046,8 +1041,12 @@ func (h *Handler) updateExistingSubnet(
 		return nil, err
 	}
 
-	if err := h.replaceSubnetAssociation(ctx, existing, armSubnetNSGTag, nsgID); err != nil {
-		return nil, err
+	if links, ok := h.net.(netdriver.AzureSecurityGroupLinks); ok {
+		if err := links.SetAzureSubnetNSG(ctx, existing.ID, nsgID); err != nil {
+			return nil, err
+		}
+
+		existing.NetworkSecurityGroupID = nsgID
 	}
 
 	if err := h.replaceSubnetAssociation(ctx, existing, armSubnetNATTag, natGatewayID); err != nil {
@@ -1915,8 +1914,8 @@ func toSubnetResponse(info *netdriver.SubnetInfo, rp azurearm.ResourcePath) subn
 		out.Properties.NatGateway = &armIDRef{ID: ngID}
 	}
 
-	if nsgID := tagOr(info.Tags, armSubnetNSGTag, ""); nsgID != "" {
-		out.Properties.NetworkSecurityGroup = &armIDRef{ID: nsgID}
+	if info.NetworkSecurityGroupID != "" {
+		out.Properties.NetworkSecurityGroup = &armIDRef{ID: info.NetworkSecurityGroupID}
 	}
 
 	if rtID := tagOr(info.Tags, armSubnetRouteTableTag, ""); rtID != "" {
@@ -1966,10 +1965,10 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 }
 
 // nsgAssociatedSubnets scans every subnet for a networkSecurityGroup
-// reference (armSubnetNSGTag) matching nsgARMID, the read-only back-reference
+// reference matching nsgARMID, the read-only back-reference
 // real ARM reports on a networkSecurityGroups GET.
 func (h *Handler) nsgAssociatedSubnets(ctx context.Context, nsgARMID string) []armIDRef {
-	return h.subnetsAssociatedByTag(ctx, armSubnetNSGTag, nsgARMID)
+	return h.subnetsAssociated(ctx, nsgARMID, func(s *netdriver.SubnetInfo) string { return s.NetworkSecurityGroupID })
 }
 
 // subnetsAssociatedByTag scans every subnet for an association tag (tagKey)
@@ -1977,6 +1976,11 @@ func (h *Handler) nsgAssociatedSubnets(ctx context.Context, nsgARMID string) []a
 // back-reference an NSG / route table reports once a subnet points at it. armID
 // supplies the subscription/resource-group for the built subnet ids.
 func (h *Handler) subnetsAssociatedByTag(ctx context.Context, tagKey, armID string) []armIDRef {
+	return h.subnetsAssociated(ctx, armID, func(s *netdriver.SubnetInfo) string { return tagOr(s.Tags, tagKey, "") })
+}
+
+// subnetsAssociated is subnetsAssociatedByTag for any reference a subnet holds.
+func (h *Handler) subnetsAssociated(ctx context.Context, armID string, refOf func(*netdriver.SubnetInfo) string) []armIDRef {
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return nil
@@ -1987,7 +1991,7 @@ func (h *Handler) subnetsAssociatedByTag(ctx context.Context, tagKey, armID stri
 	var out []armIDRef
 
 	for i := range subs {
-		if !strings.EqualFold(tagOr(subs[i].Tags, tagKey, ""), armID) {
+		if !strings.EqualFold(refOf(&subs[i]), armID) {
 			continue
 		}
 

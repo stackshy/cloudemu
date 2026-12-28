@@ -98,12 +98,7 @@ func (m *Mock) systemRoutes(ctx context.Context, vnet *vpcData) []driver.AzureEf
 		})
 	}
 
-	prefixes := []string{vnet.CIDRBlock}
-	if md, ok := m.GetAzureVNetMetadata(ctx, vnet.ID); ok && len(md.AddressPrefixes) > 0 {
-		prefixes = md.AddressPrefixes
-	}
-
-	for _, p := range prefixes {
+	for _, p := range m.addressSpace(ctx, vnet) {
 		add(p, nextHopVnetLocal)
 	}
 
