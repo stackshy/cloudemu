@@ -93,9 +93,6 @@ func (h *Handler) putMetricFilter(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, struct{}{})
 }
 
-// maxDescribeMetricFiltersLimit is the largest DescribeMetricFilters limit.
-const maxDescribeMetricFiltersLimit = 50
-
 // describeMetricFilters lists metric filters (Logs_20140328.DescribeMetricFilters),
 // for one log group or the whole account, ASCII-sorted by filter name and
 // narrowed by filterNamePrefix or by metricName plus metricNamespace.
@@ -110,16 +107,9 @@ func (h *Handler) describeMetricFilters(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Limit < 0 || req.Limit > maxDescribeMetricFiltersLimit {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'limit' failed to satisfy constraint: "+
-			"Member must have value between 1 and 50"))
-
-		return
-	}
-
 	filters, err := ext.DescribeAWSMetricFilters(r.Context(), logdriver.DescribeMetricFiltersInput{
 		LogGroup: req.LogGroupName, FilterNamePrefix: req.FilterNamePrefix,
-		MetricName: req.MetricName, MetricNamespace: req.MetricNamespace,
+		MetricName: req.MetricName, MetricNamespace: req.MetricNamespace, PageSize: int(req.Limit),
 	})
 	if err != nil {
 		writeErr(w, err)
