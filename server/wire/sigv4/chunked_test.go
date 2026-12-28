@@ -70,6 +70,8 @@ func TestVerifyChunks(t *testing.T) {
 	plain := docBody(plainChunk1, plainChunk2, plainLast, "")
 	trailer := docBody(trailerChunk1, trailerChunk2, trailerLast,
 		"x-amz-checksum-crc32c:sOO8/Q==\r\nx-amz-trailer-signature:"+trailerSig+"\r\n")
+	apart := docBody(trailerChunk1, trailerChunk2, trailerLast,
+		"x-amz-checksum-crc32c:sOO8/Q==\n\r\nx-amz-trailer-signature:"+trailerSig+"\r\n")
 
 	for _, tc := range []struct {
 		name string
@@ -79,6 +81,10 @@ func TestVerifyChunks(t *testing.T) {
 	}{
 		{"plain", plainRequest, plain, true},
 		{"trailer", trailerRequest, trailer, true},
+		{"trailer and signature apart", trailerRequest, apart, true},
+		{"wrong signature apart", trailerRequest, strings.Replace(apart, trailerSig, trailerLast, 1), false},
+		{"changed trailer apart", trailerRequest, strings.Replace(apart, "sOO8", "sOO9", 1), false},
+		{"no signature apart", trailerRequest, docBody(trailerChunk1, trailerChunk2, trailerLast, "x-amz-checksum-crc32c:sOO8/Q==\n\r\n"), false},
 		{"changed data", plainRequest, strings.Replace(plain, "aaaa", "aaab", 1), false},
 		{"changed last chunk", plainRequest, strings.Replace(plain, "a\r\n0;", "b\r\n0;", 1), false},
 		{"missing chunk", plainRequest, "0;chunk-signature=" + plainLast + "\r\n\r\n", false},

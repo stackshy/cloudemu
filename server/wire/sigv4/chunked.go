@@ -166,29 +166,9 @@ func (c *chunkReader) nextChunk() error {
 
 // finish reads the trailing headers and checks what is known only at the end.
 func (c *chunkReader) finish() error {
-	var trailers, signature string
-
-	for {
-		line, err := c.line()
-		if err != nil {
-			return err
-		}
-
-		if line == "" {
-			break
-		}
-
-		name, value, ok := strings.Cut(line, ":")
-		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
-
-		switch {
-		case !ok:
-			return errChunkedBody
-		case name == trailerSignature:
-			signature = value
-		default:
-			trailers += name + ":" + value + "\n"
-		}
+	trailers, signature, err := c.trailers()
+	if err != nil {
+		return err
 	}
 
 	if err := c.signer.checkTrailers(trailers, signature); err != nil {
@@ -200,6 +180,41 @@ func (c *chunkReader) finish() error {
 	}
 
 	return io.EOF
+}
+
+// trailers reads the trailing headers and their signature, which either follows
+// them directly or, as AWS documents it, after an empty line.
+func (c *chunkReader) trailers() (trailers, signature string, err error) {
+	apart := false
+
+	for {
+		line, err := c.line()
+		if err != nil {
+			return "", "", err
+		}
+
+		if line == "" {
+			if apart || signature != "" || !c.signer.signsTrailers() {
+				return trailers, signature, nil
+			}
+
+			apart = true
+
+			continue
+		}
+
+		name, value, ok := strings.Cut(line, ":")
+		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
+
+		switch {
+		case !ok:
+			return "", "", errChunkedBody
+		case name == trailerSignature:
+			signature = value
+		default:
+			trailers += name + ":" + value + "\n"
+		}
+	}
 }
 
 // line reads a line without its end. A line longer than the buffer is an error.
@@ -234,8 +249,10 @@ func (s *chunkSigner) checkChunk(signature string) error {
 	return s.check("-PAYLOAD", signature, hex.EncodeToString(empty[:]), sum)
 }
 
+func (s *chunkSigner) signsTrailers() bool { return s != nil && s.trailers }
+
 func (s *chunkSigner) checkTrailers(trailers, signature string) error {
-	if s == nil || !s.trailers {
+	if !s.signsTrailers() {
 		return nil
 	}
 
