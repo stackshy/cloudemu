@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -268,13 +269,7 @@ func tagMatchesFilter(rec tagRecord, f awsquery.Filter) bool {
 		return true
 	}
 
-	for _, v := range f.Values {
-		if v == field {
-			return true
-		}
-	}
-
-	return false
+	return ec2filter.MatchTag(f.Values, field)
 }
 
 // tagReader is the optional read side of the EC2 taggers: the current tags of

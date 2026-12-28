@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -205,15 +206,15 @@ func vpcMatchesFilters(v *netdriver.VPCInfo, filters []awsquery.Filter) bool {
 func vpcFilterMatch(v *netdriver.VPCInfo, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterVPCID:
-		return containsString(f.Values, v.ID), true
+		return ec2filter.Match(f.Values, v.ID), true
 	case filterCIDR, filterCIDRBlock, "cidr-block-association.cidr-block":
-		return containsString(f.Values, v.CIDRBlock), true
+		return ec2filter.Match(f.Values, v.CIDRBlock), true
 	case filterState:
-		return containsString(f.Values, nonEmpty(v.State, stateAvailable)), true
+		return ec2filter.Match(f.Values, nonEmpty(v.State, stateAvailable)), true
 	case filterDHCPOptionsID:
-		return containsString(f.Values, nonEmpty(v.DhcpOptionsID, dhcpDefault)), true
+		return ec2filter.Match(f.Values, nonEmpty(v.DhcpOptionsID, dhcpDefault)), true
 	case "isDefault", "is-default":
-		return containsString(f.Values, boolFilterValue(v.IsDefault)), true
+		return ec2filter.Match(f.Values, boolFilterValue(v.IsDefault)), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, v.Tags)
 	}

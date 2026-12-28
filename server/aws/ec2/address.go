@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -208,15 +209,15 @@ func (h *Handler) describeAddressesAttribute(w http.ResponseWriter, r *http.Requ
 func addressFilterMatch(e *netdriver.ElasticIP, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case "allocation-id":
-		return containsString(f.Values, e.AllocationID), true
+		return ec2filter.Match(f.Values, e.AllocationID), true
 	case "public-ip":
-		return containsString(f.Values, e.PublicIP), true
+		return ec2filter.Match(f.Values, e.PublicIP), true
 	case "association-id":
-		return containsString(f.Values, e.AssociationID), true
+		return ec2filter.Match(f.Values, e.AssociationID), true
 	case "instance-id":
-		return containsString(f.Values, e.InstanceID), true
+		return ec2filter.Match(f.Values, e.InstanceID), true
 	case "domain":
-		return containsString(f.Values, domainVPC), true
+		return ec2filter.Match(f.Values, domainVPC), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, e.Tags)
 	}

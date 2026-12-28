@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -307,7 +308,7 @@ func sgMatchesFilters(sg *netdriver.SecurityGroupInfo, filters []awsquery.Filter
 func sgMatchesFilter(sg *netdriver.SecurityGroupInfo, f awsquery.Filter) bool {
 	if f.Name == tagKeyFilter {
 		for key := range sg.Tags {
-			if containsString(f.Values, key) {
+			if ec2filter.MatchTag(f.Values, key) {
 				return true
 			}
 		}
@@ -316,7 +317,9 @@ func sgMatchesFilter(sg *netdriver.SecurityGroupInfo, f awsquery.Filter) bool {
 	}
 
 	if key, ok := strings.CutPrefix(f.Name, "tag:"); ok {
-		return containsString(f.Values, sg.Tags[key])
+		value, has := sg.Tags[key]
+
+		return has && ec2filter.MatchTag(f.Values, value)
 	}
 
 	field, ok := sgScalarFilterField(sg, f.Name)
@@ -324,7 +327,7 @@ func sgMatchesFilter(sg *netdriver.SecurityGroupInfo, f awsquery.Filter) bool {
 		return false
 	}
 
-	return containsString(f.Values, field)
+	return ec2filter.Match(f.Values, field)
 }
 
 func (h *Handler) authorizeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +362,7 @@ func (h *Handler) describeSecurityGroupRules(w http.ResponseWriter, r *http.Requ
 
 	for i := range sgs {
 		sg := &sgs[i]
-		if len(wantGroups) > 0 && !containsString(wantGroups, sg.ID) {
+		if len(wantGroups) > 0 && !ec2filter.Match(wantGroups, sg.ID) {
 			continue
 		}
 
@@ -385,7 +388,7 @@ func (h *Handler) appendSGRuleXMLs(
 	filters []awsquery.Filter,
 ) []securityGroupRuleXML {
 	for i := range rules {
-		if len(wantRuleIDs) > 0 && !containsString(wantRuleIDs, rules[i].RuleID) {
+		if len(wantRuleIDs) > 0 && !ec2filter.Match(wantRuleIDs, rules[i].RuleID) {
 			continue
 		}
 
@@ -450,7 +453,7 @@ func ruleMatchesTagFilters(rule *netdriver.SecurityRule, filters []awsquery.Filt
 		}
 
 		key, _ := strings.CutPrefix(f.Name, "tag:")
-		if !containsString(f.Values, rule.Tags[key]) {
+		if value, has := rule.Tags[key]; !has || !ec2filter.MatchTag(f.Values, value) {
 			return false
 		}
 	}
@@ -461,7 +464,7 @@ func ruleMatchesTagFilters(rule *netdriver.SecurityRule, filters []awsquery.Filt
 // anyTagKeyPresent reports whether tags contains any of the listed keys.
 func anyTagKeyPresent(tags map[string]string, keys []string) bool {
 	for k := range tags {
-		if containsString(keys, k) {
+		if ec2filter.MatchTag(keys, k) {
 			return true
 		}
 	}

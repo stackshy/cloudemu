@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -376,20 +377,20 @@ func routeTableMatchesFilters(rt *netdriver.RouteTable, filters []awsquery.Filte
 func routeTableMatchesFilter(rt *netdriver.RouteTable, f awsquery.Filter) bool {
 	switch f.Name {
 	case "route-table-id":
-		return containsString(f.Values, rt.ID)
+		return ec2filter.Match(f.Values, rt.ID)
 	case "vpc-id":
-		return containsString(f.Values, rt.VPCID)
+		return ec2filter.Match(f.Values, rt.VPCID)
 	case "association.route-table-association-id":
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return containsString(f.Values, a.ID) })
+		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.ID) })
 	case "association.route-table-id":
 		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return containsString(f.Values, nonEmpty(a.RouteTableID, rt.ID))
+			return ec2filter.Match(f.Values, nonEmpty(a.RouteTableID, rt.ID))
 		})
 	case filterAssocSubnetID:
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return containsString(f.Values, a.SubnetID) })
+		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.SubnetID) })
 	case filterAssocMain:
 		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return containsString(f.Values, boolFilterValue(a.Main))
+			return ec2filter.Match(f.Values, boolFilterValue(a.Main))
 		})
 	default:
 		// Unknown filter: match nothing rather than hand back tables the caller

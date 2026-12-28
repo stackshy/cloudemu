@@ -26,6 +26,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -1348,7 +1349,7 @@ func validateInstanceFilters(filters []driver.DescribeFilter) error {
 // separately.
 func instanceFilterMatch(inst *instanceData, f driver.DescribeFilter, now time.Time) (matched, known bool) {
 	if field, ok := instanceFilterField(inst, f.Name, now); ok {
-		return containsValue(f.Values, field), true
+		return ec2filter.Match(f.Values, field), true
 	}
 
 	return matchesTagFilter(inst, f)
@@ -1412,10 +1413,10 @@ func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, kno
 	case len(f.Name) > 4 && f.Name[:4] == "tag:":
 		tagVal, ok := inst.Tags[f.Name[4:]]
 
-		return ok && containsValue(f.Values, tagVal), true
+		return ok && ec2filter.MatchTag(f.Values, tagVal), true
 	case f.Name == "tag-key":
 		for k := range inst.Tags {
-			if containsValue(f.Values, k) {
+			if ec2filter.MatchTag(f.Values, k) {
 				return true, true
 			}
 		}
@@ -1424,16 +1425,6 @@ func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, kno
 	default:
 		return false, false
 	}
-}
-
-func containsValue(values []string, target string) bool {
-	for _, v := range values {
-		if v == target {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {

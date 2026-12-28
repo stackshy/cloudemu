@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -218,21 +219,21 @@ func subnetMatchesFilters(s *netdriver.SubnetInfo, filters []awsquery.Filter) bo
 func subnetFilterMatch(s *netdriver.SubnetInfo, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterSubnetID:
-		return containsString(f.Values, s.ID), true
+		return ec2filter.Match(f.Values, s.ID), true
 	case filterVPCID:
-		return containsString(f.Values, s.VPCID), true
+		return ec2filter.Match(f.Values, s.VPCID), true
 	case filterCIDR, filterCIDRBlock, "cidrBlock":
-		return containsString(f.Values, s.CIDRBlock), true
+		return ec2filter.Match(f.Values, s.CIDRBlock), true
 	case "availability-zone", "availabilityZone":
-		return containsString(f.Values, s.AvailabilityZone), true
+		return ec2filter.Match(f.Values, s.AvailabilityZone), true
 	case "availability-zone-id":
-		return containsString(f.Values, zoneIDFor(s.AvailabilityZone)), true
+		return ec2filter.Match(f.Values, zoneIDFor(s.AvailabilityZone)), true
 	case filterState:
-		return containsString(f.Values, nonEmpty(s.State, stateAvailable)), true
+		return ec2filter.Match(f.Values, nonEmpty(s.State, stateAvailable)), true
 	case "default-for-az", "defaultForAz":
-		return containsString(f.Values, boolFilterValue(s.IsDefault)), true
+		return ec2filter.Match(f.Values, boolFilterValue(s.IsDefault)), true
 	case "map-public-ip-on-launch":
-		return containsString(f.Values, boolFilterValue(s.MapPublicIPOnLaunch)), true
+		return ec2filter.Match(f.Values, boolFilterValue(s.MapPublicIPOnLaunch)), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, s.Tags)
 	}
