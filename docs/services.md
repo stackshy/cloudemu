@@ -55,7 +55,7 @@ The message that comes back is the usual S3 event, with `ObjectCreated:Put` in i
 
 **Topics and queues.** SNS delivers to SQS, Lambda and HTTP endpoints. An HTTP endpoint has to confirm its subscription first. Emails and SMS are accepted, but nobody gets them. SQS, Kinesis and DynamoDB Streams start a Lambda through an event source mapping.
 
-**Events.** EventBridge rules send to SQS, SNS, Lambda, Step Functions, and to API destinations over real HTTP. EC2, ECS, ECR, Batch, Glue, SageMaker, SSM, CodeArtifact, Step Functions and CloudWatch put their own events on the default bus.
+**Events.** EventBridge rules send to SQS, SNS, Lambda, Step Functions, and to API destinations over real HTTP. EC2, ECS, ECR, Batch, Glue, SageMaker, SSM, CodeArtifact, AppFlow, Step Functions and CloudWatch put their own events on the default bus.
 
 **Functions and workflows.** If you call a Lambda asynchronously, its result goes to the success or failure destination, or to the dead-letter queue. Step Functions can call Lambda, SQS, SNS, DynamoDB items, other state machines and activities. API Gateway passes requests to Lambda and HTTP backends.
 
@@ -108,7 +108,7 @@ CloudEmu keeps the state of your resources and follows the rules of the API. The
 
 **Cloud Storage** keeps deleted and overwritten objects for 7 days, as the real one does. That costs memory if you write a lot. Turn it off with `gcloud storage buckets update gs://BUCKET --clear-soft-delete`, or with `soft_delete_policy` in Terraform.
 
-**S3** shares its port with the rest of AWS. A few bucket names collide with other services and don't work: `admin`, `clusters`, `detector`, `invitation`, `organization`, `restapis`, `services` and `tags`.
+**S3** shares its port with the rest of AWS. Some bucket names collide with other services and don't work, such as `admin`, `clusters`, `detector`, `invitation`, `organization`, `restapis`, `services` and `tags`.
 
 **RDS** has no history. A point-in-time restore gives you a copy of the database as it is at that moment. Parameter groups list only the parameters you set, and the option catalog has the common options only.
 
@@ -342,4 +342,4 @@ Topic names are unique in the whole tenancy.
 
 ## More notes
 
-For some services there is a longer list of small differences: [API Gateway](coverage/nongoals/apigateway.md), [API Management](coverage/nongoals/apimanagement.md), [AppFlow](coverage/nongoals/appflow.md), [App Runner](coverage/nongoals/apprunner.md), [Batch](coverage/nongoals/batch.md), [Bedrock Agents](coverage/nongoals/bedrockagent.md) and their [runtime](coverage/nongoals/bedrockagentruntime.md), [caches](coverage/nongoals/cache.md), [CodeArtifact](coverage/nongoals/codeartifact.md), [event buses](coverage/nongoals/eventbus.md), [Grafana](coverage/nongoals/grafana.md), [Kendra](coverage/nongoals/kendra.md), [KMS](coverage/nongoals/kms.md), [Logic Apps](coverage/nongoals/logic.md), [logs](coverage/nongoals/logging.md), [Network Firewall](coverage/nongoals/networkfirewall.md), [secrets](coverage/nongoals/secrets.md), [Step Functions](coverage/nongoals/sfn.md), [storage](coverage/nongoals/storage.md) and [VPC Lattice](coverage/nongoals/vpclattice.md).
+For some services there is a longer list of small differences: [API Gateway](coverage/nongoals/apigateway.md), [API Management](coverage/nongoals/apimanagement.md), [AppFlow](coverage/nongoals/appflow.md), [App Runner](coverage/nongoals/apprunner.md), [Batch](coverage/nongoals/batch.md), [Bedrock](coverage/nongoals/bedrock.md), [Bedrock Agents](coverage/nongoals/bedrockagent.md) and their [runtime](coverage/nongoals/bedrockagentruntime.md), [caches](coverage/nongoals/cache.md), [CodeArtifact](coverage/nongoals/codeartifact.md), [event buses](coverage/nongoals/eventbus.md), [Grafana](coverage/nongoals/grafana.md), [Kendra](coverage/nongoals/kendra.md), [KMS](coverage/nongoals/kms.md), [Logic Apps](coverage/nongoals/logic.md), [logs](coverage/nongoals/logging.md), [Network Firewall](coverage/nongoals/networkfirewall.md), [secrets](coverage/nongoals/secrets.md), [Step Functions](coverage/nongoals/sfn.md), [storage](coverage/nongoals/storage.md) and [VPC Lattice](coverage/nongoals/vpclattice.md).
