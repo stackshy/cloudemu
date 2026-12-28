@@ -137,6 +137,10 @@ func TestPostObjectUnderEnforcedAuth(t *testing.T) {
 		return changed
 	}
 
+	forLambda := with("key", "functions/f/code")
+	forLambda["x-amz-credential"] = strings.Replace(fields["x-amz-credential"], "/s3/", "/lambda/", 1)
+	require.NotEqual(t, fields["x-amz-credential"], forLambda["x-amz-credential"])
+
 	reader := client("reader", strings.ReplaceAll(allowS3, "s3:*", "s3:GetObject"))
 
 	for name, tc := range map[string]struct {
@@ -153,8 +157,10 @@ func TestPostObjectUnderEnforcedAuth(t *testing.T) {
 		"another policy":     {bucket, with("policy", "e30="), "hello", "SignatureDoesNotMatch"},
 		"no signature":       {bucket, map[string]string{"key": "a", "policy": fields["policy"]}, "hello", "AccessDenied"},
 		"no permission":      {bucket, signForm(t, reader, "in/a.txt"), "hello", "AccessDenied"},
-		// The upload is the PUT /2015-03-31/functions/f/code of Lambda.
-		"another service": {url + "/2015-03-31", with("key", "functions/f/code"), "hello", "missing Authentication Token"},
+		// The upload is the PUT /2015-03-31/functions/f/code of Lambda. Signed
+		// for S3 it is a bucket S3 does not find in the policy.
+		"path of another service":    {url + "/2015-03-31", with("key", "functions/f/code"), "hello", "AccessDenied"},
+		"signed for another service": {url + "/2015-03-31", forLambda, "hello", "missing Authentication Token"},
 	} {
 		status, body := upload(t, tc.url, tc.fields, tc.file)
 		require.GreaterOrEqual(t, status, http.StatusBadRequest, name)
