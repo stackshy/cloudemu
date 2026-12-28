@@ -117,7 +117,7 @@ server/gcp/resourcemanager	debt	G1	G1-def-server-rules	11
 server/gcp/scheduler	debt	G1	G1-def-server-rules	7
 server/gcp/secretmanager	debt	G1	G1-def-server-rules	10
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
-server/gcp/spanner	debt	G1	G1-def-server-rules	4
+server/gcp/spanner	debt	G1	G1-def-server-rules
 server/gcp/vpc	debt	G1	G1-def-server-rules	58
 server/oci/compute	debt	G1	G1-def-server-rules	36
 server/oci/identity	debt	G1	G1-def-server-rules	10

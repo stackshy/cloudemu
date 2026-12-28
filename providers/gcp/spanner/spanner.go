@@ -80,6 +80,10 @@ func cloneInstance(in *spdriver.Instance) spdriver.Instance {
 
 // CreateInstance creates a Spanner instance, ready immediately.
 func (m *Mock) CreateInstance(_ context.Context, cfg spdriver.CreateInstanceConfig) (*spdriver.Instance, *spdriver.Operation, error) {
+	if strings.HasSuffix(cfg.Name, "/instances/") {
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "instanceId is required")
+	}
+
 	if cfg.Config == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "instance config is required")
 	}

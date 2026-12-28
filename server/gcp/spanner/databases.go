@@ -7,7 +7,6 @@ import (
 
 	sp "google.golang.org/api/spanner/v1"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
@@ -137,11 +136,6 @@ func (h *Handler) restoreDatabase(w http.ResponseWriter, r *http.Request, instan
 		return
 	}
 
-	if body.DatabaseId == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "databaseId is required"))
-		return
-	}
-
 	_, op, err := h.db.RestoreDatabase(r.Context(), databaseName(instance, body.DatabaseId), body.Backup)
 	writeOperation(w, op, err)
 }
@@ -167,16 +161,9 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, instanc
 		return
 	}
 
-	dbID := databaseIDFromStatement(body.CreateStatement)
-	if dbID == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "createStatement must be of the form CREATE DATABASE `name`"))
-
-		return
-	}
-
 	cfg := spdriver.CreateDatabaseConfig{
 		Parent:          instance,
-		Name:            databaseName(instance, dbID),
+		Name:            databaseName(instance, databaseIDFromStatement(body.CreateStatement)),
 		DatabaseDialect: body.DatabaseDialect,
 		ExtraStatements: body.ExtraStatements,
 	}
