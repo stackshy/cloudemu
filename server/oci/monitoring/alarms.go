@@ -3,7 +3,6 @@ package monitoring
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -12,10 +11,6 @@ func (h *Handler) createAlarm(w http.ResponseWriter, r *http.Request) {
 	var body alarmDetails
 
 	if !ocirest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if !acceptable(w, r, &body) {
 		return
 	}
 
@@ -91,10 +86,6 @@ func (h *Handler) updateAlarm(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	if !acceptable(w, r, &body) {
-		return
-	}
-
 	current, err := h.mon.GetOCIAlarm(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -103,6 +94,7 @@ func (h *Handler) updateAlarm(w http.ResponseWriter, r *http.Request, id string)
 
 	spec := current.Spec
 	applyPatch(&spec, &body)
+	spec.Unsupported = body.unsupported()
 
 	updated, err := h.mon.UpdateOCIAlarm(r.Context(), id, spec)
 	if err != nil {
@@ -169,24 +161,21 @@ func (h *Handler) compartmentAlarms(w http.ResponseWriter, r *http.Request) ([]*
 	return alarms, true
 }
 
-// acceptable refuses an alarm field this emulator does not act on, writing the
-// 400 itself. Storing and echoing them would leave a caller's maintenance
-// window looking configured while the alarm still fired through it.
-func acceptable(w http.ResponseWriter, r *http.Request, body *alarmDetails) bool {
-	unsupported := ""
+// unsupported names the fields of d this emulator does not act on. Storing
+// and echoing them would leave a maintenance window looking configured while
+// the alarm still fired through it.
+func (d *alarmDetails) unsupported() []string {
+	var out []string
 
-	switch {
-	case body.Suppression != nil:
-		unsupported = "suppression"
-	case body.Overrides != nil:
-		unsupported = "overrides"
-	default:
-		return true
+	if d.Suppression != nil {
+		out = append(out, "suppression")
 	}
 
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "alarm "+unsupported+" is not supported by this emulator"))
+	if d.Overrides != nil {
+		out = append(out, "overrides")
+	}
 
-	return false
+	return out
 }
 
 // byDisplayName narrows a listing to the alarms with a display name.
@@ -220,6 +209,7 @@ func (d *alarmDetails) toSpec() mondriver.OCIAlarmSpec {
 		FreeformTags:               d.FreeformTags,
 		DefinedTags:                d.DefinedTags,
 		IsEnabled:                  d.IsEnabled == nil || *d.IsEnabled,
+		Unsupported:                d.unsupported(),
 	}
 }
 

@@ -577,7 +577,6 @@ server/oci/monitoring:GetOCIAlarm	debt	H1	H1-def-driverless-providers	3
 server/oci/monitoring:ListOCIAlarms	debt	H1	H1-def-driverless-providers
 server/oci/monitoring:ListOCIMetrics	debt	H1	H1-def-driverless-providers
 server/oci/monitoring:OCIAlarmHistory	debt	H1	H1-def-driverless-providers
-server/oci/monitoring:PostMetricData	debt	H1	H1-def-driverless-providers
 server/oci/monitoring:SummarizeOCIMetrics	debt	H1	H1-def-driverless-providers
 server/oci/monitoring:UpdateOCIAlarm	debt	H1	H1-def-driverless-providers
 server/oci/nosql:ChangeOCITableCompartment	debt	H1	H1-def-driverless-providers

@@ -143,7 +143,6 @@ server/gcp/workflows	debt	G1	G1-def-server-rules
 server/oci/compute	debt	G1	G1-def-server-rules	36
 server/oci/identity	debt	G1	G1-def-server-rules
 server/oci/logging	debt	G1	G1-def-server-rules
-server/oci/monitoring	debt	G1	G1-def-server-rules	5
 server/oci/nosql	debt	G1	G1-def-server-rules	15
 server/oci/notifications	debt	G1	G1-def-server-rules	9
 server/oci/objectstorage	debt	G1	G1-def-server-rules	21

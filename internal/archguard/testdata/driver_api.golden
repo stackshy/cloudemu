@@ -3406,6 +3406,7 @@ services/monitoring/driver.Monitoring.ListMetrics(context.Context, string) ([]st
 services/monitoring/driver.Monitoring.ListNotificationChannels(context.Context) ([]NotificationChannelInfo, error)
 services/monitoring/driver.Monitoring.PutMetricData(context.Context, []MetricDatum) error
 services/monitoring/driver.Monitoring.SetAlarmState(context.Context, string, string, string) error
+services/monitoring/driver.OCIMetricWriter.PostOCIMetricData(context.Context, []OCIMetricData) error
 services/mq/driver.MQ.CreateBroker(context.Context, *CreateBrokerInput) (*Broker, error)
 services/mq/driver.MQ.CreateConfiguration(context.Context, *CreateConfigurationInput) (*Configuration, error)
 services/mq/driver.MQ.CreateTags(context.Context, string, map[string]string) error
