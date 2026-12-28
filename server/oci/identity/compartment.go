@@ -49,6 +49,7 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 		Name:         body.Name,
 		Description:  body.Description,
 		FreeformTags: body.FreeformTags,
+		DefinedTags:  body.DefinedTags,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)

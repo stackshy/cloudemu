@@ -16,6 +16,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -152,7 +153,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		Etag:           idgen.GenerateID("etag-"),
 		Scope:          place,
 		FreeformTags:   maps.Clone(cfg.Tags),
-		DefinedTags:    cloneDefinedTags(cfg.DefinedTags),
+		DefinedTags:    ocitags.CloneDefined(cfg.DefinedTags),
 	}
 
 	m.topics.Set(id, td)
@@ -258,7 +259,7 @@ func (m *Mock) updateTopic(cfg *driver.TopicConfig, description *string, ifMatch
 		}
 
 		if cfg.DefinedTags != nil {
-			td.DefinedTags = cloneDefinedTags(cfg.DefinedTags)
+			td.DefinedTags = ocitags.CloneDefined(cfg.DefinedTags)
 		}
 
 		if !cfg.Scope.IsZero() {
@@ -335,17 +336,8 @@ func (m *Mock) TopicDetails(id string) (driver.OCITopicDetails, bool) {
 		LifecycleState: td.LifecycleState,
 		TimeCreated:    td.TimeCreated,
 		Etag:           td.Etag,
-		DefinedTags:    cloneDefinedTags(td.DefinedTags),
+		DefinedTags:    ocitags.CloneDefined(td.DefinedTags),
 	}, true
-}
-
-func cloneDefinedTags(in map[string]map[string]string) map[string]map[string]string {
-	out := maps.Clone(in)
-	for namespace, tags := range out {
-		out[namespace] = maps.Clone(tags)
-	}
-
-	return out
 }
 
 // topicInfo projects stored state onto the portable shape. The caller holds mu.

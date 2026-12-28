@@ -39,6 +39,9 @@ type OCIUpdate struct {
 	Name         string
 	Description  string
 	FreeformTags map[string]string
+	// DefinedTags replaces the defined tags of a compartment. The other
+	// resources don't keep any.
+	DefinedTags map[string]map[string]string
 }
 
 // OCIPrincipalSpec describes a compartment-scoped user or group to create.
@@ -78,6 +81,7 @@ type OCICompartmentSpec struct {
 	Name         string
 	Description  string
 	FreeformTags map[string]string
+	DefinedTags  map[string]map[string]string
 }
 
 // OCICompartmentInfo describes a compartment and its place in the tree.
@@ -89,6 +93,7 @@ type OCICompartmentInfo struct {
 	TimeCreated    string
 	LifecycleState string
 	FreeformTags   map[string]string
+	DefinedTags    map[string]map[string]string
 	// DeleteFailure is why the work request of a DeleteCompartment failed.
 	DeleteFailure string
 }

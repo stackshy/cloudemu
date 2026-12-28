@@ -16,6 +16,8 @@ type VPCConfig struct {
 	// ("default" or "dedicated"). An AWS concept; empty means "default". Azure and
 	// GCP do not model per-network tenancy and leave it unset.
 	InstanceTenancy string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 }
 
 // VPCInfo describes a VPC.
@@ -24,6 +26,8 @@ type VPCInfo struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+	// DefinedTags are the namespaced tags of an OCI VCN.
+	DefinedTags map[string]map[string]string
 	// DNS attributes, settable after creation via ModifyVPCAttribute. Real
 	// EC2 defaults DNS support on and DNS hostnames off for a new VPC.
 	EnableDNSSupport   bool

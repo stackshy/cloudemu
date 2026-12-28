@@ -110,8 +110,9 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 
 	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateVPC(ctx, netdriver.VPCConfig{
-		CIDRBlock: cidrs[0],
-		Tags:      withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagDNSLabel, req.DNSLabel),
+		CIDRBlock:   cidrs[0],
+		Tags:        withInternal(req.FreeformTags, tagDisplayName, req.DisplayName, tagDNSLabel, req.DNSLabel),
+		DefinedTags: req.DefinedTags,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -240,6 +241,15 @@ func (h *Handler) updateVCN(w http.ResponseWriter, r *http.Request, id string) {
 
 	info.Tags = tags
 
+	if req.DefinedTags != nil {
+		if err := h.extras.SetVCNDefinedTags(id, req.DefinedTags); err != nil {
+			ocirest.WriteDriverError(w, r, err)
+			return
+		}
+
+		info.DefinedTags = req.DefinedTags
+	}
+
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVCNResponse(info))
 }
 
@@ -275,6 +285,11 @@ func (h *Handler) toVCNResponse(info *netdriver.VPCInfo) vcnResponse {
 		blocks = []string{info.CIDRBlock}
 	}
 
+	defined := definedTags{}
+	if info.DefinedTags != nil {
+		defined = info.DefinedTags
+	}
+
 	return vcnResponse{
 		ID:                    info.ID,
 		CompartmentID:         h.compartmentOf(info.ID),
@@ -289,7 +304,7 @@ func (h *Handler) toVCNResponse(info *netdriver.VPCInfo) vcnResponse {
 		LifecycleState:        info.State,
 		TimeCreated:           h.extras.Created(info.ID),
 		FreeformTags:          freeformOf(info.Tags),
-		DefinedTags:           definedTags{},
+		DefinedTags:           defined,
 	}
 }
 

@@ -28,7 +28,7 @@ The tenancy is also the root compartment. Requests don't need a signature unless
 - Creating something in a compartment that doesn't exist is a `404 NotAuthorizedOrNotFound`.
 - Where OCI works in the background, the answer carries a work request that you can poll. The work itself is already done, so you won't see a table in `CREATING`.
 - If you ask for something that isn't there, you get a `501` that says what is missing.
-- Use `freeformTags`. `definedTags` are kept only on buckets. The other services refuse them or leave them out of the answer.
+- Use `freeformTags`. `definedTags` are kept only on buckets, compartments, VCNs, topics and subscriptions. The other services refuse them or leave them out of the answer.
 
 ## What each service has
 

@@ -16,6 +16,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -64,6 +65,7 @@ type vcnData struct {
 	CIDRBlocks            []string
 	State                 string
 	Tags                  map[string]string
+	DefinedTags           map[string]map[string]string
 	DNSSupport            bool
 	DNSHostnames          bool
 	DefaultRouteTableID   string
@@ -212,11 +214,12 @@ func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPC
 
 	id := m.newOCID(typeVCN)
 	v := &vcnData{
-		ID:         id,
-		CIDRBlocks: []string{cfg.CIDRBlock},
-		State:      driver.OCIStateAvailable,
-		Tags:       copyTags(cfg.Tags),
-		DNSSupport: true,
+		ID:          id,
+		CIDRBlocks:  []string{cfg.CIDRBlock},
+		State:       driver.OCIStateAvailable,
+		Tags:        copyTags(cfg.Tags),
+		DefinedTags: ocitags.CloneDefined(cfg.DefinedTags),
+		DNSSupport:  true,
 	}
 
 	m.record(ctx, id)
@@ -482,6 +485,7 @@ func toVPCInfo(v *vcnData) driver.VPCInfo {
 		CIDRBlock:          primaryCIDR(v),
 		State:              v.State,
 		Tags:               copyTags(v.Tags),
+		DefinedTags:        ocitags.CloneDefined(v.DefinedTags),
 		EnableDNSSupport:   v.DNSSupport,
 		EnableDNSHostnames: v.DNSHostnames,
 	}
