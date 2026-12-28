@@ -197,26 +197,11 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// validReplication enforces the create-time replication rules, writing the
-// INVALID_ARGUMENT reply and returning false when they are broken.
+// validReplication refuses a create without a replication. The portable driver
+// allows it, so the provider can't.
 func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
 	if rep == nil {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "replication is required"))
-		return false
-	}
-
-	// The replication field is a required oneof: a Replication object present but
-	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
-	// real Secret Manager (rather than silently defaulting to automatic).
-	if rep.Automatic == nil && rep.UserManaged == nil {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"replication must specify automatic or userManaged"))
-		return false
-	}
-
-	if rep.UserManaged != nil && len(rep.UserManaged.Replicas) == 0 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"userManaged replication requires at least one replica"))
 		return false
 	}
 

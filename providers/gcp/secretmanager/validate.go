@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -207,6 +208,20 @@ func checkDestroyTTL(info *driver.SecretInfo) error {
 	}
 
 	return nil
+}
+
+// checkReplicationKind checks that a policy is one of automatic and user managed,
+// the latter with a replica. No policy at all is automatic.
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets#Replication
+func checkReplicationKind(r *driver.GCPReplication) error {
+	switch {
+	case r == nil || r.Automatic || len(r.UserManaged) > 0:
+		return nil
+	case r.UserManaged == nil:
+		return gcperr.Invalid("replication must specify automatic or userManaged")
+	default:
+		return gcperr.Invalid("userManaged replication requires at least one replica")
+	}
 }
 
 // checkReplication validates the replica list and CMEK keys. An automatic
