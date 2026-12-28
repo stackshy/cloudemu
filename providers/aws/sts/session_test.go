@@ -259,3 +259,35 @@ func TestSessionLifetimeBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestAssumedRole(t *testing.T) {
+	m, _ := newSTS(t)
+
+	for _, tt := range []struct{ arn, session, wantRole, wantSession string }{
+		{"arn:aws:iam::123456789012:role/r", "s", "r", "s"},
+		{"arn:aws:iam::123456789012:role/team/deploy/", "s", "deploy", "s"},
+		{"plain", "", "plain", defaultSessionName},
+		{"", "", defaultRole, defaultSessionName},
+		{"arn:aws:iam::123456789012:role//", "s", defaultRole, "s"},
+	} {
+		if role, session := m.AssumedRole(t.Context(), tt.arn, tt.session); role != tt.wantRole || session != tt.wantSession {
+			t.Errorf("%q, %q = %q, %q, want %q, %q", tt.arn, tt.session, role, session, tt.wantRole, tt.wantSession)
+		}
+	}
+}
+
+func TestSubjectDefaults(t *testing.T) {
+	m, _ := newSTS(t)
+
+	if got := m.FederatedUser(t.Context(), ""); got != defaultFederatedUser {
+		t.Errorf("federated user = %q", got)
+	}
+
+	if got := m.FederatedUser(t.Context(), "bob"); got != "bob" {
+		t.Errorf("federated user = %q, want bob", got)
+	}
+
+	if got := m.WebIdentityProvider(t.Context(), ""); got != defaultProvider {
+		t.Errorf("provider = %q", got)
+	}
+}

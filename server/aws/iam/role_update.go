@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // roleUpdater is the AWS-specific surface for in-place role mutation
@@ -136,8 +137,8 @@ func (h *Handler) updateAssumeRolePolicy(w http.ResponseWriter, r *http.Request)
 	}
 
 	policyDocument := r.Form.Get("PolicyDocument")
-	if !validPolicyDocument(policyDocument) {
-		writeMalformedPolicy(w, "The trust policy is not a valid JSON document")
+	if err := h.checkPolicyDocument(r, iamdriver.TrustPolicyDocument, policyDocument); err != nil {
+		writeErr(w, err)
 		return
 	}
 

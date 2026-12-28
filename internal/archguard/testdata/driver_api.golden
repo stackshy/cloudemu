@@ -2655,9 +2655,15 @@ services/iam/driver.OCIAPIKeys.UploadAPIKey(context.Context, string, string) (*A
 services/iam/driver.OCICompartmentFinder.FindCompartments(context.Context, OCICompartmentFilter) ([]OCICompartmentInfo, error)
 services/iam/driver.PermissionEvaluator.EvaluatePermission(context.Context, EvalRequest) Decision
 services/iam/driver.PermissionEvaluator.EvaluateServiceWide(context.Context, string, string, map[string]string) Decision
+services/iam/driver.PolicyChecks.CheckAuthorizationDetailsFilter(context.Context, []string) error
+services/iam/driver.PolicyChecks.CheckPolicyDocument(context.Context, PolicyDocumentKind, string) error
 services/iam/driver.PolicyInspector.PrincipalHasPolicies(context.Context, string) bool
 services/iam/driver.RoleBoundaryEvaluator.EvaluateRoleBoundary(context.Context, EvalRequest) Decision
 services/iam/driver.SessionPolicyEvaluator.EvaluateSessionPolicy(context.Context, *SessionPolicyRequest) Decision
+services/iam/driver.SessionSubjects.AssumedRole(context.Context, string, string) (string, string)
+services/iam/driver.SessionSubjects.FederatedUser(context.Context, string) string
+services/iam/driver.SessionSubjects.WebIdentityProvider(context.Context, string) string
+services/iam/driver.Sessions embeds SessionSubjects
 services/iam/driver.Sessions.AuthenticateSession(context.Context, string, string) (*Session, error)
 services/iam/driver.Sessions.IssueSession(context.Context, time.Duration, SessionOwner) (*Session, error)
 services/iam/driver.Sessions.SessionOwner(context.Context, string) (SessionOwner, bool)

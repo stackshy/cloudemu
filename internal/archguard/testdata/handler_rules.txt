@@ -18,7 +18,7 @@ server/aws/elasticache	debt	G1	G1-def-server-rules	17
 server/aws/elbv2	debt	G1	G1-def-server-rules	13
 server/aws/eventbridge	debt	G1	G1-def-server-rules	3
 server/aws/guardduty	debt	G1	G1-def-server-rules
-server/aws/iam	debt	G1	G1-def-server-rules	11
+server/aws/iam	debt	G1	G1-def-server-rules
 server/aws/keyspaces	debt	G1	G1-def-server-rules	5
 server/aws/kinesis	debt	G1	G1-def-server-rules
 server/aws/kinesisvideo	debt	G1	G1-def-server-rules
@@ -38,7 +38,7 @@ server/aws/secretsmanager	debt	G1	G1-def-server-rules	9
 server/aws/sesv2	debt	G1	G1-def-server-rules
 server/aws/sqs	debt	G1	G1-def-server-rules	13
 server/aws/ssm	debt	G1	G1-def-server-rules	9
-server/aws/sts	debt	G1	G1-def-server-rules	8
+server/aws/sts	debt	G1	G1-def-server-rules	2
 server/aws/vpclattice	debt	G1	G1-def-server-rules
 server/aws/wafv2	debt	G1	G1-def-server-rules	3
 server/azure/aad	debt	G1	G1-def-server-rules
