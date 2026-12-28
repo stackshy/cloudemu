@@ -619,4 +619,5 @@ const (
 	ELBReasonCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
 	ELBReasonInvalidConfigurationRequest   = "InvalidConfigurationRequest"
 	ELBReasonLoadBalancerNotFound          = "LoadBalancerNotFound"
+	ELBReasonDuplicateListener             = "DuplicateListener"
 )

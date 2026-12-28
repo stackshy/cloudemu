@@ -51,6 +51,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 - Kinesis allows one open `SubscribeToShard` per consumer and shard. A second one ends the first with `ResourceInUseException`.
 - Some error statuses changed: Bedrock `ConflictException` is 400, OpenSearch `ResourceNotFoundException` and `LimitExceededException` are 409, and MSK `UnauthorizedException` is 401.
 - S3 `CompleteMultipartUpload` refuses a part list that is not in ascending order with `InvalidPartOrder`. Sort the parts by number.
+- A load balancer takes one listener per port. A second one gets `DuplicateListener`.
 - Revoking a security group rule that does not exist fails with `InvalidPermission.NotFound`, except in the default VPC.
 - CloudTrail also shows failed calls, with `errorCode` and `errorMessage`. Filter them out if you count events.
 
