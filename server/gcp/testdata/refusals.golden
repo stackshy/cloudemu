@@ -1,0 +1,171 @@
+== accesscontextmanager level
+400 application/json
+{"error":{"code":400,"message":"accessLevelId is required","errors":[{"message":"accessLevelId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== accesscontextmanager perimeter
+400 application/json
+{"error":{"code":400,"message":"servicePerimeterId is required","errors":[{"message":"servicePerimeterId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway api
+400 application/json
+{"error":{"code":400,"message":"apiId is required","errors":[{"message":"apiId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway config
+400 application/json
+{"error":{"code":400,"message":"apiConfigId is required","errors":[{"message":"apiConfigId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway gateway
+400 application/json
+{"error":{"code":400,"message":"gatewayId is required","errors":[{"message":"gatewayId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== binaryauthorization attestor
+400 application/json
+{"error":{"code":400,"message":"attestorId is required","errors":[{"message":"attestorId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager certificate
+400 application/json
+{"error":{"code":400,"message":"certificateId is required","errors":[{"message":"certificateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager map
+400 application/json
+{"error":{"code":400,"message":"certificateMapId is required","errors":[{"message":"certificateMapId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager map entry
+400 application/json
+{"error":{"code":400,"message":"certificateMapEntryId is required","errors":[{"message":"certificateMapEntryId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager dns authorization
+400 application/json
+{"error":{"code":400,"message":"dnsAuthorizationId is required","errors":[{"message":"dnsAuthorizationId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy pipeline
+400 application/json
+{"error":{"code":400,"message":"deliveryPipelineId is required","errors":[{"message":"deliveryPipelineId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target
+400 application/json
+{"error":{"code":400,"message":"targetId is required","errors":[{"message":"targetId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids endpoint
+400 application/json
+{"error":{"code":400,"message":"endpointId is required","errors":[{"message":"endpointId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudtasks queue
+400 application/json
+{"error":{"code":400,"message":"queue name is required","errors":[{"message":"queue name is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== composer environment
+400 application/json
+{"error":{"code":400,"message":"environment.name is required and must end in the environment id","errors":[{"message":"environment.name is required and must end in the environment id","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== datafusion instance
+400 application/json
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex lake
+400 application/json
+{"error":{"code":400,"message":"lakeId is required","errors":[{"message":"lakeId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone
+400 application/json
+{"error":{"code":400,"message":"zoneId is required","errors":[{"message":"zoneId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex asset
+400 application/json
+{"error":{"code":400,"message":"assetId is required","errors":[{"message":"assetId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataproc cluster
+400 application/json
+{"error":{"code":400,"message":"clusterName is required","errors":[{"message":"clusterName is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== datastream profile
+400 application/json
+{"error":{"code":400,"message":"connectionProfileId is required","errors":[{"message":"connectionProfileId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== datastream stream
+400 application/json
+{"error":{"code":400,"message":"streamId is required","errors":[{"message":"streamId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== filestore instance
+400 application/json
+{"error":{"code":400,"message":"instanceId query parameter is required","errors":[{"message":"instanceId query parameter is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== gkebackup backup plan
+400 application/json
+{"error":{"code":400,"message":"backupPlanId is required","errors":[{"message":"backupPlanId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkebackup restore plan
+400 application/json
+{"error":{"code":400,"message":"restorePlanId is required","errors":[{"message":"restorePlanId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkehub membership
+400 application/json
+{"error":{"code":400,"message":"membershipId is required","errors":[{"message":"membershipId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkehub feature
+400 application/json
+{"error":{"code":400,"message":"featureId is required","errors":[{"message":"featureId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== metastore service
+400 application/json
+{"error":{"code":400,"message":"serviceId is required","errors":[{"message":"serviceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity hub
+400 application/json
+{"error":{"code":400,"message":"hubId is required","errors":[{"message":"hubId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity spoke
+400 application/json
+{"error":{"code":400,"message":"spokeId is required","errors":[{"message":"spokeId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca pool
+400 application/json
+{"error":{"code":400,"message":"caPoolId is required","errors":[{"message":"caPoolId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca authority
+400 application/json
+{"error":{"code":400,"message":"certificateAuthorityId is required","errors":[{"message":"certificateAuthorityId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca template
+400 application/json
+{"error":{"code":400,"message":"certificateTemplateId is required","errors":[{"message":"certificateTemplateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca certificate
+400 application/json
+{"error":{"code":400,"message":"certificateId is required","errors":[{"message":"certificateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager instance
+400 application/json
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager repository
+400 application/json
+{"error":{"code":400,"message":"repositoryId is required","errors":[{"message":"repositoryId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager branch rule
+400 application/json
+{"error":{"code":400,"message":"branchRuleId is required","errors":[{"message":"branchRuleId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== spanner instance
+400 application/json
+{"error":{"code":400,"errors":[{"domain":"global","message":"instance name is required","reason":"invalid"}],"message":"instance name is required","status":"INVALID_ARGUMENT"}}
+== vpcaccess connector
+400 application/json
+{"error":{"code":400,"message":"connectorId is required","errors":[{"message":"connectorId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== workflows workflow
+400 application/json
+{"error":{"code":400,"message":"workflowId is required","errors":[{"message":"workflowId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager no type
+400 application/json
+{"error":{"code":400,"message":"certificate must set one of managed or self_managed","errors":[{"message":"certificate must set one of managed or self_managed","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager both types
+400 application/json
+{"error":{"code":400,"message":"certificate must set exactly one of managed or self_managed, not both","errors":[{"message":"certificate must set exactly one of managed or self_managed, not both","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target without a runtime
+400 application/json
+{"error":{"code":400,"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","errors":[{"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target with two runtimes
+400 application/json
+{"error":{"code":400,"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","errors":[{"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids severity
+400 application/json
+{"error":{"code":400,"message":"severity must be one of INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL","errors":[{"message":"severity must be one of INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids no severity
+400 application/json
+{"error":{"code":400,"message":"severity is required","errors":[{"message":"severity is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudtasks queue of another parent
+400 application/json
+{"error":{"code":400,"message":"Queue name projects/demo/locations/global/queues/q1 must be under the parent projects/demo/locations/us-central1","errors":[{"message":"Queue name projects/demo/locations/global/queues/q1 must be under the parent projects/demo/locations/us-central1","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone type
+400 application/json
+{"error":{"code":400,"message":"zone type is required and must be one of RAW, CURATED","errors":[{"message":"zone type is required and must be one of RAW, CURATED","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone location type
+400 application/json
+{"error":{"code":400,"message":"zone resourceSpec.locationType is required and must be one of SINGLE_REGION, MULTI_REGION","errors":[{"message":"zone resourceSpec.locationType is required and must be one of SINGLE_REGION, MULTI_REGION","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex asset type
+400 application/json
+{"error":{"code":400,"message":"asset resourceSpec.type is required and must be one of STORAGE_BUCKET, BIGQUERY_DATASET","errors":[{"message":"asset resourceSpec.type is required and must be one of STORAGE_BUCKET, BIGQUERY_DATASET","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone type patch
+400 application/json
+{"error":{"code":400,"message":"zone type is required and must be one of RAW, CURATED","errors":[{"message":"zone type is required and must be one of RAW, CURATED","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity spoke without a link
+400 application/json
+{"error":{"code":400,"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","errors":[{"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity spoke patch without a link
+404 application/json
+{"error":{"code":404,"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","errors":[{"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== securesourcemanager repository without an instance
+400 application/json
+{"error":{"code":400,"message":"repository must set the instance it is hosted in","errors":[{"message":"repository must set the instance it is hosted in","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== spanner database statement
+400 application/json
+{"error":{"code":400,"message":"createStatement must be of the form CREATE DATABASE `name`","errors":[{"message":"createStatement must be of the form CREATE DATABASE `name`","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== spanner restore without an id
+400 application/json
+{"error":{"code":400,"message":"databaseId is required","errors":[{"message":"databaseId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== spanner backup mask
+400 application/json
+{"error":{"code":400,"message":"updateMask must be expire_time","errors":[{"message":"updateMask must be expire_time","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}

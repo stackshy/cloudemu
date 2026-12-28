@@ -1,0 +1,328 @@
+package gcp_test
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"google.golang.org/api/accesscontextmanager/v1"
+	"google.golang.org/api/apigateway/v1"
+	"google.golang.org/api/binaryauthorization/v1"
+	"google.golang.org/api/certificatemanager/v1"
+	"google.golang.org/api/clouddeploy/v1"
+	"google.golang.org/api/cloudtasks/v2"
+	"google.golang.org/api/composer/v1"
+	"google.golang.org/api/datafusion/v1"
+	"google.golang.org/api/dataplex/v1"
+	"google.golang.org/api/dataproc/v1"
+	"google.golang.org/api/datastream/v1"
+	"google.golang.org/api/file/v1"
+	"google.golang.org/api/gkebackup/v1"
+	"google.golang.org/api/gkehub/v1"
+	"google.golang.org/api/ids/v1"
+	"google.golang.org/api/metastore/v1"
+	"google.golang.org/api/networkconnectivity/v1"
+	"google.golang.org/api/option"
+	"google.golang.org/api/privateca/v1"
+	"google.golang.org/api/securesourcemanager/v1"
+	"google.golang.org/api/spanner/v1"
+	"google.golang.org/api/vpcaccess/v1"
+	"google.golang.org/api/workflows/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+var updateRefusals = flag.Bool("update-refusals", false, "rewrite testdata/refusals.golden from today's answers")
+
+const (
+	refusalLoc    = "projects/demo/locations/us-central1"
+	refusalGlobal = "projects/demo/locations/global"
+)
+
+// answerLog answers SDK calls from h, under the host the SDK asked for, and
+// keeps the last answer.
+type answerLog struct {
+	h    http.Handler
+	last *httptest.ResponseRecorder
+}
+
+func (a *answerLog) RoundTrip(r *http.Request) (*http.Response, error) {
+	in := r.Clone(r.Context())
+	in.Host, in.URL.Host, in.URL.Scheme = r.URL.Host, "", ""
+	in.RequestURI = in.URL.RequestURI()
+
+	if in.Body == nil {
+		in.Body = http.NoBody
+	}
+
+	a.last = httptest.NewRecorder()
+	a.h.ServeHTTP(a.last, in)
+
+	return a.last.Result(), nil
+}
+
+// refusal is one SDK call the API refuses.
+type refusal struct {
+	name string
+	call func(ctx context.Context, o option.ClientOption) error
+}
+
+// sdkCall binds a call to the client newService builds.
+func sdkCall[S, R any](
+	newService func(context.Context, ...option.ClientOption) (*S, error), do func(*S) (R, error),
+) func(context.Context, option.ClientOption) error {
+	return func(ctx context.Context, o option.ClientOption) error {
+		s, err := newService(ctx, o)
+		if err != nil {
+			return err
+		}
+
+		_, err = do(s)
+
+		return err
+	}
+}
+
+// TestRefusalsGolden pins, byte for byte, what the Google SDKs get for requests
+// a service refuses. The rules live in the providers, the answer stays the same.
+func TestRefusalsGolden(t *testing.T) {
+	log := &answerLog{h: gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo"))))}
+	client := option.WithHTTPClient(&http.Client{Transport: log})
+
+	var got bytes.Buffer
+
+	for _, rows := range [][]refusal{missingIDs(), badFields()} {
+		for _, row := range rows {
+			log.last = nil
+
+			if err := row.call(t.Context(), client); err == nil || log.last == nil {
+				t.Errorf("%s: err = %v, want a refusal of the server", row.name, err)
+				continue
+			}
+
+			fmt.Fprintf(&got, "== %s\n%d %s\n%s\n", row.name, log.last.Code, log.last.Header().Get("Content-Type"),
+				bytes.TrimSpace(log.last.Body.Bytes()))
+		}
+	}
+
+	const golden = "testdata/refusals.golden"
+
+	if *updateRefusals {
+		if err := os.WriteFile(golden, got.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(got.Bytes(), want) {
+		t.Errorf("the answers changed, got:\n%s\nwant:\n%s", got.Bytes(), want)
+	}
+}
+
+// missingIDs creates resources without the id the API requires.
+func missingIDs() []refusal {
+	return []refusal{
+		{"accesscontextmanager level", sdkCall(accesscontextmanager.NewService, func(s *accesscontextmanager.Service) (any, error) {
+			return s.AccessPolicies.AccessLevels.Create("accessPolicies/1", &accesscontextmanager.AccessLevel{}).Do()
+		})},
+		{"accesscontextmanager perimeter", sdkCall(accesscontextmanager.NewService, func(s *accesscontextmanager.Service) (any, error) {
+			return s.AccessPolicies.ServicePerimeters.Create("accessPolicies/1", &accesscontextmanager.ServicePerimeter{}).Do()
+		})},
+		{"apigateway api", sdkCall(apigateway.NewService, func(s *apigateway.Service) (any, error) {
+			return s.Projects.Locations.Apis.Create(refusalGlobal, &apigateway.ApigatewayApi{}).Do()
+		})},
+		{"apigateway config", sdkCall(apigateway.NewService, func(s *apigateway.Service) (any, error) {
+			return s.Projects.Locations.Apis.Configs.Create(refusalGlobal+"/apis/none", &apigateway.ApigatewayApiConfig{}).Do()
+		})},
+		{"apigateway gateway", sdkCall(apigateway.NewService, func(s *apigateway.Service) (any, error) {
+			return s.Projects.Locations.Gateways.Create(refusalLoc, &apigateway.ApigatewayGateway{}).Do()
+		})},
+		{"binaryauthorization attestor", sdkCall(binaryauthorization.NewService, func(s *binaryauthorization.Service) (any, error) {
+			return s.Projects.Attestors.Create("projects/demo", &binaryauthorization.Attestor{}).Do()
+		})},
+		{"certificatemanager certificate", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.Certificates.Create(refusalGlobal, &certificatemanager.Certificate{}).Do()
+		})},
+		{"certificatemanager map", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.CertificateMaps.Create(refusalGlobal, &certificatemanager.CertificateMap{}).Do()
+		})},
+		{"certificatemanager map entry", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.CertificateMaps.CertificateMapEntries.Create(refusalGlobal+"/certificateMaps/none",
+				&certificatemanager.CertificateMapEntry{}).Do()
+		})},
+		{"certificatemanager dns authorization", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.DnsAuthorizations.Create(refusalGlobal, &certificatemanager.DnsAuthorization{}).Do()
+		})},
+		{"clouddeploy pipeline", sdkCall(clouddeploy.NewService, func(s *clouddeploy.Service) (any, error) {
+			return s.Projects.Locations.DeliveryPipelines.Create(refusalLoc, &clouddeploy.DeliveryPipeline{}).Do()
+		})},
+		{"clouddeploy target", sdkCall(clouddeploy.NewService, func(s *clouddeploy.Service) (any, error) {
+			return s.Projects.Locations.Targets.Create(refusalLoc, &clouddeploy.Target{}).Do()
+		})},
+		{"cloudids endpoint", sdkCall(ids.NewService, func(s *ids.Service) (any, error) {
+			return s.Projects.Locations.Endpoints.Create(refusalLoc, &ids.Endpoint{Severity: "BAD"}).Do()
+		})},
+		{"cloudtasks queue", sdkCall(cloudtasks.NewService, func(s *cloudtasks.Service) (any, error) {
+			return s.Projects.Locations.Queues.Create(refusalLoc, &cloudtasks.Queue{}).Do()
+		})},
+		{"composer environment", sdkCall(composer.NewService, func(s *composer.Service) (any, error) {
+			return s.Projects.Locations.Environments.Create(refusalLoc, &composer.Environment{}).Do()
+		})},
+		{"datafusion instance", sdkCall(datafusion.NewService, func(s *datafusion.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &datafusion.Instance{}).Do()
+		})},
+		{"dataplex lake", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Create(refusalLoc, &dataplex.GoogleCloudDataplexV1Lake{}).Do()
+		})},
+		{"dataplex zone", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Create(refusalLoc+"/lakes/none",
+				&dataplex.GoogleCloudDataplexV1Zone{Type: "BAD"}).Do()
+		})},
+		{"dataplex asset", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Assets.Create(refusalLoc+"/lakes/none/zones/none",
+				&dataplex.GoogleCloudDataplexV1Asset{}).Do()
+		})},
+		{"dataproc cluster", sdkCall(dataproc.NewService, func(s *dataproc.Service) (any, error) {
+			return s.Projects.Regions.Clusters.Create("demo", "us-central1", &dataproc.Cluster{}).Do()
+		})},
+		{"datastream profile", sdkCall(datastream.NewService, func(s *datastream.Service) (any, error) {
+			return s.Projects.Locations.ConnectionProfiles.Create(refusalLoc, &datastream.ConnectionProfile{}).Do()
+		})},
+		{"datastream stream", sdkCall(datastream.NewService, func(s *datastream.Service) (any, error) {
+			return s.Projects.Locations.Streams.Create(refusalLoc, &datastream.Stream{}).Do()
+		})},
+		{"filestore instance", sdkCall(file.NewService, func(s *file.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &file.Instance{}).Do()
+		})},
+		{"gkebackup backup plan", sdkCall(gkebackup.NewService, func(s *gkebackup.Service) (any, error) {
+			return s.Projects.Locations.BackupPlans.Create(refusalLoc, &gkebackup.BackupPlan{}).Do()
+		})},
+		{"gkebackup restore plan", sdkCall(gkebackup.NewService, func(s *gkebackup.Service) (any, error) {
+			return s.Projects.Locations.RestorePlans.Create(refusalLoc, &gkebackup.RestorePlan{}).Do()
+		})},
+		{"gkehub membership", sdkCall(gkehub.NewService, func(s *gkehub.Service) (any, error) {
+			return s.Projects.Locations.Memberships.Create(refusalGlobal, &gkehub.Membership{}).Do()
+		})},
+		{"gkehub feature", sdkCall(gkehub.NewService, func(s *gkehub.Service) (any, error) {
+			return s.Projects.Locations.Features.Create(refusalGlobal, &gkehub.Feature{}).Do()
+		})},
+		{"metastore service", sdkCall(metastore.NewService, func(s *metastore.APIService) (any, error) {
+			return s.Projects.Locations.Services.Create(refusalLoc, &metastore.Service{}).Do()
+		})},
+		{"networkconnectivity hub", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
+			return s.Projects.Locations.Global.Hubs.Create(refusalGlobal, &networkconnectivity.Hub{}).Do()
+		})},
+		{"networkconnectivity spoke", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
+			return s.Projects.Locations.Spokes.Create(refusalLoc, &networkconnectivity.Spoke{}).Do()
+		})},
+		{"privateca pool", sdkCall(privateca.NewService, func(s *privateca.Service) (any, error) {
+			return s.Projects.Locations.CaPools.Create(refusalLoc, &privateca.CaPool{}).Do()
+		})},
+		{"privateca authority", sdkCall(privateca.NewService, func(s *privateca.Service) (any, error) {
+			return s.Projects.Locations.CaPools.CertificateAuthorities.Create(refusalLoc+"/caPools/none", &privateca.CertificateAuthority{}).Do()
+		})},
+		{"privateca template", sdkCall(privateca.NewService, func(s *privateca.Service) (any, error) {
+			return s.Projects.Locations.CertificateTemplates.Create(refusalLoc, &privateca.CertificateTemplate{}).Do()
+		})},
+		{"privateca certificate", sdkCall(privateca.NewService, func(s *privateca.Service) (any, error) {
+			return s.Projects.Locations.CaPools.Certificates.Create(refusalLoc+"/caPools/none", &privateca.Certificate{}).Do()
+		})},
+		{"securesourcemanager instance", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
+			return s.Projects.Locations.Instances.Create(refusalLoc, &securesourcemanager.Instance{}).Do()
+		})},
+		{"securesourcemanager repository", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
+			return s.Projects.Locations.Repositories.Create(refusalLoc, &securesourcemanager.Repository{}).Do()
+		})},
+		{"securesourcemanager branch rule", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
+			return s.Projects.Locations.Repositories.BranchRules.Create(refusalLoc+"/repositories/none", &securesourcemanager.BranchRule{}).Do()
+		})},
+		{"spanner instance", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
+			return s.Projects.Instances.Create("projects/demo", &spanner.CreateInstanceRequest{}).Do()
+		})},
+		{"vpcaccess connector", sdkCall(vpcaccess.NewService, func(s *vpcaccess.Service) (any, error) {
+			return s.Projects.Locations.Connectors.Create(refusalLoc, &vpcaccess.Connector{Network: "none", IpCidrRange: "10.8.0.0/28"}).Do()
+		})},
+		{"workflows workflow", sdkCall(workflows.NewService, func(s *workflows.Service) (any, error) {
+			return s.Projects.Locations.Workflows.Create(refusalLoc, &workflows.Workflow{}).Do()
+		})},
+	}
+}
+
+// badFields sends an id with a body the API refuses.
+func badFields() []refusal {
+	return []refusal{
+		{"certificatemanager no type", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.Certificates.Create(refusalGlobal, &certificatemanager.Certificate{}).CertificateId("c1").Do()
+		})},
+		{"certificatemanager both types", sdkCall(certificatemanager.NewService, func(s *certificatemanager.Service) (any, error) {
+			return s.Projects.Locations.Certificates.Create(refusalGlobal, &certificatemanager.Certificate{
+				Managed:     &certificatemanager.ManagedCertificate{Domains: []string{"a.example.com"}},
+				SelfManaged: &certificatemanager.SelfManagedCertificate{PemCertificate: "x"},
+			}).CertificateId("c1").Do()
+		})},
+		{"clouddeploy target without a runtime", sdkCall(clouddeploy.NewService, func(s *clouddeploy.Service) (any, error) {
+			return s.Projects.Locations.Targets.Create(refusalLoc, &clouddeploy.Target{}).TargetId("t1").Do()
+		})},
+		{"clouddeploy target with two runtimes", sdkCall(clouddeploy.NewService, func(s *clouddeploy.Service) (any, error) {
+			return s.Projects.Locations.Targets.Create(refusalLoc, &clouddeploy.Target{
+				Gke: &clouddeploy.GkeCluster{Cluster: "c"}, Run: &clouddeploy.CloudRunLocation{Location: "l"},
+			}).TargetId("t1").Do()
+		})},
+		{"cloudids severity", sdkCall(ids.NewService, func(s *ids.Service) (any, error) {
+			return s.Projects.Locations.Endpoints.Create(refusalLoc, &ids.Endpoint{Severity: "BAD", Network: "n"}).EndpointId("e1").Do()
+		})},
+		{"cloudids no severity", sdkCall(ids.NewService, func(s *ids.Service) (any, error) {
+			return s.Projects.Locations.Endpoints.Create(refusalLoc, &ids.Endpoint{Network: "n"}).EndpointId("e1").Do()
+		})},
+		{"cloudtasks queue of another parent", sdkCall(cloudtasks.NewService, func(s *cloudtasks.Service) (any, error) {
+			return s.Projects.Locations.Queues.Create(refusalLoc, &cloudtasks.Queue{Name: refusalGlobal + "/queues/q1"}).Do()
+		})},
+		{"dataplex zone type", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Create(refusalLoc+"/lakes/none",
+				&dataplex.GoogleCloudDataplexV1Zone{Type: "BAD"}).ZoneId("z1").Do()
+		})},
+		{"dataplex zone location type", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Create(refusalLoc+"/lakes/none", &dataplex.GoogleCloudDataplexV1Zone{
+				Type: "RAW", ResourceSpec: &dataplex.GoogleCloudDataplexV1ZoneResourceSpec{LocationType: "BAD"},
+			}).ZoneId("z1").Do()
+		})},
+		{"dataplex asset type", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Assets.Create(refusalLoc+"/lakes/none/zones/none", &dataplex.GoogleCloudDataplexV1Asset{
+				ResourceSpec: &dataplex.GoogleCloudDataplexV1AssetResourceSpec{Type: "BAD"},
+			}).AssetId("a1").Do()
+		})},
+		{"dataplex zone type patch", sdkCall(dataplex.NewService, func(s *dataplex.Service) (any, error) {
+			return s.Projects.Locations.Lakes.Zones.Patch(refusalLoc+"/lakes/none/zones/none",
+				&dataplex.GoogleCloudDataplexV1Zone{Type: "BAD"}).UpdateMask("type").Do()
+		})},
+		{"networkconnectivity spoke without a link", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
+			return s.Projects.Locations.Spokes.Create(refusalLoc, &networkconnectivity.Spoke{Hub: "h"}).SpokeId("s1").Do()
+		})},
+		{"networkconnectivity spoke patch without a link", sdkCall(networkconnectivity.NewService, func(s *networkconnectivity.Service) (any, error) {
+			return s.Projects.Locations.Spokes.Patch(refusalLoc+"/spokes/none", &networkconnectivity.Spoke{Hub: "h"}).Do()
+		})},
+		{"securesourcemanager repository without an instance", sdkCall(securesourcemanager.NewService, func(s *securesourcemanager.Service) (any, error) {
+			return s.Projects.Locations.Repositories.Create(refusalLoc, &securesourcemanager.Repository{}).RepositoryId("r1").Do()
+		})},
+		{"spanner database statement", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
+			return s.Projects.Instances.Databases.Create("projects/demo/instances/none", &spanner.CreateDatabaseRequest{CreateStatement: "x"}).Do()
+		})},
+		{"spanner restore without an id", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
+			return s.Projects.Instances.Databases.Restore("projects/demo/instances/none", &spanner.RestoreDatabaseRequest{Backup: "b"}).Do()
+		})},
+		{"spanner backup mask", sdkCall(spanner.NewService, func(s *spanner.Service) (any, error) {
+			return s.Projects.Instances.Backups.Patch("projects/demo/instances/none/backups/none", &spanner.Backup{}).UpdateMask("database").Do()
+		})},
+	}
+}
