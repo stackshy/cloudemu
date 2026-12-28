@@ -87,15 +87,10 @@ func (m *Mock) namesSubnet(armID string, subnet *subnetData) bool {
 	return false
 }
 
-// checkUnreferenced refuses to delete the resource id while refs is not empty.
-func checkUnreferenced(code, kind, id string, refs []string) error {
-	if len(refs) == 0 {
-		return nil
-	}
-
-	return cerrors.NewReasonf(cerrors.FailedPrecondition, code, "%s %s cannot be deleted because it is in use by the "+
-		"following resources: %s. In order to delete the resource, remove the association with the listed resource(s).",
-		kind, id[strings.LastIndex(id, "/")+1:], strings.Join(refs, ", "))
+// inUseMessage tells what still uses the resource id.
+func inUseMessage(kind, id string, refs []string) string {
+	return kind + " " + id[strings.LastIndex(id, "/")+1:] + " cannot be deleted because it is in use by the following resources: " +
+		strings.Join(refs, ", ") + ". In order to delete the resource, remove the association with the listed resource(s)."
 }
 
 // subnetsNaming returns the ids of the subnets whose reference is id. They are
@@ -135,21 +130,36 @@ func (m *Mock) checkNSGUnused(ctx context.Context, nsgID string) error {
 		}
 	}
 
-	return checkUnreferenced(driver.AzureCodeInUseNetworkSecurityGroupCannotBeDeleted, "Network security group", id, refs)
+	if len(refs) == 0 {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureCodeInUseNetworkSecurityGroupCannotBeDeleted,
+		inUseMessage("Network security group", id, refs))
 }
 
 func (m *Mock) checkRouteTableUnused(ctx context.Context, routeTableID string) error {
 	id := m.routeTableID(ctx, routeTableID)
 	refs := m.subnetsNaming(ctx, id, func(s *subnetData) string { return s.Tags[armSubnetRouteTableTag] })
 
-	return checkUnreferenced(driver.AzureCodeInUseRouteTableCannotBeDeleted, "Route table", id, refs)
+	if len(refs) == 0 {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureCodeInUseRouteTableCannotBeDeleted,
+		inUseMessage("Route table", id, refs))
 }
 
 func (m *Mock) checkNATGatewayUnused(ctx context.Context, natGatewayID string) error {
 	id := m.natGatewayID(ctx, natGatewayID)
 	refs := m.subnetsNaming(ctx, id, func(s *subnetData) string { return s.Tags[armSubnetNATTag] })
 
-	return checkUnreferenced(driver.AzureCodeInUseNatGatewayCannotBeDeleted, "Nat gateway", id, refs)
+	if len(refs) == 0 {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureCodeInUseNatGatewayCannotBeDeleted,
+		inUseMessage("Nat gateway", id, refs))
 }
 
 func (m *Mock) checkPublicIPUnused(ctx context.Context, allocationID string) error {
