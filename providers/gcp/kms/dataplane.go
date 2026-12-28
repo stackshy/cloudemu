@@ -199,6 +199,14 @@ func (*Mock) GenerateRandomBytes(_ context.Context, n int) ([]byte, error) {
 // Encrypt seals plaintext under ref's version when ref names one, or under
 // the key's primary version otherwise.
 func (m *Mock) Encrypt(_ context.Context, ref *driver.GCPKeyRef, plaintext, aad []byte) (driver.GCPCryptoResult, error) {
+	if err := checkPayload("plaintext", plaintext); err != nil {
+		return driver.GCPCryptoResult{}, err
+	}
+
+	if err := checkPayload("additionalAuthenticatedData", aad); err != nil {
+		return driver.GCPCryptoResult{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

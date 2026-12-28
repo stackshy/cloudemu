@@ -68,6 +68,10 @@ func (m *Mock) UpdateCryptoKeyPrimaryVersion(_ context.Context, ref *driver.GCPK
 
 // CreateCryptoKeyVersion adds a version to ref's key in state (ENABLED when empty).
 func (m *Mock) CreateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
+	if state != "" && state != driver.GCPStateEnabled && state != driver.GCPStateDisabled {
+		return driver.GCPKeyVersion{}, cerrors.New(cerrors.InvalidArgument, "state must be ENABLED or DISABLED on create")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -127,6 +131,10 @@ func (m *Mock) ListCryptoKeyVersions(_ context.Context, ref *driver.GCPKeyRef) (
 // UpdateCryptoKeyVersion moves a version between ENABLED and DISABLED; empty state is a
 // no-op.
 func (m *Mock) UpdateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
+	if state != "" && !known(driver.GCPVersionStates, state) {
+		return driver.GCPKeyVersion{}, cerrors.New(cerrors.InvalidArgument, "invalid state")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

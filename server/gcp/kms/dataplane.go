@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
@@ -18,18 +17,7 @@ const (
 	verbMacVerify           = "macVerify"
 	verbPublicKey           = "publicKey"
 	verbGenerateRandomBytes = "generateRandomBytes"
-
-	// maxPayloadBytes is Cloud KMS's 64 KiB cap on plaintext, AAD and data.
-	maxPayloadBytes = 64 * 1024
 )
-
-func tooLarge(field string, b []byte) error {
-	if len(b) > maxPayloadBytes {
-		return cerrors.Newf(cerrors.InvalidArgument, "%s exceeds the %d-byte limit", field, maxPayloadBytes)
-	}
-
-	return nil
-}
 
 func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req encryptRequest
@@ -47,14 +35,6 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 func (h *Handler) doEncrypt(ctx context.Context, rt *route, req *encryptRequest) (*encryptResponse, error) {
-	if err := tooLarge("plaintext", req.Plaintext); err != nil {
-		return nil, err
-	}
-
-	if err := tooLarge("additionalAuthenticatedData", req.AdditionalAuthenticatedData); err != nil {
-		return nil, err
-	}
-
 	ptOK, err := checkCRC("plaintext_crc32c", "plaintext", req.Plaintext, req.PlaintextCrc32c)
 	if err != nil {
 		return nil, err
