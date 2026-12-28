@@ -11,12 +11,12 @@ package cognito
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cognitodriver "github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -94,10 +94,11 @@ func New(d cognitodriver.Cognito) *Handler {
 	return h
 }
 
-// Matches returns true for Cognito-shaped requests (X-Amz-Target of
-// "AWSCognitoIdentityProviderService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}, Public: isPublicOp},
+	})
 }
 
 // ServeHTTP dispatches Cognito operations based on X-Amz-Target.
@@ -110,7 +111,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Cognito operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -133,32 +134,6 @@ func dispatch[Req any](
 	}
 
 	wire.WriteJSON(w, out)
-}
-
-// writeErr maps a driver error to the closest Cognito JSON error type. Errors
-// tagged with a specific Cognito exception (via driver.APIError) take precedence
-// so ResourceNotFoundException / InvalidParameterException surface as
-// themselves.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *cognitodriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, cognitodriver.ExResourceNotFound, msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, cognitodriver.ExInvalidParameter, msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, cognitodriver.ExTooManyRequests, msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, cognitodriver.ExInternalError, msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

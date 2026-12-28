@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -24,7 +25,7 @@ const (
 )
 
 // newMultiRegionApp builds an admin-enabled AWS App and returns it with an
-// httptest server fronting its AWS backend (admin control + region mux).
+// httptest server fronting its AWS backend (admin control + every region).
 func newMultiRegionApp(t *testing.T) (*App, *httptest.Server) {
 	t.Helper()
 
@@ -123,7 +124,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	mrCreateTable(t, west, "west-table")
 	mrCreateTable(t, east, "east-table")
 
-	snap, err := app.snapshot()
+	snap, err := bundleOf(app)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -142,7 +143,9 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Reset wipes every region.
-	app.Rebuild()
+	if _, err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := mrListTables(t, west); len(got) != 0 {
 		t.Fatalf("after reset west ListTables = %v, want empty", got)
@@ -152,7 +155,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Restore brings both regions back; us-west-2 has no live provider yet.
-	if err := app.restore(snap); err != nil {
+	if _, err := app.restore(bytes.NewReader(snap)); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

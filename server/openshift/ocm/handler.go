@@ -20,11 +20,12 @@
 package ocm
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocmrest"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 const (
@@ -40,32 +41,29 @@ const (
 	accountsMgmtRoot = "/api/accounts_mgmt/"
 )
 
-// Backend is the OCM surface the handler needs. *ocm.Mock satisfies it.
-type Backend interface {
-	CreateCluster(ctx context.Context, input ocm.ClusterInput) (*ocm.Cluster, error)
-	GetCluster(ctx context.Context, id string) (*ocm.Cluster, error)
-	ListClusters(ctx context.Context) []ocm.Cluster
-	DeleteCluster(ctx context.Context, id string) error
-	Kubeconfig(id string) ([]byte, error)
-}
-
-// Handler serves the OCM REST API against a Backend.
+// Handler serves the OCM REST API against an OCM driver. In production it is the
+// provider's *ocm.API, so every cluster call runs the interceptors.
 type Handler struct {
-	be Backend
+	be ocmdriver.OCM
 }
 
 // New returns an OCM handler backed by be.
-func New(be Backend) *Handler {
+func New(be ocmdriver.OCM) *Handler {
 	return &Handler{be: be}
 }
 
-// Matches returns true for OCM cluster-management and SSO token paths.
-func (*Handler) Matches(r *http.Request) bool {
-	p := r.URL.Path
-
-	return strings.HasPrefix(p, clustersMgmtRoot) || strings.HasPrefix(p, accountsMgmtRoot) ||
-		(strings.HasPrefix(p, "/auth/realms/") && strings.HasSuffix(p, tokenSuffix))
+// Routes declares the OCM cluster and account management areas and the SSO
+// token endpoint of every realm.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocmrest.OCM, []server.Route{
+		{Service: routeService, Match: server.Match{PathPrefix: clustersMgmtRoot}},
+		{Service: routeService, Match: server.Match{PathPrefix: accountsMgmtRoot}},
+		{Service: routeService, Match: server.Match{Template: "/auth/realms/{realm}" + tokenSuffix}},
+	})
 }
+
+// routeService is the service name of the OCM routes.
+const routeService = "ocm"
 
 // ServeHTTP routes the request by path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -157,7 +158,9 @@ func (m *Mock) ListSASRules(_ context.Context, resourceKey string) (map[string]d
 }
 
 // DeleteSASRule removes a Shared Access authorization rule.
-func (m *Mock) DeleteSASRule(_ context.Context, resourceKey, ruleName string) error {
+func (m *Mock) DeleteSASRule(ctx context.Context, resourceKey, ruleName string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, containers.ChildID(m.armID(resourceKey), "authorizationRules", ruleName))
+
 	if !m.sasRules.Delete(sasRuleKey(resourceKey, ruleName)) {
 		return errors.Newf(errors.NotFound, "authorization rule %q not found", ruleName)
 	}
@@ -233,7 +236,7 @@ func (m *Mock) GetPnsCredentials(_ context.Context, hubKey string) (string, erro
 // --- data-plane device registrations ---
 
 // CreateRegistration stores a new device registration under the hub, assigning
-// a registration id and ETag.
+// a registration id and ETag and stamping the write time.
 func (m *Mock) CreateRegistration(
 	_ context.Context, hubKey string, reg driver.AzureRegistration,
 ) (driver.AzureRegistration, error) {
@@ -242,6 +245,7 @@ func (m *Mock) CreateRegistration(
 	}
 
 	reg.ETag = "1"
+	reg.Updated = m.opts.Clock.Now().UTC()
 	m.registrations.Set(regKey(hubKey, reg.RegistrationID), reg)
 
 	return reg, nil

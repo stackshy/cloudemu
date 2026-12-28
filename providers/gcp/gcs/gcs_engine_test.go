@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,7 +112,7 @@ func TestStorageEnginePutGetRoundTrip(t *testing.T) {
 	require.True(t, ok)
 	obj, ok := bkt.objects.Get("k1")
 	require.True(t, ok)
-	assert.Nil(t, obj.Data)
+	assert.Zero(t, obj.Data.Len())
 	assert.Equal(t, int64(len(body)), obj.Size)
 
 	got, err := m.GetObject(ctx, "bucket1", "k1")
@@ -154,7 +156,7 @@ func TestStorageEngineCopyRoutesBytes(t *testing.T) {
 	bkt, _ := m.buckets.Get("bucket1")
 	dst, ok := bkt.objects.Get("dst")
 	require.True(t, ok)
-	assert.Nil(t, dst.Data)
+	assert.Zero(t, dst.Data.Len())
 	assert.Equal(t, int64(len(body)), dst.Size)
 
 	got, err := m.GetObject(ctx, "bucket1", "dst")
@@ -199,10 +201,47 @@ func TestStorageEngineMultipartRoutesBytes(t *testing.T) {
 	bkt, _ := m.buckets.Get("bucket1")
 	obj, ok := bkt.objects.Get("big")
 	require.True(t, ok)
-	assert.Nil(t, obj.Data)
+	assert.Zero(t, obj.Data.Len())
 	assert.Equal(t, int64(len(want)), obj.Size)
 
 	got, err := m.GetObject(ctx, "bucket1", "big")
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Data)
+}
+
+// TestStorageRefNamespaceNamesTheProject stores objects of two projects on one
+// engine: a bucket's bytes are under the project that owns it, also when a
+// request names another project than the provider's own.
+func TestStorageRefNamespaceNamesTheProject(t *testing.T) {
+	ctx := t.Context()
+	eng := new(enginetest.Recorder).Storage()
+
+	put := func(ctx context.Context, m *Mock, bucket, body string) {
+		require.NoError(t, m.CreateBucket(ctx, bucket))
+		require.NoError(t, m.PutObject(ctx, bucket, "k", []byte(body), "text/plain", nil))
+	}
+
+	a := New(config.NewOptions(config.WithProjectID("project-a"), config.WithStorageEngine(eng)))
+	b := New(config.NewOptions(config.WithProjectID("project-b"), config.WithStorageEngine(eng)))
+
+	put(ctx, a, "shared", "a")
+	put(scope.WithProject(ctx, "project-c"), a, "other", "c")
+	put(ctx, b, "shared", "b")
+
+	require.NoError(t, a.CopyObject(ctx, "other", "copy", driver.CopySource{Bucket: "shared", Key: "k"}))
+
+	assert.ElementsMatch(t, []config.StorageRef{
+		{Namespace: "gcp/gcs/project-a", Bucket: "shared", Key: "k"},
+		{Namespace: "gcp/gcs/project-b", Bucket: "shared", Key: "k"},
+		{Namespace: "gcp/gcs/project-c", Bucket: "other", Key: "k"},
+		{Namespace: "gcp/gcs/project-c", Bucket: "other", Key: "copy"},
+	}, eng.Refs())
+
+	require.NoError(t, b.DeleteObject(ctx, "shared", "k"))
+
+	for bucket, key := range map[string]string{"shared": "k", "other": "copy"} {
+		obj, err := a.GetObject(ctx, bucket, key)
+		require.NoError(t, err)
+		assert.Equal(t, "a", string(obj.Data))
+	}
 }

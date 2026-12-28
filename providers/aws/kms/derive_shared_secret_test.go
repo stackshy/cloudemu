@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -215,7 +217,7 @@ func TestKeyAgreementKeySurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := src.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

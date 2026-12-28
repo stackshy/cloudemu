@@ -156,14 +156,6 @@ AzureProximityPlacementGroups is an optional Azure-only capability for
 | `ListProximityPlacementGroups` | ListProximityPlacementGroups lists the groups of a subscription, |
 | `PutProximityPlacementGroup` | PutProximityPlacementGroup creates or replaces the group. An unknown |
 
-### AzureResourceGroupPurger
-
-AzureResourceGroupPurger is an optional Azure-only capability that tears down
-
-| Operation | Description |
-| --- | --- |
-| `PurgeComputeResourceGroup` |  |
-
 ### AzureSSHKeyUpdater
 
 AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
@@ -229,6 +221,14 @@ ImageTagUpdater is an optional capability for replacing the tag set of an
 | --- | --- |
 | `UpdateImageTags` |  |
 
+### InstanceResolver
+
+InstanceResolver is an optional capability: finding an instance by any id
+
+| Operation | Description |
+| --- | --- |
+| `ResolveInstance` | ResolveInstance returns the driver id of the instance ref names, for use |
+
 ### KeyPairGenerator
 
 KeyPairGenerator is an optional Azure-only capability for the ARM
@@ -236,6 +236,22 @@ KeyPairGenerator is an optional Azure-only capability for the ARM
 | Operation | Description |
 | --- | --- |
 | `GenerateKeyPair` |  |
+
+### ScaleSets
+
+ScaleSets is an optional capability: Azure Virtual Machine Scale Sets and
+
+| Operation | Description |
+| --- | --- |
+| `CreateScaleSet` | CreateScaleSet stores a scale set, defaulting the fields Azure fills in. |
+| `DeleteScaleSet` | DeleteScaleSet deletes a scale set and its instances. |
+| `DeleteScaleSetVM` | DeleteScaleSetVM removes one instance and lowers the capacity by one. |
+| `GetScaleSetVM` | GetScaleSetVM returns one instance. |
+| `ListScaleSetVMs` | ListScaleSetVMs returns the instances of a scale set. |
+| `ListScaleSets` | ListScaleSets returns every scale set. |
+| `PowerScaleSet` | PowerScaleSet runs a power action on the named instances, or on all when none is named. |
+| `PowerScaleSetVM` | PowerScaleSetVM runs a power action on one instance. |
+| `UpdateScaleSet` | UpdateScaleSet changes only the fields the patch sets. |
 
 ## Not in scope
 

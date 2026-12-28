@@ -4,11 +4,13 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,47 +29,40 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
-// k8sRows are the Kubernetes and OpenShift state round-trip rows (plan 6.1).
-// They trust the chain the Kubernetes listener presents, fetched again on
-// every call, because the serving CA changes on each start until WS1-P15a.
-// For the same reason no row compares the advertised cluster CA: that is
-// S96a-d.
+// k8sRows are the Kubernetes and OpenShift state round-trip rows.
+// They trust the CA the cluster advertises, and the OpenShift rows the one it
+// advertised before the round trip. The cluster-ca rows (S96a-d) compare it.
 func k8sRows() []servetest.Case {
 	awsK8s := []servetest.Cloud{servetest.AWS, servetest.K8s}
 
-	return []servetest.Case{
+	return append(clusterCARows(), []servetest.Case{
 		{Name: "aws/eks/cluster+configmap", Clouds: awsK8s, Create: eksConfigMapCreate, Read: eksConfigMapRead, Want: eksConfigMapWant()},
 		{Name: "k8s/deployment", Clouds: awsK8s, Create: deploymentCreate, Read: deploymentRead, Want: deploymentWant()},
+		{
+			Name: "k8s/cluster-token", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: clusterTokenCreate,
+			Read: clusterTokenRead, Want: servetest.Observed{"token.issued": "true"},
+		},
 		{Name: "openshift/rosa-dataplane", Clouds: awsK8s, Create: rosaCreate, Read: openshiftRead, Want: openshiftWant()},
 		{
 			Name: "openshift/aro-dataplane", Clouds: []servetest.Cloud{servetest.Azure, servetest.K8s}, Create: aroCreate, Read: openshiftRead,
 			Want: openshiftWant(),
 		},
-	}
+	}...)
 }
 
-// k8sConfig is a client-go config for a cluster endpoint on the Kubernetes
-// listener that trusts the chain the listener presents now.
-func k8sConfig(ctx context.Context, inst *servetest.Instance, endpoint, token string) (*rest.Config, error) {
-	ca, err := inst.K8sPresentedCA(ctx)
+// eksConfig is a client-go config with what DescribeCluster advertises: the
+// endpoint and the CA.
+func eksConfig(cl *ekstypes.Cluster) (*rest.Config, error) {
+	ca, err := base64.StdEncoding.DecodeString(aws.ToString(cl.CertificateAuthority.Data))
 	if err != nil {
 		return nil, err
 	}
 
-	return sdkconfig.K8s(endpoint, ca, token), nil
+	return sdkconfig.K8s(aws.ToString(cl.Endpoint), ca, ""), nil
 }
 
-func k8sClientset(ctx context.Context, inst *servetest.Instance, endpoint, token string) (*kubernetes.Clientset, error) {
-	cfg, err := k8sConfig(ctx, inst, endpoint, token)
-	if err != nil {
-		return nil, err
-	}
-
-	return kubernetes.NewForConfig(cfg)
-}
-
-// eksCluster creates an EKS cluster and returns its data-plane endpoint.
-func eksCluster(ctx context.Context, inst *servetest.Instance, name string) (string, error) {
+// eksCluster creates an EKS cluster and returns the config of its data plane.
+func eksCluster(ctx context.Context, inst *servetest.Instance, name string) (*rest.Config, error) {
 	c := awsEKS(inst)
 
 	if _, err := c.CreateCluster(ctx, &awseks.CreateClusterInput{
@@ -75,20 +70,20 @@ func eksCluster(ctx context.Context, inst *servetest.Instance, name string) (str
 		ResourcesVpcConfig: &ekstypes.VpcConfigRequest{SubnetIds: []string{"subnet-a", "subnet-b"}},
 		Tags:               map[string]string{"env": "prod"},
 	}); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	out, err := c.DescribeCluster(ctx, &awseks.DescribeClusterInput{Name: aws.String(name)})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	return aws.ToString(out.Cluster.Endpoint), nil
+	return eksConfig(out.Cluster)
 }
 
-// eksEndpoint describes the cluster again: a round trip keeps its endpoint,
+// eksDescribe describes the cluster again: a round trip keeps its endpoint,
 // and ErrNotFound means the cluster is gone.
-func eksEndpoint(ctx context.Context, inst *servetest.Instance, name string) (*ekstypes.Cluster, error) {
+func eksDescribe(ctx context.Context, inst *servetest.Instance, name string) (*ekstypes.Cluster, error) {
 	out, err := awsEKS(inst).DescribeCluster(ctx, &awseks.DescribeClusterInput{Name: aws.String(name)})
 	if err != nil {
 		return nil, notFound(err, "ResourceNotFoundException")
@@ -98,17 +93,42 @@ func eksEndpoint(ctx context.Context, inst *servetest.Instance, name string) (*e
 }
 
 const (
+	tokenGroup   = "rt-token-rg"
+	tokenCluster = "rt-token-aks"
+)
+
+func clusterTokenCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
+	c, err := aksCluster(ctx, e.Inst, tokenGroup, tokenCluster)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Ref{"token": c.token}, nil
+}
+
+// clusterTokenRead fetches the admin kubeconfig again: a kubeconfig handed out
+// before the round trip must carry the token the cluster still has.
+func clusterTokenRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	c, err := aksAdminCredential(ctx, e.Inst, tokenGroup, tokenCluster)
+	if err != nil {
+		return nil, err
+	}
+
+	return servetest.Observed{"token.issued": strconv.FormatBool(c.token != "" && c.token == r["token"])}, nil
+}
+
+const (
 	s06Cluster   = "rt-eks"
 	s06ConfigMap = "rt-config"
 )
 
 func eksConfigMapCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	endpoint, err := eksCluster(ctx, e.Inst, s06Cluster)
+	cfg, err := eksCluster(ctx, e.Inst, s06Cluster)
 	if err != nil {
 		return nil, err
 	}
 
-	cs, err := k8sClientset(ctx, e.Inst, endpoint, "")
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -138,12 +158,17 @@ func eksConfigMapWant() servetest.Observed {
 }
 
 func eksConfigMapRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
-	cl, err := eksEndpoint(ctx, e.Inst, r["cluster"])
+	cl, err := eksDescribe(ctx, e.Inst, r["cluster"])
 	if err != nil {
 		return nil, err
 	}
 
-	cs, err := k8sClientset(ctx, e.Inst, aws.ToString(cl.Endpoint), "")
+	cfg, err := eksConfig(cl)
+	if err != nil {
+		return nil, err
+	}
+
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +179,7 @@ func eksConfigMapRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 	}
 
 	obs := servetest.Observed{}
-	if err := observe(obs, "cluster", cl, "CertificateAuthority"); err != nil {
+	if err := observe(obs, "cluster", cl); err != nil {
 		return nil, err
 	}
 
@@ -171,12 +196,12 @@ const (
 )
 
 func deploymentCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
-	endpoint, err := eksCluster(ctx, e.Inst, s95Cluster)
+	cfg, err := eksCluster(ctx, e.Inst, s95Cluster)
 	if err != nil {
 		return nil, err
 	}
 
-	cs, err := k8sClientset(ctx, e.Inst, endpoint, "")
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -251,12 +276,17 @@ func waitRunningPods(ctx context.Context, cs *kubernetes.Clientset) error {
 // Endpoints. The Pods and the Endpoints must come back as they were, not be
 // made again from scratch.
 func deploymentRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
-	cl, err := eksEndpoint(ctx, e.Inst, r["cluster"])
+	cl, err := eksDescribe(ctx, e.Inst, r["cluster"])
 	if err != nil {
 		return nil, err
 	}
 
-	cs, err := k8sClientset(ctx, e.Inst, aws.ToString(cl.Endpoint), "")
+	cfg, err := eksConfig(cl)
+	if err != nil {
+		return nil, err
+	}
+
+	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +378,7 @@ func rosaCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	return openshiftObjects(ctx, e.Inst, []byte(creds.Kubeconfig))
+	return openshiftObjects(ctx, []byte(creds.Kubeconfig))
 }
 
 // openshiftWant is what rosaCreate and aroCreate wrote, as openshiftRead
@@ -399,20 +429,22 @@ func aroCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 		return nil, err
 	}
 
-	return openshiftObjects(ctx, e.Inst, creds.Kubeconfig)
+	return openshiftObjects(ctx, creds.Kubeconfig)
 }
 
 // openshiftObjects creates a project through a ProjectRequest and a Route in
 // it with the kubeconfig's bearer token, then logs in through the cluster's
 // OAuth server the way `oc login` does. The ref keeps the OAuth token, so the
 // reads after the round trip prove it still works.
-func openshiftObjects(ctx context.Context, inst *servetest.Instance, kubeconfig []byte) (servetest.Ref, error) {
-	server, token, err := kubeconfigTarget(kubeconfig)
+func openshiftObjects(ctx context.Context, kubeconfig []byte) (servetest.Ref, error) {
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeconfig)
 	if err != nil {
 		return nil, err
 	}
 
-	hc, err := openshiftHTTP(ctx, inst, server, token)
+	server := cfg.Host
+
+	hc, err := rest.HTTPClientFor(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +466,7 @@ func openshiftObjects(ctx context.Context, inst *servetest.Instance, kubeconfig 
 		return nil, err
 	}
 
-	return servetest.Ref{"server": server, "token": oauth}, nil
+	return servetest.Ref{"server": server, "token": oauth, "ca": base64.StdEncoding.EncodeToString(cfg.CAData)}, nil
 }
 
 // openshiftLogin runs the challenging-client implicit flow of `oc login -u
@@ -473,36 +505,16 @@ func openshiftLogin(ctx context.Context, hc *http.Client, server string) (string
 	return frag.Get("access_token"), nil
 }
 
-func kubeconfigTarget(kubeconfig []byte) (server, token string, err error) {
-	cfg, err := clientcmd.Load(kubeconfig)
-	if err != nil {
-		return "", "", err
-	}
-
-	ctx := cfg.Contexts[cfg.CurrentContext]
-	if ctx == nil || cfg.Clusters[ctx.Cluster] == nil || cfg.AuthInfos[ctx.AuthInfo] == nil {
-		return "", "", fmt.Errorf("%w: kubeconfig has no usable current context", errMismatch)
-	}
-
-	return cfg.Clusters[ctx.Cluster].Server, cfg.AuthInfos[ctx.AuthInfo].Token, nil
-}
-
-// openshiftHTTP is an HTTP client for the cluster that trusts the presented
-// chain and sends the bearer token.
-func openshiftHTTP(ctx context.Context, inst *servetest.Instance, server, token string) (*http.Client, error) {
-	cfg, err := k8sConfig(ctx, inst, server, token)
+// openshiftRead checks, with the CA and the OAuth token from before the round trip,
+// that discovery still lists route.openshift.io, that the project and the
+// Route read back, and that the token still names the same user.
+func openshiftRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
+	ca, err := base64.StdEncoding.DecodeString(r["ca"])
 	if err != nil {
 		return nil, err
 	}
 
-	return rest.HTTPClientFor(cfg)
-}
-
-// openshiftRead checks, with the OAuth token from before the round trip,
-// that discovery still lists route.openshift.io, that the project and the
-// Route read back, and that the token still names the same user.
-func openshiftRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
-	hc, err := openshiftHTTP(ctx, e.Inst, r["server"], r["token"])
+	hc, err := rest.HTTPClientFor(sdkconfig.K8s(r["server"], ca, r["token"]))
 	if err != nil {
 		return nil, err
 	}

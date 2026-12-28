@@ -20,9 +20,9 @@
 package mysqlflex
 
 import (
-	"context"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -56,20 +56,19 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// PurgeResourceGroup deletes every flexible server in the resource group, with
-// its child resources, backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
-}
-
-// Matches returns true for ARM Microsoft.DBforMySQL/flexibleServers paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM Microsoft.DBforMySQL/flexibleServers paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && rp.ResourceType == resourceFlexServers
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceFlexServers)
 }
 
 // ServeHTTP routes the request based on path shape and method.

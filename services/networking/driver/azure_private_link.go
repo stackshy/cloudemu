@@ -49,6 +49,9 @@ type AzurePrivateEndpoint struct {
 type AzurePrivateDNSZoneConfig struct {
 	Name             string
 	PrivateDNSZoneID string
+	// RecordSets are the endpoint's records in the zone. They are computed when
+	// a zone group is read and ignored on write.
+	RecordSets []AzurePrivateDNSRecordSet `json:",omitempty"`
 }
 
 // AzurePrivateDNSZoneGroup is one Microsoft.Network/privateEndpoints/
@@ -63,12 +66,16 @@ type AzurePrivateDNSZoneGroup struct {
 // method returns NotFound when the endpoint does not exist.
 type AzurePrivateDNSZoneGroups interface {
 	// PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint,
-	// reporting whether it was created.
+	// reporting whether it was created, and writes the endpoint's A record into
+	// each of its zones. A zone that does not exist is refused with the reason
+	// AzureCodeInvalidResourceReference; a record that cannot be written leaves
+	// the old group in place.
 	PutAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint string,
 		group AzurePrivateDNSZoneGroup) (stored AzurePrivateDNSZoneGroup, created bool, err error)
 	// GetAzurePrivateDNSZoneGroup returns one group, or NotFound.
 	GetAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) (AzurePrivateDNSZoneGroup, error)
-	// DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound.
+	// DeleteAzurePrivateDNSZoneGroup removes one group and its records, or
+	// returns NotFound.
 	DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error
 	// ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order.
 	ListAzurePrivateDNSZoneGroups(ctx context.Context, resourceGroup, endpoint string) ([]AzurePrivateDNSZoneGroup, error)
@@ -107,7 +114,8 @@ type AzurePrivateLink interface {
 	PutAzurePrivateEndpoint(ctx context.Context, pe AzurePrivateEndpoint) AzurePrivateEndpoint
 	// GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name).
 	GetAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) (AzurePrivateEndpoint, bool)
-	// DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
+	// DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS
+	// zone groups wrote, reporting whether it existed.
 	DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool
 	// ListAzurePrivateEndpoints returns the endpoints in a resource group, or all
 	// when resourceGroup is empty, ordered by key.

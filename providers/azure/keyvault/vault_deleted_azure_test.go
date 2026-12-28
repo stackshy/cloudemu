@@ -7,6 +7,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -139,7 +142,7 @@ func TestDeletedVaultsSurviveSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteVault(ctx, "kv"))
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	m2, _ := newClockedMock()
@@ -184,7 +187,7 @@ func TestSnapshotKeepsCertificates(t *testing.T) {
 	created, err := m.CreateCertificate(ctx, "kv", "cert", createParams())
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	m2, _ := newClockedMock()
@@ -223,7 +226,7 @@ func TestPurgeResourceGroupSoftDeletesVaults(t *testing.T) {
 
 	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
 	require.NoError(t, err)
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg"}))
 
 	_, err = m.GetVault(ctx, "kv")
 	assert.True(t, errors.IsNotFound(err))

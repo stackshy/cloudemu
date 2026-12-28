@@ -2,17 +2,13 @@ package memorystore_test
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
 	redis "google.golang.org/api/redis/v1"
-
-	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/server/gcp/memorystore"
 )
 
 func TestSDKMemorystoreListFilter(t *testing.T) {
@@ -57,38 +53,30 @@ func TestSDKMemorystoreListFilter(t *testing.T) {
 	assertHTTPCode(t, err, http.StatusBadRequest)
 }
 
-// TestStandaloneOperationPoll covers a handler served on its own, which
-// answers polls of its operations itself.
-func TestStandaloneOperationPoll(t *testing.T) {
-	ts := httptest.NewServer(memorystore.New(cloudemu.NewGCP().Memorystore))
-	t.Cleanup(ts.Close)
+// TestUnknownOperationIs404: the shared registry answers the poll of the
+// operation a create returned, and a name no call was given is 404 NOT_FOUND.
+func TestUnknownOperationIs404(t *testing.T) {
+	svc := newRedisService(t)
 
-	resp, err := http.Get(ts.URL + "/v1/" + parent() + "/operations/op-1")
+	op, err := svc.Projects.Locations.Instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("polled").Context(t.Context()).Do()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	defer resp.Body.Close()
-
-	var op struct {
-		Name string `json:"name"`
-		Done bool   `json:"done"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&op); err != nil || !op.Done || !strings.HasSuffix(op.Name, "/operations/op-1") {
-		t.Errorf("poll = %+v, %v", op, err)
-	}
-
-	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/v1/"+parent()+"/operations/op-1", nil)
-
-	put, err := http.DefaultClient.Do(req)
+	polled, err := svc.Projects.Locations.Operations.Get(op.Name).Context(t.Context()).Do()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	put.Body.Close()
+	if !polled.Done || polled.Name != op.Name || len(polled.Response) == 0 {
+		t.Errorf("poll = %+v, want %s done with its response", polled, op.Name)
+	}
 
-	if put.StatusCode != http.StatusBadRequest {
-		t.Errorf("PUT operation = %d, want 400", put.StatusCode)
+	_, err = svc.Projects.Locations.Operations.Get(parent() + "/operations/never-created").Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Body, `"status":"NOT_FOUND"`) {
+		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }

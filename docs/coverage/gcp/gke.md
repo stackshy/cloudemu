@@ -3,11 +3,12 @@
 
 provider-native `gke` wire service (GCP-only) · no portable driver · [GCP index](./README.md)
 
-## Operations (32)
+## Operations (36)
 
 | Operation | Description |
 | --- | --- |
 | `CancelOperation` |  |
+| `ClusterCA` |  |
 | `CompleteIPRotation` |  |
 | `CreateCluster` |  |
 | `CreateNodePool` |  |
@@ -17,10 +18,13 @@ provider-native `gke` wire service (GCP-only) · no portable driver · [GCP inde
 | `GetCluster` |  |
 | `GetNodePool` |  |
 | `GetOperation` |  |
+| `HasClusterNamed` |  |
+| `HasClusters` |  |
 | `HasOperation` |  |
 | `ListClusters` |  |
 | `ListNodePools` |  |
 | `ListOperations` |  |
+| `OwnsCluster` |  |
 | `RollbackNodePool` |  |
 | `SetAddons` |  |
 | `SetClusterLogging` |  |

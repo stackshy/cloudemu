@@ -144,25 +144,14 @@ func writeService(w http.ResponseWriter, res *msdriver.Resource) {
 
 // writeResourceOperation writes a completed operation carrying the service as its
 // Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *msdriver.Operation, res *msdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, op *msdriver.Operation, res *msdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
 		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
 }
 
 // putJSON marshals val and stores it under key in m.

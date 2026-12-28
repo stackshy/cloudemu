@@ -123,6 +123,8 @@ func advancedKindSchema(kind string) (resourceKind, bool) {
 }
 
 // CreateEventarcResource validates and stores a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -312,6 +314,8 @@ func (m *Mock) ListEventarcResources(_ context.Context, ref driver.EventarcRef) 
 }
 
 // UpdateEventarcResource applies a field-masked update.
+//
+//cloudemu:operation lro
 func (m *Mock) UpdateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, mask []string, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -332,12 +336,13 @@ func (m *Mock) UpdateEventarcResource(
 		return nil, err
 	}
 
-	updated := *cur
-	updated.Spec = cloneSpec(cur.Spec)
-
-	if err := applyMask(&schema, updated.Spec, spec, mask); err != nil {
+	merged := cloneSpec(cur.Spec)
+	if err := applyMask(&schema, merged, spec, mask); err != nil {
 		return nil, err
 	}
+
+	updated := *cur
+	updated.Spec = merged
 
 	if err := checkRequired(&schema, updated.Spec); err != nil {
 		return nil, err
@@ -402,6 +407,8 @@ func applyMask(schema *resourceKind, dst, src map[string]any, mask []string) err
 }
 
 // DeleteEventarcResource removes a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteEventarcResource(
 	_ context.Context, ref driver.EventarcRef, etag string, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -414,7 +421,7 @@ func (m *Mock) DeleteEventarcResource(
 	}
 
 	if etag != "" && etag != res.Etag {
-		return nil, errors.Newf(errors.FailedPrecondition, "etag mismatch for '%s'", ref.Name())
+		return nil, errors.Newf(errors.Aborted, "etag mismatch for '%s'", ref.Name())
 	}
 
 	if !validateOnly {
@@ -433,12 +440,13 @@ func (m *Mock) DeleteEventarcResource(
 // publicResource copies res without the input-only activation token a
 // connection was created with.
 func publicResource(res *driver.EventarcResource) *driver.EventarcResource {
-	out := *res
-	out.Spec = cloneSpec(res.Spec)
-
+	spec := cloneSpec(res.Spec)
 	if res.Ref.Kind == driver.EventarcChannelConnection {
-		delete(out.Spec, fieldActivationToken)
+		delete(spec, fieldActivationToken)
 	}
+
+	out := *res
+	out.Spec = spec
 
 	return &out
 }

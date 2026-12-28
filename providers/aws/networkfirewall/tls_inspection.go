@@ -99,12 +99,20 @@ func (m *Mock) UpdateTLSInspectionConfiguration(
 		return nil, err
 	}
 
-	t.Description = cfg.Description
-	t.Configuration = cloneRawJSON(cfg.Configuration)
-	t.LastModified = m.now()
-	t.UpdateToken = newToken()
+	var out *nfdriver.TLSInspectionConfig
 
-	return m.outTLS(t), nil
+	_, _ = m.tlsConfigs.Mutate(t.Name, func(p **nfdriver.TLSInspectionConfig) error {
+		t := *p
+		t.Description = cfg.Description
+		t.Configuration = cloneRawJSON(cfg.Configuration)
+		t.LastModified = m.now()
+		t.UpdateToken = newToken()
+		out = m.outTLS(t)
+
+		return nil
+	})
+
+	return out, nil
 }
 
 func (m *Mock) DeleteTLSInspectionConfiguration(_ context.Context, name, arn string) (*nfdriver.TLSInspectionConfig, error) {
@@ -134,7 +142,7 @@ func (m *Mock) ListTLSInspectionConfigurations(
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	items, next, err := paginate(m.tlsConfigs.SortedValues(), opts)
+	items, next, err := listStore(m.tlsConfigs, opts, nil)
 	if err != nil {
 		return nil, "", err
 	}

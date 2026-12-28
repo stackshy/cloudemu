@@ -11,21 +11,14 @@ import (
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// layerContentInput is the deployment package in a PublishLayerVersion body.
-// The AWS SDK sends the zip as base64 in ZipFile, which Go unmarshals into
-// []byte. S3-sourced content is accepted but not fetched.
-type layerContentInput struct {
-	ZipFile []byte `json:"ZipFile"`
-}
-
 // publishLayerVersionRequest is the body of PublishLayerVersion
 // (POST .../layers/{name}/versions).
 type publishLayerVersionRequest struct {
-	Description             string             `json:"Description"`
-	Content                 *layerContentInput `json:"Content"`
-	CompatibleRuntimes      []string           `json:"CompatibleRuntimes"`
-	CompatibleArchitectures []string           `json:"CompatibleArchitectures"`
-	LicenseInfo             string             `json:"LicenseInfo"`
+	Description             string        `json:"Description"`
+	Content                 *functionCode `json:"Content"`
+	CompatibleRuntimes      []string      `json:"CompatibleRuntimes"`
+	CompatibleArchitectures []string      `json:"CompatibleArchitectures"`
+	LicenseInfo             string        `json:"LicenseInfo"`
 }
 
 // layerContentOutput is the LayerVersionContentOutput shape.
@@ -83,10 +76,10 @@ func layerARN(lv *sdrv.LayerVersion) string {
 	return strings.TrimSuffix(lv.ARN, ":"+strconv.Itoa(lv.Version))
 }
 
-func toLayerVersionResponse(lv *sdrv.LayerVersion) layerVersionResponse {
+func toLayerVersionResponse(r *http.Request, lv *sdrv.LayerVersion) layerVersionResponse {
 	return layerVersionResponse{
 		Content: &layerContentOutput{
-			Location:   "https://cloudemu-mock/layers/" + lv.Name + "/" + strconv.Itoa(lv.Version),
+			Location:   layerLocationURL(r, &lv.Location),
 			CodeSha256: lv.ContentSHA256,
 			CodeSize:   lv.ContentSize,
 		},
@@ -214,15 +207,19 @@ func (h *Handler) publishLayerVersion(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
+	content, err := h.resolveCode(r.Context(), req.Content)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := sdrv.LayerConfig{
 		Name:                    name,
+		Content:                 content,
 		Description:             req.Description,
 		CompatibleRuntimes:      req.CompatibleRuntimes,
 		CompatibleArchitectures: req.CompatibleArchitectures,
 		LicenseInfo:             req.LicenseInfo,
-	}
-	if req.Content != nil {
-		cfg.Content = req.Content.ZipFile
 	}
 
 	lv, err := h.fn.PublishLayerVersion(r.Context(), cfg)
@@ -231,7 +228,7 @@ func (h *Handler) publishLayerVersion(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, toLayerVersionResponse(lv))
+	writeJSON(w, http.StatusCreated, toLayerVersionResponse(r, lv))
 }
 
 // listLayerVersions handles GET .../layers/{name}/versions (ListLayerVersions),
@@ -306,7 +303,7 @@ func (h *Handler) serveLayerVersion(w http.ResponseWriter, r *http.Request, op o
 			return
 		}
 
-		writeJSON(w, http.StatusOK, toLayerVersionResponse(lv))
+		writeJSON(w, http.StatusOK, toLayerVersionResponse(r, lv))
 	case opDeleteLayerVersion:
 		if derr := h.fn.DeleteLayerVersion(r.Context(), name, version); derr != nil {
 			writeErr(w, derr)
@@ -338,7 +335,7 @@ func parseLayerVersionNumber(w http.ResponseWriter, versionStr string) (version 
 func (h *Handler) getLayerVersionByArn(w http.ResponseWriter, r *http.Request) {
 	arn := r.URL.Query().Get("Arn")
 
-	name, version, ok := parseLayerARN(arn)
+	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", "invalid layer version ARN")
 		return
@@ -350,7 +347,7 @@ func (h *Handler) getLayerVersionByArn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toLayerVersionResponse(lv))
+	writeJSON(w, http.StatusOK, toLayerVersionResponse(r, lv))
 }
 
 // listLayers handles GET /2018-10-31/layers (ListLayers), returning the latest

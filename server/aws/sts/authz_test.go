@@ -12,6 +12,9 @@ import (
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
+// formContentType is the content type of a query-protocol form body.
+const formContentType = "application/x-www-form-urlencoded"
+
 func TestIAMChecks(t *testing.T) {
 	cloud := cloudemu.NewAWS()
 	if _, err := cloud.IAM.CreateRole(context.Background(), iamdriver.RoleConfig{
@@ -20,7 +23,7 @@ func TestIAMChecks(t *testing.T) {
 		t.Fatalf("CreateRole: %v", err)
 	}
 
-	h := New("123456789012", "us-east-1", cloud.IAM)
+	h := New("123456789012", "us-east-1", cloud.IAM, cloud.STS)
 	role := "arn:aws:iam::123456789012:role/team/deploy"
 	other := "arn:aws:iam::999999999999:role/other/deploy"
 	missing := "arn:aws:iam::123456789012:role/missing"
@@ -83,7 +86,7 @@ func TestIAMChecks(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRole&RoleArn="+role))
 	r.Header.Set("Content-Type", formContentType)
 
-	if got, _ := New("", "", nil).IAMChecks(r, awsauthz.Scope{}); len(got) != 1 || got[0].Resource != "" {
+	if got, _ := New("", "", nil, nil).IAMChecks(r, awsauthz.Scope{}); len(got) != 1 || got[0].Resource != "" {
 		t.Errorf("no IAM: got %+v, want an unknown resource", got)
 	}
 }

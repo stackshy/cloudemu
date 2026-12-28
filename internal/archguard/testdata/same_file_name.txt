@@ -212,7 +212,6 @@ providers/aws/eks/auth_mode.go	drift	-	predates the rule; docs/STRUCTURE.md sect
 providers/aws/eks/node_access_entries.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/eks/nodegroup_nodes.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/eks/subnet_resolver.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/aws/eks/tls.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/cluster_settings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/describe_helper.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/elasticache/metrics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -284,7 +283,6 @@ providers/aws/kendra/children.go	drift	-	predates the rule; docs/STRUCTURE.md se
 providers/aws/kendra/experience.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/faq.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/featured.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/aws/kendra/index.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/metrics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/source_file.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/aws/kendra/suggestions.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -549,7 +547,6 @@ providers/azure/managedcassandra/snapshot.go	drift	-	predates the rule; docs/STR
 providers/azure/managedgrafana/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managedidentity/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managedlustre/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/managementlocks/atscope.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/managementlocks/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/mongocluster/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/monitor/actiongroups.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -567,7 +564,6 @@ providers/azure/privatedns/snapshot.go	drift	-	predates the rule; docs/STRUCTURE
 providers/azure/purview/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/recoveryservices/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/redisenterprise/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/rgstore/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/rpregistration/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/search/control_keys.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/search/dataplane_more.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -586,11 +582,9 @@ providers/azure/tagsatscope/snapshot.go	drift	-	predates the rule; docs/STRUCTUR
 providers/azure/virtualmachines/asg.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/availability_sets.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/capacity_reservations.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/virtualmachines/clone_gen.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/dedicated_hosts.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_encryption_sets.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/disk_validate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/azure/virtualmachines/nic_attacher.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/proximity_placement_groups.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/scaleset.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/azure/virtualmachines/snapshot.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -618,7 +612,6 @@ providers/gcp/clouddns/health_check.go	drift	-	predates the rule; docs/STRUCTURE
 providers/gcp/clouddns/record_rules.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/aliases.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/concurrency.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/cloudfunctions/documents.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/esm.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/execlogs.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudfunctions/functions.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -635,7 +628,6 @@ providers/gcp/cloudrun/secrets.go	drift	-	predates the rule; docs/STRUCTURE.md s
 providers/gcp/cloudtasks/defaults.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/cloudtasks/patch.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/asg.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/compute/clone_gen.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/gce.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/instancetemplate.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/compute/project_settings.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -658,7 +650,6 @@ providers/gcp/gke/cluster_verbs.go	drift	-	predates the rule; docs/STRUCTURE.md 
 providers/gcp/gke/node_config.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/nodepool_fields.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/nodepool_nodes.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/gke/snapshot_compat.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/gke/validation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/iam/catalog/roles.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/kms/crypto.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -675,8 +666,6 @@ providers/gcp/loadbalancer/ssl_certificates.go	drift	-	predates the rule; docs/S
 providers/gcp/loadbalancer/ssl_policies.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/loadbalancer/target_proxies.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/managedkafka/topics.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/memorystore/instance.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/memorystore/legacy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/memorystore/redisconfig.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alarm_evaluation.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/monitoring/alert_policy.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
@@ -692,7 +681,6 @@ providers/gcp/monitoring/uptime_check.go	drift	-	predates the rule; docs/STRUCTU
 providers/gcp/privateca/authorities.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/privateca/certificates.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/privateca/pem.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
-providers/gcp/resourceiam/etag.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/resourceiam/members.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/scheduler/groc.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line
 providers/gcp/scheduler/groc_next.go	drift	-	predates the rule; docs/STRUCTURE.md section 7 brings it in line

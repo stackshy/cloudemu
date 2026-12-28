@@ -2,7 +2,6 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -14,17 +13,16 @@ const (
 	defaultGlueVersion       = "0.9"
 )
 
-// jobData is a job definition plus its own lock.
+// jobData is a job definition. Its maps are replaced on update, never edited
+// in place, so clones share them.
 type jobData struct {
-	job driver.Job
-	mu  sync.RWMutex
+	job driver.Job //clonegen:share
 }
 
-// jobRunData is a single job run plus its own lock. Runs are keyed
+// jobRunData is a single job run. Runs are keyed
 // "<jobName>/<runID>" so a job's runs share a stable prefix.
 type jobRunData struct {
 	run driver.JobRun
-	mu  sync.RWMutex
 }
 
 // CreateJob creates an ETL job definition, atomically, returning its name.
@@ -87,9 +85,6 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, err
 	}
 
-	jd.mu.RLock()
-	defer jd.mu.RUnlock()
-
 	out := copyJob(jd.job)
 
 	return &out, nil
@@ -99,21 +94,26 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateJob(_ context.Context, name string, j driver.Job) (string, error) {
-	jd, err := m.getJobData(name)
+	_, err := m.getJobData(name)
 	if err != nil {
 		return "", err
 	}
 
-	jd.mu.Lock()
-	defer jd.mu.Unlock()
+	var out string
 
-	created := jd.job.CreatedOn
-	jd.job = copyJob(j)
-	jd.job.Name = name
-	jd.job.CreatedOn = created
-	jd.job.LastModifiedOn = m.now()
+	err = edit(m.jobs, name, func(jd *jobData) error {
+		created := jd.job.CreatedOn
+		jd.job = copyJob(j)
+		jd.job.Name = name
+		jd.job.CreatedOn = created
+		jd.job.LastModifiedOn = m.now()
 
-	return name, nil
+		out = name
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteJob removes a job and its runs, returning its name.
@@ -147,9 +147,7 @@ func (m *Mock) GetJobs(_ context.Context, page driver.TablePagination) ([]driver
 			continue
 		}
 
-		jd.mu.RLock()
 		all = append(all, copyJob(jd.job))
-		jd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -197,11 +195,9 @@ func (m *Mock) StartJobRun(ctx context.Context, jobName string, args map[string]
 		return "", err
 	}
 
-	jd.mu.RLock()
 	timeout := jd.job.Timeout
 	workerType := jd.job.WorkerType
 	numWorkers := jd.job.NumberOfWorkers
-	jd.mu.RUnlock()
 
 	now := m.now()
 	runID := idgen.GenerateID("jr_")
@@ -232,9 +228,6 @@ func (m *Mock) GetJobRun(_ context.Context, jobName, runID string) (*driver.JobR
 		return nil, entityNotFound("JobRun not found: %s", runID)
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := copyJobRun(rd.run)
 
 	return &out, nil
@@ -264,9 +257,7 @@ func (m *Mock) GetJobRuns(
 			continue
 		}
 
-		rd.mu.RLock()
 		all = append(all, copyJobRun(rd.run))
-		rd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -300,9 +291,7 @@ func (m *Mock) BatchStopJobRun(
 			continue
 		}
 
-		rd.mu.RLock()
 		terminal := isTerminalJobRun(rd.run.JobRunState)
-		rd.mu.RUnlock()
 
 		if terminal {
 			errored = append(errored, driver.BatchError{
@@ -314,9 +303,11 @@ func (m *Mock) BatchStopJobRun(
 			continue
 		}
 
-		rd.mu.Lock()
-		rd.run.JobRunState = driver.JobRunStopped
-		rd.mu.Unlock()
+		_ = edit(m.jobRuns, nameKey(jobName, id), func(cur *jobRunData) error {
+			cur.run.JobRunState = driver.JobRunStopped
+
+			return nil
+		})
 
 		m.emitJobStateChange(ctx, jobName, id, driver.JobRunStopped)
 

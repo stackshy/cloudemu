@@ -43,14 +43,14 @@ package iam
 import (
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -65,20 +65,15 @@ const (
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
-	clock       config.Clock
-	systemKeyMu sync.Mutex // serializes first use of the Google-managed key
-	iam         iamdriver.IAM
-	tokens      *oauth.Store
-	policies    gcpiam.Store
-
-	// replaceMu serializes the read-modify-write updates of an account or role,
-	// so concurrent PATCHes do not lose a change or a revision bump.
-	replaceMu sync.Mutex
+	clock    config.Clock
+	iam      iamdriver.IAM
+	tokens   iamdriver.AccessTokens
+	policies gcpiam.Store
 }
 
-// New returns an IAM handler backed by drv.
-func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{iam: drv, clock: config.RealClock{}, policies: resourceiam.New()}
+// New returns an IAM handler backed by drv. clock checks JWT expiry.
+func New(drv iamdriver.IAM, clock config.Clock, opts ...Option) *Handler {
+	h := &Handler{iam: drv, clock: clock}
 
 	for _, opt := range opts {
 		opt(h)
@@ -101,8 +96,8 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches recognizes IAM resources and public keys addressed by account email.
-func (*Handler) Matches(r *http.Request) bool {
+// claims recognizes IAM resources and public keys addressed by account email.
+func (*Handler) claims(r *http.Request) bool {
 	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
@@ -125,6 +120,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return parts[1] == serviceAccountsSeg || parts[1] == rolesSeg
+}
+
+// Routes declares the roles, the service accounts and the public keys of an
+// account.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("iam", h.claims,
+		globalRolesPath+"/**",
+		queryGrantablePath,
+		queryTestablePath,
+		orgPathPrefix+"{organization}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+serviceAccountsSeg+"/**",
+		"/service_accounts/v1/**",
+		"/robot/v1/**",
+	))
 }
 
 // route is the parsed shape of an IAM URL after the /v1/projects/{p}/ prefix.
@@ -206,7 +216,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.project))
 
 	switch rt.kind {
 	case serviceAccountsSeg:
@@ -392,7 +402,7 @@ func roleScopeOf(roleName string) string {
 		return ""
 	}
 
-	return projectctx.FromPath(roleName)
+	return scope.FromPath(roleName)
 }
 
 // stripVerb drops a trailing ":method" from a path segment.

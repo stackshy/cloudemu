@@ -74,13 +74,13 @@ type putMetricStreamOutput struct {
 func (h *Handler) putMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in putMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -125,13 +125,13 @@ type getMetricStreamOutput struct {
 func (h *Handler) getMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in getMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -184,13 +184,13 @@ const listMetricStreamsPageSize = 500
 func (h *Handler) listMetricStreams(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in listMetricStreamsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -250,13 +250,13 @@ type deleteMetricStreamInput struct {
 func (h *Handler) deleteMetricStream(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in deleteMetricStreamInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -283,13 +283,13 @@ func (h *Handler) stopMetricStreams(w http.ResponseWriter, r *http.Request, body
 func (h *Handler) setMetricStreamsRunning(w http.ResponseWriter, r *http.Request, body []byte, running bool) {
 	store, ok := h.monitoring.(metricStreamStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "metric streams not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
 	}
 
 	var in metricStreamNamesInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -306,23 +306,6 @@ func (h *Handler) setMetricStreamsRunning(w http.ResponseWriter, r *http.Request
 	}
 
 	writeCBORResponse(w, struct{}{})
-}
-
-// writeMetricStreamDriverErr maps a metric-stream driver error to the error
-// codes these operations return: ResourceNotFoundException (GetMetricStream)
-// and InvalidParameterValue (PutMetricStream). The code is the shape's query
-// error code, so ResourceNotFoundException keeps its suffix while
-// InvalidParameterValueException goes on the wire as InvalidParameterValue.
-// The exact code matters: an SDK/Terraform delete-waiter matches on it.
-func writeMetricStreamDriverErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeCBORError(w, http.StatusNotFound, "ResourceNotFoundException", err.Error())
-	case cerrors.IsInvalidArgument(err):
-		writeCBORError(w, http.StatusBadRequest, errInvalidParameterValue, cerrors.Message(err))
-	default:
-		writeDriverErr(w, err)
-	}
 }
 
 // metricStreamNameFromARN extracts a metric stream's name from an ARN of the

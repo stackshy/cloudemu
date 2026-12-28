@@ -4,7 +4,7 @@
 // real engines live in contrib and are composed here in their own module.
 //
 // Assembly (provider construction, listener binding, the shutdown/snapshot
-// lifecycle, engine teardown) is delegated to the shared server/serverkit
+// lifecycle, engine reset and close) is delegated to the shared server/serverkit
 // package, so this binary and `cloudemu serve` don't drift; this module only adds
 // the real-engine selection and its startup MODE banner. The common flags are
 // registered from the shared server/serveflags package (the same source
@@ -128,6 +128,10 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 		return appConfig{}, err
 	}
 
+	if err := serveflags.CheckStorage(cfg.engines.storage, cfg.engines.storageDir, cfg.Persist); err != nil {
+		return appConfig{}, err
+	}
+
 	warnPersistFlagsWithoutPersist(fs, &cfg, out)
 	warnLocalFSWithoutPersist(&cfg, out)
 
@@ -147,7 +151,7 @@ func registerEngineFlags(fs *flag.FlagSet, engines *engineSelection, allReal *bo
 	fs.StringVar(&engines.storage, "storage", engineEnvOr(getenv, "CLOUDEMU_STORAGE"), "storage engine: off|localfs")
 	fs.StringVar(&engines.storageDir, "storage-dir", "",
 		"root directory for --storage=localfs object bytes (default: a temporary directory); "+
-			"add --persist to keep buckets and objects across restarts")
+			"required with --persist, which keeps buckets and objects across restarts")
 	fs.BoolVar(allReal, serveflags.EngineAllReal, false,
 		"shorthand: postgres + redis + subprocess + docker compute + docker containers + localfs storage")
 }

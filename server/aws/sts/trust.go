@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -122,11 +122,9 @@ func (h *Handler) trustCallers(ctx context.Context, p *authctx.Principal) (arns 
 		return []string{"arn:aws:iam::" + account + ":root"}, account
 	}
 
-	if h.sessions != nil {
-		if sess, ok := h.sessions.Lookup(p.AccessKeyID); ok && sess.Owner.Kind == KindRole && h.roles != nil {
-			if role, err := h.roles.GetRole(ctx, sess.Owner.PolicyEntity); err == nil && role != nil {
-				return []string{role.ARN, p.ARN}, account
-			}
+	if owner, ok := h.sessions.SessionOwner(ctx, p.AccessKeyID); ok && owner.Kind == iamdriver.SessionRole && h.roles != nil {
+		if role, err := h.roles.GetRole(ctx, owner.PolicyEntity); err == nil && role != nil {
+			return []string{role.ARN, p.ARN}, account
 		}
 	}
 
@@ -258,8 +256,7 @@ func refusedUnderEnforceAuth(w http.ResponseWriter, r *http.Request, action, unt
 		return false
 	}
 
-	awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied",
-		action+" is not available under --enforce-auth until "+until)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, action+" is not available under --enforce-auth until "+until))
 
 	return true
 }

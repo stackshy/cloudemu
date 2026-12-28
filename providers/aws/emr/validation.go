@@ -69,6 +69,18 @@ func validateRunJobFlowOptions(in *driver.RunJobFlowInput) error {
 	return nil
 }
 
+// validateReconfigurationType rejects a type EMR does not know. Empty is
+// OVERWRITE.
+func validateReconfigurationType(kind string) error {
+	switch kind {
+	case "", reconfigureMerge, reconfigureOverwrite:
+		return nil
+	default:
+		return validationErrorf("1 validation error detected: Value '%s' at 'instanceGroups.member.reconfigurationType' "+
+			"failed to satisfy constraint: Member must satisfy enum value set: [%s, %s]", kind, reconfigureOverwrite, reconfigureMerge)
+	}
+}
+
 // validateGroupCounts rejects an instance group whose InstanceCount is outside
 // [minCount, maxInstancesPerGroup].
 func validateGroupCounts(groups []driver.InstanceGroupConfigInput, minCount int32) error {

@@ -92,7 +92,8 @@ func (m *Mock) StartQuery(_ context.Context, in *driver.StartQueryInput) (string
 func malformed(err error) error {
 	var ce *insights.CompileError
 	if errors.As(err, &ce) {
-		return &driver.MalformedQueryError{Message: ce.Message, Start: ce.Start, End: ce.End}
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonMalformedQuery, ce.Message).
+			WithDetails(driver.QueryCompileError{Start: ce.Start, End: ce.End})
 	}
 
 	return err
@@ -294,9 +295,6 @@ func (m *Mock) queryRecords(groups []string, from, to time.Time) (recs []insight
 }
 
 func (m *Mock) streamRecords(group string, s *logStream, from, to time.Time) (recs []insights.Record, bytes int64) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	seen := map[eventTimes]int{}
 
 	for i := range s.events {
@@ -401,9 +399,6 @@ func (m *Mock) findEvent(group, stream string, tsMillis, ingestNanos int64, ordi
 	if !ok {
 		return driver.LogEvent{}, false
 	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 
 	seen := 0
 

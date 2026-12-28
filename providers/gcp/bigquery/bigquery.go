@@ -7,8 +7,8 @@ package bigquery
 
 import (
 	"context"
+	"maps"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -30,20 +30,25 @@ var _ driver.BigQuery = (*Mock)(nil)
 // consistent.
 type datasetEntry struct {
 	info   driver.Dataset
-	tables map[string]*driver.Table
-	mu     sync.RWMutex
+	tables *memstore.Store[*driver.Table] //clonegen:share
 }
 
 // Mock is the in-memory BigQuery metadata backend.
 type Mock struct {
 	datasets *memstore.Store[*datasetEntry]
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New returns an empty BigQuery mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		datasets: memstore.New[*datasetEntry](),
+		writes:   writes,
+		datasets: memstore.New[*datasetEntry](counted),
 		opts:     opts,
 	}
 }
@@ -62,6 +67,16 @@ func newEtag() string {
 	return idgen.GenerateID("etag-")
 }
 
+// checkEtag refuses an edit based on an etag that is not the current one. No
+// etag, or "*", means the edit does not depend on one.
+func checkEtag(want, current string) error {
+	if want == "" || want == "*" || want == current {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionNotMet, "Precondition check failed.")
+}
+
 // dsKey scopes a dataset by project so two projects can share a dataset id.
 func dsKey(project, datasetID string) string {
 	return project + "\x00" + datasetID
@@ -74,20 +89,20 @@ func (m *Mock) InsertDataset(_ context.Context, project string, ds *driver.Datas
 	}
 
 	now := m.now()
-	stored := cloneDataset(ds)
+	stored := ds.Clone()
 	stored.ProjectID = project
 	stored.Location = firstNonEmpty(ds.Location, defaultLocation)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
-	entry := &datasetEntry{info: *stored, tables: map[string]*driver.Table{}}
+	entry := &datasetEntry{info: *stored.Clone(), tables: memstore.New[*driver.Table](memstore.WithCounter(m.writes))}
 
 	if !m.datasets.SetIfAbsent(dsKey(project, ds.DatasetID), entry) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "dataset %s:%s already exists", project, ds.DatasetID)
 	}
 
-	return cloneDataset(stored), nil
+	return stored, nil
 }
 
 // GetDataset returns the dataset, or NotFound.
@@ -97,10 +112,7 @@ func (m *Mock) GetDataset(_ context.Context, project, datasetID string) (*driver
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
-
-	return cloneDataset(&entry.info), nil
+	return entry.info.Clone(), nil
 }
 
 // ListDatasets returns every dataset in project ordered by datasetId.
@@ -108,13 +120,9 @@ func (m *Mock) ListDatasets(_ context.Context, project string) ([]*driver.Datase
 	var out []*driver.Dataset
 
 	for _, entry := range m.datasets.All() {
-		entry.mu.RLock()
-
 		if entry.info.ProjectID == project {
-			out = append(out, cloneDataset(&entry.info))
+			out = append(out, entry.info.Clone())
 		}
-
-		entry.mu.RUnlock()
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].DatasetID < out[j].DatasetID })
@@ -144,23 +152,27 @@ func (m *Mock) applyDataset(
 		patch = &driver.DatasetPatch{}
 	}
 
-	entry, ok := m.datasets.Get(dsKey(project, datasetID))
-	if !ok {
+	var out *driver.Dataset
+
+	found, err := m.datasets.Mutate(dsKey(project, datasetID), func(p **datasetEntry) error {
+		info := &(*p).info
+
+		if err := checkEtag(patch.Etag, info.Etag); err != nil {
+			return err
+		}
+
+		applyDatasetFields(info, patch, replace)
+		info.Etag = newEtag()
+		info.LastModifiedTime = m.now()
+		out = info.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if patch.Etag != "" && patch.Etag != entry.info.Etag {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for dataset %s:%s", project, datasetID)
-	}
-
-	applyDatasetFields(&entry.info, patch, replace)
-	entry.info.Etag = newEtag()
-	entry.info.LastModifiedTime = m.now()
-
-	return cloneDataset(&entry.info), nil
+	return out, err
 }
 
 // DeleteDataset removes the dataset, failing when non-empty unless deleteContents.
@@ -172,12 +184,8 @@ func (m *Mock) DeleteDataset(_ context.Context, project, datasetID string, delet
 		return notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	nonEmpty := len(entry.tables) > 0
-	entry.mu.RUnlock()
-
-	if nonEmpty && !deleteContents {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+	if entry.tables.Len() > 0 && !deleteContents {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonDatasetInUse,
 			"dataset %s:%s is still in use; set deleteContents to delete it with its tables", project, datasetID)
 	}
 
@@ -202,7 +210,7 @@ func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replac
 	info.Labels = mergeLabels(info.Labels, patch.Labels, patch.LabelsSet, replace)
 
 	if patch.AccessSet || replace {
-		info.Access = cloneAccess(patch.Access)
+		info.Access = (&driver.Dataset{Access: patch.Access}).Clone().Access
 	}
 }
 
@@ -231,14 +239,14 @@ func applyInt64(dst, src *int64, replace bool) {
 // overlays supplied keys (a nil value deletes that key) onto the existing map.
 func mergeLabels(existing, patch map[string]string, set, replace bool) map[string]string {
 	if replace {
-		return cloneStringMap(patch)
+		return maps.Clone(patch)
 	}
 
 	if !set {
 		return existing
 	}
 
-	out := cloneStringMap(existing)
+	out := maps.Clone(existing)
 	if out == nil {
 		out = map[string]string{}
 	}

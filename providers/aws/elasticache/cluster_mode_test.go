@@ -7,7 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -369,7 +370,7 @@ func TestPersistRoundTripNodeGroups(t *testing.T) {
 	_, err := m.TestFailover(ctx, "cm", "0001")
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	m2, _ := newTestMock()
@@ -382,21 +383,6 @@ func TestPersistRoundTripNodeGroups(t *testing.T) {
 
 	events, _ := m2.DescribeEvents(ctx, &driver.EventFilter{})
 	assert.NotEmpty(t, events)
-}
-
-func TestUpgradeLegacyGroups(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newTestMock()
-
-	m.replicationGroups.Set("old", driver.ReplicationGroup{
-		ID: "old", ARN: "arn:aws:elasticache:us-east-1:1:replicationgroup:old", MemberClusters: []string{"old-001", "old-002"},
-	})
-	m.upgradeLegacyGroups()
-
-	rg, err := m.DescribeReplicationGroups(ctx, []string{"old"})
-	require.NoError(t, err)
-	require.Len(t, rg[0].NodeGroups, 1)
-	assert.Equal(t, "replica", rg[0].NodeGroups[0].Members[1].Role)
 }
 
 func TestClusterModeGroupUsesEngineForConfigurationEndpoint(t *testing.T) {
@@ -445,7 +431,7 @@ func TestRestoreReplacesRuntimeState(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
-	old, err := m.Snapshot(ctx, false)
+	old, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	mkUser(t, m, "runtime", "runtime")
@@ -478,25 +464,6 @@ func TestRestoreReplacesRuntimeState(t *testing.T) {
 
 	events, _ := m.DescribeEvents(ctx, &driver.EventFilter{Window: 24 * time.Hour})
 	assert.Empty(t, events)
-}
-
-func TestUserARNsUseRequestRegion(t *testing.T) {
-	m, _ := newTestMock()
-	ctx := regionctx.WithRegion(context.Background(), "eu-west-1")
-
-	u, err := m.CreateUser(ctx, &driver.UserConfig{
-		ID: "u", Name: "u", Engine: "redis", AccessString: "on ~* +@all", NoPasswordNeeded: true,
-	})
-	require.NoError(t, err)
-	assert.Contains(t, u.ARN, ":eu-west-1:")
-
-	g, err := m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"default"}})
-	require.NoError(t, err)
-	assert.Contains(t, g.ARN, ":eu-west-1:")
-
-	got, err := m.DescribeUsers(context.Background(), "u", "")
-	require.NoError(t, err)
-	assert.Contains(t, got[0].ARN, ":eu-west-1:", "describe keeps the creation region")
 }
 
 func TestDecreaseMultiAZMinimumClusterMode(t *testing.T) {

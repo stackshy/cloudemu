@@ -9,12 +9,16 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -63,9 +67,13 @@ type cacheData struct {
 
 // Mock is an in-memory mock implementation of Azure Cache for Redis.
 type Mock struct {
+	containers.Reporter
+
 	caches     *memstore.Store[*cacheData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -97,8 +105,12 @@ func (m *Mock) emitMetric(cacheName string, metrics map[string]float64) {
 
 // New creates a new Azure Cache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		caches: memstore.New[*cacheData](),
+		writes: writes,
+		caches: memstore.New[*cacheData](counted),
 		opts:   opts,
 	}
 }
@@ -163,6 +175,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		MinimumTLSVersion:   cfg.MinimumTLSVersion,
 		PublicNetworkAccess: publicNetworkAccess,
 		RedisVersion:        cfg.RedisVersion,
+		Zones:               slices.Clone(cfg.Zones),
+		Identity:            azureidentity.Resolve(cfg.Identity, cacheResourceID(&cfg.Scope, cfg.Name)),
 		PrimaryKey:          generateAccessKey(),
 		SecondaryKey:        generateAccessKey(),
 	}
@@ -175,7 +189,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	cd := &cacheData{
 		info:  info,
-		items: memstore.New[cacheItem](),
+		items: memstore.New[cacheItem](memstore.WithCounter(m.writes)),
 	}
 
 	m.caches.Set(cfg.Name, cd)
@@ -186,7 +200,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 }
 
 // DeleteCache deletes an Azure Cache for Redis instance by name.
-func (m *Mock) DeleteCache(ctx context.Context, name string) error {
+func (m *Mock) DeleteCache(ctx context.Context, name string) (err error) {
+	at := m.scopeOf(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis", name)
+
 	cd, ok := m.caches.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
@@ -202,14 +219,14 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every cache recorded under the resource group,
+// Purge deletes every cache recorded under the resource group,
 // tearing down any engine backing it. It backs the ARM resource-group delete
 // cascade. An unscoped cache is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	var errs []error
 
 	for _, name := range m.caches.Keys() {
-		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			if err := m.DeleteCache(ctx, name); err != nil && !errors.IsNotFound(err) {
 				errs = append(errs, err)
 			}
@@ -276,6 +293,11 @@ const (
 	keySecondary = "Secondary"
 )
 
+// cacheResourceID is the ARM id of the cache name in scope s.
+func cacheResourceID(s *scope.Scope, name string) string {
+	return idgen.AzureID(s.Subscription, s.ResourceGroup, "Microsoft.Cache", "redis", name)
+}
+
 // applyCacheConfig applies the supplied mutable fields of cfg to info.
 func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 	applyCacheSizing(info, cfg)
@@ -322,6 +344,14 @@ func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 
 	if cfg.MinimumTLSVersion != "" {
 		info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	}
+
+	if cfg.Zones != nil {
+		info.Zones = slices.Clone(cfg.Zones)
+	}
+
+	if cfg.Identity != nil {
+		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
 	}
 
 	if cfg.PublicNetworkAccess != "" {

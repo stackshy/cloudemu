@@ -10,14 +10,14 @@ package emr
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -72,11 +72,12 @@ func NewWithDriver(d driver.EMR) *Handler {
 	return h
 }
 
-// Matches returns true for EMR-shaped requests (X-Amz-Target of
-// "ElasticMapReduce.<Operation>"). The prefix is disjoint from every other AWS
-// JSON-RPC service, so registration order is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "elasticmapreduce"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches EMR operations based on X-Amz-Target.
@@ -89,7 +90,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported EMR operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -114,22 +115,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a store/validation error to the closest EMR JSON error type.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var verr *driver.ValidationError
-
-	switch {
-	case errors.As(err, &verr):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", verr.Error())
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "elasticmapreduce" }
+func (*Handler) IAMService() string { return signingName }

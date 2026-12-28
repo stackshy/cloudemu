@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -24,7 +25,7 @@ const ppgSub = "sub-1"
 func newPlacementServer(t *testing.T) (*httptest.Server, *azureprovider.Provider) {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(ppgSub))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 

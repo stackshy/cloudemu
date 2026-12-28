@@ -13,7 +13,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"maps"
 	"sort"
 	"strconv"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -97,13 +97,13 @@ var _ driver.Bucket = (*Mock)(nil)
 // Optional driver capabilities, discovered by type assertion.
 var _ driver.VersionedBucket = (*Mock)(nil)
 
-// objectData is one stored object at its current version. Data is nil once a
+// objectData is one stored object at its current version. Data is empty once a
 // StorageEngine holds the bytes instead, so Size is tracked independently and
 // Head/List stay correct after the offload. MultipartMD5 is set only on an
 // object a multipart commit assembled.
 type objectData struct {
 	Name         string
-	Data         []byte
+	Data         memstore.Body
 	Size         int64
 	ContentType  string
 	ContentMD5   string
@@ -120,7 +120,7 @@ type objectData struct {
 // delete marker carries no data.
 type objectVersion struct {
 	versionID    string
-	data         []byte
+	data         memstore.Body
 	size         int64
 	contentType  string
 	contentMD5   string
@@ -140,11 +140,14 @@ type multipartUpload struct {
 	contentType string
 	metadata    map[string]string
 	storageTier string
-	parts       map[int][]byte
+	// parts holds each part's bytes by partKey. An upload is never edited, so
+	// clones share the store that takes its parts.
+	parts       *memstore.Store[[]byte] //clonegen:share
 	timeCreated string
 }
 
-// bucketData is a bucket and everything hanging off it.
+// bucketData is a bucket and everything hanging off it. Its own fields change
+// through changeBucketRecord; the stores under it are shared by every clone.
 type bucketData struct {
 	ID                  string
 	Name                string
@@ -163,35 +166,43 @@ type bucketData struct {
 	FreeformTags        map[string]string
 	DefinedTags         map[string]map[string]string
 
-	objects    *memstore.Store[*objectData]
-	multiparts *memstore.Store[*multipartUpload]
-	pars       *memstore.Store[*parData]
-	retention  *memstore.Store[*retentionRuleData]
-	lifecycle  *LifecyclePolicy
+	objects    *memstore.Store[*objectData]        //clonegen:share
+	multiparts *memstore.Store[*multipartUpload]   //clonegen:share
+	pars       *memstore.Store[*parData]           //clonegen:share
+	retention  *memstore.Store[*retentionRuleData] //clonegen:share
+	lifecycle  *driver.OCILifecyclePolicy
 	// versions maps an object name to its chain, oldest first. Only populated
 	// once versioning has been enabled on the bucket.
-	versions map[string][]*objectVersion
+	versions *memstore.Store[[]*objectVersion] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of OCI Object Storage.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across a bucket's stores. Each store locks its
-	// own map, but the pointers it hands back are mutated in place while list
-	// calls walk them, and a version chain is read before the current object
-	// is rewritten.
+	// mu spans the reads and writes a single operation makes across a bucket's
+	// stores: a version chain is read before the current object is replaced,
+	// and a rename moves the bucket and its PARs in one step.
 	mu sync.RWMutex
+
+	// bucketOps orders the operations that write a bucket or its objects, so
+	// object bytes can move to and from a storage engine without mu.
+	bucketOps idempotency.Keys
 
 	buckets    *memstore.Store[*bucketData]
 	namespace  string
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Object Storage mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		buckets:   memstore.New[*bucketData](),
+		writes:    writes,
+		buckets:   memstore.New[*bucketData](counted),
 		namespace: namespaceFor(opts.TenancyOCID),
 		opts:      opts,
 	}
@@ -238,7 +249,7 @@ func (m *Mock) Scope(bucket string) scope.Scope {
 // OCI wire layer uses CreateBucketWith, which carries the caller's compartment
 // and bucket settings.
 func (m *Mock) CreateBucket(ctx context.Context, name string) error {
-	_, err := m.CreateBucketWith(ctx, BucketSpec{Name: name})
+	_, err := m.CreateBucketWith(ctx, driver.OCIBucketSpec{Name: name})
 
 	return err
 }
@@ -250,7 +261,10 @@ func (m *Mock) DeleteBucket(ctx context.Context, name string) error {
 }
 
 // DeleteBucketIf is DeleteBucket guarded by an if-match ETag.
-func (m *Mock) DeleteBucketIf(_ context.Context, name, ifMatch string) error {
+func (m *Mock) DeleteBucketIf(ctx context.Context, name, ifMatch string) error {
+	release := m.bucketOps.HoldKeys(ctx, name)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -263,12 +277,12 @@ func (m *Mock) DeleteBucketIf(_ context.Context, name, ifMatch string) error {
 		return err
 	}
 
-	if bkt.objects.Len() > 0 || len(bkt.versions) > 0 {
-		return serviceErrorf(CodeBucketNotEmpty, cerrors.FailedPrecondition, "bucket %q is not empty", name)
+	if bkt.objects.Len() > 0 || bkt.versions.Len() > 0 {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketInUse, "bucket %q is not empty", name)
 	}
 
 	if bkt.multiparts.Len() > 0 {
-		return serviceErrorf(CodeBucketNotEmpty, cerrors.FailedPrecondition,
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.OCIReasonBucketInUse,
 			"bucket %q has uncommitted multipart uploads", name)
 	}
 
@@ -318,6 +332,17 @@ func (m *Mock) bucketLocked(name string) (*bucketData, error) {
 	}
 
 	return bkt, nil
+}
+
+// changeBucketRecord edits a stored bucket's own fields. A failed fn changes
+// nothing. Callers hold mu for writing.
+func (m *Mock) changeBucketRecord(name string, fn func(*bucketData) error) error {
+	found, err := m.buckets.Mutate(name, func(p **bucketData) error { return fn(*p) })
+	if !found {
+		return bucketNotFound(m.namespace, name)
+	}
+
+	return err
 }
 
 // objectLocked fetches an object's current version or the ObjectNotFound
@@ -392,14 +417,6 @@ func (m *Mock) emitMetric(name string, value float64, unit, bucket string) {
 	}})
 }
 
-func cloneMeta(in map[string]string) map[string]string {
-	if in == nil {
-		return nil
-	}
-
-	return maps.Clone(in)
-}
-
 func cloneBytes(in []byte) []byte {
 	out := make([]byte, len(in))
 	copy(out, in)
@@ -407,18 +424,10 @@ func cloneBytes(in []byte) []byte {
 	return out
 }
 
-// NamespaceMetadata is the tenancy namespace's Object Storage metadata: the
-// compartments the S3 and Swift compatibility endpoints create buckets in.
-type NamespaceMetadata struct {
-	Namespace                 string
-	DefaultS3CompartmentID    string
-	DefaultSwiftCompartmentID string
-}
-
 // Metadata returns the namespace metadata. Both compatibility endpoints
 // default to the provider's compartment.
-func (m *Mock) Metadata(_ context.Context) NamespaceMetadata {
-	return NamespaceMetadata{
+func (m *Mock) Metadata(_ context.Context) driver.OCINamespaceMetadata {
+	return driver.OCINamespaceMetadata{
 		Namespace:                 m.namespace,
 		DefaultS3CompartmentID:    m.opts.CompartmentID,
 		DefaultSwiftCompartmentID: m.opts.CompartmentID,

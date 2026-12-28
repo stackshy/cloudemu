@@ -21,23 +21,30 @@ func privateLinkKey(resourceGroup, name string) string {
 
 // PutAzurePrivateEndpoint creates or replaces a private endpoint in place, keyed
 // by (resourceGroup, name), so a repeat createOrUpdate PUT updates rather than
-// duplicating.
+// duplicating. A new connection or subnet moves the records its DNS zone
+// groups wrote.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: pe mirrors the AzurePrivateLink driver signature.
-func (m *Mock) PutAzurePrivateEndpoint(_ context.Context, pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
-	m.peMu.Lock()
-	defer m.peMu.Unlock()
-
+func (m *Mock) PutAzurePrivateEndpoint(ctx context.Context, pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
 	key := privateLinkKey(pe.ResourceGroup, pe.Name)
 
 	stored := clonePrivateEndpoint(pe)
 	stored.DNSZoneGroups = nil
 
-	if prev, ok := m.azurePrivateEndpoints.Get(key); ok {
+	m.peMu.Lock()
+
+	prev, existed := m.azurePrivateEndpoints.Get(key)
+	if existed {
 		stored.DNSZoneGroups = cloneDNSZoneGroups(prev.DNSZoneGroups)
 	}
 
 	m.azurePrivateEndpoints.Set(key, stored)
+	m.peMu.Unlock()
+
+	if existed {
+		m.moveEndpointRecords(ctx, key, &prev, &stored)
+	}
 
 	return clonePrivateEndpoint(stored)
 }
@@ -54,14 +61,28 @@ func (m *Mock) GetAzurePrivateEndpoint(
 	return clonePrivateEndpoint(pe), true
 }
 
-// DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
-func (m *Mock) DeleteAzurePrivateEndpoint(_ context.Context, resourceGroup, name string) bool {
+// DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS zone
+// groups wrote, reporting whether it existed.
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateEndpoints", name)
+
 	// Serialized with the endpoint's other writers so a concurrent DNS zone
 	// group put cannot write a deleted endpoint back.
-	m.peMu.Lock()
-	defer m.peMu.Unlock()
+	key := privateLinkKey(resourceGroup, name)
 
-	return m.azurePrivateEndpoints.Delete(privateLinkKey(resourceGroup, name))
+	m.peMu.Lock()
+	pe, _ := m.azurePrivateEndpoints.Get(key)
+	existed := m.azurePrivateEndpoints.Delete(key)
+	m.peMu.Unlock()
+
+	if existed {
+		// The endpoint is gone whatever happens to its records.
+		_ = m.settleRecords(ctx, key, recordsOf(endpointRecordName(&pe), pe.DNSZoneGroups))
+	}
+
+	return existed
 }
 
 // ListAzurePrivateEndpoints returns the endpoints in a resource group, or all
@@ -85,6 +106,7 @@ func (m *Mock) ListAzurePrivateEndpoints(_ context.Context, resourceGroup string
 
 // PutAzurePrivateLinkService creates or replaces a private link service in place.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateLinkService(_ context.Context, pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
 	stored := clonePrivateLinkService(pls)
@@ -106,7 +128,11 @@ func (m *Mock) GetAzurePrivateLinkService(
 }
 
 // DeleteAzurePrivateLinkService removes the service, reporting whether it existed.
-func (m *Mock) DeleteAzurePrivateLinkService(_ context.Context, resourceGroup, name string) bool {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/privateLinkServices", name)
+
 	return m.azurePrivateLinkServices.Delete(privateLinkKey(resourceGroup, name))
 }
 

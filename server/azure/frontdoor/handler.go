@@ -9,8 +9,7 @@
 // driver.
 //
 // Microsoft.Cdn is a new ARM provider namespace, disjoint from every existing
-// handler, so registration order is unconstrained; it registers before the
-// permissive BlobStorage fallback.
+// handler.
 //
 // Coverage:
 //
@@ -35,11 +34,10 @@
 package frontdoor
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 )
@@ -60,16 +58,21 @@ func isProfilesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeProfiles)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Cdn/profiles (and its afdEndpoints /
-// originGroups children). Microsoft.Cdn is a new provider namespace, so
-// registration order is unconstrained; registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.Cdn/profiles (and its
+// afdEndpoints / originGroups children). Microsoft.Cdn is a new provider
+// namespace.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isProfilesType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeProfiles)
 }
 
 // ServeHTTP routes on the sub-resource segment, then path shape and method.
@@ -121,31 +124,6 @@ func (h *Handler) serveProfile(w http.ResponseWriter, r *http.Request, rp *azure
 	default:
 		writeMethodNotAllowed(w)
 	}
-}
-
-// PurgePhase orders this purger in the resource-group cascade: Front Door is a
-// network consumer, so it goes before the virtual network purge.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetworkConsumers }
-
-// PurgeResourceGroup deletes every Front Door profile (cascading its endpoints and
-// origin groups) stored under the given resource group, backing the resource-group
-// cascade delete. Best-effort: a single failure is returned but does not stop the
-// remaining teardown. The subscription is unused (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	profiles, err := h.fd.ListProfiles(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range profiles {
-		if derr := h.fd.DeleteProfile(ctx, profiles[i].ResourceGroup, profiles[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

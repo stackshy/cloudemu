@@ -10,20 +10,19 @@
 //	IAM: POST /v{1,3}/projects/{p}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //	     POST /v1/organizations/{org}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //
-// Created projects live in the provider's resourcemanager store (no portable
-// driver), which persist snapshots. Deleting a project moves it to DELETE_REQUESTED and keeps its
-// id reserved. A project id nobody created is still reported ACTIVE by get,
-// because every other GCP service in the emulator accepts any project id.
+// Deleting a project moves it to DELETE_REQUESTED and keeps its id reserved. A
+// project nobody created answers 403, as real GCP does not tell it from one the
+// caller may not see.
 //
 // These are the endpoints Terraform's google_project_iam_* and
 // google_organization_iam_* resources drive via read-modify-write with an
 // etag, and the ones google.golang.org/api/cloudresourcemanager/v1 clients call.
 //
-// Projects and organizations have no portable driver: the emulator accepts
-// every project and organization id, the same stance the iam handler takes for
-// organization custom roles. Policies live in the shared resource IAM store
-// under "projects/{p}" and "organizations/{o}", so etag, updateMask and
-// conditional-binding rules match every other GCP resource policy.
+// The emulator accepts every organization id, the same stance the iam handler
+// takes for organization custom roles. Policies live in the shared
+// resource IAM driver under "projects/{p}" and "organizations/{o}", so etag,
+// updateMask and conditional-binding rules match every other GCP resource
+// policy.
 package resourcemanager
 
 import (
@@ -31,11 +30,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 const (
@@ -46,28 +45,15 @@ const (
 
 // Handler serves the project lifecycle and the project and organization IAM verbs.
 type Handler struct {
+	crm driver.ResourceManager
 	iam gcpiam.Store
-	st  *store
 }
 
-// New returns a handler with its own policy store. The assembled server swaps
-// in the shared store with SetIAMStore.
-func New() *Handler {
-	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New()}}
+// New returns a Cloud Resource Manager handler over crm, keeping IAM policies
+// in iam.
+func New(crm driver.ResourceManager, iam gcpiam.Store) *Handler {
+	return &Handler{crm: crm, iam: iam}
 }
-
-// SetClock makes project timestamps follow clk (a FakeClock in tests).
-func (h *Handler) SetClock(clk config.Clock) { h.st.m.SetClock(clk) }
-
-// SetProjects wires the provider-level project store, which persist snapshots.
-func (h *Handler) SetProjects(m *rm.Mock) {
-	if m != nil {
-		h.st = &store{m: m}
-	}
-}
-
-// SetIAMStore wires the shared resource IAM store.
-func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 const (
 	versionV1    = "v1"
@@ -129,16 +115,42 @@ func parseTail(version, coll, tail string) (route, bool) {
 	return rt, rt.id != ""
 }
 
-// Matches claims the project lifecycle, project number lookups, the operation
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudresourcemanager"
+
+// claims accepts the project lifecycle, project number lookups, the operation
 // names this handler mints, and the IAM verbs on a single project or
-// organization segment. The no-'/' guard keeps it disjoint from the iam
-// handler (serviceAccounts, roles, organization roles), Monitoring, Firestore
-// and every other /v1/projects/ handler, but it must register ahead of the
-// handlers that claim /v1/operations/ by prefix and ahead of Firestore.
-func (*Handler) Matches(r *http.Request) bool {
+// organization segment. The no-'/' guard keeps it disjoint from the iam handler
+// (serviceAccounts, roles, organization roles), Monitoring, Firestore and every
+// other /v1/projects/ handler.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parse(r.URL.Path)
 
 	return ok && rt.served(r.Method)
+}
+
+// Routes declares the projects, the policy verbs of an organization and the
+// operations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.ProjectsAPI{Answers: answersForProject}, append(sharedpath.Routes(serviceLabel, h.claims,
+		v1Projects,
+		v1Projects+"/{project}",
+		v3Projects,
+		v3Projects+":"+searchVerb,
+		v3Projects+"/{project}",
+		orgsPrefix+"{organization}",
+	),
+		sharedpath.RootOperations().Choose(serviceLabel, h.claims),
+	))
+}
+
+// answersForProject reports whether the handler answers for a missing project
+// itself: a call on the project, such as get and undelete. The IAM policy is
+// only for an active project.
+func answersForProject(path string) bool {
+	rt, ok := parse(path)
+
+	return ok && !gcpiam.IsVerb(rt.verb)
 }
 
 // served reports whether this handler serves method on the route.
@@ -180,7 +192,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case gcpiam.IsVerb(rt.verb):
 		gcpiam.Serve(w, r, rt.verb, rt.coll+"/"+rt.id, h.iam)
 	case rt.coll == opsColl:
-		h.getOperation(w, rt)
+		h.getOperation(w, r, rt)
 	case rt.version == versionV1:
 		h.serveV1(w, r, rt)
 	default:

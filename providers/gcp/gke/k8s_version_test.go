@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func dataPlaneVersion(t *testing.T, api *kubernetes.APIServer, uid string) (gitVersion, minor string) {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
+	k8sserver.New(api).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
 
 	var body struct {
 		Minor      string `json:"minor"`

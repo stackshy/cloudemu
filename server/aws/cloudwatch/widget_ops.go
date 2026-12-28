@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/fxamacker/cbor/v2"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 type getMetricWidgetImageInput struct {
@@ -20,7 +22,7 @@ type getMetricWidgetImageOutput struct {
 func (h *Handler) getMetricWidgetImage(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in getMetricWidgetImageInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

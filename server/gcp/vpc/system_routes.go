@@ -7,9 +7,9 @@ import (
 	"hash/fnv"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -117,7 +117,7 @@ func internetRoute(v *netdriver.VPCInfo, rp gcprest.ResourcePath, host string) s
 	netName := tagOr(v.Tags, netNameTag, v.ID)
 	name := systemRouteName(rp.Project + "/" + netName + "/internet")
 
-	doc := newSystemRouteDoc(name, v.Tags[createdAtTag], netName, rp, host)
+	doc := newSystemRouteDoc(name, createdStamp(v.CreatedAt), netName, rp, host)
 	doc.Description = "Default route to the Internet."
 	doc.DestRange = defaultInternetRange
 	doc.Priority = defaultRoutePriority
@@ -149,7 +149,7 @@ func subnetRoutes(s *netdriver.SubnetInfo, v *netdriver.VPCInfo, rp gcprest.Reso
 	for _, cidr := range ranges {
 		name := systemRouteName(rp.Project + "/" + s.AvailabilityZone + "/" + subName + "/" + cidr)
 
-		doc := newSystemRouteDoc(name, s.Tags[createdAtTag], netName, rp, host)
+		doc := newSystemRouteDoc(name, createdStamp(s.CreatedAt), netName, rp, host)
 		doc.Description = "Default local route to the subnetwork " + cidr + "."
 		doc.DestRange = cidr
 		doc.Priority = subnetRoutePriority
@@ -203,19 +203,21 @@ func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceRoutes, rp.ResourceName, "delete"))
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // allRoutes merges the stored routes with the derived system routes.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) []json.RawMessage {
-	out := h.routes.list(rp.Project, gcprest.ScopeGlobal)
+func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) ([]json.RawMessage, error) {
+	out, err := h.routes.list(ctx, rp.Project, gcprest.ScopeGlobal)
+	if err != nil {
+		return nil, err
+	}
 
-	for _, sr := range h.systemRoutes(projectctx.WithProject(ctx, rp.Project), rp, host) {
+	for _, sr := range h.systemRoutes(scope.WithProject(ctx, rp.Project), rp, host) {
 		out = append(out, sr.body)
 	}
 
-	return out
+	return out, nil
 }

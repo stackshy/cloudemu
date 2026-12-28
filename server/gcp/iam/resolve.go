@@ -3,9 +3,9 @@ package iam
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const wildcardProject = "-"
@@ -69,5 +69,5 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 		return nil
 	}
 
-	return r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	return r.WithContext(scope.WithProject(r.Context(), rt.project))
 }

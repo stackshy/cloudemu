@@ -5,17 +5,16 @@
 //
 // IAM shares the AWS query wire shape with EC2, RDS, and Redshift (POST +
 // form-encoded body, XML response). To keep dispatch unambiguous, this
-// handler's Matches predicate parses the form body once and only claims
-// requests whose Action is one of the known IAM operations. It MUST register
-// before the EC2 catch-all so iam-specific actions aren't swallowed first.
+// handler's route parses the form body once and only claims requests whose
+// Action is one of the known IAM operations.
 package iam
 
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -25,14 +24,9 @@ import (
 // parse but copies this value back on round-trips).
 const Namespace = "https://iam.amazonaws.com/doc/2010-05-08/"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
 // iamActions maps every Action this handler serves to the IAM resource type
 // it is authorized on, as listed under "Actions defined by AWS Identity and
-// Access Management (IAM)". Matches uses it to decide whether to claim a
+// Access Management (IAM)". The route uses it to decide whether to claim a
 // request.
 //
 //nolint:gochecknoglobals,goconst // static lookup table of the operation names the dispatch switch lists
@@ -182,34 +176,25 @@ func New(drv iamdriver.IAM, accountID string) *Handler {
 	return &Handler{iam: drv, accountID: accountID}
 }
 
-// Matches returns true if the request looks like an AWS IAM query-protocol
-// call (POST + form-encoded body whose Action is one of the known IAM
-// operations). Calling ParseForm here caches the parsed form on the request
-// so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "iam"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
+// Routes declares IAM's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2010-05-08"}, claimsAction)
 
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
+}
 
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	_, ok := iamActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is IAM's.
+func claimsAction(action string) bool {
+	_, ok := iamActions[action]
 
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // 34 cases for one-shot dispatch; splitting into sub-routers would add more complexity than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -383,31 +368,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListVirtualMFADevices":
 		h.listVirtualMFADevices(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown IAM action: "+r.Form.Get("Action"))
-	}
-}
-
-// writeErr maps canonical cloudemu errors to IAM XML error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusConflict, alreadyExistsCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusConflict, "DeleteConflict", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusConflict, "LimitExceeded", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown IAM action: "+r.Form.Get("Action")))
 	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "iam" }
+func (*Handler) IAMService() string { return signingName }

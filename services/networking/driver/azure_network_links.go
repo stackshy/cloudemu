@@ -1,0 +1,95 @@
+package driver
+
+import (
+	"context"
+	"strings"
+)
+
+// The Azure network rules that cross services: what a network interface, a
+// private endpoint and a load balancer read from or write to each other. The
+// Azure provider owns them; this file holds the shapes they share.
+
+// ARM codes of the cross-service network rules, carried as the error reason.
+const (
+	// AzureCodeInvalidResourceReference refuses a reference to a resource that
+	// does not exist.
+	AzureCodeInvalidResourceReference = "InvalidResourceReference"
+	// AzureCodeEffectiveRoutesUnavailable refuses the effective routes of a
+	// network interface that is not on a running virtual machine.
+	AzureCodeEffectiveRoutesUnavailable = "BadRequest"
+)
+
+// AzurePrivateDNSRecordSet is one record set a private endpoint keeps in a
+// private DNS zone.
+type AzurePrivateDNSRecordSet struct {
+	RecordType  string
+	Name        string
+	FQDN        string
+	TTL         int64
+	IPAddresses []string
+}
+
+// AzureEffectiveRoute is one route that applies to a network interface.
+type AzureEffectiveRoute struct {
+	Name                       string
+	Source                     string // "Default" or "User"
+	State                      string // "Active" or "Invalid"
+	AddressPrefix              string
+	NextHopType                string
+	NextHopIPAddress           string // empty when the next hop has no address
+	DisableBgpRoutePropagation bool
+}
+
+// AzureEffectiveRoutes is an OPTIONAL, type-asserted capability next to
+// AzureNetworkInterfaces, implemented by the Azure provider only.
+type AzureEffectiveRoutes interface {
+	// ListAzureEffectiveRoutes returns the system routes of the network
+	// interface's virtual network followed by the user routes of its subnet. A
+	// system route a user route replaces is Invalid. An interface that is not
+	// attached, or whose virtual machine does not run, is refused with the
+	// reason AzureCodeEffectiveRoutesUnavailable.
+	ListAzureEffectiveRoutes(ctx context.Context, resourceGroup, name string) ([]AzureEffectiveRoute, error)
+}
+
+// AzureResourceID is a parsed ARM id of a resource in a resource group, or of
+// one of its direct children (Child and ChildName, else empty).
+type AzureResourceID struct {
+	Subscription  string
+	ResourceGroup string
+	Type          string
+	Name          string
+	Child         string
+	ChildName     string
+}
+
+// Segment counts of the ids ParseAzureResourceID accepts.
+const (
+	azureResourceSegments = 8  // subscriptions/{s}/resourceGroups/{rg}/providers/{ns}/{type}/{name}
+	azureChildSegments    = 10 // ... /{child}/{childName}
+)
+
+// ParseAzureResourceID splits an ARM resource id. ok is false for anything but
+// a resource in a resource group or its direct child.
+func ParseAzureResourceID(id string) (res AzureResourceID, ok bool) {
+	p := strings.Split(strings.Trim(id, "/"), "/")
+	if len(p) != azureResourceSegments && len(p) != azureChildSegments {
+		return AzureResourceID{}, false
+	}
+
+	if !strings.EqualFold(p[0], "subscriptions") || !strings.EqualFold(p[2], "resourceGroups") || !strings.EqualFold(p[4], "providers") {
+		return AzureResourceID{}, false
+	}
+
+	for _, s := range p {
+		if s == "" {
+			return AzureResourceID{}, false
+		}
+	}
+
+	res = AzureResourceID{Subscription: p[1], ResourceGroup: p[3], Type: p[6], Name: p[7]}
+	if len(p) == azureChildSegments {
+		res.Child, res.ChildName = p[8], p[9]
+	}
+
+	return res, true
+}

@@ -14,13 +14,13 @@ package streamanalytics
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 const (
@@ -36,46 +36,20 @@ const (
 	actionRetrieveDefaults = "retrievedefaultdefinition"
 )
 
-// Store is the minimal Stream Analytics backend the handler needs.
-// *streamanalytics.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateJob(
-		ctx context.Context, sub, rg, name, location string, in *streamanalytics.JobInput,
-	) (streamanalytics.StreamingJob, bool, error)
-	GetJob(ctx context.Context, sub, rg, name string) (streamanalytics.StreamingJob, error)
-	DeleteJob(ctx context.Context, sub, rg, name string) (bool, error)
-	ListJobsByResourceGroup(ctx context.Context, sub, rg string) ([]streamanalytics.StreamingJob, error)
-	ListJobsBySubscription(ctx context.Context, sub string) ([]streamanalytics.StreamingJob, error)
-	JobChildren(ctx context.Context, sub, rg, job string) ([]streamanalytics.Child, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-
-	StartJob(ctx context.Context, sub, rg, name, outputStartMode, outputStartTime string) (streamanalytics.StreamingJob, error)
-	StopJob(ctx context.Context, sub, rg, name string) (streamanalytics.StreamingJob, error)
-	ScaleJob(ctx context.Context, sub, rg, name string, streamingUnits *int) (streamanalytics.StreamingJob, error)
-
-	CreateOrUpdateChild(
-		ctx context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
-	) (streamanalytics.Child, bool, error)
-	GetChild(ctx context.Context, sub, rg, job, kind, name string) (streamanalytics.Child, error)
-	DeleteChild(ctx context.Context, sub, rg, job, kind, name string) (bool, error)
-	ListChildren(ctx context.Context, sub, rg, job, kind string) ([]streamanalytics.Child, error)
-	TestChild(ctx context.Context, sub, rg, job, kind, name string) (string, error)
-}
-
 // Handler serves Microsoft.StreamAnalytics/streamingjobs (and nested child
 // resources) ARM requests.
 type Handler struct {
-	store Store
+	store driver.StreamAnalytics
 }
 
 // New returns a Stream Analytics handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.StreamAnalytics) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Stream Analytics ARM URL. The provider and
+// claims reports whether r targets a Stream Analytics ARM URL. The provider and
 // type are matched case-insensitively.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -83,6 +57,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, jobType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, jobType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -113,12 +92,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown sub-resource "+rp.SubResource)
-}
-
-// PurgeResourceGroup deletes every job and child under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveJob routes the top-level job CRUD surface.
@@ -244,7 +217,7 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	}
 
 	var (
-		items []streamanalytics.StreamingJob
+		items []driver.StreamingJob
 		err   error
 	)
 
@@ -317,7 +290,7 @@ func (h *Handler) scaleJob(w http.ResponseWriter, r *http.Request, rp *azurearm.
 
 // writeJob loads the job's children and writes the embedded job response.
 func (h *Handler) writeJob(
-	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, j *streamanalytics.StreamingJob, status int,
+	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, j *driver.StreamingJob, status int,
 ) {
 	children, err := h.store.JobChildren(r.Context(), rp.Subscription, rp.ResourceGroup, j.Name)
 	if err != nil {
@@ -338,7 +311,7 @@ func (h *Handler) applyEmbeddedChildren(
 	}
 
 	if props.Transformation != nil {
-		if err := h.upsertChild(ctx, rp, streamanalytics.KindTransformations, props.Transformation); err != nil {
+		if err := h.upsertChild(ctx, rp, driver.KindTransformations, props.Transformation); err != nil {
 			return err
 		}
 	}
@@ -347,9 +320,9 @@ func (h *Handler) applyEmbeddedChildren(
 		kind  string
 		items []childBody
 	}{
-		{streamanalytics.KindInputs, props.Inputs},
-		{streamanalytics.KindOutputs, props.Outputs},
-		{streamanalytics.KindFunctions, props.Functions},
+		{driver.KindInputs, props.Inputs},
+		{driver.KindOutputs, props.Outputs},
+		{driver.KindFunctions, props.Functions},
 	} {
 		for i := range group.items {
 			if err := h.upsertChild(ctx, rp, group.kind, &group.items[i]); err != nil {
@@ -388,8 +361,8 @@ func isJobAction(seg string) bool {
 // isChildKind reports whether seg names one of the four child collections.
 func isChildKind(seg string) bool {
 	switch strings.ToLower(seg) {
-	case streamanalytics.KindTransformations, streamanalytics.KindInputs,
-		streamanalytics.KindOutputs, streamanalytics.KindFunctions:
+	case driver.KindTransformations, driver.KindInputs,
+		driver.KindOutputs, driver.KindFunctions:
 		return true
 	default:
 		return false

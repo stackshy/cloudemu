@@ -175,7 +175,7 @@ func TestSDKRDSModifyDBClusterDeferredEngineVersion(t *testing.T) {
 
 	// Advance into maintenance window and tick.
 	fc.Advance(20 * time.Minute)
-	cloud.RDS.Tick(fc.Now())
+	cloud.RDS.Tick(context.Background(), fc.Now())
 
 	clDesc, err := client.DescribeDBClusters(ctx, &awsrds.DescribeDBClustersInput{
 		DBClusterIdentifier: aws.String("cl-maint"),
@@ -363,7 +363,7 @@ func TestSDKRDSReviewRound4Regressions(t *testing.T) {
 	}
 
 	fc.Advance(time.Hour)
-	cloud.RDS.Tick(fc.Now())
+	cloud.RDS.Tick(context.Background(), fc.Now())
 	descAfter, err := client.DescribeDBInstances(ctx, &awsrds.DescribeDBInstancesInput{
 		DBInstanceIdentifier: aws.String("r4-db"),
 	})

@@ -1,0 +1,2 @@
+cmd/cloudemu:TestServeLoad/serve/concurrent-mutation-race-aws
+cmd/cloudemu:TestServeLoad/serve/load-with-snapshots

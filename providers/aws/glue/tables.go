@@ -4,18 +4,16 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// tableData is a table, its version history, and its own lock.
+// tableData is a table and its version history.
 type tableData struct {
 	table    driver.Table
 	versions []driver.TableVersion
 	nextVer  int64
-	mu       sync.RWMutex
 }
 
 // requireDatabase errors with EntityNotFound if the parent database is absent,
@@ -97,9 +95,6 @@ func (m *Mock) GetTable(_ context.Context, catalogID, dbName, name string) (*dri
 		return nil, err
 	}
 
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	out := copyTable(td.table)
 
 	return &out, nil
@@ -109,35 +104,34 @@ func (m *Mock) GetTable(_ context.Context, catalogID, dbName, name string) (*dri
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateTable(_ context.Context, catalogID, dbName string, tbl driver.Table) error {
-	td, cat, err := m.getTableData(catalogID, dbName, tbl.Name)
+	_, cat, err := m.getTableData(catalogID, dbName, tbl.Name)
 	if err != nil {
 		return err
 	}
 
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	return edit(m.tables, nameKey(cat, dbName, tbl.Name), func(td *tableData) error {
+		created := td.table.CreateTime
+		verID := strconv.FormatInt(td.nextVer, 10)
 
-	created := td.table.CreateTime
-	verID := strconv.FormatInt(td.nextVer, 10)
+		updated := copyTable(tbl)
+		updated.CatalogID = cat
+		updated.DatabaseName = dbName
+		updated.CreateTime = created
+		updated.UpdateTime = m.now()
+		updated.VersionID = verID
 
-	updated := copyTable(tbl)
-	updated.CatalogID = cat
-	updated.DatabaseName = dbName
-	updated.CreateTime = created
-	updated.UpdateTime = m.now()
-	updated.VersionID = verID
+		td.table = updated
+		td.versions = append(td.versions, driver.TableVersion{Table: copyTable(updated), VersionID: verID})
+		td.nextVer++
 
-	td.table = updated
-	td.versions = append(td.versions, driver.TableVersion{Table: copyTable(updated), VersionID: verID})
-	td.nextVer++
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteTable removes a table, its versions, and its partitions under the write
 // lock so a concurrent read can't observe a half-deleted table.
 func (m *Mock) DeleteTable(_ context.Context, catalogID, dbName, name string) error {
-	td, cat, err := m.getTableData(catalogID, dbName, name)
+	_, cat, err := m.getTableData(catalogID, dbName, name)
 	if err != nil {
 		return err
 	}
@@ -147,9 +141,6 @@ func (m *Mock) DeleteTable(_ context.Context, catalogID, dbName, name string) er
 	lock := m.scopeLock(nameKey(cat, dbName, name))
 	lock.Lock()
 	defer lock.Unlock()
-
-	td.mu.Lock()
-	defer td.mu.Unlock()
 
 	m.tables.Delete(nameKey(cat, dbName, name))
 
@@ -187,9 +178,7 @@ func (m *Mock) GetTables(
 			continue
 		}
 
-		td.mu.RLock()
 		all = append(all, copyTable(td.table))
-		td.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -218,9 +207,7 @@ func (m *Mock) SearchTables(
 			continue
 		}
 
-		td.mu.RLock()
 		all = append(all, copyTable(td.table))
-		td.mu.RUnlock()
 	}
 
 	return paginate(all, page)

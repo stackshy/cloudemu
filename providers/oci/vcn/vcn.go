@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,9 +25,8 @@ const timeFormat = time.RFC3339
 // OCI lifecycle states. Real VCN resources report these rather than EC2's
 // lowercase ones, and the wire layer passes them straight through.
 const (
-	StateAvailable = "AVAILABLE"
-	StateDetached  = "DETACHED"
-	StateAttached  = "ATTACHED"
+	StateDetached = "DETACHED"
+	StateAttached = "ATTACHED"
 )
 
 // OCID resource type segments.
@@ -73,11 +73,9 @@ type vcnData struct {
 
 // Mock is an in-memory mock implementation of the OCI VCN service.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores. Each store locks its own map, but
-	// the pointers it hands back are mutated in place while Describe calls
-	// walk them, and checks such as AssociateAddress's 1:1 guard read one
-	// store before writing another.
+	// mu spans the reads and writes a single operation makes across stores:
+	// checks such as AssociateAddress's 1:1 guard read one store before writing
+	// another.
 	mu sync.RWMutex
 
 	vcns          *memstore.Store[*vcnData]
@@ -101,29 +99,35 @@ type Mock struct {
 	scopes  *memstore.Store[scope.Scope]
 	created *memstore.Store[string]
 	opts    *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI VCN mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		vcns:          memstore.New[*vcnData](),
-		subnets:       memstore.New[*subnetData](),
-		nsgs:          memstore.New[*nsgData](),
-		securityLists: memstore.New[*securityListData](),
-		routeTables:   memstore.New[*routeTableData](),
-		rtAssocs:      memstore.New[*rtAssocData](),
-		igws:          memstore.New[*igwData](),
-		natGateways:   memstore.New[*natGatewayData](),
-		serviceGWs:    memstore.New[*serviceGatewayData](),
-		publicIPs:     memstore.New[*publicIPData](),
-		vnics:         memstore.New[*vnicData](),
-		privateIPs:    memstore.New[*privateIPData](),
-		dhcpOptions:   memstore.New[*dhcpOptionsData](),
-		peerings:      memstore.New[*peeringData](),
-		lpgs:          memstore.New[*lpgData](),
-		flowLogs:      memstore.New[*flowLogData](),
-		scopes:        memstore.New[scope.Scope](),
-		created:       memstore.New[string](),
+		writes:        writes,
+		vcns:          memstore.New[*vcnData](counted),
+		subnets:       memstore.New[*subnetData](counted),
+		nsgs:          memstore.New[*nsgData](counted),
+		securityLists: memstore.New[*securityListData](counted),
+		routeTables:   memstore.New[*routeTableData](counted),
+		rtAssocs:      memstore.New[*rtAssocData](counted),
+		igws:          memstore.New[*igwData](counted),
+		natGateways:   memstore.New[*natGatewayData](counted),
+		serviceGWs:    memstore.New[*serviceGatewayData](counted),
+		publicIPs:     memstore.New[*publicIPData](counted),
+		vnics:         memstore.New[*vnicData](counted),
+		privateIPs:    memstore.New[*privateIPData](counted),
+		dhcpOptions:   memstore.New[*dhcpOptionsData](counted),
+		peerings:      memstore.New[*peeringData](counted),
+		lpgs:          memstore.New[*lpgData](counted),
+		flowLogs:      memstore.New[*flowLogData](counted),
+		scopes:        memstore.New[scope.Scope](counted),
+		created:       memstore.New[string](counted),
 		opts:          opts,
 	}
 }
@@ -140,18 +144,25 @@ func (m *Mock) Scope(id string) scope.Scope {
 	return s
 }
 
-// SetScope records the compartment a resource belongs to, replacing the
-// default recorded at create time. Deleting the resource forgets it.
-func (m *Mock) SetScope(id string, s scope.Scope) {
+// ChangeCompartment moves a resource to another compartment. Deleting the
+// resource forgets it.
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if s.IsZero() {
-		m.scopes.Delete(id)
-		return
+	if compartmentID == "" {
+		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
-	m.scopes.Set(id, s)
+	if !m.created.Has(id) {
+		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
+	}
+
+	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
+
+	return nil
 }
 
 // Created returns the OCI timestamp a resource was created at, or the empty
@@ -177,10 +188,9 @@ func (m *Mock) now() string {
 }
 
 // record stamps a newly created resource with its creation time and the
-// default compartment. A wire caller naming another compartment overwrites
-// the latter with SetScope.
-func (m *Mock) record(id string) {
-	m.scopes.Set(id, scope.Scope{Compartment: m.opts.CompartmentID})
+// compartment of the call, the default one when ctx names none.
+func (m *Mock) record(ctx context.Context, id string) {
+	m.scopes.Set(id, scope.Scope{Compartment: scope.CompartmentOr(ctx, m.opts.CompartmentID)})
 	m.created.Set(id, m.now())
 }
 
@@ -192,7 +202,7 @@ func (m *Mock) forget(id string) {
 
 // CreateVPC creates a VCN along with the default route table, security list
 // and DHCP options real OCI creates with it.
-func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
+func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -204,17 +214,18 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 	v := &vcnData{
 		ID:         id,
 		CIDRBlocks: []string{cfg.CIDRBlock},
-		State:      StateAvailable,
+		State:      driver.OCIStateAvailable,
 		Tags:       copyTags(cfg.Tags),
 		DNSSupport: true,
 	}
 
-	m.vcns.Set(id, v)
-	m.record(id)
+	m.record(ctx, id)
 
-	v.DefaultRouteTableID = m.newDefaultRouteTable(v)
-	v.DefaultSecurityListID = m.newDefaultSecurityList(v)
-	v.DefaultDHCPOptionsID = m.newDefaultDHCPOptions(v)
+	v.DefaultRouteTableID = m.newDefaultRouteTable(ctx, v)
+	v.DefaultSecurityListID = m.newDefaultSecurityList(ctx, v)
+	v.DefaultDHCPOptionsID = m.newDefaultDHCPOptions(ctx, v)
+
+	m.vcns.Set(id, v)
 
 	info := toVPCInfo(v)
 
@@ -318,9 +329,7 @@ func (m *Mock) ModifyVPCAttribute(_ context.Context, id string, update driver.VP
 	return nil
 }
 
-// UpdateVPCTags merges freeform tags into the VCN's tag map. The mutation
-// runs under memstore.Update's lock; a fresh map is swapped in so concurrent
-// readers iterating the old map are unaffected.
+// UpdateVPCTags merges freeform tags into the VCN's tag map.
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -350,14 +359,6 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 	return nil
 }
 
-// DefaultResources names the resources OCI creates alongside a VCN and
-// reports on the VCN itself. The portable VPC projection has no room for them.
-type DefaultResources struct {
-	RouteTableID   string
-	SecurityListID string
-	DHCPOptionsID  string
-}
-
 // VCNCIDRs returns every CIDR block a VCN carries, primary first. It is part
 // of the same optional capability as Scope: the portable VPC projection holds
 // a single block, while OCI lets a VCN carry several.
@@ -375,6 +376,8 @@ func (m *Mock) VCNCIDRs(vcnID string) []string {
 
 // AddVCNCIDR adds a secondary CIDR block to a VCN, refusing one that overlaps
 // a block it already carries.
+//
+//cloudemu:operation workrequest
 func (m *Mock) AddVCNCIDR(_ context.Context, vcnID, cidr string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -397,17 +400,31 @@ func (m *Mock) AddVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = appendItem(v.CIDRBlocks, cidr)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = append(edit.CIDRBlocks, cidr)
 
-		return v
+		return edit
 	})
+
+	return nil
+}
+
+// AddVCNCIDRs adds the further blocks a CreateVcn names. OCI reports no work
+// request for them, unlike AddVCNCIDR.
+func (m *Mock) AddVCNCIDRs(ctx context.Context, vcnID string, cidrs []string) error {
+	for _, cidr := range cidrs {
+		if err := m.AddVCNCIDR(ctx, vcnID, cidr); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
 
 // RemoveVCNCIDR drops a CIDR block from a VCN. Real OCI refuses while a subnet
 // still sits in the block, and a VCN always keeps at least one block.
+//
+//cloudemu:operation workrequest
 func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -433,26 +450,26 @@ func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 		}
 	}
 
-	m.vcns.Update(vcnID, func(v *vcnData) *vcnData {
-		v.CIDRBlocks = removeAt(v.CIDRBlocks, at)
+	m.vcns.Update(vcnID, func(edit *vcnData) *vcnData {
+		edit.CIDRBlocks = slices.Delete(edit.CIDRBlocks, at, at+1)
 
-		return v
+		return edit
 	})
 
 	return nil
 }
 
 // Defaults returns the default resources created with a VCN.
-func (m *Mock) Defaults(vcnID string) DefaultResources {
+func (m *Mock) Defaults(vcnID string) driver.OCIDefaultResources {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, ok := m.vcns.Get(vcnID)
 	if !ok {
-		return DefaultResources{}
+		return driver.OCIDefaultResources{}
 	}
 
-	return DefaultResources{
+	return driver.OCIDefaultResources{
 		RouteTableID:   v.DefaultRouteTableID,
 		SecurityListID: v.DefaultSecurityListID,
 		DHCPOptionsID:  v.DefaultDHCPOptionsID,
@@ -512,17 +529,15 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 	return result
 }
 
-// mutate applies fn to a stored resource under the store's write lock, so a
+// mutate applies fn to a clone of a stored resource and stores it, so a
 // read-modify-write never races another writer. It reports notFound when the
-// OCID is unknown, and otherwise whatever fn returns.
-func mutate[T any](store *memstore.Store[T], id string, notFound error, fn func(T) error) error {
-	err := notFound
-
-	store.Update(id, func(v T) T {
-		err = fn(v)
-
-		return v
-	})
+// OCID is unknown, and otherwise whatever fn returns; a failed fn changes
+// nothing.
+func mutate[T any](store *memstore.Store[*T], id string, notFound error, fn func(*T) error) error {
+	found, err := store.Mutate(id, func(p **T) error { return fn(*p) })
+	if !found {
+		return notFound
+	}
 
 	return err
 }
@@ -702,22 +717,4 @@ func anyIn[T any](store *memstore.Store[T], match func(T) bool) bool {
 	}
 
 	return false
-}
-
-// appendItem returns a fresh slice with v appended. Mutation under a store's
-// lock swaps whole slices rather than growing one in place, so a reader
-// holding the old slice keeps a consistent view of it.
-func appendItem[T any](src []T, v T) []T {
-	out := make([]T, len(src), len(src)+1)
-	copy(out, src)
-
-	return append(out, v)
-}
-
-// removeAt returns a fresh slice with index i removed.
-func removeAt[T any](src []T, i int) []T {
-	out := make([]T, 0, len(src)-1)
-	out = append(out, src[:i]...)
-
-	return append(out, src[i+1:]...)
 }

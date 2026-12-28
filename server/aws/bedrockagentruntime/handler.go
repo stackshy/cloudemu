@@ -28,7 +28,7 @@
 //	GET    /flows/{flowId}/executions                                           ListFlowExecutions
 //	GET|POST|DELETE /tags/{sessionArn}                                          tagging
 //
-// Matches claims only these shapes and methods, so it stays disjoint from the
+// The route claims only these shapes and methods, so it stays disjoint from the
 // bedrock-agent control plane on the shared /agents, /knowledgebases and
 // /flows roots (whose paths end in lower-case segments or trailing slashes),
 // from EKS and bedrock-agent on /tags, and from S3: the roots that are also
@@ -42,6 +42,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	bedrockagentruntimedriver "github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
@@ -64,8 +66,46 @@ func New(drv bedrockagentruntimedriver.BedrockAgentRuntime) *Handler {
 	return &Handler{runtime: drv}
 }
 
-// Matches claims only the runtime's own path shapes and methods.
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares one route per path shape and method of the route table. The
+// shapes share their roots with the bedrock-agent control plane and S3, so
+// each route keeps the table's own checks. /tags is shared with other
+// services, so a session tag call is a predicate the router tries in declared
+// order.
+func (*Handler) Routes() []server.Route {
+	type key struct{ tmpl, method string }
+
+	seen := map[key]bool{}
+	out := make([]server.Route, 0, len(routes)+1)
+
+	for i := range routes {
+		segs := make([]string, len(routes[i].shape))
+		for j, s := range routes[i].shape {
+			segs[j] = s
+			if s == "*" {
+				segs[j] = "{id}"
+			}
+		}
+
+		k := key{"/" + strings.Join(segs, "/"), routes[i].method}
+		if seen[k] {
+			continue
+		}
+
+		seen[k] = true
+
+		out = append(out, server.Route{
+			Service: signingService,
+			Match:   server.Match{Template: k.tmpl, Methods: []string{k.method}},
+			Owns:    claimsRequest,
+		})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), append(out, server.Route{Service: signingService, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r fits the route table, or is a tag call on a
+// session.
+func claimsRequest(r *http.Request) bool {
 	if ownsTagsPath(r.URL.Path) {
 		return true
 	}

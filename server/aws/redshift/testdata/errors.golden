@@ -1,0 +1,374 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ResourceNotFoundFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ResourceAlreadyExistsFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Throttled
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Unimplemented
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr ResourceExhausted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Unavailable
+status: 503
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Unauthenticated
+status: 403
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr Aborted
+status: 409
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SubscriptionNotFound</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr AlreadyExists
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr InvalidArgument
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr FailedPrecondition
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClusterState</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr PermissionDenied
+status: 403
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>AccessDenied</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Throttled
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>Throttling</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Internal
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Unimplemented
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr ResourceExhausted
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Unavailable
+status: 503
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Receiver</Type><Code>ServiceUnavailable</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Unauthenticated
+status: 403
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClientTokenId</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr Aborted
+status: 409
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ConcurrentModification</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+[reasons]
+## writeErr InvalidArgument "IAM role quota"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr NotFound "cluster"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterNotFound</Code><Message>cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr AlreadyExists "cluster"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterAlreadyExists</Code><Message>cluster</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr NotFound "cluster snapshot"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterSnapshotNotFound</Code><Message>cluster snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr AlreadyExists "cluster snapshot"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterSnapshotAlreadyExists</Code><Message>cluster snapshot</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr InvalidArgument "invalid tag"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr NotFound "parameter group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterParameterGroupNotFound</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr FailedPrecondition "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr InvalidArgument "snapshot retention period"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr NotFound "subnet group"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterSubnetGroupNotFoundFault</Code><Message>subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeErr FailedPrecondition "subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr InvalidArgument "IAM role quota"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>IamRoleQuotaExceededFault</Code><Message>IAM role quota</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound "SNS topic"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SNSTopicArnNotFound</Code><Message>SNS topic</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound "SNS topic ARN"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SNSTopicArnNotFound</Code><Message>SNS topic ARN</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr InvalidArgument "SNS topic ARN"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SNSInvalidTopic</Code><Message>SNS topic ARN</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound "event category"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SubscriptionCategoryNotFound</Code><Message>event category</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound "event severity"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SubscriptionSeverityNotFound</Code><Message>event severity</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr NotFound "event source"
+status: 404
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SourceNotFound</Code><Message>event source</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr InvalidArgument "invalid tag"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidTagFault</Code><Message>invalid tag</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr FailedPrecondition "parameter group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidClusterParameterGroupStateFault</Code><Message>parameter group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr InvalidArgument "snapshot retention period"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidRetentionPeriodFault</Code><Message>snapshot retention period</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## writeEventSubErr FailedPrecondition "subnet group"
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>ClusterSubnetGroupInUseFault</Code><Message>subnet group</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+[pairs]
+## awsquery.WriteQueryError 400 InvalidAction
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidAction</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 400 InvalidParameterCombination
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 400 InvalidParameterValue
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 400 SNSInvalidTopic
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SNSInvalidTopic</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 400 SubscriptionAlreadyExist
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>SubscriptionAlreadyExist</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 400 TagLimitExceededFault
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Sender</Type><Code>TagLimitExceededFault</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+
+## awsquery.WriteQueryError 500 InternalFailure
+status: 500
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://redshift.amazonaws.com/doc/2012-12-01/"><Error><Type>Receiver</Type><Code>InternalFailure</Code><Message>golden &#34;msg&#34; &amp; &lt;tag&gt;</Message></Error><RequestId>{reqid}</RequestId></ErrorResponse>
+

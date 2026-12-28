@@ -36,6 +36,51 @@ Azure's `database` service · portable interface `driver.Database` · [Azure ind
 
 Discovered by type assertion; only some providers implement these.
 
+### CosmosDocuments
+
+CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and
+
+| Operation | Description |
+| --- | --- |
+| `DeleteDocument` | DeleteDocument returns the document it deleted. |
+| `PatchDocument` | PatchDocument applies the operations in order, or none when one fails. |
+| `WriteDocument` | WriteDocument stores doc and returns it as stored. created reports that no |
+
+### CosmosMeta
+
+CosmosMeta is the Cosmos resource state beside the item tables: databases,
+
+| Operation | Description |
+| --- | --- |
+| `ContainerSettings` |  |
+| `ContainerUpdatedAt` |  |
+| `DatabaseExists` |  |
+| `DatabaseKeys` |  |
+| `DatabaseUpdatedAt` |  |
+| `DeleteContainer` |  |
+| `DeleteDatabase` |  |
+| `DeleteRoleAssignment` |  |
+| `DeleteRoleDefinition` |  |
+| `DeleteScript` |  |
+| `GetRoleAssignment` |  |
+| `GetRoleDefinition` |  |
+| `GetScript` |  |
+| `ListRoleAssignments` |  |
+| `ListRoleDefinitions` |  |
+| `ListScripts` |  |
+| `MongoSettings` |  |
+| `Offer` |  |
+| `OfferKeys` |  |
+| `PurgeAccount` |  |
+| `PutDatabase` |  |
+| `PutRoleAssignment` |  |
+| `PutRoleDefinition` |  |
+| `PutScript` |  |
+| `RegisterDatabase` |  |
+| `SetContainerSettings` |  |
+| `SetMongoSettings` |  |
+| `SetOffer` |  |
+
 ### TableAttributes
 
 TableAttributes is an OPTIONAL capability, discovered by type assertion (like

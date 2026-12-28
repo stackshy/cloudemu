@@ -75,9 +75,6 @@ func (m *Mock) checkFromIdentity(from string) error {
 }
 
 func verifiedForSending(d *identityData) error {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	if !d.id.VerifiedForSendingStatus {
 		return messageRejected("Email address is not verified: %s", d.id.Name)
 	}

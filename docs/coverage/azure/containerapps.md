@@ -3,11 +3,10 @@
 
 provider-native `containerapps` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (45)
+## Operations (43)
 
 | Operation | Description |
 | --- | --- |
-| `ARMID` |  |
 | `ActivateRevision` |  |
 | `CreateOrUpdateApp` |  |
 | `CreateOrUpdateEnvironment` |  |
@@ -21,7 +20,6 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `DiscoverApps` |  |
 | `DiscoverEnvironments` |  |
 | `DiscoverJobs` |  |
-| `DomainVerificationID` |  |
 | `GetApp` |  |
 | `GetDaprComponent` |  |
 | `GetEnvStorage` |  |
@@ -29,7 +27,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `GetJob` |  |
 | `GetJobExecution` |  |
 | `GetRevision` |  |
-| `Identity` |  |
+| `Holds` |  |
 | `ListAppSecrets` |  |
 | `ListAppsByResourceGroup` |  |
 | `ListAppsBySubscription` |  |
@@ -42,7 +40,7 @@ provider-native `containerapps` wire service (Azure-only) · no portable driver 
 | `ListJobsByResourceGroup` |  |
 | `ListJobsBySubscription` |  |
 | `ListRevisions` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `PutDaprComponent` |  |
 | `PutEnvStorage` |  |
 | `RestartRevision` |  |

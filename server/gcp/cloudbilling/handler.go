@@ -36,27 +36,27 @@ import (
 	"net/http"
 	"strings"
 
-	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 )
 
 const (
-	pathPrefix          = "/v1/"
-	billingAccountsSeg  = "billingAccounts"
-	projectsSeg         = "projects"
-	budgetsSeg          = "budgets"
-	billingInfoSeg      = "billingInfo"
-	servicesSeg         = "services"
-	skusSeg             = "skus"
-	billingAccountsName = billingprov.AccountsPrefix
+	pathPrefix         = "/v1/"
+	billingAccountsSeg = "billingAccounts"
+	projectsSeg        = "projects"
+	budgetsSeg         = "budgets"
+	billingInfoSeg     = "billingInfo"
+	servicesSeg        = "services"
+	skusSeg            = "skus"
 )
 
 // Handler serves the Cloud Billing and Budget REST APIs against the
-// provider's billing backend (providers/gcp/cloudbilling).
+// Cloud Billing driver.
 type Handler struct {
-	billing *billingprov.Mock
+	billing driver.CloudBilling
 	// iam holds billing-account policies keyed "billingAccounts/{id}".
 	iam gcpiam.Store
 }
@@ -65,8 +65,8 @@ type Handler struct {
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // New returns a Cloud Billing handler over billing.
-func New(billing *billingprov.Mock) *Handler {
-	return &Handler{billing: billing, iam: resourceiam.New()}
+func New(billing driver.CloudBilling) *Handler {
+	return &Handler{billing: billing}
 }
 
 // route is a parsed Cloud Billing / Budget v1 path.
@@ -182,19 +182,27 @@ func parseServicesRoute(parts []string) (route, bool) {
 	}
 }
 
-// Matches claims the Cloud Billing / Budget paths. The /v1/projects/{p}/
-// billingInfo shape overlaps the /v1/projects/ family (Firestore, IAM, …), so
-// this handler must register before them; its billingInfo-suffix guard keeps it
-// disjoint from their paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts the Cloud Billing / Budget paths.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the billing accounts with their budgets, the billing
+// info of a project and the service catalog.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudbilling", h.claims,
+		pathPrefix+billingAccountsSeg+"/**",
+		pathPrefix+"projects/{project}/"+billingInfoSeg,
+		pathPrefix+servicesSeg,
+		pathPrefix+servicesSeg+"/{service}/"+skusSeg,
+	))
 }
 
 // ServeHTTP dispatches on the parsed route.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A failed parse yields the zero route (kindNone), handled below; ServeHTTP is
-	// only reached after Matches so that case is unreachable in practice. Every
+	// only reached after routing so that case is unreachable in practice. Every
 	// routeKind is enumerated (no default) so the exhaustive linter guards against
 	// an unhandled route.
 	rt, _ := parseRoute(r.URL.Path)

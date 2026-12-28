@@ -24,22 +24,20 @@ package eventarc
 import (
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	projectsSeg   = "projects"
-	locationsSeg  = "locations"
-	triggersSeg   = "triggers"
-	operationsSeg = "operations"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
+	triggersSeg  = ebdriver.EventarcTrigger
 )
 
 // A collection path is [projects, {p}, locations, {l}, {collection}] and a
@@ -55,11 +53,6 @@ const (
 type Handler struct {
 	bus ebdriver.EventBus
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server.
-	ops *lro.Registry
-
 	// functions and cloudRun resolve a trigger's destination to an existing
 	// Cloud Function / Cloud Run service so Create/Patch can reject a trigger
 	// that routes to a resource that doesn't exist. Nil (the default) skips
@@ -70,7 +63,7 @@ type Handler struct {
 	cloudRun  CloudRunResolver
 	workflows WorkflowResolver
 
-	// clock stamps operation ids and metadata.
+	// clock stamps updateTime and event times.
 	clock config.Clock
 
 	// resources serves everything but triggers; nil when the backend does not
@@ -79,31 +72,22 @@ type Handler struct {
 	transport Transport
 	iam       gcpiam.Store
 
-	// createMu serializes trigger creation.
-	createMu sync.Mutex
+	// triggers stores triggers; nil when the backend does not implement it.
+	triggers ebdriver.EventarcTriggers
 }
 
-// New returns an Eventarc handler backed by b.
-func New(b ebdriver.EventBus) *Handler {
-	h := &Handler{bus: b, clock: config.RealClock{}, iam: resourceiam.New()}
+// New returns an Eventarc handler backed by b. Update and event times follow
+// clock.
+func New(b ebdriver.EventBus, clock config.Clock) *Handler {
+	h := &Handler{bus: b, clock: clock}
 	h.resources, _ = b.(ebdriver.EventarcResources)
+	h.triggers, _ = b.(ebdriver.EventarcTriggers)
 
 	return h
 }
 
-// SetClock makes operation times and updateTime follow c.
-func (h *Handler) SetClock(c config.Clock) {
-	if c != nil {
-		h.clock = c
-	}
-}
-
 // SetIAMStore shares the server's resource IAM policy store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // SetFunctionResolver wires the Cloud Functions backend so a trigger whose
 // destination names a Cloud Function is validated against it at Create/Patch
@@ -143,7 +127,7 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	switch rt.collection {
-	case triggersSeg, operationsSeg, providersSeg:
+	case triggersSeg, providersSeg:
 		return rt, true
 	case ebdriver.EventarcGoogleChannelConfig:
 		return rt, len(parts) == collectionParts
@@ -154,25 +138,33 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, ok
 }
 
-// Matches claims Eventarc v1 paths. Their collection names are disjoint from
-// the other /v1/projects/ GCP handlers, so registration order is unconstrained.
-//
-// An operations path is claimed only without a shared LRO registry (a
-// standalone package server, which must answer its own polls): an assembled
-// server registers the shared poller ahead of this handler.
-func (h *Handler) Matches(r *http.Request) bool {
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "eventarc"
+
+// claims accepts Eventarc v1 paths. Their collection names are disjoint from
+// the other /v1/projects/ GCP handlers.
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 
 	switch {
 	case !ok:
 		return false
-	case rt.collection == operationsSeg:
-		return h.ops == nil
 	case rt.collection == triggersSeg:
 		return true
 	default:
 		return h.resources != nil
 	}
+}
+
+// Routes declares the Eventarc collections.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(serviceLabel, h.claims,
+		triggersSeg, providersSeg, ebdriver.EventarcGoogleChannelConfig, ebdriver.EventarcChannel,
+		ebdriver.EventarcChannelConnection, ebdriver.EventarcMessageBus, ebdriver.EventarcEnrollment,
+		ebdriver.EventarcPipeline, ebdriver.EventarcGoogleAPISource,
+	),
+		sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+	))
 }
 
 // ServeHTTP dispatches on method and path shape.
@@ -184,12 +176,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch rt.collection {
-	case operationsSeg:
-		// Operations complete synchronously; any poll resolves to done.
-		gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-			Name: "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + rt.id,
-			Done: true,
-		})
 	case triggersSeg:
 		h.serveTrigger(w, r, &rt)
 	default:

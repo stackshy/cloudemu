@@ -47,7 +47,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeInstanceOperation(w, &rt, instanceID, "create", info)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, instanceID, info))
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
@@ -237,7 +237,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeInstanceOperation(w, &rt, rt.name, "update", updated)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
@@ -253,5 +253,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeOperation(w, &rt, rt.name, "delete", emptyResponse)
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }

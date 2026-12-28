@@ -123,7 +123,7 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, location 
 		out = append(out, datasetJSON(&dss[i]))
 	}
 
-	writeJSON(w, map[string]any{"datasets": out})
+	writeJSON(w, map[string]any{datasetsColl: out})
 }
 
 func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, name string) {

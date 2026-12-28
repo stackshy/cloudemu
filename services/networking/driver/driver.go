@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -39,6 +40,9 @@ type VPCInfo struct {
 	// via DescribeVpcs and matched by tools like Terraform's
 	// `data "aws_vpc" "default"`.
 	IsDefault bool
+	// CreatedAt is when the network was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SubnetConfig describes a subnet to create.
@@ -73,6 +77,9 @@ type SubnetInfo struct {
 	// (AWS only). Real EC2 reports this as defaultForAz on DescribeSubnets, and
 	// RunInstances with no SubnetId lands in a subnet where this is true.
 	IsDefault bool
+	// CreatedAt is when the subnet was created (GCP creationTimestamp).
+	// Providers that don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SecurityGroupConfig describes a security group to create.
@@ -92,6 +99,9 @@ type SecurityGroupInfo struct {
 	IngressRules []SecurityRule
 	EgressRules  []SecurityRule
 	Tags         map[string]string
+	// CreatedAt is when the group (GCP firewall) was created. Providers that
+	// don't track it leave it zero.
+	CreatedAt time.Time
 }
 
 // SecurityRule describes a security group rule.
@@ -460,6 +470,9 @@ type AzureIPConfig struct {
 	// backendIPConfigurations by reverse-lookup against this field, so both
 	// sides of the association resolve consistently from one stored reference.
 	LBBackendPoolIDs []string
+	// LBInboundNatRuleIDs are the ARM resource ids of the inbound NAT rules that
+	// forward to this ipConfiguration (properties.loadBalancerInboundNatRules).
+	LBInboundNatRuleIDs []string `json:",omitempty"`
 	// ASGIDs are the ARM resource ids of the application security groups this
 	// ipConfiguration is a member of (properties.applicationSecurityGroups). Kept
 	// verbatim so a NIC GET round-trips the caller's references; empty when none
@@ -495,24 +508,19 @@ type AzureNIC struct {
 	VirtualMachineID       string // set while attached to a VM
 }
 
-// AzureNICInUseError reports a network interface that is attached to a VM
-// other than the caller, on an attach to a second VM or on a delete. It
-// unwraps to a FailedPrecondition cerrors value, so code that only checks the
-// canonical code keeps working; ARM wire handlers match the type to answer
-// 400 NicInUse.
-type AzureNICInUseError struct {
+// AzureNICHolder is the detail of an AzureReasonNICInUse error: a network
+// interface that is attached to a VM other than the caller, on an attach to a
+// second VM or on a delete.
+type AzureNICHolder struct {
 	ResourceGroup string
 	Name          string
 	VMID          string // ARM id of the VM holding the interface
 }
 
-func (e *AzureNICInUseError) Error() string {
-	return "network interface " + e.Name + " is used by existing resource " + e.VMID
-}
-
-// Unwrap exposes the canonical FailedPrecondition code.
-func (e *AzureNICInUseError) Unwrap() error {
-	return cerrors.New(cerrors.FailedPrecondition, e.Error())
+// AzureNICInUse returns the AzureReasonNICInUse error of an attached interface.
+func AzureNICInUse(h AzureNICHolder) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, AzureReasonNICInUse,
+		"network interface %s is used by existing resource %s", h.Name, h.VMID).WithDetails(h)
 }
 
 // AzureNetworkInterfaces is the Azure-specific network-interface surface,
@@ -556,6 +564,8 @@ type VPCEndpoint struct {
 
 // Networking is the interface that networking provider
 // implementations must satisfy.
+//
+//cloudemu:primary
 type Networking interface {
 	CreateVPC(ctx context.Context, config VPCConfig) (*VPCInfo, error)
 	DeleteVPC(ctx context.Context, id string) error

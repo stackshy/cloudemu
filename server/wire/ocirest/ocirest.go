@@ -3,12 +3,14 @@
 package ocirest
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // OCI request/response headers.
@@ -18,9 +20,6 @@ const (
 	HeaderWorkRequestID = "opc-work-request-id"
 	HeaderRetryToken    = "opc-retry-token" //nolint:gosec // header name, not a credential
 )
-
-// codeInternalServerError is OCI's error code for an unmapped failure.
-const codeInternalServerError = "InternalServerError"
 
 // Page size bounds. Real OCI caps a page at 1000 regardless of what the
 // caller asks for.
@@ -51,6 +50,7 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 
 // WriteError writes an OCI error response.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+	wire.NoteError(w, code, message)
 	w.Header().Set("Content-Type", "application/json")
 	setRequestID(w, r)
 	w.WriteHeader(status)
@@ -61,40 +61,51 @@ func WriteError(w http.ResponseWriter, r *http.Request, status int, code, messag
 	})
 }
 
-// WriteDriverError maps a driver error onto OCI's status and error code.
-func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code := statusFor(cerrors.GetCode(err))
-	WriteError(w, r, status, code, cerrors.Message(err))
+// Entry is how OCI answers one error: the HTTP status and the error code.
+type Entry struct {
+	Status int
+	Code   string
 }
 
-// statusFor maps a canonical error code onto OCI's HTTP status and error code.
+// OCI codes that answer more than one error.
+const (
+	codeNotAuthorizedOrNotFound = "NotAuthorizedOrNotFound"
+	codeTooManyRequests         = "TooManyRequests"
+)
+
+// Errors holds the OCI answer of every cerrors code.
+// https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
 //
 // NotFound and PermissionDenied both yield 404 NotAuthorizedOrNotFound: OCI
 // does not distinguish them, so a caller cannot probe for a resource's
 // existence across a compartment boundary.
-func statusFor(code cerrors.Code) (status int, ociCode string) {
-	switch code {
-	case cerrors.OK:
-		return http.StatusOK, ""
-	case cerrors.NotFound, cerrors.PermissionDenied:
-		return http.StatusNotFound, "NotAuthorizedOrNotFound"
-	case cerrors.AlreadyExists:
-		return http.StatusConflict, "Conflict"
-	case cerrors.InvalidArgument:
-		return http.StatusBadRequest, "InvalidParameter"
-	case cerrors.FailedPrecondition:
-		return http.StatusConflict, "IncorrectState"
-	case cerrors.Throttled, cerrors.ResourceExhausted:
-		return http.StatusTooManyRequests, "TooManyRequests"
-	case cerrors.Unimplemented:
-		return http.StatusNotImplemented, "NotImplemented"
-	case cerrors.Unavailable:
-		return http.StatusServiceUnavailable, "ServiceUnavailable"
-	case cerrors.Internal:
-		return http.StatusInternalServerError, codeInternalServerError
-	default:
-		return http.StatusInternalServerError, codeInternalServerError
-	}
+func Errors() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.NotFound:           {http.StatusNotFound, codeNotAuthorizedOrNotFound},
+		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, "InvalidParameter"},
+		cerrors.FailedPrecondition: {http.StatusConflict, "IncorrectState"},
+		cerrors.PermissionDenied:   {http.StatusNotFound, codeNotAuthorizedOrNotFound},
+		cerrors.Throttled:          {http.StatusTooManyRequests, codeTooManyRequests},
+		cerrors.Internal:           {http.StatusInternalServerError, "InternalServerError"},
+		cerrors.Unimplemented:      {http.StatusNotImplemented, "NotImplemented"},
+		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeTooManyRequests},
+		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
+		cerrors.Unauthenticated:    {http.StatusUnauthorized, "NotAuthenticated"},
+		cerrors.Aborted:            {http.StatusPreconditionFailed, "NoEtagMatch"},
+	}}
+}
+
+// WriteDriverError maps a driver error onto OCI's status and error code.
+func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
+	WriteDriverErrorFrom(w, r, Errors(), err)
+}
+
+// WriteDriverErrorFrom maps a driver error as errs answers it: the shared
+// answers with the service's own ones.
+func WriteDriverErrorFrom(w http.ResponseWriter, r *http.Request, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
+	WriteError(w, r, e.Status, e.Code, cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v, writing an error response and
@@ -124,6 +135,33 @@ func RequireCompartmentID(w http.ResponseWriter, r *http.Request) (string, bool)
 	}
 
 	return id, true
+}
+
+// CompartmentLookup returns an error when a compartment does not exist, or
+// when the lookup itself fails.
+type CompartmentLookup func(ctx context.Context, id string) error
+
+// RequireCompartment reports whether the compartment id exists. A missing one
+// is answered with OCI's 404 NotAuthorizedOrNotFound, and a lookup that failed
+// for another reason with its own error. A nil check, or an empty id, allows
+// the request.
+func RequireCompartment(w http.ResponseWriter, r *http.Request, check CompartmentLookup, id string) bool {
+	if check == nil || id == "" {
+		return true
+	}
+
+	err := check(r.Context(), id)
+	if err == nil {
+		return true
+	}
+
+	if cerrors.IsNotFound(err) {
+		err = cerrors.New(cerrors.NotFound, id+" not found")
+	}
+
+	WriteDriverError(w, r, err)
+
+	return false
 }
 
 // Limit returns the limit query parameter, falling back to DefaultLimit when

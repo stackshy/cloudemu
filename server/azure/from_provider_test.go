@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -33,7 +34,7 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 // TestNewFromProvider verifies that a server assembled straight from a
 // fully-constructed provider serves a real azure-sdk-for-go ARM call.
 func TestNewFromProvider(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(fpSubID))
 
 	srv := azureserver.NewFromProvider(p)
 	if srv == nil {

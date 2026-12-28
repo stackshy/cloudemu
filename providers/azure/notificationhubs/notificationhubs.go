@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -28,15 +29,17 @@ type publishedMessage struct {
 }
 
 type topicData struct {
-	// info is guarded by Mock.mu, messages by mu.
 	info          driver.TopicInfo
-	subscriptions *memstore.Store[driver.SubscriptionInfo]
-	messages      []publishedMessage
-	mu            sync.RWMutex
+	subscriptions *memstore.Store[driver.SubscriptionInfo] //clonegen:share
+	// messages is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	messages []publishedMessage //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Azure Notification Hubs.
 type Mock struct {
+	containers.Reporter
+
 	// mu guards the topic lifecycle: which topics exist and every topicData.info.
 	// It also makes read-modify-write updates of the Azure stores atomic.
 	mu         sync.RWMutex
@@ -50,6 +53,8 @@ type Mock struct {
 	sasRules      *memstore.Store[driver.AzureSASRule]
 	registrations *memstore.Store[driver.AzureRegistration]
 	pnsCreds      *memstore.Store[string]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -81,13 +86,17 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 
 // New creates a new Notification Hubs mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:        memstore.New[*topicData](),
+		writes:        writes,
+		topics:        memstore.New[*topicData](counted),
 		opts:          opts,
-		nsMeta:        memstore.New[driver.AzureNamespaceMeta](),
-		sasRules:      memstore.New[driver.AzureSASRule](),
-		registrations: memstore.New[driver.AzureRegistration](),
-		pnsCreds:      memstore.New[string](),
+		nsMeta:        memstore.New[driver.AzureNamespaceMeta](counted),
+		sasRules:      memstore.New[driver.AzureSASRule](counted),
+		registrations: memstore.New[driver.AzureRegistration](counted),
+		pnsCreds:      memstore.New[string](counted),
 	}
 }
 
@@ -124,7 +133,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 			Tags:        cloneTags(cfg.Tags),
 			Region:      cfg.Region,
 		},
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.topics.Set(topicKey(cfg.Name), td)
@@ -171,7 +180,9 @@ func (m *Mock) resourceID(cfg *driver.TopicConfig) string {
 
 // DeleteTopic deletes a hub, or a namespace with every hub under it, along
 // with their authorization rules, PNS credentials and device registrations.
-func (m *Mock) DeleteTopic(_ context.Context, id string) error {
+func (m *Mock) DeleteTopic(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.armID(id))
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -210,16 +221,16 @@ func deleteWhere[V any](s *memstore.Store[V], match func(string) bool) {
 	}
 }
 
-// PurgeResourceGroup deletes every namespace and hub created in
+// Purge deletes every namespace and hub created in
 // subscription/resourceGroup, with their namespace metadata, authorization
 // rules, PNS credentials and device registrations. It backs the ARM
 // resource-group delete cascade; an unscoped topic is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for key, td := range m.topics.All() {
-		if td.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if td.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.dropLocked(key)
 		}
 	}
@@ -266,36 +277,44 @@ func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	td, ok := m.getTopic(cfg.Name)
-	if !ok {
+	var out *driver.TopicInfo
+
+	found, err := m.topics.Mutate(topicKey(cfg.Name), func(p **topicData) error {
+		td := *p
+
+		if !inScope(td.info.Scope, cfg.Scope) {
+			return nameTaken(cfg.Name)
+		}
+
+		if err := checkRegion(&td.info, cfg.Region); err != nil {
+			return err
+		}
+
+		if cfg.DisplayName != "" {
+			td.info.DisplayName = cfg.DisplayName
+		}
+
+		if cfg.Tags != nil {
+			td.info.Tags = cloneTags(cfg.Tags)
+		}
+
+		if td.info.Scope.IsZero() {
+			td.info.Scope = cfg.Scope
+		}
+
+		if td.info.Region == "" {
+			td.info.Region = cfg.Region
+		}
+
+		out = td.snapshotInfo()
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
 	}
 
-	if !inScope(td.info.Scope, cfg.Scope) {
-		return nil, nameTaken(cfg.Name)
-	}
-
-	if err := checkRegion(&td.info, cfg.Region); err != nil {
-		return nil, err
-	}
-
-	if cfg.DisplayName != "" {
-		td.info.DisplayName = cfg.DisplayName
-	}
-
-	if cfg.Tags != nil {
-		td.info.Tags = cloneTags(cfg.Tags)
-	}
-
-	if td.info.Scope.IsZero() {
-		td.info.Scope = cfg.Scope
-	}
-
-	if td.info.Region == "" {
-		td.info.Region = cfg.Region
-	}
-
-	return td.snapshotInfo(), nil
+	return out, err
 }
 
 // Subscribe creates a subscription to a notification hub.
@@ -363,8 +382,8 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 
 // Publish publishes a message to a notification hub.
 func (m *Mock) Publish(_ context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
-	td, ok := m.getTopic(input.TopicID)
-	if !ok {
+	key := topicKey(input.TopicID)
+	if !m.topics.Has(key) {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
 	}
 
@@ -379,15 +398,17 @@ func (m *Mock) Publish(_ context.Context, input driver.PublishInput) (*driver.Pu
 		attrs[k] = v
 	}
 
-	td.mu.Lock()
-	td.messages = append(td.messages, publishedMessage{
-		ID:         msgID,
-		TopicID:    input.TopicID,
-		Subject:    input.Subject,
-		Message:    input.Message,
-		Attributes: attrs,
+	_, _ = m.topics.Mutate(key, func(p **topicData) error {
+		(*p).messages = append((*p).messages, publishedMessage{
+			ID:         msgID,
+			TopicID:    input.TopicID,
+			Subject:    input.Subject,
+			Message:    input.Message,
+			Attributes: attrs,
+		})
+
+		return nil
 	})
-	td.mu.Unlock()
 
 	m.emitMetric(input.TopicID, map[string]float64{"OutgoingNotifications": 1})
 

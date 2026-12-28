@@ -372,21 +372,6 @@ func TestSubnets_AssociateKeepsIPAddressType(t *testing.T) {
 	require.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
 }
 
-func TestSnapshot_FirewallWithoutSubnetDetailsGetsZones(t *testing.T) {
-	m := newMock()
-	_, fw := seedStack(t, m)
-
-	m.mu.Lock()
-	stored, _ := m.firewalls.Get(fw.Name)
-	stored.SubnetDetails = nil
-	m.backfillRestoredState()
-	m.mu.Unlock()
-
-	got, err := m.DescribeFirewall(bg, "fw-1", "")
-	require.NoError(t, err)
-	assert.NotEmpty(t, got.SubnetDetails["subnet-1"].AvailabilityZone)
-}
-
 // seedZone is the Availability Zone the emulator assigns "subnet-1", the subnet
 // every seeded firewall is attached to.
 var seedZone = zoneForKey("us-east-1", "subnet-1")

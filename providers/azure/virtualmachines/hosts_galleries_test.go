@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func wantCode(t *testing.T, err error, code cerrors.Code) {
@@ -137,7 +140,7 @@ func TestHostsReservationsGalleriesSnapshotAndPurge(t *testing.T) {
 	src := newTestMock()
 	seedHostsReservationsGalleries(ctx, t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +161,7 @@ func TestHostsReservationsGalleriesSnapshotAndPurge(t *testing.T) {
 		t.Fatalf("restored version = %+v, %v", v, err)
 	}
 
-	if err := dst.PurgeComputeResourceGroup(ctx, "s1", "rg1"); err != nil {
+	if err := dst.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}); err != nil {
 		t.Fatal(err)
 	}
 

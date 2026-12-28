@@ -13,7 +13,11 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	pubsubprov "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	pubsubsrv "github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 )
 
@@ -61,6 +65,7 @@ func (f *fakeTrigger) routedFlags() []bool {
 // triggerEnv is a Pub/Sub handler with one Eventarc-managed topic and
 // subscription delivering to a fakeTrigger.
 type triggerEnv struct {
+	ps    *pubsubprov.API
 	h     *pubsubsrv.Handler
 	srv   *httptest.Server
 	fake  *fakeTrigger
@@ -72,15 +77,16 @@ func newTriggerEnv(t *testing.T, fake *fakeTrigger) *triggerEnv {
 	t.Helper()
 
 	ctx := context.Background()
-	h := pubsubsrv.New(cloudemu.NewGCP().PubSub, project)
+	ps := cloudemu.NewGCP(config.WithGCPProjects(project, "p")).PubSub
+	h := pubsubsrv.New(ps, project)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	t.Cleanup(func() { _ = h.Close() })
+	t.Cleanup(func() { _ = ps.Close() })
 
 	h.SetTriggerDeliverer(fake)
 
 	e := &triggerEnv{
-		h: h, srv: srv, fake: fake,
+		ps: ps, h: h, srv: srv, fake: fake,
 		topic: "projects/" + project + "/topics/trig", sub: "projects/" + project + "/subscriptions/trig-sub",
 	}
 
@@ -120,8 +126,8 @@ func waitIdle(t *testing.T, base int) {
 	}
 }
 
-// TestTriggerDeliveryStopsOnClose: closing the handler (what serve does to the
-// state a reset or restore replaces) drops the queued deliveries, cancels the
+// TestTriggerDeliveryStopsOnClose: closing the provider (what serve does to
+// the state a reset or restore replaces) drops the queued deliveries, cancels the
 // ones in flight and leaves no worker running.
 func TestTriggerDeliveryStopsOnClose(t *testing.T) {
 	fake := &fakeTrigger{block: true}
@@ -137,14 +143,14 @@ func TestTriggerDeliveryStopsOnClose(t *testing.T) {
 
 	waitAttempts(t, fake, 4)
 
-	if err := e.h.Close(); err != nil {
+	if err := e.ps.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	waitIdle(t, base)
 
 	got := len(fake.attempts())
-	e.h.Tick(time.Now().Add(time.Hour))
+	e.ps.Tick(context.Background(), time.Now().Add(time.Hour))
 	time.Sleep(50 * time.Millisecond)
 
 	if n := len(fake.attempts()); n != got {
@@ -158,7 +164,7 @@ func TestTriggerDeliveryDroppedOnRestore(t *testing.T) {
 	fake := &fakeTrigger{accept: func(int) bool { return true }}
 	e := newTriggerEnv(t, fake)
 
-	empty, err := e.h.ExportWire()
+	saved, err := snapshottest.Take(context.Background(), e.ps, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +179,7 @@ func TestTriggerDeliveryDroppedOnRestore(t *testing.T) {
 
 	waitAttempts(t, fake, 4)
 
-	if err := e.h.ImportWire(empty); err != nil {
+	if err := e.ps.Restore(context.Background(), saved); err != nil {
 		t.Fatal(err)
 	}
 
@@ -208,7 +214,7 @@ func TestTriggerMessageRoutedFlag(t *testing.T) {
 	}
 }
 
-// TestTriggerRetryWithoutTick: a failed delivery is retried by the handler's
+// TestTriggerRetryWithoutTick: a failed delivery is retried by the provider's
 // own timer, so the Go library and serve --tick-interval 0 retry too.
 func TestTriggerRetryWithoutTick(t *testing.T) {
 	fake := &fakeTrigger{accept: func(n int) bool { return n > 0 }}
@@ -243,7 +249,10 @@ func waitAttempts(t *testing.T, f *fakeTrigger, n int) {
 // delivery depth to the trigger.
 func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	ctx := context.Background()
-	h := pubsubsrv.New(cloudemu.NewGCP().PubSub, project)
+	ps := cloudemu.NewGCP(config.WithGCPProjects(project, "p")).PubSub
+	t.Cleanup(func() { _ = ps.Close() })
+
+	h := pubsubsrv.New(ps, project)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 
@@ -288,7 +297,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	}
 
 	for n := 2; n <= 5; n++ {
-		h.Tick(time.Now().Add(time.Duration(n) * time.Hour))
+		ps.Tick(context.Background(), time.Now().Add(time.Duration(n)*time.Hour))
 		waitAttempts(t, fake, n)
 	}
 
@@ -310,7 +319,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 		t.Fatalf("delivery count = %q, want 5", got)
 	}
 
-	h.Tick(time.Now().Add(100 * time.Hour))
+	ps.Tick(context.Background(), time.Now().Add(100*time.Hour))
 	time.Sleep(50 * time.Millisecond)
 
 	if n := len(fake.attempts()); n != 5 {

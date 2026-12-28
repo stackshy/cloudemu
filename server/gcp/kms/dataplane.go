@@ -1,11 +1,12 @@
 package kms
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 const (
@@ -36,7 +37,7 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	resp, err := h.doEncrypt(rt, &req)
+	resp, err := h.doEncrypt(r.Context(), rt, &req)
 	if err != nil {
 		writeKMSErr(w, err)
 		return
@@ -45,7 +46,7 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request, rt *route) {
 	gcprest.WriteJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) doEncrypt(rt *route, req *encryptRequest) (*encryptResponse, error) {
+func (h *Handler) doEncrypt(ctx context.Context, rt *route, req *encryptRequest) (*encryptResponse, error) {
 	if err := tooLarge("plaintext", req.Plaintext); err != nil {
 		return nil, err
 	}
@@ -65,7 +66,7 @@ func (h *Handler) doEncrypt(rt *route, req *encryptRequest) (*encryptResponse, e
 		return nil, err
 	}
 
-	res, err := h.kms.Encrypt(rt.ref(), req.Plaintext, req.AdditionalAuthenticatedData)
+	res, err := h.kms.Encrypt(ctx, rt.ref(), req.Plaintext, req.AdditionalAuthenticatedData)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	res, err := h.kms.Decrypt(rt.ref(), req.Ciphertext, req.AdditionalAuthenticatedData)
+	res, err := h.kms.Decrypt(r.Context(), rt.ref(), req.Ciphertext, req.AdditionalAuthenticatedData)
 	if err != nil {
 		writeKMSErr(w, err)
 		return
@@ -138,14 +139,14 @@ func (h *Handler) asymmetricSign(w http.ResponseWriter, r *http.Request, rt *rou
 		resp.VerifiedDataCrc32c, err = checkCRC("data_crc32c", "data", req.Data, req.DataCrc32c)
 	}
 
-	var digest *kmsprov.Digest
+	var digest *kmsdriver.GCPDigest
 	if req.Digest != nil {
-		digest = &kmsprov.Digest{Sha256: req.Digest.Sha256, Sha384: req.Digest.Sha384, Sha512: req.Digest.Sha512}
+		digest = &kmsdriver.GCPDigest{Sha256: req.Digest.Sha256, Sha384: req.Digest.Sha384, Sha512: req.Digest.Sha512}
 	}
 
-	var res kmsprov.Result
+	var res kmsdriver.GCPCryptoResult
 	if err == nil {
-		res, err = h.kms.AsymmetricSign(rt.ref(), digest, req.Data)
+		res, err = h.kms.AsymmetricSign(r.Context(), rt.ref(), digest, req.Data)
 	}
 
 	if err != nil {
@@ -167,9 +168,9 @@ func (h *Handler) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, rt *
 
 	verified, err := checkCRC("ciphertext_crc32c", "ciphertext", req.Ciphertext, req.CiphertextCrc32c)
 
-	var res kmsprov.Result
+	var res kmsdriver.GCPCryptoResult
 	if err == nil {
-		res, err = h.kms.AsymmetricDecrypt(rt.ref(), req.Ciphertext)
+		res, err = h.kms.AsymmetricDecrypt(r.Context(), rt.ref(), req.Ciphertext)
 	}
 
 	if err != nil {
@@ -185,8 +186,8 @@ func (h *Handler) asymmetricDecrypt(w http.ResponseWriter, r *http.Request, rt *
 
 // getPublicKey serves GET .../cryptoKeyVersions/{v}/publicKey for either
 // asymmetric purpose.
-func (h *Handler) getPublicKey(w http.ResponseWriter, rt *route) {
-	pk, err := h.kms.GetPublicKey(rt.ref())
+func (h *Handler) getPublicKey(w http.ResponseWriter, r *http.Request, rt *route) {
+	pk, err := h.kms.GetPublicKey(r.Context(), rt.ref())
 	if err != nil {
 		writeKMSErr(w, err)
 		return
@@ -212,7 +213,7 @@ func (h *Handler) macOp(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	if rt.verb == verbMacSign {
-		res, signErr := h.kms.MacSign(rt.ref(), req.Data)
+		res, signErr := h.kms.MacSign(r.Context(), rt.ref(), req.Data)
 		if signErr != nil {
 			writeKMSErr(w, signErr)
 			return
@@ -228,13 +229,9 @@ func (h *Handler) macOp(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	macOK, err := checkCRC("mac_crc32c", "mac", req.Mac, req.MacCrc32c)
 
-	var (
-		res     kmsprov.Result
-		success bool
-	)
-
+	var res kmsdriver.GCPCryptoResult
 	if err == nil {
-		res, success, err = h.kms.MacVerify(rt.ref(), req.Data, req.Mac)
+		res, err = h.kms.MacVerify(r.Context(), rt.ref(), req.Data, req.Mac)
 	}
 
 	if err != nil {
@@ -243,7 +240,7 @@ func (h *Handler) macOp(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, macVerifyResponse{
-		Name: res.Name, Success: success, VerifiedDataCrc32c: dataOK,
+		Name: res.Name, Success: res.Verified, VerifiedDataCrc32c: dataOK,
 		VerifiedMacCrc32c: macOK, VerifiedSuccessIntegrity: true, ProtectionLevel: res.ProtectionLevel,
 	})
 }
@@ -255,7 +252,7 @@ func (h *Handler) generateRandomBytes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	b, err := h.kms.GenerateRandomBytes(req.LengthBytes)
+	b, err := h.kms.GenerateRandomBytes(r.Context(), req.LengthBytes)
 	if err != nil {
 		writeKMSErr(w, err)
 		return

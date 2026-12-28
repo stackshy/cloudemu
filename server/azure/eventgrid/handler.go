@@ -10,8 +10,7 @@
 // data-plane publish endpoint is served separately by PublishHandler.
 //
 // This handler claims Microsoft.EventGrid/topics only; it is disjoint from
-// every other Azure ARM provider, so registration order relative to them is
-// unconstrained. It must register before the permissive BlobStorage fallback.
+// every other Azure ARM provider.
 //
 // Coverage:
 //
@@ -30,8 +29,9 @@ package eventgrid
 
 import (
 	"net/http"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
@@ -43,18 +43,14 @@ const (
 	typeDomains      = "domains"
 )
 
-// Handler serves Microsoft.EventGrid ARM requests. Topics (and their event
-// subscriptions) are backed by the eventbus driver. System topics and domains
-// are Event-Grid-only ARM resources with no generic driver equivalent (a system
-// topic wraps an external Azure event source; a domain groups topics and holds
-// its own access keys), so, mirroring the Cosmos /offers precedent in this
-// codebase, the wire handler owns their state in memory.
+// Handler serves Microsoft.EventGrid ARM requests. Topics and their event
+// subscriptions are event buses and rules of the portable driver.
 type Handler struct {
 	bus ebdriver.EventBus
-	// sysDelivery is the optional system-topic delivery capability of bus (the
-	// Azure eventgrid.Mock provides it; nil for backends that don't). It isolates
-	// system-topic subscription rules from user-facing custom topics.
-	sysDelivery systemTopicDelivery
+	// grid serves the Event Grid resources with no event bus behind them, the
+	// topic keys and the Resource Manager events. It is nil when bus lacks them;
+	// the requests that need it then answer 501.
+	grid ebdriver.EventGrid
 	// tagWriter is the optional tag-write capability of bus (the Azure
 	// eventgrid.Mock provides it; nil for backends that don't). updateTopic uses
 	// it to apply an explicit "tags:{}" wipe that UpdateEventBus's cfg.Tags
@@ -63,24 +59,6 @@ type Handler struct {
 	// namespaces is the optional Event Grid namespace (v2) capability of bus
 	// (the Azure eventgrid.Mock provides it).
 	namespaces namespaceBackend
-	// background is the optional background-publish capability of bus (the
-	// Azure eventgrid.Mock provides it), used for resource events.
-	background backgroundPublisher
-
-	mu           sync.RWMutex
-	systemTopics map[string]*systemTopicRecord
-	domains      map[string]*domainRecord
-	// scopedSubs holds event subscriptions created as extension resources on a
-	// non-topic scope (subscription, resource group, or an arbitrary resource).
-	// These have no eventbus-driver topic to hang off, so, like systemTopics
-	// and domains, the wire handler owns their state. Keyed by scope+name.
-	scopedSubs map[string]*scopedSubRecord
-	// topicKeyGens holds the per-topic shared-access-key generation counters.
-	// A topic's keys are derived deterministically from its name plus a
-	// per-key generation; RegenerateKey bumps the requested key's generation so
-	// the rotated key differs while the other is left untouched. Keyed by
-	// scope+name; a missing entry means both keys are at generation zero.
-	topicKeyGens map[string]*topicKeyGens
 
 	// router is the full ARM router, used to confirm that the resource an
 	// extension-scope event subscription or a system topic source names exists.
@@ -88,27 +66,12 @@ type Handler struct {
 	router http.Handler
 }
 
-// topicKeyGens tracks the generation counter of each of a topic's two shared
-// access keys. Bumping a counter rotates only that key.
-type topicKeyGens struct {
-	key1Gen int
-	key2Gen int
-}
-
-// New returns an Azure Event Grid handler backed by b. When b also implements
-// systemTopicDelivery (the Azure eventgrid.Mock does), system-topic
-// subscriptions are bridged to their isolated delivery store.
+// New returns an Azure Event Grid handler backed by b.
 func New(b ebdriver.EventBus) *Handler {
-	h := &Handler{
-		bus:          b,
-		systemTopics: make(map[string]*systemTopicRecord),
-		domains:      make(map[string]*domainRecord),
-		scopedSubs:   make(map[string]*scopedSubRecord),
-		topicKeyGens: make(map[string]*topicKeyGens),
-	}
+	h := &Handler{bus: b}
 
-	if sd, ok := b.(systemTopicDelivery); ok {
-		h.sysDelivery = sd
+	if g, ok := b.(ebdriver.EventGrid); ok {
+		h.grid = g
 	}
 
 	if tw, ok := b.(eventBusTagWriter); ok {
@@ -117,10 +80,6 @@ func New(b ebdriver.EventBus) *Handler {
 
 	if nb, ok := b.(namespaceBackend); ok {
 		h.namespaces = nb
-	}
-
-	if bp, ok := b.(backgroundPublisher); ok {
-		h.background = bp
 	}
 
 	return h
@@ -142,10 +101,9 @@ func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request,
 	return missing
 }
 
-// Matches claims ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
-// and domains. Disjoint from every other Azure ARM provider, so registration
-// order is unconstrained. Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
+// and domains. Disjoint from every other Azure ARM provider.
+func (*Handler) claims(r *http.Request) bool {
 	// Scope-bound event subscriptions are an extension resource that can hang
 	// off any scope (subscription, resource group, or an arbitrary resource of
 	// a different provider), so the outer provider in the path is not
@@ -175,6 +133,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeTopics,
+		typeSystemTopics,
+		typeDomains,
+		typeNamespaces,
+		subEventSubscriptions,
+		"topicTypes",
+	)
+}
+
 // ServeHTTP routes on the parsed path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Scope-bound / extension-form event subscriptions are recognized ahead of
@@ -198,10 +168,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch rp.ResourceType {
 	case typeSystemTopics:
-		h.serveSystemTopics(w, r, &rp)
+		if h.requireGrid(w) {
+			h.serveSystemTopics(w, r, &rp)
+		}
+
 		return
 	case typeDomains:
-		h.serveDomains(w, r, &rp)
+		if h.requireGrid(w) {
+			h.serveDomains(w, r, &rp)
+		}
+
 		return
 	case typeNamespaces:
 		h.serveNamespaces(w, r, &rp)
@@ -232,14 +208,18 @@ func (h *Handler) serveTopicResource(w http.ResponseWriter, r *http.Request, rp 
 			return
 		}
 
-		h.listTopicKeys(w, r, rp)
+		if h.requireGrid(w) {
+			h.listTopicKeys(w, r, rp)
+		}
 	case subActionRegenerateKey:
 		if r.Method != http.MethodPost {
 			writeMethodNotAllowed(w)
 			return
 		}
 
-		h.regenerateTopicKey(w, r, rp)
+		if h.requireGrid(w) {
+			h.regenerateTopicKey(w, r, rp)
+		}
 	case subEventSubscriptions:
 		h.serveEventSubscription(w, r, rp)
 	case "":
@@ -298,6 +278,21 @@ func (h *Handler) serveEventSubscription(w http.ResponseWriter, r *http.Request,
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+// requireGrid answers 501 and returns false when the event bus has no Event Grid
+// support.
+func (h *Handler) requireGrid(w http.ResponseWriter) bool {
+	if h.grid == nil {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the event bus has no Event Grid support"))
+	}
+
+	return h.grid != nil
+}
+
+// gridRef names the resource an ARM path addresses.
+func gridRef(rp *azurearm.ResourcePath) ebdriver.EventGridRef {
+	return ebdriver.EventGridRef{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup, Name: rp.ResourceName}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

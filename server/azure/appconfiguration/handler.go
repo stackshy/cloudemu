@@ -16,8 +16,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 )
 
 const (
@@ -30,13 +31,12 @@ const (
 // *appconfiguration.Mock satisfies it.
 type Store interface {
 	CreateOrUpdate(
-		ctx context.Context, sub, rg, name string, in *appconfiguration.Input,
-	) (appconfiguration.ConfigurationStore, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (appconfiguration.ConfigurationStore, error)
+		ctx context.Context, sub, rg, name string, in *driver.Input,
+	) (driver.ConfigurationStore, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (driver.ConfigurationStore, error)
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]appconfiguration.ConfigurationStore, error)
-	ListBySubscription(ctx context.Context, sub string) ([]appconfiguration.ConfigurationStore, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.ConfigurationStore, error)
+	ListBySubscription(ctx context.Context, sub string) ([]driver.ConfigurationStore, error)
 }
 
 // Handler serves Microsoft.AppConfiguration/configurationStores ARM requests.
@@ -49,10 +49,10 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a configuration-store ARM URL. The provider
+// claims reports whether r targets a configuration-store ARM URL. The provider
 // and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -60,6 +60,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,12 +99,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every configuration store under sub/rg so a
-// resource-group delete cascades into its stores.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named store.
@@ -245,7 +244,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []appconfiguration.ConfigurationStore
+		items []driver.ConfigurationStore
 		err   error
 	)
 
@@ -269,8 +268,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *configStoreRequest) appconfiguration.Input {
-	in := appconfiguration.Input{
+func inputFromRequest(req *configStoreRequest) driver.Input {
+	in := driver.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Sku:      toDriverSku(req.Sku),
@@ -283,7 +282,7 @@ func inputFromRequest(req *configStoreRequest) appconfiguration.Input {
 }
 
 // applyProperties overlays a properties block onto in.
-func applyProperties(in *appconfiguration.Input, p *propertiesRequest) {
+func applyProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -299,7 +298,7 @@ func applyProperties(in *appconfiguration.Input, p *propertiesRequest) {
 // mergePatch overlays the fields present in req onto the stored resource,
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. Location is immutable and always taken from the stored value.
-func mergePatch(existing *appconfiguration.ConfigurationStore, req *configStoreRequest) appconfiguration.Input {
+func mergePatch(existing *driver.ConfigurationStore, req *configStoreRequest) driver.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -320,7 +319,7 @@ func mergePatch(existing *appconfiguration.ConfigurationStore, req *configStoreR
 }
 
 // mergeProperties overlays the properties present in p onto in.
-func mergeProperties(in *appconfiguration.Input, p *propertiesRequest) {
+func mergeProperties(in *driver.Input, p *propertiesRequest) {
 	if p == nil {
 		return
 	}
@@ -353,8 +352,8 @@ func mergeProperties(in *appconfiguration.Input, p *propertiesRequest) {
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *appconfiguration.ConfigurationStore) appconfiguration.Input {
-	return appconfiguration.Input{
+func inputFromExisting(s *driver.ConfigurationStore) driver.Input {
+	return driver.Input{
 		Location:                  s.Location,
 		Tags:                      s.Tags,
 		Sku:                       s.Sku,
@@ -370,17 +369,17 @@ func inputFromExisting(s *appconfiguration.ConfigurationStore) appconfiguration.
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *appconfiguration.Identity) *appconfiguration.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &appconfiguration.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]appconfiguration.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = appconfiguration.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

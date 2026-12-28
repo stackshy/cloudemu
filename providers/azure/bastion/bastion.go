@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/bastion/driver"
@@ -32,15 +33,23 @@ const (
 
 // Mock is an in-memory Azure Bastion host store.
 type Mock struct {
+	containers.Reporter
+
 	hosts *memstore.Store[driver.BastionHost]
 	opts  *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Bastion mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hosts: memstore.New[driver.BastionHost](),
-		opts:  opts,
+		writes: writes,
+		hosts:  memstore.New[driver.BastionHost](counted),
+		opts:   opts,
 	}
 }
 
@@ -112,7 +121,9 @@ func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.Basti
 }
 
 // DeleteBastionHost removes the stored host.
-func (m *Mock) DeleteBastionHost(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/bastionHosts", name)
+
 	if !m.hosts.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)
 	}

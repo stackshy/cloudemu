@@ -14,18 +14,17 @@ func (m *Mock) TagParameter(_ context.Context, name string, tags map[string]stri
 		return errors.Newf(errors.NotFound, "parameter %q not found", name)
 	}
 
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
+	return m.editParam(pd, func(cur *paramData) error {
+		if cur.tags == nil {
+			cur.tags = make(map[string]string, len(tags))
+		}
 
-	if pd.tags == nil {
-		pd.tags = make(map[string]string, len(tags))
-	}
+		for k, v := range tags {
+			cur.tags[k] = v
+		}
 
-	for k, v := range tags {
-		pd.tags[k] = v
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // UntagParameter removes tags by key from a parameter (SSM
@@ -36,14 +35,13 @@ func (m *Mock) UntagParameter(_ context.Context, name string, keys []string) err
 		return errors.Newf(errors.NotFound, "parameter %q not found", name)
 	}
 
-	pd.mu.Lock()
-	defer pd.mu.Unlock()
+	return m.editParam(pd, func(cur *paramData) error {
+		for _, k := range keys {
+			delete(cur.tags, k)
+		}
 
-	for _, k := range keys {
-		delete(pd.tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // copyTags returns a defensive copy of the given tag map, or nil when empty.
@@ -66,9 +64,6 @@ func (m *Mock) ListParameterTags(_ context.Context, name string) (map[string]str
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "parameter %q not found", name)
 	}
-
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
 
 	out := make(map[string]string, len(pd.tags))
 	for k, v := range pd.tags {

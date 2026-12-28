@@ -5,8 +5,8 @@ import (
 	"net"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ConnectorNetworkChecker returns the cross-check Serverless VPC Access runs on
@@ -16,7 +16,7 @@ import (
 // network alone.
 func ConnectorNetworkChecker(n netdriver.Networking) func(ctx context.Context, project, network, cidr string) error {
 	return func(ctx context.Context, project, network, cidr string) error {
-		netCtx := projectctx.WithProject(ctx, refProject(network, project))
+		netCtx := scope.WithProject(ctx, refProject(network, project))
 
 		v, err := findNetByName(netCtx, n, lastSegment(network))
 		if err != nil {

@@ -4,26 +4,8 @@ import (
 	"encoding/base64"
 	"net/http"
 
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-)
-
-// Work request operations the secret mutations record.
-const (
-	opCreateSecret                 = "CREATE_SECRET"
-	opUpdateSecret                 = "UPDATE_SECRET"
-	opScheduleSecretDeletion       = "SCHEDULE_SECRET_DELETION"
-	opCancelSecretDeletion         = "CANCEL_SECRET_DELETION"
-	opChangeSecretCompartment      = "CHANGE_SECRET_COMPARTMENT"
-	opScheduleSecretVersionDeleted = "SCHEDULE_SECRET_VERSION_DELETION"
-	opCancelSecretVersionDeleted   = "CANCEL_SECRET_VERSION_DELETION"
-)
-
-// Resource kinds a secret work request names.
-const (
-	entitySecret        = "secret"
-	entitySecretVersion = "secretversion"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // serveSecrets routes the secret collection and the paths addressing one
@@ -95,7 +77,7 @@ func (h *Handler) secretAction(w http.ResponseWriter, r *http.Request, id, actio
 	case actionCancelDeletion:
 		h.cancelSecretDeletion(w, r, id)
 	case actionChangeCompartment:
-		h.changeCompartment(w, r, id, opChangeSecretCompartment, entitySecret, h.extras.ChangeSecretCompartment)
+		h.changeCompartment(w, r, id, h.extras.ChangeSecretCompartment)
 	default:
 		unknownAction(w, r, action)
 	}
@@ -131,7 +113,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.extras.CreateOCISecret(&vaultprovider.SecretSpec{
+	info, err := h.extras.CreateOCISecret(r.Context(), &secretsdriver.OCISecretSpec{
 		CompartmentID: req.CompartmentID,
 		VaultID:       req.VaultID,
 		KeyID:         req.KeyID,
@@ -146,7 +128,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.accept(w, opCreateSecret, info.CompartmentID, entitySecret, workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretResponse(info))
 }
@@ -158,14 +140,14 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 // prefix, and the SDK's ScheduleSecretDeletionResponse carries only headers
 // where ScheduleKeyDeletionResponse carries a Key.
 func (h *Handler) writeSecretAction(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.SecretInfo, err error, operation string,
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCISecretInfo, err error,
 ) {
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, info.CompartmentID, entitySecret, workrequest.ActionUpdated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
@@ -184,7 +166,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos, err := h.extras.ListOCISecrets(compartmentID, vaultIDOf(r), r.URL.Query().Get("name"))
+	infos, err := h.extras.ListOCISecrets(r.Context(), compartmentID, vaultIDOf(r), r.URL.Query().Get("name"))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -194,7 +176,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.GetOCISecret(id)
+	info, err := h.extras.GetOCISecret(r.Context(), id)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -221,7 +203,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
-	upd := &vaultprovider.SecretUpdate{
+	upd := &secretsdriver.OCISecretUpdate{
 		Description:          req.Description,
 		CurrentVersionNumber: req.CurrentVersionNumber,
 		FreeformTags:         req.FreeformTags,
@@ -240,13 +222,13 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 		upd.ContentGiven = true
 	}
 
-	info, err := h.extras.UpdateOCISecret(id, upd)
+	info, err := h.extras.UpdateOCISecret(r.Context(), id, upd)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, opUpdateSecret, info.CompartmentID, entitySecret, workrequest.ActionUpdated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretResponse(info))
 }
@@ -259,15 +241,15 @@ func (h *Handler) scheduleSecretDeletion(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	info, err := h.extras.ScheduleOCISecretDeletion(id, at, ifMatch(r))
+	info, err := h.extras.ScheduleOCISecretDeletion(r.Context(), id, at, ifMatch(r))
 
-	h.writeSecretAction(w, r, info, err, opScheduleSecretDeletion)
+	h.writeSecretAction(w, r, info, err)
 }
 
 func (h *Handler) cancelSecretDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelOCISecretDeletion(id, ifMatch(r))
+	info, err := h.extras.CancelOCISecretDeletion(r.Context(), id, ifMatch(r))
 
-	h.writeSecretAction(w, r, info, err, opCancelSecretDeletion)
+	h.writeSecretAction(w, r, info, err)
 }
 
 // listSecretVersions lists a secret's versions. Real OCI takes no
@@ -278,7 +260,7 @@ func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, sec
 		return
 	}
 
-	infos, err := h.extras.ListOCISecretVersions(secretID)
+	infos, err := h.extras.ListOCISecretVersions(r.Context(), secretID)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -298,7 +280,7 @@ func (h *Handler) getSecretVersion(w http.ResponseWriter, r *http.Request, secre
 		return
 	}
 
-	info, err := h.extras.GetOCISecretVersion(secretID, number)
+	info, err := h.extras.GetOCISecretVersion(r.Context(), secretID, number)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -336,34 +318,27 @@ func (h *Handler) scheduleSecretVersionDeletion(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	info, err := h.extras.ScheduleSecretVersionDeletion(secretID, n, at, ifMatch(r))
+	info, err := h.extras.ScheduleSecretVersionDeletion(r.Context(), secretID, n, at, ifMatch(r))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.acceptVersion(w, opScheduleSecretVersionDeleted, secretID, info.VersionNumber)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
 func (h *Handler) cancelSecretVersionDeletion(w http.ResponseWriter, r *http.Request, secretID string, n int64) {
-	info, err := h.extras.CancelSecretVersionDeletion(secretID, n, ifMatch(r))
+	info, err := h.extras.CancelSecretVersionDeletion(r.Context(), secretID, n, ifMatch(r))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
-	h.acceptVersion(w, opCancelSecretVersionDeleted, secretID, info.VersionNumber)
+	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// acceptVersion records a work request against a secret version, which has no
-// OCID of its own: OCI identifies it by the secret and the version number.
-func (h *Handler) acceptVersion(w http.ResponseWriter, operation, secretID string, n int64) {
-	h.accept(w, operation, h.extras.SecretCompartment(secretID), entitySecretVersion,
-		workrequest.ActionUpdated, versionIdentifier(secretID, n))
 }
 
 // decodeContent reads a secretContent payload, which OCI base64-encodes.
@@ -386,7 +361,7 @@ func decodeContent(w http.ResponseWriter, r *http.Request, sc *secretContent) ([
 	return content, true
 }
 
-func toSecretResponse(info *vaultprovider.SecretInfo) secretResponse {
+func toSecretResponse(info *secretsdriver.OCISecretInfo) secretResponse {
 	return secretResponse{
 		ID:                   info.ID,
 		CompartmentID:        info.CompartmentID,
@@ -403,7 +378,7 @@ func toSecretResponse(info *vaultprovider.SecretInfo) secretResponse {
 	}
 }
 
-func toSecretVersionResponse(info *vaultprovider.SecretVersionInfo) secretVersionResponse {
+func toSecretVersionResponse(info *secretsdriver.OCISecretVersionInfo) secretVersionResponse {
 	return secretVersionResponse{
 		SecretID:       info.SecretID,
 		ContentType:    contentTypeBase64,

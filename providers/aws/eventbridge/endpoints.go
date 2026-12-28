@@ -187,14 +187,6 @@ func (m *Mock) validateEndpoint(cfg *driver.EndpointConfig) error {
 	return nil
 }
 
-// cloneEndpoint copies e so callers never share its event bus slice.
-func cloneEndpoint(e *driver.Endpoint) *driver.Endpoint {
-	out := *e
-	out.EventBusARNs = append([]string(nil), e.EventBusARNs...)
-
-	return &out
-}
-
 // CreateEndpoint creates a global endpoint homed in the emulator's Region. It
 // answers CREATING, as EventBridge does. Reads then show ACTIVE, after a short
 // CREATING window when async settling is on.
@@ -237,10 +229,10 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg *driver.EndpointConfig) (*d
 
 	m.endpointSettle.Begin(cfg.Name, stateCreating, now, m.opts.SettleDuration(settle.DefaultEventBridgeEndpointSettle))
 
-	out := cloneEndpoint(&ep)
+	out := ep.Clone()
 	out.State = stateCreating
 
-	return out, nil
+	return &out, nil
 }
 
 // observedEndpoint looks up an endpoint and overlays its settle window: with
@@ -367,10 +359,10 @@ func (m *Mock) UpdateEndpoint(_ context.Context, upd *driver.EndpointUpdate) (*d
 
 	m.endpointSettle.Begin(upd.Name, stateUpdating, now, m.opts.SettleDuration(settle.DefaultEventBridgeEndpointSettle))
 
-	res := cloneEndpoint(&out)
+	res := out.Clone()
 	res.State = stateUpdating
 
-	return res, nil
+	return &res, nil
 }
 
 // DeleteEndpoint deletes a global endpoint. Real EventBridge passes through

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // Collection keys of the writable child resources, relative to the service.
@@ -99,7 +100,7 @@ func leafKind(key string) string {
 
 // parentExists reports NotFound when a nested collection's API or product does
 // not exist.
-func parentExists(c *Children, key string) error {
+func parentExists(c *driver.Children, key string) error {
 	segs := strings.Split(strings.ToLower(key), "/")
 	if len(segs) != nestedKeySegs {
 		return nil
@@ -113,7 +114,7 @@ func parentExists(c *Children, key string) error {
 }
 
 // dropNested removes the collections that hang off a deleted API or product.
-func dropNested(c *Children, kind, name string) {
+func dropNested(c *driver.Children, kind, name string) {
 	kind = strings.ToLower(kind)
 	if kind != KeyAPIs && kind != KeyProducts {
 		return
@@ -135,10 +136,10 @@ func dropNested(c *Children, kind, name string) {
 // reports whether the resource was newly created.
 func (m *Mock) PutResource(
 	_ context.Context, sub, rg, svc, key, name string, props json.RawMessage, ifMatch string, merge bool,
-) (ChildResource, bool, error) {
+) (driver.ChildResource, bool, error) {
 	kind, in, err := parsePut(key, name, props)
 	if err != nil {
-		return ChildResource{}, false, err
+		return driver.ChildResource{}, false, err
 	}
 
 	m.mu.Lock()
@@ -146,23 +147,23 @@ func (m *Mock) PutResource(
 
 	s, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
-		return ChildResource{}, false, err
+		return driver.ChildResource{}, false, err
 	}
 
 	if pErr := parentExists(c, key); pErr != nil {
-		return ChildResource{}, false, pErr
+		return driver.ChildResource{}, false, pErr
 	}
 
 	lname := strings.ToLower(name)
 	cur, exists := collection(c, key)[lname]
 
 	if mErr := childIfMatch(etagOf(cur), ifMatch, kind, name); mErr != nil {
-		return ChildResource{}, false, mErr
+		return driver.ChildResource{}, false, mErr
 	}
 
 	if merge {
 		if !exists {
-			return ChildResource{}, false, childNotFound(kind, name)
+			return driver.ChildResource{}, false, childNotFound(kind, name)
 		}
 
 		in = overlay(cur.Properties, in)
@@ -170,28 +171,30 @@ func (m *Mock) PutResource(
 
 	out, err := m.normalize(s, c, key, kind, name, in, cur)
 	if err != nil {
-		return ChildResource{}, false, err
+		return driver.ChildResource{}, false, err
 	}
 
 	raw, err := json.Marshal(out)
 	if err != nil {
-		return ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode %s: %v", kind, err)
+		return driver.ChildResource{}, false, cerrors.Newf(cerrors.Internal, "encode %s: %v", kind, err)
 	}
 
+	next := cur.Clone()
 	if !exists {
-		cur = newChild(s, key, name, struct{}{})
-		subCollection(c, key)[lname] = cur
+		next = newChild(s, key, name, struct{}{})
 	}
 
-	cur.Name = name
-	cur.Properties = raw
-	cur.rotate()
+	next.Name = name
+	next.Properties = raw
+	rotate(next)
 
-	return maskResource(kind, cloneChild(cur)), !exists, nil
+	m.editChildrenLocked(sub, rg, svc, func(c *driver.Children) { subCollection(c, key)[lname] = next })
+
+	return maskResource(kind, *next.Clone()), !exists, nil
 }
 
 // etagOf returns a stored resource's etag, "" for none.
-func etagOf(r *ChildResource) string {
+func etagOf(r *driver.ChildResource) string {
 	if r == nil {
 		return ""
 	}
@@ -223,30 +226,30 @@ func parsePut(key, name string, props json.RawMessage) (kind string, in map[stri
 }
 
 // subCollection returns the writable map for a Sub collection, creating it.
-func subCollection(c *Children, key string) map[string]*ChildResource {
+func subCollection(c *driver.Children, key string) map[string]*driver.ChildResource {
 	k := strings.ToLower(key)
 
 	switch k {
 	case KeyAPIs:
 		if c.APIs == nil {
-			c.APIs = map[string]*ChildResource{}
+			c.APIs = map[string]*driver.ChildResource{}
 		}
 
 		return c.APIs
 	case KeyProducts:
 		if c.Products == nil {
-			c.Products = map[string]*ChildResource{}
+			c.Products = map[string]*driver.ChildResource{}
 		}
 
 		return c.Products
 	}
 
 	if c.Sub == nil {
-		c.Sub = map[string]map[string]*ChildResource{}
+		c.Sub = map[string]map[string]*driver.ChildResource{}
 	}
 
 	if c.Sub[k] == nil {
-		c.Sub[k] = map[string]*ChildResource{}
+		c.Sub[k] = map[string]*driver.ChildResource{}
 	}
 
 	return c.Sub[k]
@@ -265,7 +268,7 @@ func overlay(stored json.RawMessage, patch map[string]any) map[string]any {
 }
 
 // ListResources returns a collection sorted by name, secrets masked.
-func (m *Mock) ListResources(_ context.Context, sub, rg, svc, key string) ([]ChildResource, error) {
+func (m *Mock) ListResources(_ context.Context, sub, rg, svc, key string) ([]driver.ChildResource, error) {
 	kind := leafKind(key)
 	if kind == "" {
 		return nil, validationErr("unsupported API Management collection %q", key)
@@ -284,15 +287,15 @@ func (m *Mock) ListResources(_ context.Context, sub, rg, svc, key string) ([]Chi
 }
 
 // GetResource returns one member of a collection, secrets masked.
-func (m *Mock) GetResource(_ context.Context, sub, rg, svc, key, name string) (ChildResource, error) {
+func (m *Mock) GetResource(_ context.Context, sub, rg, svc, key, name string) (driver.ChildResource, error) {
 	kind := leafKind(key)
 	if kind == "" {
-		return ChildResource{}, validationErr("unsupported API Management collection %q", key)
+		return driver.ChildResource{}, validationErr("unsupported API Management collection %q", key)
 	}
 
 	r, err := m.getChild(sub, rg, svc, key, name)
 	if err != nil {
-		return ChildResource{}, err
+		return driver.ChildResource{}, err
 	}
 
 	return maskResource(kind, r), nil
@@ -300,7 +303,9 @@ func (m *Mock) GetResource(_ context.Context, sub, rg, svc, key, name string) (C
 
 // DeleteResource removes one member of a collection (and anything nested under
 // an API or product), reporting whether it existed.
-func (m *Mock) DeleteResource(_ context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error) {
+func (m *Mock) DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.ApiManagement/service", svc+"/"+key+"/"+name)
+
 	if leafKind(key) == "" {
 		return false, validationErr("unsupported API Management collection %q", key)
 	}
@@ -321,7 +326,7 @@ func (m *Mock) ResourceSecrets(_ context.Context, sub, rg, svc, key, name string
 
 // maskResource strips the secret values GET never returns: a secret named
 // value's value, a subscription's keys and a logger's credential secrets.
-func maskResource(kind string, r ChildResource) ChildResource {
+func maskResource(kind string, r driver.ChildResource) driver.ChildResource {
 	obj := map[string]any{}
 	if json.Unmarshal(r.Properties, &obj) != nil {
 		return r
@@ -382,7 +387,7 @@ func validateResourceName(kind, name string) error {
 // normalize validates a properties block, applies Azure's defaults and the
 // computed fields, and returns the block to store.
 func (m *Mock) normalize(
-	s *Service, c *Children, key, kind, name string, in map[string]any, cur *ChildResource,
+	s *driver.Service, c *driver.Children, key, kind, name string, in map[string]any, cur *driver.ChildResource,
 ) (map[string]any, error) {
 	switch kind {
 	case KeyAPIs:
@@ -448,7 +453,7 @@ func rejectImport(in map[string]any) error {
 	return nil
 }
 
-func normalizeAPI(c *Children, name string, in map[string]any) (map[string]any, error) {
+func normalizeAPI(c *driver.Children, name string, in map[string]any) (map[string]any, error) {
 	if err := rejectImport(in); err != nil {
 		return nil, err
 	}
@@ -623,7 +628,7 @@ func normalizePolicy(in map[string]any) (map[string]any, error) {
 	return map[string]any{fieldValue: in[fieldValue], fieldFormat: format}, nil
 }
 
-func normalizeNamedValue(c *Children, name string, in map[string]any) (map[string]any, error) {
+func normalizeNamedValue(c *driver.Children, name string, in map[string]any) (map[string]any, error) {
 	if err := requireString(in, "displayName", maxNamedValueLen); err != nil {
 		return nil, err
 	}
@@ -702,7 +707,7 @@ func normalizeLogger(in map[string]any) (map[string]any, error) {
 // normalizeSubscription validates a subscription's scope and owner fields and
 // mints its keys once.
 func (m *Mock) normalizeSubscription(
-	s *Service, c *Children, _ string, _ string, in map[string]any, cur *ChildResource,
+	s *driver.Service, c *driver.Children, _ string, _ string, in map[string]any, cur *driver.ChildResource,
 ) (map[string]any, error) {
 	if err := requireString(in, "displayName", maxDisplayNameLen); err != nil {
 		return nil, err
@@ -743,7 +748,7 @@ func (m *Mock) normalizeSubscription(
 
 // validateScope checks a subscription scope: the service's /apis, one of its
 // /apis/{id} or /products/{id}, as a full ARM id or a path under the service.
-func validateScope(s *Service, c *Children, scope string) error {
+func validateScope(s *driver.Service, c *driver.Children, scope string) error {
 	if scope == "" {
 		return validationErr("scope is required")
 	}

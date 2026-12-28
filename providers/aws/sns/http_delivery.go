@@ -6,15 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
@@ -54,34 +54,21 @@ const (
 	snsRawHeader          = "x-amz-sns-rawdelivery"
 )
 
-// HTTPDoer is the outbound HTTP seam http(s) subscriptions are delivered
-// through. The default is a client with a short timeout that does not follow
-// redirects; SetHTTPClient swaps it (tests inject an httptest-backed client).
-type HTTPDoer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 // SetHTTPClient wires the client http(s) subscription deliveries are sent with.
-func (m *Mock) SetHTTPClient(c HTTPDoer) { m.httpClient = c }
-
-func defaultHTTPClient() HTTPDoer {
-	return &http.Client{
-		Timeout:       httpDeliveryTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
+// The default has a short timeout and does not follow redirects.
+func (m *Mock) SetHTTPClient(c outbound.Client) { m.httpClient = c }
 
 // httpState is the delivery machinery of a Mock.
 type httpState struct {
-	httpClient HTTPDoer
+	httpClient outbound.Client
 	disp       dispatcherRef
 	signerOnce sync.Once
 	signer     *messageSigner
 	signerErr  error
 }
 
-func newHTTPState() httpState {
-	return httpState{httpClient: defaultHTTPClient()}
+func newHTTPState(o *config.Options) httpState {
+	return httpState{httpClient: outbound.New(httpDeliveryTimeout, outbound.WithoutRedirects()), disp: newDispatcherRef(o)}
 }
 
 func isHTTPProtocol(p string) bool { return p == protocolHTTP || p == protocolHTTPS }
@@ -131,43 +118,26 @@ func (m *Mock) post(ctx context.Context, d *httpDelivery) (retry, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, httpDeliveryTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.endpoint, bytes.NewReader([]byte(d.body)))
-	if err != nil {
-		return false, false
+	// SNS sends the x-amz names in lower case, so they are set verbatim.
+	header := outbound.Header{
+		"Content-Type": {httpContentType}, "User-Agent": {httpUserAgent}, snsMessageTypeHeader: {d.msgType},
+		snsMessageIDHeader: {d.msgID}, snsTopicHeader: {d.topicARN},
 	}
 
-	// SNS sends these header names in lower case, so they are set verbatim.
-	req.Header["Content-Type"] = []string{httpContentType}
-	req.Header["User-Agent"] = []string{httpUserAgent}
-	req.Header[snsMessageTypeHeader] = []string{d.msgType}
-	req.Header[snsMessageIDHeader] = []string{d.msgID}
-	req.Header[snsTopicHeader] = []string{d.topicARN}
-
 	if d.subARN != "" {
-		req.Header[snsSubscriptionHeader] = []string{d.subARN}
+		header[snsSubscriptionHeader] = []string{d.subARN}
 	}
 
 	if d.raw {
-		req.Header[snsRawHeader] = []string{attrTrueValue}
+		header[snsRawHeader] = []string{attrTrueValue}
 	}
 
-	resp, err := m.httpClient.Do(req)
+	resp, err := m.httpClient.Do(ctx, outbound.Request{Method: outbound.MethodPost, URL: d.endpoint, Header: header, Body: []byte(d.body)})
 	if err != nil {
 		return ctx.Err() == nil, false
 	}
 
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)) //nolint:mnd // bounded drain
-
-	switch {
-	case resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices:
-		return false, true
-	case resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests:
-		return true, false
-	default:
-		return false, false
-	}
+	return resp.Retryable(), resp.OK()
 }
 
 // signedJSON signs fields (in string-to-sign order) and renders body, the full

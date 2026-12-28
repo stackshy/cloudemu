@@ -3,7 +3,7 @@
 // handler the same way they hit iaas.<region>.oraclecloud.com.
 //
 // The /20160918 prefix is the Core Services API version, shared with Compute
-// and Block Volume, so Matches claims only the networking collections:
+// and Block Volume, so its routes claim only the networking collections:
 //
 //	POST/GET             /20160918/vcns                      create, list
 //	GET/PUT/DELETE       /20160918/vcns/{id}                 get, update, delete
@@ -43,8 +43,7 @@ import (
 	"strconv"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -111,13 +110,14 @@ const maxPathSegments = 5
 // 501 for every path this handler claims.
 type Extras interface {
 	Scope(id string) scope.Scope
-	SetScope(id string, s scope.Scope)
+	ChangeCompartment(ctx context.Context, id, compartmentID string) error
 	Created(id string) string
-	Defaults(vcnID string) vcnprovider.DefaultResources
+	Defaults(vcnID string) netdriver.OCIDefaultResources
 	SetTags(id string, tags map[string]string) error
 
 	VCNCIDRs(vcnID string) []string
 	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
+	AddVCNCIDRs(ctx context.Context, vcnID string, cidrs []string) error
 	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
 
 	ReplaceRoutes(ctx context.Context, routeTableID string, routes []netdriver.Route) error
@@ -125,66 +125,59 @@ type Extras interface {
 
 	CreateDHCPOptions(
 		ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
+	) (*netdriver.OCIDHCPOptions, error)
 	DeleteDHCPOptions(ctx context.Context, id string) error
-	DescribeDHCPOptions(ctx context.Context, ids []string) ([]vcnprovider.DHCPOptions, error)
+	DescribeDHCPOptions(ctx context.Context, ids []string) ([]netdriver.OCIDHCPOptions, error)
 	UpdateDHCPOptions(
 		ctx context.Context, id string, name *string, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
+	) (*netdriver.OCIDHCPOptions, error)
 
 	CreateLocalPeeringGateway(
 		ctx context.Context, vcnID string, tags map[string]string,
-	) (*vcnprovider.LocalPeeringGateway, error)
+	) (*netdriver.OCILocalPeeringGateway, error)
 	DeleteLocalPeeringGateway(ctx context.Context, id string) error
-	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]vcnprovider.LocalPeeringGateway, error)
+	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]netdriver.OCILocalPeeringGateway, error)
 	ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error
 
-	DescribeVNICs(ctx context.Context, ids []string) ([]vcnprovider.VNIC, error)
-	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*vcnprovider.VNIC, error)
-	VNICsInNSG(ctx context.Context, nsgID string) ([]vcnprovider.VNIC, error)
+	DescribeVNICs(ctx context.Context, ids []string) ([]netdriver.OCIVNIC, error)
+	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*netdriver.OCIVNIC, error)
+	VNICsInNSG(ctx context.Context, nsgID string) ([]netdriver.OCIVNIC, error)
 
-	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*vcnprovider.PrivateIP, error)
+	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*netdriver.OCIPrivateIP, error)
 	DeletePrivateIP(ctx context.Context, id string) error
-	DescribePrivateIPs(ctx context.Context, ids []string) ([]vcnprovider.PrivateIP, error)
-	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*vcnprovider.PrivateIP, error)
+	DescribePrivateIPs(ctx context.Context, ids []string) ([]netdriver.OCIPrivateIP, error)
+	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*netdriver.OCIPrivateIP, error)
 }
 
 // Handler serves OCI Core Networking against a networking driver.
 type Handler struct {
 	net    netdriver.Networking
 	extras Extras
-	work   *workrequest.Store
-	// compartmentExists reports whether a compartment OCID exists. It is nil
+	// checkCompartment fails when a compartment OCID does not exist. It is nil
 	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
 	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
+	checkCompartment ocirest.CompartmentLookup
 }
 
 // New returns a VCN handler. work records the asynchronous compartment moves;
 // a nil store leaves those paths unserved.
-func New(n netdriver.Networking, work *workrequest.Store) *Handler {
+func New(n netdriver.Networking) *Handler {
 	extras, _ := n.(Extras)
 
-	return &Handler{net: n, extras: extras, work: work}
+	return &Handler{net: n, extras: extras}
 }
 
 // SetCompartmentChecker wires a compartment-existence check so a create into
 // a resource group / compartment that does not exist is rejected with
 // 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check
 // is skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
+func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
 
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
+// requireCompartment reports whether compartmentID exists; if not, or if the
+// check itself fails, it writes the error and returns false. A nil checker
+// allows the request.
 func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // route is a parsed Core Networking path.
@@ -195,23 +188,25 @@ type route struct {
 	Action     string
 }
 
-// Matches claims the networking collections under /20160918, and nothing else
-// sharing that prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch rt.Collection {
-	case segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
+// Routes declares the networking collections under /20160918, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	collections := []string{
+		segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
 		segInternetGateways, segNATGateways, segServiceGateways,
 		segDHCPOptions, segVNICs, segPrivateIPs, segPublicIPs, segLPGs,
-		segDRGs, segDRGAttachments, segRemotePeerings:
-		return true
+		segDRGs, segDRGAttachments, segRemotePeerings,
 	}
 
-	return false
+	routes := make([]server.Route, 0, len(collections))
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "core",
+			Match:   server.Match{Template: "/" + apiVersion + "/" + c + "/{id?}/{sub?}/{action?}"},
+		})
+	}
+
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // ServeHTTP routes on collection, then on path shape and method.
@@ -358,11 +353,6 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -374,27 +364,13 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if h.extras.Created(id) == "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "resource "+id+" not found")
+	if err := h.extras.ChangeCompartment(r.Context(), id, req.CompartmentID); err != nil {
+		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.extras.SetScope(id, scope.Scope{Compartment: req.CompartmentID})
-
-	entity := ocidType(id)
-	wrID := h.work.Accept("CHANGE_"+strings.ToUpper(entity)+"_COMPARTMENT", req.CompartmentID, workrequest.Resource{
-		EntityType: entity,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// place records the compartment a create call named and returns it.
-func (h *Handler) place(id, compartmentID string) {
-	h.extras.SetScope(id, scope.Scope{Compartment: compartmentID})
 }
 
 // inCompartment reports whether a resource is visible under a compartment filter.

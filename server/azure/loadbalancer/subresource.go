@@ -61,7 +61,7 @@ func standaloneCRUD(kind subResourceKind) bool {
 const subResourceMaxDepth = 3
 
 // serveSubResource routes a request addressing one load-balancer sub-resource
-// collection or child. Registered before any whole-LB handler runs.
+// collection or child.
 func (h *Handler) serveSubResource(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if azurearm.TooDeep(w, r, rp, subResourceMaxDepth) {
 		return
@@ -113,7 +113,7 @@ func (h *Handler) listSubResource(w http.ResponseWriter, r *http.Request, rp *az
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	members := h.poolMembers(r.Context(), rp.Subscription)
+	members := poolMembers(rp.Subscription, lb)
 
 	azurearm.WriteJSON(w, http.StatusOK, subResourceListResult{Value: listChildren(lbID, lb, kind, members)})
 }
@@ -135,7 +135,7 @@ func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	child, found := findChild(lbID, lb, kind, rp.SubResourceName, h.poolMembers(r.Context(), rp.Subscription))
+	child, found := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(rp.Subscription, lb))
 	if !found {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
 			rp.SubResource+" "+rp.SubResourceName+" not found")
@@ -169,7 +169,7 @@ func (h *Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	switch kind {
 	case kindBackendAddressPools:
-		h.putBackendPool(w, r, rp, az, lbID)
+		putBackendPool(w, r, rp, az, lbID)
 	case kindInboundNatRules:
 		putNatRule(w, r, rp, az, lbID)
 	case kindUnknown, kindFrontendIPConfigurations, kindLoadBalancingRules, kindProbes, kindOutboundRules:
@@ -177,7 +177,7 @@ func (h *Handler) putSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 	}
 }
 
-func (h *Handler) putBackendPool(
+func putBackendPool(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, az lbdriver.AzureLoadBalancers, lbID string,
 ) {
 	var body backendPoolJSON
@@ -192,7 +192,7 @@ func (h *Handler) putBackendPool(
 	}
 
 	child, found := findChild(lbID, lb, kindBackendAddressPools, rp.SubResourceName,
-		h.poolMembers(r.Context(), rp.Subscription))
+		poolMembers(rp.Subscription, lb))
 	if !found {
 		azurearm.WriteError(w, http.StatusInternalServerError, "InternalError", "backend address pool not found after create")
 		return

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -31,7 +31,7 @@ type publishingPolicyProps struct {
 // [/{ftp|scm}]: GET and PUT of the basic-auth allow flag, which defaults to true.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	kind := strings.ToLower(rp.SubResourceName)
 
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
@@ -61,7 +61,7 @@ func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func putPublishingPolicy(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, kind string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, kind string,
 ) {
 	var req publishingPolicy
 	if !azurearm.DecodeJSON(w, r, &req) {
@@ -84,7 +84,7 @@ func putPublishingPolicy(
 }
 
 //nolint:gocritic // rp is request-scoped.
-func toPublishingPolicy(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, kind string) publishingPolicy {
+func toPublishingPolicy(rp azurearm.ResourcePath, meta *sdrv.SiteMeta, kind string) publishingPolicy {
 	allow, ok := meta.PublishingPolicies[kind]
 	if !ok {
 		allow = true

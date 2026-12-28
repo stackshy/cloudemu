@@ -80,34 +80,6 @@ func TestSelfLinkScopes(t *testing.T) {
 	}
 }
 
-func TestNewDoneOperationFields(t *testing.T) {
-	op := gcprest.NewDoneOperation("http://h", "p", "zones", "z", "instances", "vm1", "insert")
-
-	if op.Status != "DONE" {
-		t.Errorf("status=%s", op.Status)
-	}
-
-	if op.Progress != 100 {
-		t.Errorf("progress=%d", op.Progress)
-	}
-
-	if !strings.HasSuffix(op.TargetLink, "/instances/vm1") {
-		t.Errorf("targetLink=%s", op.TargetLink)
-	}
-
-	if !strings.Contains(op.Zone, "/zones/z") {
-		t.Errorf("zone=%s", op.Zone)
-	}
-}
-
-func TestNewDoneOperationGlobal(t *testing.T) {
-	op := gcprest.NewDoneOperation("http://h", "p", "global", "", "networks", "default", "insert")
-
-	if op.Zone != "" {
-		t.Errorf("expected empty Zone for global op, got %s", op.Zone)
-	}
-}
-
 func TestWriteCErrMapping(t *testing.T) {
 	cases := []struct {
 		name string
@@ -122,7 +94,7 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "missing"), http.StatusNotFound, "notFound", "NOT_FOUND"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "alreadyExists", "ALREADY_EXISTS"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "invalid", "INVALID_ARGUMENT"},
-		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "conditionNotMet", "FAILED_PRECONDITION"},
+		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusBadRequest, "failedPrecondition", "FAILED_PRECONDITION"},
 		{"Unknown", errors.New("boom"), http.StatusInternalServerError, "internalError", "INTERNAL"},
 	}
 

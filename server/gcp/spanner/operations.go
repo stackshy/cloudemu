@@ -7,7 +7,6 @@ import (
 	"google.golang.org/api/googleapi"
 	sp "google.golang.org/api/spanner/v1"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -46,7 +45,7 @@ func operationPayload(op *spdriver.Operation) (metadata, response googleapi.RawM
 	case spdriver.OpCreateBackup, spdriver.OpCopyBackup:
 		return backupPayload(op)
 	case spdriver.OpUpdateDdl:
-		return ddlMetadata(op), googleapi.RawMessage(opmeta.Empty())
+		return ddlMetadata(op), googleapi.RawMessage(gcprest.EmptyAny())
 	default:
 		return databasePayload(op)
 	}

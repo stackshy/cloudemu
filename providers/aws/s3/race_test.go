@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -55,7 +57,7 @@ func TestListPartsConcurrentWithUploadPart(t *testing.T) {
 // TestBucketConfigConcurrentWithSnapshot rewrites every bucket configuration
 // value (tags, lifecycle, policy, CORS, encryption, notifications) while other
 // goroutines read them and export the state, as serve does under load. Under
-// -race it proves the configuration is written and read under configMu.
+// -race it proves the configuration is written and read through the config Cell.
 func TestBucketConfigConcurrentWithSnapshot(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -89,7 +91,7 @@ func TestBucketConfigConcurrentWithSnapshot(t *testing.T) {
 			_, _ = m.GetEncryptionConfig(ctx, bucket)
 			_, _ = m.GetBucketNotification(ctx, bucket)
 
-			if _, err := m.Snapshot(ctx, false); err != nil {
+			if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
 				t.Errorf("Snapshot: %v", err)
 			}
 		})

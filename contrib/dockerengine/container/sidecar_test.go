@@ -22,9 +22,7 @@ type runResult struct {
 // and that both containers stay observable afterwards (main exited, sidecar
 // still running).
 func TestRunToCompletionWithSidecarDoesNotHang(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })

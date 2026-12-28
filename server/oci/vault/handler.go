@@ -47,14 +47,13 @@
 package vault
 
 import (
-	"errors"
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -135,10 +134,9 @@ const (
 
 // Handler serves OCI Vault against a secrets driver.
 type Handler struct {
-	extras            Extras
-	work              *workrequest.Store
-	compartmentExists func(id string) bool
-	endpointDomain    string
+	extras           Extras
+	checkCompartment ocirest.CompartmentLookup
+	endpointDomain   string
 }
 
 // SetEndpointDomain opts in to per-vault endpoint hosts: with a domain such as
@@ -151,18 +149,13 @@ func (h *Handler) SetEndpointDomain(domain string) { h.endpointDomain = domain }
 // SetCompartmentChecker wires a compartment-existence check so a create or move
 // into a compartment that does not exist is rejected with 404
 // NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
+func (h *Handler) SetCompartmentChecker(fn ocirest.CompartmentLookup) { h.checkCompartment = fn }
 
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 and returns false. A nil checker allows the request.
+// requireCompartment reports whether compartmentID exists; if not, or if the
+// check itself fails, it writes the error and returns false. A nil checker
+// allows the request.
 func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return ocirest.RequireCompartment(w, r, h.checkCompartment, compartmentID)
 }
 
 // New returns a Vault handler. The portable driver is taken so registration
@@ -171,10 +164,10 @@ func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, com
 // through Extras and answers 501 when the driver does not satisfy it. work
 // records the mutations real OCI runs asynchronously; a nil store leaves the
 // compartment moves unserved and the rest unstamped.
-func New(s secretsdriver.Secrets, work *workrequest.Store) *Handler {
+func New(s secretsdriver.Secrets) *Handler {
 	extras, _ := s.(Extras)
 
-	return &Handler{extras: extras, work: work}
+	return &Handler{extras: extras}
 }
 
 // route is a parsed Vault path: the API version, and the segments after it.
@@ -197,25 +190,28 @@ func (rt route) count() int {
 	return len(rt.Segments)
 }
 
-// Matches claims the Vault collections under /20180608 and the secret bundles
-// under /20190301, and nothing else sharing either prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
+// Routes declares the Vault collections and crypto endpoints under /20180608
+// and the secret bundles under /20190301, up to maxPathSegments deep.
+func (*Handler) Routes() []server.Route {
+	const nested = "/{a?}/{b?}/{c?}/{d?}/{e?}"
+
+	collections := []string{
+		segVaults, segKeys, segSecrets,
+		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey,
 	}
 
-	if rt.Version == apiVersionBundles {
-		return rt.seg(idxCollection) == segSecretBundles
+	routes := make([]server.Route, 0, len(collections)+1)
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "vault",
+			Match:   server.Match{Template: "/" + apiVersionManagement + "/" + c + nested},
+		})
 	}
 
-	switch rt.seg(idxCollection) {
-	case segVaults, segKeys, segSecrets,
-		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey:
-		return true
-	}
-
-	return false
+	return server.WithCodec(ocirest.OCI, append(routes, server.Route{
+		Service: "secrets",
+		Match:   server.Match{Template: "/" + apiVersionBundles + "/" + segSecretBundles + nested},
+	}))
 }
 
 // ServeHTTP routes on API version, then on collection.
@@ -278,7 +274,7 @@ func isAction(rt route) bool {
 // writeDriverError writes a provider error, turning a failed if-match into 412
 // NoEtagMatch.
 func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, vaultprovider.ErrNoEtagMatch) {
+	if cerrors.ReasonOf(err) == secretsdriver.OCINoEtagMatch {
 		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
 		return
 	}
@@ -307,22 +303,6 @@ func unknownAction(w http.ResponseWriter, r *http.Request, action string) {
 	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+action)
 }
 
-// accept records a work request for a mutation real OCI runs asynchronously
-// and stamps the header an SDK waiter polls on.
-func (h *Handler) accept(w http.ResponseWriter, operation, compartmentID, entityType, actionType, id string) {
-	if h.work == nil {
-		return
-	}
-
-	wrID := h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: entityType,
-		ActionType: actionType,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
-}
-
 // decodeDeletion reads a scheduleDeletion body, which OCI allows to be absent.
 func decodeDeletion(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if r.ContentLength == 0 {
@@ -341,27 +321,22 @@ func decodeDeletion(w http.ResponseWriter, r *http.Request) (string, bool) {
 // changeCompartment moves a resource between compartments. OCI runs it
 // asynchronously and answers with nothing but the work request a waiter polls.
 func (h *Handler) changeCompartment(
-	w http.ResponseWriter, r *http.Request, id, operation, entity string,
-	move func(id, compartmentID, ifMatch string) (string, error),
+	w http.ResponseWriter, r *http.Request, id string,
+	move func(ctx context.Context, id, compartmentID, ifMatch string) (string, error),
 ) {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	compartmentID, ok := decodeCompartmentMove(w, r)
 	if !ok || !h.requireCompartment(w, r, compartmentID) {
 		return
 	}
 
-	etag, err := move(id, compartmentID, ifMatch(r))
+	etag, err := move(r.Context(), id, compartmentID, ifMatch(r))
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
 
 	setEtag(w, etag)
-	h.accept(w, operation, compartmentID, entity, workrequest.ActionUpdated, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 

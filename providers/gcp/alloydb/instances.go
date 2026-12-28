@@ -13,6 +13,7 @@ import (
 // created via the AlloyDB-native capability. cfg.ClusterID is the cluster;
 // cfg.ID is the instance name; cfg.InstanceClass carries the machine size.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if err := validName("instance", cfg.ID); err != nil {
@@ -23,23 +24,45 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "ClusterID (AlloyDB cluster) is required to create an instance")
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, cfg.ClusterID)
+	defer release()
+
+	inst, extra, err := m.planPrimary(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.addInstance(ctx, &inst, &extra)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(out.ClusterID, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planPrimary builds the PRIMARY instance cfg describes, or says why its
+// cluster cannot take it.
+func (m *Mock) planPrimary(cfg *rdsdriver.InstanceConfig) (rdsdriver.Instance, instanceExtra, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	cluster, ok := m.clusters.Get(cfg.ClusterID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", cfg.ClusterID)
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", cfg.ClusterID)
 	}
 
 	key := instanceKey(cfg.ClusterID, cfg.ID)
 	if _, ok := m.instances.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists,
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.AlreadyExists,
 			"AlloyDB instance %q already exists in cluster %q", cfg.ID, cfg.ClusterID)
 	}
 
 	// The base create always makes a PRIMARY; a cluster may have at most one.
 	if m.clusterHasPrimary(cfg.ClusterID) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+		return rdsdriver.Instance{}, instanceExtra{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"AlloyDB cluster %q already has a PRIMARY instance", cfg.ClusterID)
 	}
 
@@ -63,37 +86,13 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		Tags:             copyTags(cfg.Tags),
 	}
 
-	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
-	// with the real reachable host a client connects to.
-	ip := syntheticInstanceIP
-
-	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	if host != "" {
-		ip = host
-		inst.Endpoint = host
-	}
-
-	m.instances.Set(key, inst)
-	m.instanceExtra[key] = instanceExtra{
+	return inst, instanceExtra{
 		InstanceType:     instanceTypePrimary,
 		CPUCount:         defaultCPUCount,
 		AvailabilityType: "REGIONAL",
-		IPAddress:        ip,
+		IPAddress:        syntheticInstanceIP,
 		GceZone:          zone,
-	}
-
-	cluster.Members = append(cluster.Members, cfg.ID)
-	m.clusters.Set(cfg.ClusterID, cluster)
-
-	m.emitInstanceMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
-
-	return &out, nil
+	}, nil
 }
 
 // lookupInstanceKey resolves an id (composite "{cluster}/{instance}" or bare
@@ -132,6 +131,14 @@ func (m *Mock) lookupInstanceKey(id string) (string, error) {
 	}
 }
 
+// instanceKeyOf is lookupInstanceKey for a caller that holds no lock.
+func (m *Mock) instanceKeyOf(id string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.lookupInstanceKey(id)
+}
+
 // DescribeInstances returns all instances when ids is empty, else the named
 // ones (each composite "{cluster}/{instance}" or unique bare "{instance}").
 func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.Instance, error) {
@@ -167,6 +174,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 // ModifyInstance applies the non-zero fields of input to an existing instance.
 //
+//cloudemu:operation lro
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
@@ -190,6 +198,10 @@ func (m *Mock) ModifyInstance(
 	}
 
 	extra := m.instanceExtra[key]
+	if input.DatabaseFlags != nil {
+		extra.DatabaseFlags = copyTags(input.DatabaseFlags)
+	}
+
 	extra.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.instanceExtra[key] = extra
 
@@ -202,21 +214,26 @@ func (m *Mock) ModifyInstance(
 
 // DeleteInstance removes an instance and detaches it from its cluster, tearing
 // down its real database if one backs it.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	key, err := m.lookupInstanceKey(id)
+	key, err := m.instanceKeyOf(id)
 	if err != nil {
 		return err
 	}
 
-	inst, _ := m.instances.Get(key)
+	clusterID, _, _ := splitInstanceKey(key)
 
-	if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
-		return err
+	release := m.engineOps.HoldKeys(ctx, clusterID)
+	defer release()
+
+	// Another delete may have won while this one waited for the cluster.
+	inst, ok := m.instances.Get(key)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "AlloyDB instance %q not found", id)
 	}
 
+	m.mu.Lock()
 	m.instances.Delete(key)
 	delete(m.instanceExtra, key)
 
@@ -224,6 +241,9 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 		cluster.Members = removeStr(cluster.Members, inst.ID)
 		m.clusters.Set(inst.ClusterID, cluster)
 	}
+	m.mu.Unlock()
+
+	m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion)
 
 	return nil
 }
@@ -241,6 +261,8 @@ func removeStr(items []string, s string) []string {
 }
 
 // RebootInstance maps to the AlloyDB instances.restart action.
+//
+//cloudemu:operation lro
 func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

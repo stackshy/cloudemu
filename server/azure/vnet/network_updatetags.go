@@ -2,8 +2,8 @@ package vnet
 
 import (
 	"net/http"
-	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -17,48 +17,9 @@ import (
 // taggable in Azure (their tags live on the parent virtual network), so they get
 // no UpdateTags handler.
 //
-// The get-modify-put is serialized by h.patchMu so two concurrent PATCHes cannot
-// drop each other's write; the actual store mutation is a single atomic driver
-// call. Wire-internal cloudemu: anchor tags are preserved so the (rg, name)
-// lookup keeps resolving after the user tags are replaced.
-
-// preserveInternalTags folds a resource's wire-internal cloudemu: anchor tags
-// (name / resource-group anchors and association references) into a wholesale
-// UpdateTags replacement, so a PATCH that SETS the user-facing tags never drops
-// the bookkeeping the (rg, name) lookup depends on. replacement is the caller's
-// new user tag set (nil to wipe them); the result is nil when nothing remains.
-//
-// The resource's identity anchors are immutable across any PATCH: a caller's
-// cloudemu:-prefixed keys are stripped from the replacement FIRST (so user input
-// can never introduce a reserved key), and the STORED anchors are re-asserted
-// LAST (so they always win even against a stray reserved key). The resource must
-// always remain resolvable by (rg, name) after any UpdateTags, including a wipe.
-func preserveInternalTags(existing, replacement map[string]string) map[string]string {
-	out := make(map[string]string, len(existing)+len(replacement))
-
-	// User tags first, with reserved cloudemu: keys dropped so a caller can never
-	// overwrite (or introduce) an identity anchor.
-	for k, v := range replacement {
-		if strings.HasPrefix(k, internalTagPrefix) {
-			continue
-		}
-
-		out[k] = v
-	}
-
-	// Re-assert the stored anchors last so they always win: identity survives.
-	for k, v := range existing {
-		if strings.HasPrefix(k, internalTagPrefix) {
-			out[k] = v
-		}
-	}
-
-	if len(out) == 0 {
-		return nil
-	}
-
-	return out
-}
+// The replacement is one provider call (ReplaceTags), which also keeps the
+// wire-internal cloudemu: anchor tags so the (rg, name) lookup keeps resolving
+// after the user tags are replaced.
 
 // tagReplacer returns the wholesale-tag-replacement surface if the networking
 // driver implements it (the Azure provider does).
@@ -68,231 +29,188 @@ func (h *Handler) tagReplacer() (netdriver.AzureNetworkTagReplacer, bool) {
 	return svc, ok
 }
 
-//nolint:gocritic,dupl // rp is request-scoped; UpdateTags handlers share one get-modify-put shape over distinct types by design
+// writeNoTagReplacer answers an UpdateTags on a driver without ReplaceTags.
+func writeNoTagReplacer(w http.ResponseWriter) {
+	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
+}
+
+// decodeTagsPatch reads an UpdateTags body and returns the driver's tag
+// replacer. On failure it has written the error.
+func (h *Handler) decodeTagsPatch(w http.ResponseWriter, r *http.Request) (armTagsObject, netdriver.AzureNetworkTagReplacer, bool) {
+	var req armTagsObject
+
+	if !azurearm.DecodeJSON(w, r, &req) {
+		return req, nil, false
+	}
+
+	svc, ok := h.tagReplacer()
+	if !ok {
+		writeNoTagReplacer(w)
+		return req, nil, false
+	}
+
+	return req, svc, true
+}
+
+// patchAnchored applies an UpdateTags body to a resource found by find, whose
+// provider id is idOf. It returns the resource as it stands after the PATCH.
+// On failure it has written the error.
+func patchAnchored[T any](w http.ResponseWriter, r *http.Request, h *Handler, kind string,
+	find func() (T, error), idOf func(T) string,
+) (T, bool) {
+	req, svc, ok := h.decodeTagsPatch(w, r)
+	if !ok {
+		var zero T
+		return zero, false
+	}
+
+	info, err := find()
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return info, false
+	}
+
+	if req.Tags == nil {
+		return info, true
+	}
+
+	if err = svc.ReplaceTags(r.Context(), kind, idOf(info), req.Tags); err != nil {
+		azurearm.WriteCErr(w, err)
+		return info, false
+	}
+
+	if info, err = find(); err != nil {
+		azurearm.WriteCErr(w, err)
+		return info, false
+	}
+
+	return info, true
+}
+
+// patchKeyed applies an UpdateTags body to a resource keyed by resource group
+// and name. get reads it, reporting false when it is absent, and notFound
+// writes its 404. It returns the resource as it stands after the PATCH. On
+// failure it has written the error.
+//
+//nolint:gocritic // rp is a request-scoped value
+func patchKeyed[T any](w http.ResponseWriter, r *http.Request, h *Handler, rp azurearm.ResourcePath, kind string,
+	get func() (T, bool), notFound func(),
+) (T, bool) {
+	var req armTagsObject
+
+	if !azurearm.DecodeJSON(w, r, &req) {
+		var zero T
+		return zero, false
+	}
+
+	got, ok := get()
+	if !ok {
+		notFound()
+		return got, false
+	}
+
+	if req.Tags == nil {
+		return got, true
+	}
+
+	svc, ok := h.tagReplacer()
+	if !ok {
+		writeNoTagReplacer(w)
+		return got, false
+	}
+
+	if err := svc.ReplaceTags(r.Context(), kind, rp.ResourceGroup+"/"+rp.ResourceName, req.Tags); err != nil {
+		if cerrors.IsNotFound(err) {
+			notFound()
+		} else {
+			azurearm.WriteCErr(w, err)
+		}
+
+		return got, false
+	}
+
+	if got, ok = get(); !ok {
+		notFound()
+	}
+
+	return got, ok
+}
+
+//nolint:gocritic,dupl // rp is request-scoped; the UpdateTags handlers share one shape over distinct types
 func (h *Handler) patchVNet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	info, ok := patchAnchored(w, r, h, netdriver.AzureTagKindVirtualNetworks,
+		func() (*netdriver.VPCInfo, error) {
+			return findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+		},
+		func(v *netdriver.VPCInfo) string { return v.ID })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.vnetResponse(r.Context(), info, rp))
 	}
-
-	svc, ok := h.tagReplacer()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	info, err := findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		_ = svc.ReplaceVPCTags(r.Context(), info.ID, preserveInternalTags(info.Tags, req.Tags))
-
-		if refreshed, rerr := findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); rerr == nil {
-			info = refreshed
-		}
-	}
-
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.vnetResponse(r.Context(), info, rp))
 }
 
-//nolint:gocritic,dupl // rp is request-scoped; UpdateTags handlers share one get-modify-put shape over distinct types by design
+//nolint:gocritic,dupl // rp is request-scoped; the UpdateTags handlers share one shape over distinct types
 func (h *Handler) patchNSG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	info, ok := patchAnchored(w, r, h, netdriver.AzureTagKindSecurityGroups,
+		func() (*netdriver.SecurityGroupInfo, error) {
+			return findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+		},
+		func(sg *netdriver.SecurityGroupInfo) string { return sg.ID })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.nsgResponse(r.Context(), info, rp))
 	}
-
-	svc, ok := h.tagReplacer()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		_ = svc.ReplaceSecurityGroupTags(r.Context(), info.ID, preserveInternalTags(info.Tags, req.Tags))
-
-		if refreshed, rerr := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); rerr == nil {
-			info = refreshed
-		}
-	}
-
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.nsgResponse(r.Context(), info, rp))
 }
 
-//nolint:gocritic,dupl // rp is request-scoped; UpdateTags handlers share one get-modify-put shape over distinct types by design
+//nolint:gocritic,dupl // rp is request-scoped; the UpdateTags handlers share one shape over distinct types
 func (h *Handler) patchPublicIP(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	info, ok := patchAnchored(w, r, h, netdriver.AzureTagKindPublicIPAddresses,
+		func() (*netdriver.ElasticIP, error) {
+			return findPublicIPByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+		},
+		func(e *netdriver.ElasticIP) string { return e.AllocationID })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.toPublicIPResponse(r.Context(), info, rp))
 	}
-
-	svc, ok := h.tagReplacer()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	info, err := findPublicIPByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		_ = svc.ReplaceAddressTags(r.Context(), info.AllocationID, preserveInternalTags(info.Tags, req.Tags))
-
-		if refreshed, rerr := findPublicIPByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); rerr == nil {
-			info = refreshed
-		}
-	}
-
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.toPublicIPResponse(r.Context(), info, rp))
 }
 
-//nolint:gocritic,dupl // rp is request-scoped; UpdateTags handlers share one get-modify-put shape over distinct types by design
+//nolint:gocritic,dupl // rp is request-scoped; the UpdateTags handlers share one shape over distinct types
 func (h *Handler) patchNATGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	info, ok := patchAnchored(w, r, h, netdriver.AzureTagKindNATGateways,
+		func() (*netdriver.NATGateway, error) {
+			return findNATGatewayByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+		},
+		func(n *netdriver.NATGateway) string { return n.ID })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.natGatewayResponse(r.Context(), info, rp))
 	}
-
-	svc, ok := h.tagReplacer()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	info, err := findNATGatewayByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		_ = svc.ReplaceNATGatewayTags(r.Context(), info.ID, preserveInternalTags(info.Tags, req.Tags))
-
-		if refreshed, rerr := findNATGatewayByName(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); rerr == nil {
-			info = refreshed
-		}
-	}
-
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.natGatewayResponse(r.Context(), info, rp))
 }
 
 // patchRouteTable replaces a route table's tags. Route-table tags live in the
 // Azure route-table metadata store (not the cross-cloud anchor), and hold only
-// user tags, so the replacement needs no internal-anchor preservation.
+// user tags.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchRouteTable(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	info, ok := patchAnchored(w, r, h, netdriver.AzureTagKindRouteTables,
+		func() (*netdriver.RouteTable, error) {
+			return h.findRouteTableInGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		},
+		func(rt *netdriver.RouteTable) string { return rt.ID })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.routeTableResponse(r.Context(), info, rp))
 	}
-
-	meta, ok := h.azureMeta()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	info, err := h.findRouteTableInGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		md, _ := meta.GetAzureRouteTableMetadata(r.Context(), info.ID)
-		md.Tags = replacementTags(req.Tags)
-		_ = meta.PutAzureRouteTableMetadata(r.Context(), info.ID, md)
-	}
-
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.routeTableResponse(r.Context(), info, rp))
 }
 
 // patchNIC replaces a network interface's tags. NIC tags are user-only (the NIC
-// store is keyed by (rg, name), not by anchor tags), so no internal-anchor
-// preservation is needed.
+// store is keyed by (rg, name), not by anchor tags).
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchNIC(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, svc netdriver.AzureNetworkInterfaces) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	nic, ok := patchAnchored(w, r, h, netdriver.AzureTagKindNetworkInterfaces,
+		func() (*netdriver.AzureNIC, error) {
+			return svc.GetNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		},
+		func(*netdriver.AzureNIC) string { return rp.ResourceGroup + "/" + rp.ResourceName })
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, toNICResponse(nic, rp))
 	}
-
-	replacer, ok := h.tagReplacer()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "UpdateTags is not supported by this networking driver")
-		return
-	}
-
-	h.patchMu.Lock()
-
-	if _, err := svc.GetNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
-		h.patchMu.Unlock()
-		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if req.Tags != nil {
-		_ = replacer.ReplaceNetworkInterfaceTags(r.Context(), rp.ResourceGroup, rp.ResourceName, replacementTags(req.Tags))
-	}
-
-	nic, err := svc.GetNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	h.patchMu.Unlock()
-
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toNICResponse(nic, rp))
 }

@@ -1,6 +1,7 @@
 package compute_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -108,7 +110,13 @@ func TestCreatesAndMovesRequireAnExistingCompartment(t *testing.T) {
 	h := newHarness(t)
 	id := h.launch("mover")
 
-	h.handler.SetCompartmentChecker(func(c string) bool { return c == compartment })
+	h.handler.SetCompartmentChecker(func(_ context.Context, id string) error {
+		if id == compartment {
+			return nil
+		}
+
+		return cerrors.New(cerrors.NotFound, "no such compartment")
+	})
 
 	const ghost = "ocid1.compartment.oc1..ghost"
 

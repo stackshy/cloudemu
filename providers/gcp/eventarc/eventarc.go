@@ -7,13 +7,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -30,14 +31,15 @@ var _ driver.EventBus = (*Mock)(nil)
 
 type ruleData struct {
 	rule    driver.Rule
-	targets *memstore.Store[driver.Target]
+	targets *memstore.Store[driver.Target] //clonegen:share
 }
 
 type busData struct {
-	info   driver.EventBusInfo
-	rules  *memstore.Store[*ruleData]
-	mu     sync.RWMutex
-	events []driver.Event
+	info  driver.EventBusInfo
+	rules *memstore.Store[*ruleData] //clonegen:share
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.Event //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Eventarc.
@@ -47,11 +49,16 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	functions  FunctionInvoker
 	cloudRun   CloudRunInvoker
-	httpClient *http.Client
+	httpClient outbound.Client
+	// deliveries runs the HTTP endpoint deliveries of published events; Close
+	// and Restore stop them.
+	deliveries *lifecycle.Pool
 
 	// resMu makes the check-then-write of a resource atomic.
 	resMu     sync.Mutex
 	resources *memstore.Store[*driver.EventarcResource]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -92,11 +99,16 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new Eventarc mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		buses:      memstore.New[*busData](),
-		resources:  memstore.New[*driver.EventarcResource](),
+		writes:     writes,
+		buses:      memstore.New[*busData](counted),
+		resources:  memstore.New[*driver.EventarcResource](counted),
 		opts:       opts,
-		httpClient: &http.Client{Timeout: deliveryTimeout},
+		httpClient: outbound.New(deliveryTimeout),
+		deliveries: lifecycle.NewPool(opts, "eventarc delivery", maxDeliveries, lifecycle.DefaultQueue),
 	}
 }
 
@@ -104,10 +116,6 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "channel name is required")
-	}
-
-	if m.buses.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "channel %q already exists", cfg.Name)
 	}
 
 	channelID := fmt.Sprintf(
@@ -131,11 +139,13 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 
 	bd := &busData{
 		info:   info,
-		rules:  memstore.New[*ruleData](),
+		rules:  memstore.New[*ruleData](memstore.WithCounter(m.writes)),
 		events: []driver.Event{},
 	}
 
-	m.buses.Set(cfg.Name, bd)
+	if !m.buses.SetIfAbsent(cfg.Name, bd) {
+		return nil, errors.Newf(errors.AlreadyExists, "channel %q already exists", cfg.Name)
+	}
 
 	result := info
 
@@ -216,7 +226,7 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 
 	rd := &ruleData{
 		rule:    rule,
-		targets: memstore.New[driver.Target](),
+		targets: memstore.New[driver.Target](memstore.WithCounter(m.writes)),
 	}
 
 	for _, t := range rule.Targets {
@@ -228,6 +238,66 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 	result := rule
 
 	return &result, nil
+}
+
+// CreateEventarcTrigger stores a new trigger in one step, so its name is taken
+// before the transport is created, and drops it again when that fails.
+//
+//cloudemu:operation lro
+func (m *Mock) CreateEventarcTrigger(ctx context.Context, cfg *driver.EventarcTriggerConfig) (*driver.Rule, error) {
+	if cfg.Rule.Name == "" {
+		return nil, errors.New(errors.InvalidArgument, "trigger name is required")
+	}
+
+	bd, ok := m.buses.Get(cfg.Rule.EventBus)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "channel %q not found", cfg.Rule.EventBus)
+	}
+
+	state := cfg.Rule.State
+	if state == "" {
+		state = defaultTriggerState
+	}
+
+	rd := &ruleData{
+		rule: driver.Rule{
+			Name:         cfg.Rule.Name,
+			EventBus:     cfg.Rule.EventBus,
+			Description:  cfg.Rule.Description,
+			EventPattern: cfg.Rule.EventPattern,
+			State:        state,
+			CreatedAt:    m.opts.Clock.Now().UTC().Format(time.RFC3339),
+		},
+		targets: memstore.New[driver.Target](memstore.WithCounter(m.writes)),
+	}
+
+	for i := range cfg.Targets {
+		rd.targets.Set(cfg.Targets[i].ID, cfg.Targets[i])
+	}
+
+	rd.rule.Targets = targetsFromStore(rd.targets)
+
+	if !bd.rules.SetIfAbsent(cfg.Rule.Name, rd) {
+		return nil, errors.Newf(errors.AlreadyExists, "trigger %q already exists on channel %q", cfg.Rule.Name, cfg.Rule.EventBus)
+	}
+
+	if cfg.Transport != nil {
+		lifecycle.Defer(ctx, func(ctx context.Context) {
+			if cfg.Transport(ctx) != nil {
+				removeRule(bd, rd)
+			}
+		})
+	}
+
+	out := rd.rule
+
+	return &out, nil
+}
+
+// removeRule removes rd unless another create or an update stored a newer one
+// under its name.
+func removeRule(bd *busData, rd *ruleData) {
+	_, _ = bd.rules.DeleteWhere(func(_ string, cur *ruleData) (bool, error) { return cur == rd, nil })
 }
 
 // DeleteRule deletes a trigger from a channel.
@@ -310,14 +380,14 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "channel %q not found", eventBus)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	found, _ := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.State = state
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "trigger %q not found on channel %q", ruleName, eventBus)
 	}
-
-	next := *rd
-	next.rule.State = state
-	bd.rules.Set(ruleName, &next)
 
 	return nil
 }
@@ -342,10 +412,7 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(t.ID, t)
 	}
 
-	// A stored rule is never changed in place: deliveries read it unlocked.
-	next := *rd
-	next.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, &next)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -370,9 +437,7 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	next := *rd
-	next.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, &next)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -424,7 +489,7 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 			continue
 		}
 
-		m.storeEvent(bd, &events[i])
+		m.storeEvent(busName, &events[i])
 		m.dispatchEvent(ctx, bd, &events[i])
 
 		result.SuccessCount++
@@ -481,9 +546,6 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 		return nil, errors.Newf(errors.NotFound, "channel %q not found", eventBus)
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	history := bd.events
 	if limit > 0 && limit < len(history) {
 		history = history[len(history)-limit:]
@@ -495,14 +557,26 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 	return result, nil
 }
 
-func (*Mock) storeEvent(bd *busData, event *driver.Event) {
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+func (m *Mock) storeEvent(busName string, event *driver.Event) {
+	_, _ = m.buses.Mutate(busName, func(p **busData) error {
+		bd := *p
 
-	bd.events = append(bd.events, *event)
-	if len(bd.events) > maxEventHistory {
-		bd.events = bd.events[len(bd.events)-maxEventHistory:]
-	}
+		bd.events = append(bd.events, *event)
+		if len(bd.events) > maxEventHistory {
+			bd.events = bd.events[len(bd.events)-maxEventHistory:]
+		}
+
+		return nil
+	})
+}
+
+// syncRuleTargets copies a rule's target store into the rule it reports.
+func syncRuleTargets(bd *busData, ruleName string) {
+	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.Targets = targetsFromStore((*p).targets)
+
+		return nil
+	})
 }
 
 func targetsFromStore(store *memstore.Store[driver.Target]) []driver.Target {
@@ -567,21 +641,26 @@ func matchesField(value string, allowed any) bool {
 // CreateOrUpdate-on-existing semantics (tags come from the request; identity
 // and CreatedAt are preserved).
 func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(cfg.Name)
-	if !ok {
+	var result driver.EventBusInfo
+
+	found, _ := m.buses.Mutate(cfg.Name, func(p **busData) error {
+		bd := *p
+
+		if cfg.Tags != nil {
+			bd.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			bd.info.Scope = cfg.Scope
+		}
+
+		result = bd.Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "channel %q not found", cfg.Name)
 	}
-
-	if cfg.Tags != nil {
-		bd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		bd.info.Scope = cfg.Scope
-	}
-
-	m.buses.Set(cfg.Name, bd)
-
-	result := bd.info
 
 	return &result, nil
 }

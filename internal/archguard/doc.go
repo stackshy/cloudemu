@@ -1,8 +1,8 @@
 // Package archguard holds the static architecture guards: Go tests named
 // TestGuard<Name> that parse the repository with go/parser and fail when a
-// rule from docs/architecture.md is broken. The package has no production
+// rule from docs/architecture-rules.md is broken. The package has no production
 // code; every guard lives in a _test.go file and is listed in the "Rules and
-// guards" table of docs/architecture.md.
+// guards" table of docs/architecture-rules.md.
 //
 // The scanners know syntax only (go/parser and go/ast, no type checking), so
 // they match the shapes the rules name: a "serve" literal as the first
@@ -22,7 +22,10 @@
 // declaration that already has a line raises its site count past the line's
 // and fails. go test -update removes stale lines and lowers counts, and never
 // adds a line or raises a count. TestGuardRatchetsOnlyShrink fails a new
-// debt, lock or drift line, or a higher count, against the base branch.
+// debt, lock or drift line, or a higher count, against the base branch. An
+// allow-class line pays only for its own site after a move or a rename. The
+// other guards of baseGuards compare with the base branch as well: guards,
+// lint settings, proven compat cells and row minimums only grow.
 //
 // The layering scanners match by name: a .Go call is taken as a goroutine
 // whatever its receiver, an error constructor is a call whose name contains
@@ -31,11 +34,30 @@
 //
 // The state scanners know the same shapes. Snapshot coverage counts a field
 // as saved when any selector with its name is read in the Snapshot call
-// graph, so a same-named field of another type hides a miss. The lock scanner
+// graph, so a same-named field of another type hides a miss. The server state
+// scanner reports a write through a promoted field under the embedded struct
+// when the same package declares it; a struct embedded from another package
+// is not seen. The lock scanner
 // follows only top-level Lock and Unlock statements of one function, and
 // calls through the receiver's own methods; a lock taken in a helper is not
-// seen. The write-through-Get scanner follows the variable Get binds, not a
-// copy of it. Operation stores are found by type and field names.
+// seen. Operation stores are found by type and field names.
+//
+// The write-through-Get scanner reads one package at a time. It tracks the
+// names a store value is bound to (an assignment, a range, a callback
+// parameter, a same-package getter), the paths derived from them, and per
+// function which parameters and receivers it writes, grown to a fixpoint
+// inside the package. It does not see: a write in
+// another package (no cross-package summaries), a call through an interface
+// or a function value, reflection, a value passed through a channel or kept
+// in a struct literal, a store reached through a method result or a
+// parameter instead of a field, a method promoted from an embedded type, an
+// append that writes into a shared backing array, and a pointer field of a
+// type declared in another package reached from a value-store copy. The
+// race-built serve rows L01a, L01b and L01c and the library crash child L03
+// cover these paths at run time. The stored-type scanner follows types of
+// providers/** and services/**; it does not look inside other packages'
+// types (beyond the sync, sync/atomic, context and time types it names) or
+// behind interfaces.
 //
 // The handler rule scanner knows a rule by the error it creates or the
 // constant it fills in, and exempts one by the condition it runs under, never

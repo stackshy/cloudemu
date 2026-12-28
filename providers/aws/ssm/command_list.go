@@ -422,15 +422,19 @@ func (m *Mock) CancelCommand(_ context.Context, commandID string, instanceIDs []
 	now := m.opts.Clock.Now()
 	_, states := r.observe(now)
 
-	for i, inv := range r.Invocations {
-		if len(instanceIDs) > 0 && !slices.Contains(instanceIDs, inv.InstanceID) {
-			continue
+	_, _ = m.commands.Mutate(commandID, func(p **commandRecord) error {
+		for i, inv := range (*p).Invocations {
+			if len(instanceIDs) > 0 && !slices.Contains(instanceIDs, inv.InstanceID) {
+				continue
+			}
+
+			if !states[i].terminal() {
+				inv.CancelledAt = now
+			}
 		}
 
-		if !states[i].terminal() {
-			inv.CancelledAt = now
-		}
-	}
+		return nil
+	})
 
 	return nil
 }

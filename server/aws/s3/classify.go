@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -42,6 +44,10 @@ const (
 	opGetBucketConfig        opID = "GetBucketConfig"
 	opPutBucketConfig        opID = "PutBucketConfig"
 	opDeleteBucketConfig     opID = "DeleteBucketConfig"
+	opGetBucketMetrics       opID = "GetBucketMetricsConfiguration"
+	opPutBucketMetrics       opID = "PutBucketMetricsConfiguration"
+	opDeleteBucketMetrics    opID = "DeleteBucketMetricsConfiguration"
+	opListBucketMetrics      opID = "ListBucketMetricsConfigurations"
 
 	opPutObject             opID = "PutObject"
 	opCopyObject            opID = "CopyObject"
@@ -109,8 +115,11 @@ var (
 		http.MethodPut: opPutBucketTagging, http.MethodGet: opGetBucketTagging, http.MethodDelete: opDeleteBucketTagging,
 	}
 	notificationMethods = byMethod{http.MethodPut: opPutBucketNotification, http.MethodGet: opGetBucketNotification}
-	versioningMethods   = byMethod{http.MethodPut: opPutBucketVersioning, http.MethodGet: opGetBucketVersioning}
-	objectMethods       = byMethod{
+	metricsMethods      = byMethod{
+		http.MethodPut: opPutBucketMetrics, http.MethodGet: opGetBucketMetrics, http.MethodDelete: opDeleteBucketMetrics,
+	}
+	versioningMethods = byMethod{http.MethodPut: opPutBucketVersioning, http.MethodGet: opGetBucketVersioning}
+	objectMethods     = byMethod{
 		http.MethodPut: opPutObject, http.MethodGet: opGetObject,
 		http.MethodHead: opHeadObject, http.MethodDelete: opDeleteObject,
 	}
@@ -261,6 +270,12 @@ func bucketSubresourceOp(method string, q url.Values, a *opArgs) (opID, bool) {
 		}
 
 		return opNotificationNotAllowed, true
+	case q.Has("metrics"):
+		if method == http.MethodGet && !q.Has("id") {
+			return opListBucketMetrics, true
+		}
+
+		return metricsMethods.pick(method), true
 	case q.Has("versioning"):
 		return versioningMethods.pick(method), true
 	case q.Has("uploads"):
@@ -354,10 +369,10 @@ type opHandler func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArg
 //nolint:gochecknoglobals // static dispatch table
 var dispatchTable = map[opID]opHandler{
 	opNotAllowed: func(_ *Handler, w http.ResponseWriter, _ *http.Request, a *opArgs) {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", a.notAllowed)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", a.notAllowed))
 	},
 	opNotImplemented: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", msgNotImplemented)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, msgNotImplemented))
 	},
 	opListBuckets: func(h *Handler, w http.ResponseWriter, r *http.Request, _ *opArgs) { h.listBuckets(w, r) },
 
@@ -373,13 +388,17 @@ var dispatchTable = map[opID]opHandler{
 	opDeleteBucketTagging:  bucketOp((*Handler).deleteBucketTagging),
 	opGetBucketVersioning:  bucketOp((*Handler).getBucketVersioning),
 	opPutBucketVersioning:  bucketOp((*Handler).putBucketVersioning),
+	opGetBucketMetrics:     metricsOp((*Handler).getMetricsConfiguration),
+	opPutBucketMetrics:     metricsOp((*Handler).putMetricsConfiguration),
+	opDeleteBucketMetrics:  metricsOp((*Handler).deleteMetricsConfiguration),
+	opListBucketMetrics:    metricsOp((*Handler).listMetricsConfigurations),
 
 	opGetBucketNotification:  notificationOp((*Handler).getBucketNotification),
 	opPutBucketNotification:  notificationOp((*Handler).putBucketNotification),
 	opNotificationNotAllowed: notificationOp(nil),
 
-	opGetBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
-	opPutBucketACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
+	opGetBucketACL: bucketOp((*Handler).getBucketACL),
+	opPutBucketACL: bucketOp((*Handler).putBucketACL),
 	opGetObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { writeCannedACL(w) },
 	opPutObjectACL: func(_ *Handler, w http.ResponseWriter, _ *http.Request, _ *opArgs) { w.WriteHeader(http.StatusOK) },
 
@@ -435,12 +454,12 @@ func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string,
 	return func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArgs) {
 		notifier, ok := h.bucket.(bucketNotifier)
 		if !ok {
-			writeError(w, http.StatusNotImplemented, "NotImplemented", "notifications not supported")
+			writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 			return
 		}
 
 		if f == nil {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", msgNotAllowed)
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", msgNotAllowed))
 			return
 		}
 

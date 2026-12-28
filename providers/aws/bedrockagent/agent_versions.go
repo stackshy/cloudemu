@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -118,13 +119,20 @@ func (m *Mock) ListAgentAliases(_ context.Context, agentID string, page driver.P
 
 	out := []driver.AgentAlias{m.testAlias(agent)}
 
-	for _, a := range m.aliases.SortedValues() {
+	for _, a := range m.aliases.All() {
 		if a.AgentID == agentID {
 			out = append(out, cloneAlias(a))
 		}
 	}
 
-	return paginate(out, page)
+	// The test alias comes first, then the agent's aliases by id.
+	return sortedPage(out, func(a driver.AgentAlias) []string {
+		if a.ID == driver.AgentTestAliasID {
+			return []string{"0"}
+		}
+
+		return []string{"1", a.ID}
+	}, pagination.Ascending, page)
 }
 
 // UpdateAgentAlias renames an alias, changes its invocation state and
@@ -229,17 +237,9 @@ func (m *Mock) ListAgentVersions(_ context.Context, agentID string, page driver.
 		return nil, "", agentNotFound(agentID)
 	}
 
-	out := []driver.Agent{cloneAgent(draft)}
+	out := append([]driver.Agent{cloneAgent(draft)}, childrenOf(m.agentVersions, agentID, cloneAgent)...)
 
-	for key, a := range m.agentVersions.All() {
-		if strings.HasPrefix(key, agentID+"/") {
-			out = append(out, cloneAgent(a))
-		}
-	}
-
-	sortByVersion(out, func(a driver.Agent) string { return a.Version })
-
-	return paginate(out, page)
+	return sortedPage(out, func(a driver.Agent) []string { return versionPosition(a.Version) }, pagination.Ascending, page)
 }
 
 // DeleteAgentVersion deletes a numbered version and its action groups,

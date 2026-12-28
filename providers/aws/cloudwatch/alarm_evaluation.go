@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -25,12 +29,18 @@ type alarmNotice struct {
 	message string
 }
 
-// Tick evaluates every alarm that is due at now and reports whether any
-// alarm changed state. It has the Tickable signature of the shared scheduler
-// seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
-	return m.evaluateDue(context.Background(), now)
+// Tick evaluates every alarm that is due at now, drops metric data past its
+// retention, and reports whether it changed any state. It has the Tickable
+// signature of the shared scheduler seam. Reads already evaluate lazily, so
+// nothing has to call it.
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	changed := m.evaluateDue(context.Background(), now)
+
+	return m.metrics.Compact(now) || changed
 }
+
+// TickPhase runs the alarms after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alarm whose evaluation interval has passed since
 // it was last evaluated, updates the composites above the alarms that changed,
@@ -40,16 +50,24 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 	var (
 		notices []*alarmNotice
 		changed []string
+		watched []*alarmData
 	)
+
+	if len(m.sources) > 0 {
+		watched = slices.Collect(maps.Values(m.alarms.All()))
+	}
+
+	src := m.readAlarmSources(ctx, watched...)
 
 	m.alarmMu.Lock()
 
 	for _, a := range m.alarms.All() {
-		if !alarmeval.Due(a.LastEvaluatedAt, now, alarmeval.EvaluationInterval(alarmPeriod(a), a.EvaluationPeriods)) {
+		if !alarmeval.Due(a.LastEvaluatedAt, now, alarmeval.EvaluationInterval(alarmPeriod(a), a.EvaluationPeriods)) ||
+			!m.sourcesRead(&src, a) {
 			continue
 		}
 
-		if n := m.evaluateLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, &src, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -70,22 +88,32 @@ func (m *Mock) evaluateDue(ctx context.Context, now time.Time) bool {
 // metrics, and then the composites above the alarms that changed.
 // PutMetricData calls it so new data shows up without waiting for the next
 // interval.
-func (m *Mock) evaluateMetricAlarms(ctx context.Context, keys map[metricKey]bool) {
+func (m *Mock) evaluateMetricAlarms(ctx context.Context, metrics map[metricstore.Metric]bool) {
 	now := m.opts.Clock.Now()
 
 	var (
 		notices []*alarmNotice
 		changed []string
+		watched []*alarmData
 	)
+
+	for _, name := range m.metrics.Watchers(metrics) {
+		if a, ok := m.alarms.Get(name); ok {
+			watched = append(watched, a)
+		}
+	}
+
+	src := m.readAlarmSources(ctx, watched...)
 
 	m.alarmMu.Lock()
 
-	for _, a := range m.alarms.All() {
-		if !alarmReads(a, keys) {
+	for _, name := range m.metrics.Watchers(metrics) {
+		a, ok := m.alarms.Get(name)
+		if !ok || !m.sourcesRead(&src, a) {
 			continue
 		}
 
-		if n := m.evaluateLocked(a, now); n != nil {
+		if n := m.evaluateStoredLocked(a, &src, now); n != nil {
 			notices = append(notices, n)
 			changed = append(changed, a.Name)
 		}
@@ -133,11 +161,11 @@ func alarmParams(alarm *alarmData) alarmeval.Params {
 
 // evaluateLocked evaluates one alarm at now and applies the result. The
 // caller holds alarmMu. It returns the notice to publish, or nil.
-func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alarmNotice {
+func (m *Mock) evaluateLocked(alarm *alarmData, src *sourced, now time.Time) *alarmNotice {
 	params := alarmParams(alarm)
 	at := params.EvaluationTime(now)
 
-	filtered := m.alarmDatums(alarm, &params, at)
+	filtered := m.alarmDatums(alarm, src, &params, at)
 	out := alarmeval.EvaluateWindow(filtered, &params, at)
 
 	alarm.LastEvaluatedAt = now
@@ -147,6 +175,16 @@ func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alarmNotice {
 	}
 
 	return m.transitionLocked(alarm, out.State, out.Reason, evaluationReasonData(filtered, &params, at), now)
+}
+
+// evaluateStoredLocked evaluates a stored alarm on a private copy and stores
+// the copy. The caller holds alarmMu.
+func (m *Mock) evaluateStoredLocked(a *alarmData, src *sourced, now time.Time) *alarmNotice {
+	next := a.Clone()
+	n := m.evaluateLocked(next, src, now)
+	m.alarms.Set(next.Name, next)
+
+	return n
 }
 
 // evaluationReasonData is the stateReasonData of a metric-driven transition.
@@ -329,31 +367,4 @@ func (m *Mock) alarmNotification(a *alarmData, oldState, newState string, now ti
 	}
 
 	return string(body)
-}
-
-func (m *Mock) collectFilteredDatums(
-	namespace, metricName string, dims map[string]string, unit string, windowStart, now time.Time,
-) []driver.MetricDatum {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	key := metricKey{Namespace: namespace, MetricName: metricName}
-	dataPoints := m.metrics[key]
-
-	var filtered []driver.MetricDatum
-
-	for i := range dataPoints {
-		d := &dataPoints[i]
-		if d.Timestamp.Before(windowStart) || d.Timestamp.After(now) {
-			continue
-		}
-
-		if !alarmeval.MatchDimensions(d.Dimensions, dims) || !alarmeval.MatchUnit(d.Unit, unit) {
-			continue
-		}
-
-		filtered = append(filtered, *d)
-	}
-
-	return filtered
 }

@@ -3,6 +3,7 @@ package keyvault_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -185,6 +186,33 @@ func TestSDKKeysIsolatedPerVault(t *testing.T) {
 
 	if gotB.Key == nil || gotB.Key.Kty == nil || *gotB.Key.Kty != azkeys.KeyTypeEC {
 		t.Fatalf("vault B key kty = %v, want EC", gotB.Key)
+	}
+}
+
+// TestKeyVaultUnknownVaultHost404 reads from a vault host nothing was stored
+// under: each surface answers its own 404 and never another vault's data.
+func TestKeyVaultUnknownVaultHost404(t *testing.T) {
+	cloud := cloudemu.NewAzure()
+
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{KeyVault: cloud.KeyVault}))
+	t.Cleanup(ts.Close)
+
+	addr := ts.Listener.Addr().String()
+	ctx := context.Background()
+
+	known := secretsClientForVault(t, addr, "kv1.vault.azure.net")
+	if _, err := known.SetSecret(ctx, "s1", azsecrets.SetSecretParameters{Value: to.Ptr("v1")}, nil); err != nil {
+		t.Fatalf("SetSecret: %v", err)
+	}
+
+	_, secretErr := secretsClientForVault(t, addr, "ghost.vault.azure.net").GetSecret(ctx, "s1", "", nil)
+	_, keyErr := keysClientForVault(t, addr, "ghost.vault.azure.net").GetKey(ctx, "k1", "", nil)
+
+	for surface, err := range map[string]error{"secrets": secretErr, "keys": keyErr} {
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusNotFound || respErr.ErrorCode == "" {
+			t.Errorf("%s of an unknown vault = %v, want a 404 with an error code", surface, err)
+		}
 	}
 }
 

@@ -8,6 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -17,8 +21,8 @@ const (
 	putTestUser  = "aaaaaaaa-0000-0000-0000-000000000001"
 )
 
-func putTestConfig() RoleAssignmentConfig {
-	return RoleAssignmentConfig{ID: putTestID, RoleDefinitionID: putTestRole, PrincipalID: putTestUser, Scope: putTestScope}
+func putTestConfig() driver.RoleAssignmentConfig {
+	return driver.RoleAssignmentConfig{ID: putTestID, RoleDefinitionID: putTestRole, PrincipalID: putTestUser, Scope: putTestScope}
 }
 
 func TestPutRoleAssignmentCreateThenUpdate(t *testing.T) {
@@ -51,14 +55,14 @@ func TestPutRoleAssignmentRules(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*RoleAssignmentConfig)
+		mutate func(*driver.RoleAssignmentConfig)
 		code   cerrors.Code
 	}{
-		{"id must be a GUID", func(c *RoleAssignmentConfig) { c.ID = "ra1" }, cerrors.InvalidArgument},
-		{"principal cannot change", func(c *RoleAssignmentConfig) { c.PrincipalID = "bbbbbbbb-0000-0000-0000-000000000002" },
+		{"id must be a GUID", func(c *driver.RoleAssignmentConfig) { c.ID = "ra1" }, cerrors.InvalidArgument},
+		{"principal cannot change", func(c *driver.RoleAssignmentConfig) { c.PrincipalID = "bbbbbbbb-0000-0000-0000-000000000002" },
 			cerrors.FailedPrecondition},
-		{"scope cannot change", func(c *RoleAssignmentConfig) { c.Scope = "/subscriptions/s1" }, cerrors.FailedPrecondition},
-		{"same binding under a new id", func(c *RoleAssignmentConfig) { c.ID = "0f0f0f0f-0000-0000-0000-000000000002" },
+		{"scope cannot change", func(c *driver.RoleAssignmentConfig) { c.Scope = "/subscriptions/s1" }, cerrors.FailedPrecondition},
+		{"same binding under a new id", func(c *driver.RoleAssignmentConfig) { c.ID = "0f0f0f0f-0000-0000-0000-000000000002" },
 			cerrors.AlreadyExists},
 	}
 
@@ -91,7 +95,7 @@ func TestSnapshotRoundTripRoleAssignmentCondition(t *testing.T) {
 	_, _, err := src.PutRoleAssignment(ctx, &cfg)
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -105,10 +109,10 @@ func TestSnapshotRoundTripRoleAssignmentCondition(t *testing.T) {
 }
 
 func TestIsGUID(t *testing.T) {
-	assert.True(t, IsGUID("8E3AF657-a8ff-443c-a75c-2fe8c4bcb635"))
-	assert.False(t, IsGUID("8e3af657a8ff443ca75c2fe8c4bcb635"))
-	assert.False(t, IsGUID("8e3af657-a8ff-443c-a75c-2fe8c4bcb63g"))
-	assert.False(t, IsGUID(""))
+	assert.True(t, driver.IsGUID("8E3AF657-a8ff-443c-a75c-2fe8c4bcb635"))
+	assert.False(t, driver.IsGUID("8e3af657a8ff443ca75c2fe8c4bcb635"))
+	assert.False(t, driver.IsGUID("8e3af657-a8ff-443c-a75c-2fe8c4bcb63g"))
+	assert.False(t, driver.IsGUID(""))
 }
 
 func TestCreateRoleAssignmentKeepsCreateOnlySemantics(t *testing.T) {
@@ -148,11 +152,11 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	seed := []RoleAssignmentConfig{
+	seed := []driver.RoleAssignmentConfig{
 		{ID: "0f0f0f0f-0000-0000-0000-00000000000a", RoleDefinitionID: putTestRole, PrincipalID: putTestUser, Scope: putTestScope},
 		{ID: "0f0f0f0f-0000-0000-0000-00000000000b", RoleDefinitionID: putTestRole, PrincipalID: putTestUser,
 			Scope: putTestScope + "/providers/Microsoft.KeyVault/vaults/kv"},
-		{ID: "0f0f0f0f-0000-0000-0000-00000000000c", RoleDefinitionID: "/providers/x/roleDefinitions/other",
+		{ID: "0f0f0f0f-0000-0000-0000-00000000000c", RoleDefinitionID: "/providers/x/roleDefinitions/8e3af657-a8ff-443c-a75c-2fe8c4bcb635",
 			PrincipalID: putTestUser, Scope: "//subscriptions/s1/"},
 	}
 
@@ -174,7 +178,7 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, byRole, 2)
 
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+	require.NoError(t, m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}))
 
 	all, err = m.ListRoleAssignments(ctx)
 	require.NoError(t, err)
@@ -191,31 +195,8 @@ func TestRoleAssignmentStoreLifecycle(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 }
 
-// TestRestoreCanonicalizesLegacyScopes restores a snapshot written before
-// scopes were canonicalized, when azurerm's "//subscriptions/..." PUT path was
-// stored as is: the assignment must come back under the canonical scope.
-func TestRestoreCanonicalizesLegacyScopes(t *testing.T) {
-	ctx := context.Background()
-
-	legacy := `{"roleAssignments":{"0f0f0f0f-0000-0000-0000-0000000000dd":{"ID":"0f0f0f0f-0000-0000-0000-0000000000dd",` +
-		`"RoleDefinitionID":"` + putTestRole + `","PrincipalID":"` + putTestUser + `","PrincipalType":"User",` +
-		`"Scope":"//subscriptions/s1/resourceGroups/rg1","CreatedOn":"2025-01-01T00:00:00Z","UpdatedOn":"2025-01-01T00:00:00Z"}}}`
-
-	m := newTestMock()
-	require.NoError(t, m.Restore(ctx, []byte(legacy)))
-
-	got, err := m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
-	require.NoError(t, err)
-	assert.Equal(t, putTestScope, got.Scope)
-
-	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
-
-	_, err = m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
-	assert.True(t, cerrors.IsNotFound(err), "legacy assignment reachable by the RG cascade")
-}
-
 func TestCanonicalScope(t *testing.T) {
-	assert.Equal(t, "/", CanonicalScope(""))
-	assert.Equal(t, "/", CanonicalScope("//"))
-	assert.Equal(t, "/subscriptions/s1", CanonicalScope("///subscriptions/s1/"))
+	assert.Equal(t, "/", driver.CanonicalScope(""))
+	assert.Equal(t, "/", driver.CanonicalScope("//"))
+	assert.Equal(t, "/subscriptions/s1", driver.CanonicalScope("///subscriptions/s1/"))
 }

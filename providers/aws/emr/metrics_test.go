@@ -82,19 +82,19 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("first Tick must publish metrics")
 	}
 
 	fc.Advance(4*time.Minute + 59*time.Second)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick before 5-minute period must not publish")
 	}
 
 	fc.Advance(time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick at 5-minute boundary must publish")
 	}
 
@@ -149,7 +149,7 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	stored.Steps[1].State = stepPending
 	m.mu.Unlock()
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish for live cluster")
 	}
 
@@ -178,7 +178,7 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 
 func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 	mNoMon := New(&config.Options{})
-	if mNoMon.Tick(time.Now()) {
+	if mNoMon.Tick(context.Background(), time.Now()) {
 		t.Fatal("Tick without monitoring must be a no-op")
 	}
 
@@ -191,7 +191,7 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("first Tick must publish")
 	}
 
@@ -201,7 +201,7 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 
 	fc.Advance(5 * time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("terminated cluster must not publish")
 	}
 
@@ -237,7 +237,7 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 	stored.Steps[0].State = stepRunning
 	m.mu.Unlock()
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish metrics")
 	}
 
@@ -281,7 +281,7 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must publish metrics")
 	}
 
@@ -298,7 +298,7 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 
 	fc.Advance(5 * time.Minute)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick must still publish base cluster metrics after policy removal")
 	}
 

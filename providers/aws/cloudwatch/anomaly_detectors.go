@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // Anomaly detectors are an AWS-local capability. A detector is stored under a
@@ -43,8 +44,8 @@ type anomalyDetectorData struct {
 // keyed by its query list without labels, and by the entry it trains on.
 func detectorKey(d *driver.AnomalyDetector) string {
 	if len(d.Metrics) == 0 {
-		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName +
-			detectorKeySeparator + canonicalDims(d.Dimensions) + detectorKeySeparator + d.Stat
+		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName + detectorKeySeparator +
+			metricstore.KeyOf(d.Namespace, d.MetricName, d.Dimensions).Dims + detectorKeySeparator + d.Stat
 	}
 
 	type keyQuery struct {
@@ -229,7 +230,7 @@ func (m *Mock) detectorState(rec *anomalyDetectorData, now time.Time) (state str
 
 // detectorPoints counts the non-empty periods of the detector's series over
 // the last training window. A single-metric detector has no period, so it is
-// read at one minute.
+// read at one minute. A metric source has no past values to train on.
 func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 	start, end := now.Add(-metricmath.TrainingWindow), now.Add(time.Nanosecond)
 
@@ -237,7 +238,7 @@ func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 		res := m.readMetric(&driver.GetMetricInput{
 			Namespace: d.Namespace, MetricName: d.MetricName, Dimensions: d.Dimensions,
 			StartTime: start, EndTime: end, Period: detectorStatePeriodSeconds, Stat: d.Stat,
-		})
+		}, &sourced{})
 
 		return len(res.Values)
 	}
@@ -247,7 +248,7 @@ func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 		return 0
 	}
 
-	s, err := metricmath.New(d.Metrics, m.rangeFetcher(start, end)).Resolve(watched[0].ID)
+	s, err := metricmath.New(d.Metrics, m.rangeFetcher(&sourced{}, start, end)).Resolve(watched[0].ID)
 	if err != nil {
 		return 0
 	}

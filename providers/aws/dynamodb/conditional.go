@@ -81,7 +81,7 @@ func oldImage(item map[string]any, present bool) map[string]any {
 }
 
 // checkConditionLocked evaluates cond against the current stored item, returning
-// a *driver.ConditionalCheckFailed (carrying the conflicting item) on a failed
+// driver.ReasonConditionalCheckFailed (carrying the conflicting item) on a failed
 // condition, the parse error on a malformed expression, or nil when it passes.
 // Caller must hold m.mu.
 func checkConditionLocked(cond driver.Condition, item map[string]any, present bool) error {
@@ -91,7 +91,8 @@ func checkConditionLocked(cond driver.Condition, item map[string]any, present bo
 	}
 
 	if !ok {
-		return &driver.ConditionalCheckFailed{Item: oldImage(item, present)}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonConditionalCheckFailed, "The conditional request failed").
+			WithDetails(driver.ReturnedItem{Item: oldImage(item, present)})
 	}
 
 	return nil
@@ -107,7 +108,7 @@ func (m *Mock) emitWriteMetrics(ctx context.Context, table, op string, start tim
 
 // PutItemConditional writes item only if cond passes, evaluating the condition
 // and the write atomically under m.mu. It returns the previous stored item (nil
-// if none) for ReturnValues=ALL_OLD, or a *driver.ConditionalCheckFailed when the
+// if none) for ReturnValues=ALL_OLD, or driver.ReasonConditionalCheckFailed when the
 // condition fails.
 func (m *Mock) PutItemConditional(
 	ctx context.Context, table string, item map[string]any, cond driver.Condition,
@@ -153,7 +154,7 @@ func (m *Mock) PutItemConditional(
 
 // DeleteItemConditional deletes the item at key only if cond passes, evaluating
 // the condition and the delete atomically under m.mu. It returns the deleted
-// item (nil if none) for ReturnValues=ALL_OLD, or a *driver.ConditionalCheckFailed
+// item (nil if none) for ReturnValues=ALL_OLD, or driver.ReasonConditionalCheckFailed
 // when the condition fails.
 func (m *Mock) DeleteItemConditional(
 	ctx context.Context, table string, key map[string]any, cond driver.Condition,
@@ -203,7 +204,7 @@ func (m *Mock) DeleteItemConditional(
 // UpdateItemConditional applies input's update only if cond passes, evaluating
 // the condition and the update atomically under m.mu (upserting a missing item
 // exactly like UpdateItem). It returns the post-update item and the pre-update
-// image (nil when the item was created), or a *driver.ConditionalCheckFailed when
+// image (nil when the item was created), or driver.ReasonConditionalCheckFailed when
 // the condition fails.
 //
 //nolint:gocritic // hugeParam: input mirrors the driver's UpdateItem signature.
@@ -276,7 +277,7 @@ func updateBaseImage(item map[string]any, present bool, key map[string]any) (bas
 // is evaluated, and only if all pass are all writes applied. The whole set runs
 // under a single hold of m.mu, so the transaction is all-or-nothing and isolated
 // from concurrent single-item writes. On any failed condition it returns a
-// *driver.TransactionCanceled naming the failed operations and writes nothing.
+// driver.ReasonTransactionCanceled naming the failed operations and writes nothing.
 func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {
 	start := m.opts.Clock.Now()
 
@@ -365,7 +366,8 @@ func (m *Mock) transactWriteLocked(
 	}
 
 	if len(failed) > 0 {
-		return false, &driver.TransactionCanceled{FailedConditions: failed}
+		return false, cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonTransactionCanceled,
+			"transaction canceled: one or more condition checks failed").WithDetails(driver.CancellationReasons{FailedConditions: failed})
 	}
 
 	plans, err := planTransactMutations(tds, ops)
@@ -382,7 +384,7 @@ func (m *Mock) transactWriteLocked(
 // checkTransactToken applies TransactWriteItems idempotency. A replay carrying a
 // ClientRequestToken still inside the window short-circuits: done=true with a
 // nil error returns the cached success without re-applying when the request body
-// matches, or an *IdempotentParameterMismatch when the same token carries a
+// matches, or ReasonIdempotentParameterMismatch when the same token carries a
 // different body. done=false means apply the transaction normally. Caller holds
 // m.mu.
 func (m *Mock) checkTransactToken(token string, ops []driver.TransactOp) (done bool, err error) {
@@ -398,7 +400,8 @@ func (m *Mock) checkTransactToken(token string, ops []driver.TransactOp) (done b
 	}
 
 	if rec.fingerprint != transactFingerprint(ops) {
-		return true, &driver.IdempotentParameterMismatch{}
+		return true, cerrors.NewReason(cerrors.InvalidArgument, driver.ReasonIdempotentParameterMismatch,
+			"Request parameters do not match the parameters of a previous call with the same client request token")
 	}
 
 	return true, nil

@@ -30,7 +30,7 @@ func setOf(vals ...string) map[string]bool {
 }
 
 // observeCache returns the cache as clients see it now, reaping a cache whose
-// DELETING window has elapsed. The caller holds ad.mu for writing.
+// DELETING window has elapsed.
 func (m *Mock) observeCache(ad *apiData, apiID string) *driver.APICache {
 	if ad.cache == nil {
 		return nil
@@ -58,24 +58,29 @@ func (m *Mock) CreateAPICache(_ context.Context, in *driver.APICacheInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out *driver.APICache
 
-	if m.observeCache(ad, in.APIID) != nil {
-		return nil, badRequest("the GraphQL API %s already has an API cache", in.APIID)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if m.observeCache(ad, in.APIID) != nil {
+			return badRequest("the GraphQL API %s already has an API cache", in.APIID)
+		}
 
-	if verr := checkCache(in, true); verr != nil {
-		return nil, verr
-	}
+		if verr := checkCache(in, true); verr != nil {
+			return verr
+		}
 
-	c := cacheFromInput(in)
-	c.Status = driver.CacheAvailable
-	ad.cache = &c
+		c := cacheFromInput(in)
+		c.Status = driver.CacheAvailable
+		ad.cache = &c
 
-	m.cacheSettle.Begin(in.APIID, driver.CacheCreating, m.now(), m.opts.SettleDuration(settle.DefaultCacheSettle))
+		m.cacheSettle.Begin(in.APIID, driver.CacheCreating, m.now(), m.opts.SettleDuration(settle.DefaultCacheSettle))
 
-	return m.cacheView(ad, in.APIID), nil
+		out = m.cacheView(ad, in.APIID)
+
+		return nil
+	})
+
+	return out, err
 }
 
 // GetAPICache returns the API's cache.
@@ -85,15 +90,23 @@ func (m *Mock) GetAPICache(_ context.Context, apiID string) (*driver.APICache, e
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out *driver.APICache
 
-	c := m.observeCache(ad, apiID)
-	if c == nil {
+	// The edit stores a lazily reaped cache too.
+	err = m.editAPI(ad, func(ad *apiData) error {
+		out = m.observeCache(ad, apiID)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if out == nil {
 		return nil, notFound("The API cache for GraphQL API %s was not found", apiID)
 	}
 
-	return c, nil
+	return out, nil
 }
 
 // UpdateAPICache changes the cache's ttl, behavior and (optionally) type.
@@ -103,36 +116,41 @@ func (m *Mock) UpdateAPICache(_ context.Context, in *driver.APICacheInput) (*dri
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out *driver.APICache
 
-	cur := m.observeCache(ad, in.APIID)
-	if cur == nil {
-		return nil, notFound("The API cache for GraphQL API %s was not found", in.APIID)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		cur := m.observeCache(ad, in.APIID)
+		if cur == nil {
+			return notFound("The API cache for GraphQL API %s was not found", in.APIID)
+		}
 
-	if cur.Status != driver.CacheAvailable {
-		return nil, concurrentModification("The API cache is %s", cur.Status)
-	}
+		if cur.Status != driver.CacheAvailable {
+			return concurrentModification("The API cache is %s", cur.Status)
+		}
 
-	if verr := checkCache(in, false); verr != nil {
-		return nil, verr
-	}
+		if verr := checkCache(in, false); verr != nil {
+			return verr
+		}
 
-	ad.cache.TTL = in.TTL
-	ad.cache.APICachingBehavior = in.APICachingBehavior
+		ad.cache.TTL = in.TTL
+		ad.cache.APICachingBehavior = in.APICachingBehavior
 
-	if in.Type != "" {
-		ad.cache.Type = in.Type
-	}
+		if in.Type != "" {
+			ad.cache.Type = in.Type
+		}
 
-	if in.HealthMetricsConfig != "" {
-		ad.cache.HealthMetricsConfig = in.HealthMetricsConfig
-	}
+		if in.HealthMetricsConfig != "" {
+			ad.cache.HealthMetricsConfig = in.HealthMetricsConfig
+		}
 
-	m.cacheSettle.Begin(in.APIID, driver.CacheModifying, m.now(), m.opts.SettleDuration(settle.DefaultCacheModifySettle))
+		m.cacheSettle.Begin(in.APIID, driver.CacheModifying, m.now(), m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	return m.cacheView(ad, in.APIID), nil
+		out = m.cacheView(ad, in.APIID)
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteAPICache removes the cache, passing through DELETING under AsyncSettle.
@@ -142,31 +160,30 @@ func (m *Mock) DeleteAPICache(_ context.Context, apiID string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		cur := m.observeCache(ad, apiID)
+		if cur == nil {
+			return notFound("The API cache for GraphQL API %s was not found", apiID)
+		}
 
-	cur := m.observeCache(ad, apiID)
-	if cur == nil {
-		return notFound("The API cache for GraphQL API %s was not found", apiID)
-	}
+		if cur.Status != driver.CacheAvailable {
+			return concurrentModification("The API cache is %s", cur.Status)
+		}
 
-	if cur.Status != driver.CacheAvailable {
-		return concurrentModification("The API cache is %s", cur.Status)
-	}
+		d := m.opts.SettleDuration(settle.DefaultCacheSettle)
+		if d <= 0 {
+			ad.cache = nil
 
-	d := m.opts.SettleDuration(settle.DefaultCacheSettle)
-	if d <= 0 {
-		ad.cache = nil
+			m.cacheSettle.Clear(apiID)
 
-		m.cacheSettle.Clear(apiID)
+			return nil
+		}
+
+		ad.cache.Status = driver.CacheDeleting
+		m.cacheSettle.Begin(apiID, driver.CacheDeleting, m.now(), d)
 
 		return nil
-	}
-
-	ad.cache.Status = driver.CacheDeleting
-	m.cacheSettle.Begin(apiID, driver.CacheDeleting, m.now(), d)
-
-	return nil
+	})
 }
 
 // FlushAPICache empties the cache; it must be AVAILABLE.
@@ -176,19 +193,18 @@ func (m *Mock) FlushAPICache(_ context.Context, apiID string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		cur := m.observeCache(ad, apiID)
+		if cur == nil {
+			return notFound("The API cache for GraphQL API %s was not found", apiID)
+		}
 
-	cur := m.observeCache(ad, apiID)
-	if cur == nil {
-		return notFound("The API cache for GraphQL API %s was not found", apiID)
-	}
+		if cur.Status != driver.CacheAvailable {
+			return concurrentModification("The API cache is %s", cur.Status)
+		}
 
-	if cur.Status != driver.CacheAvailable {
-		return concurrentModification("The API cache is %s", cur.Status)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) cacheView(ad *apiData, apiID string) *driver.APICache {

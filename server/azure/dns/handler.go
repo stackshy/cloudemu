@@ -5,11 +5,9 @@
 // management.azure.com, driving the shared dns driver.
 //
 // Azure DNS shares the Microsoft.Network ARM provider with the VNet handler
-// (server/azure/network), but on a disjoint resource type: this handler
-// claims dnsZones while the network handler claims virtualNetworks /
-// networkSecurityGroups / locations, so registration order between the two is
-// unconstrained. Both must register before the permissive BlobStorage
-// fallback.
+// (server/azure/network), but on a disjoint resource type: this handler claims
+// dnsZones while the network handler claims virtualNetworks /
+// networkSecurityGroups / locations.
 //
 // Azure addresses zones by their user-assigned name in the URL
 // (…/dnsZones/{zoneName}), while the dns driver keys zones on a generated
@@ -36,7 +34,7 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -83,28 +81,9 @@ type conditionalRecordDeleter interface {
 	DeleteRecordAtomic(ctx context.Context, zoneID, name, recordType, ifMatch string) error
 }
 
-// rgPurger is the optional capability the Azure dns.Mock exposes for the
-// resource-group delete cascade. The shared dns driver interface has no such
-// method, so the handler reaches it by type assertion.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
 // New returns an Azure DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
 	return &Handler{dns: d}
-}
-
-// PurgeResourceGroup deletes every DNS zone, and its record sets, in the
-// resource group, backing the resource-group cascade delete. A driver without
-// the capability is reported as an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.dns.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "dns driver %T cannot purge a resource group", h.dns)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // isZonesType reports whether the ARM resource type is dnsZones, case-
@@ -113,17 +92,21 @@ func isZonesType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeZones)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
+// claims accepts ARM URLs targeting Microsoft.Network/dnsZones. Disjoint from
 // the network handler (virtualNetworks / networkSecurityGroups / locations) on
-// the same provider, so registration order between them is unconstrained.
-// Registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// the same provider.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && isZonesType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeZones)
 }
 
 // ServeHTTP routes on the parsed path shape and method.

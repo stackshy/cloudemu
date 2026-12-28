@@ -563,7 +563,7 @@ func (b cscDeletedBeforeAttach) PutFunctionCodeSigningConfig(ctx context.Context
 // behind, so a retry is not a ResourceConflictException.
 func TestSDKCreateFunctionRollsBackWhenCodeSigningAttachFails(t *testing.T) {
 	cloud := cloudemu.NewAWS()
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{Lambda: cscDeletedBeforeAttach{cloud.Lambda}}))
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{Lambda: cscDeletedBeforeAttach{cloud.Lambda.Mock}}))
 	t.Cleanup(ts.Close)
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),

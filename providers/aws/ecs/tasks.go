@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
@@ -33,8 +32,8 @@ func (m *Mock) RunTask(ctx context.Context, in driver.RunTaskInput) ([]driver.Ta
 	// cluster's region, the region the cluster was created in, not the region
 	// this RunTask request happens to be signed for. Derive it from the stored
 	// cluster's ARN; only the implicit (never-created) default cluster has no
-	// stored ARN, so it falls back to the request region.
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	// stored ARN, so it falls back to the provider's region.
+	region := m.opts.Region
 	if c, ok := m.clusters.Get(cluster); ok {
 		region = arnRegion(c.ARN, region)
 	}
@@ -324,7 +323,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 		m.tasks.Set(task.ARN, task)
 		m.recordTags(task.ARN, spec.tags)
 		m.beginLaunchSettle(task)
-		clone := cloneTask(task)
+		clone := *task.Clone()
 
 		return &clone, nil
 	}
@@ -340,7 +339,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 		m.stampLaunch(task, spec.td)
 		m.tasks.Set(task.ARN, task)
 		m.recordTags(task.ARN, spec.tags)
-		clone := cloneTask(task)
+		clone := *task.Clone()
 
 		return &clone, failure
 	}
@@ -351,7 +350,7 @@ func (m *Mock) launchTask(ctx context.Context, spec *taskSpec, pendingOnShortfal
 	m.tasks.Set(task.ARN, task)
 	m.recordTags(task.ARN, spec.tags)
 	m.beginLaunchSettle(task)
-	clone := cloneTask(task)
+	clone := *task.Clone()
 
 	return &clone, nil
 }
@@ -478,7 +477,7 @@ func (m *Mock) overlayStatus(t *driver.Task) {
 // is enabled) before the terminal RUNNING/STOPPED, matching the
 // aws-sdk-go-v2 TasksRunning/TasksStopped waiters.
 func (m *Mock) observedTask(t *driver.Task) driver.Task {
-	out := cloneTask(t)
+	out := *t.Clone()
 	out.Tags = m.liveTags(t.ARN, t.Tags)
 	m.overlayStatus(&out)
 
@@ -695,7 +694,7 @@ func (m *Mock) StopTask(ctx context.Context, cluster, task, reason string) (*dri
 
 	m.publishClusterMetrics(clusterNameFromARN(updated.ClusterARN))
 
-	out := cloneTask(updated)
+	out := *updated.Clone()
 	m.overlayStatus(&out)
 
 	return &out, nil
@@ -709,7 +708,14 @@ func (m *Mock) StopTask(ctx context.Context, cluster, task, reason string) (*dri
 // replacement for a task it is deliberately draining), and it publishes the
 // STOPPED events only once the service record is committed.
 func (m *Mock) stopTaskQuiet(ctx context.Context, cluster, task, reason string) (*driver.Task, bool, error) {
-	updated, alreadyStopped, err := m.stopTaskLocked(ctx, cluster, task, reason)
+	t, err := m.clusterTask(cluster, task)
+	if err != nil {
+		return nil, false, err
+	}
+
+	m.stopEngineTask(ctx, t.ARN)
+
+	updated, alreadyStopped, err := m.stopTaskLocked(cluster, task, reason)
 	if err != nil {
 		return nil, false, err
 	}
@@ -721,34 +727,45 @@ func (m *Mock) stopTaskQuiet(ctx context.Context, cluster, task, reason string) 
 	return updated, !alreadyStopped, nil
 }
 
-// stopTaskLocked performs the placeMu-guarded core of stopTask: resolving the
-// task, tearing down its engine backing, releasing any reserved capacity, and
-// flipping it to STOPPED. It returns the stored (post-mutation) task and
-// whether it was already stopped before this call.
-func (m *Mock) stopTaskLocked(ctx context.Context, cluster, task, reason string) (*driver.Task, bool, error) {
-	m.placeMu.Lock()
-	defer m.placeMu.Unlock()
+// stopEngineTask tears down the engine workload behind a task, if any. It runs
+// before the task flips to STOPPED and never under placeMu: an engine can take
+// seconds to stop a container. The caller that drops the handle does the stop.
+func (m *Mock) stopEngineTask(ctx context.Context, arn string) {
+	if handle, backed := m.taskHandle(arn); backed && m.engineHandles.Delete(arn) {
+		_ = containerengine.Stop(ctx, m.opts.ContainerEngine, handle)
+	}
+}
 
+// clusterTask resolves a task within a cluster.
+func (m *Mock) clusterTask(cluster, task string) (*driver.Task, error) {
 	// The cluster scopes the task lookup: a missing cluster is
 	// ClusterNotFoundException, matching real ECS (StopTask lists
 	// ClusterNotFoundException + InvalidParameterException).
 	want := resolveClusterName(cluster)
 	if !m.clusterExists(want) {
-		return nil, false, apiErrf(errors.NotFound, excClusterNotFound, "cluster %q not found", want)
+		return nil, apiErrf(errors.NotFound, excClusterNotFound, "cluster %q not found", want)
 	}
 
 	// A task that resolves but lives in a different cluster is not visible to this
 	// StopTask, same as a task that does not exist at all: InvalidParameterException.
 	t, ok := m.resolveTask(task)
 	if !ok || clusterNameFromARN(t.ClusterARN) != want {
-		return nil, false, apiErrf(errors.NotFound, excInvalidParameter, "task %q not found", task)
+		return nil, apiErrf(errors.NotFound, excInvalidParameter, "task %q not found", task)
 	}
 
-	// Tear down the backing engine workload (if any) before flipping to STOPPED,
-	// then drop the handle so a repeated StopTask is a no-op.
-	if handle, backed := m.taskHandle(t.ARN); backed {
-		_ = containerengine.Stop(ctx, m.opts.ContainerEngine, handle)
-		m.engineHandles.Delete(t.ARN)
+	return t, nil
+}
+
+// stopTaskLocked performs the placeMu-guarded core of stopTask: resolving the
+// task, releasing any reserved capacity, and flipping it to STOPPED. It returns the stored (post-mutation) task and
+// whether it was already stopped before this call.
+func (m *Mock) stopTaskLocked(cluster, task, reason string) (*driver.Task, bool, error) {
+	m.placeMu.Lock()
+	defer m.placeMu.Unlock()
+
+	t, err := m.clusterTask(cluster, task)
+	if err != nil {
+		return nil, false, err
 	}
 
 	// alreadyStopped is computed once from the task's stored (final) status,
@@ -775,7 +792,7 @@ func (m *Mock) stopTaskLocked(ctx context.Context, cluster, task, reason string)
 
 	// Copy-on-write: mutate a clone (with its own Containers backing array) and
 	// Set it back, never mutating the stored record a concurrent reader may hold.
-	updated := cloneTask(t)
+	updated := *t.Clone()
 	updated.LastStatus = statusStopped
 	updated.DesiredStatus = statusStopped
 	updated.StoppedReason = reason

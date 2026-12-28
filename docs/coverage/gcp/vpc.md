@@ -82,6 +82,19 @@ GCPAddressStore is the GCP-only reserved-address surface.
 | `ListGCPAddresses` | ListGCPAddresses returns every address of a project in scope, or in every |
 | `SetGCPAddressLabels` | SetGCPAddressLabels replaces the address's whole label set (an empty set |
 
+### GCPFirewalls
+
+GCPFirewalls is implemented by the GCP networking provider. A rule belongs to
+
+| Operation | Description |
+| --- | --- |
+| `DeleteGCPFirewall` |  |
+| `GetGCPFirewall` |  |
+| `InsertGCPFirewall` |  |
+| `ListGCPFirewalls` |  |
+| `PatchGCPFirewall` | PatchGCPFirewall changes the fields cfg carries. |
+| `UpdateGCPFirewall` | UpdateGCPFirewall replaces the rule; it keeps its network when cfg has none. |
+
 ### GCPNetResourceStore
 
 GCPNetResourceStore is the GCP-only networking resource surface.
@@ -92,7 +105,7 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `AddGCPPolicyRule` |  |
 | `CloneGCPPolicyRules` |  |
 | `CreateGCPNetResource` | CreateGCPNetResource validates body, fills the server-assigned fields and |
-| `DeleteGCPNetResource` | DeleteGCPNetResource removes the resource, or returns FailedPrecondition |
+| `DeleteGCPNetResource` | DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse |
 | `GCPEffectivePolicies` | GCPEffectivePolicies returns the network firewall policies that apply to |
 | `GCPNetworkUser` | GCPNetworkUser returns the path of the first VPN gateway, packet |
 | `GCPVPNGatewayStatus` | GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by |
@@ -108,6 +121,44 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 | `RemoveGCPPolicyAssociation` |  |
 | `RemoveGCPPolicyRule` |  |
 | `SetGCPNetResourceLabels` |  |
+
+### GCPNetworkLookup
+
+GCPNetworkLookup is implemented by the GCP networking provider: it resolves
+
+| Operation | Description |
+| --- | --- |
+| `ReleaseSubnetIP` | ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users. |
+| `ReserveSubnetIP` | ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder. |
+| `ResolveGCPInterface` |  |
+
+### GCPPeerings
+
+GCPPeerings is the GCP-only network peering surface.
+
+| Operation | Description |
+| --- | --- |
+| `AddGCPPeering` | AddGCPPeering adds a peering to a network after GCP's checks. |
+| `ListGCPPeerings` | ListGCPPeerings returns a network's peerings with their live state. |
+| `RemoveGCPPeering` | RemoveGCPPeering removes the named peering, or returns NotFound. |
+| `UpdateGCPPeering` | UpdateGCPPeering changes the mutable fields of a peering. |
+
+### GCPSubnetPatcher
+
+GCPSubnetPatcher changes a GCP subnetwork in one step.
+
+| Operation | Description |
+| --- | --- |
+| `PatchGCPSubnet` | PatchGCPSubnet applies a change and moves the generation up by one. |
+
+### SubnetIPs
+
+SubnetIPs is implemented by networking providers that own in-subnet address leases.
+
+| Operation | Description |
+| --- | --- |
+| `ReleaseSubnetIP` | ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users. |
+| `ReserveSubnetIP` | ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder. |
 
 ## Not in scope
 

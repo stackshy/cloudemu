@@ -3,8 +3,10 @@ package seed_test
 import (
 	"context"
 	"embed"
+	"errors"
 	"io"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,8 +17,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/seed"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 //go:embed testdata/fixtures.json
@@ -142,5 +146,54 @@ func TestResourceCount(t *testing.T) {
 	}
 	if got := f.ResourceCount(); got != 9 {
 		t.Fatalf("ResourceCount = %d, want 9", got)
+	}
+}
+
+// deferringBuckets is a storage driver whose CreateBucket defers an effect.
+type deferringBuckets struct {
+	storagedriver.Bucket
+
+	log []string
+}
+
+var errNoBucket = errors.New("no such bucket")
+
+func (d *deferringBuckets) CreateBucket(ctx context.Context, name string) error {
+	if name == "broken" {
+		return errNoBucket
+	}
+
+	lifecycle.Defer(ctx, func(context.Context) { d.log = append(d.log, "effect "+name) })
+	d.log = append(d.log, "create "+name)
+
+	return nil
+}
+
+// TestApplyFlushes: effects the drivers defer run once, after the last write,
+// also when a later write fails.
+func TestApplyFlushes(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		buckets []string
+		wantErr error
+	}{
+		{"all written", []string{"a", "b"}, nil},
+		{"a write fails", []string{"a", "b", "broken"}, errNoBucket},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var f seed.Fixtures
+			for _, b := range tc.buckets {
+				f.Buckets = append(f.Buckets, seed.Bucket{Name: b})
+			}
+
+			d := &deferringBuckets{}
+			if err := seed.Apply(context.Background(), f, seed.Target{Storage: d}); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Apply = %v, want %v", err, tc.wantErr)
+			}
+
+			if want := []string{"create a", "create b", "effect a", "effect b"}; !slices.Equal(d.log, want) {
+				t.Fatalf("order = %v, want %v", d.log, want)
+			}
+		})
 	}
 }

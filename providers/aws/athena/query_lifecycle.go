@@ -236,7 +236,7 @@ func (m *Mock) GetQueryRuntimeStatistics(ctx context.Context, id string) (*drive
 // Tick settles every active execution and FEDERATED catalog against now, so
 // terminal states and their metrics appear without a client polling. It has the
 // config.Tickable signature and reports whether anything changed.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	ctx := context.Background()
 
 	m.mu.Lock()

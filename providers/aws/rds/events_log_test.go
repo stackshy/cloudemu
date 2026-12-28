@@ -10,6 +10,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -284,11 +286,10 @@ func TestDescribeEventsValidationAndPaging(t *testing.T) {
 }
 
 func TestEventLogCapDropsOldest(t *testing.T) {
-	ctx := context.Background()
 	m, _ := newClockMock()
 
 	for i := 0; i < maxEventLog+5; i++ {
-		m.recordEvent(ctx, evInstanceCreated, "db"+itoa(i), "arn")
+		m.recordEvent(evInstanceCreated, "db"+itoa(i), "arn")
 	}
 
 	m.events.mu.Lock()
@@ -385,7 +386,7 @@ func TestEventsSurviveSnapshotRestore(t *testing.T) {
 	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", Engine: "mysql"})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2, _ := newClockMock()

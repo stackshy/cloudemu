@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/storage"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -271,7 +272,7 @@ func TestGCSACLRejectedUnderUniformBucketLevelAccess(t *testing.T) {
 // TestGCSACLRESTUpdatePatch covers PUT/PATCH on one entry through raw REST, the
 // verbs the Terraform provider uses and the Go client does not expose.
 func TestGCSACLRESTUpdatePatch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS}))
 
 	t.Cleanup(ts.Close)

@@ -149,14 +149,15 @@ type LogGroupField struct {
 	Percent int
 }
 
-// MalformedQueryError is a query string that does not compile. Start and End
-// are the character offsets of the offending text.
-type MalformedQueryError struct {
-	Message    string
+// ReasonMalformedQuery is an InvalidArgument for a query string that does not
+// compile.
+const ReasonMalformedQuery = "MalformedQuery"
+
+// QueryCompileError is the detail of a ReasonMalformedQuery error: the character
+// offsets of the offending text.
+type QueryCompileError struct {
 	Start, End int
 }
-
-func (e *MalformedQueryError) Error() string { return e.Message }
 
 // Export task status codes.
 const (
@@ -305,7 +306,7 @@ type AWSLogging interface {
 	DescribeAWSMetricFilters(ctx context.Context, input DescribeMetricFiltersInput) ([]MetricFilterInfo, error)
 
 	// Logs Insights. A query is Running until its first GetQueryResults,
-	// which runs it. StartQuery returns a *MalformedQueryError for a query
+	// which runs it. StartQuery returns a ReasonMalformedQuery error for a query
 	// string that does not compile.
 	StartQuery(ctx context.Context, input *StartQueryInput) (string, error)
 	GetQueryResults(ctx context.Context, queryID string) (*QueryResults, error)

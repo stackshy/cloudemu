@@ -7,24 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	maxResourceIDBytes = 1500
-	autoIDLength       = 20
-	autoIDAlphabet     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	autoIDLength   = 20
+	autoIDAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 	keyNullValue   = "nullValue"
 	keyDoubleValue = "doubleValue"
-)
-
-var (
-	reservedID  = regexp.MustCompile(`^__.*__$`)
-	datastoreID = regexp.MustCompile(`^__id\d+__$`)
 )
 
 var (
@@ -170,37 +163,6 @@ func (v value) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(map[string]string{keyDoubleValue: name})
-}
-
-// validateResourceID applies the document and collection id rules.
-func validateResourceID(id string) *apiError {
-	switch {
-	case id == "." || id == "..":
-		return invalidArgument(fmt.Sprintf("Resource id %q is invalid.", id))
-	case len(id) > maxResourceIDBytes:
-		return invalidArgument(fmt.Sprintf("Resource id is longer than %d bytes.", maxResourceIDBytes))
-	case reservedID.MatchString(id) && !datastoreID.MatchString(id):
-		return invalidArgument(fmt.Sprintf("Resource id %q is invalid because it is reserved.", id))
-	default:
-		return nil
-	}
-}
-
-// validateDocumentPath checks every id segment of a collection path and, when
-// present, the document id.
-func validateDocumentPath(collection, id string) *apiError {
-	segs := strings.Split(collection, "/")
-	if id != "" {
-		segs = append(segs, id)
-	}
-
-	for _, s := range segs {
-		if err := validateResourceID(s); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // autoID returns a random 20 character document id, the form Firestore assigns.

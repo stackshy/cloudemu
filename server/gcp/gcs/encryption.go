@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -28,24 +29,24 @@ func parseCustomerKey(h http.Header, prefix string) (string, error) {
 	}
 
 	if algorithm != encryptionAES256 {
-		return "", keyError("customerEncryptionAlgorithmIsInvalid", "Missing or invalid encryption algorithm; expected AES256.")
+		return "", keyError(storagedriver.GCSReasonKeyAlgorithmInvalid, "Missing or invalid encryption algorithm; expected AES256.")
 	}
 
 	raw, err := base64.StdEncoding.DecodeString(key)
 	if err != nil || len(raw) != customerKeyBytes {
-		return "", keyError("customerEncryptionKeyFormatIsInvalid", "The encryption key must be a base64-encoded 256-bit key.")
+		return "", keyError(storagedriver.GCSReasonKeyFormatInvalid, "The encryption key must be a base64-encoded 256-bit key.")
 	}
 
 	sum := sha256.Sum256(raw)
 	if base64.StdEncoding.EncodeToString(sum[:]) != digest {
-		return "", keyError("customerEncryptionKeySha256IsInvalid", "The SHA256 hash of the encryption key does not match.")
+		return "", keyError(storagedriver.GCSReasonKeySHA256Invalid, "The SHA256 hash of the encryption key does not match.")
 	}
 
 	return digest, nil
 }
 
 func keyError(reason, message string) error {
-	return &storagedriver.GCSAPIError{Status: http.StatusBadRequest, Reason: reason, Message: message}
+	return cerrors.NewReason(cerrors.InvalidArgument, reason, message)
 }
 
 // customerKeySHA returns the valid key hash a read request carries, else "".

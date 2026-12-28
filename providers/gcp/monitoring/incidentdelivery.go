@@ -3,21 +3,23 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// webhookDeliveryTimeout bounds how long a single incident webhook POST waits
-// for the receiver so an unreachable channel cannot stall the breaching
-// PutMetricData indefinitely. It mirrors azure/monitor's webhookDeliveryTimeout.
+// webhookDeliveryTimeout is how long an incident webhook POST waits for the
+// receiver to answer. It mirrors azure/monitor's webhookDeliveryTimeout.
 const webhookDeliveryTimeout = 10 * time.Second
+
+// maxDeliveries is how many webhook POSTs run at once.
+const maxDeliveries = 16
 
 // WebhookDeliverer delivers an incident notification to a webhook channel's URL.
 // New() defaults it to a real-HTTP implementation (httpWebhookDeliverer), so a
@@ -40,42 +42,27 @@ type PubSubPublisher interface {
 }
 
 // httpWebhookDeliverer is the production WebhookDeliverer: a best-effort real
-// HTTP POST of the incident payload to a webhook channel's URL. It mirrors
-// azure/monitor's httpWebhookDeliverer, a bounded http.Client, and errors are
-// surfaced to the caller (deliverWebhook), which swallows them so a breach /
-// PutMetricData never fails because a receiver is unreachable.
+// HTTP POST of the incident payload to a webhook channel's URL. Errors are
+// surfaced to the caller (queueWebhook), which swallows them: no caller waits
+// for the receiver.
 type httpWebhookDeliverer struct {
-	client *http.Client
+	client outbound.Client
 }
 
-// newHTTPWebhookDeliverer builds the default deliverer with a bounded client,
-// matching azure/monitor's http.Client{Timeout: webhookDeliveryTimeout}.
+// newHTTPWebhookDeliverer builds the default deliverer with a bounded client.
 func newHTTPWebhookDeliverer() *httpWebhookDeliverer {
-	return &httpWebhookDeliverer{client: &http.Client{Timeout: webhookDeliveryTimeout}}
+	return &httpWebhookDeliverer{client: outbound.New(webhookDeliveryTimeout)}
 }
 
 // Deliver POSTs the payload to url as the incident body, with the JSON
 // content-type real Cloud Monitoring webhook channels carry.
 func (d *httpWebhookDeliverer) Deliver(ctx context.Context, url, payload string) error {
-	reqCtx, cancel := context.WithTimeout(ctx, webhookDeliveryTimeout)
-	defer cancel()
+	_, err := d.client.Do(ctx, outbound.Request{
+		Method: outbound.MethodPost, URL: url, Body: []byte(payload),
+		Header: outbound.Header{"Content-Type": {"application/json; charset=utf-8"}},
+	})
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, strings.NewReader(payload))
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-
-	resp, err := d.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	return nil
+	return err
 }
 
 // SetWebhookDeliverer overrides the webhook deliverer. It is a test seam: tests
@@ -113,6 +100,7 @@ type incidentBody struct {
 	ConditionName string `json:"condition_name"`
 	State         string `json:"state"` // open | closed
 	StartedAt     int64  `json:"started_at"`
+	EndedAt       *int64 `json:"ended_at"` // null while open
 	Summary       string `json:"summary"`
 	URL           string `json:"url"`
 }
@@ -123,12 +111,17 @@ type incidentBody struct {
 // channels are POSTed; pubsub channels are published to their topic; email /
 // SMS / other channels are record-only (the emulator cannot send them). All
 // delivery is best-effort so a breach never fails on an unreachable channel.
-func (m *Mock) fireNotificationChannels(alarm *alarmData, newState string, now time.Time) {
-	if newState != alarmeval.StateAlarm && newState != alarmeval.StateOK {
+func (m *Mock) fireNotificationChannels(ctx context.Context, f *incidentFire) {
+	if f.newState != alarmeval.StateAlarm && f.newState != alarmeval.StateOK {
 		return
 	}
 
-	body, err := json.Marshal(buildIncident(alarm, newState, now))
+	msg := buildIncident(&f.alarm, f.newState, f.now)
+	if f.incident != nil {
+		msg.Incident = *f.incident
+	}
+
+	body, err := json.Marshal(msg)
 	if err != nil {
 		return
 	}
@@ -138,19 +131,20 @@ func (m *Mock) fireNotificationChannels(alarm *alarmData, newState string, now t
 	publisher := m.pubsubPublisher
 	m.mu.RUnlock()
 
-	for _, ref := range alarm.AlarmActions {
+	for _, ref := range f.alarm.AlarmActions {
 		if ch := m.lookupChannel(ref); ch != nil && !m.channelDisabled(ref) {
-			deliverIncident(ch, webhook, publisher, body)
+			m.deliverIncident(ctx, ch, webhook, publisher, body)
 		}
 	}
 }
 
 // deliverIncident delivers one incident to a single channel by type: webhook
-// channels are POSTed and pubsub channels are published; email / SMS / other
-// channels are record-only (the transition history is their record, and the
-// emulator cannot deliver them externally). Delivery is best-effort.
-func deliverIncident(
-	ch *driver.NotificationChannelInfo, webhook WebhookDeliverer, publisher PubSubPublisher, body []byte,
+// channels are POSTed off the caller's path and pubsub channels are published;
+// email / SMS / other channels are record-only (the transition history is their
+// record, and the emulator cannot deliver them externally). Delivery is
+// best-effort and goes on when the caller of ctx leaves.
+func (m *Mock) deliverIncident(
+	ctx context.Context, ch *driver.NotificationChannelInfo, webhook WebhookDeliverer, publisher PubSubPublisher, body []byte,
 ) {
 	if ch.Endpoint == "" {
 		return
@@ -159,13 +153,29 @@ func deliverIncident(
 	switch {
 	case isWebhookChannel(ch.Type):
 		if webhook != nil {
-			_ = webhook.Deliver(context.Background(), ch.Endpoint, string(body))
+			m.queueWebhook(webhook, ch, string(body))
 		}
 	case ch.Type == channelTypePubSub:
 		if publisher != nil {
-			publisher.PublishIncident(context.Background(), ch.Endpoint, body)
+			publisher.PublishIncident(context.WithoutCancel(ctx), ch.Endpoint, body)
 		}
 	}
+}
+
+// queueWebhook queues one incident POST. Cloud Monitoring has no metric for a
+// notification it gave up on, so a full queue is logged.
+func (m *Mock) queueWebhook(webhook WebhookDeliverer, ch *driver.NotificationChannelInfo, payload string) {
+	url := ch.Endpoint
+
+	if !m.webhooks.Submit(func(ctx context.Context) { _ = webhook.Deliver(ctx, url, payload) }) {
+		slog.Warn("incident webhook dropped: the delivery queue is full or closed", "channel", ch.ID)
+	}
+}
+
+// Close stops the webhook deliveries: queued ones are dropped and the ones in
+// flight are canceled.
+func (m *Mock) Close() error {
+	return m.webhooks.Close()
 }
 
 const channelTypePubSub = "pubsub"
@@ -197,14 +207,37 @@ func lastSegment(ref string) string {
 	return ref
 }
 
+const incidentURL = "https://console.cloud.google.com/monitoring/alerting/incidents/"
+
+// incidentState names a state change in the message, with the end time of an
+// incident it closes.
+func incidentState(newState string, now time.Time) (state string, endedAt *int64) {
+	if newState != alarmeval.StateOK {
+		return "open", nil
+	}
+
+	at := now.Unix()
+
+	return "closed", &at
+}
+
+// policyFire is the delivery of an incident a policy opens or closes. alarm is
+// its alarm, whose channels get the message.
+func policyFire(alarm *alarmData, p *alertPolicy, i *incident, newState string, now time.Time) *incidentFire {
+	state, endedAt := incidentState(newState, now)
+
+	return &incidentFire{alarm: *alarm, newState: newState, now: now, incident: &incidentBody{
+		IncidentID: i.ID, ResourceID: i.Resource, PolicyName: p.displayName, ConditionName: i.ConditionName,
+		State: state, StartedAt: i.StartedAt.Unix(), EndedAt: endedAt,
+		Summary: "The incident of " + i.Metric + " for " + i.Resource + " with condition " + i.ConditionName + " is " + state + ".",
+		URL:     incidentURL + i.ID,
+	}}
+}
+
 // buildIncident renders the incident envelope for a transition.
 func buildIncident(alarm *alarmData, newState string, now time.Time) incidentEnvelope {
 	id := idgen.GenerateID("incident-")
-	state := "open"
-
-	if newState == alarmeval.StateOK {
-		state = "closed"
-	}
+	state, endedAt := incidentState(newState, now)
 
 	return incidentEnvelope{Incident: incidentBody{
 		IncidentID:    id,
@@ -213,8 +246,9 @@ func buildIncident(alarm *alarmData, newState string, now time.Time) incidentEnv
 		ConditionName: alarm.MetricName,
 		State:         state,
 		StartedAt:     now.Unix(),
+		EndedAt:       endedAt,
 		Summary:       alarm.Name + " is " + state + ": " + alarm.StateReason,
-		URL:           "https://console.cloud.google.com/monitoring/alerting/incidents/" + id,
+		URL:           incidentURL + id,
 	}}
 }
 

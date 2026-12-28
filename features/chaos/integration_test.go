@@ -18,17 +18,16 @@ import (
 )
 
 // TestSDKObservesChaos proves the central architectural promise: a real
-// aws-sdk-go-v2 client hitting an HTTP server backed by a chaos-wrapped
-// driver experiences the chaos exactly the same as a Go-API caller would.
+// aws-sdk-go-v2 client hitting an HTTP server on a provider with the engine in
+// its chain experiences the chaos exactly the same as a Go-API caller would.
 func TestSDKObservesChaos(t *testing.T) {
-	provider := cloudemu.NewAWS()
-	engine := chaos.New(cloudemuConfig.RealClock{})
+	clock := fakeClock()
+	engine := chaos.New(clock)
 	defer engine.Stop()
 
-	// Wrap the S3 driver with chaos before handing it to the HTTP server.
-	wrappedS3 := chaos.WrapBucket(provider.S3, engine)
+	provider := cloudemu.NewAWS(cloudemuConfig.WithInterceptors(engine))
 
-	srv := awsserver.New(awsserver.Drivers{S3: wrappedS3})
+	srv := awsserver.New(awsserver.Drivers{S3: provider.S3})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
@@ -68,8 +67,8 @@ func TestSDKObservesChaos(t *testing.T) {
 		t.Fatal("expected failure during chaos outage, got nil")
 	}
 
-	// Wait past the outage window: ops succeed again (the SDK observes recovery).
-	time.Sleep(300 * time.Millisecond)
+	// Past the outage window ops succeed again (the SDK observes recovery).
+	clock.Advance(300 * time.Millisecond)
 
 	if _, err = client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String("baseline"), Key: aws.String("k"),
@@ -88,12 +87,11 @@ func TestSDKObservesChaos(t *testing.T) {
 // TestSDKObservesLatencySpike confirms latency injected at the driver layer
 // is reflected in observed call duration on the SDK side.
 func TestSDKObservesLatencySpike(t *testing.T) {
-	provider := cloudemu.NewAWS()
 	engine := chaos.New(cloudemuConfig.RealClock{})
 	defer engine.Stop()
 
-	wrappedS3 := chaos.WrapBucket(provider.S3, engine)
-	srv := awsserver.New(awsserver.Drivers{S3: wrappedS3})
+	provider := cloudemu.NewAWS(cloudemuConfig.WithInterceptors(engine))
+	srv := awsserver.New(awsserver.Drivers{S3: provider.S3})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 

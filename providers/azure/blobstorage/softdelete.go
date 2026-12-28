@@ -40,18 +40,23 @@ func (m *Mock) SoftDeleteEnabled(_ context.Context) (bool, error) {
 // stamping the deletion time and the retention window so RemainingRetentionDays
 // can count down. The caller has already confirmed soft delete is active.
 //
-// The objects.Delete + softDeleted.Set pair runs under ctr.mu (the same lock
+// The objects.Delete + softDeleted.Set pair runs under moveMu (the same lock
 // UndeleteBlob takes for the reverse move) so the blob is transferred between
 // the two stores atomically. Without it a racing Delete and Undelete on the same
 // blob could interleave their per-store writes and drop the blob from BOTH
 // stores (permanent loss).
-func (m *Mock) softDeleteObject(ctr *containerMeta, key string, obj *blobObject, retentionDays int) {
-	retained := cloneBlobObject(obj)
+func (m *Mock) softDeleteObject(ctr *containerMeta, key string, retentionDays int) {
+	m.moveMu.Lock()
+	defer m.moveMu.Unlock()
+
+	obj, ok := ctr.objects.Get(key)
+	if !ok {
+		return // another delete moved it first
+	}
+
+	retained := contentCopy(obj)
 	retained.DeletedTime = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
 	retained.deletedRetentionDays = retentionDays
-
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
 
 	ctr.objects.Delete(key)
 	ctr.softDeleted.Set(key, retained)
@@ -85,13 +90,13 @@ func (m *Mock) UndeleteBlob(_ context.Context, container, blob string) error {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	// The whole read-check-move runs under ctr.mu (the same lock softDeleteObject
+	// The whole read-check-move runs under moveMu (the same lock softDeleteObject
 	// takes) so the soft-deleted lookup and the softDeleted→objects transfer are
 	// one atomic critical section against a racing Delete on the same blob. The
 	// objects.Set precedes softDeleted.Delete so a concurrent reader sees the blob
 	// in both stores at worst, never in neither.
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
+	m.moveMu.Lock()
+	defer m.moveMu.Unlock()
 
 	retained, ok := ctr.softDeleted.Get(blob)
 	if !ok {
@@ -108,7 +113,7 @@ func (m *Mock) UndeleteBlob(_ context.Context, container, blob string) error {
 		return cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
-	restored := cloneBlobObject(retained)
+	restored := contentCopy(retained)
 	restored.DeletedTime = ""
 	restored.deletedRetentionDays = 0
 

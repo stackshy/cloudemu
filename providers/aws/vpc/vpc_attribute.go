@@ -18,17 +18,20 @@ func (m *Mock) ModifyVPCAttribute(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, ok := m.vpcs.Get(id)
-	if !ok {
+	found, _ := m.vpcs.Mutate(id, func(p **vpcData) error {
+		v := *p
+		if update.EnableDNSSupport != nil {
+			v.EnableDNSSupport = *update.EnableDNSSupport
+		}
+
+		if update.EnableDNSHostnames != nil {
+			v.EnableDNSHostnames = *update.EnableDNSHostnames
+		}
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "vpc %q not found", id)
-	}
-
-	if update.EnableDNSSupport != nil {
-		v.EnableDNSSupport = *update.EnableDNSSupport
-	}
-
-	if update.EnableDNSHostnames != nil {
-		v.EnableDNSHostnames = *update.EnableDNSHostnames
 	}
 
 	return nil

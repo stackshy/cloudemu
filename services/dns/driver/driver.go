@@ -3,6 +3,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -130,6 +131,9 @@ type ZoneInfo struct {
 	ForwardingConfig   *ForwardingConfig
 	PeeringConfig      *PeeringConfig
 	CloudLoggingConfig *CloudLoggingConfig
+	// CreatedAt is the GCP Cloud DNS creationTime, stamped by the provider.
+	// Other providers leave it zero.
+	CreatedAt time.Time
 }
 
 // AliasTarget describes an AWS Route 53 alias target (an A/AAAA record that
@@ -246,6 +250,16 @@ type HealthCheckConfig struct {
 	// InsufficientDataHealthStatus is the status a CLOUDWATCH_METRIC check
 	// reports while its alarm has too little data.
 	InsufficientDataHealthStatus string
+	// CallerReference is the caller's own name for the create request.
+	CallerReference string
+	// MeasureLatency asks for latency graphs of an endpoint check.
+	MeasureLatency *bool
+	// EnableSNI sends the host name in the TLS handshake of an HTTPS check.
+	EnableSNI *bool
+	// Disabled stops the check's requests and counts it as healthy.
+	Disabled *bool
+	// Regions are the regions an endpoint check probes from.
+	Regions []string
 }
 
 // HealthCheckAlarm identifies a CloudWatch alarm by region and name.
@@ -273,9 +287,23 @@ type HealthCheckInfo struct {
 	ChildHealthChecks            []string
 	AlarmIdentifier              *HealthCheckAlarm
 	InsufficientDataHealthStatus string
+	CallerReference              string
+	MeasureLatency               bool
+	EnableSNI                    bool
+	Disabled                     bool
+	Regions                      []string
+}
+
+// ChangeInfo is a Route 53 change: its id, status and submit time.
+type ChangeInfo struct {
+	ID          string
+	Status      string
+	SubmittedAt time.Time
 }
 
 // DNS is the interface that DNS provider implementations must satisfy.
+//
+//cloudemu:primary
 type DNS interface {
 	CreateZone(ctx context.Context, config ZoneConfig) (*ZoneInfo, error)
 	DeleteZone(ctx context.Context, id string) error

@@ -3,9 +3,9 @@ package compute
 import (
 	"net/http"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Volume group source types OCI defines.
@@ -45,21 +45,21 @@ func (h *Handler) createVolumeGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g, err := h.extras.CreateVolumeGroup(r.Context(), spec)
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	g, err := h.extras.CreateVolumeGroup(ctx, spec)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.place(g.ID, req.CompartmentID)
-	h.accept(w, "CREATE_VOLUME_GROUP", req.CompartmentID, "volumegroup", workrequest.ActionCreated, g.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVolumeGroupResponse(g))
 }
 
 // groupSpec reads a volume group's source, rejecting a type CloudEmu does not
 // model rather than silently creating an empty group.
-func groupSpec(w http.ResponseWriter, r *http.Request, req *volumeGroupRequest) (ocicompute.VolumeGroup, bool) {
-	spec := ocicompute.VolumeGroup{
+func groupSpec(w http.ResponseWriter, r *http.Request, req *volumeGroupRequest) (computedriver.OCIVolumeGroup, bool) {
+	spec := computedriver.OCIVolumeGroup{
 		AvailabilityDomain: req.AvailabilityDomain,
 		DisplayName:        req.DisplayName,
 		VolumeIDs:          req.VolumeIDs,
@@ -130,18 +130,18 @@ func (h *Handler) updateVolumeGroup(w http.ResponseWriter, r *http.Request, id s
 }
 
 func (h *Handler) deleteVolumeGroup(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DeleteVolumeGroup(r.Context(), id); err != nil {
+	if err := h.extras.DeleteVolumeGroup(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_VOLUME_GROUP", compartmentID, "volumegroup", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toVolumeGroupResponse(g *ocicompute.VolumeGroup) volumeGroupResponse {
+func (h *Handler) toVolumeGroupResponse(g *computedriver.OCIVolumeGroup) volumeGroupResponse {
 	ids := g.VolumeIDs
 	if ids == nil {
 		ids = []string{}

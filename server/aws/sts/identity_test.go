@@ -54,7 +54,7 @@ func TestGetCallerIdentityReflectsIAMUser(t *testing.T) {
 	}
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		IAM:       cloud.IAM,
 		AccountID: testAccountID,
 		Region:    testRegion,
@@ -87,7 +87,7 @@ func TestGetCallerIdentityReflectsAssumedRole(t *testing.T) {
 	ctx := context.Background()
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -151,7 +151,7 @@ func TestGetCallerIdentityDistinctForDistinctKeys(t *testing.T) {
 	}
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		IAM:       cloud.IAM,
 		AccountID: testAccountID,
 		Region:    testRegion,

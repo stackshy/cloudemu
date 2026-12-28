@@ -8,7 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmrule"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmrule"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -331,6 +331,7 @@ func (m *Mock) deleteAlarmsLocked(names []string) ([]*alarmStateEvent, error) {
 			events = append(events, configEventLocked(operationDelete, a, nil))
 
 			m.alarms.Delete(name)
+			m.metrics.Unwatch(name, alarmMetrics(a))
 
 			continue
 		}

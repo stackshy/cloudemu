@@ -4,20 +4,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-)
-
-// GetClusterCredentials defaults. DurationSeconds is clamped to [900, 3600]
-// with a 900-second default, matching the real Redshift API.
-const (
-	defaultCredentialDurationSecs = 900
-	minCredentialDurationSecs     = 900
-	maxCredentialDurationSecs     = 3600
-	iamDBUserPrefix               = "IAM:"
-	synthesizedDBPassword         = "cloudemu-temporary-credential" //nolint:gosec // not a real secret; auth is not enforced
 )
 
 // clusterConfigFromForm pulls the relevant Cluster fields out of a form. Used
@@ -210,7 +200,7 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
 	mod, ok := h.db.(clusterIAMRoleModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterIamRoles is not supported"))
 		return
 	}
 
@@ -264,8 +254,8 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	if !formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
 		finalID = r.Form.Get("FinalClusterSnapshotIdentifier")
 		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidParameterCombination,
+				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true"))
 
 			return
 		}
@@ -424,44 +414,6 @@ func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
-	form := r.Form
-
-	id := form.Get("ClusterIdentifier")
-
-	// The cluster must exist; ClusterNotFound (404) otherwise.
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
-	duration := formInt(form.Get("DurationSeconds"))
-	if duration == 0 {
-		duration = defaultCredentialDurationSecs
-	}
-
-	if duration < minCredentialDurationSecs {
-		duration = minCredentialDurationSecs
-	}
-
-	if duration > maxCredentialDurationSecs {
-		duration = maxCredentialDurationSecs
-	}
-
-	expiration := time.Now().UTC().Add(time.Duration(duration) * time.Second)
-
-	awsquery.WriteXMLResponse(w, getClusterCredentialsResponse{
-		Xmlns: Namespace,
-		Result: clusterCredentialsResult{
-			DBUser:     iamDBUserPrefix + form.Get("DbUser"),
-			DBPassword: synthesizedDBPassword,
-			Expiration: expiration.Format("2006-01-02T15:04:05.000Z"),
-		},
-		Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
-}
-
 // describeLoggingStatus reports a cluster's audit-logging configuration.
 // Audit logging is not modeled, so an existing cluster always reports logging
 // disabled. Terraform's aws_redshift_cluster read calls this unconditionally to
@@ -487,7 +439,7 @@ func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 	pauser, ok := h.db.(clusterPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "PauseCluster is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "PauseCluster is not supported"))
 		return
 	}
 
@@ -510,7 +462,7 @@ func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 	pauser, ok := h.db.(clusterPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ResumeCluster is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ResumeCluster is not supported"))
 		return
 	}
 
@@ -532,7 +484,7 @@ func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyClusterSnapshot(w http.ResponseWriter, r *http.Request) {
 	mod, ok := h.db.(snapshotModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterSnapshot is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterSnapshot is not supported"))
 		return
 	}
 

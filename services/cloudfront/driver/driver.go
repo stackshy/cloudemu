@@ -261,6 +261,8 @@ type CreateInvalidationInput struct {
 // CloudFront is the interface a CloudFront backend implements. It carries the
 // distribution control plane, a synchronous invalidation surface, and the
 // resource-tagging operations Terraform reads on every refresh.
+//
+//cloudemu:primary
 type CloudFront interface {
 	// Distributions.
 	CreateDistribution(ctx context.Context, in *CreateDistributionInput) (*Distribution, error)

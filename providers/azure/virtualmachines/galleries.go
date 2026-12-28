@@ -85,6 +85,7 @@ func validNestedName(name, punct string) bool {
 
 // PutGallery creates or replaces a gallery.
 //
+//cloudemu:operation arm
 //nolint:gocritic // gallery mirrors the interface's by-value request payload.
 func (m *Mock) PutGallery(_ context.Context, gallery driver.AzureGallery) (*driver.AzureGallery, error) {
 	if !validGalleryName(gallery.Name) {
@@ -133,7 +134,11 @@ func (m *Mock) ListGalleries(_ context.Context, subscription, resourceGroup stri
 }
 
 // DeleteGallery removes a gallery that has no image definitions.
-func (m *Mock) DeleteGallery(_ context.Context, subscription, resourceGroup, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteGallery(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries", name)
+
 	key := scopedKey(subscription, resourceGroup, name)
 
 	m.treeMu.Lock()
@@ -168,6 +173,7 @@ func (m *Mock) galleryImageVersionsOf(subscription, resourceGroup, gallery, imag
 // PutGalleryImage creates or replaces an image definition in an existing
 // gallery.
 //
+//cloudemu:operation arm
 //nolint:gocritic // image mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImage(_ context.Context, image driver.AzureGalleryImage) (*driver.AzureGalleryImage, error) {
 	if !validGalleryImageName(image.Name) {
@@ -326,7 +332,11 @@ func (m *Mock) ListGalleryImages(
 }
 
 // DeleteGalleryImage removes an image definition that has no versions.
-func (m *Mock) DeleteGalleryImage(_ context.Context, subscription, resourceGroup, gallery, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries/images", gallery, name)
+
 	key := childKey(subscription, resourceGroup, gallery, name)
 
 	m.treeMu.Lock()
@@ -369,6 +379,7 @@ func validVersionName(name string) bool {
 // PutGalleryImageVersion creates or replaces an image version under an
 // existing image definition. Its source cannot change after creation.
 //
+//cloudemu:operation arm
 //nolint:gocritic // version mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImageVersion(
 	_ context.Context, version driver.AzureGalleryImageVersion,
@@ -515,7 +526,12 @@ func (m *Mock) ListGalleryImageVersions(
 }
 
 // DeleteGalleryImageVersion removes an image version.
-func (m *Mock) DeleteGalleryImageVersion(_ context.Context, subscription, resourceGroup, gallery, image, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteGalleryImageVersion(ctx context.Context, subscription, resourceGroup, gallery, image, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/galleries/images/versions",
+		gallery, image, name)
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 

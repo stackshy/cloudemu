@@ -89,14 +89,14 @@ func WriteUnknownType(w http.ResponseWriter, r *http.Request, rp *ResourcePath) 
 func WriteExtensionNotImplemented(w http.ResponseWriter, rp *ResourcePath) {
 	ns, typ, _ := rp.extension()
 
-	WriteError(w, http.StatusNotImplemented, "NotImplemented",
+	WriteError(w, http.StatusNotImplemented, codeNotImplemented,
 		fmt.Sprintf("cloudemu does not implement extension resource %s/%s", ns, typ))
 }
 
 // WriteChildNotImplemented writes 501 for a nested type real Azure has but
 // cloudemu does not model yet.
 func WriteChildNotImplemented(w http.ResponseWriter, rp *ResourcePath) {
-	WriteError(w, http.StatusNotImplemented, "NotImplemented",
+	WriteError(w, http.StatusNotImplemented, codeNotImplemented,
 		fmt.Sprintf("cloudemu does not implement %s/%s", rp.Provider, rp.NestedType()))
 }
 

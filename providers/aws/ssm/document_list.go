@@ -214,12 +214,15 @@ func (m *Mock) ModifyDocumentPermission(_ context.Context, in *ssmdriver.ModifyP
 			"The document can't be shared with more than %d accounts.", maxShares)
 	}
 
-	d.shares = next
 	if len(next) == 0 {
-		d.shares = nil
+		next = nil
 	}
 
-	return nil
+	return m.editDocument(d.name, func(d *document) error {
+		d.shares = next
+
+		return nil
+	})
 }
 
 func checkModifyPermission(in *ssmdriver.ModifyPermissionInput) error {
@@ -259,20 +262,21 @@ func (m *Mock) TagDocument(_ context.Context, name string, tags map[string]strin
 	m.docMu.Lock()
 	defer m.docMu.Unlock()
 
-	d, ok := m.documents.Get(name)
-	if !ok {
+	if !m.documents.Has(name) {
 		return errors.Newf(errors.NotFound, "document %q not found", name)
 	}
 
-	if d.tags == nil {
-		d.tags = make(map[string]string, len(tags))
-	}
+	return m.editDocument(name, func(d *document) error {
+		if d.tags == nil {
+			d.tags = make(map[string]string, len(tags))
+		}
 
-	for k, v := range tags {
-		d.tags[k] = v
-	}
+		for k, v := range tags {
+			d.tags[k] = v
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // UntagDocument removes tags by key from a customer document.
@@ -280,16 +284,17 @@ func (m *Mock) UntagDocument(_ context.Context, name string, keys []string) erro
 	m.docMu.Lock()
 	defer m.docMu.Unlock()
 
-	d, ok := m.documents.Get(name)
-	if !ok {
+	if !m.documents.Has(name) {
 		return errors.Newf(errors.NotFound, "document %q not found", name)
 	}
 
-	for _, k := range keys {
-		delete(d.tags, k)
-	}
+	return m.editDocument(name, func(d *document) error {
+		for _, k := range keys {
+			delete(d.tags, k)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // ListDocumentTags returns a customer document's tags.

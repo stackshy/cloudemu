@@ -3,6 +3,7 @@ package archguard
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 	"testing"
 )
 
@@ -12,9 +13,10 @@ func outboundScope() []string {
 }
 
 // TestGuardOutboundOnlyThroughOutbound keeps every request that leaves the
-// process on one client (internal/outbound): no http.Client{} or
-// http.Transport{} literal, http.DefaultClient, http.DefaultTransport,
-// http.Get or http.Post anywhere else. Allow lines are only for clients that
+// process on one client (internal/outbound): no http.Client or http.Transport
+// value (a literal, new or a declared variable), http.DefaultClient,
+// http.DefaultTransport, http.Get, http.Head, http.Post or http.PostForm
+// anywhere else. Allow lines are only for clients that
 // never leave the process.
 func TestGuardOutboundOnlyThroughOutbound(t *testing.T) {
 	s := repo(t)
@@ -31,15 +33,31 @@ func outboundSites(fset *token.FileSet, rel string, f *ast.File) []site {
 	return declSites(fset, rel, f, func(n ast.Node, _ ast.Decl) bool {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
-			name, ok := isPkgSel(n.Type, httpName)
+			return isClientType(n.Type, httpName)
+		case *ast.ValueSpec:
+			return isClientType(n.Type, httpName)
+		case *ast.CallExpr:
+			fn, ok := n.Fun.(*ast.Ident)
 
-			return ok && (name == "Client" || name == "Transport")
+			return ok && fn.Name == "new" && len(n.Args) == 1 && isClientType(n.Args[0], httpName)
 		case *ast.SelectorExpr:
 			name, ok := isPkgSel(n, httpName)
 
-			return ok && (name == "DefaultClient" || name == "DefaultTransport" || name == "Get" || name == "Post")
+			return ok && slices.Contains(clientUses(), name)
 		}
 
 		return false
 	})
+}
+
+// clientUses are the names of net/http that send a request with its default
+// client, or that client itself.
+func clientUses() []string {
+	return []string{"DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm"}
+}
+
+func isClientType(e ast.Expr, httpName string) bool {
+	name, ok := isPkgSel(e, httpName)
+
+	return ok && (name == "Client" || name == "Transport")
 }

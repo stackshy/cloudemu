@@ -8,8 +8,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -44,23 +45,29 @@ func (h *MetricsHandler) SetRouter(router http.Handler) {
 }
 
 // now reads the monitoring backend's clock, so a FakeClock set on the provider
-// also drives the default metrics window.
+// also drives the default metrics window. A backend without a clock has no
+// "now", so its default window is the zero time.
 func (h *MetricsHandler) now() time.Time {
 	if c, ok := h.mon.(interface{ Clock() config.Clock }); ok {
 		return c.Clock().Now().UTC()
 	}
 
-	return time.Now().UTC()
+	return time.Time{}
 }
 
-// Matches claims GETs on {resourceUri}/providers/microsoft.insights/metrics,
+// claims accepts GETs on {resourceUri}/providers/microsoft.insights/metrics,
 // .../metricDefinitions and .../metricNamespaces. The match is on the
 // lowercased path suffix, so it wins over the underlying resource's own
 // handler regardless of which provider the resource belongs to.
-func (*MetricsHandler) Matches(r *http.Request) bool {
+func (*MetricsHandler) claims(r *http.Request) bool {
 	p := strings.ToLower(r.URL.Path)
 
 	return strings.HasSuffix(p, metricsSuffix) || strings.HasSuffix(p, metricDefsSuffix) || strings.HasSuffix(p, metricNSSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *MetricsHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "metrics", "metricDefinitions", "metricNamespaces")
 }
 
 func (h *MetricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +172,7 @@ func parseWindow(q map[string][]string, now time.Time) (queryWindow, bool) {
 		return win, true
 	}
 
-	d, ok := insightsprov.ParseDuration(win.interval)
+	d, ok := insightsdriver.ParseDuration(win.interval)
 	if !ok {
 		return win, false
 	}
@@ -207,7 +214,7 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 
 	a, b, hasSlash := strings.Cut(ts, "/")
 	if !hasSlash {
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 
 		return now.Add(-d), now, ok
 	}
@@ -218,14 +225,14 @@ func parseTimespan(ts string, now time.Time) (start, end time.Time, ok bool) {
 	switch {
 	case errA == nil && errB == nil:
 	case errA == nil:
-		d, ok := insightsprov.ParseDuration(b)
+		d, ok := insightsdriver.ParseDuration(b)
 		if !ok {
 			return start, end, false
 		}
 
 		end = start.Add(d)
 	case errB == nil:
-		d, ok := insightsprov.ParseDuration(a)
+		d, ok := insightsdriver.ParseDuration(a)
 		if !ok {
 			return start, end, false
 		}

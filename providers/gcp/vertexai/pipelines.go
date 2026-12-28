@@ -66,7 +66,7 @@ func (m *Mock) DeleteTrainingPipeline(_ context.Context, name string) (*driver.O
 
 	m.trainPipes.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteTrainingPipeline", nil), nil
 }
 
 // --- Pipeline jobs ---
@@ -127,5 +127,5 @@ func (m *Mock) DeletePipelineJob(_ context.Context, name string) (*driver.Operat
 
 	m.pipelineJobs.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeletePipelineJob", nil), nil
 }

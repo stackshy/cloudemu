@@ -2,80 +2,105 @@ package objectstorage
 
 import (
 	"context"
-	"sort"
-	"strings"
+	"maps"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // newVersionID mints an object version id. OCI version ids are opaque UUIDs.
 func newVersionID() string { return idgen.UUID() }
 
-// setVersioningLocked applies a versioning state to a bucket. Enabling it
-// seeds every current object that has no history yet into its chain, so the
-// first overwrite after enabling keeps the original as a prior version.
-// Callers hold mu for writing.
-func (m *Mock) setVersioningLocked(ctx context.Context, bucket string, bkt *bucketData, status string) error {
-	bkt.Versioning = status
-
-	if status != VersioningEnabled {
-		return nil
-	}
-
-	if bkt.versions == nil {
-		bkt.versions = make(map[string][]*objectVersion)
-	}
+// seedVersionsLocked mints a version id for every current object that has no
+// history yet, as enabling versioning does, so the first overwrite after it
+// keeps the original as a prior version. Callers hold mu.
+func seedVersionsLocked(bkt *bucketData) map[string]string {
+	seeded := make(map[string]string)
 
 	for _, name := range bkt.objects.Keys() {
-		obj, ok := bkt.objects.Get(name)
-		if !ok || len(bkt.versions[name]) > 0 {
-			continue
+		if len(chainOf(bkt, name)) == 0 {
+			seeded[name] = newVersionID()
 		}
+	}
 
-		if err := m.assignVersionLocked(ctx, bucket, obj); err != nil {
-			return err
-		}
+	return seeded
+}
 
-		appendVersion(bkt, name, versionOf(obj))
+// startHistoryLocked starts the history of the seeded objects. Callers hold mu
+// for writing.
+func startHistoryLocked(bkt *bucketData, seeded map[string]string) {
+	for name, version := range seeded {
+		bkt.objects.Update(name, func(obj *objectData) *objectData {
+			obj.VersionID = version
+			appendVersion(bkt, name, versionOf(obj))
+
+			return obj
+		})
+	}
+}
+
+// changeVersioning moves a bucket to a versioning state that check accepts.
+func (m *Mock) changeVersioning(ctx context.Context, bucket, status string, check func(*bucketData) error) error {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
+	seeded, moves, err := m.planBucketChange(bucket, &driver.OCIBucketUpdate{Versioning: &status}, check)
+	if err != nil {
+		return err
+	}
+
+	if err := m.moveBytes(ctx, moves); err != nil {
+		return err
+	}
+
+	if err := m.commitVersioning(bucket, status, seeded); err != nil {
+		return err
+	}
+
+	for i := range moves {
+		m.purge(ctx, moves[i].from)
 	}
 
 	return nil
 }
 
-// assignVersionLocked gives a pre-versioning object a version id, moving its
-// engine bytes to the versioned reference. Callers hold mu for writing.
-func (m *Mock) assignVersionLocked(ctx context.Context, bucket string, obj *objectData) error {
-	prev := obj.VersionID
-	next := newVersionID()
+func (m *Mock) commitVersioning(bucket, status string, seeded map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	if m.engineWired() {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			engineRef(bucket, obj.Name, next), engineRef(bucket, obj.Name, prev)); err != nil {
-			return err
-		}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.Versioning = status
+		startHistoryLocked(bkt, seeded)
 
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, engineRef(bucket, obj.Name, prev))
+		return nil
+	})
+}
+
+// stampVersionLocked gives an object about to be stored the version id the
+// bucket's versioning state calls for. The caller holds the bucket's key, so
+// the state cannot change before the object is stored, and mu.
+func stampVersionLocked(bkt *bucketData, obj *objectData) {
+	switch bkt.Versioning {
+	case VersioningEnabled:
+		obj.VersionID = newVersionID()
+	case VersioningSuspended:
+		obj.VersionID = nullVersionID
 	}
-
-	obj.VersionID = next
-
-	return nil
 }
 
 // storeObjectLocked writes an object as the bucket's current version and, on a
 // versioned bucket, records it in history. Enabled appends a fresh version;
 // Suspended overwrites the reusable "null" version; a bucket that never had
-// versioning keeps no history. Callers hold mu.
+// versioning keeps no history. The object was stamped by stampVersionLocked.
+// Callers hold mu.
 func storeObjectLocked(bkt *bucketData, obj *objectData) {
 	switch bkt.Versioning {
 	case VersioningEnabled:
-		obj.VersionID = newVersionID()
 		appendVersion(bkt, obj.Name, versionOf(obj))
 	case VersioningSuspended:
-		obj.VersionID = nullVersionID
 		replaceNullVersion(bkt, obj.Name, versionOf(obj))
 	}
 
@@ -111,28 +136,32 @@ func (m *Mock) deleteCurrentLocked(bkt *bucketData, name string) (versionID stri
 	}
 }
 
+// appendVersion adds v to a name's chain. A chain is append-only: a removal
+// builds a new one, so a reader's chain never changes under it.
 func appendVersion(bkt *bucketData, name string, v *objectVersion) {
-	if bkt.versions == nil {
-		bkt.versions = make(map[string][]*objectVersion)
+	if !bkt.versions.Update(name, func(chain []*objectVersion) []*objectVersion { return append(chain, v) }) {
+		bkt.versions.Set(name, []*objectVersion{v})
 	}
-
-	bkt.versions[name] = append(bkt.versions[name], v)
 }
 
 func replaceNullVersion(bkt *bucketData, name string, v *objectVersion) {
-	if bkt.versions == nil {
-		bkt.versions = make(map[string][]*objectVersion)
-	}
+	chain := chainOf(bkt, name)
+	kept := make([]*objectVersion, 0, len(chain)+1)
 
-	kept := make([]*objectVersion, 0, len(bkt.versions[name])+1)
-
-	for _, ex := range bkt.versions[name] {
+	for _, ex := range chain {
 		if ex.versionID != nullVersionID {
 			kept = append(kept, ex)
 		}
 	}
 
-	bkt.versions[name] = append(kept, v)
+	bkt.versions.Set(name, append(kept, v))
+}
+
+// chainOf returns a name's versions, oldest first, nil when it has no history.
+func chainOf(bkt *bucketData, name string) []*objectVersion {
+	chain, _ := bkt.versions.Get(name)
+
+	return chain
 }
 
 func versionOf(obj *objectData) *objectVersion {
@@ -161,7 +190,7 @@ func objectOfVersion(name string, v *objectVersion) *objectData {
 		ETag:         v.etag,
 		TimeCreated:  v.timeModified,
 		TimeModified: v.timeModified,
-		Metadata:     cloneMeta(v.metadata),
+		Metadata:     maps.Clone(v.metadata),
 		StorageTier:  v.storageTier,
 		VersionID:    v.versionID,
 	}
@@ -174,7 +203,7 @@ func infoOfVersion(name string, v *objectVersion) driver.ObjectInfo {
 		ContentType:  v.contentType,
 		ETag:         v.etag,
 		LastModified: v.timeModified,
-		Metadata:     cloneMeta(v.metadata),
+		Metadata:     maps.Clone(v.metadata),
 		VersionID:    v.versionID,
 		DeleteMarker: v.deleteMarker,
 	}
@@ -189,15 +218,7 @@ func (m *Mock) SetBucketVersioning(ctx context.Context, bucket string, enabled b
 		status = VersioningEnabled
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
-
-	return m.setVersioningLocked(ctx, bucket, bkt, status)
+	return m.changeVersioning(ctx, bucket, status, func(*bucketData) error { return nil })
 }
 
 func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, error) {
@@ -219,20 +240,14 @@ func (m *Mock) SetVersioningStatus(ctx context.Context, bucket, status string) e
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid versioning status %q", status)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.changeVersioning(ctx, bucket, status, func(bkt *bucketData) error {
+		if status == VersioningDisabled && bkt.Versioning != VersioningDisabled {
+			return cerrors.New(cerrors.InvalidArgument,
+				"versioning cannot be set back to Disabled once enabled; use Suspended")
+		}
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
-
-	if status == VersioningDisabled && bkt.Versioning != VersioningDisabled {
-		return cerrors.New(cerrors.InvalidArgument,
-			"versioning cannot be set back to Disabled once enabled; use Suspended")
-	}
-
-	return m.setVersioningLocked(ctx, bucket, bkt, status)
+		return nil
+	})
 }
 
 // VersioningStatus returns "Disabled", "Enabled" or "Suspended".
@@ -255,20 +270,34 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return m.GetObject(ctx, bucket, key)
 	}
 
+	release := m.bucketOps.ShareKey(ctx, bucket)
+	defer release()
+
+	info, inMemory, err := m.versionRecord(bucket, key, versionID)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := m.engineLoad(ctx, m.engineRef(bucket, key, versionID), inMemory, info.Size)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: info, Data: data}, nil
+}
+
+// versionRecord returns a stored version's info and its bytes when they are on
+// the heap.
+func (m *Mock) versionRecord(bucket, key, versionID string) (driver.ObjectInfo, memstore.Body, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	v, err := m.findVersionLocked(bucket, key, versionID)
 	if err != nil {
-		return nil, err
+		return driver.ObjectInfo{}, memstore.Body{}, err
 	}
 
-	data, err := m.engineLoad(ctx, engineRef(bucket, key, versionID), v.data)
-	if err != nil {
-		return nil, err
-	}
-
-	return &driver.Object{Info: infoOfVersion(key, v), Data: cloneBytes(data)}, nil
+	return infoOfVersion(key, v), v.data, nil
 }
 
 // HeadObjectVersion returns metadata for a specific version.
@@ -298,7 +327,7 @@ func (m *Mock) findVersionLocked(bucket, key, versionID string) (*objectVersion,
 		return nil, err
 	}
 
-	for _, v := range bkt.versions[key] {
+	for _, v := range chainOf(bkt, key) {
 		if v.versionID != versionID {
 			continue
 		}
@@ -328,6 +357,24 @@ func (m *Mock) DeleteObjectVersion(
 func (m *Mock) DeleteObjectIf(
 	ctx context.Context, bucket, key, versionID, ifMatch string,
 ) (deletedVersionID string, deleteMarker bool, err error) {
+	release := m.bucketOps.HoldKeys(ctx, bucket)
+	defer release()
+
+	deletedVersionID, deleteMarker, err = m.deleteRecord(bucket, key, versionID, ifMatch)
+	if err != nil {
+		return "", false, err
+	}
+
+	m.purgeDeleted(ctx, bucket, key, deletedVersionID, deleteMarker)
+
+	return deletedVersionID, deleteMarker, nil
+}
+
+// deleteRecord removes one version's record, or the current object's when
+// versionID is empty, once the preconditions and retention rules allow it.
+func (m *Mock) deleteRecord(
+	bucket, key, versionID, ifMatch string,
+) (deletedVersionID string, deleteMarker bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -352,8 +399,6 @@ func (m *Mock) DeleteObjectIf(
 			return "", false, objectNotFound(bucket, key)
 		}
 
-		m.purgeLocked(ctx, bucket, key, vid, marker)
-
 		return vid, marker, nil
 	}
 
@@ -362,24 +407,23 @@ func (m *Mock) DeleteObjectIf(
 		return "", false, err
 	}
 
-	m.purgeLocked(ctx, bucket, key, versionID, removed.deleteMarker)
-
 	return versionID, removed.deleteMarker, nil
 }
 
 // removeVersionLocked drops one version from a name's chain and recomputes the
 // current object. Callers hold mu.
 func removeVersionLocked(bkt *bucketData, key, versionID string) (*objectVersion, error) {
-	chain := bkt.versions[key]
+	chain := chainOf(bkt, key)
 
 	for i, v := range chain {
 		if v.versionID != versionID {
 			continue
 		}
 
-		bkt.versions[key] = append(chain[:i], chain[i+1:]...)
-		if len(bkt.versions[key]) == 0 {
-			delete(bkt.versions, key)
+		if len(chain) == 1 {
+			bkt.versions.Delete(key)
+		} else {
+			bkt.versions.Set(key, slices.Concat(chain[:i], chain[i+1:]))
 		}
 
 		recomputeCurrentLocked(bkt, key)
@@ -401,7 +445,7 @@ func targetETagLocked(bkt *bucketData, key, versionID string) string {
 		return ""
 	}
 
-	for _, v := range bkt.versions[key] {
+	for _, v := range chainOf(bkt, key) {
 		if v.versionID == versionID && !v.deleteMarker {
 			return v.etag
 		}
@@ -414,7 +458,7 @@ func targetETagLocked(bkt *bucketData, key, versionID string) string {
 // version, removing it when the newest is a delete marker or none remain.
 // Callers hold mu.
 func recomputeCurrentLocked(bkt *bucketData, name string) {
-	chain := bkt.versions[name]
+	chain := chainOf(bkt, name)
 	if len(chain) == 0 {
 		bkt.objects.Delete(name)
 		return
@@ -429,73 +473,10 @@ func recomputeCurrentLocked(bkt *bucketData, name string) {
 	bkt.objects.Set(name, objectOfVersion(name, latest))
 }
 
-// ListObjectVersions returns every version and delete marker matching opts,
-// newest first within each name.
-func (m *Mock) ListObjectVersions(
-	_ context.Context, bucket string, opts driver.ListOptions,
-) (*driver.VersionListResult, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return nil, err
-	}
-
-	result := &driver.VersionListResult{}
-	prefixSet := make(map[string]struct{})
-
-	for _, name := range versionedNamesLocked(bkt) {
-		if opts.Prefix != "" && !strings.HasPrefix(name, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := name[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		result.Versions = append(result.Versions, versionsOfLocked(bkt, name)...)
-	}
-
-	for p := range prefixSet {
-		result.CommonPrefixes = append(result.CommonPrefixes, p)
-	}
-
-	sort.Strings(result.CommonPrefixes)
-
-	return result, nil
-}
-
-// versionedNamesLocked is the union of names with history and names present
-// only as a current object. Callers hold mu.
-func versionedNamesLocked(bkt *bucketData) []string {
-	set := make(map[string]struct{}, len(bkt.versions))
-	for n := range bkt.versions {
-		set[n] = struct{}{}
-	}
-
-	for _, n := range bkt.objects.Keys() {
-		set[n] = struct{}{}
-	}
-
-	names := make([]string, 0, len(set))
-	for n := range set {
-		names = append(names, n)
-	}
-
-	sort.Strings(names)
-
-	return names
-}
-
 // versionsOfLocked projects one name's chain newest-first. A name with no
 // history is reported as its single "null" version. Callers hold mu.
 func versionsOfLocked(bkt *bucketData, name string) []driver.ObjectVersion {
-	chain := bkt.versions[name]
+	chain := chainOf(bkt, name)
 	if len(chain) == 0 {
 		obj, ok := bkt.objects.Get(name)
 		if !ok {

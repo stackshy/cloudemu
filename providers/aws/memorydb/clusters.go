@@ -247,6 +247,9 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, cfg.Name)
+	defer release()
+
 	reserved, err := m.reserveCluster(&cfg)
 	if err != nil {
 		return nil, err
@@ -406,15 +409,7 @@ func (m *Mock) provisionClusterEngine(
 // reserved cluster's endpoint and shard nodes, persisting the update under a
 // re-acquired lock, and returns the finalized cluster.
 func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, port int) mdbdriver.Cluster {
-	reserved.ClusterEndpoint.Address = host
-	reserved.ClusterEndpoint.Port = port
-
-	for si := range reserved.Shards {
-		for ni := range reserved.Shards[si].Nodes {
-			reserved.Shards[si].Nodes[ni].Endpoint.Address = host
-			reserved.Shards[si].Nodes[ni].Endpoint.Port = port
-		}
-	}
+	setEndpoints(reserved, host, port)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -426,6 +421,18 @@ func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, p
 	}
 
 	return cloneCluster(reserved)
+}
+
+// setEndpoints points c and all its nodes at the one real server behind them.
+func setEndpoints(c *mdbdriver.Cluster, host string, port int) {
+	ep := mdbdriver.Endpoint{Address: host, Port: port}
+	c.ClusterEndpoint = ep
+
+	for si := range c.Shards {
+		for ni := range c.Shards[si].Nodes {
+			c.Shards[si].Nodes[ni].Endpoint = ep
+		}
+	}
 }
 
 // rollbackCluster undoes reserveCluster when the engine provision fails: it
@@ -544,40 +551,25 @@ func (m *Mock) reconfigureShards(c *mdbdriver.Cluster, cfg *mdbdriver.UpdateClus
 // down the real Redis backing it. The engine Deprovision runs WITHOUT the
 // provider lock held.
 func (m *Mock) DeleteCluster(ctx context.Context, name, finalSnapshotName string) (*mdbdriver.Cluster, error) {
-	// No engine wired in: complete the delete under a single lock, as before.
-	if m.opts.CacheEngine == nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
 
-		c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
-		if err != nil {
-			return nil, err
-		}
+	m.mu.Lock()
 
-		return m.removeClusterLocked(&c), nil
+	c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
 	}
 
-	// Capture the cluster (and take the optional final snapshot) under the lock,
-	// deprovision the real Redis WITHOUT it, then remove the row under the lock.
-	m.mu.Lock()
-	c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
+	out := m.removeClusterLocked(&c)
 	m.mu.Unlock()
 
-	if err != nil {
-		return nil, err
-	}
+	info := cachedriver.CacheInfo{Name: name, Engine: engineRedisFamily}
+	cacheengine.Release(ctx, m.opts.CacheEngine, &info, m.opts.EngineTeardownFailed)
 
-	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cachedriver.CacheInfo{
-		Name:   name,
-		Engine: engineRedisFamily,
-	}); err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return m.removeClusterLocked(&c), nil
+	return out, nil
 }
 
 // stageClusterDeleteLocked verifies the cluster exists and takes the optional

@@ -29,9 +29,9 @@ type eksSnapshot struct {
 	K8sUIDs         map[string]string `json:"k8sUids,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. EKS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EKS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap eksSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -48,7 +48,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *eksSnapshot) error {
@@ -78,9 +78,9 @@ func (m *Mock) snapshotStores(snap *eksSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every cluster
 // name and nodegroup/profile/addon key is preserved.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap eksSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("eks: parse snapshot: %w", err)
 	}
 

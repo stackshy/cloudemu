@@ -30,8 +30,11 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -64,21 +67,13 @@ const (
 	// when the messagettl query parameter is omitted.
 	defaultMessageTTLSeconds = 7 * 24 * 60 * 60
 
-	// defaultVisibilityTimeoutSeconds is the visibility timeout Get Messages applies
-	// when the visibilitytimeout query parameter is omitted, matching the driver's
-	// effective default; used only to report TimeNextVisible on the dequeue response.
-	defaultVisibilityTimeoutSeconds = 30
-
 	// neverExpireTTL is the messagettl value meaning "the message never expires".
 	neverExpireTTL = -1
-
-	// neverExpireHorizon is how far in the future the wire response reports a
-	// message's expiration when it never expires. Azure caps a "never expire"
-	// message's DateTime at a maximal value; a century is comfortably beyond
-	// any real workload's concern while still formatting as a valid RFC1123
-	// timestamp.
-	neverExpireHorizon = 100 * 365 * 24 * time.Hour
 )
+
+// neverExpires is the ExpirationTime Azure reports for a message that never
+// expires: the maximal DateTime, 9999-12-31T23:59:59Z.
+func neverExpires() time.Time { return time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC) }
 
 // Handler serves Azure Queue Storage REST requests against a messagequeue
 // driver.
@@ -92,7 +87,7 @@ func New(mq mqdriver.MessageQueue) *Handler {
 	return &Handler{mq: mq}
 }
 
-// Matches returns true for requests that look like Azure Queue Storage calls.
+// claims returns true for requests that look like Azure Queue Storage calls.
 // These are non-ARM data-plane URLs; the detection signals are disjoint from
 // the Blob fallback:
 //
@@ -116,7 +111,7 @@ func New(mq mqdriver.MessageQueue) *Handler {
 // peeled before the shape checks (see resolve).
 //
 // Registered before the permissive Blob fallback so these shapes win.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
@@ -146,6 +141,24 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 	return matchesQueueOp(r.Method, q.Get("comp"))
 }
+
+// Routes declares Queue Storage on a queue host, which names the service, and
+// as a member of the bare-host storage group: there the account a path names
+// shows only in stored state.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
+		{
+			Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
+			Owns:  azurearm.OutsideSubscriptions,
+		},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	})
+}
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
 
 // matchesRootOp reports whether an account-root request is a Queue call: List
 // Queues or an account-level service call, on a queue host or from a Queue
@@ -422,13 +435,12 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 		return
 	}
 
-	now := time.Now().UTC()
 	resp := messagesList{Messages: []messageXML{{
 		MessageID:       out.MessageID,
-		InsertionTime:   now.Format(http.TimeFormat),
+		InsertionTime:   out.InsertedAt.UTC().Format(http.TimeFormat),
 		ExpirationTime:  displayExpiry(out.ExpiresAt).UTC().Format(http.TimeFormat),
 		PopReceipt:      encodePopReceipt(out.PopReceipt),
-		TimeNextVisible: now.Add(time.Duration(visTimeout) * time.Second).Format(http.TimeFormat),
+		TimeNextVisible: out.VisibleAt.UTC().Format(http.TimeFormat),
 	}}}
 
 	writeXML(w, http.StatusCreated, resp)
@@ -456,15 +468,6 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 		return
 	}
 
-	now := time.Now().UTC()
-	// The driver defaults an omitted visibilitytimeout to 30s; mirror that so the
-	// reported TimeNextVisible matches when the message actually reappears.
-	effectiveVis := visTimeout
-	if effectiveVis == 0 {
-		effectiveVis = defaultVisibilityTimeoutSeconds
-	}
-
-	timeNextVisible := now.Add(time.Duration(effectiveVis) * time.Second).Format(http.TimeFormat)
 	out := messagesList{}
 
 	for i := range msgs {
@@ -474,7 +477,7 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 			InsertionTime:   m.InsertedAt.UTC().Format(http.TimeFormat),
 			ExpirationTime:  displayExpiry(m.ExpiresAt).UTC().Format(http.TimeFormat),
 			PopReceipt:      encodePopReceipt(m.ReceiptHandle),
-			TimeNextVisible: timeNextVisible,
+			TimeNextVisible: m.LockedUntil.UTC().Format(http.TimeFormat),
 			DequeueCount:    int64(m.ReceiveCount),
 			MessageText:     m.Body,
 		})
@@ -723,12 +726,12 @@ func parseMessageTTL(w http.ResponseWriter, raw string) (int, bool) {
 }
 
 // displayExpiry returns t, or, for a message that never expires (the zero
-// time.Time internal marker), a far-future timestamp so the wire response's
-// ExpirationTime element reads as "effectively unbounded" rather than
-// formatting the zero time as year 0001 (which would look already expired).
+// time.Time internal marker), the maximal DateTime Azure reports for it,
+// rather than formatting the zero time as year 0001 (which would look already
+// expired).
 func displayExpiry(t time.Time) time.Time {
 	if t.IsZero() {
-		return time.Now().UTC().Add(neverExpireHorizon)
+		return neverExpires()
 	}
 
 	return t
@@ -793,14 +796,6 @@ func writeXML(w http.ResponseWriter, status int, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
-}
-
 // writeQueryParameterRangeError emits the Azure Queue Storage 400
 // OutOfRangeQueryParameterValue error, including the offending parameter's name
 // and value plus the permitted [min, max] bounds, as real Queue Storage does.
@@ -819,18 +814,4 @@ func writeQueryParameterRangeError(w http.ResponseWriter, name, value string, mi
 		MinimumAllowed:      strconv.Itoa(minVal),
 		MaximumAllowed:      strconv.Itoa(maxVal),
 	})
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Queue HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "QueueNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "QueueAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

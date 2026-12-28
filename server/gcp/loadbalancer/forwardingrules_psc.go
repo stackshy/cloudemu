@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Private Service Connect (PSC) consumer forwarding rules.
@@ -162,5 +162,5 @@ func (h *Handler) disconnectPSCEndpoint(ctx context.Context, lb *lbdriver.LBInfo
 // attachmentCtx addresses the project that owns the service attachment ref
 // names. A PSC consumer rule may target an attachment in another project.
 func attachmentCtx(ctx context.Context, ref string) context.Context {
-	return projectctx.WithProject(ctx, projectctx.FromPath(ref))
+	return scope.WithProject(ctx, scope.FromPath(ref))
 }

@@ -2,10 +2,13 @@ package vnet
 
 import (
 	"context"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1451,4 +1454,84 @@ func TestDeleteSubnet_CascadesRouteTableAssociations(t *testing.T) {
 
 	require.NoError(t, m.DeleteSubnet(ctx, s.ID))
 	require.Error(t, m.DisassociateRouteTable(ctx, assoc.ID), "association must die with the subnet")
+}
+
+// TestReplaceTagsConcurrent: concurrent replacements of a virtual network's
+// tags each set the whole collection, so the result is one caller's set with
+// the stored anchor tags kept and the callers' reserved keys dropped. Run with
+// -race.
+func TestReplaceTagsConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	info, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{
+		driver.AzureInternalTagPrefix + "anchor": "rg/vnet", "old": "x",
+	}})
+	require.NoError(t, err)
+
+	const writers = 40
+
+	var wg sync.WaitGroup
+
+	for i := range writers {
+		wg.Go(func() {
+			v := strconv.Itoa(i)
+			assert.NoError(t, m.ReplaceTags(ctx, driver.AzureTagKindVirtualNetworks, info.ID, map[string]string{
+				"a": v, "b": v, driver.AzureInternalTagPrefix + "anchor": "forged",
+			}))
+		})
+	}
+
+	wg.Wait()
+
+	vpcs, err := m.DescribeVPCs(ctx, []string{info.ID})
+	require.NoError(t, err)
+	require.Len(t, vpcs, 1)
+
+	tags := vpcs[0].Tags
+	assert.Len(t, tags, 3)
+	assert.Equal(t, tags["a"], tags["b"], "tags mix two replacements")
+	assert.Equal(t, "rg/vnet", tags[driver.AzureInternalTagPrefix+"anchor"], "anchor lost or forged")
+	assert.NotContains(t, tags, "old")
+}
+
+// TestReplaceTagsKinds: every kind replaces the stored set wholesale, an empty
+// set wipes it, and a missing or deleted resource is NotFound and stays gone.
+func TestReplaceTagsKinds(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	m.PutAzureApplicationSecurityGroup(ctx, driver.AzureApplicationSecurityGroup{
+		ResourceGroup: "rg", Name: "asg", Tags: map[string]string{"env": "prod"},
+	})
+
+	require.NoError(t, m.ReplaceTags(ctx, driver.AzureTagKindApplicationSecurityGroups, "rg/asg", map[string]string{"team": "net"}))
+
+	asg, ok := m.GetAzureApplicationSecurityGroup(ctx, "rg", "asg")
+	require.True(t, ok)
+	assert.Equal(t, map[string]string{"team": "net"}, asg.Tags)
+
+	require.NoError(t, m.ReplaceTags(ctx, driver.AzureTagKindApplicationSecurityGroups, "rg/asg", map[string]string{}))
+
+	asg, _ = m.GetAzureApplicationSecurityGroup(ctx, "rg", "asg")
+	assert.Empty(t, asg.Tags)
+
+	require.True(t, m.DeleteAzureApplicationSecurityGroup(ctx, "rg", "asg"))
+
+	err := m.ReplaceTags(ctx, driver.AzureTagKindApplicationSecurityGroups, "rg/asg", map[string]string{"k": "v"})
+	assert.True(t, cerrors.IsNotFound(err), "replace on a deleted ASG: %v", err)
+
+	_, ok = m.GetAzureApplicationSecurityGroup(ctx, "rg", "asg")
+	assert.False(t, ok, "a replace re-created the deleted ASG")
+
+	rt, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: createTestVPC(t, m)})
+	require.NoError(t, err)
+	require.NoError(t, m.ReplaceTags(ctx, driver.AzureTagKindRouteTables, rt.ID, map[string]string{"k": "v"}))
+
+	meta, ok := m.GetAzureRouteTableMetadata(ctx, rt.ID)
+	require.True(t, ok)
+	assert.Equal(t, map[string]string{"k": "v"}, meta.Tags)
+
+	assert.True(t, cerrors.IsNotFound(m.ReplaceTags(ctx, driver.AzureTagKindRouteTables, "rtb-missing", nil)))
+	assert.True(t, cerrors.IsInvalidArgument(m.ReplaceTags(ctx, "bogus", "rg/x", nil)))
 }

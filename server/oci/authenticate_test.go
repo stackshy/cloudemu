@@ -41,10 +41,7 @@ func newEnforcedHost(t *testing.T) (string, *ociidentity.Mock) {
 	ts := httptest.NewServer(ociserver.New(d))
 	t.Cleanup(ts.Close)
 
-	idm, ok := p.Identity.(*ociidentity.Mock)
-	require.True(t, ok)
-
-	return ts.URL, idm
+	return ts.URL, p.Identity.Mock
 }
 
 // newKey returns a new RSA key's private PEM and public PEM.
@@ -66,7 +63,7 @@ func newKey(t *testing.T) (privatePEM, publicPEM string) {
 func signerFor(t *testing.T, idm *ociidentity.Mock) (common.ConfigurationProvider, string) {
 	t.Helper()
 
-	user, err := idm.CreateOCIUser(t.Context(), ociidentity.PrincipalSpec{
+	user, err := idm.CreateOCIUser(t.Context(), iamdriver.OCIPrincipalSpec{
 		CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "signs OCI calls",
 	})
 	require.NoError(t, err)

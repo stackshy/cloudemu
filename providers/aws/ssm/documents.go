@@ -46,7 +46,8 @@ type docVersion struct {
 }
 
 // document holds every version of one document plus its document-wide state.
-// All fields are guarded by Mock.docMu.
+// All fields are guarded by Mock.docMu; writers edit a clone through
+// editDocument.
 type document struct {
 	name           string
 	docType        string
@@ -124,6 +125,18 @@ func (m *Mock) ownedDocument(name string) (*document, error) {
 	}
 
 	return d, nil
+}
+
+// editDocument runs fn on a clone of the named document under the store's
+// lock; the clone replaces the stored document when fn succeeds. The caller
+// holds docMu.
+func (m *Mock) editDocument(name string, fn func(*document) error) error {
+	found, err := m.documents.Mutate(name, func(p **document) error { return fn(*p) })
+	if !found {
+		return invalidDocumentErr(name)
+	}
+
+	return err
 }
 
 // resolveVersion selects the version a DocumentVersion/VersionName pair names.
@@ -368,11 +381,21 @@ func (m *Mock) UpdateDocument(_ context.Context, in *ssmdriver.UpdateDocumentInp
 		nv.targetType = latest.targetType
 	}
 
-	d.versions[nv.number] = nv
-	d.latestVersion = nv.number
-	d.nextVersion++
+	var out *ssmdriver.DocumentDescription
 
-	return d.describe(nv), nil
+	err = m.editDocument(d.name, func(d *document) error {
+		d.versions[nv.number] = nv
+		d.latestVersion = nv.number
+		d.nextVersion++
+		out = d.describe(nv)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
 }
 
 // checkNewVersion applies the version quota and the duplicate rules.
@@ -428,16 +451,18 @@ func (m *Mock) DeleteDocument(_ context.Context, ref ssmdriver.DocumentRef) erro
 			"The default version of a document can't be deleted. Set a different default version first.")
 	}
 
-	delete(d.versions, v.number)
+	return m.editDocument(d.name, func(d *document) error {
+		delete(d.versions, v.number)
 
-	if v.number == d.latestVersion {
-		d.latestVersion = 0
-		for n := range d.versions {
-			d.latestVersion = max(d.latestVersion, n)
+		if v.number == d.latestVersion {
+			d.latestVersion = 0
+			for n := range d.versions {
+				d.latestVersion = max(d.latestVersion, n)
+			}
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 // ListDocumentVersions lists every version, oldest first.
@@ -488,9 +513,18 @@ func (m *Mock) UpdateDocumentDefaultVersion(_ context.Context, name, version str
 		return nil, err
 	}
 
-	d.defaultVersion = v.number
+	docName := d.name
+
+	err = m.editDocument(docName, func(d *document) error {
+		d.defaultVersion = v.number
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &ssmdriver.DefaultVersionResult{
-		Name: d.name, DefaultVersion: strconv.Itoa(v.number), DefaultVersionName: v.versionName,
+		Name: docName, DefaultVersion: strconv.Itoa(v.number), DefaultVersionName: v.versionName,
 	}, nil
 }

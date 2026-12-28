@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -720,6 +721,10 @@ func runDelete(args []string) error {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}
+	}
+
+	if err := os.RemoveAll(persist.StateDataDir(persistPath(dir))); err != nil {
+		return err
 	}
 
 	// Remove the dir only if it's now empty (ignore "not empty" / "not exist").

@@ -15,15 +15,19 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	crmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
+	subscriptionsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Fixtures is the declarative resource set. Every section is optional; an empty
@@ -34,6 +38,10 @@ type Fixtures struct {
 	Secrets   []Secret   `json:"secrets,omitempty"`
 	Instances []Instance `json:"instances,omitempty"`
 	IAMUsers  []IAMUser  `json:"iamUsers,omitempty"`
+	// AzureSubscriptions are the ids of Azure subscriptions to create.
+	AzureSubscriptions []string `json:"azureSubscriptions,omitempty"`
+	// GCPProjects are the ids of GCP projects to create.
+	GCPProjects []string `json:"gcpProjects,omitempty"`
 }
 
 // IAMUser is an IAM user plus access keys whose id and secret the fixture sets.
@@ -96,6 +104,12 @@ type Target struct {
 	Secrets  secretsdriver.Secrets
 	Compute  computedriver.Compute
 	IAM      iamdriver.IAM
+
+	// Subscriptions is where Azure keeps the subscriptions that exist.
+	Subscriptions subscriptionsdriver.Subscriptions
+
+	// Projects is where GCP keeps the projects that exist.
+	Projects crmdriver.ResourceManager
 }
 
 // Load parses fixtures from JSON bytes.
@@ -139,7 +153,8 @@ func (f Fixtures) ResourceCount() int {
 	for _, u := range f.IAMUsers {
 		n += 1 + len(u.AccessKeys)
 	}
-	return n
+
+	return n + len(f.AzureSubscriptions) + len(f.GCPProjects)
 }
 
 // Validate checks that every fixture has the fields it needs and that a driver
@@ -188,11 +203,22 @@ func (f Fixtures) Validate(t Target) error {
 		}
 	}
 
+	if err := validateSubscriptions(f.AzureSubscriptions, t.Subscriptions); err != nil {
+		return err
+	}
+
+	if err := validateProjects(f.GCPProjects, t.Projects); err != nil {
+		return err
+	}
+
 	return validateIAMUsers(f.IAMUsers, t.IAM)
 }
 
 var (
-	errNoIAMDriver  = errors.New("fixtures declare iamUsers but Target.IAM is nil")
+	errNoIAMDriver          = errors.New("fixtures declare iamUsers but Target.IAM is nil")
+	errNoSubscriptionDriver = errors.New("fixtures declare azureSubscriptions but Target.Subscriptions is nil")
+	errSubscriptionID       = errors.New("azureSubscriptions: an id is required")
+
 	errIAMUserName  = errors.New("iamUser: name is required")
 	errNoKeyImport  = errors.New("this provider cannot seed access keys")
 	errAccessKeyID  = errors.New("accessKeyId must be AKIA followed by 16 uppercase letters or digits, as AWS issues them")
@@ -207,6 +233,18 @@ const maxSecretLen = 128
 
 func validSecret(s string) bool {
 	return s != "" && len(s) <= maxSecretLen && !strings.ContainsFunc(s, unicode.IsSpace)
+}
+
+func validateSubscriptions(ids []string, d subscriptionsdriver.Subscriptions) error {
+	if len(ids) > 0 && d == nil {
+		return errNoSubscriptionDriver
+	}
+
+	if slices.Contains(ids, "") {
+		return errSubscriptionID
+	}
+
+	return nil
 }
 
 func validateIAMUsers(users []IAMUser, d iamdriver.IAM) error {
@@ -259,11 +297,12 @@ func IgnoreExisting() Option {
 }
 
 // Apply validates the whole fixture set, then writes it through t's drivers in
-// a fixed order (buckets, tables, secrets, instances, IAM users). Validation runs first so
+// a fixed order (subscriptions, projects, buckets, tables, secrets, instances, IAM users). Validation runs first so
 // an invalid fixture is rejected before anything is created. Writes are not
 // transactional: on a mid-write failure (e.g. seeding a backend that isn't
 // empty), earlier resources remain. Reset and retry against a fresh backend,
-// or pass IgnoreExisting to tolerate resources that already exist.
+// or pass IgnoreExisting to tolerate resources that already exist. Side effects
+// the drivers defer (lifecycle.Defer) run once, when Apply returns.
 //
 //nolint:gocritic // hugeParam: Fixtures is passed by value to keep the stable public Apply signature.
 func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
@@ -273,6 +312,17 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 	}
 
 	if err := f.Validate(t); err != nil {
+		return err
+	}
+
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if err := applySubscriptions(ctx, f.AzureSubscriptions, t.Subscriptions, o.ignoreExisting); err != nil {
+		return err
+	}
+
+	if err := applyProjects(ctx, f.GCPProjects, t.Projects, o.ignoreExisting); err != nil {
 		return err
 	}
 
@@ -293,6 +343,16 @@ func Apply(ctx context.Context, f Fixtures, t Target, opts ...Option) error {
 	}
 
 	return applyIAMUsers(ctx, f.IAMUsers, t.IAM, o.ignoreExisting)
+}
+
+func applySubscriptions(ctx context.Context, ids []string, d subscriptionsdriver.Subscriptions, ignoreExisting bool) error {
+	for _, id := range ids {
+		if _, err := d.CreateSubscription(ctx, id); err != nil && (!ignoreExisting || !cerrors.IsAlreadyExists(err)) {
+			return fmt.Errorf("seed azure subscription %q: %w", id, err)
+		}
+	}
+
+	return nil
 }
 
 func applyIAMUsers(ctx context.Context, users []IAMUser, d iamdriver.IAM, ignoreExisting bool) error {

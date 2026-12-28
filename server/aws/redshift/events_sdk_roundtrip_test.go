@@ -15,6 +15,7 @@ import (
 	awsredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	"github.com/stackshy/cloudemu/v2/server/aws/redshift"
 )
@@ -113,7 +114,7 @@ func TestMatchesDescribeEvents(t *testing.T) {
 					tc.service+"/aws4_request, Signature=x")
 			}
 
-			if got := h.Matches(r); got != tc.want {
+			if got := servetest.Claims(h, r); got != tc.want {
 				t.Fatalf("Matches(DescribeEvents, scope=%q, version=%q) = %v, want %v",
 					tc.service, tc.version, got, tc.want)
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
@@ -160,7 +161,7 @@ func (m *Mock) publishJobEvents(ctx context.Context, now time.Time) bool {
 			pending = append(pending, pendingJobEvent{arn: j.JobARN, detail: eventDetail(&j, s)})
 		}
 
-		next := cloneJobRecord(rec)
+		next := rec.Clone()
 		next.LastEmitted = j.Status
 		m.jobs.Set(rec.Job.JobID, next)
 	}
@@ -178,9 +179,12 @@ func (m *Mock) publishJobEvents(ctx context.Context, now time.Time) bool {
 // now. It has the config.Tickable signature of the shared serve scheduler, so a
 // job that nobody polls still reports each transition shortly after it
 // happens; Batch job API calls also publish, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	return m.publishJobEvents(context.Background(), now)
 }
+
+// TickPhase publishes the job events after the alarms.
+func (*Mock) TickPhase() int { return config.TickPhaseSettle }
 
 // eventDetail renders j as it stood in status: times not yet reached in that
 // status are dropped.

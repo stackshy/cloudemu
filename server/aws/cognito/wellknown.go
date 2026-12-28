@@ -7,6 +7,8 @@ import (
 	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	cognitodriver "github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -30,14 +32,23 @@ func NewWellKnown(keys cognitodriver.KeySetProvider) *WellKnown {
 	return &WellKnown{keys: keys}
 }
 
-// Matches claims GET requests for a pool's .well-known documents.
-func (*WellKnown) Matches(r *http.Request) bool {
-	return r.Method == http.MethodGet && wellKnownPath.MatchString(r.URL.Path)
+// Routes declares the user pool's public OpenID documents, which callers
+// fetch unsigned.
+func (*WellKnown) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
+		{
+			Service: iamService,
+			Match:   server.Match{Template: "/{pool}/.well-known/{doc}", Methods: []string{http.MethodGet}},
+			Owns:    claimsRequest,
+			Public:  server.Always,
+		},
+	})
 }
 
-// PublicRequest reports that the .well-known documents need no credentials.
-// It answers true only for the exact routes Matches claims.
-func (w *WellKnown) PublicRequest(r *http.Request) bool { return w.Matches(r) }
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
+	return r.Method == http.MethodGet && wellKnownPath.MatchString(r.URL.Path)
+}
 
 // IAMService returns the IAM service prefix of the user-pool documents. They
 // are public, so no request reaches IAM authorization.

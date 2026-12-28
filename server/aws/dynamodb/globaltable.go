@@ -3,8 +3,8 @@ package dynamodb
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -33,7 +33,7 @@ func (h *Handler) routeGlobalTables(w http.ResponseWriter, r *http.Request, op s
 func (h *Handler) globalTabler(w http.ResponseWriter) (dbdriver.GlobalTabler, bool) {
 	g, ok := h.db.(dbdriver.GlobalTabler)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "global tables are not supported by this driver")
 
 		return nil, false
@@ -195,34 +195,4 @@ func regionNames(replicas []replicaJSON) []string {
 	}
 
 	return names
-}
-
-// writeGlobalTableErr maps a provider error to the DynamoDB global-table
-// exception the caller expects. notFoundEx is the exception for a not-found
-// (TableNotFoundException on create, GlobalTableNotFoundException elsewhere);
-// an already-exists becomes GlobalTableAlreadyExistsException (create) or
-// ReplicaAlreadyExistsException (update), and a failed-precondition is a
-// missing replica on update (ReplicaNotFoundException).
-func writeGlobalTableErr(w http.ResponseWriter, err error, notFoundEx string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, alreadyExistsEx(notFoundEx), errMessage(err))
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReplicaNotFoundException", errMessage(err))
-	default:
-		writeErr(w, err)
-	}
-}
-
-// alreadyExistsEx picks the already-exists exception for a global-table
-// operation: create conflicts on the global table itself, every other op's
-// conflict is a duplicate replica.
-func alreadyExistsEx(notFoundEx string) string {
-	if notFoundEx == "TableNotFoundException" {
-		return "GlobalTableAlreadyExistsException"
-	}
-
-	return "ReplicaAlreadyExistsException"
 }

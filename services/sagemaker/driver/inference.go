@@ -171,7 +171,7 @@ type Endpoint struct {
 	// Pending is set only while the endpoint is Creating or Updating.
 	Pending *PendingDeployment
 	// LastDeploymentConfig echoes the most recent DeploymentConfig verbatim.
-	LastDeploymentConfig json.RawMessage
+	LastDeploymentConfig json.RawMessage `json:",omitempty"`
 }
 
 // UpdateEndpointSpec describes an UpdateEndpoint request.

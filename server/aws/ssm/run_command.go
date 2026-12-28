@@ -7,6 +7,7 @@ import (
 
 	ssmnative "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // Run Command page sizes.
@@ -177,7 +178,7 @@ func (q *listCommandsRequest) query() ssmnative.CommandQuery {
 func (h *Handler) runCommand(w http.ResponseWriter) (ssmnative.RunCommand, bool) {
 	rc, ok := h.store.(ssmnative.RunCommand)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnsupportedOperationException", "this driver does not support Run Command")
 	}
 
@@ -348,7 +349,7 @@ func (h *Handler) getCommandInvocation(w http.ResponseWriter, r *http.Request) {
 // InvalidNextToken for a token this server did not issue.
 func commandPage(w http.ResponseWriter, token string, maxResults int32, limit, total int) (start, end int, next string, ok bool) {
 	if _, err := decodePageToken(token); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidNextToken", "The specified token isn't valid.")
+		awsjson.WriteError(w, http.StatusBadRequest, "InvalidNextToken", "The specified token isn't valid.")
 
 		return 0, 0, "", false
 	}
@@ -501,7 +502,7 @@ type instanceInformationJSON struct {
 func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Request) {
 	nodes, ok := h.store.(ssmnative.ManagedNodes)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnsupportedOperationException", "this driver does not support managed nodes")
 
 		return
@@ -520,7 +521,7 @@ func (h *Handler) describeInstanceInformation(w http.ResponseWriter, r *http.Req
 
 	filters, msg := nodeFilters(req.InstanceInformationFilterList, req.Filters, req.MaxResults)
 	if msg != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		awsjson.WriteError(w, http.StatusBadRequest, "ValidationException", msg)
 
 		return
 	}

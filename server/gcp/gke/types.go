@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -680,9 +680,9 @@ func int64Ptr(v int64) *int64 { return &v }
 // toClusterResource converts a provider Cluster into the wire shape. The
 // endpoint argument is what the Mock reported via Endpoint(location, name),
 // either the in-memory K8s data-plane URL when a data plane is wired, or the
-// cluster's synthesized control-plane IP.
+// cluster's synthesized control-plane IP. caData is the CA it is served with.
 func toClusterResource(
-	c *gke.Cluster, ref apiRef, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
+	c *gke.Cluster, ref apiRef, endpoint, caData string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
 ) gkeCluster {
 	// A pool's node count is per zone; the cluster reports the total.
 	var currentNodes int64
@@ -711,10 +711,10 @@ func toClusterResource(
 		Endpoint:          endpoint,
 		MasterAuth: &gkeMasterAuth{
 			Username: c.MasterUsername,
-			// Advertise the real shared CA the data plane is served with, so
+			// Advertise the CA the data plane is served with, so
 			// gcloud/client-go can validate the endpoint (the previous dummy
 			// blob failed to parse and broke the TLS handshake).
-			ClusterCaCertificate: k8spki.CertificatePEM(),
+			ClusterCaCertificate: caData,
 		},
 		Status:           c.Status,
 		CurrentMasterVer: versionOr(c.MasterVersion),
@@ -890,7 +890,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	gcprest.NoteError(w, reason, msg)
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,
@@ -907,20 +907,8 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // wire handler, which never leaks the internal error-taxonomy name into the
 // message an SDK surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusConflict, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }
 
 // clusterLocations returns the cluster's node zones, deriving them from its

@@ -6,7 +6,10 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 func TestProjectSettingsDefaults(t *testing.T) {
@@ -22,7 +25,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 	m := newTestMock()
 	items := []MetadataItem{{Key: "k", Value: "v"}}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", "", items); err != nil {
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", items); err != nil {
 		t.Fatal(err)
 	}
 
@@ -31,15 +34,15 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 		t.Fatalf("items = %+v", cur.Items)
 	}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", "stale", nil); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale fingerprint err = %v, want FailedPrecondition", err)
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "stale", nil); cerrors.ReasonOf(err) != netdriver.GCPReasonConditionNotMet {
+		t.Fatalf("stale fingerprint err = %v, want %s", err, netdriver.GCPReasonConditionNotMet)
 	}
 
 	if got := m.GetProjectSettingsGCP("p1"); len(got.Items) != 1 {
 		t.Fatalf("stale write changed state: %+v", got.Items)
 	}
 
-	if err := m.SetCommonInstanceMetadataGCP("p1", cur.Fingerprint(), nil); err != nil {
+	if err := m.SetCommonInstanceMetadataGCP(t.Context(), "p1", cur.Fingerprint(), nil); err != nil {
 		t.Fatalf("matching fingerprint: %v", err)
 	}
 
@@ -55,7 +58,7 @@ func TestSetCommonInstanceMetadataFingerprint(t *testing.T) {
 func TestSetDefaultNetworkTier(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.SetDefaultNetworkTierGCP("p1", "STANDARD"); err != nil {
+	if err := m.SetDefaultNetworkTierGCP(t.Context(), "p1", "STANDARD"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +66,7 @@ func TestSetDefaultNetworkTier(t *testing.T) {
 		t.Fatal("tier not stored")
 	}
 
-	if err := m.SetDefaultNetworkTierGCP("p1", "BOGUS"); !cerrors.IsInvalidArgument(err) {
+	if err := m.SetDefaultNetworkTierGCP(t.Context(), "p1", "BOGUS"); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("bogus tier err = %v", err)
 	}
 }
@@ -72,16 +75,16 @@ func TestProjectSettingsSurviveSnapshotRestore(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_ = m.SetCommonInstanceMetadataGCP("p1", "", []MetadataItem{{Key: "a", Value: "b"}})
-	_ = m.SetDefaultNetworkTierGCP("p1", "STANDARD")
+	_ = m.SetCommonInstanceMetadataGCP(t.Context(), "p1", "", []MetadataItem{{Key: "a", Value: "b"}})
+	_ = m.SetDefaultNetworkTierGCP(t.Context(), "p1", "STANDARD")
 	want := m.GetProjectSettingsGCP("p1").Fingerprint()
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !json.Valid(data) {
+	if !json.Valid(data.State) {
 		t.Fatal("snapshot is not JSON")
 	}
 
@@ -158,19 +161,19 @@ func TestSetDiskAutoDeleteGCP(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP(vol.ID, insts[0].ID, true); !cerrors.IsFailedPrecondition(err) {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), vol.ID, insts[0].ID, true); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("unattached err = %v", err)
 	}
 
-	if err := m.AttachDiskGCP(insts[0].ID, vol.ID, "d0", true); err != nil {
+	if err := m.AttachDiskGCP(t.Context(), insts[0].ID, vol.ID, "d0", true); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP(vol.ID, insts[0].ID, false); err != nil {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), vol.ID, insts[0].ID, false); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.SetDiskAutoDeleteGCP("missing", insts[0].ID, false); !cerrors.IsNotFound(err) {
+	if err := m.SetDiskAutoDeleteGCP(t.Context(), "missing", insts[0].ID, false); !cerrors.IsNotFound(err) {
 		t.Fatalf("missing err = %v", err)
 	}
 
@@ -181,5 +184,43 @@ func TestSetDiskAutoDeleteGCP(t *testing.T) {
 	vols, _ := m.DescribeVolumes(ctx, []string{vol.ID})
 	if len(vols) != 1 || vols[0].State != "available" {
 		t.Fatalf("autoDelete=false disk should survive delete: %+v", vols)
+	}
+}
+
+// TestFailedPreconditionReason: a disk in use and a stale fingerprint name the
+// reason Compute documents, so the wire answers 400 and 412.
+func TestFailedPreconditionReason(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img"}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.AttachDiskGCP(ctx, insts[0].ID, vol.ID, "d0", false); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := &InstanceUpdateGCP{Precondition: func(*driver.Instance) bool { return false }}
+
+	for _, tt := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"attach an attached disk", m.AttachDiskGCP(ctx, insts[1].ID, vol.ID, "d0", false), netdriver.GCPReasonResourceInUse},
+		{"delete an attached disk", m.DeleteVolume(ctx, vol.ID), netdriver.GCPReasonResourceInUse},
+		{"stale instance", m.UpdateInstanceGCP(ctx, insts[0].ID, stale), netdriver.GCPReasonConditionNotMet},
+		{"stale project metadata", m.SetCommonInstanceMetadataGCP(ctx, "p1", "stale", nil), netdriver.GCPReasonConditionNotMet},
+	} {
+		if !cerrors.IsFailedPrecondition(tt.err) || cerrors.ReasonOf(tt.err) != tt.want {
+			t.Errorf("%s: err = %v, reason %q, want %s", tt.name, tt.err, cerrors.ReasonOf(tt.err), tt.want)
+		}
 	}
 }

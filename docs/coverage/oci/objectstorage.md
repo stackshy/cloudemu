@@ -47,6 +47,14 @@ OCI's `storage` service · portable interface `driver.Bucket` · [OCI index](./R
 
 Discovered by type assertion; only some providers implement these.
 
+### BucketUsage
+
+BucketUsage is an optional capability: how many bytes a bucket stores, for
+
+| Operation | Description |
+| --- | --- |
+| `StoredBytes` | StoredBytes returns the bytes the cloud bills for storage in bucket, per |
+
 ### VersionedBucket
 
 VersionedBucket is an optional extension a storage provider implements when

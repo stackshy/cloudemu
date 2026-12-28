@@ -3,9 +3,8 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveLogs maps method and path shape onto the log operations nested under a
@@ -60,10 +59,6 @@ func (h *Handler) serveLogAction(w http.ResponseWriter, r *http.Request, rt *rou
 
 // moveLog moves a log into another log group.
 func (h *Handler) moveLog(w http.ResponseWriter, r *http.Request, groupID, logID string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req changeLogGroupRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -75,25 +70,15 @@ func (h *Handler) moveLog(w http.ResponseWriter, r *http.Request, groupID, logID
 		return
 	}
 
-	if err := h.extras.MoveLog(r.Context(), groupID, logID, req.TargetLogGroupID); err != nil {
+	if _, err := h.extras.MoveLog(r.Context(), groupID, logID, req.TargetLogGroupID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	l, err := h.extras.GetLog(r.Context(), req.TargetLogGroupID, logID)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	h.accept(w, r, operationMoveLog, l.CompartmentID, entityTypeLog, workrequest.ActionUpdated, logID)
+	accepted(w, r)
 }
 
 func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req createLogRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
@@ -107,7 +92,7 @@ func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID stri
 		enabled = *req.IsEnabled
 	}
 
-	spec := logprovider.LogSpec{
+	spec := logdriver.OCILogSpec{
 		DisplayName:   req.DisplayName,
 		LogType:       req.LogType,
 		IsEnabled:     enabled,
@@ -119,13 +104,13 @@ func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID stri
 		spec.RetentionDuration = *req.RetentionDuration
 	}
 
-	l, err := h.extras.CreateLog(r.Context(), groupID, spec)
+	_, err := h.extras.CreateLog(r.Context(), groupID, spec)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, r, operationCreateLog, l.CompartmentID, entityTypeLog, workrequest.ActionCreated, l.ID)
+	accepted(w, r)
 }
 
 // listLogs lists the logs in a group. OCI takes no compartmentId here — the
@@ -134,7 +119,7 @@ func (h *Handler) createLog(w http.ResponseWriter, r *http.Request, groupID stri
 func (h *Handler) listLogs(w http.ResponseWriter, r *http.Request, groupID string) {
 	q := r.URL.Query()
 
-	logs, err := h.extras.ListLogs(r.Context(), groupID, logprovider.LogFilter{
+	logs, err := h.extras.ListLogs(r.Context(), groupID, logdriver.OCILogFilter{
 		DisplayName:    q.Get("displayName"),
 		LogType:        q.Get("logType"),
 		SourceService:  q.Get("sourceService"),
@@ -170,17 +155,13 @@ func (h *Handler) getLog(w http.ResponseWriter, r *http.Request, groupID, logID 
 }
 
 func (h *Handler) updateLog(w http.ResponseWriter, r *http.Request, groupID, logID string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req updateLogRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	l, err := h.extras.UpdateLog(r.Context(), groupID, logID, logprovider.LogUpdate{
+	_, err := h.extras.UpdateLog(r.Context(), groupID, logID, logdriver.OCILogUpdate{
 		DisplayName:       req.DisplayName,
 		IsEnabled:         req.IsEnabled,
 		RetentionDuration: req.RetentionDuration,
@@ -192,36 +173,26 @@ func (h *Handler) updateLog(w http.ResponseWriter, r *http.Request, groupID, log
 		return
 	}
 
-	h.accept(w, r, operationUpdateLog, l.CompartmentID, entityTypeLog, workrequest.ActionUpdated, l.ID)
+	accepted(w, r)
 }
 
 func (h *Handler) deleteLog(w http.ResponseWriter, r *http.Request, groupID, logID string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
-	l, err := h.extras.GetLog(r.Context(), groupID, logID)
-	if err != nil {
+	if _, err := h.extras.DeleteLog(r.Context(), groupID, logID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if err := h.extras.DeleteLog(r.Context(), groupID, logID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	h.accept(w, r, operationDeleteLog, l.CompartmentID, entityTypeLog, workrequest.ActionDeleted, logID)
+	accepted(w, r)
 }
 
-func toProviderConfiguration(cfg *logConfigurationBody) *logprovider.LogConfiguration {
+func toProviderConfiguration(cfg *logConfigurationBody) *logdriver.OCILogConfiguration {
 	if cfg == nil {
 		return nil
 	}
 
-	out := &logprovider.LogConfiguration{
+	out := &logdriver.OCILogConfiguration{
 		CompartmentID: cfg.CompartmentID,
-		Source: logprovider.LogSource{
+		Source: logdriver.OCILogSource{
 			SourceType: cfg.Source.SourceType,
 			Service:    cfg.Source.Service,
 			Resource:   cfg.Source.Resource,
@@ -237,7 +208,7 @@ func toProviderConfiguration(cfg *logConfigurationBody) *logprovider.LogConfigur
 	return out
 }
 
-func toLogResponse(l *logprovider.Log) logResponse {
+func toLogResponse(l *logdriver.OCILog) logResponse {
 	out := logResponse{
 		ID:                l.ID,
 		LogGroupID:        l.LogGroupID,

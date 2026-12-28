@@ -33,6 +33,14 @@ ActivityLogRecorder is an OPTIONAL capability, discovered by type assertion
 | `ListActivityLogEvents` |  |
 | `RecordActivityLogEvent` |  |
 
+### MetricDefinitionLister
+
+MetricDefinitionLister is an OPTIONAL capability, discovered by type
+
+| Operation | Description |
+| --- | --- |
+| `ListMetricDefinitions` | ListMetricDefinitions returns the platform metrics of namespace (a |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

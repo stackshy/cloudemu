@@ -3,8 +3,13 @@ package cloudemu
 import (
 	"context"
 	"encoding/json"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,29 +20,43 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/metrics"
 	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	"github.com/stackshy/cloudemu/v2/features/topology"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpcompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	armdeploydriver "github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
+	assetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
+	rundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	costdriver "github.com/stackshy/cloudemu/v2/services/cost/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	lockdriver "github.com/stackshy/cloudemu/v2/services/managementlocks/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	"github.com/stackshy/cloudemu/v2/services/storage"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
-
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
-
-	"github.com/stackshy/cloudemu/v2/features/topology"
-	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
-	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
+	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 func TestStorageLifecycle(t *testing.T) {
@@ -158,7 +177,7 @@ func TestComputeLifecycle(t *testing.T) {
 		t.Fatalf("expected 1 instance, got %d", len(instances))
 	}
 	id := instances[0].ID
-	if instances[0].State != compute.StateRunning {
+	if instances[0].State != computedriver.StateRunning {
 		t.Errorf("expected running, got %s", instances[0].State)
 	}
 
@@ -169,7 +188,7 @@ func TestComputeLifecycle(t *testing.T) {
 
 	// Verify stopped
 	descs, _ := p.EC2.DescribeInstances(ctx, []string{id}, nil)
-	if descs[0].State != compute.StateStopped {
+	if descs[0].State != computedriver.StateStopped {
 		t.Errorf("expected stopped, got %s", descs[0].State)
 	}
 
@@ -273,18 +292,12 @@ func TestDatabaseLifecycle(t *testing.T) {
 func TestErrorInjection(t *testing.T) {
 	ctx := context.Background()
 	clock := config.NewFakeClock(time.Now())
-	p := NewAWS(config.WithClock(clock))
-
-	rec := recorder.New()
+	rec := recorder.New(clock)
 	inj := inject.NewInjector()
-
-	bucket := storage.NewBucket(p.S3,
-		storage.WithRecorder(rec),
-		storage.WithErrorInjection(inj),
-	)
+	bucket := NewAWS(config.WithClock(clock), config.WithInterceptors(rec, inj)).S3
 
 	// Set up: inject NotFound on 3rd call
-	inj.Set("storage", "GetObject", cerrors.New(cerrors.NotFound, "injected"), inject.NewNthCall(3))
+	inj.Set(inject.Rule{Service: "storage", Operation: "GetObject"}, cerrors.New(cerrors.NotFound, "injected"), inject.NewNthCall(3))
 
 	bucket.CreateBucket(ctx, "test-bucket")
 	bucket.PutObject(ctx, "test-bucket", "key1", []byte("data"), "text/plain", nil)
@@ -306,13 +319,11 @@ func TestErrorInjection(t *testing.T) {
 func TestRateLimiting(t *testing.T) {
 	ctx := context.Background()
 	clock := config.NewFakeClock(time.Now())
-	p := NewAWS(config.WithClock(clock))
-
-	// Create bucket without rate limiter
-	p.S3.CreateBucket(ctx, "rl-bucket")
-
 	limiter := ratelimit.New(2, 2, clock) // 2 req/sec, burst 2
-	bucket := storage.NewBucket(p.S3, storage.WithRateLimiter(limiter))
+	bucket := NewAWS(config.WithClock(clock), config.WithInterceptors(limiter)).S3
+
+	bucket.CreateBucket(ctx, "rl-bucket")
+	clock.Advance(time.Second) // the bucket of tokens is full again
 
 	// First 2 calls succeed (burst)
 	if err := bucket.PutObject(ctx, "rl-bucket", "k1", []byte("d"), "", nil); err != nil {
@@ -337,9 +348,8 @@ func TestRateLimiting(t *testing.T) {
 
 func TestRecorder(t *testing.T) {
 	ctx := context.Background()
-	p := NewAWS()
-	rec := recorder.New()
-	bucket := storage.NewBucket(p.S3, storage.WithRecorder(rec))
+	rec := recorder.New(config.RealClock{})
+	bucket := NewAWS(config.WithInterceptors(rec)).S3
 
 	bucket.CreateBucket(ctx, "rec-bucket")
 	bucket.PutObject(ctx, "rec-bucket", "key1", []byte("data"), "", nil)
@@ -355,9 +365,8 @@ func TestRecorder(t *testing.T) {
 
 func TestMetrics(t *testing.T) {
 	ctx := context.Background()
-	p := NewAWS()
-	mc := metrics.NewCollector()
-	bucket := storage.NewBucket(p.S3, storage.WithMetrics(mc))
+	mc := metrics.NewCollector(config.RealClock{})
+	bucket := NewAWS(config.WithInterceptors(mc)).S3
 
 	bucket.CreateBucket(ctx, "met-bucket")
 	bucket.PutObject(ctx, "met-bucket", "key1", []byte("data"), "", nil)
@@ -391,7 +400,7 @@ func TestCrossProvider(t *testing.T) {
 
 	for _, p := range providers {
 		t.Run(p.name, func(t *testing.T) {
-			bkt := storage.NewBucket(p.storage)
+			bkt := p.storage
 
 			if err := bkt.CreateBucket(ctx, "cross-bucket"); err != nil {
 				t.Fatalf("CreateBucket: %v", err)
@@ -470,7 +479,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 
 	// 3. List running instances, like a real dashboard would
 	allInstances, err := aws.EC2.DescribeInstances(ctx, nil, []computedriver.DescribeFilter{
-		{Name: "instance-state-name", Values: []string{compute.StateRunning}},
+		{Name: "instance-state-name", Values: []string{computedriver.StateRunning}},
 	})
 	if err != nil {
 		t.Fatalf("DescribeInstances: %v", err)
@@ -484,7 +493,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 		t.Fatalf("StopInstances: %v", err)
 	}
 	desc, _ := aws.EC2.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-	if desc[0].State != compute.StateStopped {
+	if desc[0].State != computedriver.StateStopped {
 		t.Errorf("expected stopped, got %s", desc[0].State)
 	}
 
@@ -505,7 +514,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 	if desc[0].InstanceType != "t3.xlarge" {
 		t.Errorf("expected t3.xlarge, got %s", desc[0].InstanceType)
 	}
-	if desc[0].State != compute.StateRunning {
+	if desc[0].State != computedriver.StateRunning {
 		t.Errorf("expected running, got %s", desc[0].State)
 	}
 
@@ -669,7 +678,7 @@ func TestRealWorldAzure_InfraSetup(t *testing.T) {
 		t.Fatalf("StartInstances: %v", err)
 	}
 	desc, _ := az.VirtualMachines.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-	if desc[0].State != compute.StateRunning {
+	if desc[0].State != computedriver.StateRunning {
 		t.Errorf("expected running after restart, got %s", desc[0].State)
 	}
 }
@@ -726,8 +735,8 @@ func TestRealWorldGCP_InfraSetup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DescribeVPCs: %v", err)
 	}
-	if len(vpcs) != 1 {
-		t.Errorf("expected 1 VPC, got %d", len(vpcs))
+	if len(vpcs) != 2 {
+		t.Errorf("expected the default VPC and the created one, got %d", len(vpcs))
 	}
 
 	// 5. Set up DNS
@@ -3756,6 +3765,35 @@ func TestDatabaseStreams(t *testing.T) {
 	}
 }
 
+// A canceled transaction names its failed operations through the library.
+func TestDynamoDBCancellationReasonDetail(t *testing.T) {
+	ctx := context.Background()
+	p := NewAWS()
+
+	if err := p.DynamoDB.CreateTable(ctx, driver.TableConfig{Name: "t", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	if err := p.DynamoDB.PutItem(ctx, "t", map[string]any{"pk": "exists"}); err != nil {
+		t.Fatalf("PutItem: %v", err)
+	}
+
+	err := p.DynamoDB.TransactWrite(ctx, []driver.TransactOp{
+		{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "new"}},
+		{Kind: driver.TransactPut, Table: "t", Item: map[string]any{"pk": "exists"},
+			Condition: driver.Condition{Expression: "attribute_not_exists(pk)"}},
+	}, "")
+
+	if got := cerrors.ReasonOf(err); got != driver.ReasonTransactionCanceled {
+		t.Fatalf("reason = %q, want %q (%v)", got, driver.ReasonTransactionCanceled, err)
+	}
+
+	canceled, ok := cerrors.DetailOf[driver.CancellationReasons](err)
+	if !ok || !slices.Equal(canceled.FailedConditions, []int{1}) {
+		t.Fatalf("detail = %+v, want FailedConditions [1]", canceled)
+	}
+}
+
 func TestTransactWriteItems(t *testing.T) {
 	ctx := context.Background()
 	awsP := NewAWS()
@@ -5076,41 +5114,26 @@ func TestAWSMetricsEmission(t *testing.T) {
 			t.Fatalf("CreateBucket: %v", err)
 		}
 
-		if err := p.S3.PutObject(ctx, "m-bucket", "f.txt", []byte("hello"), "text/plain", nil); err != nil {
-			t.Fatalf("PutObject: %v", err)
+		if err := p.S3.PutBucketMetricsConfiguration(ctx, "m-bucket", "all", storagedriver.MetricsConfiguration{ID: "all"}); err != nil {
+			t.Fatalf("PutBucketMetricsConfiguration: %v", err)
 		}
 
-		dims := map[string]string{"BucketName": "m-bucket"}
-		ns := "AWS/S3"
+		dims := map[string]string{"BucketName": "m-bucket", "FilterId": "all"}
 
-		v := helperGetMetric(t, ctx, mon, clk, ns, "PutRequests", dims)
-		if v != 1.0 {
-			t.Errorf("PutRequests: expected 1, got %v", v)
+		p.S3.RecordRequestMetrics(ctx, "m-bucket", "f.txt", "PutObject", storagedriver.RequestResult{Status: 200, BytesReceived: 5})
+
+		for name, want := range map[string]float64{"PutRequests": 1, "BytesUploaded": 5, "AllRequests": 1} {
+			if v := helperGetMetric(t, ctx, mon, clk, "AWS/S3", name, dims); v != want {
+				t.Errorf("%s: expected %v, got %v", name, want, v)
+			}
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "BytesUploaded", dims)
-		if v != 5.0 {
-			t.Errorf("BytesUploaded: expected 5, got %v", v)
-		}
+		p.S3.RecordRequestMetrics(ctx, "m-bucket", "f.txt", "GetObject", storagedriver.RequestResult{Status: 200, BytesSent: 5})
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "AllRequests", dims)
-		if v != 1.0 {
-			t.Errorf("AllRequests: expected 1, got %v", v)
-		}
-
-		_, err := p.S3.GetObject(ctx, "m-bucket", "f.txt")
-		if err != nil {
-			t.Fatalf("GetObject: %v", err)
-		}
-
-		v = helperGetMetric(t, ctx, mon, clk, ns, "GetRequests", dims)
-		if v != 1.0 {
-			t.Errorf("GetRequests: expected 1, got %v", v)
-		}
-
-		v = helperGetMetric(t, ctx, mon, clk, ns, "BytesDownloaded", dims)
-		if v != 5.0 {
-			t.Errorf("BytesDownloaded: expected 5, got %v", v)
+		for name, want := range map[string]float64{"GetRequests": 1, "BytesDownloaded": 5} {
+			if v := helperGetMetric(t, ctx, mon, clk, "AWS/S3", name, dims); v != want {
+				t.Errorf("%s: expected %v, got %v", name, want, v)
+			}
 		}
 	})
 
@@ -9339,12 +9362,6 @@ func TestInstanceProfileGCP(t *testing.T) {
 }
 
 // Topology integration tests
-// instanceVPCSetter is implemented by compute mocks that support setting the
-// VPC ID on an instance after creation.
-type instanceVPCSetter interface {
-	SetInstanceVPC(instanceID, vpcID string) error
-}
-
 func testTopologyCanConnect(
 	t *testing.T,
 	ctx context.Context,
@@ -9408,17 +9425,6 @@ func testTopologyCanConnect(
 	}, 1)
 	if err != nil {
 		t.Fatalf("RunInstances (dst): %v", err)
-	}
-
-	// Set VPC IDs on instances so the topology engine resolves them correctly.
-	if setter, ok := comp.(instanceVPCSetter); ok {
-		if err := setter.SetInstanceVPC(srcInstances[0].ID, v.ID); err != nil {
-			t.Fatalf("SetInstanceVPC (src): %v", err)
-		}
-
-		if err := setter.SetInstanceVPC(dstInstances[0].ID, v.ID); err != nil {
-			t.Fatalf("SetInstanceVPC (dst): %v", err)
-		}
 	}
 
 	result, err := engine.CanConnect(ctx, topology.ConnectivityQuery{
@@ -9578,3 +9584,743 @@ func TestSageMakerEndpointLifecycle(t *testing.T) {
 
 // weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
 func weightPtr(v float64) *float64 { return &v }
+
+// libraryOperation is one row of TestLibraryOperationsMatchServe.
+type libraryOperation struct {
+	name string
+	// start makes a long-running call through the Go library and returns the
+	// wire server of the same provider and the URL a client polls.
+	start func(t *testing.T) (srv http.Handler, poll string)
+	// want is part of the poll's answer.
+	want string
+}
+
+// TestLibraryOperationsMatchServe: a long-running call made through the
+// library leaves the operation a wire client polls, as the same call over the
+// wire does. Every service whose operations are records has a row.
+func TestLibraryOperationsMatchServe(t *testing.T) {
+	const gcpOp = "projects/p/locations/l/operations/op-1"
+
+	for _, tc := range []libraryOperation{
+		{
+			name: "gcp-registry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.Operations.Record(opdriver.Start{Name: gcpOp, Kind: opdriver.KindLRO, Parent: "projects/p/locations/l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + gcpOp
+			},
+			want: `"done":true,"name":"` + gcpOp + `"`,
+		},
+		{
+			name: "run",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"), config.WithContainerEngine(nil))
+				if _, err := p.CloudRun.CreateService(t.Context(), rundriver.ServiceConfig{
+					Name: "web", Project: "p", Location: "l", Containers: []rundriver.Container{{Image: "img"}},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/services/web"`,
+		},
+		{
+			name: "functions-gen1",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.CloudFunctions.CreateFunction(t.Context(), serverlessdriver.FunctionConfig{Name: "f", Runtime: "go121"}); err != nil {
+					t.Fatal(err)
+				}
+
+				if err := p.CloudFunctions.PutGen1Metadata(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen1Metadata{
+					Description: "from the library",
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"description":"from the library"`,
+		},
+		{
+			name: "functions-gen2",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen2Function{
+					BuildConfig: &serverlessdriver.Gen2BuildConfig{Runtime: "go121"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/functions/f"`,
+		},
+		{
+			name: "filestore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.Filestore.CreateInstance(t.Context(), &filestoredriver.InstanceConfig{
+					Name: "projects/p/locations/l/instances/nfs", Tier: filestoredriver.TierBasicHDD,
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/instances/nfs"`,
+		},
+		{
+			name: "oci-vcn",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewOCI()
+
+				vcn, err := p.VCN.CreateVPC(t.Context(), netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := p.VCN.AddVCNCIDR(t.Context(), vcn.ID, "10.1.0.0/16"); err != nil {
+					t.Fatal(err)
+				}
+
+				ops, err := p.Operations.ListOperations(t.Context(), config.DefaultTenancyOCID, opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return ociserver.New(ociserver.DriversFrom(p)), "/20160918/workRequests/" + ops[0].Name
+			},
+			want: `"operationType":"ADD_VCN_CIDR","status":"SUCCEEDED"`,
+		},
+		{
+			name: "servicenetworking",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.ServiceNetworking.Connect(t.Context(), sndriver.ConnectionConfig{
+					Service: "servicenetworking.googleapis.com", Network: "projects/p/global/networks/n",
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"network":"projects/p/global/networks/n"`,
+		},
+		{
+			name: "serviceusage",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.ServiceUsage.EnableService(t.Context(), "p", "iap.googleapis.com"); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"iap.googleapis.com","title":"Cloud Identity-Aware Proxy API"`,
+		},
+		{
+			name: "cloudasset",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if err := p.GCS.CreateBucket(t.Context(), "exported"); err != nil {
+					t.Fatal(err)
+				}
+
+				if _, err := p.CloudAsset.ExportAssets(t.Context(), &assetdriver.ExportRequest{Parent: "projects/p"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"id":"exported"`,
+		},
+		{
+			name: "cloudsql",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.CloudSQL.CreateInstance(t.Context(), rdsdriver.InstanceConfig{ID: "db1", Engine: "POSTGRES_15"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"operationType":"CREATE","status":"DONE"`,
+		},
+		{
+			name: "compute",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"))
+				if _, err := p.GCE.CreateVolume(t.Context(), computedriver.VolumeConfig{
+					Size: 10, AvailabilityZone: "us-east1-b", Tags: map[string]string{gcpcompute.DiskNameTag: "d1"},
+				}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/compute/v1/" + onlyOperation(t, p)
+			},
+			want: `/compute/v1/projects/p/zones/us-east1-b/disks/d1"`,
+		},
+		{
+			name: "firestore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				if _, err := p.Firestore.CreateFirestoreDatabase(t.Context(), driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/databases/db"`,
+		},
+		{
+			name: "alloydb",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.AlloyDB.CreateAlloyDBCluster(t.Context(), rdsdriver.AlloyDBClusterConfig{ID: "c", Location: "l"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/clusters/c"`,
+		},
+		{
+			name: "artifactregistry",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.ArtifactRegistry.CreateRepository(t.Context(), crdriver.RepositoryConfig{Name: "r"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/repositories/r"`,
+		},
+		{
+			name: "eventarc",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithGCPProjects("p"))
+				ref := ebdriver.EventarcRef{Project: "p", Location: "l", Kind: ebdriver.EventarcChannel, ID: "ch"}
+
+				if _, err := p.Eventarc.CreateEventarcResource(t.Context(), ref, map[string]any{}, false); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/channels/ch"`,
+		},
+		{
+			name: "memorystore",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewGCP(config.WithProjectID("p"), config.WithRegion("l"))
+				if _, err := p.Memorystore.CreateCache(t.Context(), cachedriver.CacheConfig{Name: "i", Engine: "redis"}); err != nil {
+					t.Fatal(err)
+				}
+
+				return gcpserver.NewFromProvider(p), "/v1/" + onlyOperation(t, p)
+			},
+			want: `"name":"projects/p/locations/l/instances/i"`,
+		},
+		{
+			name: "azure-disk",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewAzure(config.WithAzureSubscriptions("sub-1"))
+				ctx := scope.WithSubscription(t.Context(), "sub-1")
+
+				if _, err := p.VirtualMachines.CreateVolume(ctx, computedriver.VolumeConfig{Size: 8}); err != nil {
+					t.Fatal(err)
+				}
+
+				ops, err := p.Operations.ListOperations(ctx, "sub-1", opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return azureserver.NewFromProvider(p), sdkconfig.WithAPIVersion(ops[0].ResultPath, "2024-07-01")
+			},
+			want: `"status":"Succeeded"`,
+		},
+		{
+			name: "azure-what-if",
+			start: func(t *testing.T) (http.Handler, string) {
+				t.Helper()
+
+				p := NewAzure(config.WithAzureSubscriptions("sub-1"))
+				ctx := scope.WithSubscription(t.Context(), "sub-1")
+
+				out, err := p.ARMDeployments.WhatIf(ctx, &armdeploydriver.WhatIfInput{
+					Scope: "/subscriptions/sub-1/providers/Microsoft.Resources/deployments/d",
+					Planned: []armdeploydriver.PlannedResource{{
+						ID: "/subscriptions/sub-1/resourceGroups/rg", ReadErr: cerrors.New(cerrors.NotFound, "not found"),
+					}},
+				})
+				if err != nil || len(out.Properties.Changes) != 1 || out.Properties.Changes[0].ChangeType != "Create" {
+					t.Fatalf("WhatIf = %+v, %v; want one Create", out, err)
+				}
+
+				ops, err := p.Operations.ListOperations(ctx, "sub-1", opdriver.Filter{})
+				if err != nil || len(ops) != 1 {
+					t.Fatalf("operations = %+v, %v; want one", ops, err)
+				}
+
+				return azureserver.NewFromProvider(p), sdkconfig.WithAPIVersion(ops[0].ResultPath, "2021-04-01")
+			},
+			want: `"changes":[{"resourceId":"/subscriptions/sub-1/resourceGroups/rg","changeType":"Create",`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, poll := tc.start(t)
+
+			w := httptest.NewRecorder()
+			srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, poll, nil))
+
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("GET %s = %d %s, want 200 with %s", poll, w.Code, w.Body, tc.want)
+			}
+		})
+	}
+}
+
+// azureLinkRG is the resource group of the Azure network link tests below.
+const azureLinkRG = "rg-links"
+
+// azureNetworkID is the ARM id of a Microsoft.Network resource of azureLinkRG.
+func azureNetworkID(path string) string {
+	return "/subscriptions/sub-1/resourceGroups/" + azureLinkRG + "/providers/Microsoft.Network/" + path
+}
+
+// azureNICInPool is a NIC config whose one ipConfiguration joins poolID.
+func azureNICInPool(poolID string) netdriver.AzureNICConfig {
+	return netdriver.AzureNICConfig{Location: "eastus", IPConfigs: []netdriver.AzureIPConfig{{
+		Name: "ipc", PrivateIP: "10.0.1.9", AllocationMethod: "Static", LBBackendPoolIDs: []string{poolID},
+	}}}
+}
+
+// A private endpoint's DNS zone group writes the endpoint's A record for a
+// library user as it does over HTTP, and the record goes with the endpoint.
+func TestAzurePrivateEndpointWritesDNSFromLibrary(t *testing.T) {
+	const zone = "privatelink.blob.core.windows.net"
+
+	ctx := context.Background()
+	p := NewAzure()
+
+	vn, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, err := p.VNet.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vn.ID, CIDRBlock: "10.0.3.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, azureLinkRG, zone, pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.VNet.PutAzurePrivateEndpoint(ctx, netdriver.AzurePrivateEndpoint{
+		Name: "pe", ResourceGroup: azureLinkRG, SubnetID: sub.ID,
+		PrivateLinkServiceConnections: []netdriver.AzurePrivateLinkServiceConnection{{
+			Name:                 "c",
+			PrivateLinkServiceID: "/subscriptions/sub-1/resourceGroups/rg-links/providers/Microsoft.Storage/storageAccounts/stlib",
+		}},
+	})
+
+	if _, _, err := p.VNet.PutAzurePrivateDNSZoneGroup(ctx, azureLinkRG, "pe", netdriver.AzurePrivateDNSZoneGroup{
+		Name: "default", Configs: []netdriver.AzurePrivateDNSZoneConfig{{
+			Name: "blob", PrivateDNSZoneID: azureNetworkID("privateDnsZones/" + zone),
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "zone group record", func() error {
+		rs, rerr := p.PrivateDNS.GetRecordSet(ctx, azureLinkRG, zone, "A", "stlib")
+		if rerr != nil {
+			return fmt.Errorf("no A record for the endpoint: %w", rerr)
+		}
+
+		if got := fmt.Sprint(rs.RecordData["aRecords"]); got != "[map[ipv4Address:10.0.3.4]]" {
+			return fmt.Errorf("aRecords = %s, want 10.0.3.4", got)
+		}
+
+		return nil
+	})
+
+	p.VNet.DeleteAzurePrivateEndpoint(ctx, azureLinkRG, "pe")
+
+	if _, err := p.PrivateDNS.GetRecordSet(ctx, azureLinkRG, zone, "A", "stlib"); !cerrors.IsNotFound(err) {
+		t.Errorf("A record after the endpoint delete: %v, want NotFound", err)
+	}
+}
+
+// A load balancer read through the library lists the NIC ipConfigurations in
+// its backend pools.
+func TestAzureLoadBalancerListsNICMembersFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	if _, err := p.LB.CreateOrUpdateAzureLoadBalancer(ctx, azureLinkRG, "lb",
+		lbdriver.AzureLoadBalancer{Location: "eastus", BackendPools: []string{"pool"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.VNet.CreateOrUpdateNetworkInterface(ctx, azureLinkRG, "nic",
+		azureNICInPool(azureNetworkID("loadBalancers/lb/backendAddressPools/pool"))); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "pool members", func() error {
+		lb, err := p.LB.GetAzureLoadBalancer(ctx, azureLinkRG, "lb")
+		if err != nil {
+			return err
+		}
+
+		want := lbdriver.AzureLBPoolMember{ResourceGroup: azureLinkRG, NetworkInterface: "nic", IPConfiguration: "ipc"}
+		if got := lb.PoolMembers["pool"]; len(got) != 1 || got[0] != want {
+			return fmt.Errorf("pool members = %v, want %v", got, want)
+		}
+
+		return nil
+	})
+}
+
+// A NIC that names a backend pool that does not exist is refused in the
+// library with the reason ARM shows, and nothing is stored.
+func TestAzureNICRejectsMissingPoolFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	servetest.Expect(t, nil, "missing pool", func() error {
+		_, err := p.VNet.CreateOrUpdateNetworkInterface(ctx, azureLinkRG, "nic",
+			azureNICInPool(azureNetworkID("loadBalancers/ghost/backendAddressPools/pool")))
+		if err == nil {
+			return errors.New("accepted a missing pool")
+		}
+
+		if cerrors.ReasonOf(err) != "InvalidResourceReference" {
+			return fmt.Errorf("reason = %q (%w), want InvalidResourceReference", cerrors.ReasonOf(err), err)
+		}
+
+		if _, err = p.VNet.GetNetworkInterface(ctx, azureLinkRG, "nic"); !cerrors.IsNotFound(err) {
+			return fmt.Errorf("the refused NIC was stored: %w", err)
+		}
+
+		return nil
+	})
+}
+
+// onlyOperation is the name of the one operation the calls on p left.
+func onlyOperation(t *testing.T, p *gcp.Provider) string {
+	t.Helper()
+
+	ops, err := p.Operations.ListOperations(t.Context(), "projects/p", opdriver.Filter{ParentPrefix: true})
+	if err != nil || len(ops) != 1 {
+		t.Fatalf("operations = %+v, %v; want one", ops, err)
+	}
+
+	return ops[0].Name
+}
+
+// TestIPAMMetricsFromLibrary reads the AWS/IPAM metrics through the driver,
+// without a wire server, and puts an alarm on one.
+func TestIPAMMetricsFromLibrary(t *testing.T) {
+	ctx := t.Context()
+	clock := config.NewFakeClock(time.Date(2026, time.March, 4, 12, 0, 30, 0, time.UTC))
+	p := NewAWS(config.WithClock(clock))
+
+	v, err := p.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatalf("CreateVPC: %v", err)
+	}
+
+	if _, err := p.VPC.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.0.0/17"}); err != nil {
+		t.Fatalf("CreateSubnet: %v", err)
+	}
+
+	if _, err := p.VPC.CreateIpam(ctx, netdriver.IpamConfig{}); err != nil {
+		t.Fatalf("CreateIpam: %v", err)
+	}
+
+	names, err := p.CloudWatch.ListMetrics(ctx, netdriver.IpamMetricNamespace)
+	if err != nil {
+		t.Fatalf("ListMetrics: %v", err)
+	}
+
+	if !slices.Contains(names, "VpcIPUsage") || !slices.Contains(names, "TotalActiveIpCount") {
+		t.Errorf("ListMetrics = %v, want VpcIPUsage and TotalActiveIpCount", names)
+	}
+
+	dims := map[string]string{"VpcID": v.ID, "AddressFamily": "IPv4", "Region": "us-east-1"}
+
+	res, err := p.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		StartTime: clock.Now().Add(-time.Hour), EndTime: clock.Now(), Period: 60, Stat: "Average",
+	})
+	if err != nil {
+		t.Fatalf("GetMetricData: %v", err)
+	}
+
+	if len(res.Values) != 1 || res.Values[0] != 50 || res.Unit != "Percent" {
+		t.Errorf("GetMetricData = %+v, want one datapoint of 50 Percent", res)
+	}
+
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "vpc-full", Namespace: netdriver.IpamMetricNamespace, MetricName: "VpcIPUsage", Dimensions: dims,
+		ComparisonOperator: "GreaterThanThreshold", Threshold: 40, Period: 60, EvaluationPeriods: 2, Stat: "Average",
+	}); err != nil {
+		t.Fatalf("CreateAlarm: %v", err)
+	}
+
+	alarms, err := p.CloudWatch.DescribeAlarms(ctx, []string{"vpc-full"})
+	if err != nil || len(alarms) != 1 || alarms[0].State != "ALARM" {
+		t.Errorf("DescribeAlarms = %+v, %v, want vpc-full in ALARM", alarms, err)
+	}
+}
+
+func TestAzureCostQueryFromLibrary(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure(config.WithClock(config.NewFakeClock(time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC))))
+
+	if _, err := p.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
+		InstanceType: "Standard_D2s_v3", OSType: "Linux",
+	}, 1); err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	res, err := p.CostManagement.QueryUsage(ctx, "/subscriptions/"+p.SubscriptionID, &costdriver.QueryDefinition{
+		Granularity: "Daily", Grouping: []costdriver.Grouping{{Type: "Dimension", Name: "ServiceName"}},
+	})
+	if err != nil {
+		t.Fatalf("QueryUsage: %v", err)
+	}
+
+	if len(res.Rows) != 4 || res.Rows[3][1] != "Virtual Machines" || res.Rows[3][2] != 20260304 {
+		t.Errorf("rows = %v, want one Virtual Machines row for each day up to 2026-03-04", res.Rows)
+	}
+}
+
+// A library user who deletes a resource group loses what is in it, as over
+// HTTP, and nothing of another group.
+func TestAzureResourceGroupCascade(t *testing.T) {
+	ctx := context.Background()
+	p := NewAzure()
+
+	for _, rg := range []string{"rg-gone", "rg-kept"} {
+		p.ResourceGroups.Put(p.SubscriptionID, rg, map[string]any{"location": "eastus"})
+
+		if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, rg, "cascade.test", pddriver.PrivateZone{Location: "global"}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{
+			CIDRBlock: "10.0.0.0/16", Tags: map[string]string{"cloudemu:azureVNetResourceGroup": rg},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := p.ResourceGroups.DeleteResourceGroup(ctx, p.SubscriptionID, "rg-gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.PrivateDNS.GetPrivateZone(ctx, "rg-gone", "cascade.test"); !cerrors.IsNotFound(err) {
+		t.Errorf("zone of the deleted group: %v, want NotFound", err)
+	}
+
+	if _, err := p.PrivateDNS.GetPrivateZone(ctx, "rg-kept", "cascade.test"); err != nil {
+		t.Errorf("zone of the other group: %v", err)
+	}
+
+	vnets, err := p.VNet.DescribeVPCs(ctx, nil)
+	if err != nil || len(vnets) != 1 || vnets[0].Tags["cloudemu:azureVNetResourceGroup"] != "rg-kept" {
+		t.Errorf("networks after the delete = %+v, %v; want the one of rg-kept", vnets, err)
+	}
+}
+
+// A library user who deletes a resource loses what other services kept on it, as
+// over HTTP: its tags at scope, locks, diagnostic settings and event
+// subscriptions.
+func TestAzureDeleteRemovesExtensions(t *testing.T) {
+	const rg, zone = "rg-ext", "ext.test"
+
+	ctx := context.Background()
+	p := NewAzure()
+	group := "/subscriptions/" + p.SubscriptionID + "/resourceGroups/" + rg
+	id := group + "/providers/Microsoft.Network/privateDnsZones/" + zone
+	workspace := group + "/providers/Microsoft.OperationalInsights/workspaces/w"
+
+	p.ResourceGroups.Put(p.SubscriptionID, rg, map[string]any{"location": "eastus"})
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, rg, zone, pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.ScopeTags.Set(id, map[string]string{"team": "a"})
+	p.PropertyOverlay.Capture(id, map[string]any{"extra": "x"})
+
+	if _, _, err := p.ManagementLocks.CreateOrUpdateLock(ctx, lockdriver.Lock{Scope: id, Name: "l", Level: "CanNotDelete"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.Insights.CreateOrUpdateDiagnosticSetting(ctx, id, "d", map[string]any{"workspaceId": workspace}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.PrivateDNS.DeletePrivateZone(ctx, rg, zone); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := p.ScopeTags.Get(id); len(got) != 0 {
+		t.Errorf("tags at the deleted zone = %v", got)
+	}
+
+	if got := p.PropertyOverlay.Lookup(id); got != nil {
+		t.Errorf("properties of the deleted zone = %v", got)
+	}
+
+	if got, err := p.ManagementLocks.ListLocksAtScope(ctx, id); err != nil || len(got) != 0 {
+		t.Errorf("locks on the deleted zone = %v, %v", got, err)
+	}
+
+	if got, err := p.Insights.ListDiagnosticSettings(ctx, id); err != nil || len(got) != 0 {
+		t.Errorf("diagnostic settings of the deleted zone = %v, %v", got, err)
+	}
+}
+
+// TestAzureMoveResources: a library user moves a storage account to another
+// resource group. Its tags, locks, settings and properties follow it, and a
+// resource whose type cannot move is refused.
+func TestAzureMoveResources(t *testing.T) {
+	const account = "libmove1"
+
+	ctx := context.Background()
+	p := NewAzure()
+	root := "/subscriptions/" + p.SubscriptionID + "/resourceGroups/"
+	was := root + "rg-from/providers/Microsoft.Storage/storageAccounts/" + account
+	now := root + "rg-into/providers/Microsoft.Storage/storageAccounts/" + account
+
+	for _, g := range []string{"rg-from", "rg-into"} {
+		p.ResourceGroups.Put(p.SubscriptionID, g, map[string]any{"location": "eastus"})
+	}
+
+	if _, err := p.BlobStorage.CreateStorageAccount(ctx, storagedriver.StorageAccountRef{
+		Name: account, Subscription: p.SubscriptionID, ResourceGroup: "rg-from",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	p.ScopeTags.Set(was, map[string]string{"team": "a"})
+	p.PropertyOverlay.Capture(was, map[string]any{"extra": "x"})
+
+	if _, _, err := p.ManagementLocks.CreateOrUpdateLock(ctx, lockdriver.Lock{Scope: was, Name: "l", Level: "CanNotDelete"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, "rg-from", "stay.test", pddriver.PrivateZone{Location: "global"}); err != nil {
+		t.Fatal(err)
+	}
+
+	zone := root + "rg-from/providers/Microsoft.Network/privateDnsZones/stay.test"
+	if err := p.ResourceGroups.Move(ctx, p.SubscriptionID, "rg-from", root+"rg-into", []string{was, zone}, false); !cerrors.IsFailedPrecondition(err) {
+		t.Errorf("move of a private zone = %v, want FailedPrecondition", err)
+	}
+
+	for _, validateOnly := range []bool{true, false} {
+		if err := p.ResourceGroups.Move(ctx, p.SubscriptionID, "rg-from", root+"rg-into", []string{was}, validateOnly); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := p.BlobStorage.GetStorageAccount(ctx, account)
+	if err != nil || got.ResourceGroup != "rg-into" {
+		t.Errorf("account after the move = %+v, %v", got, err)
+	}
+
+	if tags := p.ScopeTags.Get(now); tags["team"] != "a" || len(p.ScopeTags.Get(was)) != 0 {
+		t.Errorf("tags after the move = %v, at the old id %v", tags, p.ScopeTags.Get(was))
+	}
+
+	if props := p.PropertyOverlay.Lookup(now); props["extra"] != "x" {
+		t.Errorf("properties after the move = %v", props)
+	}
+
+	if locks, err := p.ManagementLocks.ListLocksAtScope(ctx, now); err != nil || len(locks) != 1 {
+		t.Errorf("locks after the move = %v, %v", locks, err)
+	}
+}
+
+// A library user who names a subscription that does not exist gets ARM's
+// error, as over HTTP.
+func TestAzureUnknownSubscriptionRejected(t *testing.T) {
+	servetest.Expect(t, nil, "resource group in an unknown subscription", func() error {
+		_, err := NewAzure().ResourceGroups.CreateOrUpdateResourceGroup(context.Background(),
+			"unknown-subscription", "rg", map[string]any{"location": "eastus"})
+		if err == nil {
+			return errors.New("the group was created")
+		}
+
+		if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != "SubscriptionNotFound" {
+			return fmt.Errorf("got %w, want SubscriptionNotFound", err)
+		}
+
+		return nil
+	})
+}
+
+// A library user who names a project that does not exist gets an error, as over
+// HTTP.
+func TestGCPUnknownProjectRejected(t *testing.T) {
+	servetest.Expect(t, nil, "topic in an unknown project", func() error {
+		_, err := NewGCP().PubSub.CreateQueue(scope.WithProject(context.Background(), "nope-project"), mqdriver.QueueConfig{Name: "t"})
+		if err == nil {
+			return errors.New("the topic was created")
+		}
+
+		if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != "ProjectNotFound" {
+			return fmt.Errorf("got %w, want ProjectNotFound", err)
+		}
+
+		return nil
+	})
+}

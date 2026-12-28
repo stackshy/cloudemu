@@ -1,6 +1,6 @@
 // Package redshift provides an in-memory mock of AWS Redshift. It implements
 // relationaldb/driver.RelationalDB so the same backend serves both the
-// portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// typed Go API and the SDK-compat HTTP layer.
 //
 // Redshift's primary unit is the cluster. There is no separate "instance"
 // resource. Instance-level operations therefore return InvalidArgument with a
@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -110,12 +111,20 @@ type Subnet struct {
 type Mock struct {
 	mu sync.RWMutex
 
+	// engineOps holds a cluster while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
+
 	clusters         *memstore.Store[rdbdriver.Cluster]
 	clusterSnapshots *memstore.Store[rdbdriver.ClusterSnapshot]
 	parameterGroups  *memstore.Store[ParameterGroup]
 	subnetGroups     *memstore.Store[SubnetGroup]
 	eventSubs        *memstore.Store[EventSubscription]
 	tagsByARN        map[string]map[string]string // ResourceName (ARN) -> tags
+
+	// engineDatabases holds what a cluster's real database was made with, by
+	// cluster id, to make it again after a restore.
+	engineDatabases *memstore.Store[engineDatabase]
 
 	// clusterSettle overlays a transient creating/modifying window (keyed by
 	// cluster id) over a cluster's stored "available" state so create/modify report
@@ -138,6 +147,7 @@ func New(opts *config.Options) *Mock {
 		parameterGroups:  memstore.New[ParameterGroup](),
 		subnetGroups:     memstore.New[SubnetGroup](),
 		eventSubs:        memstore.New[EventSubscription](),
+		engineDatabases:  memstore.New[engineDatabase](),
 		clusterSettle:    settle.NewSet(),
 		opts:             opts,
 	}
@@ -192,34 +202,53 @@ func (m *Mock) ModifyClusterParameterGroup(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
+	return m.editParameterGroup(name, func(pg *ParameterGroup) error {
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
+
+		// Validate every parameter before applying any, so a bad entry never
+		// leaves earlier ones half-applied.
+		for i := range params {
+			if _, known := pg.Parameters[params[i].Name]; !known {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"could not find parameter with name: %s", params[i].Name)
+			}
+		}
+
+		for i := range params {
+			cur := pg.Parameters[params[i].Name]
+			cur.Value = params[i].Value
+			cur.Source = "user"
+			pg.Parameters[params[i].Name] = cur
+		}
+
+		return nil
+	})
+}
+
+// editParameterGroup runs fn on a clone of the named group under the store's
+// lock, stores the clone when fn succeeds and returns it. The caller holds
+// m.mu.
+func (m *Mock) editParameterGroup(name string, fn func(*ParameterGroup) error) (*ParameterGroup, error) {
+	var out ParameterGroup
+
+	found, err := m.parameterGroups.Mutate(name, func(pg *ParameterGroup) error {
+		if err := fn(pg); err != nil {
+			return err
+		}
+
+		out = pg.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
 	}
 
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
+	if err != nil {
+		return nil, err
 	}
-
-	// Validate every parameter before applying any, so a bad entry never leaves
-	// earlier ones half-applied.
-	for i := range params {
-		if _, known := pg.Parameters[params[i].Name]; !known {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"could not find parameter with name: %s", params[i].Name)
-		}
-	}
-
-	for i := range params {
-		cur := pg.Parameters[params[i].Name]
-		cur.Value = params[i].Value
-		cur.Source = "user"
-		pg.Parameters[params[i].Name] = cur
-	}
-
-	m.parameterGroups.Set(name, pg)
-
-	out := pg
 
 	return &out, nil
 }
@@ -262,37 +291,27 @@ func (m *Mock) ResetClusterParameterGroup(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
-	}
-
 	defaults := defaultRedshiftParameters()
 
-	if resetAll {
-		pg.Parameters = defaults
-		m.parameterGroups.Set(name, pg)
+	return m.editParameterGroup(name, func(pg *ParameterGroup) error {
+		if resetAll {
+			pg.Parameters = defaults
 
-		out := pg
-
-		return &out, nil
-	}
-
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
-	}
-
-	for _, n := range paramNames {
-		if def, known := defaults[n]; known {
-			pg.Parameters[n] = def
+			return nil
 		}
-	}
 
-	m.parameterGroups.Set(name, pg)
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
 
-	out := pg
+		for _, n := range paramNames {
+			if def, known := defaults[n]; known {
+				pg.Parameters[n] = def
+			}
+		}
 
-	return &out, nil
+		return nil
+	})
 }
 
 // DescribeClusterParameterGroups returns the named parameter groups, or all of
@@ -550,6 +569,9 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, cfg.ID)
+	defer release()
+
 	cluster, err := m.reserveCluster(cfg)
 	if err != nil {
 		return nil, err
@@ -567,6 +589,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		m.finalizeCluster(cluster.ID, cluster.Endpoint, cluster.Port)
 	}
 
+	release()
 	m.emitClusterMetrics(cfg.ID, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 
@@ -742,6 +765,8 @@ func (m *Mock) provisionEngine(ctx context.Context, cluster *rdbdriver.Cluster, 
 		return err
 	}
 
+	m.engineDatabases.Set(cfg.ID, engineDatabase{Name: dbName, Password: cfg.MasterUserPassword})
+
 	if shared.Endpoint != "" {
 		cluster.Endpoint = shared.Endpoint
 		cluster.Port = shared.Port
@@ -785,6 +810,48 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdbdriver.Cl
 	return out, nil
 }
 
+// rotatePassword sets a new master password on the real database backing the
+// cluster, if any, after validation and before anything is stored, so a failed
+// rotation leaves the cluster row untouched. The caller holds the cluster's
+// engine key and not mu: the engine can take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id string, input *rdbdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
+		return nil
+	}
+
+	cluster, err := m.checkModify(id, input)
+	if err != nil {
+		return err
+	}
+
+	inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.engineDatabases.Update(id, func(db engineDatabase) engineDatabase {
+		db.Password = input.MasterUserPassword
+
+		return db
+	})
+
+	return nil
+}
+
+// checkModify returns the cluster input may be applied to.
+func (m *Mock) checkModify(id string, input *rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, ok := m.clusters.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
+	}
+
+	return &cluster, m.validateModifyIdentity(&cluster, input)
+}
+
 // ModifyCluster applies only the fields present in input, preserving every
 // attribute the request omitted (a field-level merge matching real Redshift
 // ModifyCluster semantics).
@@ -794,6 +861,13 @@ func (m *Mock) ModifyCluster(
 	ctx context.Context, id string, input rdbdriver.ModifyInstanceInput,
 ) (*rdbdriver.Cluster, error) {
 	if err := validateTags(nil, input.Tags); err != nil {
+		return nil, err
+	}
+
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.rotatePassword(ctx, id, &input); err != nil {
 		return nil, err
 	}
 
@@ -807,16 +881,6 @@ func (m *Mock) ModifyCluster(
 
 	if err := m.validateModifyIdentity(&cluster, &input); err != nil {
 		return nil, err
-	}
-
-	// Rotate the master password on the backing engine (if one is wired) after validation
-	// and before persisting anything else, so a failed rotation leaves the cluster row
-	// untouched.
-	if input.MasterUserPassword != "" {
-		inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
-		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
 	}
 
 	applyClusterModify(&cluster, &input)
@@ -934,43 +998,26 @@ func applyResize(cluster *rdbdriver.Cluster, input *rdbdriver.ModifyInstanceInpu
 // DeleteCluster removes a cluster and tears down the real database backing it,
 // if any. The engine Deprovision runs WITHOUT the provider lock held.
 func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
-	// No engine wired in: remove the row under a single lock, as before.
-	if m.opts.DatabaseEngine == nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
-		cluster, ok := m.clusters.Get(id)
-		if !ok {
-			return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
-		}
-
-		m.clusters.Delete(id)
-		delete(m.tagsByARN, cluster.ARN)
-		m.clusterSettle.Clear(id)
-
-		return nil
-	}
-
-	// Capture the engine family under the lock, deprovision the real database
-	// WITHOUT it, then remove the row under a re-acquired lock.
 	m.mu.Lock()
-	cluster, ok := m.clusters.Get(id)
-	m.mu.Unlock()
 
+	cluster, ok := m.clusters.Get(id)
 	if !ok {
+		m.mu.Unlock()
+
 		return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
 	}
 
-	inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.clusters.Delete(id)
+	m.engineDatabases.Delete(id)
 	delete(m.tagsByARN, cluster.ARN)
 	m.clusterSettle.Clear(id)
+	m.mu.Unlock()
+
+	inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }
@@ -1122,6 +1169,8 @@ func (*Mock) RestoreInstanceFromSnapshot(
 }
 
 // CreateClusterSnapshot snapshots a Redshift cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	_ context.Context, cfg rdbdriver.ClusterSnapshotConfig,
 ) (*rdbdriver.ClusterSnapshot, error) {
@@ -1317,7 +1366,8 @@ func resolveKMSKeyID(encrypted bool, kmsKeyID string) string {
 // restoredKMSKeyID picks the encryption key for a cluster restored from a
 // snapshot: an unencrypted snapshot yields no key; a RestoreFromClusterSnapshot
 // KmsKeyId override wins; otherwise the restored cluster inherits the snapshot's
-// key (falling back to the account default if the snapshot predates key capture).
+// key, or the account default when the snapshot names none (a cluster that
+// ModifyCluster encrypted carries no key).
 func restoredKMSKeyID(encrypted bool, snapKmsKeyID, overrideKmsKeyID string) string {
 	if !encrypted {
 		return ""

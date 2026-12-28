@@ -981,7 +981,7 @@ func TestMalwareScanResourceTypeFromARN(t *testing.T) {
 	}
 }
 
-func TestTagResourceConcurrentNoLostUpdate(t *testing.T) {
+func TestConcurrentTagResourceNoLostUpdate(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 	id := mustDetector(t, m)

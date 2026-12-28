@@ -219,7 +219,7 @@ func TestApplyLifecycleNumNewerVersions(t *testing.T) {
 
 	bkt, ok := m.buckets.Get(bucket)
 	require.True(t, ok)
-	require.Len(t, bkt.versions["obj"], 3, "three archived generations before pruning")
+	require.Len(t, archived(bkt, "obj"), 3, "three archived generations before pruning")
 
 	// Delete noncurrent versions with >=2 newer versions (including live).
 	doc := marshalLifecycle(t, gcsLifecycleRule{
@@ -233,7 +233,7 @@ func TestApplyLifecycleNumNewerVersions(t *testing.T) {
 	assert.Len(t, deleted, 2, "the two oldest noncurrent versions have >=2 newer versions")
 
 	// Exactly one noncurrent version survives (the newest, with 1 newer).
-	require.Len(t, bkt.versions["obj"], 1)
+	require.Len(t, archived(bkt, "obj"), 1)
 
 	// Live object is untouched.
 	live, err := m.GetObject(ctx, bucket, "obj")
@@ -276,7 +276,7 @@ func TestApplyLifecycleNoncurrentTimeConservative(t *testing.T) {
 
 			bkt, ok := m.buckets.Get(bucket)
 			require.True(t, ok)
-			require.Len(t, bkt.versions["obj"], 1)
+			require.Len(t, archived(bkt, "obj"), 1)
 
 			doc := marshalLifecycle(t, gcsLifecycleRule{
 				Action:    gcsLifecycleAction{Type: "Delete"},
@@ -288,7 +288,7 @@ func TestApplyLifecycleNoncurrentTimeConservative(t *testing.T) {
 			deleted, err := m.ApplyLifecycleGCS(ctx, bucket)
 			require.NoError(t, err)
 			assert.Empty(t, deleted, "noncurrent-time-only rule must not delete any version")
-			assert.Len(t, bkt.versions["obj"], 1, "noncurrent version must survive")
+			assert.Len(t, archived(bkt, "obj"), 1, "noncurrent version must survive")
 
 			// The condition still round-trips verbatim.
 			got, present, err := m.GetLifecycleGCS(ctx, bucket)
@@ -313,4 +313,11 @@ func TestApplyLifecycleNoConfig(t *testing.T) {
 
 	_, err = m.ApplyLifecycleGCS(ctx, "no-such-bucket")
 	requireCode(t, err, cerrors.NotFound)
+}
+
+// archived returns the noncurrent generations of key.
+func archived(bkt *bucketMeta, key string) []*gcsObject {
+	chain, _ := bkt.versions.Get(key)
+
+	return chain
 }

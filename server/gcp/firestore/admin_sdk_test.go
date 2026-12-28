@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -22,7 +23,7 @@ import (
 func newAdminTestServer(t *testing.T) (*httptest.Server, *admin.FirestoreAdminClient) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "rp"))
 	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
 
 	ts := httptest.NewServer(srv)
@@ -226,7 +227,7 @@ func TestSDKFirestoreAdminVersionRetention(t *testing.T) {
 // TestSDKFirestoreAdminAndDataPlaneCoexist proves the routing disambiguation:
 // admin database ops and data-plane document ops both work on the SAME server.
 func TestSDKFirestoreAdminAndDataPlaneCoexist(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "rp"))
 
 	ctx := context.Background()
 	// Data-plane driver needs the table pre-declared (mirrors the doc-id key).

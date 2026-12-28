@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveSearch serves the loggingsearch plane: SearchLogs.
@@ -40,7 +40,7 @@ func (h *Handler) serveSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.extras.SearchLogs(r.Context(), logprovider.SearchRequest{
+	result, err := h.extras.SearchLogs(r.Context(), logdriver.OCILogSearchRequest{
 		Query:           req.SearchQuery,
 		TimeStart:       start,
 		TimeEnd:         end,
@@ -60,7 +60,7 @@ func (h *Handler) serveSearch(w http.ResponseWriter, r *http.Request) {
 	ocirest.WriteJSON(w, r, http.StatusOK, toSearchResponse(result))
 }
 
-func toSearchResponse(result *logprovider.SearchResult) searchLogsResponse {
+func toSearchResponse(result *logdriver.OCILogSearchResult) searchLogsResponse {
 	out := searchLogsResponse{
 		Results: make([]searchResult, 0, len(result.Entries)),
 		Fields:  make([]fieldInfo, 0, len(result.Fields)),
@@ -83,7 +83,7 @@ func toSearchResponse(result *logprovider.SearchResult) searchLogsResponse {
 	return out
 }
 
-func toSearchResult(e *logprovider.SearchEntry) searchResult {
+func toSearchResult(e *logdriver.OCILogSearchEntry) searchResult {
 	return searchResult{Data: searchResultData{
 		Datetime: e.Time.UnixMilli(),
 		LogContent: logContent{

@@ -104,9 +104,6 @@ func detailedMetrics(st *driver.Stage) bool {
 }
 
 func apiCors(ad *apiData) *driver.Cors {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	return copyCors(ad.api.CorsConfiguration)
 }
 
@@ -117,9 +114,6 @@ func preflightResponse(c *driver.Cors, in *driver.InvokeInput) *driver.InvokeOut
 // resolveTarget selects the stage and route under the API's read lock. A nil
 // target with a response means the request ended before the integration.
 func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.InvokeOutput) {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	notFound := messageResponse(http.StatusNotFound, "Not Found")
 
 	st, stageName, path := pickStage(ad.stages, in)
@@ -152,24 +146,18 @@ func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.Invoke
 		}
 	}
 
-	t.authorizer = frozenAuthorizer(ad, rec, match.route.AuthorizerID)
+	t.authorizer = frozenAuthorizer(rec, match.route.AuthorizerID)
 
 	return t, nil
 }
 
-// frozenAuthorizer returns the authorizer as the stage's deployment captured it;
-// a deployment that predates authorizer capture falls back to the live one.
-func frozenAuthorizer(ad *apiData, rec *deploymentRecord, id string) *driver.Authorizer {
+// frozenAuthorizer returns the authorizer as the stage's deployment captured it.
+func frozenAuthorizer(rec *deploymentRecord, id string) *driver.Authorizer {
 	if id == "" {
 		return nil
 	}
 
-	src := rec.Authorizers
-	if src == nil {
-		src = ad.authorizers
-	}
-
-	if az, ok := src[id]; ok {
+	if az, ok := rec.Authorizers[id]; ok {
 		cp := copyAuthorizer(az)
 
 		return &cp

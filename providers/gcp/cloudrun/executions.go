@@ -111,15 +111,25 @@ func nameTasks(exec *driver.Execution) {
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
+//
+//cloudemu:operation lro
 func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Execution, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	var out *driver.Execution
 
-	exec, ok := m.executions.Get(lastSegment(name))
-	if !ok {
+	found, _ := m.executions.Mutate(lastSegment(name), func(p **driver.Execution) error {
+		m.cancelTasks(*p)
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
+	return out, nil
+}
+
+func (m *Mock) cancelTasks(exec *driver.Execution) {
 	canceled := 0
 
 	for i := range exec.Tasks {
@@ -129,19 +139,21 @@ func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Executio
 		}
 	}
 
-	if canceled > 0 {
-		exec.CancelledCount += canceled
-		exec.RunningCount = 0
-		exec.Conditions = []driver.Condition{{
-			Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
-		}}
-		exec.CompletionTime = m.opts.Clock.Now()
+	if canceled == 0 {
+		return
 	}
 
-	return cloneExecution(exec), nil
+	exec.CancelledCount += canceled
+	exec.RunningCount = 0
+	exec.Conditions = []driver.Condition{{
+		Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
+	}}
+	exec.CompletionTime = m.opts.Clock.Now()
 }
 
 // DeleteExecution removes an execution and returns the removed value.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteExecution(_ context.Context, name string) (*driver.Execution, error) {
 	id := lastSegment(name)
 
@@ -155,7 +167,7 @@ func (m *Mock) DeleteExecution(_ context.Context, name string) (*driver.Executio
 
 	m.executions.Delete(id)
 
-	return cloneExecution(exec), nil
+	return exec.Clone(), nil
 }
 
 // ListTasks returns the tasks of the named execution in index order.
@@ -170,7 +182,7 @@ func (m *Mock) ListTasks(_ context.Context, executionName string) ([]driver.Task
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
-	return cloneExecution(exec).Tasks, nil
+	return exec.Clone().Tasks, nil
 }
 
 // GetTask returns a task by id ({execution}-{index}) or resource name.
@@ -195,5 +207,5 @@ func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "task %q not found", id)
 	}
 
-	return &cloneExecution(exec).Tasks[idx], nil
+	return &exec.Clone().Tasks[idx], nil
 }

@@ -2,11 +2,14 @@ package s3
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // subLocation is the ?location sub-resource key (GetBucketLocation).
@@ -55,14 +58,14 @@ const transitionDefaultMinimumObjectSizeDefault = "all_storage_classes_128K"
 //
 //nolint:gochecknoglobals // static lookup table
 var notConfiguredErr = map[string]string{
-	"policy":            "NoSuchBucketPolicy",
-	"cors":              "NoSuchCORSConfiguration",
-	"website":           "NoSuchWebsiteConfiguration",
-	subLifecycle:        "NoSuchLifecycleConfiguration",
-	"replication":       "ReplicationConfigurationNotFoundError",
-	"object-lock":       "ObjectLockConfigurationNotFoundError",
-	"publicAccessBlock": "NoSuchPublicAccessBlockConfiguration",
-	"ownershipControls": "OwnershipControlsNotFoundError",
+	subPolicy:            codeNoSuchBucketPolicy,
+	subCORS:              codeNoSuchCORSConfiguration,
+	subWebsite:           codeNoSuchWebsiteConfiguration,
+	subLifecycle:         codeNoSuchLifecycleConfiguration,
+	subReplication:       codeReplicationConfigurationNotFound,
+	subObjectLock:        codeObjectLockConfigurationNotFound,
+	subPublicAccessBlock: codeNoSuchPublicAccessBlock,
+	subOwnershipControls: codeOwnershipControlsNotFound,
 }
 
 // subEncryption is the ?encryption sub-resource key (Get/PutBucketEncryption).
@@ -138,7 +141,7 @@ func (h *Handler) putBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigBody))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not read request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not read request body"))
 		return
 	}
 
@@ -193,8 +196,7 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 	// (CreateBucketConfiguration.LocationConstraint); us-east-1 is the empty
 	// constraint. It is derived from bucket state, never a stored document.
 	if sub == subLocation {
-		if !h.bucketExists(r.Context(), bucket) {
-			writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
+		if !h.requireBucket(w, r, bucket) {
 			return
 		}
 
@@ -208,25 +210,60 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 		return
 	}
 
-	if h.rawConfig != nil {
-		if body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub); err == nil {
-			if sub == subLifecycle {
-				w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
-			}
-
-			writeRawBucketConfig(w, sub, body)
-
-			return
+	if h.rawConfig == nil {
+		if h.requireBucket(w, r, bucket) {
+			writeConfigDefault(w, sub)
 		}
+
+		return
 	}
 
-	writeConfigDefault(w, sub)
+	body, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, sub)
+
+	switch {
+	case errors.Is(err, driver.ErrNoBucketConfig):
+		writeConfigDefault(w, sub)
+	case err != nil:
+		writeErr(w, err)
+	default:
+		if sub == subLifecycle {
+			w.Header().Set(transitionDefaultMinimumObjectSizeHeader, h.lifecycleTransitionMinSize(r, bucket))
+		}
+
+		writeRawBucketConfig(w, sub, body)
+	}
+}
+
+// requireBucket answers 404 NoSuchBucket and returns false when the bucket does
+// not exist.
+func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) bool {
+	if h.bucketExists(r.Context(), bucket) {
+		return true
+	}
+
+	writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchBucket", "The specified bucket does not exist"))
+
+	return false
+}
+
+// getBucketACL answers GetBucketAcl with the canned ACL.
+func (h *Handler) getBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if h.requireBucket(w, r, bucket) {
+		writeCannedACL(w)
+	}
+}
+
+// putBucketACL accepts PutBucketAcl as a no-op.
+func (h *Handler) putBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
+	if h.requireBucket(w, r, bucket) {
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // lifecycleTransitionMinSize returns the TransitionDefaultMinimumObjectSize
 // value stored alongside the bucket's lifecycle document, falling back to the
-// real-S3 default for a general purpose bucket when none was ever recorded
-// (e.g. a document written before this side-channel existed).
+// real-S3 default for a general purpose bucket when none was recorded (a
+// document stored through the driver's PutBucketConfig, which has no header).
 func (h *Handler) lifecycleTransitionMinSize(r *http.Request, bucket string) string {
 	stored, err := h.rawConfig.GetBucketConfig(r.Context(), bucket, transitionDefaultMinimumObjectSizeKey)
 	if err != nil {
@@ -264,7 +301,7 @@ func writeConfigDefault(w http.ResponseWriter, sub string) {
 	}
 
 	if code, ok := notConfiguredErr[sub]; ok {
-		writeError(w, http.StatusNotFound, code, "The "+sub+" configuration does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, code, "The "+sub+" configuration does not exist"))
 		return
 	}
 

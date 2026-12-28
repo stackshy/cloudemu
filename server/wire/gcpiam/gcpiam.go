@@ -5,12 +5,12 @@
 package gcpiam
 
 import (
-	"errors"
+	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // The google.iam.v1 resource verbs.
@@ -20,13 +20,9 @@ const (
 	VerbTest = "testIamPermissions"
 )
 
-// Store keeps resource policies keyed by full resource name.
-// providers/gcp/resourceiam.Mock implements it.
-type Store interface {
-	Get(name string) resourceiam.Policy
-	Set(name string, p resourceiam.Policy, updateMask string) (resourceiam.Policy, error)
-	Delete(name string)
-}
+// Store is the resource IAM driver a handler hands to this package, which
+// answers the IAM verbs of the handler's own resources from it.
+type Store = driver.ResourceIAM
 
 // IsVerb reports whether s is one of the IAM resource verbs.
 func IsVerb(s string) bool {
@@ -50,11 +46,11 @@ func SplitVerb(seg string) (resource, verb string) {
 }
 
 type setRequest struct {
-	Policy     *resourceiam.Policy `json:"policy"`
-	UpdateMask string              `json:"updateMask"`
+	Policy     *driver.Policy `json:"policy"`
+	UpdateMask string         `json:"updateMask"`
 	// Bindings and Etag are compute's legacy top-level request fields.
-	Bindings []resourceiam.Binding `json:"bindings"`
-	Etag     string                `json:"etag"`
+	Bindings []driver.Binding `json:"bindings"`
+	Etag     string           `json:"etag"`
 }
 
 type permissions struct {
@@ -70,22 +66,42 @@ func Serve(w http.ResponseWriter, r *http.Request, verb, name string, s Store) {
 		return
 	}
 
+	if s == nil {
+		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "no resource IAM driver is configured")
+		return
+	}
+
 	switch verb {
 	case VerbGet:
-		gcprest.WriteJSON(w, http.StatusOK, s.Get(name))
-	case VerbSet:
-		setPolicy(w, r, name, s)
-	case VerbTest:
-		var req permissions
-		if !gcprest.DecodeJSON(w, r, &req) {
+		pol, err := s.GetIamPolicy(r.Context(), name)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		// IAM is not enforced, so the caller holds every permission it asks about.
-		gcprest.WriteJSON(w, http.StatusOK, req)
+		gcprest.WriteJSON(w, http.StatusOK, pol)
+	case VerbSet:
+		setPolicy(w, r, name, s)
+	case VerbTest:
+		testPermissions(w, r, name, s)
 	default:
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown IAM verb "+verb)
 	}
+}
+
+func testPermissions(w http.ResponseWriter, r *http.Request, name string, s Store) {
+	var req permissions
+	if !gcprest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	held, err := s.TestIamPermissions(r.Context(), name, req.Permissions)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, permissions{Permissions: held})
 }
 
 func setPolicy(w http.ResponseWriter, r *http.Request, name string, s Store) {
@@ -94,29 +110,26 @@ func setPolicy(w http.ResponseWriter, r *http.Request, name string, s Store) {
 		return
 	}
 
-	pol := resourceiam.Policy{Bindings: req.Bindings, Etag: req.Etag}
+	pol := driver.Policy{Bindings: req.Bindings, Etag: req.Etag}
 	if req.Policy != nil {
 		pol = *req.Policy
 	}
 
-	out, err := s.Set(name, pol, req.UpdateMask)
+	out, err := s.SetIamPolicy(r.Context(), name, pol, req.UpdateMask)
 	if err != nil {
-		WriteErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, out)
 }
 
-// WriteErr writes a setIamPolicy failure: a stale etag (resourceiam.ErrAborted)
-// is the real 409 ABORTED, anything else maps through gcprest.WriteCErr.
-func WriteErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, resourceiam.ErrAborted) {
-		gcprest.WriteError(w, http.StatusConflict, "aborted", err.Error())
-		return
+// DeletePolicies drops the policies of a resource the handler just deleted, and
+// of everything below it. A server without a resource IAM driver keeps none.
+func DeletePolicies(ctx context.Context, s Store, name string) {
+	if s != nil {
+		s.DeleteIamPolicies(ctx, name)
 	}
-
-	gcprest.WriteCErr(w, err)
 }
 
 // ComputeName returns the full resource name of the compute resource rp

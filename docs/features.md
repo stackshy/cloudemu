@@ -316,78 +316,76 @@ The same cost model is served through each provider's native billing APIs, so re
 
 ---
 
-## 8. Portable API Cross-Cutting Concerns
+## 8. Interceptors: Recording, Metrics, Rate Limiting, Error Injection
 
-The portable API layer can wrap every driver operation with five optional behaviors. You turn them on per service instance with functional options.
+An interceptor sees every driver call of a provider, whether it comes from Go or from an SDK behind the wire server. Pass the ones you want with `config.WithInterceptors`. Their order in the list does not matter: a recorder and a collector see the result the caller gets, injected errors included, and the rate limiter runs before chaos and injection.
+
+Calls between services inside a provider (for example the metrics EC2 pushes to CloudWatch) do not pass through the interceptors.
 
 ### 1. Recording
 
-Records every API call with the service name, operation, input, output, error, and duration. Use it for assertions like "PutObject was called exactly twice."
+`recorder.New(clock)` records every call with its cloud, service, native service, operation, arguments, output, error and duration. Use it for assertions like "PutObject was called exactly twice."
 
 ### 2. Metrics Collection
 
-Records `calls_total` (counter), `call_duration` (histogram), and `errors_total` (counter) for every operation, labeled by service and operation name.
+`metrics.NewCollector(clock)` keeps `calls_total` (counter), `call_duration` (histogram with fixed buckets) and `errors_total` (counter), labeled `cloud`, `service`, `native` and `operation`. It holds one series per label set, however many calls it sees. A query's `Count` is the number of calls, its `Results` the series.
 
 ### 3. Rate Limiting
 
-A token bucket rate limiter. When the bucket is empty, operations return a `Throttled` error without calling the underlying driver.
+`ratelimit.New(rate, burst, clock)` is a token bucket. A request takes one token, however many driver calls it makes; a call made from Go is a request of its own. A request that gets none returns a `Throttled` error without reaching the provider.
 
 ### 4. Error Injection
 
-Inject errors into specific service/operation pairs using one of these policies:
+An `inject.Rule` selects the calls to fail by `Cloud`, `Service` (`storage`), `Native` (`s3`) and `Operation` (the driver method); an empty field matches any. The policy decides which of them fail:
 
-- `Always`: fail every call
-- `NthCall(n)`: fail every Nth call
-- `Probabilistic(p)`: fail with probability p (0.0-1.0)
-- `Countdown(n)`: fail the first n calls, then succeed
+- `Always`: every call
+- `NthCall(n)`: every Nth call
+- `Probabilistic(p)`: a call with probability p (0.0-1.0)
+- `Countdown(n)`: the first n calls
+
+A method that returns no error cannot fail, so it is left alone. For time-bounded outages, latency and throttling see [Chaos](chaos.md).
 
 ### 5. Latency Simulation
 
-Adds a fixed delay to every operation to simulate network latency.
+`config.WithLatency(20*time.Millisecond)` delays every driver call made from Go once, on the provider's clock. With a `config.FakeClock` the wait returns at once.
+
+`cloudemu serve --latency 20ms` delays every request once, over HTTP and gRPC, error answers included; `/_cloudemu` is not delayed. To slow down chosen calls for a while, use [Chaos](chaos.md).
 
 ### Example
 
 ```go
 import (
-    "time"
-    "errors"
-
-    "github.com/stackshy/cloudemu/v2/services/storage"
-    "github.com/stackshy/cloudemu/v2/features/recorder"
+    "github.com/stackshy/cloudemu/v2"
+    "github.com/stackshy/cloudemu/v2/config"
+    cerrors "github.com/stackshy/cloudemu/v2/errors"
+    "github.com/stackshy/cloudemu/v2/features/inject"
     "github.com/stackshy/cloudemu/v2/features/metrics"
     "github.com/stackshy/cloudemu/v2/features/ratelimit"
-    "github.com/stackshy/cloudemu/v2/features/inject"
-    cerrors "github.com/stackshy/cloudemu/v2/errors"
+    "github.com/stackshy/cloudemu/v2/features/recorder"
 )
 
-rec := recorder.New()
-col := metrics.NewCollector()
-lim := ratelimit.New(100, 10, nil) // 100 req/s, burst 10
+clock := config.RealClock{}
+rec := recorder.New(clock)
+col := metrics.NewCollector(clock)
+lim := ratelimit.New(100, 10, clock) // 100 requests a second, burst 10
 inj := inject.NewInjector()
 
+aws := cloudemu.NewAWS(config.WithInterceptors(rec, col, lim, inj))
+
 // Fail every 5th GetObject call with a Throttled error
-inj.Set("storage", "GetObject",
+inj.Set(inject.Rule{Service: "storage", Operation: "GetObject"},
     cerrors.New(cerrors.Throttled, "simulated throttle"),
     inject.NewNthCall(5),
 )
 
-bucket := storage.NewBucket(awsProvider.S3,
-    storage.WithRecorder(rec),
-    storage.WithMetrics(col),
-    storage.WithRateLimiter(lim),
-    storage.WithErrorInjection(inj),
-    storage.WithLatency(5 * time.Millisecond),
-)
-
-// Use bucket normally; all cross-cutting concerns are applied
-bucket.PutObject(ctx, "my-bucket", "key", data, "text/plain", nil)
+aws.S3.PutObject(ctx, "my-bucket", "key", data, "text/plain", nil)
 
 // Assert calls were recorded
 calls := rec.CallsFor("storage", "PutObject")
 count := rec.CallCountFor("storage", "PutObject")
 
 // Check metrics
-allMetrics := col.All()
+total := metrics.NewQuery(col).ByName("calls_total").ByLabel("native", "s3").Count()
 ```
 
 ---
@@ -541,11 +539,12 @@ import (
 
 pg, _ := postgres.New()                 // starts a real Postgres
 aws := cloudemu.NewAWS(config.WithDatabaseEngine(pg))
-defer aws.Close()                        // Provider.Close() tears down every wired engine
+defer pg.Close()                         // you own the engines you pass in
+defer aws.Close()                        // stops background work; never closes an engine
 ```
 
-`Provider.Close()` calls `Options.EngineClosers()`, so every engine that
-implements `io.Closer` is shut down when the provider is closed.
+`Provider.Close()` never closes an engine: close the engines you pass in
+yourself. The standalone server owns its engines and closes them on shutdown.
 
 For the standalone server, the `cloudemu-server` binary in `contrib/server`
 bundles the engines and turns them on with flags (`--db`, `--cache`, `--functions`,
@@ -556,25 +555,24 @@ bundles the engines and turns them on with flags (`--db`, `--cache`, `--function
 
 State lives in `memstore`, so by default nothing survives: it is lost when the
 process exits, and `/_cloudemu/reset` empties it. If you want state to survive
-a restart, the `persist` package saves the whole emulator as one JSON document
-and restores it into a fresh instance. It is opt-in, and CloudEmu doesn't write
+a restart, the `persist` package saves the whole emulator and restores it into a
+fresh instance. It is opt-in, and CloudEmu doesn't write
 to disk unless you ask it to.
 
 Two properties matter:
 
-- It covers everything. Every stateful service (one holding an in-memory
-  `memstore.Store`) in AWS, Azure, GCP and OCI is captured. A completeness
-  test (`persist/completeness_test.go`) fails the build if someone adds a
-  stateful service without persistence support.
+- It covers every service that holds state, in AWS, Azure, GCP and OCI.
 - It keeps identities. Resource IDs and the ID references between resources
   are written as-is, so clients can't tell a restored instance from the
   original: a restored EC2 instance keeps its `i-…` ID.
 
-Services are found by reflection (`internal/snapshot.Discover`, exposed per
-provider as `SnapshotServices()`), and each service backend saves and restores itself via
-the `internal/snapshot.Snapshottable` interface. The file on disk is a single
-readable JSON document covering every provider, which diffs cleanly in version
-control (schema version 5).
+Services are found by their `snapshot:"<key>"` struct tags
+(`internal/snapshot.Discover`, exposed per provider as `SnapshotServices()`, which
+returns an error for an untagged service field), and each service backend saves
+and restores itself via the `internal/snapshot.Snapshottable` interface. A snapshot is a single JSON document covering every provider, with an end marker that
+shows a cut or changed file. `--persist` keeps the same state in a directory with one
+file per service and object body, and a save writes only what changed. (Both have format
+6; a file from an older build fails start and is not changed.)
 
 ```go
 import (
@@ -583,17 +581,32 @@ import (
 )
 
 aws := cloudemu.NewAWS()
-targets := map[string]persist.Services{"aws": aws.SnapshotServices()}
+services, err := aws.SnapshotServices()
+if err != nil {
+    return err
+}
 
-snap, _ := persist.ExportAll(ctx, targets, persist.Options{IncludeAssets: true})
-_ = snap.WriteFile("state.json")
+frozen, err := persist.Freeze(ctx, map[string]persist.Services{"aws": services}, persist.Options{IncludeBodies: true}, nil, 0)
+if err != nil {
+    return err
+}
+
+var bundle bytes.Buffer // or a file
+if err := frozen.WriteBundle(ctx, &bundle); err != nil {
+    return err
+}
 
 fresh := cloudemu.NewAWS()
-loaded, _ := persist.ReadFile("state.json")
-_ = persist.RestoreAll(ctx, &loaded, map[string]persist.Services{"aws": fresh.SnapshotServices()})
+targets, err := fresh.SnapshotServices()
+if err != nil {
+    return err
+}
+
+_, err = persist.RestoreBundle(ctx, &bundle, map[string]persist.Services{"aws": targets}, nil)
+return err
 ```
 
-`Options{IncludeAssets: false}` (the default) gives a metadata-only snapshot
+`Options{IncludeBodies: false}` (the default) gives a metadata-only snapshot
 without large object bodies. On the standalone server the same feature is
 available as `cloudemu serve --persist`, the `cloudemu snapshot save`/`load` commands, and the
 `GET`/`POST /_cloudemu/snapshot` endpoint. See [persistence.md](persistence.md).
@@ -640,9 +653,10 @@ The standalone server exposes these on the admin control plane as
 
 ---
 
-## 15. Service quotas (`features/quota`)
+## 15. Service quotas
 
-`features/quota` is a per-service quota registry. It holds default and overridden
-limits per `(serviceCode, quotaCode)`, records quota-increase requests
-(`RequestIncrease` returns a tracked `ChangeRequest`), and keeps their history.
-The AWS Service Quotas SDK-compat handler (`server/aws/servicequotas`) is built on it.
+AWS Service Quotas (`cloud.ServiceQuotas`) reports the default and applied limits
+of common services per region and records the requests to raise them. A request
+stays `PENDING`. `SetQuotaValue(serviceCode, quotaCode, value)` applies a new
+value and `SetQuota` adds a quota. Quotas are reported, not enforced. Requests and
+set values are part of snapshots.

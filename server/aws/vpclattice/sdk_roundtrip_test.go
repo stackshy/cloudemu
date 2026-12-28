@@ -19,6 +19,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
@@ -50,9 +51,9 @@ func TestMatchesDoesNotShadowS3(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got := h.Matches(httptest.NewRequest(c.method, c.path, nil))
+		got := servetest.Claims(h, httptest.NewRequest(c.method, c.path, nil))
 		if got != c.claim {
-			t.Errorf("Matches(%s %s) = %v, want %v", c.method, c.path, got, c.claim)
+			t.Errorf("claims(%s %s) = %v, want %v", c.method, c.path, got, c.claim)
 		}
 	}
 }

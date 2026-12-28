@@ -115,18 +115,56 @@ func (p *Postgres) Deprovision(ctx context.Context, instanceID string) error {
 	}
 	defer db.Close()
 
-	// Terminate open connections so DROP DATABASE isn't blocked.
-	if _, err := db.ExecContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1`, dbName); err != nil {
-		return err
-	}
-
-	if _, err := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+pq.QuoteIdentifier(dbName)); err != nil {
+	if err := dropDatabase(ctx, db, dbName); err != nil {
 		return err
 	}
 
 	delete(p.dbs, instanceID)
 
 	return nil
+}
+
+// ResetEngine drops the database of every provisioned instance and keeps the
+// server running, so a reset starts empty without a slow restart.
+func (p *Postgres) ResetEngine(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if !p.started || len(p.dbs) == 0 {
+		return nil
+	}
+
+	db, err := p.adminConn()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	var errs []error
+
+	for id, dbName := range p.dbs {
+		if err := dropDatabase(ctx, db, dbName); err != nil {
+			errs = append(errs, fmt.Errorf("drop %q: %w", dbName, err))
+
+			continue
+		}
+
+		delete(p.dbs, id)
+	}
+
+	return errors.Join(errs...)
+}
+
+// dropDatabase ends the sessions open on name, then drops it.
+func dropDatabase(ctx context.Context, db *sql.DB, name string) error {
+	// Terminate open connections so DROP DATABASE isn't blocked.
+	if _, err := db.ExecContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1`, name); err != nil {
+		return err
+	}
+
+	_, err := db.ExecContext(ctx, "DROP DATABASE IF EXISTS "+pq.QuoteIdentifier(name))
+
+	return err
 }
 
 // Close stops the embedded Postgres server. Safe to call more than once.
@@ -235,4 +273,7 @@ func orDefault(v, fallback string) string {
 
 // staticEngineCheck asserts Postgres satisfies the config.DatabaseEngine
 // contract at compile time.
-var _ config.DatabaseEngine = (*Postgres)(nil)
+var (
+	_ config.DatabaseEngine = (*Postgres)(nil)
+	_ config.EngineResetter = (*Postgres)(nil)
+)

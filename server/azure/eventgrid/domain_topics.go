@@ -2,8 +2,8 @@ package eventgrid
 
 import (
 	"net/http"
-	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -55,18 +55,18 @@ func (h *Handler) serveDomainTopics(w http.ResponseWriter, r *http.Request, rp *
 			return
 		}
 
-		h.listDomainTopics(w, rp)
+		h.listDomainTopics(w, r, rp)
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodPut:
-		h.createOrUpdateDomainTopic(w, rp)
+		h.createOrUpdateDomainTopic(w, r, rp)
 	case http.MethodGet:
-		h.getDomainTopic(w, rp)
+		h.getDomainTopic(w, r, rp)
 	case http.MethodDelete:
-		h.deleteDomainTopic(w, rp)
+		h.deleteDomainTopic(w, r, rp)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -75,42 +75,24 @@ func (h *Handler) serveDomainTopics(w http.ResponseWriter, r *http.Request, rp *
 // createOrUpdateDomainTopic requires the parent domain to already exist:
 // real Event Grid answers ParentResourceNotFound (404) for a domain topic
 // created under an absent domain.
-func (h *Handler) createOrUpdateDomainTopic(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	key := storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+func (h *Handler) createOrUpdateDomainTopic(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	err := h.grid.PutDomainTopic(r.Context(), gridRef(rp), rp.SubResourceName)
 
-	h.mu.Lock()
-
-	rec := h.domains[key]
-	if rec == nil {
-		h.mu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-			"domain "+rp.ResourceName+" not found")
-
-		return
+	switch {
+	case cerrors.IsNotFound(err):
+		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", cerrors.Message(err))
+	case err != nil:
+		azurearm.WriteCErr(w, err)
+	default:
+		// 201 with a terminal provisioningState completes the SDK's LRO poller on
+		// the first response.
+		azurearm.WriteJSON(w, http.StatusCreated, domainTopicJSONFor(rp))
 	}
-
-	rec.topics[rp.SubResourceName] = struct{}{}
-	h.mu.Unlock()
-
-	// 201 with a terminal provisioningState completes the SDK's LRO poller on
-	// the first response.
-	azurearm.WriteJSON(w, http.StatusCreated, domainTopicJSONFor(rp))
 }
 
-func (h *Handler) getDomainTopic(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	key := storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	rec := h.domains[key]
-	if rec == nil {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "domain "+rp.ResourceName+" not found")
-		return
-	}
-
-	if _, found := rec.topics[rp.SubResourceName]; !found {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "domain topic not found")
+func (h *Handler) getDomainTopic(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if err := h.grid.GetDomainTopic(r.Context(), gridRef(rp), rp.SubResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -120,39 +102,22 @@ func (h *Handler) getDomainTopic(w http.ResponseWriter, rp *azurearm.ResourcePat
 // deleteDomainTopic is idempotent, matching real ARM delete semantics: a
 // delete of an already-missing domain topic (or one under a missing domain)
 // still completes 200.
-func (h *Handler) deleteDomainTopic(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	key := storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	h.mu.Lock()
-
-	if rec := h.domains[key]; rec != nil {
-		delete(rec.topics, rp.SubResourceName)
+func (h *Handler) deleteDomainTopic(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if _, err := h.grid.DeleteDomainTopic(r.Context(), gridRef(rp), rp.SubResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
-
-	h.mu.Unlock()
 
 	// The SDK's BeginDelete LRO completes on a 200 first response.
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *Handler) listDomainTopics(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	key := storeKey(rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	rec := h.domains[key]
-	if rec == nil {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "domain "+rp.ResourceName+" not found")
+func (h *Handler) listDomainTopics(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	names, err := h.grid.ListDomainTopics(r.Context(), gridRef(rp))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
-
-	names := make([]string, 0, len(rec.topics))
-	for name := range rec.topics {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
 
 	out := make([]domainTopicJSON, 0, len(names))
 

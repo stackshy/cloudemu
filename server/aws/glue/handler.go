@@ -10,12 +10,12 @@ package glue
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
@@ -39,10 +39,12 @@ func New(d gluedriver.Glue) *Handler {
 	return h
 }
 
-// Matches returns true for Glue-shaped requests (X-Amz-Target of
-// "AWSGlue.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "glue"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Glue operations based on X-Amz-Target.
@@ -55,7 +57,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
+	awsjson.WriteError(w, http.StatusBadRequest, "UnknownOperationException",
 		"unsupported Glue operation: "+r.Header.Get("X-Amz-Target"))
 }
 
@@ -81,36 +83,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest Glue JSON error type. Errors
-// tagged with a specific Glue exception (via driver.APIError) take precedence so
-// distinct exceptions like EntityNotFoundException / AlreadyExistsException /
-// InvalidInputException surface as themselves rather than a generic code map.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *gluedriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, gluedriver.ExEntityNotFound, msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, gluedriver.ExAlreadyExists, msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, gluedriver.ExInvalidInput, msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, gluedriver.ExResourceNumberLimit, msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, gluedriver.ExConcurrentModification, msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, gluedriver.ExInternalService, msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "glue" }
+func (*Handler) IAMService() string { return signingName }

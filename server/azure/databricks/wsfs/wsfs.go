@@ -1,6 +1,6 @@
 // Package wsfs implements the Databricks Workspace (notebooks/directories)
-// data-plane REST API (the /api/2.0/workspace surface) as a self-contained
-// server.Handler backed by in-memory state. Point the real
+// data-plane REST API (the /api/2.0/workspace surface) as a server.Handler.
+// Point the real
 // github.com/databricks/databricks-sdk-go WorkspaceClient at a server.Server
 // registered with a Handler from this package and w.Workspace import, export,
 // list, mkdirs, delete, and get-status work end-to-end.
@@ -19,56 +19,42 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
+
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const wsfsMaxBodyBytes = 11 << 20
 
-// Workspace object types mirrored from the Databricks SDK enum.
-const (
-	objectNotebook  = "NOTEBOOK"
-	objectDirectory = "DIRECTORY"
-)
-
-// Default notebook language when an import omits one.
-const defaultLanguage = "PYTHON"
-
 // minPathSegs is the [api, ver, workspace, action] segment count after split.
 const minPathSegs = 4
 
-// object is a stored workspace entry.
-type object struct {
-	Content    []byte
-	ObjectType string
-	Language   string
-	ObjectID   int64
-}
-
 // Handler serves the Databricks workspace filesystem data-plane API.
 type Handler struct {
-	mu      sync.RWMutex
-	objects map[string]*object
-	nextID  int64
+	dp driver.WorkspaceFiles
 }
 
-// New returns a workspace handler with an empty in-memory tree containing the
-// implicit root directory.
-func New() *Handler {
-	h := &Handler{objects: make(map[string]*object)}
-	h.nextID++
-	h.objects["/"] = &object{ObjectType: objectDirectory, ObjectID: h.nextID}
+// New returns a workspace handler backed by dp.
+func New(dp driver.WorkspaceFiles) *Handler { return &Handler{dp: dp} }
 
-	return h
-}
-
-// Matches claims /api/{ver}/workspace/... paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /api/{ver}/workspace/... paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := wsfsSplit(r.URL.Path)
 	if len(parts) < minPathSegs || parts[0] != "api" {
 		return false
 	}
 
 	return parts[2] == "workspace"
+}
+
+// Routes declares the Workspace API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/workspace/**"}, Owns: h.claims,
+	}})
 }
 
 // ServeHTTP routes by the action segment.
@@ -99,7 +85,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // wsfsSplit strips surrounding slashes and returns the path segments, keeping
-// the leading "api" at index 0 for the Matches/ServeHTTP guards.
+// the leading "api" at index 0 for the route and ServeHTTP guards.
 func wsfsSplit(p string) []string {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {
@@ -155,14 +141,4 @@ func normalizePath(p string) string {
 	}
 
 	return strings.TrimRight(p, "/")
-}
-
-// parentOf returns the parent directory path of p ("/" for top-level entries).
-func parentOf(p string) string {
-	idx := strings.LastIndex(p, "/")
-	if idx <= 0 {
-		return "/"
-	}
-
-	return p[:idx]
 }

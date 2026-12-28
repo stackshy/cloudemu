@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kendra"
 	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
@@ -97,7 +99,7 @@ func TestSnapshotKeepsQueryLogAndSyncOrder(t *testing.T) {
 		execs = append(execs, e)
 	}
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newMock()
@@ -198,18 +200,18 @@ func TestDeletesClearDependentState(t *testing.T) {
 	_, err = m.DescribePrincipalMapping(bg, idx.ID, ds.ID, "eng")
 	requireException(t, err, driver.ExResourceNotFound)
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
-	if strings.Contains(string(data), `"eng"`) {
-		t.Fatalf("snapshot still holds the deleted data source's mapping: %s", data)
+	if strings.Contains(string(data.State), `"eng"`) {
+		t.Fatalf("snapshot still holds the deleted data source's mapping: %s", data.State)
 	}
 
 	requireNoError(t, m.DeleteIndex(bg, idx.ID))
 
-	data, _ = m.Snapshot(bg, false)
-	if strings.Contains(string(data), "queryLog") {
-		t.Fatalf("deleting the index must clear its query log: %s", data)
+	data, _ = snapshottest.Take(bg, m, snapshot.Options{})
+	if strings.Contains(string(data.State), "queryLog") {
+		t.Fatalf("deleting the index must clear its query log: %s", data.State)
 	}
 }
 

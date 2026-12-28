@@ -6,7 +6,6 @@ package notifications
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -27,13 +26,6 @@ import (
 var _ driver.Notification = (*Mock)(nil)
 
 const timeFormat = time.RFC3339
-
-// Lifecycle states ONS reports.
-const (
-	StateActive  = "ACTIVE"
-	StatePending = "PENDING"
-	StateDeleted = "DELETED"
-)
 
 // Subscription statuses as driver.SubscriptionInfo spells them.
 const (
@@ -60,24 +52,11 @@ var topicNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // metricNamespace is the namespace ONS publishes its metrics under.
 const metricNamespace = "oci_notification"
 
-// ErrNoEtagMatch marks an if-match precondition that did not hold. It wraps a
-// FailedPrecondition, so a portable caller still sees that code.
-var ErrNoEtagMatch = errors.New("no etag match")
-
 // serviceMetricSink records a service's own metrics into a compartment, under
 // the oci_ namespaces Oracle reserves for them. providers/oci/monitoring.Mock
 // implements it; a portable monitoring driver cannot take a reserved namespace.
 type serviceMetricSink interface {
 	PostServiceMetricData(ctx context.Context, compartmentID string, data []mondriver.MetricDatum) error
-}
-
-// TopicDetails is the OCI-only state of a topic; driver.TopicInfo has no room
-// for it.
-type TopicDetails struct {
-	ShortTopicID   string
-	LifecycleState string
-	TimeCreated    string
-	Etag           string
 }
 
 type topicData struct {
@@ -94,27 +73,33 @@ type topicData struct {
 
 // Mock is an in-memory mock implementation of OCI Notifications.
 type Mock struct {
-	// mu guards the stored values and spans the reads and writes a single
-	// operation makes across stores: a publish walks the subscriptions of a
-	// topic it has just read, and deleting a topic drops both.
+	// mu spans the reads and writes a single operation makes across stores: a
+	// publish walks the subscriptions of a topic it has just read, and
+	// deleting a topic drops both.
 	mu sync.RWMutex
 
 	topics *memstore.Store[*topicData]
-	subs   *memstore.Store[*Subscription]
+	subs   *memstore.Store[*driver.OCISubscription]
 	// deliveries records what each subscription received, keyed by its OCID.
 	// Real ONS pushes to the endpoint; the emulator has nowhere to push.
-	deliveries *memstore.Store[[]Message]
+	deliveries *memstore.Store[[]driver.OCIMessage]
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Notifications mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:     memstore.New[*topicData](),
-		subs:       memstore.New[*Subscription](),
-		deliveries: memstore.New[[]Message](),
+		writes:     writes,
+		topics:     memstore.New[*topicData](counted),
+		subs:       memstore.New[*driver.OCISubscription](counted),
+		deliveries: memstore.New[[]driver.OCIMessage](counted),
 		opts:       opts,
 	}
 }
@@ -161,7 +146,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		Name:           cfg.Name,
 		Description:    cfg.DisplayName,
 		ShortTopicID:   shortTopicID(id),
-		LifecycleState: StateActive,
+		LifecycleState: driver.OCIStateActive,
 		TimeCreated:    m.now(),
 		Etag:           idgen.GenerateID("etag-"),
 		Scope:          place,
@@ -221,6 +206,7 @@ func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 // against the stored etag under the same lock as the write. An empty ifMatch
 // is unconditional.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: mirrors UpdateTopic's by-value TopicConfig.
 func (m *Mock) UpdateTopicIfMatch(
 	_ context.Context, cfg driver.TopicConfig, ifMatch string,
@@ -254,26 +240,31 @@ func (m *Mock) updateTopic(cfg *driver.TopicConfig, description *string, ifMatch
 		return nil, err
 	}
 
-	switch {
-	case description != nil:
-		td.Description = *description
-	case cfg.DisplayName != "":
-		td.Description = cfg.DisplayName
-	}
+	var out *driver.TopicInfo
 
-	if cfg.Tags != nil {
-		td.FreeformTags = maps.Clone(cfg.Tags)
-	}
+	m.topics.Update(td.ID, func(td *topicData) *topicData {
+		switch {
+		case description != nil:
+			td.Description = *description
+		case cfg.DisplayName != "":
+			td.Description = cfg.DisplayName
+		}
 
-	if !cfg.Scope.IsZero() {
-		td.Scope = cfg.Scope
-	}
+		if cfg.Tags != nil {
+			td.FreeformTags = maps.Clone(cfg.Tags)
+		}
 
-	td.Etag = idgen.GenerateID("etag-")
+		if !cfg.Scope.IsZero() {
+			td.Scope = cfg.Scope
+		}
 
-	m.topics.Set(td.ID, td)
+		td.Etag = idgen.GenerateID("etag-")
+		out = m.topicInfo(td)
 
-	return m.topicInfo(td), nil
+		return td
+	})
+
+	return out, nil
 }
 
 // DeleteTopic deletes a topic and every subscription on it, as ONS does.
@@ -281,12 +272,16 @@ func (m *Mock) DeleteTopic(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.deleteTopic(id, "")
+	_, err := m.deleteTopic(id, "")
+
+	return err
 }
 
 // DeleteTopicIfMatch is DeleteTopic under an if-match precondition. An empty
-// ifMatch is unconditional.
-func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) error {
+// ifMatch is unconditional. It returns the topic it deleted.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) (*driver.TopicInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -294,16 +289,17 @@ func (m *Mock) DeleteTopicIfMatch(_ context.Context, id, ifMatch string) error {
 }
 
 // deleteTopic removes a topic and its subscriptions. The caller holds mu.
-func (m *Mock) deleteTopic(id, ifMatch string) error {
+func (m *Mock) deleteTopic(id, ifMatch string) (*driver.TopicInfo, error) {
 	td, ok := m.topics.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "topic %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "topic %q not found", id)
 	}
 
 	if err := checkEtag(td.Etag, ifMatch); err != nil {
-		return err
+		return nil, err
 	}
 
+	info := m.topicInfo(td)
 	m.topics.Delete(id)
 
 	for subID, sub := range m.subs.All() {
@@ -313,21 +309,21 @@ func (m *Mock) deleteTopic(id, ifMatch string) error {
 		}
 	}
 
-	return nil
+	return info, nil
 }
 
 // TopicDetails returns the OCI-only state of a topic. It is an OPTIONAL
 // capability, discovered by type assertion.
-func (m *Mock) TopicDetails(id string) (TopicDetails, bool) {
+func (m *Mock) TopicDetails(id string) (driver.OCITopicDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	td, ok := m.topics.Get(id)
 	if !ok {
-		return TopicDetails{}, false
+		return driver.OCITopicDetails{}, false
 	}
 
-	return TopicDetails{
+	return driver.OCITopicDetails{
 		ShortTopicID:   td.ShortTopicID,
 		LifecycleState: td.LifecycleState,
 		TimeCreated:    td.TimeCreated,
@@ -385,7 +381,7 @@ func checkEtag(current, want string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %w", ErrNoEtagMatch,
+	return fmt.Errorf("%w: %w", driver.ErrOCINoEtagMatch,
 		cerrors.Newf(cerrors.FailedPrecondition, "if-match %s does not match the current etag", want))
 }
 

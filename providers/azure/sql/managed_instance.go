@@ -2,13 +2,11 @@ package sql
 
 import (
 	"context"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Azure SQL Managed Instance is a distinct Microsoft.Sql resource type from the
@@ -184,7 +182,10 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 
 // DeleteManagedInstance removes a managed instance and cascades to its managed
 // databases.
-func (m *Mock) DeleteManagedInstance(_ context.Context, name string) error {
+func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) (err error) {
+	at := m.managedInstanceScope(name)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -207,34 +208,6 @@ func (m *Mock) purgeManagedInstancesLocked(subscription, resourceGroup string) {
 			deleteByPrefix(m.managedDatabases, name+"/")
 		}
 	}
-}
-
-// migrateManagedInstanceScopes fills the scope of managed instances restored
-// from a snapshot taken before the scope was recorded. The instance's subnet
-// is the only id it kept: it carries the subscription and, in the common
-// layout, the instance's own resource group.
-func (m *Mock) migrateManagedInstanceScopes() {
-	for _, name := range m.managedInstances.Keys() {
-		mi, ok := m.managedInstances.Get(name)
-		if !ok || !mi.Scope.IsZero() {
-			continue
-		}
-
-		if s, ok := scopeFromID(mi.SubnetID); ok {
-			mi.Scope = s
-			m.managedInstances.Set(name, mi)
-		}
-	}
-}
-
-// scopeFromID returns the subscription and resource group of an ARM id.
-func scopeFromID(id string) (scope.Scope, bool) {
-	parts := strings.Split(strings.Trim(id, "/"), "/")
-	if len(parts) < 4 || !strings.EqualFold(parts[0], "subscriptions") || !strings.EqualFold(parts[2], "resourceGroups") {
-		return scope.Scope{}, false
-	}
-
-	return scope.Scope{Subscription: parts[1], ResourceGroup: parts[3]}, true
 }
 
 // StartManagedInstance moves a stopped managed instance back to ready.
@@ -367,7 +340,10 @@ func (m *Mock) ListManagedDatabases(_ context.Context, instance string) ([]rdsdr
 }
 
 // DeleteManagedDatabase removes a managed database.
-func (m *Mock) DeleteManagedDatabase(_ context.Context, instance, name string) error {
+func (m *Mock) DeleteManagedDatabase(ctx context.Context, instance, name string) (err error) {
+	at := m.managedInstanceScope(instance)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances/databases", instance, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

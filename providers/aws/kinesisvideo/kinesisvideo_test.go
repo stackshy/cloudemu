@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesisvideo"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
@@ -230,7 +232,7 @@ func TestSnapshotRestoreIdentity(t *testing.T) {
 	_, err := m.CreateSignalingChannel(ctx, &driver.CreateChannelInput{ChannelName: "sig"})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

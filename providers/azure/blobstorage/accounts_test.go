@@ -1,13 +1,13 @@
 package blobstorage
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -165,7 +165,7 @@ func TestCreateStorageAccountOwnership(t *testing.T) {
 			driver.StorageAccountRef{Subscription: "s1", ResourceGroup: "rgB"}, true, "s1"},
 		{"other subscription conflicts", driver.StorageAccountRef{Subscription: "s1", ResourceGroup: "rgA"},
 			driver.StorageAccountRef{Subscription: "s2", ResourceGroup: "rgA"}, true, "s1"},
-		{"migrated record matches and is stamped", driver.StorageAccountRef{ResourceGroup: "rgA"},
+		{"record with no subscription matches and is stamped", driver.StorageAccountRef{ResourceGroup: "rgA"},
 			driver.StorageAccountRef{Subscription: "s9", ResourceGroup: "rgA"}, false, "s9"},
 	}
 
@@ -180,12 +180,12 @@ func TestCreateStorageAccountOwnership(t *testing.T) {
 				t.Fatal("created = true for an existing account")
 			}
 
-			var exists *driver.AccountExistsError
-			if tt.wantErr != errors.As(err, &exists) {
+			owner, taken := cerrors.DetailOf[driver.AzureAccountOwner](err)
+			if tt.wantErr != taken {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 
-			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || exists.ResourceGroup != "rgA") {
+			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || owner.ResourceGroup != "rgA") {
 				t.Fatalf("err = %#v, want AlreadyExists owned by rgA", err)
 			}
 
@@ -206,7 +206,7 @@ func TestPurgeResourceGroupMatchesGroupExactly(t *testing.T) {
 	mustPutContainerBlob(t, m, "inrg1/ctr", "x")
 	mustPutContainerBlob(t, m, "inrg10/ctr", "y")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -239,92 +239,12 @@ func TestDefaultAccountNameIsReserved(t *testing.T) {
 
 	mustPutContainerBlob(t, m, "bare", "x")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
 	if !hasContainer(m, "bare") {
 		t.Fatal("a purge deleted a default-namespace container")
-	}
-}
-
-// legacySnapshot builds a snapshot in the format written before accounts were
-// their own resource: the account is the same-named container, its attributes
-// carry the resource group, and there is no "accounts" key.
-func legacySnapshot(t *testing.T) json.RawMessage {
-	t.Helper()
-
-	ctx := context.Background()
-	old := newTestMock()
-	old.SetBucketAttributes("legacyacct", driver.AccountAttributes{SKU: "Standard_GRS", ResourceGroup: "r1"})
-	mustPutContainerBlob(t, old, "legacyacct", "c/blob.txt")
-
-	raw, err := old.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	delete(doc, "accounts")
-
-	out, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	return out
-}
-
-func TestRestoreMigratesLegacyAccounts(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	if err := m.Restore(ctx, legacySnapshot(t)); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	acct, err := m.GetStorageAccount(ctx, "legacyacct")
-	if err != nil {
-		t.Fatalf("migrated account missing: %v", err)
-	}
-
-	if acct.Subscription != "" || acct.ResourceGroup != "r1" {
-		t.Fatalf("migrated account = %+v, want no subscription in r1", acct)
-	}
-
-	if _, err := m.GetObject(ctx, "legacyacct", "c/blob.txt"); err != nil {
-		t.Fatalf("legacy blob lost: %v", err)
-	}
-
-	first, err := m.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-
-	again := newTestMock()
-	if err := again.Restore(ctx, first); err != nil {
-		t.Fatalf("second Restore: %v", err)
-	}
-
-	second, err := again.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("second Snapshot: %v", err)
-	}
-
-	if !bytes.Equal(first, second) {
-		t.Fatalf("snapshot round-trip not byte-stable:\n%s\n%s", first, second)
-	}
-
-	if err := again.DeleteStorageAccount(ctx, "legacyacct"); err != nil {
-		t.Fatalf("DeleteStorageAccount: %v", err)
-	}
-
-	if hasContainer(again, "legacyacct") {
-		t.Fatal("a migrated account's delete left its legacy container behind")
 	}
 }
 
@@ -340,7 +260,7 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 		t.Fatalf("SetContainerEncryptionScope: %v", err)
 	}
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -358,33 +278,5 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 	gotScope, err := restored.ContainerEncryptionScope(ctx, "acct/ctr")
 	if err != nil || gotScope != scope {
 		t.Fatalf("restored scope = %+v, %v", gotScope, err)
-	}
-}
-
-// A legacy account's migrated container is the account's data only until it is
-// deleted; one recreated under the same name afterwards survives deleting the
-// account.
-func TestDeleteLegacyAccountKeepsRecreatedContainer(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	if err := m.Restore(ctx, legacySnapshot(t)); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	if err := m.ForceDeleteContainer(ctx, "legacyacct"); err != nil {
-		t.Fatalf("delete legacy container: %v", err)
-	}
-
-	if err := m.CreateBucket(ctx, "legacyacct"); err != nil {
-		t.Fatalf("recreate container: %v", err)
-	}
-
-	if err := m.DeleteStorageAccount(ctx, "legacyacct"); err != nil {
-		t.Fatalf("DeleteStorageAccount: %v", err)
-	}
-
-	if _, err := m.ListObjects(ctx, "legacyacct", driver.ListOptions{}); err != nil {
-		t.Fatalf("recreated container was dropped with the account: %v", err)
 	}
 }

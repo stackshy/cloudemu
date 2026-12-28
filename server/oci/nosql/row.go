@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // serveRows routes the row sub-collection. Row writes are synchronous in real
@@ -73,7 +73,7 @@ func (h *Handler) putRow(w http.ResponseWriter, r *http.Request, tableID string)
 		return
 	}
 
-	opts := nosqlprovider.WriteOptions{Option: req.Option, ExactMatch: req.IsExactMatch}
+	opts := dbdriver.OCIWriteOptions{Option: req.Option, ExactMatch: req.IsExactMatch}
 
 	// A row TTL replaces the table's unless isTtlUseTableDefault asks for it.
 	if req.TTL != nil && !req.IsTTLUseTableDefault {

@@ -1,7 +1,6 @@
 package route53
 
 import (
-	"errors"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -23,7 +22,7 @@ const exactlyOneOfMsg = "Invalid request: Expected exactly one of [AliasTarget, 
 	"or TrafficPolicyInstanceId], but found %s in Change with [Name=%s, Type=%s]"
 
 // validateRecordType rejects a type outside the RRType enum. Case is ignored,
-// the same way rrSetKey ignores it.
+// the same way the provider matches record set types.
 func validateRecordType(rtype string) error {
 	if recordTypes[strings.ToUpper(rtype)] {
 		return nil
@@ -83,18 +82,18 @@ func checkAddresses(rr *resourceRecordSetXML, v4 bool) error {
 		values[i] = v.Value
 	}
 
-	var ae *dnsdriver.InvalidAddressError
-	if !errors.As(dnsdriver.ValidateAddresses(rr.Type, values), &ae) {
+	bad, ok := cerrors.DetailOf[dnsdriver.InvalidRecordValue](dnsdriver.ValidateAddresses(rr.Type, values))
+	if !ok {
 		return nil
 	}
 
 	if v4 {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"[Invalid Resource Record: 'FATAL problem: ARRDATAIllegalIPv4Address "+
-				"(Value is not a valid IPv4 address) encountered with '%s'']", ae.Value)
+				"(Value is not a valid IPv4 address) encountered with '%s'']", bad.Value)
 	}
 
 	return cerrors.Newf(cerrors.FailedPrecondition,
 		"[Invalid Resource Record: 'FATAL problem: AAAARRDATAIllegalIPv6Address "+
-			"(Value is not a valid IPv6 address) encountered with '%s'']", ae.Value)
+			"(Value is not a valid IPv6 address) encountered with '%s'']", bad.Value)
 }

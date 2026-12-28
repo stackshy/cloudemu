@@ -95,11 +95,13 @@ func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request)
 
 	host := requestHost(r.Host)
 
-	cfg, err := resolver.ResolveFunctionURL(r.Context(), host)
+	req, err := resolver.ResolveFunctionURLRequest(r.Context(), host)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "no function is configured for this url")
 		return
 	}
+
+	cfg := &req.Config
 
 	if !h.authorizeURLInvoke(r, cfg) {
 		writeFunctionURLForbidden(w)
@@ -114,7 +116,7 @@ func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	payload, err := json.Marshal(buildFunctionURLEvent(r, host, body))
+	payload, err := json.Marshal(buildFunctionURLEvent(r, host, body, req.Time))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ServiceException", err.Error())
 		return
@@ -134,13 +136,12 @@ func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request)
 	writeFunctionURLInvokeResponse(w, out)
 }
 
-// buildFunctionURLEvent translates an inbound HTTP request into the payload-
-// format-2.0 Function URL invoke event.
-func buildFunctionURLEvent(r *http.Request, host string, body []byte) functionURLRequestEvent {
+// buildFunctionURLEvent translates an inbound HTTP request, received at now,
+// into the payload-format-2.0 Function URL invoke event.
+func buildFunctionURLEvent(r *http.Request, host string, body []byte, now time.Time) functionURLRequestEvent {
 	headers, cookies := extractCookies(canonicalHeaders(r.Header))
 	bodyStr, isBase64 := encodeFunctionURLBody(body)
 	urlID, _, _ := strings.Cut(host, functionURLHostMarker)
-	now := time.Now().UTC()
 	path := r.URL.EscapedPath()
 
 	return functionURLRequestEvent{

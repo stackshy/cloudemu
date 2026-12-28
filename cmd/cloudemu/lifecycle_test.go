@@ -412,5 +412,14 @@ func cliLifecycle(t *testing.T, inst *servetest.Instance) error {
 		return fmt.Errorf("%w: status after delete = %q, %v", errUnexpected, out, err)
 	}
 
+	left, err := savedFiles(persistPath(home))
+	if err != nil {
+		return err
+	}
+
+	if len(left) != 0 {
+		return fmt.Errorf("%w: delete left %d files of the saved state in %s", errUnexpected, len(left), home)
+	}
+
 	return nil
 }

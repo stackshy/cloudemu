@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
@@ -64,14 +69,13 @@ func TestProviderNativeServicesSynthesized(t *testing.T) {
 		prov, native string
 		wantOps      bool
 	}{
-		"eks":            {"aws", "EKS", true},
-		"aks":            {"azure", "AKS", true},
-		"gke":            {"gcp", "GKE", true},
-		"sts":            {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
-		"rds":            {"aws", "RDS", true},
-		"redshift":       {"", "", false}, // Redshift is the relationaldb native, not a synth service
-		"resourcegroups": {"azure", "Resourcegroups", true},
-		"workrequest":    {"oci", "Workrequest", true},
+		"eks":         {"aws", "EKS", true},
+		"aks":         {"azure", "AKS", true},
+		"gke":         {"gcp", "GKE", true},
+		"sts":         {"aws", "STS", true}, // wire-only, ops from nativeWireOperations
+		"rds":         {"aws", "RDS", true},
+		"redshift":    {"", "", false}, // Redshift is the relationaldb native, not a synth service
+		"workrequest": {"oci", "Workrequest", true},
 	}
 
 	for name, want := range cases {
@@ -236,6 +240,32 @@ func TestPrimaryInterfaceNotOptionalCapability(t *testing.T) {
 	}
 }
 
+// TestPrimaryDirective: the primary interface is the one marked
+// //cloudemu:primary, even when another is larger; a driver package with no
+// marked interface, or two, fails generation.
+func TestPrimaryDirective(t *testing.T) {
+	services, err := collectServices(filepath.Join("testdata", "primary", "ok"))
+	if err != nil {
+		t.Fatalf("collectServices(ok): %v", err)
+	}
+
+	svc := services["store"]
+	if svc == nil || svc.Interface != "Store" || len(svc.Operations) != 3 {
+		t.Fatalf("ok: service = %+v, want primary Store with 3 operations", svc)
+	}
+
+	if len(svc.Capabilities) != 1 || svc.Capabilities[0].Name != "Watcher" {
+		t.Errorf("ok: capabilities = %+v, want [Watcher]", svc.Capabilities)
+	}
+
+	for name, want := range map[string]error{"missing": errNoPrimary, "duplicate": errManyPrimaries} {
+		_, err := collectServices(filepath.Join("testdata", "primary", name))
+		if !errors.Is(err, want) {
+			t.Errorf("collectServices(%s) = %v, want %v", name, err, want)
+		}
+	}
+}
+
 // TestEmbeddedInterfacesFlatten guards the facade services whose primary
 // interface embeds sub-interfaces (SageMaker, AzureAI): a broken flattener
 // reports zero operations.
@@ -392,7 +422,7 @@ func TestOptionalCapabilitiesGatedToImplementers(t *testing.T) {
 			// and every covered capability must render: the page reflects the
 			// mock's method set exactly, never more, never less.
 			for _, capability := range svc.Capabilities {
-				covered := covers(svc.providerMethods[prov], capability.Operations)
+				covered := driverscan.Covers(svc.providerMethods[prov], capability.Operations)
 				if covered != rendered[capability.Name] {
 					t.Errorf("%s/%s capability %q: covered=%v but rendered=%v",
 						prov, name, capability.Name, covered, rendered[capability.Name])
@@ -545,4 +575,87 @@ func TestEMRCoverageMatchesAWSOperations(t *testing.T) {
 			t.Errorf("emr coverage missing AWS operation %q", op)
 		}
 	}
+}
+
+// TestCoverageGolden regenerates docs/coverage into a temp dir and compares
+// it byte for byte with the committed copy, so a change to the scanner or
+// the renderer that alters the docs fails here, and so does a page that is
+// committed but no longer generated.
+func TestCoverageGolden(t *testing.T) {
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatalf("repoRoot: %v", err)
+	}
+
+	services, err := collect(root)
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+
+	docs := filepath.Join(root, "docs", "coverage")
+	out := t.TempDir()
+
+	if err := render(docs, out, services); err != nil {
+		t.Fatalf("render: %v", err)
+	}
+
+	got, want := generatedFiles(t, out), generatedFiles(t, docs)
+
+	for rel := range want {
+		if !got[rel] {
+			t.Errorf("docs/coverage/%s is committed but no longer generated; delete it", rel)
+		}
+	}
+
+	for rel := range got {
+		if !want[rel] {
+			t.Errorf("docs/coverage/%s is generated but not committed; run go generate ./...", rel)
+
+			continue
+		}
+
+		gotData, err := os.ReadFile(filepath.Join(out, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		wantData, err := os.ReadFile(filepath.Join(docs, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !bytes.Equal(gotData, wantData) {
+			t.Errorf("docs/coverage/%s differs from the generated copy; run go generate ./...", rel)
+		}
+	}
+}
+
+// generatedFiles lists the files under dir, relative to it, without the
+// hand-written nongoals fragments.
+func generatedFiles(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+
+	out := map[string]bool{}
+
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+
+		if rel = filepath.ToSlash(rel); !strings.HasPrefix(rel, "nongoals/") {
+			out[rel] = true
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out
 }

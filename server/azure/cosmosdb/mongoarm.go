@@ -29,7 +29,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -78,14 +78,14 @@ func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
 		indexes, _ = json.Marshal(a.indexes)
 	}
 
-	h.meta.SetMongoSettings(table, cosmosprov.MongoCollectionSettings{
+	h.db.Meta().SetMongoSettings(table, dbdriver.CosmosMongoCollectionSettings{
 		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
 	})
 }
 
 // mongoAttrs returns a collection's recorded attrs.
 func (h *Handler) mongoAttrs(table string) mongoCollAttrs {
-	st, ok := h.meta.MongoSettings(table)
+	st, ok := h.db.Meta().MongoSettings(table)
 	if !ok {
 		return mongoCollAttrs{}
 	}
@@ -114,10 +114,10 @@ func NewMongoARM(h *Handler) *MongoARMHandler {
 	return &MongoARMHandler{h: h, spec: mongoAPISpec()}
 }
 
-// Matches claims only the mongodbDatabases sub-tree of a database account. It
+// claims accepts only the mongodbDatabases sub-tree of a database account. It
 // never claims the account-level path (served by cosmosaccount) nor the /dbs
 // data plane, and it is disjoint from the SQL ARM handler's sqlDatabases tree.
-func (*MongoARMHandler) Matches(r *http.Request) bool {
+func (*MongoARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -127,6 +127,11 @@ func (*MongoARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, armAccountType) &&
 		rp.ResourceName != "" &&
 		strings.EqualFold(rp.SubResource, mongoDatabasesSeg)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (m *MongoARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProvider, m.claims, armAccountType+"/"+mongoDatabasesSeg)
 }
 
 // ServeHTTP parses the ARM path, verifies the parent account exists, then
@@ -256,7 +261,7 @@ func (m *MongoARMHandler) renderCollection(
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
 				RID:                  resourceRID(table),
-				TS:                   m.h.clock.Now().Unix(),
+				TS:                   tsOf(m.h.db.Meta().ContainerUpdatedAt(table)),
 				ETag:                 azurearm.ETag(id),
 			},
 		},

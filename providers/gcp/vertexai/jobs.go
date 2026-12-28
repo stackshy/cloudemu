@@ -71,7 +71,7 @@ func (m *Mock) DeleteCustomJob(_ context.Context, name string) (*driver.Operatio
 
 	m.customJobs.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteCustomJob", nil), nil
 }
 
 // --- Batch prediction jobs ---
@@ -126,7 +126,7 @@ func (m *Mock) DeleteBatchPredictionJob(_ context.Context, name string) (*driver
 
 	m.batchJobs.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteBatchPredictionJob", nil), nil
 }
 
 // --- Hyperparameter tuning jobs ---

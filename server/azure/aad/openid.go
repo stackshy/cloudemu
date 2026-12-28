@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -36,7 +37,7 @@ func NewOpenID() *OpenIDHandler {
 	return &OpenIDHandler{}
 }
 
-// Matches claims GET /{tenant}/[v2.0/].well-known/openid-configuration and
+// claims accepts GET /{tenant}/[v2.0/].well-known/openid-configuration and
 // GET /{tenant}/discovery/[v2.0/]keys. The discovery documents accept any single
 // tenant segment (a GUID, a domain, common, organizations). The keys paths match
 // only a tenant GUID, a multi-tenant name or a domain (a tenant with a dot), so
@@ -50,8 +51,23 @@ func NewOpenID() *OpenIDHandler {
 // Azure serves login and blob storage on different hosts. Only GET is claimed,
 // so writes to such a blob still reach blob storage (and go through the auth
 // gate under EnforceAuth).
-func (*OpenIDHandler) Matches(r *http.Request) bool {
+func (*OpenIDHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && !azurearm.IsStorageHost(r.Host) && isOpenIDPath(r.URL.Path)
+}
+
+// Routes declares the OpenID configuration and key documents of a tenant.
+func (h *OpenIDHandler) Routes() []server.Route {
+	get := []string{http.MethodGet}
+	suffixes := []string{oidcConfigSuffixV2, oidcConfigSuffixV1, keysSuffixV2, keysSuffixV1}
+	routes := make([]server.Route, 0, len(suffixes))
+
+	for _, s := range suffixes {
+		routes = append(routes, server.Route{
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s, Methods: get}, Owns: h.claims, Public: server.Always,
+		})
+	}
+
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes the discovery document or the (empty) key set.
@@ -204,7 +220,8 @@ type oidcDocument struct {
 }
 
 // keySet is a JWKS document. CloudEmu tokens carry a placeholder signature
-// (see signedJWT), so there is no real key to publish and the set is empty.
+// (see the issuer in providers/azure/aad), so there is no real key to publish
+// and the set is empty.
 type keySet struct {
 	Keys []struct{} `json:"keys"`
 }
@@ -236,8 +253,8 @@ func NewUnsupportedFlow() *UnsupportedFlowHandler {
 	return &UnsupportedFlowHandler{}
 }
 
-// Matches claims any method on /{tenant}/oauth2/[v2.0/]{devicecode,authorize,logout}.
-func (*UnsupportedFlowHandler) Matches(r *http.Request) bool {
+// claims accepts any method on /{tenant}/oauth2/[v2.0/]{devicecode,authorize,logout}.
+func (*UnsupportedFlowHandler) claims(r *http.Request) bool {
 	if azurearm.IsStorageHost(r.Host) {
 		return false
 	}
@@ -249,6 +266,20 @@ func (*UnsupportedFlowHandler) Matches(r *http.Request) bool {
 	}
 
 	return false
+}
+
+// Routes declares the device code, authorize and logout endpoints of a
+// tenant.
+func (h *UnsupportedFlowHandler) Routes() []server.Route {
+	routes := make([]server.Route, 0, len(unsupportedFlowSuffixes))
+
+	for _, s := range unsupportedFlowSuffixes {
+		routes = append(routes, server.Route{
+			Service: entraService, Match: server.Match{Template: "/{tenant}" + s}, Owns: h.claims, Public: server.Always,
+		})
+	}
+
+	return server.WithCodec(azurearm.ARM, routes)
 }
 
 // ServeHTTP writes a 400 invalid_request error in Entra's OAuth error shape.

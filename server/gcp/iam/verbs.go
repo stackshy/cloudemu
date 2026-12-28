@@ -6,10 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -105,7 +106,12 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	held := h.heldPermissions(r, resource)
+	held, err := h.heldPermissions(r, resource)
+	if err != nil {
+		writeCErr(w, err)
+
+		return
+	}
 
 	out := struct {
 		Permissions []string `json:"permissions,omitempty"`
@@ -127,10 +133,18 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 // heldPermissions returns the set of permissions granted on the resource. A nil
 // map means "grant everything requested" (no binding has been set, so the
 // resource owner implicitly holds all permissions).
-func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]bool {
-	pol := h.policies.Get(resource)
-	if len(pol.Bindings) == 0 {
-		return nil
+func (h *Handler) heldPermissions(r *http.Request, resource string) (map[string]bool, error) {
+	var (
+		pol resourceiamdriver.Policy
+		err error
+	)
+
+	if h.policies != nil {
+		pol, err = h.policies.GetIamPolicy(r.Context(), resource)
+	}
+
+	if err != nil || len(pol.Bindings) == 0 {
+		return nil, err
 	}
 
 	held := make(map[string]bool)
@@ -141,7 +155,7 @@ func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]b
 		}
 	}
 
-	return held
+	return held, nil
 }
 
 // rolePermissions returns what a bound role grants. A deleted or DISABLED
@@ -154,8 +168,8 @@ func (h *Handler) rolePermissions(r *http.Request, roleName string) []string {
 
 	// A custom role resolves in the project or organization its name carries.
 	ctx := r.Context()
-	if scope := roleScopeOf(roleName); scope != "" {
-		ctx = projectctx.WithProject(ctx, scope)
+	if parent := roleScopeOf(roleName); parent != "" {
+		ctx = scope.WithProject(ctx, parent)
 	}
 
 	dr, err := h.iam.GetRole(ctx, roleName[strings.LastIndex(roleName, "/")+1:])
@@ -178,9 +192,6 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
 
 	user, err := s.UndeleteUser(r.Context(), name)
 	if err != nil {
@@ -225,15 +236,9 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	// Held until the token is stored, so a delete and re-create cannot run in
-	// between and leave the new account with a token of the old one.
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
-	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
-
+	before, err := h.iam.GetUser(r.Context(), email)
+	if err != nil {
+		writeTokenDenied(w)
 		return
 	}
 
@@ -247,16 +252,29 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	token, expires, err := h.tokens.Issue(email, lifetime)
+	token, err := h.tokens.IssueAccessToken(r.Context(), email, lifetime)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not issue a token")
+		writeCErr(w, err)
 		return
 	}
 
+	// If the account was deleted, or deleted and created again, while the token
+	// was issued, the token belongs to the old account: revoke it, as the
+	// replacing create would have.
+	if after, lookupErr := h.iam.GetUser(r.Context(), email); lookupErr != nil || after.ID != before.ID {
+		h.tokens.RevokeAccountTokens(r.Context(), email)
+	}
+
 	writeJSON(w, map[string]string{
-		"accessToken": token,
-		"expireTime":  expires.UTC().Format(time.RFC3339),
+		"accessToken": token.Token,
+		"expireTime":  token.Expires.Format(time.RFC3339),
 	})
+}
+
+// writeTokenDenied writes generateAccessToken's answer for a missing account.
+func writeTokenDenied(w http.ResponseWriter) {
+	writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
+		"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
 }
 
 // parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting

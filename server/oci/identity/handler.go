@@ -37,7 +37,7 @@
 //	ANY  /20181025/quotas…                                     the Quotas API
 //
 // The Identity API shares the 20160918 version prefix with OCI Core, so
-// Matches claims only the six identity collections and leaves the rest of
+// The route claims only the six identity collections and leaves the rest of
 // that prefix to the compute and networking handlers. Nothing else claims
 // 20181025, which OCI reserves for Limits and Quotas.
 package identity
@@ -49,8 +49,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -92,15 +91,15 @@ const (
 // model it. *providers/oci/identity.Mock satisfies it; a driver that does not
 // is served 501 on the compartment paths.
 type Compartments interface {
-	CreateCompartment(ctx context.Context, spec identityprovider.CompartmentSpec) (
-		*identityprovider.CompartmentInfo, error)
-	GetCompartment(ctx context.Context, id string) (*identityprovider.CompartmentInfo, error)
+	CreateCompartment(ctx context.Context, spec iamdriver.OCICompartmentSpec) (
+		*iamdriver.OCICompartmentInfo, error)
+	GetCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
 	// ListCompartments returns the direct children of parentID, or every
 	// descendant when inSubtree is set.
-	ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]identityprovider.CompartmentInfo, error)
-	UpdateCompartment(ctx context.Context, id string, upd identityprovider.Update) (
-		*identityprovider.CompartmentInfo, error)
-	DeleteCompartment(ctx context.Context, id string) error
+	ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]iamdriver.OCICompartmentInfo, error)
+	UpdateCompartment(ctx context.Context, id string, upd iamdriver.OCIUpdate) (
+		*iamdriver.OCICompartmentInfo, error)
+	DeleteCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
 }
 
 // OCIIdentity is the OCI-shaped user and group surface. The portable interface
@@ -108,24 +107,24 @@ type Compartments interface {
 // OCID, scopes them to a compartment, and makes group membership a resource in
 // its own right.
 type OCIIdentity interface {
-	CreateOCIUser(ctx context.Context, spec identityprovider.PrincipalSpec) (*identityprovider.PrincipalInfo, error)
-	GetOCIUser(ctx context.Context, id string) (*identityprovider.PrincipalInfo, error)
-	ListOCIUsers(ctx context.Context, compartmentID string) ([]identityprovider.PrincipalInfo, error)
-	UpdateOCIUser(ctx context.Context, id string, upd identityprovider.Update) (*identityprovider.PrincipalInfo, error)
+	CreateOCIUser(ctx context.Context, spec iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
+	GetOCIUser(ctx context.Context, id string) (*iamdriver.OCIPrincipalInfo, error)
+	ListOCIUsers(ctx context.Context, compartmentID string) ([]iamdriver.OCIPrincipalInfo, error)
+	UpdateOCIUser(ctx context.Context, id string, upd iamdriver.OCIUpdate) (*iamdriver.OCIPrincipalInfo, error)
 	DeleteOCIUser(ctx context.Context, id string) error
 
-	CreateOCIGroup(ctx context.Context, spec identityprovider.PrincipalSpec) (*identityprovider.PrincipalInfo, error)
-	GetOCIGroup(ctx context.Context, id string) (*identityprovider.PrincipalInfo, error)
-	ListOCIGroups(ctx context.Context, compartmentID string) ([]identityprovider.PrincipalInfo, error)
-	UpdateOCIGroup(ctx context.Context, id string, upd identityprovider.Update) (*identityprovider.PrincipalInfo, error)
+	CreateOCIGroup(ctx context.Context, spec iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
+	GetOCIGroup(ctx context.Context, id string) (*iamdriver.OCIPrincipalInfo, error)
+	ListOCIGroups(ctx context.Context, compartmentID string) ([]iamdriver.OCIPrincipalInfo, error)
+	UpdateOCIGroup(ctx context.Context, id string, upd iamdriver.OCIUpdate) (*iamdriver.OCIPrincipalInfo, error)
 	DeleteOCIGroup(ctx context.Context, id string) error
 
-	CreateOCIGroupMembership(ctx context.Context, userID, groupID string) (*identityprovider.MembershipInfo, error)
-	GetOCIGroupMembership(ctx context.Context, id string) (*identityprovider.MembershipInfo, error)
+	CreateOCIGroupMembership(ctx context.Context, userID, groupID string) (*iamdriver.OCIMembershipInfo, error)
+	GetOCIGroupMembership(ctx context.Context, id string) (*iamdriver.OCIMembershipInfo, error)
 	// ListOCIGroupMemberships filters by compartment, and further by userID or
 	// groupID when either is non-empty.
 	ListOCIGroupMemberships(ctx context.Context, compartmentID, userID, groupID string) (
-		[]identityprovider.MembershipInfo, error)
+		[]iamdriver.OCIMembershipInfo, error)
 	DeleteOCIGroupMembership(ctx context.Context, id string) error
 }
 
@@ -135,12 +134,12 @@ type OCIIdentity interface {
 // as roles, keyed by name; OCI addresses them by OCID within a compartment.
 // The matching rule is stored as given and never evaluated.
 type DynamicGroups interface {
-	CreateOCIDynamicGroup(ctx context.Context, spec identityprovider.DynamicGroupSpec) (
-		*identityprovider.DynamicGroupInfo, error)
-	GetOCIDynamicGroup(ctx context.Context, id string) (*identityprovider.DynamicGroupInfo, error)
-	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]identityprovider.DynamicGroupInfo, error)
-	UpdateOCIDynamicGroup(ctx context.Context, id string, upd identityprovider.DynamicGroupUpdate) (
-		*identityprovider.DynamicGroupInfo, error)
+	CreateOCIDynamicGroup(ctx context.Context, spec iamdriver.OCIDynamicGroupSpec) (
+		*iamdriver.OCIDynamicGroupInfo, error)
+	GetOCIDynamicGroup(ctx context.Context, id string) (*iamdriver.OCIDynamicGroupInfo, error)
+	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]iamdriver.OCIDynamicGroupInfo, error)
+	UpdateOCIDynamicGroup(ctx context.Context, id string, upd iamdriver.OCIDynamicGroupUpdate) (
+		*iamdriver.OCIDynamicGroupInfo, error)
 	DeleteOCIDynamicGroup(ctx context.Context, id string) error
 }
 
@@ -149,18 +148,18 @@ type DynamicGroups interface {
 // policy operations assume, so neither the document model nor policy
 // attachment applies.
 type StatementPolicies interface {
-	CreateStatementPolicy(ctx context.Context, spec *identityprovider.PolicySpec) (
-		*identityprovider.StatementPolicyInfo, error)
-	GetStatementPolicy(ctx context.Context, id string) (*identityprovider.StatementPolicyInfo, error)
-	ListStatementPolicies(ctx context.Context, compartmentID string) ([]identityprovider.StatementPolicyInfo, error)
-	UpdateStatementPolicy(ctx context.Context, id string, upd identityprovider.PolicyUpdate) (
-		*identityprovider.StatementPolicyInfo, error)
+	CreateStatementPolicy(ctx context.Context, spec *iamdriver.OCIPolicySpec) (
+		*iamdriver.OCIStatementPolicyInfo, error)
+	GetStatementPolicy(ctx context.Context, id string) (*iamdriver.OCIStatementPolicyInfo, error)
+	ListStatementPolicies(ctx context.Context, compartmentID string) ([]iamdriver.OCIStatementPolicyInfo, error)
+	UpdateStatementPolicy(ctx context.Context, id string, upd iamdriver.OCIPolicyUpdate) (
+		*iamdriver.OCIStatementPolicyInfo, error)
 	DeleteStatementPolicy(ctx context.Context, id string) error
 	// Evaluate reports whether any statement grants the request. OCI policies
 	// are allow-only, so there is nothing for a deny to override. A statement
 	// the implementation cannot resolve returns Unimplemented rather than a
 	// grant, so a restriction is never silently dropped.
-	Evaluate(ctx context.Context, req *identityprovider.AccessRequest) (bool, error)
+	Evaluate(ctx context.Context, req *iamdriver.OCIAccessRequest) (bool, error)
 }
 
 // Handler serves OCI Identity requests against the IAM driver.
@@ -175,13 +174,12 @@ type Handler struct {
 	compartments  Compartments
 	policies      StatementPolicies
 	apiKeys       iamdriver.OCIAPIKeys
-	work          *workrequest.Store
 }
 
 // New returns an Identity handler backed by drv, discovering the OCI-shaped
 // capabilities by type assertion.
-func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
-	h := &Handler{work: work}
+func New(drv iamdriver.IAM) *Handler {
+	h := &Handler{}
 	h.identity, _ = drv.(OCIIdentity)
 	h.dynamicGroups, _ = drv.(DynamicGroups)
 	h.compartments, _ = drv.(Compartments)
@@ -191,29 +189,32 @@ func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	return h
 }
 
-// Matches claims the six identity collections under /20160918/ and a user's
-// API keys, plus the two surfaces it serves only to disclose.
-func (*Handler) Matches(r *http.Request) bool {
-	if isQuotasPath(r.URL.Path) {
-		return true
+// Routes declares the six identity collections, each item and its actions, the
+// API keys of a user, and the Quotas API.
+func (*Handler) Routes() []server.Route {
+	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
+
+	const perCollection = 2
+
+	routes := make([]server.Route, 0, perCollection*(len(collections)+1))
+	routes = append(routes,
+		server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
+		server.Route{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
+	)
+
+	for _, c := range collections {
+		base := pathPrefix + c
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id?}"}},
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id}/" + segActions + "/{action}"}},
+		)
 	}
 
-	if _, _, ok := apiKeyRoute(r.URL.Path); ok {
-		return true
-	}
-
-	collection, _, _, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch collection {
-	case segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments:
-		return true
-	default:
-		return false
-	}
+	return server.WithCodec(ocirest.OCI, routes)
 }
+
+// routeService is the OCI service the identity routes belong to.
+const routeService = "identity"
 
 // ServeHTTP routes by collection, then by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

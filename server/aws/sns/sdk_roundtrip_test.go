@@ -17,6 +17,7 @@ import (
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	snspkg "github.com/stackshy/cloudemu/v2/server/aws/sns"
@@ -63,7 +64,7 @@ func newSDKServer(t *testing.T) (*awssns.Client, *snsprovider.Mock) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud.SNS
+	return client, cloud.SNS.Mock
 }
 
 func TestSDKSNSTopicLifecycle(t *testing.T) {
@@ -278,11 +279,11 @@ func TestSNSMatchesScopeGatesListTags(t *testing.T) {
 		return r
 	}
 
-	if !h.Matches(req("sns")) {
+	if !servetest.Claims(h, req("sns")) {
 		t.Error("sns-scoped ListTagsForResource should be claimed by SNS")
 	}
 
-	if h.Matches(req("rds")) {
+	if servetest.Claims(h, req("rds")) {
 		t.Error("rds-scoped ListTagsForResource must NOT be claimed by SNS")
 	}
 }

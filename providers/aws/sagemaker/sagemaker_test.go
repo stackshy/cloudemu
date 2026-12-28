@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
@@ -2036,7 +2038,7 @@ func TestSnapshot_PoliciesSurvive(t *testing.T) { // T75
 	_, err := src.PutModelPackageGroupPolicy(ctx, "grp", `{"Version":"1"}`)
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -3354,7 +3356,7 @@ func TestLineage_GroupLifecycle(t *testing.T) { // T99
 	src := newTestMock()
 	_, err = src.CreateArtifact(ctx, artifactSpec("n", "s3://n"))
 	require.NoError(t, err)
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -3766,7 +3768,7 @@ func TestMonitoring_ConcurrentCreateAndSnapshot(t *testing.T) { // T89
 	require.NoError(t, m.StopMonitoringSchedule(ctx, "same"))
 	require.NoError(t, m.PutMonitoringAlert("same", "a", 1, 1))
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, dstClock := newTestMockClock()
@@ -4653,7 +4655,7 @@ func TestEndpoint_DeletingNotPersisted(t *testing.T) {
 	err = m.DeleteEndpoint(ctx, "pe")
 	require.NoError(t, err)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored, _ := newAsyncMock()

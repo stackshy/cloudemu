@@ -4,9 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 )
 
 const (
@@ -33,8 +32,8 @@ func isFICPath(rp *azurearm.ResourcePath) bool {
 	return strings.EqualFold(rp.SubResource, subFICs) && !rp.IsExtension() && rp.Depth <= ficMaxPath
 }
 
-func toFICJSON(f *managedidentity.FederatedCredential) ficJSON {
-	parent := managedidentity.Identity{Subscription: f.Subscription, ResourceGroup: f.ResourceGroup, Name: f.Identity}
+func toFICJSON(f *driver.FederatedCredential) ficJSON {
+	parent := driver.Identity{Subscription: f.Subscription, ResourceGroup: f.ResourceGroup, Name: f.Identity}
 
 	return ficJSON{
 		ID:         parent.ARMID() + "/" + subFICs + "/" + f.Name,
@@ -99,23 +98,22 @@ func (h *Handler) putFIC(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	in := managedidentity.FICInput{
+	in := driver.FICInput{
 		Issuer: body.Properties.Issuer, Subject: body.Properties.Subject, Audiences: body.Properties.Audiences,
 	}
 
 	f, created, err := h.store.CreateOrUpdateFIC(r.Context(), rp.Subscription, rp.ResourceGroup,
 		rp.ResourceName, rp.SubResourceName, in)
 
-	switch {
-	case cerrors.IsNotFound(err):
-		azurearm.WriteParentNotFound(w, err)
-	case cerrors.IsInvalidArgument(err):
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
-	case err != nil:
-		azurearm.WriteCErr(w, err)
-	case created:
-		azurearm.WriteJSON(w, http.StatusCreated, toFICJSON(&f))
-	default:
-		azurearm.WriteJSON(w, http.StatusOK, toFICJSON(&f))
+	if err != nil {
+		writeFICPutErr(w, err)
+		return
 	}
+
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+
+	azurearm.WriteJSON(w, status, toFICJSON(&f))
 }

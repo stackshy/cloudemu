@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -42,16 +42,18 @@ var _ driver.EventBus = (*Mock)(nil)
 
 type ruleData struct {
 	rule    driver.Rule
-	targets *memstore.Store[driver.Target]
+	targets *memstore.Store[driver.Target] //clonegen:share
 }
 
 type busData struct {
-	info   driver.EventBusInfo
-	rules  *memstore.Store[*ruleData]
-	mu     sync.RWMutex
-	events []driver.Event
+	info  driver.EventBusInfo
+	rules *memstore.Store[*ruleData] //clonegen:share
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.Event //clonegen:share
 	// policyStmts holds the event bus's resource-policy statements in insertion
-	// order, keyed for removal by each statement's "Sid". Guarded by mu.
+	// order, keyed for removal by each statement's "Sid".
+	//clonegen:tree
 	policyStmts []map[string]any
 }
 
@@ -114,11 +116,11 @@ type Mock struct {
 	// httpClient calls API destination targets; tokens caches each OAuth
 	// connection's access token and limiter enforces each destination's
 	// invocation rate. None of them is held locked during a call.
-	httpClient HTTPDoer
+	httpClient outbound.Client
 	tokens     tokenCache
 	limiter    rateLimiter
 	// deliveries runs API destination calls in the background, at most
-	// maxAPIDestinationDeliveries at once; Close stops them.
+	// maxAPIDestinationDeliveries at once; Close and Restore stop them.
 	deliveries *lifecycle.Pool
 	replays    *memstore.Store[driver.Replay]
 	// activeReplays counts replays currently delivering, bounded by
@@ -178,8 +180,8 @@ func New(opts *config.Options) *Mock {
 		endpoints:       memstore.New[driver.Endpoint](),
 		partnerSources:  memstore.New[partnerSource](),
 		endpointSettle:  settle.NewSet(),
-		httpClient:      defaultHTTPClient(),
-		deliveries:      lifecycle.NewPool(maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
+		httpClient:      outbound.New(apiDestinationTimeout, outbound.WithoutRedirects()),
+		deliveries:      lifecycle.NewPool(opts, "eventbridge api destination", maxAPIDestinationDeliveries, lifecycle.DefaultQueue),
 	}
 
 	// Create the default event bus automatically.
@@ -283,9 +285,6 @@ func (m *Mock) GetEventBus(_ context.Context, name string) (*driver.EventBusInfo
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", name)
 	}
-
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
 
 	result := bd.info
 	result.Policy = renderPolicy(bd.policyStmts)
@@ -475,13 +474,14 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	found, _ := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.State = state
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "rule %q not found on event bus %q", ruleName, busName)
 	}
-
-	rd.rule.State = state
-	bd.rules.Set(ruleName, rd)
 
 	return nil
 }
@@ -511,10 +511,18 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(targets[i].ID, targets[i])
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
+}
+
+// syncRuleTargets refreshes the rule's Targets list from its target store.
+func syncRuleTargets(bd *busData, ruleName string) {
+	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.Targets = targetsFromStore((*p).targets)
+
+		return nil
+	})
 }
 
 // RemoveTargets removes targets from a rule.
@@ -538,8 +546,7 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -880,9 +887,6 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	history := bd.events
 	if limit > 0 && limit < len(history) {
 		history = history[len(history)-limit:]
@@ -894,14 +898,17 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 	return result, nil
 }
 
-func (*Mock) storeEvent(bd *busData, event *driver.Event) {
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+func (m *Mock) storeEvent(busName string, event *driver.Event) {
+	_, _ = m.buses.Mutate(busName, func(p **busData) error {
+		bd := *p
+		bd.events = append(bd.events, *event)
 
-	bd.events = append(bd.events, *event)
-	if len(bd.events) > maxEventHistory {
-		bd.events = bd.events[len(bd.events)-maxEventHistory:]
-	}
+		if len(bd.events) > maxEventHistory {
+			bd.events = bd.events[len(bd.events)-maxEventHistory:]
+		}
+
+		return nil
+	})
 }
 
 func targetsFromStore(store *memstore.Store[driver.Target]) []driver.Target {
@@ -993,21 +1000,25 @@ func eventObject(event *driver.Event) map[string]any {
 // CreateOrUpdate-on-existing semantics (tags come from the request;
 // identity and CreatedAt are preserved).
 func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(cfg.Name)
-	if !ok {
+	var result driver.EventBusInfo
+
+	found, _ := m.buses.Mutate(cfg.Name, func(p **busData) error {
+		bd := *p
+		if cfg.Tags != nil {
+			bd.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			bd.info.Scope = cfg.Scope
+		}
+
+		result = bd.info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", cfg.Name)
 	}
-
-	if cfg.Tags != nil {
-		bd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		bd.info.Scope = cfg.Scope
-	}
-
-	m.buses.Set(cfg.Name, bd)
-
-	result := bd.info
 
 	return &result, nil
 }

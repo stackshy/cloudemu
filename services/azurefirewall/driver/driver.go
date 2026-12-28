@@ -73,6 +73,8 @@ type FirewallPolicy struct {
 // (resourceGroup, name) to match ARM addressing. CreateOrUpdate is a full
 // replace: a property absent from the payload is dropped, matching ARM's PUT
 // semantics. An empty resourceGroup on List means subscription-wide.
+//
+//cloudemu:primary
 type AzureFirewalls interface {
 	// CreateOrUpdateAzureFirewall stores fw as a full replace and reports whether
 	// it did not previously exist (created==true → HTTP 201, else 200). The

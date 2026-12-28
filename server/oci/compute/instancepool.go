@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Instance pool actions, which OCI puts under /actions rather than on a query
@@ -66,26 +66,16 @@ func (h *Handler) createInstancePool(w http.ResponseWriter, r *http.Request) {
 		size = *req.Size
 	}
 
-	pool, err := h.extras.CreateInstancePool(r.Context(), req.DisplayName, req.InstanceConfigurationID,
+	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	pool, err := h.extras.CreateInstancePool(ctx, req.DisplayName, req.InstanceConfigurationID,
 		size, toPoolPlacements(req.Placements), freeformOf(req.FreeformTags))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.placePool(pool, req.CompartmentID)
-	h.accept(w, "CREATE_INSTANCE_POOL", req.CompartmentID, "instancepool", workrequest.ActionCreated, pool.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstancePoolResponse(pool))
-}
-
-// placePool records the compartment for a pool and every instance it launched,
-// which the driver created in the provider's default compartment.
-func (h *Handler) placePool(pool *ocicompute.InstancePool, compartmentID string) {
-	h.place(pool.ID, compartmentID)
-
-	for _, id := range pool.InstanceIDs {
-		h.placeInstance(id, compartmentID)
-	}
 }
 
 func (h *Handler) listInstancePools(w http.ResponseWriter, r *http.Request) {
@@ -132,20 +122,19 @@ func (h *Handler) updateInstancePool(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	h.placePool(pool, h.compartmentOf(id))
-	h.accept(w, "UPDATE_INSTANCE_POOL", h.compartmentOf(id), "instancepool", workrequest.ActionUpdated, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstancePoolResponse(pool))
 }
 
 func (h *Handler) terminateInstancePool(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.TerminateInstancePool(r.Context(), id); err != nil {
+	if err := h.extras.TerminateInstancePool(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "TERMINATE_INSTANCE_POOL", compartmentID, "instancepool", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
@@ -159,11 +148,15 @@ func (h *Handler) instancePoolAction(w http.ResponseWriter, r *http.Request, id,
 
 	switch strings.ToLower(action) {
 	case poolActionStart:
-		driverAction = ocicompute.PoolActionStart
-	case poolActionStop, poolActionSoftStop:
-		driverAction = ocicompute.PoolActionStop
-	case poolActionReset, poolActionSoftReset:
-		driverAction = ocicompute.PoolActionReset
+		driverAction = computedriver.OCIPoolActionStart
+	case poolActionStop:
+		driverAction = computedriver.OCIPoolActionStop
+	case poolActionSoftStop:
+		driverAction = computedriver.OCIPoolActionSoftStop
+	case poolActionReset:
+		driverAction = computedriver.OCIPoolActionReset
+	case poolActionSoftReset:
+		driverAction = computedriver.OCIPoolActionSoftReset
 	case actionChangeCompartment:
 		h.changeCompartment(w, r, segInstancePools, id)
 		return
@@ -180,8 +173,7 @@ func (h *Handler) instancePoolAction(w http.ResponseWriter, r *http.Request, id,
 		return
 	}
 
-	h.accept(w, "INSTANCE_POOL_"+strings.ToUpper(action), h.compartmentOf(id), "instancepool",
-		workrequest.ActionUpdated, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstancePoolResponse(pool))
 }
 
@@ -219,11 +211,11 @@ func (h *Handler) listInstancePoolInstances(w http.ResponseWriter, r *http.Reque
 	writePage(w, r, out)
 }
 
-func toPoolPlacements(wire []instancePoolPlacementWire) []ocicompute.PoolPlacement {
-	out := make([]ocicompute.PoolPlacement, 0, len(wire))
+func toPoolPlacements(wire []instancePoolPlacementWire) []computedriver.OCIPoolPlacement {
+	out := make([]computedriver.OCIPoolPlacement, 0, len(wire))
 
 	for i := range wire {
-		out = append(out, ocicompute.PoolPlacement{
+		out = append(out, computedriver.OCIPoolPlacement{
 			AvailabilityDomain: wire[i].AvailabilityDomain,
 			PrimarySubnetID:    wire[i].PrimarySubnetID,
 			FaultDomains:       wire[i].FaultDomains,
@@ -233,7 +225,7 @@ func toPoolPlacements(wire []instancePoolPlacementWire) []ocicompute.PoolPlaceme
 	return out
 }
 
-func (h *Handler) toInstancePoolResponse(p *ocicompute.InstancePool) instancePoolResponse {
+func (h *Handler) toInstancePoolResponse(p *computedriver.OCIInstancePool) instancePoolResponse {
 	placements := make([]instancePoolPlacementWire, 0, len(p.Placements))
 
 	for i := range p.Placements {

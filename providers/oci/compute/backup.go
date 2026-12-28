@@ -48,6 +48,8 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg driver.SnapshotConfig) (*dr
 
 // CreateVolumeBackup creates a block or boot volume backup of the requested
 // type, which the portable SnapshotConfig cannot express.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateVolumeBackup(
 	_ context.Context, volumeID, displayName, backupType string, boot bool, tags map[string]string,
 ) (*driver.SnapshotInfo, error) {
@@ -119,12 +121,14 @@ func (m *Mock) addBootAwareBackup(
 	}
 
 	m.backups.Set(id, b)
-	m.record(id)
+	m.record(id, m.compartmentLocked(volumeID))
 
 	return b, nil
 }
 
 // DeleteSnapshot deletes a volume backup.
+//
+//cloudemu:operation workrequest
 func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -163,13 +167,15 @@ func (m *Mock) VolumeBackupDetails(id string) (backupType string, boot, ok bool)
 }
 
 // UpdateVolumeBackup changes a backup's display name and tags.
-func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd Update) (*driver.SnapshotInfo, error) {
+func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd driver.OCIUpdate) (*driver.SnapshotInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.backups.Has(id) {
 		return nil, backupNotFound(id)
 	}
+
+	var info driver.SnapshotInfo
 
 	m.backups.Update(id, func(b *backupData) *backupData {
 		if upd.DisplayName != nil {
@@ -180,11 +186,10 @@ func (m *Mock) UpdateVolumeBackup(_ context.Context, id string, upd Update) (*dr
 			b.Tags = replaceTags(b.Tags, upd.Tags)
 		}
 
+		info = toSnapshotInfo(b)
+
 		return b
 	})
-
-	updated, _ := m.backups.Get(id)
-	info := toSnapshotInfo(updated)
 
 	return &info, nil
 }

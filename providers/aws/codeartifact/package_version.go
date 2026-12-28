@@ -274,7 +274,7 @@ func (m *Mock) GetPackageVersionAsset(_ context.Context, ref driver.PackageRef,
 	}
 
 	return &driver.AssetContent{
-		Asset: a.toDriver(), Content: append([]byte(nil), a.Content...), Version: v.Version, Revision: v.Revision,
+		Asset: a.toDriver(), Content: a.Content.Bytes(), Version: v.Version, Revision: v.Revision,
 	}, nil
 }
 

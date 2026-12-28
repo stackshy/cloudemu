@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	ctx := context.Background()
 	src := New(nil)
-	ring := Ref{Project: "p", Location: "l", KeyRing: "r"}
+	ring := driver.GCPKeyRef{Project: "p", Location: "l", KeyRing: "r"}
 
-	if _, err := src.CreateKeyRing(&ring); err != nil {
+	if _, err := src.CreateKeyRing(ctx, &ring); err != nil {
 		t.Fatalf("CreateKeyRing: %v", err)
 	}
 
@@ -22,11 +26,11 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 		{id: "ed", purpose: purposeAsymmetricSign, alg: algEd25519},
 		{id: "oaep", purpose: purposeAsymmetricDecrypt, alg: "RSA_DECRYPT_OAEP_2048_SHA256"},
 		{id: "mac", purpose: purposeMAC, alg: "HMAC_SHA256"},
-		{id: "sym", purpose: PurposeEncryptDecrypt, alg: algSymmetric},
+		{id: "sym", purpose: driver.GCPPurposeEncryptDecrypt, alg: algSymmetric},
 	}
 
 	for _, tc := range tests {
-		if _, err := src.CreateCryptoKey(&ring, &KeyConfig{ID: tc.id, Purpose: tc.purpose, Algorithm: tc.alg}, false); err != nil {
+		if _, err := src.CreateCryptoKey(ctx, &ring, &driver.GCPKeyConfig{ID: tc.id, Purpose: tc.purpose, Algorithm: tc.alg}); err != nil {
 			t.Fatalf("CreateCryptoKey %s: %v", tc.id, err)
 		}
 
@@ -42,14 +46,14 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 		}
 	}
 
-	symRef := &Ref{Project: "p", Location: "l", KeyRing: "r", CryptoKey: "sym"}
+	symRef := &driver.GCPKeyRef{Project: "p", Location: "l", KeyRing: "r", CryptoKey: "sym"}
 
-	ct, err := src.Encrypt(symRef, []byte("hi"), nil)
+	ct, err := src.Encrypt(ctx, symRef, []byte("hi"), nil)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -61,7 +65,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.id, func(t *testing.T) {
-			name := RingName(&ring) + "/cryptoKeys/" + tc.id + "/cryptoKeyVersions/1"
+			name := ring.RingName() + "/cryptoKeys/" + tc.id + "/cryptoKeyVersions/1"
 			want, _ := src.versions.Get(name)
 			got, _ := dst.versions.Get(name)
 
@@ -75,25 +79,25 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	ref := ring
 	ref.CryptoKey, ref.Version = "ed", "1"
 
-	if _, err := dst.AsymmetricSign(&ref, nil, []byte("m")); err != nil {
+	if _, err := dst.AsymmetricSign(ctx, &ref, nil, []byte("m")); err != nil {
 		t.Fatalf("sign with restored Ed25519 key: %v", err)
 	}
 
-	pt, err := dst.Decrypt(symRef, ct.Out, nil)
+	pt, err := dst.Decrypt(ctx, symRef, ct.Out, nil)
 	if err != nil || string(pt.Out) != "hi" {
 		t.Fatalf("Decrypt after restore = %q, %v", pt.Out, err)
 	}
 }
 
-// TestRestoreEmptySnapshot covers snapshots written before KMS was persisted:
-// a missing or empty section restores to an empty mock without error.
+// TestRestoreEmptySnapshot loads the state of a mock without key rings,
+// which is empty.
 func TestRestoreEmptySnapshot(t *testing.T) {
 	m := New(nil)
-	if err := m.Restore(context.Background(), []byte(`{}`)); err != nil {
+	if err := m.Restore(context.Background(), snapshot.Segment{State: []byte(`{}`)}); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	if got := m.ListKeyRings(&Ref{Project: "p", Location: "l"}); len(got) != 0 {
-		t.Fatalf("rings = %v, want none", got)
+	if got, err := m.ListKeyRings(context.Background(), &driver.GCPKeyRef{Project: "p", Location: "l"}); err != nil || len(got) != 0 {
+		t.Fatalf("rings = %v, %v, want none", got, err)
 	}
 }

@@ -36,13 +36,13 @@ package storageaccount
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -109,16 +109,15 @@ type attrBackend interface {
 // storage bucket driver.
 type Handler struct {
 	bucket     storagedriver.Bucket
-	accounts   storagedriver.AzureStorageAccounts     // nil when the driver doesn't model accounts
-	mover      storagedriver.AzureStorageAccountMover // nil when the driver can't move accounts
-	containers containerBackend                       // nil when the driver doesn't expose container properties
-	attrs      attrBackend                            // nil when the driver doesn't expose account attributes
-	keys       storagedriver.StorageAccountKeys       // nil when the driver doesn't expose access keys
-	blobSvc    storagedriver.BlobServiceConfig        // nil when the driver doesn't expose blob service properties
-	encryption storagedriver.AccountEncryptionConfig  // nil when the driver doesn't expose account encryption
-	settings   storagedriver.AccountServiceSettings   // nil when the driver doesn't keep account settings
-	queues     mqdriver.MessageQueue                  // nil unless WithQueues wires the Queue Storage plane
-	tables     tabledriver.TableStorage               // nil unless WithTables wires the Table Storage plane
+	accounts   storagedriver.AzureStorageAccounts    // nil when the driver doesn't model accounts
+	containers containerBackend                      // nil when the driver doesn't expose container properties
+	attrs      attrBackend                           // nil when the driver doesn't expose account attributes
+	keys       storagedriver.StorageAccountKeys      // nil when the driver doesn't expose access keys
+	blobSvc    storagedriver.BlobServiceConfig       // nil when the driver doesn't expose blob service properties
+	encryption storagedriver.AccountEncryptionConfig // nil when the driver doesn't expose account encryption
+	settings   storagedriver.AccountServiceSettings  // nil when the driver doesn't keep account settings
+	queues     mqdriver.MessageQueue                 // nil unless WithQueues wires the Queue Storage plane
+	tables     tabledriver.TableStorage              // nil unless WithTables wires the Table Storage plane
 }
 
 // New returns a storage-account handler backed by b.
@@ -126,10 +125,6 @@ func New(b storagedriver.Bucket) *Handler {
 	h := &Handler{bucket: b}
 	if a, ok := b.(storagedriver.AzureStorageAccounts); ok {
 		h.accounts = a
-	}
-
-	if mv, ok := b.(storagedriver.AzureStorageAccountMover); ok {
-		h.mover = mv
 	}
 
 	if c, ok := b.(containerBackend); ok {
@@ -159,11 +154,11 @@ func New(b storagedriver.Bucket) *Handler {
 	return h
 }
 
-// Matches claims the ARM management path for storage accounts plus the
+// claims accepts the ARM management path for storage accounts plus the
 // subscription-scoped checkNameAvailability action. It never claims the blob
 // data-plane path (blob.core.windows.net-style URLs never start with
 // /subscriptions/), so blob routing is undisturbed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -175,6 +170,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.ResourceType, resourceType) ||
 		strings.EqualFold(rp.ResourceType, checkNameActionType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, checkNameActionType)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -528,7 +528,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp *az
 
 	for i := range accounts {
 		a := &accounts[i]
-		if !subscriptionMatches(a.Subscription, rp.Subscription) {
+		if !strings.EqualFold(a.Subscription, rp.Subscription) {
 			continue
 		}
 
@@ -865,35 +865,6 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 	w.WriteHeader(http.StatusOK)
 }
 
-// PurgeResourceGroup deletes every storage account created under the given
-// resource group, with all of their containers and data, backing the
-// resource-group cascade delete. A driver that does not model accounts holds
-// none, so nothing matches.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	if h.accounts == nil {
-		return nil
-	}
-
-	accounts, err := h.accounts.ListStorageAccounts(ctx)
-	if err != nil {
-		return err
-	}
-
-	rp := azurearm.ResourcePath{Subscription: subscription, ResourceGroup: resourceGroup}
-
-	for i := range accounts {
-		if !inScope(&accounts[i], &rp) {
-			continue
-		}
-
-		if err := h.purgeQueuesAndTables(ctx, accounts[i].Name); err != nil {
-			return err
-		}
-	}
-
-	return h.accounts.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // requireAccounts writes 501 and reports false when the driver does not model
 // storage accounts.
 func (h *Handler) requireAccounts(w http.ResponseWriter) bool {
@@ -934,14 +905,7 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // inScope reports whether account a lives in the request's subscription and
 // resource group.
 func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && subscriptionMatches(a.Subscription, rp.Subscription)
-}
-
-// subscriptionMatches reports whether an account recorded under recorded
-// belongs to the caller's subscription. An account with no recorded
-// subscription (migrated from an older snapshot) matches any caller.
-func subscriptionMatches(recorded, caller string) bool {
-	return recorded == "" || strings.EqualFold(recorded, caller)
+	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && strings.EqualFold(a.Subscription, rp.Subscription)
 }
 
 // writeCreateError maps a CreateStorageAccount failure to the real ARM error.
@@ -949,16 +913,16 @@ func subscriptionMatches(recorded, caller string) bool {
 // owned by another resource group of the same subscription is
 // StorageAccountInAnotherResourceGroup.
 func writeCreateError(w http.ResponseWriter, err error, name, subscription string) {
-	var exists *storagedriver.AccountExistsError
-	if !errors.As(err, &exists) {
+	owner, taken := cerrors.DetailOf[storagedriver.AzureAccountOwner](err)
+	if !taken {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	// An owner with no resource group is the reserved default account, which
 	// no caller owns.
-	if exists.ResourceGroup == "" ||
-		(exists.Subscription != "" && subscription != "" && !strings.EqualFold(exists.Subscription, subscription)) {
+	if owner.ResourceGroup == "" ||
+		(owner.Subscription != "" && subscription != "" && !strings.EqualFold(owner.Subscription, subscription)) {
 		azurearm.WriteError(w, http.StatusConflict, "StorageAccountAlreadyTaken",
 			"The storage account named "+name+" is already taken.")
 

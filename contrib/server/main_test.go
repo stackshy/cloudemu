@@ -62,8 +62,8 @@ func TestBatteriesServerE2E(t *testing.T) {
 	sqlRoundTrip(ctx, t, dsn)
 	redisRoundTrip(ctx, t, redisAddr)
 
-	// Cancel the serve context: serverkit stops the http servers and closes every
-	// provider, cascading engine teardown (embedded Postgres, miniredis).
+	// Cancel the serve context: serverkit stops the http servers, then closes
+	// every engine once (embedded Postgres, miniredis).
 	stop()
 
 	assertPortReleased(t, pgPort)
@@ -197,15 +197,15 @@ func testConfig(t *testing.T, engines engineSelection) appConfig {
 
 	return appConfig{
 		CommonConfig: serveflags.CommonConfig{
-			Host:              "127.0.0.1",
-			AWSPort:           freePortStr(t),
-			AzurePort:         freePortStr(t),
-			GCPPort:           freePortStr(t),
-			AccountID:         "000000000000",
-			AzureSubscription: "00000000-0000-0000-0000-000000000000",
-			Region:            "us-east-1",
-			ProjectID:         "cloudemu-local",
-			ShutdownTimeout:   10 * time.Second,
+			Host:               "127.0.0.1",
+			AWSPort:            freePortStr(t),
+			AzurePort:          freePortStr(t),
+			GCPPort:            freePortStr(t),
+			AccountID:          "000000000000",
+			AzureSubscriptions: []string{"00000000-0000-0000-0000-000000000000"},
+			Region:             "us-east-1",
+			ProjectID:          "cloudemu-local",
+			ShutdownTimeout:    10 * time.Second,
 		},
 		engines:   engines,
 		providers: []string{"aws", "azure", "gcp"},

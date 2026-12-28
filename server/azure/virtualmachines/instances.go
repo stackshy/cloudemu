@@ -11,10 +11,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // armNameTag is the tag key we use to round-trip the ARM resource name
@@ -100,28 +98,27 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	nicRefs, ae := h.precheckVM(r.Context(), rp, &req)
-	if ae != nil {
+	if ae := h.precheckVM(r.Context(), rp, &req); ae != nil {
 		azurearm.WriteError(w, ae.status, ae.code, ae.message)
 		return
 	}
 
 	cfg := computedriver.InstanceConfig{
-		ImageID:           imageRefToID(req.Properties.StorageProfile),
-		InstanceType:      hardwareSize(req.Properties.HardwareProfile),
-		SubnetID:          firstNicID(req.Properties.NetworkProfile),
-		KeyName:           computerName(req.Properties.OSProfile),
-		UserData:          decodeCustomData(customData(req.Properties.OSProfile)),
-		Tags:              mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
-		Priority:          req.Properties.Priority,
-		LicenseType:       req.Properties.LicenseType,
-		OSType:            osTypeFromStorage(req.Properties.StorageProfile),
-		Zones:             req.Zones,
-		Region:            req.Location,
-		ResourceGroup:     rp.ResourceGroup,
-		Identity:          toDriverIdentity(req.Identity),
-		Plan:              toDriverPlan(req.Plan),
-		NetworkInterfaces: nicRefs,
+		ImageID:       imageRefToID(req.Properties.StorageProfile),
+		InstanceType:  hardwareSize(req.Properties.HardwareProfile),
+		KeyName:       computerName(req.Properties.OSProfile),
+		UserData:      decodeCustomData(customData(req.Properties.OSProfile)),
+		Tags:          mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
+		Priority:      req.Properties.Priority,
+		LicenseType:   req.Properties.LicenseType,
+		OSType:        osTypeFromStorage(req.Properties.StorageProfile),
+		Zones:         req.Zones,
+		Region:        req.Location,
+		ResourceGroup: rp.ResourceGroup,
+		Identity:      toDriverIdentity(req.Identity),
+		Plan:          toDriverPlan(req.Plan),
+
+		NetworkInterfaceIDs: h.nicIDs(req.Properties.NetworkProfile),
 	}
 
 	if as := req.Properties.AvailabilitySet; as != nil && as.ID != "" {
@@ -190,67 +187,20 @@ func (h *Handler) createNew(
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
 }
 
-// precheckVM runs the request-side checks of a VM PUT: body completeness,
-// NIC existence (real Azure rejects a networkProfile that points at a missing
-// NIC rather than silently succeeding), and the availability-set and
-// proximity-placement-group references. It returns the resolved NIC refs.
+// precheckVM runs the request-side checks of a VM PUT: body completeness
+// and the availability-set and proximity-placement-group references.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) ([]computedriver.AzureNICRef, *armError) {
+func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *armError {
 	if ae := validateVMBody(&req.Properties); ae != nil {
-		return nil, ae
-	}
-
-	nicRefs, err := h.validateNICs(ctx, req.Properties.NetworkProfile)
-	if err != nil {
-		return nil, &armError{status: http.StatusBadRequest, code: "NetworkInterfaceNotFound", message: cerrors.Message(err)}
+		return ae
 	}
 
 	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
-		return nil, ae
+		return ae
 	}
 
-	return nicRefs, h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
-}
-
-// validateNICs verifies that every NIC referenced by a networkProfile exists,
-// and resolves each reference down to the (resourceGroup, name) pair the
-// driver layer needs to attach the NIC to the VM being created (setting its
-// properties.virtualMachine back-reference). It returns (nil, nil) when no
-// networking driver is wired or the driver does not implement the Azure
-// network-interface surface, so handlers configured without networking keep
-// their previous permissive behavior.
-func (h *Handler) validateNICs(ctx context.Context, np *networkProfile) ([]computedriver.AzureNICRef, error) {
-	if np == nil || len(np.NetworkInterfaces) == 0 || h.net == nil {
-		return nil, nil
-	}
-
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return nil, nil
-	}
-
-	refs := make([]computedriver.AzureNICRef, 0, len(np.NetworkInterfaces))
-
-	for _, nic := range np.NetworkInterfaces {
-		if nic.ID == "" {
-			continue
-		}
-
-		pp, ok := azurearm.ParsePath(nic.ID)
-		if !ok || pp.ResourceName == "" {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed networkInterface id %q", nic.ID)
-		}
-
-		if _, err := svc.GetNetworkInterface(ctx, pp.ResourceGroup, pp.ResourceName); err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"networkProfile references network interface %q which does not exist", pp.ResourceName)
-		}
-
-		refs = append(refs, computedriver.AzureNICRef{ResourceGroup: pp.ResourceGroup, Name: pp.ResourceName})
-	}
-
-	return refs, nil
+	return h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
@@ -914,27 +864,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "delete-"+rp.ResourceName)
-}
-
-// PurgePhase orders this purger in the resource-group cascade: virtual machines
-// go first: deleting them detaches the NICs and disks other purgers delete.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseCompute }
-
-// PurgeResourceGroup backs the resource-group cascade delete: it forwards to
-// the compute driver's PurgeComputeResourceGroup, which removes every VM, scale
-// set, managed disk, snapshot, image and SSH public key recorded under the
-// group in the subscription. Real Azure's group delete removes every managed
-// disk in the group regardless of a VM's attachment-scoped deleteOption. A
-// driver without the capability is reported as an error rather than silently
-// skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.compute.(computedriver.AzureResourceGroupPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "compute driver %T cannot purge a resource group", h.compute)
-	}
-
-	return p.PurgeComputeResourceGroup(ctx, subscription, resourceGroup)
+	writeAcceptedAsync(w, r)
 }
 
 // start handles POST virtualMachines/{name}/start.
@@ -990,7 +920,7 @@ func (h *Handler) powerAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // restart handles POST virtualMachines/{name}/restart.
@@ -1048,7 +978,7 @@ func (h *Handler) powerCycleToRunning(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // generalize handles POST virtualMachines/{name}/generalize. It marks the VM
@@ -1230,29 +1160,7 @@ func (h *Handler) lifecycleAction(
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, rp.SubResource+"-"+rp.ResourceName)
-}
-
-// writeAcceptedAsync replies 202 Accepted with the Azure-AsyncOperation and
-// Location headers pointing to our operationStatuses endpoint. The Azure SDK
-// poller will GET that URL and observe Succeeded immediately.
-func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, opID string) {
-	statusURL := asyncOperationURL(r, subscription, opID)
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-	w.WriteHeader(http.StatusAccepted)
-}
-
-// asyncOperationURL is the operationStatuses URL of operation opID, which
-// always reports Succeeded.
-func asyncOperationURL(r *http.Request, subscription, opID string) string {
-	return requestScheme(r) + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName +
-		"/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
+	writeAcceptedAsync(w, r)
 }
 
 // findByName looks up a VM by its ARM resource name within a resource group.
@@ -1314,14 +1222,6 @@ func hardwareSize(p *hardwareProfile) string {
 	}
 
 	return p.VMSize
-}
-
-func firstNicID(n *networkProfile) string {
-	if n == nil || len(n.NetworkInterfaces) == 0 {
-		return ""
-	}
-
-	return n.NetworkInterfaces[0].ID
 }
 
 func computerName(o *osProfile) string {
@@ -1700,20 +1600,4 @@ func osNameFor(osType string) string {
 	default:
 		return osType
 	}
-}
-
-// PowerState reports the ARM power state ("running", "stopped",
-// "deallocated", ...) of the VM with ARM id vmID, and whether it exists.
-func (h *Handler) PowerState(ctx context.Context, vmID string) (string, bool) {
-	rp, ok := azurearm.ParsePath(vmID)
-	if !ok || rp.ResourceName == "" {
-		return "", false
-	}
-
-	inst, err := findByName(ctx, h.compute, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		return "", false
-	}
-
-	return powerCode(inst), true
 }

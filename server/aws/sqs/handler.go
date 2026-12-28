@@ -11,15 +11,17 @@ package sqs
 
 import (
 	"context"
-	"errors"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -40,6 +42,8 @@ const iamService = "sqs"
 // to build the typed exception, and the header for ErrorCode() to resolve to the
 // code they actually check. See errQueryCodeNonExistentQueue.
 const errNonExistentQueue = "QueueDoesNotExist"
+
+const errInvalidParameterValue = "InvalidParameterValue"
 
 // SQS's awsQueryCompatible legacy Query-protocol error codes, carried in the
 // X-Amzn-Query-Error response header alongside each JSON __type (see
@@ -89,11 +93,34 @@ func (h *Handler) senderID(r *http.Request) string {
 	return h.identities.Resolve(r).UserID
 }
 
-// Matches identifies SQS requests by their X-Amz-Target header. SQS shares
-// the same content-type as DynamoDB (application/x-amz-json-1.0) so the
-// header prefix is the only reliable discriminator.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the JSON protocol, the calls of
+// the query protocol, and the queue URL path, where older clients send a
+// query call for that queue.
+func (*Handler) Routes() []server.Route {
+	routes := append(server.QueryRoutes(server.QueryAPI{SigningName: iamService, Version: "2012-11-05"}, claimsAction),
+		server.Route{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
+		server.Route{Service: iamService, Match: server.Match{Template: "/{account}/{queue}"}, Owns: func(r *http.Request) bool {
+			return server.IsUnsignedQuery(r) && queuePath.MatchString(r.URL.Path)
+		}},
+	)
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+// queuePath is the path of a queue URL (/<account>/<queue>).
+var queuePath = regexp.MustCompile(`^/\d{12}/[A-Za-z0-9_-]{1,80}(\.fifo)?/?$`)
+
+// claimsAction reports whether a query call that names no service, only
+// action, is SQS's.
+func claimsAction(action string) bool {
+	switch action {
+	case "AddPermission", "RemovePermission": //nolint:goconst // SNS has the permission verbs too
+		return false
+	}
+
+	_, served := queueOps[action]
+
+	return served
 }
 
 // ServeHTTP serves an SQS request in the JSON protocol, or in the query
@@ -161,7 +188,7 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request) {
 	case "ListMessageMoveTasks":
 		h.listMessageMoveTasks(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
+		awsjson.WriteError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
 	}
 }
@@ -233,7 +260,7 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
+	awsjson.WriteErrorQueryCompat(w, http.StatusBadRequest,
 		errNonExistentQueue, errQueryCodeNonExistentQueue, "queue not found: "+req.QueueName)
 }
 
@@ -331,7 +358,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+		awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameterValue, reason)
 		return
 	}
 
@@ -389,7 +416,7 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pointers let the provider tell an explicit 0 from an omitted field.
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{
+	msgs, err := h.receive(r.Context(), mqdriver.ReceiveMessageInput{
 		QueueURL:             req.QueueURL,
 		MaxMessages:          derefInt(req.MaxNumberOfMessages),
 		MaxMessagesSet:       req.MaxNumberOfMessages != nil,
@@ -420,6 +447,20 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{"Messages": out})
+}
+
+// receive receives messages. A long poll that a shutdown ends answers without
+// messages, as one whose wait time is over: the client polls again.
+func (h *Handler) receive(ctx context.Context, input mqdriver.ReceiveMessageInput) ([]mqdriver.Message, error) {
+	waiting, cancel := wire.UntilShutdown(ctx)
+	defer cancel()
+
+	msgs, err := h.mq.ReceiveMessages(waiting, input)
+	if err != nil && waiting.Err() != nil && ctx.Err() == nil {
+		return nil, nil
+	}
+
+	return msgs, err
 }
 
 // buildReceiveEntry shapes one received message into the SQS wire response,
@@ -487,7 +528,7 @@ func (h *Handler) changeMessageVisibility(w http.ResponseWriter, r *http.Request
 // missing queue keeps the standard QueueDoesNotExist mapping.
 func writeReceiptErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
+		awsjson.WriteError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
 		return
 	}
 
@@ -606,7 +647,7 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	for i := range req.Entries {
 		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
+			awsjson.WriteError(w, http.StatusBadRequest, errInvalidParameterValue, reason)
 			return
 		}
 	}
@@ -979,21 +1020,6 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 	return entry
 }
 
-// writeMoveTaskErr maps canonical errors to the SQS message-move error codes.
-func writeMoveTaskErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
-			"UnsupportedOperation", errQueryCodeUnsupportedOperation, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
-}
-
 func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
 	perm, ok := h.mq.(queuePermissioner)
 	if !ok {
@@ -1238,24 +1264,6 @@ func derefInt(p *int) int {
 	}
 
 	return *p
-}
-
-// writeErr maps CloudEmu canonical errors to SQS-shaped HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
-		wire.WriteJSONError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
-	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

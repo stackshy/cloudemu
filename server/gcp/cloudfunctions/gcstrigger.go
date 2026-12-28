@@ -79,7 +79,7 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 
 	ctx = recursionguard.WithDepth(ctx, depth+1)
 
-	targets := h.storageTargetsLocked(bucket, eventType)
+	targets := h.storageTargets(ctx, bucket, eventType)
 	if len(targets) == 0 {
 		return
 	}
@@ -99,15 +99,18 @@ func (h *Handler) InvokeForObjectEvent(ctx context.Context, bucket, eventType st
 	}
 }
 
-// storageTargetsLocked snapshots the gen2 function (short) names whose
+// storageTargets returns the (short) names of the gen2 functions whose
 // eventTrigger is a Cloud Storage trigger bound to bucket and eventType.
-func (h *Handler) storageTargetsLocked(bucket, eventType string) (names []string) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+func (h *Handler) storageTargets(ctx context.Context, bucket, eventType string) (names []string) {
+	if h.gcp == nil {
+		return nil
+	}
 
-	for _, name := range h.gen2Names() {
-		if fn := h.loadGen2(name); fn != nil && gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
-			names = append(names, lastSegment(fn.Name))
+	fns, _ := h.gcp.ListGen2Functions(ctx) // best effort, like the delivery
+
+	for i := range fns {
+		if gen2StorageTriggerMatches(fns[i].EventTrigger, bucket, eventType) {
+			names = append(names, lastSegment(fns[i].Name))
 		}
 	}
 
@@ -116,7 +119,7 @@ func (h *Handler) storageTargetsLocked(bucket, eventType string) (names []string
 
 // gen2StorageTriggerMatches reports whether et is a Cloud Storage trigger for
 // eventType bound to bucket via an eventFilters "bucket" attribute.
-func gen2StorageTriggerMatches(et *gen2EventTrigger, bucket, eventType string) bool {
+func gen2StorageTriggerMatches(et *sdrv.Gen2EventTrigger, bucket, eventType string) bool {
 	if et == nil || et.EventType != eventType {
 		return false
 	}

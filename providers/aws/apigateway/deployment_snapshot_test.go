@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/apigateway"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
@@ -398,7 +400,7 @@ func TestSnapshotRestorePreservesDeploymentTrees(t *testing.T) {
 	apiID, rootID, _ := deployProxyAPI(t, src, "hello", "GET", lambdaURI)
 	addLambdaMethod(t, src, apiID, rootID, "fresh", lambdaURI)
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

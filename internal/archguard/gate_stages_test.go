@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// gateStages are the stages of the gate chain every listener runs, in the
-// contract's order (contract 1).
+// gateStages are the stages of the gate chain every listener runs, in
+// order.
 func gateStages() []string {
 	return []string{"authenticate", "scope", "authorize", "parent", "lock", "audit"}
 }
@@ -63,7 +63,7 @@ func TestGuardEveryListenerRunsEveryStage(t *testing.T) {
 		}
 
 		if msg := stageWired(pkgs[dir], fn); msg != "" {
-			t.Errorf("testdata/gate_stages.txt:%d: %s: %s %s. A listener runs every gate stage (contract 1): wire the "+
+			t.Errorf("testdata/gate_stages.txt:%d: %s: %s %s. A listener runs every gate stage: wire the "+
 				"stage back, or name the function that runs it now", l.Line, l.Path, l.Note, msg)
 		}
 	}
@@ -195,7 +195,8 @@ func TestEveryListenerRunsEveryStageFixtures(t *testing.T) {
 // in a handler package under server/{aws,azure,gcp,oci,openshift}/<svc> or
 // server/grpc/<svc> (the cloud root packages hold the gates), no declaration
 // uses http.StatusUnauthorized or http.StatusForbidden or passes 401 or 403 to
-// a call (its own authenticate or authorize check), reads the Authorization,
+// a call, or makes a cerrors.Unauthenticated error (its own authenticate or
+// authorize check), reads the Authorization,
 // X-Amz-Security-Token or X-Amz-Signature value other than to route on the
 // credential scope (awsquery.CredentialScopeService), names a lock or
 // compartment checker (its own lock or parent check), or records an audit
@@ -228,7 +229,7 @@ func credentialHeaders() []string {
 
 // gateStageSites returns every node of f that runs a gate stage itself.
 func gateStageSites(fset *token.FileSet, rel string, f *ast.File) []site {
-	httpName := importName(f, "net/http")
+	httpName, cerrorsName := importName(f, "net/http"), importName(f, cerrorsImport)
 
 	routing := map[ast.Node]bool{} // credential reads that only pick the route
 
@@ -249,7 +250,9 @@ func gateStageSites(fset *token.FileSet, rel string, f *ast.File) []site {
 
 			return ok && (name == "StatusUnauthorized" || name == "StatusForbidden")
 		case *ast.CallExpr:
-			return !routing[n] && stageCall(n)
+			return !routing[n] && (stageCall(n) || makesRefusal(n, cerrorsName))
+		case *ast.IndexExpr:
+			return readsCredentialHeader(n)
 		case *ast.Ident:
 			name := strings.ToLower(n.Name)
 
@@ -281,4 +284,22 @@ func stageCall(call *ast.CallExpr) bool {
 	}
 
 	return false
+}
+
+// makesRefusal reports a cerrors constructor called with Unauthenticated.
+func makesRefusal(call *ast.CallExpr, cerrorsName string) bool {
+	if name, ok := isPkgSel(call.Fun, cerrorsName); !ok || !strings.HasPrefix(name, "New") || len(call.Args) == 0 {
+		return false
+	}
+
+	code, ok := isPkgSel(call.Args[0], cerrorsName)
+
+	return ok && code == "Unauthenticated"
+}
+
+// readsCredentialHeader reports a Header[...] read of a credential value.
+func readsCredentialHeader(x *ast.IndexExpr) bool {
+	v, ok := stringLit(x.Index)
+
+	return ok && typeName(x.X) == "Header" && slices.Contains(credentialHeaders(), strings.ToLower(v))
 }

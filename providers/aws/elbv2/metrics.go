@@ -388,7 +388,7 @@ func (m *Mock) emitTargetGroupLBs(ctx context.Context, tgARN string) {
 // sampleInterval old at now, and reports whether it published anything. It has
 // the config.Tickable signature of the shared serve scheduler; library mode never
 // calls it, so tests drive it with a FakeClock.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
 	if m.monitoringBackend() == nil {
 		return false
 	}

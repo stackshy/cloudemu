@@ -64,29 +64,24 @@ type Mock struct {
 
 type contactListData struct {
 	cl       driver.ContactList
-	contacts *memstore.Store[*driver.Contact]
-	mu       sync.RWMutex
+	contacts *memstore.Store[*driver.Contact] //clonegen:share
 }
 
 type tenantData struct {
 	t         driver.Tenant
-	resources *memstore.Store[driver.TenantResource]
-	mu        sync.RWMutex
+	resources *memstore.Store[driver.TenantResource] //clonegen:share
 }
 
 type identityData struct {
 	id driver.Identity
-	mu sync.RWMutex
 }
 
 type configSetData struct {
 	cs driver.ConfigurationSet
-	mu sync.RWMutex
 }
 
 type templateData struct {
 	tpl driver.Template
-	mu  sync.RWMutex
 }
 
 // New creates a new SES v2 mock with the given configuration options.

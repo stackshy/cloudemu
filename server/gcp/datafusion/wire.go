@@ -15,7 +15,7 @@ import (
 const (
 	// maxBodyBytes caps a decoded request body.
 	maxBodyBytes = 8 << 20
-	// maxProbeBytes caps the body read done during a Matches content probe.
+	// maxProbeBytes caps the body read done during a routing content probe.
 	maxProbeBytes = 1 << 20
 )
 

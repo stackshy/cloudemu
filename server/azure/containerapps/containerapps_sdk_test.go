@@ -20,6 +20,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resourcegraph/armresourcegraph"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -54,7 +55,7 @@ func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(subID))))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, rgName)
 

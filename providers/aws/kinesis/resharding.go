@@ -27,44 +27,43 @@ func (m *Mock) SplitShard(_ context.Context, name, arn, shardToSplit, newStartin
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	if err := m.requireActive(sd); err != nil {
-		return err
-	}
+		parent := findOpenShard(cur.shards, shardToSplit)
+		if parent == nil {
+			return errNotFound("open shard %q not found", shardToSplit)
+		}
 
-	parent := findOpenShard(sd.shards, shardToSplit)
-	if parent == nil {
-		return errNotFound("open shard %q not found", shardToSplit)
-	}
+		newStart, ok := new(big.Int).SetString(newStartingHashKey, base10)
+		if !ok {
+			return invalidArg("NewStartingHashKey %q is not a valid hash key", newStartingHashKey)
+		}
 
-	newStart, ok := new(big.Int).SetString(newStartingHashKey, base10)
-	if !ok {
-		return invalidArg("NewStartingHashKey %q is not a valid hash key", newStartingHashKey)
-	}
+		start, _ := new(big.Int).SetString(parent.shard.HashKeyRange.StartingHashKey, base10)
+		end, _ := new(big.Int).SetString(parent.shard.HashKeyRange.EndingHashKey, base10)
 
-	start, _ := new(big.Int).SetString(parent.shard.HashKeyRange.StartingHashKey, base10)
-	end, _ := new(big.Int).SetString(parent.shard.HashKeyRange.EndingHashKey, base10)
+		if newStart.Cmp(start) <= 0 || newStart.Cmp(end) > 0 {
+			return invalidArg("NewStartingHashKey must fall within the parent shard's hash-key range")
+		}
 
-	if newStart.Cmp(start) <= 0 || newStart.Cmp(end) > 0 {
-		return invalidArg("NewStartingHashKey must fall within the parent shard's hash-key range")
-	}
+		now := m.now()
+		endSeq := cur.nextSeq()
+		parent.closed = true
+		parent.closedAt = now
+		parent.shard.SequenceNumberRange.EndingSequenceNumber = endSeq
 
-	now := m.now()
-	endSeq := sd.nextSeq()
-	parent.closed = true
-	parent.closedAt = now
-	parent.shard.SequenceNumberRange.EndingSequenceNumber = endSeq
+		startSeq := cur.nextSeq()
+		left := m.childShard(len(cur.shards), start.String(),
+			new(big.Int).Sub(newStart, big.NewInt(1)).String(), startSeq, shardToSplit, "", now)
+		right := m.childShard(len(cur.shards)+1, newStart.String(), end.String(), startSeq, shardToSplit, "", now)
+		cur.shards = append(cur.shards, left, right)
+		m.beginUpdate(cur)
 
-	startSeq := sd.nextSeq()
-	left := m.childShard(len(sd.shards), start.String(),
-		new(big.Int).Sub(newStart, big.NewInt(1)).String(), startSeq, shardToSplit, "", now)
-	right := m.childShard(len(sd.shards)+1, newStart.String(), end.String(), startSeq, shardToSplit, "", now)
-	sd.shards = append(sd.shards, left, right)
-	m.beginUpdate(sd)
-
-	return nil
+		return nil
+	})
 }
 
 // MergeShards merges two adjacent open shards into one child shard.
@@ -74,42 +73,41 @@ func (m *Mock) MergeShards(_ context.Context, name, arn, shardToMerge, adjacentS
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	if err := m.requireActive(sd); err != nil {
-		return err
-	}
+		a := findOpenShard(cur.shards, shardToMerge)
+		b := findOpenShard(cur.shards, adjacentShardToMerge)
 
-	a := findOpenShard(sd.shards, shardToMerge)
-	b := findOpenShard(sd.shards, adjacentShardToMerge)
+		if a == nil || b == nil {
+			return errNotFound("both shards must exist and be open")
+		}
 
-	if a == nil || b == nil {
-		return errNotFound("both shards must exist and be open")
-	}
+		aEnd, _ := new(big.Int).SetString(a.shard.HashKeyRange.EndingHashKey, base10)
+		bStart, _ := new(big.Int).SetString(b.shard.HashKeyRange.StartingHashKey, base10)
 
-	aEnd, _ := new(big.Int).SetString(a.shard.HashKeyRange.EndingHashKey, base10)
-	bStart, _ := new(big.Int).SetString(b.shard.HashKeyRange.StartingHashKey, base10)
+		if new(big.Int).Add(aEnd, big.NewInt(1)).Cmp(bStart) != 0 {
+			return invalidArg("shards %q and %q are not adjacent", shardToMerge, adjacentShardToMerge)
+		}
 
-	if new(big.Int).Add(aEnd, big.NewInt(1)).Cmp(bStart) != 0 {
-		return invalidArg("shards %q and %q are not adjacent", shardToMerge, adjacentShardToMerge)
-	}
+		now := m.now()
+		endSeq := cur.nextSeq()
 
-	now := m.now()
-	endSeq := sd.nextSeq()
+		for _, ss := range []*shardState{a, b} {
+			ss.closed = true
+			ss.closedAt = now
+			ss.shard.SequenceNumberRange.EndingSequenceNumber = endSeq
+		}
 
-	for _, ss := range []*shardState{a, b} {
-		ss.closed = true
-		ss.closedAt = now
-		ss.shard.SequenceNumberRange.EndingSequenceNumber = endSeq
-	}
+		child := m.childShard(len(cur.shards), a.shard.HashKeyRange.StartingHashKey,
+			b.shard.HashKeyRange.EndingHashKey, cur.nextSeq(), shardToMerge, adjacentShardToMerge, now)
+		cur.shards = append(cur.shards, child)
+		m.beginUpdate(cur)
 
-	child := m.childShard(len(sd.shards), a.shard.HashKeyRange.StartingHashKey,
-		b.shard.HashKeyRange.EndingHashKey, sd.nextSeq(), shardToMerge, adjacentShardToMerge, now)
-	sd.shards = append(sd.shards, child)
-	m.beginUpdate(sd)
-
-	return nil
+		return nil
+	})
 }
 
 func (*Mock) childShard(

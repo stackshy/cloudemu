@@ -129,7 +129,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		}
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // upsertOnNameCollision resolves a PUT whose server name is already taken.
@@ -211,7 +211,7 @@ func (h *Handler) restoreServer(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
 func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -234,7 +234,7 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
+	writeAccepted(w, r, toARMServer(inst, rp.Subscription, rp.ResourceGroup))
 }
 
 // getServer handles GET on a single server (Servers.Get). The driver keys
@@ -269,7 +269,7 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }
 
 // listServers handles GET on the collection (Servers.ListByResourceGroup /
@@ -316,7 +316,7 @@ func (h *Handler) startServer(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }
 
 func (h *Handler) stopServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -329,7 +329,7 @@ func (h *Handler) stopServer(w http.ResponseWriter, r *http.Request, rp *azurear
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }
 
 func (h *Handler) restartServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -342,5 +342,5 @@ func (h *Handler) restartServer(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	writeAccepted(w, r, rp, nil)
+	writeAccepted(w, r, nil)
 }

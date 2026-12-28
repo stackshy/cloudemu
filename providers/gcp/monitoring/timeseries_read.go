@@ -3,11 +3,14 @@ package monitoring
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -47,21 +50,17 @@ func (s *seriesID) key() string {
 	return b.String()
 }
 
-// seriesOf derives a datum's series. Written points carry their identity. Points
-// emitted by other services only have dimensions, from which the monitored
-// resource is derived.
-func (m *Mock) seriesOf(mtype string, d *driver.MetricDatum) seriesID {
-	project := d.Dimensions[labelProject]
-	if project == "" {
-		project = m.opts.ProjectID
+// seriesOf returns the identity of a stored series. A series another service
+// sent only has dimensions, from which the monitored resource is derived.
+func (m *Mock) seriesOf(stored *metricstore.Series) seriesID {
+	mtype := stored.Key.Namespace + "/" + stored.Key.Name
+	if written(stored.Dimensions) {
+		return writtenSeries(mtype, stored.Dimensions)
 	}
 
-	if g := d.GCP; g != nil {
-		return seriesID{
-			project: project, metricType: mtype, metricLabels: g.MetricLabels,
-			resourceType: g.ResourceType, resourceLabels: g.ResourceLabels,
-			metricKind: g.MetricKind, valueType: g.ValueType,
-		}
+	project := stored.Dimensions[labelProject]
+	if project == "" {
+		project = m.opts.ProjectID
 	}
 
 	s := seriesID{
@@ -70,7 +69,7 @@ func (m *Mock) seriesOf(mtype string, d *driver.MetricDatum) seriesID {
 		metricKind: kindGauge, valueType: typeDouble,
 	}
 
-	m.splitDimensions(&s, d.Dimensions)
+	m.splitDimensions(&s, stored.Dimensions)
 
 	return s
 }
@@ -87,14 +86,16 @@ func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery
 		start = q.EndTime
 	}
 
-	// Alignment windows reach one period before the interval.
-	from := firstPoint(q.Aggregation, start)
-
-	groups, types := m.collectSeries(q, clauses, from)
+	groups, types := m.collectSeries(q, clauses, start)
 	if types > 1 {
 		return nil, invalidField(fieldFilter, "the filter must select a single metric type.")
 	}
 
+	return aggregate(sortedSeries(groups), q, start)
+}
+
+// sortedSeries lists the series in the order of their ids, newest point first.
+func sortedSeries(groups map[string]*driver.GCPTimeSeries) []driver.GCPTimeSeries {
 	out := make([]driver.GCPTimeSeries, 0, len(groups))
 
 	for _, id := range slices.Sorted(maps.Keys(groups)) {
@@ -103,7 +104,7 @@ func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery
 		out = append(out, *s)
 	}
 
-	return aggregate(out, q, start)
+	return out
 }
 
 // firstPoint is the earliest timestamp a query reads. Alignment windows reach
@@ -119,35 +120,80 @@ func firstPoint(agg *driver.GCPAggregation, start time.Time) time.Time {
 	}
 }
 
+// anyResolution reads the data of a series at whatever resolution it is kept.
+const anyResolution = math.MaxInt64
+
 // collectSeries groups the matching points by series and counts the metric
-// types the filter selected.
+// types the filter selected. Points are read from start on, and before it as
+// far as the aggregation of the query needs them.
 func (m *Mock) collectSeries(
-	q *driver.GCPTimeSeriesQuery, clauses []clause, from time.Time,
+	q *driver.GCPTimeSeriesQuery, clauses []clause, start time.Time,
 ) (groups map[string]*driver.GCPTimeSeries, types int) {
 	groups = map[string]*driver.GCPTimeSeries{}
 	matched := map[string]bool{}
+	from := firstPoint(q.Aggregation, start)
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	series := m.matchStored(q.Project, clauses)
+	for i := range series {
+		stored := &series[i]
+		matched[stored.id.metricType] = true
 
-	for key, data := range m.metrics {
-		mtype := key.Namespace + "/" + key.MetricName
+		// Points of other services start a minute, so the first one counts too.
+		first := from
+		if !stored.written {
+			first = m.metrics.Align(stored.Key.Namespace, from)
+		}
 
-		for i := range data {
-			s := m.seriesOf(mtype, &data[i])
-			if s.project != q.Project || !matchSeries(&s, clauses) {
-				continue
-			}
-
-			matched[mtype] = true
-
-			if !data[i].Timestamp.Before(from) && !data[i].Timestamp.After(q.EndTime) {
-				addPoint(groups, &s, &data[i])
+		data := m.metrics.Query(stored.Key, m.metrics.Align(stored.Key.Namespace, from), q.EndTime.Add(1), anyResolution)
+		for j := range data {
+			if !data[j].Timestamp.Before(first) && !data[j].Timestamp.After(q.EndTime) {
+				addPoint(groups, &stored.id, &data[j])
 			}
 		}
 	}
 
 	return groups, len(matched)
+}
+
+// storedSeries is a series of the store with its Cloud Monitoring identity.
+type storedSeries struct {
+	metricstore.Series
+	id      seriesID
+	written bool
+}
+
+// matchStored lists the stored series of a project that match a filter.
+func (m *Mock) matchStored(project string, clauses []clause) []storedSeries {
+	var (
+		only metricstore.Metric
+		out  []storedSeries
+	)
+
+	if types := exactTypes(clauses); len(types) == 1 {
+		only.Namespace, only.Name = splitMetricType(types[0])
+	}
+
+	series := m.metrics.Match(only.Namespace, only.Name, nil)
+	for i := range series {
+		id := m.seriesOf(&series[i])
+		if id.project == project && matchSeries(&id, clauses) {
+			out = append(out, storedSeries{Series: series[i], id: id, written: written(series[i].Dimensions)})
+		}
+	}
+
+	return out
+}
+
+// exactTypes are the metric types a filter names in full, or nil when it
+// selects them another way.
+func exactTypes(clauses []clause) []string {
+	for _, c := range clauses {
+		if c.key == keyMetricType && c.op == opEq && (c.fn == "" || c.fn == fnOneOf) {
+			return c.values
+		}
+	}
+
+	return nil
 }
 
 func checkSeriesQuery(q *driver.GCPTimeSeriesQuery) ([]clause, error) {
@@ -234,15 +280,28 @@ func addPoint(groups map[string]*driver.GCPTimeSeries, s *seriesID, d *driver.Me
 		groups[id] = ts
 	}
 
-	value := d.Value
+	value := sampleOf(s.metricType, d)
 	p := driver.GCPPoint{StartTime: d.Timestamp, EndTime: d.Timestamp, Value: driver.GCPValue{Double: &value}}
 
 	if g := d.GCP; g != nil {
 		p.StartTime = g.StartTime
-		if g.ValueType != typeDouble {
+		if s.valueType != typeDouble {
 			p.Value = driver.GCPValue{Bool: g.BoolValue, Int64: g.Int64Value, String: g.StringValue, Distribution: g.Distribution}
 		}
 	}
 
 	ts.Points = append(ts.Points, p)
+}
+
+// sampleOf is the value of a datum as one point. The samples another service
+// sent in a minute add up for a count and are averaged for any other metric.
+func sampleOf(mtype string, d *driver.MetricDatum) float64 {
+	stat := statAverage
+	if strings.HasSuffix(mtype, "_count") {
+		stat = "Sum"
+	}
+
+	v, _ := alarmeval.StatValue([]driver.MetricDatum{*d}, stat)
+
+	return v
 }

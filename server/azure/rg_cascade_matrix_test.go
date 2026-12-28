@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -30,7 +31,7 @@ type casClient struct {
 func newCasClient(t *testing.T) *casClient {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub, mvOtherSub, "sub-a", "sub-b"))
 	ts := httptest.NewServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
@@ -303,12 +304,11 @@ func TestResourceGroupDeleteEvictsOverlay(t *testing.T) {
 	}
 }
 
-// TestResourceGroupDeleteNetworkOrder covers the network phases: an
-// application gateway and a load balancer holding public IPs and a subnet are
-// purged before the virtual network, so everything in the group is gone.
-func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
-	c := newCasClient(t)
-	rg := "net1"
+// seedNetworkFamilies creates an application gateway and a load balancer that
+// hold public IPs and a subnet, and returns the paths, the holders first.
+func seedNetworkFamilies(c *casClient, rg string) []string {
+	c.t.Helper()
+
 	net := "Microsoft.Network"
 
 	c.mustPut(rgPath(rg), `{"location":"eastus"}`)
@@ -333,9 +333,19 @@ func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
 	gw := resPath(rg, net+"/applicationGateways", "gw")
 	c.mustPut(gw, appGatewayBody(gw, subnet, pip))
 
-	c.wantStatus(http.MethodDelete, rgPath(rg), http.StatusAccepted)
+	return []string{gw, lb, pip, lbPIP, subnet, vnet}
+}
 
-	for _, p := range []string{gw, lb, pip, lbPIP, subnet, vnet} {
+// TestResourceGroupDeleteNetworkOrder covers the network phases: an
+// application gateway and a load balancer holding public IPs and a subnet are
+// purged before the virtual network, so everything in the group is gone.
+func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
+	c := newCasClient(t)
+	paths := seedNetworkFamilies(c, "net1")
+
+	c.wantStatus(http.MethodDelete, rgPath("net1"), http.StatusAccepted)
+
+	for _, p := range paths {
 		c.wantStatus(http.MethodGet, p, http.StatusNotFound)
 	}
 }
@@ -362,7 +372,7 @@ type dnsWithoutPurge struct{ dnsdriver.DNS }
 // TestResourceGroupDeleteSurvivesDriverWithoutPurge pins that a driver that
 // cannot purge does not fail the group delete or stop the other purgers.
 func TestResourceGroupDeleteSurvivesDriverWithoutPurge(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub))
 	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{
 		DNS:                dnsWithoutPurge{p.DNS},
 		ContainerInstances: p.ContainerInstances,

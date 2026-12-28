@@ -10,12 +10,12 @@
 package managedlustre
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedlustre"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 )
 
 const (
@@ -28,35 +28,20 @@ const (
 	healthDescriptionOK  = "amlFilesystem is ok."
 )
 
-// Store is the minimal Managed Lustre backend the handler needs.
-// *managedlustre.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *managedlustre.Input,
-	) (managedlustre.AmlFilesystem, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (managedlustre.AmlFilesystem, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	Archive(ctx context.Context, sub, rg, name, filesystemPath string) error
-	CancelArchive(ctx context.Context, sub, rg, name string) error
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedlustre.AmlFilesystem, error)
-	ListBySubscription(ctx context.Context, sub string) ([]managedlustre.AmlFilesystem, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.StorageCache/amlFilesystems ARM requests.
 type Handler struct {
-	store Store
+	store driver.ManagedLustre
 }
 
 // New returns a Managed Lustre handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ManagedLustre) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets an amlFilesystems ARM URL. The provider and
+// claims reports whether r targets an amlFilesystems ARM URL. The provider and
 // type are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -64,6 +49,11 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	return strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, resourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -98,12 +88,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
-}
-
-// PurgeResourceGroup deletes every amlFilesystem under sub/rg so a
-// resource-group delete cascades into its file systems.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named amlFilesystem.
@@ -236,7 +220,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []managedlustre.AmlFilesystem
+		items []driver.AmlFilesystem
 		err   error
 	)
 

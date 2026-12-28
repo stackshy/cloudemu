@@ -101,6 +101,14 @@ InstanceMetadataModifier is an optional AWS-only capability for
 | --- | --- |
 | `ModifyInstanceMetadataOptions` |  |
 
+### InstanceResolver
+
+InstanceResolver is an optional capability: finding an instance by any id
+
+| Operation | Description |
+| --- | --- |
+| `ResolveInstance` | ResolveInstance returns the driver id of the instance ref names, for use |
+
 ### KeyPairImporter
 
 KeyPairImporter is an optional AWS-only capability for EC2 ImportKeyPair
@@ -136,6 +144,18 @@ PlacementGroups is an optional AWS-only capability for EC2 placement groups
 | `CreatePlacementGroup` |  |
 | `DeletePlacementGroup` |  |
 | `DescribePlacementGroups` |  |
+
+### ReservedInstances
+
+ReservedInstances is an optional AWS-only capability for EC2 Reserved Instances.
+
+| Operation | Description |
+| --- | --- |
+| `DescribeReservedInstances` | DescribeReservedInstances returns every reservation in id order. |
+| `DescribeReservedInstancesModifications` | DescribeReservedInstancesModifications returns modifications in id order. |
+| `DescribeReservedInstancesOfferings` | DescribeReservedInstancesOfferings returns the offering catalog. |
+| `ModifyReservedInstances` | ModifyReservedInstances returns the modification's id. |
+| `PurchaseReservedInstancesOffering` | PurchaseReservedInstancesOffering returns the new reservation's id. |
 
 ### SnapshotAttributeModifier
 

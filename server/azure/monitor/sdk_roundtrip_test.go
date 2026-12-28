@@ -58,7 +58,7 @@ func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 // This test fails with a ResponseError before the fix and passes after.
 func TestSDKMetricAlertCreateOrUpdateReturns200(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -195,7 +195,7 @@ func putSDKVM(t *testing.T, client *armcompute.VirtualMachinesClient, name strin
 // and metric name.
 func TestSDKMetricsIsolatedPerResource(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

@@ -3,10 +3,8 @@ package loadbalancer
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"strings"
-	"time"
 
 	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -129,19 +127,14 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	verb := opUpdate
-	if merge {
-		verb = opPatch
-	}
-
-	h.editGCPResource(w, r, rp, verb, func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
 }
 
 // editGCPResource runs mutate on a stored resource and answers with a DONE
 // operation of type verb.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string,
+func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	mutate func(*lbdriver.GCPResource),
 ) {
 	store, ok := h.gcpStore()
@@ -155,13 +148,7 @@ func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	h.writeResourceOp(w, r, rp, verb)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeResourceOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string) {
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, verb)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // writeResourceErr maps a stale fingerprint to GCP's 412.
@@ -232,12 +219,11 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 	}
 
 	res := lbdriver.GCPResource{
-		Collection:        rp.ResourceType,
-		Scope:             scopeKeyOf(rp),
-		Name:              name,
-		ID:                numericID(rp.ResourceType + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Collection: rp.ResourceType,
+		Scope:      scopeKeyOf(rp),
+		Name:       name,
+		ID:         numericID(rp.ResourceType + "/" + name),
+		Body:       body,
 	}
 
 	if err := store.PutGCPResource(r.Context(), res); err != nil {
@@ -245,8 +231,7 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, name, "insert")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -354,8 +339,7 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, "delete")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // gcpResourceJSON re-emits a stored resource: the verbatim body with server
@@ -375,17 +359,6 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 		}
 
 		out[k] = v
-	}
-
-	// Records restored from an older snapshot may still hold a certificate key.
-	if res.Collection == resourceSslCertificates {
-		delete(out, "privateKey")
-
-		if self, ok := out["selfManaged"].(map[string]any); ok {
-			self = maps.Clone(self)
-			delete(self, "privateKey")
-			out["selfManaged"] = self
-		}
 	}
 
 	out["kind"] = resourceKind[res.Collection]

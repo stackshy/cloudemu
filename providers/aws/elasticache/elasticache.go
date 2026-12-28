@@ -15,7 +15,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -62,9 +61,11 @@ type cacheItem struct {
 	HasTTL    bool
 }
 
+// cacheData is one stored cache cluster. It is never edited in place:
+// writers go through editCache. items locks itself and is shared by clones.
 type cacheData struct {
 	info  driver.CacheInfo
-	items *memstore.Store[cacheItem]
+	items *memstore.Store[cacheItem] //clonegen:share
 }
 
 // Defaults applied when a caller omits them, shared by cache clusters and
@@ -313,7 +314,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, err
 	}
 
-	info, err := m.reserveCache(ctx, &cfg)
+	info, err := m.reserveCache(&cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +368,7 @@ func (m *Mock) cacheIDTaken(name string) bool {
 
 // reserveCache validates a create under mu, builds the cluster record, and
 // reserves its id in the creating state.
-func (m *Mock) reserveCache(ctx context.Context, cfg *driver.CacheConfig) (driver.CacheInfo, error) {
+func (m *Mock) reserveCache(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return driver.CacheInfo{}, errors.New(errors.InvalidArgument, "cache name is required")
 	}
@@ -379,7 +380,7 @@ func (m *Mock) reserveCache(ctx context.Context, cfg *driver.CacheConfig) (drive
 		return driver.CacheInfo{}, cacheAlreadyExists(cfg.Name)
 	}
 
-	info, err := m.buildCacheInfo(ctx, cfg)
+	info, err := m.buildCacheInfo(cfg)
 	if err != nil {
 		return driver.CacheInfo{}, err
 	}
@@ -416,7 +417,7 @@ func (m *Mock) commitCache(info *driver.CacheInfo) *driver.CacheInfo {
 
 // buildCacheInfo applies the restore seed and defaults to a create request and
 // validates it against its parents. The caller holds mu.
-func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (driver.CacheInfo, error) {
+func (m *Mock) buildCacheInfo(cfg *driver.CacheConfig) (driver.CacheInfo, error) {
 	// A restore (SnapshotName set) seeds the unset config fields from the
 	// snapshot before defaults are applied, so the new cluster reproduces the
 	// source's engine/version/node-type/count/port.
@@ -461,7 +462,7 @@ func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (dri
 		engineVersion = defaultEngineVersion(engine)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 
 	return driver.CacheInfo{
 		Name:                    cfg.Name,
@@ -502,6 +503,24 @@ func (m *Mock) mutableCache(name string) (*cacheData, error) {
 	return nil, cacheNotFound(name)
 }
 
+// editCache runs fn on a clone of the named cache cluster's info under the
+// store's lock, stores the clone and returns the new info.
+func (m *Mock) editCache(name string, fn func(*driver.CacheInfo)) (driver.CacheInfo, error) {
+	var out driver.CacheInfo
+
+	found, _ := m.caches.Mutate(name, func(p **cacheData) error {
+		fn(&(*p).info)
+		out = (*p).info
+
+		return nil
+	})
+	if !found {
+		return out, cacheNotFound(name)
+	}
+
+	return out, nil
+}
+
 // ModifyCache updates the mutable fields (node type, engine version, node
 // count) of an existing cache cluster (ElastiCache ModifyCacheCluster). Empty or
 // zero fields leave the corresponding attribute unchanged. A NumCacheNodes
@@ -538,11 +557,21 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
-	applyCacheModify(&cd.info, &cfg)
+	nodesChanged := len(change.added)+len(change.removed) > 0
 
-	if len(change.added)+len(change.removed) > 0 {
-		cd.info.CacheNodeIDs = change.next
-		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), &change)
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		applyCacheModify(info, &cfg)
+
+		if nodesChanged {
+			info.CacheNodeIDs = change.next
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if nodesChanged {
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(info.ARN), &change)
 	}
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
@@ -551,8 +580,8 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
-	result.Tags = cloneTags(cd.info.Tags)
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil
@@ -666,6 +695,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 		return derr
 	}
 
+	delete(m.tagsByARN, cd.info.ARN)
 	m.recordEvent(sourceCacheCluster, name, "Cache cluster deleted")
 	m.mu.Unlock()
 
@@ -836,28 +866,32 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.mutableCache(cfg.Name)
-	if err != nil {
+	if _, err := m.mutableCache(cfg.Name); err != nil {
 		return nil, err
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
-	}
+	info, err := m.editCache(cfg.Name, func(info *driver.CacheInfo) {
+		if cfg.NodeType != "" {
+			info.NodeType = cfg.NodeType
+		}
 
-	if cfg.Tags != nil {
-		cd.info.Tags = maps.Clone(cfg.Tags)
-	}
+		if cfg.Tags != nil {
+			info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	if !cfg.Scope.IsZero() {
-		cd.info.Scope = cfg.Scope
+		if !cfg.Scope.IsZero() {
+			info.Scope = cfg.Scope
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	m.cacheSettle.Begin(cfg.Name, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cd.info
-	result.Tags = cloneTags(cd.info.Tags)
+	result := info
+	result.Tags = cloneTags(info.Tags)
 	result.Status = m.settleCacheStatus(cfg.Name, result.Status)
 
 	return &result, nil

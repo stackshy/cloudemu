@@ -1,6 +1,7 @@
 package kms
 
 import (
+	"context"
 	"crypto"
 	"crypto/hmac"
 	"crypto/rand"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 const (
@@ -19,20 +21,12 @@ const (
 	maxRandomBytes = 1024
 )
 
-// Result is what a data-plane call hands back to the wire layer.
-type Result struct {
-	Name            string
-	ProtectionLevel string
-	Out             []byte
-	UsedPrimary     bool
-}
-
 // usableVersion returns version id of ck after checking the key purpose and
 // the ENABLED state, generating and storing the key material on first use.
 // Callers hold m.mu.
-func (m *Mock) usableVersion(ck *CryptoKey, id string, purposes ...string) (Version, error) {
+func (m *Mock) usableVersion(ck *cryptoKey, id string, purposes ...string) (keyVersion, error) {
 	if !slices.Contains(purposes, ck.Purpose) {
-		return Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+		return keyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"%s has purpose %s; this operation requires %s", ck.Name, ck.Purpose, strings.Join(purposes, " or "))
 	}
 
@@ -40,17 +34,17 @@ func (m *Mock) usableVersion(ck *CryptoKey, id string, purposes ...string) (Vers
 
 	v, ok := m.versions.Get(name)
 	if !ok {
-		return Version{}, cerrors.Newf(cerrors.NotFound, "CryptoKeyVersion %s not found", name)
+		return keyVersion{}, cerrors.Newf(cerrors.NotFound, "CryptoKeyVersion %s not found", name)
 	}
 
-	if v.State != StateEnabled {
-		return Version{}, cerrors.Newf(cerrors.FailedPrecondition,
+	if v.State != driver.GCPStateEnabled {
+		return keyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
 			"%s is not enabled, current state is: %s", name, v.State)
 	}
 
 	if v.Secret == nil && v.PrivateKey == nil {
 		if err := v.ensureMaterial(); err != nil {
-			return Version{}, err
+			return keyVersion{}, err
 		}
 
 		m.versions.Set(name, v)
@@ -60,10 +54,10 @@ func (m *Mock) usableVersion(ck *CryptoKey, id string, purposes ...string) (Vers
 }
 
 // usable resolves ref's version for one of purposes. Callers hold m.mu.
-func (m *Mock) usable(ref *Ref, purposes ...string) (string, Version, error) {
+func (m *Mock) usable(ref *driver.GCPKeyRef, purposes ...string) (string, keyVersion, error) {
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return "", Version{}, err
+		return "", keyVersion{}, err
 	}
 
 	v, err := m.usableVersion(&ck, ref.Version, purposes...)
@@ -71,16 +65,10 @@ func (m *Mock) usable(ref *Ref, purposes ...string) (string, Version, error) {
 	return versionName(ck.Name, ref.Version), v, err
 }
 
-// Digest is an asymmetricSign request digest; the field matching the
-// algorithm's hash is used.
-type Digest struct {
-	Sha256, Sha384, Sha512 []byte
-}
-
 // signInput resolves the bytes alg signs: the raw data for Ed25519 and
 // RSA_SIGN_RAW_PKCS1_*, otherwise a digest (supplied, or computed from data)
 // of the algorithm's hash.
-func signInput(alg string, digest *Digest, data []byte) ([]byte, error) {
+func signInput(alg string, digest *driver.GCPDigest, data []byte) ([]byte, error) {
 	if alg == algEd25519 || strings.HasPrefix(alg, "RSA_SIGN_RAW_PKCS1") {
 		if len(data) == 0 {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "data is required for algorithm %s", alg)
@@ -112,92 +100,89 @@ func signInput(alg string, digest *Digest, data []byte) ([]byte, error) {
 }
 
 // AsymmetricSign signs digest (or data) with ref's ASYMMETRIC_SIGN version.
-func (m *Mock) AsymmetricSign(ref *Ref, digest *Digest, data []byte) (Result, error) {
+func (m *Mock) AsymmetricSign(
+	_ context.Context, ref *driver.GCPKeyRef, digest *driver.GCPDigest, data []byte,
+) (driver.GCPCryptoResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	name, v, err := m.usable(ref, purposeAsymmetricSign)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	in, err := signInput(v.Algorithm, digest, data)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	sig, err := v.sign(in, data)
 	if err != nil {
-		return Result{}, cerrors.Newf(cerrors.InvalidArgument, "sign: %v", err)
+		return driver.GCPCryptoResult{}, cerrors.Newf(cerrors.InvalidArgument, "sign: %v", err)
 	}
 
-	return Result{Name: name, ProtectionLevel: v.ProtectionLevel, Out: sig}, nil
+	return driver.GCPCryptoResult{Name: name, ProtectionLevel: v.ProtectionLevel, Out: sig}, nil
 }
 
 // AsymmetricDecrypt opens an RSA-OAEP ciphertext with ref's ASYMMETRIC_DECRYPT
 // version.
-func (m *Mock) AsymmetricDecrypt(ref *Ref, ct []byte) (Result, error) {
+func (m *Mock) AsymmetricDecrypt(_ context.Context, ref *driver.GCPKeyRef, ct []byte) (driver.GCPCryptoResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	name, v, err := m.usable(ref, purposeAsymmetricDecrypt)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	pt, err := v.decryptOAEP(ct)
 
-	return Result{Name: name, ProtectionLevel: v.ProtectionLevel, Out: pt}, err
-}
-
-// PublicKey is a getPublicKey result.
-type PublicKey struct {
-	Name, Pem, Algorithm, ProtectionLevel string
+	return driver.GCPCryptoResult{Name: name, ProtectionLevel: v.ProtectionLevel, Out: pt}, err
 }
 
 // GetPublicKey returns the PEM public key of ref's asymmetric version.
-func (m *Mock) GetPublicKey(ref *Ref) (PublicKey, error) {
+func (m *Mock) GetPublicKey(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPPublicKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	name, v, err := m.usable(ref, purposeAsymmetricSign, purposeAsymmetricDecrypt)
 	if err != nil {
-		return PublicKey{}, err
+		return driver.GCPPublicKey{}, err
 	}
 
 	p, err := v.publicKeyPEM()
 
-	return PublicKey{Name: name, Pem: p, Algorithm: v.Algorithm, ProtectionLevel: v.ProtectionLevel}, err
+	return driver.GCPPublicKey{Name: name, Pem: p, Algorithm: v.Algorithm, ProtectionLevel: v.ProtectionLevel}, err
 }
 
 // MacSign returns the HMAC of data under ref's MAC version.
-func (m *Mock) MacSign(ref *Ref, data []byte) (Result, error) {
+func (m *Mock) MacSign(_ context.Context, ref *driver.GCPKeyRef, data []byte) (driver.GCPCryptoResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	name, v, err := m.usable(ref, purposeMAC)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
-	return Result{Name: name, ProtectionLevel: v.ProtectionLevel, Out: v.mac(data)}, nil
+	return driver.GCPCryptoResult{Name: name, ProtectionLevel: v.ProtectionLevel, Out: v.mac(data)}, nil
 }
 
 // MacVerify reports whether mac is the HMAC of data under ref's MAC version.
-func (m *Mock) MacVerify(ref *Ref, data, mac []byte) (Result, bool, error) {
-	res, err := m.MacSign(ref, data)
+func (m *Mock) MacVerify(ctx context.Context, ref *driver.GCPKeyRef, data, mac []byte) (driver.GCPCryptoResult, error) {
+	res, err := m.MacSign(ctx, ref, data)
 	if err != nil {
-		return Result{}, false, err
+		return driver.GCPCryptoResult{}, err
 	}
 
-	ok := hmac.Equal(res.Out, mac)
+	res.Verified = hmac.Equal(res.Out, mac)
 	res.Out = nil
 
-	return res, ok, nil
+	return res, nil
 }
 
 // GenerateRandomBytes returns n random bytes; real Cloud KMS allows 8 to 1024.
-func (*Mock) GenerateRandomBytes(n int) ([]byte, error) {
+func (*Mock) GenerateRandomBytes(_ context.Context, n int) ([]byte, error) {
 	if n < minRandomBytes || n > maxRandomBytes {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"lengthBytes must be between %d and %d", minRandomBytes, maxRandomBytes)
@@ -213,13 +198,13 @@ func (*Mock) GenerateRandomBytes(n int) ([]byte, error) {
 
 // Encrypt seals plaintext under ref's version when ref names one, or under
 // the key's primary version otherwise.
-func (m *Mock) Encrypt(ref *Ref, plaintext, aad []byte) (Result, error) {
+func (m *Mock) Encrypt(_ context.Context, ref *driver.GCPKeyRef, plaintext, aad []byte) (driver.GCPCryptoResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	id := ref.Version
@@ -228,25 +213,25 @@ func (m *Mock) Encrypt(ref *Ref, plaintext, aad []byte) (Result, error) {
 	}
 
 	if id == "" {
-		return Result{}, cerrors.Newf(cerrors.FailedPrecondition, "%s has no primary version", ck.Name)
+		return driver.GCPCryptoResult{}, cerrors.Newf(cerrors.FailedPrecondition, "%s has no primary version", ck.Name)
 	}
 
-	v, err := m.usableVersion(&ck, id, PurposeEncryptDecrypt)
+	v, err := m.usableVersion(&ck, id, driver.GCPPurposeEncryptDecrypt)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	ct, err := v.seal(plaintext, aad)
 
-	return Result{Name: versionName(ck.Name, id), ProtectionLevel: v.ProtectionLevel, Out: ct}, err
+	return driver.GCPCryptoResult{Name: versionName(ck.Name, id), ProtectionLevel: v.ProtectionLevel, Out: ct}, err
 }
 
 // Decrypt opens a ciphertext produced by Encrypt. It uses the version id the
 // ciphertext carries, so versions rotated out of primary still decrypt.
-func (m *Mock) Decrypt(ref *Ref, ct, aad []byte) (Result, error) {
+func (m *Mock) Decrypt(_ context.Context, ref *driver.GCPKeyRef, ct, aad []byte) (driver.GCPCryptoResult, error) {
 	id, ok := ciphertextVersion(ct)
 	if !ok {
-		return Result{}, errInvalidCiphertext()
+		return driver.GCPCryptoResult{}, errInvalidCiphertext()
 	}
 
 	m.mu.Lock()
@@ -254,21 +239,21 @@ func (m *Mock) Decrypt(ref *Ref, ct, aad []byte) (Result, error) {
 
 	ck, err := m.findKey(ref)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
-	if ck.Purpose == PurposeEncryptDecrypt && !m.versions.Has(versionName(ck.Name, id)) {
-		return Result{}, errInvalidCiphertext()
+	if ck.Purpose == driver.GCPPurposeEncryptDecrypt && !m.versions.Has(versionName(ck.Name, id)) {
+		return driver.GCPCryptoResult{}, errInvalidCiphertext()
 	}
 
-	v, err := m.usableVersion(&ck, id, PurposeEncryptDecrypt)
+	v, err := m.usableVersion(&ck, id, driver.GCPPurposeEncryptDecrypt)
 	if err != nil {
-		return Result{}, err
+		return driver.GCPCryptoResult{}, err
 	}
 
 	pt, err := v.open(ct, aad)
 
-	return Result{
+	return driver.GCPCryptoResult{
 		Name: versionName(ck.Name, id), ProtectionLevel: v.ProtectionLevel,
 		Out: pt, UsedPrimary: id == ck.PrimaryID,
 	}, err

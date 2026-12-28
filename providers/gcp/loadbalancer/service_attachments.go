@@ -36,6 +36,7 @@ const (
 // with no connected endpoints.
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
+//cloudemu:operation compute
 func (m *Mock) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPResource) error {
 	body := cloneBody(res.Body)
 	delete(body, saConnectedEndpoints)
@@ -80,6 +81,8 @@ func (m *Mock) ListGCPServiceAttachments(ctx context.Context, region string) ([]
 // UpdateGCPServiceAttachment applies mutate under the store lock, keeps the
 // connected endpoints (they are output-only), validates the result and
 // re-evaluates every connection against the new lists.
+//
+//cloudemu:operation compute
 func (m *Mock) UpdateGCPServiceAttachment(ctx context.Context, region, name string,
 	mutate func(*driver.GCPResource) error,
 ) error {
@@ -111,6 +114,8 @@ func (m *Mock) UpdateGCPServiceAttachment(ctx context.Context, region, name stri
 }
 
 // DeleteGCPServiceAttachment removes the named attachment, or NotFound.
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteGCPServiceAttachment(ctx context.Context, region, name string) error {
 	if !m.gcpResources.Delete(m.resourceKey(ctx, driver.GCPServiceAttachmentCollection, region, name)) {
 		return serviceAttachmentNotFound(name)

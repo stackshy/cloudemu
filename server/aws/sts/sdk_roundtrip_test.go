@@ -52,7 +52,7 @@ func stsClient(t *testing.T, url string) *awssts.Client {
 
 func TestSDKGetCallerIdentity(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -78,7 +78,7 @@ func TestSDKGetCallerIdentity(t *testing.T) {
 
 func TestSDKAssumeRole(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -127,7 +127,7 @@ func TestSDKAssumeRole(t *testing.T) {
 
 func TestSDKGetSessionToken(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -153,7 +153,7 @@ func TestSDKGetSessionToken(t *testing.T) {
 
 func TestSDKAssumeRoleWithWebIdentity(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -188,7 +188,7 @@ func TestSDKAssumeRoleWithWebIdentity(t *testing.T) {
 
 func TestSDKAssumeRoleWithSAML(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -218,7 +218,7 @@ func TestSDKAssumeRoleWithSAML(t *testing.T) {
 
 func TestSDKGetFederationToken(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -245,7 +245,7 @@ func TestSDKGetFederationToken(t *testing.T) {
 
 func TestSDKGetAccessKeyInfo(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -263,7 +263,7 @@ func TestSDKGetAccessKeyInfo(t *testing.T) {
 
 func TestSDKDecodeAuthorizationMessage(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -283,7 +283,7 @@ func TestSDKDecodeAuthorizationMessage(t *testing.T) {
 // expiration rather than always returning ~now+1h.
 func TestSDKAssumeRoleHonorsDuration(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -314,7 +314,7 @@ func TestSTSDoesNotShadowEC2(t *testing.T) {
 	cloud := cloudemu.NewAWS()
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		EC2:       cloud.EC2,
 		AccountID: testAccountID,
 		Region:    testRegion,

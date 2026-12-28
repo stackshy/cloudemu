@@ -1,0 +1,10 @@
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/apply
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/destroy
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/import
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/init
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/plan
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/oci-core/serve/update

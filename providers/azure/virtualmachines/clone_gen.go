@@ -8,6 +8,20 @@ import (
 )
 
 // Clone returns a deep copy of x.
+func (x *asgData) Clone() *asgData {
+	if x == nil {
+		return nil
+	}
+
+	c := *x
+	c.config.InstanceIDs = slices.Clone(c.config.InstanceIDs)
+	c.config.Tags = maps.Clone(c.config.Tags)
+	c.config.AvailabilityZones = slices.Clone(c.config.AvailabilityZones)
+
+	return &c
+}
+
+// Clone returns a deep copy of x.
 func (x *instanceData) Clone() *instanceData {
 	if x == nil {
 		return nil
@@ -25,6 +39,7 @@ func (x *instanceData) Clone() *instanceData {
 		c.Plan = &p1
 	}
 	c.NICRefs = slices.Clone(c.NICRefs)
+	c.NetworkInterfaceIDs = slices.Clone(c.NetworkInterfaceIDs)
 
 	return &c
 }

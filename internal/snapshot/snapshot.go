@@ -1,86 +1,104 @@
-// Package snapshot defines the optional per-driver snapshotting contract a mock
-// implements so persist can capture and restore its state identity-preservingly.
+// Package snapshot defines the contract a mock implements so persist can
+// capture its state and restore it under the same identities.
 //
-// It is a leaf package: it imports only context and encoding/json, so any mock
-// can implement Snapshottable without risking an import cycle back into persist,
-// exactly like internal/memstore. persist type-asserts each driver to this
-// interface and falls back to its bespoke path for mocks that do not implement
-// it yet.
+// It sits at the bottom of the import graph: it imports only the standard
+// library and internal/memstore, so any mock can implement Snapshottable, and
+// config can carry the writer Gate, without an import cycle back into persist.
+// Discover finds a provider's services by their snapshot struct tags.
 package snapshot
 
 import (
 	"context"
 	"encoding/json"
-	"reflect"
-	"strings"
+	"errors"
+	"fmt"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
-// Snapshottable is implemented by a service mock that can serialize its entire
-// in-memory state to JSON and restore it under the same identities (resource
-// IDs, cross-reference keys), so a snapshot/restore round-trip is transparent to
-// clients, unlike a driver-level replay that mints fresh IDs.
-//
-// includeAssets selects whether large object bodies (e.g. S3 object bytes) are
-// captured; false yields a metadata-only snapshot. Restore is called on a
-// freshly built (empty) mock.
+// Options is what the destination asks of a service.
+type Options struct {
+	// IncludeBodies selects whether object bodies (S3 object bytes, image
+	// layers) are captured. Without them an object restores as an empty one.
+	IncludeBodies bool
+	// Saved, when not nil, reports whether the destination holds the body
+	// chunk with this digest already. A body whose chunks all do is kept also
+	// without IncludeBodies: that costs nothing.
+	Saved func(digest string) bool
+	// Unchanged, when not nil, reports whether the destination holds this
+	// generation of a service, named <provider key>/<service>, already. It is
+	// not frozen then.
+	Unchanged func(service string, s Versioned, generation uint64) bool
+}
+
+// Snapshottable is implemented by every service that owns durable state.
+// Resource IDs and cross-reference keys are kept as they are, so a round trip
+// is transparent to clients, unlike a driver-level replay that mints new IDs.
 type Snapshottable interface {
-	Snapshot(ctx context.Context, includeAssets bool) (json.RawMessage, error)
-	Restore(ctx context.Context, data json.RawMessage) error
+	// Snapshot returns a view of the whole state that later writes cannot
+	// change.
+	Snapshot(ctx context.Context, o Options) (Frozen, error)
+	// Restore loads seg into a freshly built service. It must not call an
+	// engine, make a network call, start a goroutine or call another service.
+	Restore(ctx context.Context, seg Segment) error
 }
 
-// MissingRestorer is an optional Snapshottable extension for a service added
-// after older snapshots were written. When a restored snapshot has no entry for
-// the service, RestoreMissing runs once every present service is restored, so
-// the service can rebuild its state from what the others restored.
-type MissingRestorer interface {
-	RestoreMissing(ctx context.Context) error
+// Versioned is a Snapshottable that can tell whether its state changed. A save
+// does not encode it again while Generation returns what it did before, so a
+// change that does not move it is lost: only a service whose whole state is in
+// memstore stores and cells of one memstore.Counter, and in metric stores, has
+// the method. A pointer type implements it.
+type Versioned interface {
+	Snapshottable
+	// Generation returns a number that every change of the state raises.
+	Generation() uint64
 }
 
-// Discover reflects over the exported struct fields of p (a provider factory,
-// passed as a pointer to its struct) and returns the ones whose value
-// implements Snapshottable, keyed by a stable service name. The key is the
-// field name lowercased ("S3"->"s3", "SecretsManager"->"secretsmanager",
-// "EC2"->"ec2", "VPC"->"vpc"): a deterministic, build-independent identifier so
-// a snapshot restores into the same service across runs. persist iterates this
-// map, so the persisted surface automatically tracks whichever services
-// implement Snapshottable, with no hand-kept registry that can drift.
-//
-// This is a one-shot enumeration run at snapshot/restore time (not a hot path).
-// A nil pointer field, an unexported field, or a field that does not implement
-// Snapshottable contributes nothing.
-func Discover(p any) map[string]Snapshottable {
-	out := map[string]Snapshottable{}
+// Segment is the encoded state of one service.
+type Segment struct {
+	// State has no white space between its tokens when it comes from Encode or a
+	// bundle.
+	State json.RawMessage
+	// Bodies resolves the BodyRefs in State.
+	Bodies BodySource
+	// Digests names the chunks State refers to, sorted. Encode sets it.
+	Digests []string
+}
 
-	v := reflect.ValueOf(p)
-	for v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return out
-		}
+// Decode reads State into the value v points to, as memstore.Decode does.
+func (s Segment) Decode(v any) error { return memstore.Decode(s.State, v) }
 
-		v = v.Elem()
+// Body returns the bytes ref names. omitted is true, and the body empty, when
+// the snapshot was taken without bodies: the service then restores an empty
+// object, with the ETag and checksums of one.
+func (s Segment) Body(ref BodyRef) (b memstore.Body, omitted bool, err error) {
+	src := s.Bodies
+	if src == nil {
+		src = BodyTable(nil)
 	}
 
-	if v.Kind() != reflect.Struct {
-		return out
+	b, err = src.Open(ref)
+	if errors.Is(err, ErrBodyOmitted) {
+		return memstore.Body{}, true, nil
 	}
 
-	t := v.Type()
+	return b, false, err
+}
 
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if !f.IsExported() {
-			continue
+// Pieces returns the pieces of an upload that Bodies.Pieces saved.
+func (s Segment) Pieces(refs map[string]*BodyRef) (*memstore.Store[[]byte], error) {
+	out := memstore.New[[]byte]()
+
+	for id, ref := range refs {
+		b, omitted, err := s.Body(*ref)
+		if err != nil {
+			return nil, fmt.Errorf("piece %s: %w", id, err)
 		}
 
-		fv := v.Field(i)
-		if fv.Kind() == reflect.Pointer && fv.IsNil() {
-			continue
-		}
-
-		if s, ok := fv.Interface().(Snapshottable); ok {
-			out[strings.ToLower(f.Name)] = s
+		if !omitted {
+			out.Set(id, b.Bytes())
 		}
 	}
 
-	return out
+	return out, nil
 }

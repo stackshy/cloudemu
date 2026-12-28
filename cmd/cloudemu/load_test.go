@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	compute "google.golang.org/api/compute/v1"
+	storagev1 "google.golang.org/api/storage/v1"
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -33,16 +35,46 @@ const (
 )
 
 // TestServeLoad holds the load rows: serve stays up and consistent under
-// concurrent writes while its state is exported.
+// concurrent writes while its state is exported. The per-cloud race rows
+// exist only when CLOUDEMU_SERVE_RACE=1 builds serve with -race, where the
+// log scan fails on a data race.
 func TestServeLoad(t *testing.T) {
-	runServeRows(t, []serveRow{
+	rows := []serveRow{
 		{
 			Name: "serve/concurrent-mutation", Leg: servetest.LegOther,
 			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP)},
 			Run:  serveConcurrentMutation,
 		},
 		{Name: "serve/load-with-snapshots", Leg: servetest.LegAWS, Run: serveLoadWithSnapshots},
-	})
+	}
+
+	if os.Getenv("CLOUDEMU_SERVE_RACE") == "1" {
+		rows = append(rows, raceLoadRows()...)
+	}
+
+	runServeRows(t, rows)
+}
+
+// raceLoadRows are L01a-c: L01's load for one cloud's writes against a
+// race-built serve.
+func raceLoadRows() []serveRow {
+	return []serveRow{
+		{
+			Name: "serve/concurrent-mutation-race-aws", Leg: servetest.LegAWS,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
+			Run:  serveRaceMutation(s3TagMutation),
+		},
+		{
+			Name: "serve/concurrent-mutation-race-azure", Leg: servetest.LegAzure,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.Azure)},
+			Run:  serveRaceMutation(azureVMTagMutation),
+		},
+		{
+			Name: "serve/concurrent-mutation-race-gcp", Leg: servetest.LegGCP,
+			Opts: []servetest.Option{servetest.WithProviders(servetest.GCP)},
+			Run:  serveRaceMutation(gcpLabelMutation, gcsLabelMutation),
+		},
+	}
 }
 
 // mutation is one kind of write the load workers repeat on one resource.
@@ -55,15 +87,53 @@ type mutation struct {
 // serveConcurrentMutation is L01: 8 workers rewrite S3 bucket tags, Azure VM
 // tags and GCP instance labels for 10 s while the state is exported every
 // 200 ms. Serve never dies with a fatal error, every kind of write keeps
-// succeeding and every export works.
+// succeeding and every export works. It also runs on the race-built serve of
+// the Race job on pull requests and of the nightly race step, which keeps a
+// row in the other leg; L01a-c run one cloud's writes each there.
 func serveConcurrentMutation(t *testing.T, inst *servetest.Instance) error {
-	ctx := t.Context()
-
-	muts, err := loadMutations(ctx, inst)
+	muts, err := loadMutations(t.Context(), inst)
 	if err != nil {
 		return err
 	}
 
+	return mutationLoad(t.Context(), inst, muts)
+}
+
+// serveRaceMutation is L01a-c: L01 for one cloud's writes against a
+// race-built serve (CLOUDEMU_SERVE_RACE=1), which must report no data race.
+func serveRaceMutation(
+	writes ...func(context.Context, *servetest.Instance) (*mutation, error),
+) func(*testing.T, *servetest.Instance) error {
+	return func(t *testing.T, inst *servetest.Instance) error {
+		var (
+			muts  []*mutation
+			names []string
+		)
+
+		for _, write := range writes {
+			m, err := write(t.Context(), inst)
+			if err != nil {
+				return err
+			}
+
+			muts, names = append(muts, m), append(names, m.name)
+		}
+
+		if err := mutationLoad(t.Context(), inst, muts); err != nil {
+			return err
+		}
+
+		if log := inst.Log(); strings.Contains(log, "WARNING: DATA RACE") {
+			return fmt.Errorf("%w: serve reported a DATA RACE under %s", errUnexpected, strings.Join(names, " and "))
+		}
+
+		return nil
+	}
+}
+
+// mutationLoad runs the workers over muts for 10 s while the state is
+// exported every 200 ms, then checks the verdict.
+func mutationLoad(ctx context.Context, inst *servetest.Instance, muts []*mutation) error {
 	deadline := time.Now().Add(loadDuration)
 
 	var (
@@ -299,30 +369,54 @@ func gcpLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation,
 	}}, nil
 }
 
+// gcsLabelMutation creates a bucket and returns the write of its labels.
+func gcsLabelMutation(ctx context.Context, inst *servetest.Instance) (*mutation, error) {
+	svc, err := storagev1.NewService(ctx, sdkconfig.GCP(inst.URL[servetest.GCP]+"/storage/v1/", nil, "")...)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := svc.Buckets.Insert(defaultProject, &storagev1.Bucket{Name: "l01-bucket"}).Context(ctx).Do(); err != nil {
+		return nil, fmt.Errorf("insert bucket: %w", err)
+	}
+
+	return &mutation{name: "GCS bucket labels", do: func(ctx context.Context, n int) error {
+		_, err := svc.Buckets.Patch("l01-bucket", &storagev1.Bucket{Labels: map[string]string{"n": fmt.Sprint(n)}}).Context(ctx).Do()
+
+		return err
+	}}, nil
+}
+
 // gcpInsertInstance creates an instance in gcpZone on network and waits for
 // its zone operation.
 func gcpInsertInstance(ctx context.Context, svc *compute.Service, project, name, network string) error {
-	op, err := svc.Instances.Insert(project, gcpZone, &compute.Instance{
-		Name:        name,
-		MachineType: "zones/" + gcpZone + "/machineTypes/e2-micro",
-		Disks: []*compute.AttachedDisk{{
-			Boot: true, AutoDelete: true,
-			InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
-		}},
-		NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/" + network}},
-	}).Context(ctx).Do()
+	return gcpInsertVM(ctx, svc, project, &compute.Instance{
+		Name: name, NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/" + network}},
+	})
+}
+
+// gcpInsertVM creates vm, with a machine type and boot disk, in gcpZone and
+// waits for its zone operation.
+func gcpInsertVM(ctx context.Context, svc *compute.Service, project string, vm *compute.Instance) error {
+	vm.MachineType = "zones/" + gcpZone + "/machineTypes/e2-micro"
+	vm.Disks = []*compute.AttachedDisk{{
+		Boot: true, AutoDelete: true,
+		InitializeParams: &compute.AttachedDiskInitializeParams{SourceImage: "projects/debian-cloud/global/images/family/debian-12"},
+	}}
+
+	op, err := svc.Instances.Insert(project, gcpZone, vm).Context(ctx).Do()
 	if err != nil {
-		return fmt.Errorf("insert instance %s: %w", name, err)
+		return fmt.Errorf("insert instance %s: %w", vm.Name, err)
 	}
 
 	for op.Status != "DONE" {
 		if op, err = svc.ZoneOperations.Wait(project, gcpZone, op.Name).Context(ctx).Do(); err != nil {
-			return fmt.Errorf("wait for %s: %w", name, err)
+			return fmt.Errorf("wait for %s: %w", vm.Name, err)
 		}
 	}
 
 	if op.Error != nil && len(op.Error.Errors) > 0 {
-		return fmt.Errorf("%w: insert instance %s: %s", errUnexpected, name, op.Error.Errors[0].Message)
+		return fmt.Errorf("%w: insert instance %s: %s", errUnexpected, vm.Name, op.Error.Errors[0].Message)
 	}
 
 	return nil

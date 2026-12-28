@@ -7,7 +7,6 @@ provider-native `batch-azure` wire service (Azure-only) · no portable driver ·
 
 | Operation | Description |
 | --- | --- |
-| `ARMID` |  |
 | `AccountExists` |  |
 | `CreateOrUpdateAccount` |  |
 | `CreateOrUpdatePool` |  |
@@ -16,11 +15,12 @@ provider-native `batch-azure` wire service (Azure-only) · no portable driver ·
 | `DiscoverAccounts` |  |
 | `GetAccount` |  |
 | `GetPool` |  |
+| `Holds` |  |
 | `ListAccountsByResourceGroup` |  |
 | `ListAccountsBySubscription` |  |
 | `ListKeys` |  |
 | `ListPoolsByAccount` |  |
-| `PurgeResourceGroup` |  |
+| `Purge` |  |
 | `RegenerateKey` |  |
 | `Resize` |  |
 | `StopResize` |  |

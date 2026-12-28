@@ -35,6 +35,37 @@ GCP's `serverless` service · portable interface `driver.Serverless` · [GCP ind
 | `UpdateEventSourceMapping` |  |
 | `UpdateFunction` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### GCPFunctions
+
+GCPFunctions is an optional capability only GCP Cloud Functions has: the
+
+| Operation | Description |
+| --- | --- |
+| `BumpGen1Metadata` | BumpGen1Metadata is the last step of a 1st gen update: it merges meta |
+| `CreateGen2Function` | CreateGen2Function deploys fn and the Cloud Run service behind it. Source |
+| `DeleteGen1Metadata` | DeleteGen1Metadata is the last step of a 1st gen delete. A function |
+| `DeleteGen2Function` | DeleteGen2Function removes a function and its Cloud Run service, and |
+| `Gen1Metadata` | Gen1Metadata returns the metadata of a function. One created through the |
+| `GetGen2Function` |  |
+| `ListGen1Metadata` | ListGen1Metadata returns the stored metadata, ordered by name. |
+| `ListGen2Functions` | ListGen2Functions returns every 2nd gen function, ordered by name. |
+| `PutGen1Metadata` | PutGen1Metadata is the last step of a 1st gen create. It fills in what the |
+| `UpdateGen2Function` | UpdateGen2Function merges fn into the function under mask and redeploys |
+
+### SourceUploads
+
+SourceUploads holds function source between generateUploadUrl and create.
+
+| Operation | Description |
+| --- | --- |
+| `GenerateUploadURL` | GenerateUploadURL opens an empty upload slot and returns its token. |
+| `PutUpload` | PutUpload stores the uploaded source, replacing an earlier upload. |
+| `TakeUpload` | TakeUpload returns the uploaded source and closes the slot. |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

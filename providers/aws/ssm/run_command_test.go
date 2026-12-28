@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
 	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -171,7 +173,7 @@ func TestRunCommandSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("CancelCommand: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -198,23 +200,5 @@ func TestRunCommandSnapshotRoundTrip(t *testing.T) {
 
 	if s := invocationStatus(t, dst, done.CommandID, webA); s != "Success" {
 		t.Fatalf("restored finished invocation = %s", s)
-	}
-}
-
-// A snapshot written before the command history existed still restores its
-// invocations as finished commands.
-func TestRunCommandRestoresLegacySnapshot(t *testing.T) {
-	const legacy = `{"commands":{"11111111-2222-3333-4444-555555555555|i-0aaaaaaaaaaaaaaaa":` +
-		`{"CommandID":"11111111-2222-3333-4444-555555555555","InstanceID":"i-0aaaaaaaaaaaaaaaa",` +
-		`"DocumentName":"AWS-RunShellScript","Status":"Success","ResponseCode":0}}}`
-
-	m := newMock()
-	if err := m.Restore(context.Background(), []byte(legacy)); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	inv, err := m.GetCommandInvocation(context.Background(), "11111111-2222-3333-4444-555555555555", webA, "")
-	if err != nil || inv.Status != "Success" || inv.DocumentName != "AWS-RunShellScript" {
-		t.Fatalf("legacy invocation = %+v, %v", inv, err)
 	}
 }

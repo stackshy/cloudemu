@@ -6,7 +6,7 @@ Guidance for AI agents working in the cloudemu repository. (Human contributors: 
 
 ## What cloudemu is
 
-A local, in-memory emulator for the AWS, Azure, GCP, OCI, and Kubernetes **APIs**. It runs three ways: as a standalone server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) that any app in any language points at, and in-process from Go via either the SDK-compat HTTP server or the typed Go API. It emulates control surfaces, not a real cloud — it does not run workloads/containers, serve real traffic, authenticate requests, or enforce quotas. State is in-memory and resettable, so it is ephemeral by default (lost on process exit unless saved); persistence is opt-in — the whole emulator's state can be snapshotted to one JSON file and restored identity-preservingly across all four providers (`--persist`, `snapshot save`/`load`, the `/_cloudemu/snapshot` endpoint, the `persist` package). See the [README](README.md) for the full framing and scope.
+A local, in-memory emulator for the AWS, Azure, GCP, OCI, and Kubernetes **APIs**. It runs three ways: as a standalone server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) that any app in any language points at, and in-process from Go via either the SDK-compat HTTP server or the typed Go API. It emulates control surfaces, not a real cloud — by default it does not run workloads/containers, authenticate requests, or enforce quotas. `--enforce-auth` turns on authentication, and the `:engines` image runs real workloads. State is in-memory and resettable, so it is ephemeral by default (lost on process exit unless saved); persistence is opt-in — the whole emulator's state can be snapshotted to one JSON file (`snapshot save`/`load`, the `/_cloudemu/snapshot` endpoint, the `persist` package) or kept in a state directory that each save updates (`--persist`), and restored identity-preservingly across all four providers. See the [README](README.md) for the full framing and scope.
 
 ## Where the capabilities are
 
@@ -19,7 +19,7 @@ These are produced from the driver interfaces in `services/*/driver` by `go gene
 
 ## Architecture (one paragraph)
 
-Three layers: a portable API (`services/<svc>/`) wraps a driver interface (`services/<svc>/driver/`), which each provider implements in `providers/{aws,azure,gcp,oci}/<native>/` with `memstore`-backed in-memory backends. AWS, Azure, and GCP are fully implemented. OCI (`providers/oci/`) is in progress — its foundation is in place and services land one at a time, so a service not yet built reads as `nil`; consult `docs/coverage/` for which ones exist rather than any prose. Full detail: [docs/architecture.md](docs/architecture.md).
+Three layers: a driver interface per service (`services/<svc>/driver/`), the interceptors around every driver call (`features/intercept`, generated into `intercept_gen.go`), and a provider per cloud that does the work and keeps the state in memory (`providers/{aws,azure,gcp,oci}/<native>/`). The wire handlers in `server/<cloud>/<native>/` translate HTTP into driver calls and hold no rules or state. AWS, Azure, and GCP are fully implemented. OCI (`providers/oci/`) is in progress — its foundation is in place and services land one at a time, so a service not yet built reads as `nil`; consult `docs/coverage/` for which ones exist rather than any prose. Full detail: [docs/architecture.md](docs/architecture.md).
 
 ## Build, test, lint
 
@@ -33,7 +33,7 @@ Run all three before proposing a change. Lint must be clean (0 issues).
 
 ## Tests that protect every fix
 
-Every PR adds or keeps the tests that pin what it changes: real-user tests (real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image, the in-process server, the typed Go library, and persistence round trips) and guard tests for the architecture rules. A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/architecture.md#testing-like-a-real-user).
+Every PR adds or keeps the tests that pin what it changes: real-user tests (real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image, the in-process server, the typed Go library, and persistence round trips) and guard tests for the architecture rules. A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/real-user-tests.md).
 
 ## Conventions that matter
 

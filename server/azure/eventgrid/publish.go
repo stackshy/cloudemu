@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // publishPath is the data-plane publish path a topic endpoint exposes:
@@ -24,56 +26,69 @@ const maxPublishBytes = 1 << 20
 // is taken from the request Host's leftmost label ({topic}.{region}-1.
 // eventgrid.azure.net), matching how a real publisher addresses a topic.
 type PublishHandler struct {
-	bus  ebdriver.EventBus
-	keys publishKeySource
-}
-
-// publishKeySource returns the shared access keys of the topic info describes.
-// The ARM Handler implements it; without one, publish requests are not
-// authenticated.
-type publishKeySource interface {
-	topicPublishKeys(info *ebdriver.EventBusInfo) []string
+	bus ebdriver.EventBus
+	// keys returns the shared access keys publishers sign with. It is nil when
+	// bus keeps none; publish requests are then not authenticated.
+	keys ebdriver.EventGridTopicKeys
 }
 
 // NewPublishHandler returns the Event Grid data-plane publish handler backed by b.
 func NewPublishHandler(b ebdriver.EventBus) *PublishHandler {
-	return &PublishHandler{bus: b}
+	p := &PublishHandler{bus: b}
+
+	if k, ok := b.(ebdriver.EventGridTopicKeys); ok {
+		p.keys = k
+	}
+
+	return p
 }
 
-// SetKeySource makes the handler authenticate publishers against the topic
-// keys the ARM handler h reports.
-func (p *PublishHandler) SetKeySource(h *Handler) {
-	p.keys = h
+// topicKeys returns the shared access keys of topic, or none when the bus keeps
+// no keys.
+func (p *PublishHandler) topicKeys(ctx context.Context, topic string) ([]string, error) {
+	if p.keys == nil {
+		return nil, nil
+	}
+
+	k, err := p.keys.TopicKeys(ctx, topic)
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{k.Key1, k.Key2}, nil
 }
 
-// Matches claims POST requests to the /api/events publish path.
-func (*PublishHandler) Matches(r *http.Request) bool {
+// claims accepts POST requests to the /api/events publish path.
+func (*PublishHandler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath
 }
 
-// topicFromHost extracts the topic name from an Event Grid topic host of the
-// form {topic}.{region}-1.eventgrid.azure.net.
-func topicFromHost(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i]
-	}
+// Routes declares the event publish path.
+func (p *PublishHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
+		Service: providerName, DataPlane: scope.DataPlaneEventGrid,
+		Match: server.Match{Template: publishPath, Methods: []string{http.MethodPost}}, Owns: p.claims,
+	}})
+}
 
-	label, _, ok := strings.Cut(host, ".")
-	if !ok {
-		return ""
-	}
+// HostSuffixes returns the DNS suffixes of the topic and namespace endpoints in
+// every cloud, each with its leading dot.
+func HostSuffixes() []string {
+	return []string{".eventgrid.azure.net", ".eventgrid.azure.cn", ".eventgrid.azure.us"}
+}
 
-	if !strings.Contains(host, "eventgrid") {
-		return ""
-	}
+// hostResource returns the topic or namespace the request's host names, or ""
+// when the host is not an Event Grid endpoint.
+func hostResource(r *http.Request) string {
+	req, _ := scope.FromContext(r.Context())
 
-	return label
+	return req.DataPlane.Key
 }
 
 // ServeHTTP authenticates the publisher, decodes the batch in the topic's input
 // schema and publishes it to the topic named by the request Host.
-func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	topic := topicFromHost(r.Host)
+func (p *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	topic := hostResource(r)
 	if topic == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequest",
 			"publish host must be {topic}.{region}-1.eventgrid.azure.net")
@@ -83,13 +98,19 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := withDeliveryDepth(r)
 
-	info, err := h.bus.GetEventBus(ctx, topic)
+	info, err := p.bus.GetEventBus(ctx, topic)
 	if err != nil {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
 		return
 	}
 
-	if h.keys != nil && !publishAuthorized(r, h.keys.topicPublishKeys(info), time.Now()) {
+	keys, err := p.topicKeys(ctx, topic)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if p.keys != nil && !publishAuthorized(r, keys, time.Now()) {
 		writePublishUnauthorized(w)
 		return
 	}
@@ -112,7 +133,7 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.bus.PutEvents(ctx, events); err != nil {
+	if _, err := p.bus.PutEvents(ctx, events); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}

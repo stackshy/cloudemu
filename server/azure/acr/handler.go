@@ -44,11 +44,11 @@
 package acr
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -71,13 +71,10 @@ func New(reg crdriver.ContainerRegistry) *Handler {
 	return &Handler{registry: reg}
 }
 
-// Matches claims /acr/v1/ data-plane requests, the OCI-distribution
+// claims accepts /acr/v1/ data-plane requests, the OCI-distribution
 // /v2/{name}/manifests/{reference} manifest-content path, and the two
-// challenge-auth token endpoints. Disjoint from ARM (/subscriptions/…) and
-// registered before the blob storage REST fallback (whose broad
-// {container}/{blob}-shaped matching would otherwise silently swallow an
-// unclaimed /v2/… path and answer it with a nonsensical blob-storage error).
-func (*Handler) Matches(r *http.Request) bool {
+// challenge-auth token endpoints.
+func (*Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, pathPrefix) || r.URL.Path == oauthExchangePath || r.URL.Path == oauthTokenPath {
 		return true
 	}
@@ -85,6 +82,33 @@ func (*Handler) Matches(r *http.Request) bool {
 	_, _, ok := parseV2ManifestPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the registry data plane: the ACR API, the token exchange
+// and the manifest paths of the Docker Registry API.
+func (h *Handler) Routes() []server.Route {
+	codec := distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return challengeFor(repoFromPath(r.URL.Path))
+	}}
+
+	return server.WithCodec(codec, []server.Route{
+		{Service: armProviderName, Match: server.Match{PathPrefix: pathPrefix}, Owns: h.claims},
+		{Service: armProviderName, Match: server.Match{Template: oauthExchangePath}, Owns: h.claims},
+		{Service: armProviderName, Match: server.Match{Template: oauthTokenPath}, Owns: isRegistryTokenRequest},
+		{Service: armProviderName, Match: server.Match{Template: v2Prefix + "**"}, Owns: h.claims},
+		// The token POST, when no Entra ID token handler takes it.
+		{Service: armProviderName, Owns: isTokenPath},
+	})
+}
+
+// isTokenPath reports whether r is addressed to /oauth2/token.
+func isTokenPath(r *http.Request) bool { return r.URL.Path == oauthTokenPath }
+
+// isRegistryTokenRequest reports whether r, addressed to /oauth2/token, is
+// the registry's: on a server with an Entra ID token handler a POST there is
+// that handler's.
+func isRegistryTokenRequest(r *http.Request) bool {
+	return r.Method != http.MethodPost && isTokenPath(r)
 }
 
 // ServeHTTP routes on the path tail and method.
@@ -155,6 +179,20 @@ func parseACRPath(tail string) (repo, resource, reference string) {
 	}
 
 	return tail, "", ""
+}
+
+// repoFromPath returns the repository a registry path addresses, or "" when it
+// addresses none.
+func repoFromPath(path string) string {
+	if repo, _, ok := parseV2ManifestPath(path); ok {
+		return repo
+	}
+
+	if tail, ok := strings.CutPrefix(path, pathPrefix); ok {
+		return repoFromTail(tail)
+	}
+
+	return ""
 }
 
 // repoFromTail returns the repository the challenge should scope its
@@ -230,24 +268,5 @@ func (h *Handler) serveManifests(w http.ResponseWriter, r *http.Request, repo, d
 
 // writeErr emits an ACR-style error body with the given HTTP status.
 func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"errors": []map[string]string{{"code": code, "message": msg}},
-	})
-}
-
-// writeCErr maps a canonical cloudemu error to an ACR error response.
-func writeCErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "INVALID_REQUEST", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeErr(w, http.StatusConflict, "DENIED", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "INTERNAL", cerrors.Message(err))
-	}
+	distribution.WriteError(w, status, code, msg)
 }

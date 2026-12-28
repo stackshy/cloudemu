@@ -150,8 +150,8 @@ func (m *Mock) deliverSubscription(
 }
 
 // matchSubscriptionEvents returns the events whose message satisfies the filter
-// pattern. A pattern that no longer parses (restored from an older snapshot)
-// matches nothing; patterns are validated when the filter is put.
+// pattern. Patterns are validated when the filter is put; Restore does not
+// check them again, so one that does not parse matches nothing.
 func matchSubscriptionEvents(raw string, events []driver.LogEvent) []driver.LogEvent {
 	pattern, err := filterpattern.Parse(raw)
 	if err != nil {

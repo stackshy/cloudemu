@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // diskARMNameTag mirrors the constant in server/azure/disks. We resolve
@@ -38,14 +40,19 @@ func New(c computedriver.Compute) *Handler {
 	return &Handler{compute: c}
 }
 
-// Matches returns true for ARM snapshots paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM snapshots paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
 	return rp.Provider == providerName && rp.ResourceType == resourceType
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
 }
 
 // ServeHTTP routes the request based on method and path shape.
@@ -149,7 +156,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// ARM CreateOrUpdate is idempotent: replace an existing snapshot in place
 	// rather than accumulating a duplicate under the same name.
 	if existing, findErr := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		_ = h.compute.DeleteSnapshot(r.Context(), existing.ID)
+		_ = h.compute.DeleteSnapshot(opdriver.WithoutSlot(r.Context()), existing.ID)
 	}
 
 	snap, err := h.compute.CreateSnapshot(r.Context(), cfg)
@@ -165,7 +172,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	body := toSnapshotResponse(snap, rp, location)
 
-	writeSnapshotAsync(w, r, rp.Subscription, "snap-create-"+rp.ResourceName, body)
+	writeSnapshotAsync(w, r, body)
 }
 
 // createOptionOr returns the submitted createOption, defaulting to "Copy" (the
@@ -202,7 +209,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeSnapshotAsync(w, r, rp.Subscription, "snap-delete-"+rp.ResourceName, nil)
+	writeSnapshotAsync(w, r, nil)
 }
 
 func findSnapshotByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.SnapshotInfo, error) {
@@ -224,30 +231,6 @@ func findSnapshotByName(ctx context.Context, c computedriver.Compute, resourceGr
 	}
 
 	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
-}
-
-// writeSnapshotAsync replies 202 + Azure-AsyncOperation header.
-func writeSnapshotAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Compute/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
-
-	if body != nil {
-		azurearm.WriteJSON(w, http.StatusAccepted, body)
-		return
-	}
-
-	w.WriteHeader(http.StatusAccepted)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -389,4 +372,17 @@ func stripInternalTags(in map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// writeSnapshotAsync answers 202 with the poll URLs of the operation, and body when
+// it is not nil.
+func writeSnapshotAsync(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body != nil {
+		azurearm.WriteJSON(w, http.StatusAccepted, body)
+		return
+	}
+
+	w.WriteHeader(http.StatusAccepted)
 }

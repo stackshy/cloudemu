@@ -8,10 +8,13 @@ package containerinstances
 
 import (
 	"context"
+	"maps"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 	"github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
@@ -20,12 +23,6 @@ import (
 
 // Compile-time check that Mock implements driver.ContainerInstances.
 var _ driver.ContainerInstances = (*Mock)(nil)
-
-// Compile-time check for the resource-group purge the ARM wire handler reaches
-// by type assertion.
-var _ interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-} = (*Mock)(nil)
 
 const (
 	// ACI restart policies. Never runs the containers to completion once;
@@ -67,15 +64,27 @@ type groupData struct {
 
 // Mock is an in-memory Azure Container Instances implementation.
 type Mock struct {
+	containers.Reporter
+
 	groups *memstore.Store[*groupData]
 	opts   *config.Options
-	mu     sync.Mutex // serializes create-or-update replace of an existing group
+	mu     sync.Mutex // guards the read and write back of a stored group
+
+	// engineOps holds a group while a container engine starts or stops its
+	// containers, so no engine call runs under mu.
+	engineOps idempotency.Keys
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Container Instances mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		groups: memstore.New[*groupData](),
+		writes: writes,
+		groups: memstore.New[*groupData](counted),
 		opts:   opts,
 	}
 }
@@ -99,10 +108,10 @@ func groupKey(subscription, resourceGroup, name string) string {
 //
 //nolint:gocritic // cfg is the by-value config defined by the driver interface.
 func (m *Mock) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGroupConfig) (*driver.ContainerGroup, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	key := groupKey(cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
+
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
 
 	// Replacing an existing group tears down its prior engine workload first.
 	if prev, ok := m.groups.Get(key); ok {
@@ -127,7 +136,9 @@ func (m *Mock) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGro
 		return nil, err
 	}
 
+	m.mu.Lock()
 	m.groups.Set(key, data)
+	m.mu.Unlock()
 
 	out := data.group
 
@@ -205,24 +216,24 @@ func (m *Mock) UpdateContainerGroupTags(
 
 	key := groupKey(subscription, resourceGroup, name)
 
-	data, ok := m.groups.Get(key)
+	stored, ok := m.groups.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container group %q not found", name)
 	}
 
+	data := stored.Clone()
+
 	merged := make(map[string]string, len(data.group.Tags)+len(tags))
-	for k, v := range data.group.Tags {
-		merged[k] = v
-	}
+	maps.Copy(merged, data.group.Tags)
+	maps.Copy(merged, tags)
 
-	for k, v := range tags {
-		merged[k] = v
-	}
+	// A stored group is never changed in place: readers may hold it.
+	next := *data
+	next.group.Tags = merged
 
-	data.group.Tags = merged
-	m.groups.Set(key, data)
+	m.groups.Set(key, &next)
 
-	out := data.group
+	out := next.group
 
 	return &out, nil
 }
@@ -242,35 +253,43 @@ func (m *Mock) GetContainerGroup(_ context.Context, subscription, resourceGroup,
 
 // DeleteContainerGroup removes the group scoped to subscription and
 // resourceGroup, tearing down any engine workload.
-func (m *Mock) DeleteContainerGroup(ctx context.Context, subscription, resourceGroup, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) DeleteContainerGroup(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.ContainerInstance/containerGroups", name)
 
-	key := groupKey(subscription, resourceGroup, name)
-
-	data, ok := m.groups.Get(key)
-	if !ok {
+	if !m.removeGroup(ctx, groupKey(subscription, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "container group %q not found", name)
 	}
-
-	m.stopWorkload(ctx, data)
-	m.groups.Delete(key)
 
 	return nil
 }
 
-// PurgeResourceGroup deletes every container group recorded under the given
-// subscription and resource group, tearing down any engine workload. It backs
-// the ARM resource-group delete cascade. An unscoped group (created through
-// the portable API) is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+// removeGroup tears down a group's engine workload, then removes the group. It
+// reports whether the group existed.
+func (m *Mock) removeGroup(ctx context.Context, key string) bool {
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
+
+	data, ok := m.groups.Get(key)
+	if !ok {
+		return false
+	}
+
+	m.stopWorkload(ctx, data)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.groups.Delete(key)
+}
+
+// Purge deletes every container group recorded under the given
+// subscription and resource group, tearing down any engine workload. It backs
+// the ARM resource-group delete cascade. An unscoped group (created through
+// the portable API) is never selected.
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for key, data := range m.groups.All() {
-		if data.group.Scope.InResourceGroup(subscription, resourceGroup) {
-			m.stopWorkload(ctx, data)
-			m.groups.Delete(key)
+		if data.group.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
+			m.removeGroup(ctx, key)
 		}
 	}
 

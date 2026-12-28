@@ -120,7 +120,7 @@ func TestCompatAzureClaimsAuthDisabled(t *testing.T) {
 // ARM call succeeds, proving the gate admitted it and dispatch proceeded.
 func TestCompatAzureClaimsAuthEnabledValid(t *testing.T) {
 	provider := cloudemu.NewAzure()
-	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, EnforceAuth: true})
+	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, Tokens: provider.IAM, EnforceAuth: true})
 
 	cred := staticJWTCred{token: makeJWT(t, validClaims())}
 	if err := listRoleDefinitions(context.Background(), sess, cred); err != nil {
@@ -195,7 +195,7 @@ func assertInvalidToken(t *testing.T, resp *http.Response) {
 // InvalidAuthenticationToken.
 func TestCompatAzureClaimsAuthRejections(t *testing.T) {
 	provider := cloudemu.NewAzure()
-	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, EnforceAuth: true})
+	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, Tokens: provider.IAM, EnforceAuth: true})
 
 	t.Run("NoAuthorizationHeader", func(t *testing.T) {
 		assertInvalidToken(t, armGet(t, sess, ""))
@@ -233,7 +233,7 @@ func TestCompatAzureClaimsAuthRejections(t *testing.T) {
 // so tokens minted under a fixed clock without an expiry still authenticate.
 func TestCompatAzureClaimsAuthAbsentExpAccepted(t *testing.T) {
 	provider := cloudemu.NewAzure()
-	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, EnforceAuth: true})
+	sess := compat.BootAzureTLS(t, azureserver.Drivers{IAM: provider.IAM, Tokens: provider.IAM, EnforceAuth: true})
 
 	claims := validClaims()
 	delete(claims, "exp")

@@ -3,8 +3,8 @@ package mongocluster
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 const (
@@ -93,7 +93,7 @@ func (h *Handler) putFirewallRule(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	in := mongocluster.FirewallRule{Name: rp.SubResourceName}
+	in := driver.FirewallRule{Name: rp.SubResourceName}
 	if body.Properties != nil {
 		in.StartIPAddress, in.EndIPAddress = body.Properties.StartIPAddress, body.Properties.EndIPAddress
 	}
@@ -112,7 +112,7 @@ func (h *Handler) putFirewallRule(w http.ResponseWriter, r *http.Request, rp *az
 	azurearm.WriteJSON(w, status, toFirewallRuleBody(rp, &rule))
 }
 
-func toFirewallRuleBody(rp *azurearm.ResourcePath, rule *mongocluster.FirewallRule) firewallRuleBody {
+func toFirewallRuleBody(rp *azurearm.ResourcePath, rule *driver.FirewallRule) firewallRuleBody {
 	return firewallRuleBody{
 		ID: azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, clusterType, rp.ResourceName) +
 			"/" + subFirewallRules + "/" + rule.Name,

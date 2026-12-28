@@ -3,24 +3,18 @@ package compute
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Instance pool lifecycle states.
 const (
 	poolRunning = "RUNNING"
 	poolStopped = "STOPPED"
-)
-
-// Actions an instance pool accepts.
-const (
-	PoolActionStart = "START"
-	PoolActionStop  = "STOP"
-	PoolActionReset = "RESET"
 )
 
 // percent is the divisor a PercentChangeInCapacity adjustment scales by.
@@ -40,13 +34,14 @@ type poolData struct {
 	CreatedAt       string
 	Tags            map[string]string
 	ConfigurationID string
-	Placements      []PoolPlacement
-	LoadBalancers   []PoolLoadBalancer
+	Placements      []driver.OCIPoolPlacement
+	LoadBalancers   []driver.OCIPoolLoadBalancer
 	InstanceIDs     []string
 	HealthCheckType string
 	HealthGrace     int
 	Launch          driver.InstanceConfig
-	policies        *memstore.Store[driver.ScalingPolicy]
+	// policies locks itself, so clones of the pool share it.
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // poolFields is poolData's field set without its JSON methods, so the two
@@ -94,7 +89,7 @@ func (p *poolData) UnmarshalJSON(data []byte) error {
 func (m *Mock) CreateAutoScalingGroup(
 	ctx context.Context, cfg driver.AutoScalingGroupConfig,
 ) (*driver.AutoScalingGroup, error) {
-	if err := m.reservePool(cfg); err != nil {
+	if err := m.reservePool(ctx, cfg); err != nil {
 		return nil, err
 	}
 
@@ -110,7 +105,7 @@ func (m *Mock) CreateAutoScalingGroup(
 // reservePool stores an empty instance pool, validating the request first.
 //
 //nolint:gocritic // hugeParam: mirrors CreateAutoScalingGroup.
-func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
+func (m *Mock) reservePool(ctx context.Context, cfg driver.AutoScalingGroupConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -138,15 +133,15 @@ func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
 		Tags:            copyTags(cfg.Tags),
 		HealthCheckType: cfg.HealthCheckType,
 		HealthGrace:     cfg.HealthCheckGrace,
-		Launch:          cfg.InstanceConfig,
+		Launch:          cfg.InstanceConfig.Clone(),
 		InstanceIDs:     []string{},
 		policies:        memstore.New[driver.ScalingPolicy](),
 	}
 
 	if len(cfg.AvailabilityZones) > 0 {
-		p.Placements = make([]PoolPlacement, 0, len(cfg.AvailabilityZones))
+		p.Placements = make([]driver.OCIPoolPlacement, 0, len(cfg.AvailabilityZones))
 		for _, ad := range cfg.AvailabilityZones {
-			p.Placements = append(p.Placements, PoolPlacement{
+			p.Placements = append(p.Placements, driver.OCIPoolPlacement{
 				AvailabilityDomain: ad,
 				PrimarySubnetID:    cfg.InstanceConfig.SubnetID,
 			})
@@ -154,7 +149,7 @@ func (m *Mock) reservePool(cfg driver.AutoScalingGroupConfig) error {
 	}
 
 	m.pools.Set(id, p)
-	m.record(id)
+	m.record(id, m.callCompartment(ctx))
 
 	return nil
 }
@@ -193,6 +188,8 @@ type poolDelta struct {
 	Have   int
 	// Newest is the instance a shrink terminates next.
 	Newest string
+	// Compartment is the pool's, which its instances are launched in.
+	Compartment string
 }
 
 // syncPool brings a pool's membership to its size, one instance at a time. It
@@ -206,7 +203,7 @@ func (m *Mock) syncPool(ctx context.Context, name string) error {
 
 		switch {
 		case delta.Have < delta.Want:
-			instances, err := m.RunInstances(ctx, delta.Launch, 1)
+			instances, err := m.RunInstances(scope.WithCompartment(ctx, delta.Compartment), delta.Launch, 1)
 			if err != nil {
 				return err
 			}
@@ -238,7 +235,9 @@ func (m *Mock) poolDelta(name string) (poolDelta, bool) {
 		return poolDelta{}, false
 	}
 
-	delta := poolDelta{PoolID: p.ID, Launch: p.Launch, Want: p.Size, Have: len(p.InstanceIDs)}
+	delta := poolDelta{
+		PoolID: p.ID, Launch: p.Launch.Clone(), Want: p.Size, Have: len(p.InstanceIDs), Compartment: m.compartmentLocked(p.ID),
+	}
 	if len(p.InstanceIDs) > 0 {
 		delta.Newest = p.InstanceIDs[len(p.InstanceIDs)-1]
 	}
@@ -251,12 +250,12 @@ func (m *Mock) addPoolMember(poolID, instanceID string) {
 	defer m.mu.Unlock()
 
 	m.pools.Update(poolID, func(p *poolData) *poolData {
-		p.InstanceIDs = appendItem(p.InstanceIDs, instanceID)
+		p.InstanceIDs = append(p.InstanceIDs, instanceID)
 
 		return p
 	})
 
-	m.details.Update(instanceID, func(d InstanceDetails) InstanceDetails {
+	m.details.Update(instanceID, func(d driver.OCIInstanceDetails) driver.OCIInstanceDetails {
 		d.InstancePoolID = poolID
 
 		return d
@@ -268,15 +267,7 @@ func (m *Mock) removePoolMember(poolID, instanceID string) {
 	defer m.mu.Unlock()
 
 	m.pools.Update(poolID, func(p *poolData) *poolData {
-		out := make([]string, 0, len(p.InstanceIDs))
-
-		for _, id := range p.InstanceIDs {
-			if id != instanceID {
-				out = append(out, id)
-			}
-		}
-
-		p.InstanceIDs = out
+		p.InstanceIDs = slices.DeleteFunc(p.InstanceIDs, func(id string) bool { return id == instanceID })
 
 		return p
 	})
@@ -306,6 +297,8 @@ func (m *Mock) DeleteAutoScalingGroup(ctx context.Context, name string, forceDel
 
 // TerminateInstancePool terminates a pool by OCID, which is how OCI addresses
 // it. Its instances go with it.
+//
+//cloudemu:operation workrequest
 func (m *Mock) TerminateInstancePool(ctx context.Context, id string) error {
 	name, err := m.poolName(id)
 	if err != nil {
@@ -515,11 +508,13 @@ func (m *Mock) policyTarget(asgName, policyName string) (int, error) {
 
 // CreateInstancePool creates a pool from an instance configuration, which is
 // how OCI creates one.
+//
+//cloudemu:operation workrequest
 func (m *Mock) CreateInstancePool(
 	ctx context.Context, displayName, configurationID string, size int,
-	placements []PoolPlacement, tags map[string]string,
-) (*InstancePool, error) {
-	launch, err := m.launchConfigOf(configurationID, poolOverrides(placements))
+	placements []driver.OCIPoolPlacement, tags map[string]string,
+) (*driver.OCIInstancePool, error) {
+	launch, _, err := m.launchConfigOf(configurationID, poolOverrides(placements))
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +534,7 @@ func (m *Mock) CreateInstancePool(
 		cfg.AvailabilityZones = append(cfg.AvailabilityZones, p.AvailabilityDomain)
 	}
 
-	if err := m.reservePool(cfg); err != nil {
+	if err := m.reservePool(ctx, cfg); err != nil {
 		return nil, err
 	}
 
@@ -556,18 +551,18 @@ func (m *Mock) CreateInstancePool(
 
 // poolOverrides turns a pool's placement into the launch overrides its
 // instances take.
-func poolOverrides(placements []PoolPlacement) *LaunchSpec {
+func poolOverrides(placements []driver.OCIPoolPlacement) *driver.OCILaunchSpec {
 	if len(placements) == 0 {
 		return nil
 	}
 
-	return &LaunchSpec{
+	return &driver.OCILaunchSpec{
 		AvailabilityDomain: placements[0].AvailabilityDomain,
 		SubnetID:           placements[0].PrimarySubnetID,
 	}
 }
 
-func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []PoolPlacement) error {
+func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []driver.OCIPoolPlacement) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -578,7 +573,11 @@ func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []
 
 	m.pools.Update(p.ID, func(p *poolData) *poolData {
 		p.ConfigurationID = configurationID
-		p.Placements = placements
+		p.Placements = slices.Clone(placements)
+
+		for i := range placements {
+			p.Placements[i] = placements[i].Clone()
+		}
 
 		return p
 	})
@@ -587,7 +586,7 @@ func (m *Mock) bindPoolConfiguration(name, configurationID string, placements []
 }
 
 // GetInstancePool returns one instance pool by OCID.
-func (m *Mock) GetInstancePool(_ context.Context, id string) (*InstancePool, error) {
+func (m *Mock) GetInstancePool(_ context.Context, id string) (*driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -601,7 +600,7 @@ func (m *Mock) GetInstancePool(_ context.Context, id string) (*InstancePool, err
 	return &out, nil
 }
 
-func (m *Mock) instancePoolByName(name string) (*InstancePool, error) {
+func (m *Mock) instancePoolByName(name string) (*driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -616,11 +615,11 @@ func (m *Mock) instancePoolByName(name string) (*InstancePool, error) {
 }
 
 // ListInstancePools returns the instance pools in a compartment.
-func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]InstancePool, error) {
+func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]driver.OCIInstancePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]InstancePool, 0)
+	out := make([]driver.OCIInstancePool, 0)
 
 	for _, p := range m.pools.SortedValues() {
 		if s, _ := m.scopes.Get(p.ID); s.Compartment != compartmentID {
@@ -634,7 +633,9 @@ func (m *Mock) ListInstancePools(_ context.Context, compartmentID string) ([]Ins
 }
 
 // UpdateInstancePool changes a pool's display name, size and tags by OCID.
-func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd Update, size int) (*InstancePool, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd driver.OCIUpdate, size int) (*driver.OCIInstancePool, error) {
 	name, err := m.poolName(id)
 	if err != nil {
 		return nil, err
@@ -657,7 +658,7 @@ func (m *Mock) UpdateInstancePool(ctx context.Context, id string, upd Update, si
 	return m.GetInstancePool(ctx, id)
 }
 
-func (m *Mock) renamePool(id string, upd Update) error {
+func (m *Mock) renamePool(id string, upd driver.OCIUpdate) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -697,7 +698,9 @@ func (m *Mock) membersInState(ids []string, state string) []string {
 }
 
 // InstancePoolAction starts, stops or resets every instance in a pool.
-func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*InstancePool, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*driver.OCIInstancePool, error) {
 	members, err := m.poolMemberIDs(id)
 	if err != nil {
 		return nil, err
@@ -706,17 +709,17 @@ func (m *Mock) InstancePoolAction(ctx context.Context, id, action string) (*Inst
 	var state string
 
 	switch action {
-	case PoolActionStart:
+	case driver.OCIPoolActionStart:
 		err, state = m.StartInstances(ctx, members), poolRunning
-	case PoolActionStop:
+	case driver.OCIPoolActionStop, driver.OCIPoolActionSoftStop:
 		// A pool action applies to the pool, so members already stopped are
 		// skipped rather than failing the whole pool on STOP's IncorrectState.
-		err, state = m.StopInstances(ctx, m.membersInState(members, compute.StateRunning)), poolStopped
-	case PoolActionReset:
+		err, state = m.StopInstances(ctx, m.membersInState(members, driver.StateRunning)), poolStopped
+	case driver.OCIPoolActionReset, driver.OCIPoolActionSoftReset:
 		err, state = m.RebootInstances(ctx, members), poolRunning
 	default:
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"unsupported instance pool action %q: use START, STOP or RESET", action)
+			"unsupported instance pool action %q: use START, STOP, SOFTSTOP, RESET or SOFTRESET", action)
 	}
 
 	if err != nil {
@@ -752,7 +755,7 @@ func (m *Mock) setPoolState(id, state string) {
 }
 
 // ListInstancePoolInstances returns a pool's member instances.
-func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolInstance, error) {
+func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]driver.OCIPoolInstance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -761,7 +764,7 @@ func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolIn
 		return nil, poolNotFound(id)
 	}
 
-	out := make([]PoolInstance, 0, len(p.InstanceIDs))
+	out := make([]driver.OCIPoolInstance, 0, len(p.InstanceIDs))
 
 	for _, instanceID := range p.InstanceIDs {
 		inst, held := m.instances.Get(instanceID)
@@ -770,7 +773,7 @@ func (m *Mock) ListInstancePoolInstances(_ context.Context, id string) ([]PoolIn
 		}
 
 		d, _ := m.details.Get(instanceID)
-		out = append(out, PoolInstance{
+		out = append(out, driver.OCIPoolInstance{
 			ID:                 instanceID,
 			InstanceID:         instanceID,
 			AvailabilityDomain: inst.AD,
@@ -821,8 +824,10 @@ func toASG(p *poolData) driver.AutoScalingGroup {
 	}
 }
 
-func toInstancePool(p *poolData) InstancePool {
-	return InstancePool{
+func toInstancePool(p *poolData) driver.OCIInstancePool {
+	p = p.Clone()
+
+	return driver.OCIInstancePool{
 		ID:                      p.ID,
 		DisplayName:             p.Name,
 		InstanceConfigurationID: p.ConfigurationID,
@@ -830,7 +835,7 @@ func toInstancePool(p *poolData) InstancePool {
 		LifecycleState:          p.State,
 		Placements:              p.Placements,
 		LoadBalancers:           p.LoadBalancers,
-		InstanceIDs:             copyStrings(p.InstanceIDs),
+		InstanceIDs:             p.InstanceIDs,
 		TimeCreated:             p.CreatedAt,
 		Tags:                    copyTags(p.Tags),
 	}
