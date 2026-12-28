@@ -35,14 +35,14 @@ func clampQueueStorageMessages(maxMessages int) int {
 // DequeueMessages retrieves up to maxMessages visible messages, hiding each for
 // visibilityTimeout seconds and issuing a fresh pop receipt (Azure Get Messages).
 func (m *Mock) DequeueMessages(
-	_ context.Context, queueURL string, maxMessages, visibilityTimeout int,
+	ctx context.Context, queueURL string, maxMessages, visibilityTimeout int,
 ) ([]driver.Message, error) {
 	qd, ok := m.queues.Get(queueURL)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", queueURL)
 	}
 
-	return m.receive(qd, clampQueueStorageMessages(maxMessages), visibilityTimeout, nil), nil
+	return m.receive(ctx, qd, clampQueueStorageMessages(maxMessages), visibilityTimeout, nil), nil
 }
 
 // computeExpiry resolves a message's absolute expiration time from the

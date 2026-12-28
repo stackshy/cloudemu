@@ -31,6 +31,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -152,7 +153,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 }
 
 // emitDatabaseMetrics emits Microsoft.Sql/servers/databases-shaped metrics.
-func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64) {
+func (m *Mock) emitDatabaseMetrics(ctx context.Context, server, database string, cpuFrac, dtu float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -161,7 +162,7 @@ func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64
 	resourceID := serverDatabaseResourceID(m.opts.Region, server, database)
 	dims := map[string]string{"resourceId": resourceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "cpu_percent",
 			Value: cpuFrac * 100, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "dtu_consumption_percent",
@@ -172,7 +173,9 @@ func (m *Mock) emitDatabaseMetrics(server, database string, cpuFrac, dtu float64
 			Value: 5, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.Sql/servers/databases", MetricName: "connection_failed",
 			Value: 0, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // serverDatabaseResourceID constructs the canonical Azure resource ID for a
@@ -235,7 +238,7 @@ func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 // CreateInstance creates a new database under an existing logical server.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "database name is required")
 	}
@@ -307,7 +310,7 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 	m.instSettle.Begin(instanceKey(cfg.ClusterID, cfg.ID), rdsdriver.StateCreating,
 		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitDatabaseMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, cfg.ClusterID, cfg.ID, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
 	out.State = m.settleInstState(cfg.ClusterID, cfg.ID, out.State)
@@ -458,17 +461,17 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) (err error) {
 
 // StartInstance flips a database to available state. Azure SQL doesn't have a
 // native start endpoint, so this is observable only via the portable API.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, dtuRunning, "start")
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, dtuRunning, "start")
 }
 
 // StopInstance flips a database to stopped state.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 }
 
 // RebootInstance is a no-op state-wise; emits a fresh metric tick.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -482,12 +485,12 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 			"database %q is in state %q; reboot requires %q", id, inst.State, rdsdriver.StateAvailable)
 	}
 
-	m.emitDatabaseMetrics(inst.ClusterID, inst.ID, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, inst.ClusterID, inst.ID, cpuMetricRunning, dtuRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, dtu float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, dtu float64, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -512,7 +515,7 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, dtu float64, verb st
 	// new terminal state is observed immediately.
 	m.instSettle.Clear(instanceKey(inst.ClusterID, inst.ID))
 
-	m.emitDatabaseMetrics(inst.ClusterID, inst.ID, cpu, dtu)
+	m.emitDatabaseMetrics(ctx, inst.ClusterID, inst.ID, cpu, dtu)
 
 	return nil
 }
@@ -801,8 +804,10 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 }
 
 // RestoreInstanceFromSnapshot creates a new database from a backup.
+//
+//nolint:gocritic // input matches the driver method.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new database id is required")
@@ -872,7 +877,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	m.instSettle.Begin(instanceKey(server, dbName), rdsdriver.StateCreating,
 		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitDatabaseMetrics(server, dbName, cpuMetricRunning, dtuRunning)
+	m.emitDatabaseMetrics(ctx, server, dbName, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
 	out.State = m.settleInstState(server, dbName, out.State)

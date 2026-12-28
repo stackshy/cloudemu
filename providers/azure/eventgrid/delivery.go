@@ -58,8 +58,8 @@ const maxDeliveries = 64
 // countDropped counts an event the full delivery queue did not take, as Event
 // Grid counts an event it gives up on:
 // https://learn.microsoft.com/azure/event-grid/monitor-push-reference
-func (m *Mock) countDropped(topicName string) {
-	m.emitMetric(topicName, map[string]float64{"DroppedEventCount": 1})
+func (m *Mock) countDropped(ctx context.Context, topicName string) {
+	m.emitMetric(ctx, topicName, map[string]float64{"DroppedEventCount": 1})
 }
 
 // Close stops the resource event publishes and the deliveries: queued ones are
@@ -310,7 +310,7 @@ func (m *Mock) queueWebhook(ctx context.Context, url string, n notification) {
 	r := outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: n.body}
 
 	if !m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) }) {
-		m.countDropped(n.topicName)
+		m.countDropped(ctx, n.topicName)
 	}
 }
 

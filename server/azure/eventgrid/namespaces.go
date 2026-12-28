@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -26,17 +27,17 @@ const (
 type namespaceBackend interface {
 	PutNamespace(ns *egprov.Namespace) (*egprov.Namespace, bool)
 	GetNamespace(sub, rg, name string) (*egprov.Namespace, error)
-	DeleteNamespace(sub, rg, name string) bool
+	DeleteNamespace(ctx context.Context, sub, rg, name string) bool
 	ListNamespaces(sub, rg string) []*egprov.Namespace
 	NamespaceKeys(sub, rg, name string) (string, string, error)
 	RegenerateNamespaceKey(sub, rg, name, keyName string) (string, string, error)
 	PutNamespaceTopic(sub, rg, ns, topic string, props json.RawMessage) (*egprov.NamespaceTopic, bool, error)
 	GetNamespaceTopic(sub, rg, ns, topic string) (*egprov.NamespaceTopic, error)
-	DeleteNamespaceTopic(sub, rg, ns, topic string) bool
+	DeleteNamespaceTopic(ctx context.Context, sub, rg, ns, topic string) bool
 	ListNamespaceTopics(sub, rg, ns string) ([]*egprov.NamespaceTopic, error)
 	PutNamespaceSubscription(sub, rg, ns, topic, name string, props json.RawMessage) (*egprov.NamespaceSubscription, bool, error)
 	GetNamespaceSubscription(sub, rg, ns, topic, name string) (*egprov.NamespaceSubscription, error)
-	DeleteNamespaceSubscription(sub, rg, ns, topic, name string) bool
+	DeleteNamespaceSubscription(ctx context.Context, sub, rg, ns, topic, name string) bool
 	ListNamespaceSubscriptions(sub, rg, ns, topic string) ([]*egprov.NamespaceSubscription, error)
 }
 
@@ -109,7 +110,7 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, np *nsP
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceToJSON(ns))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespace(np.sub, np.rg, np.name))
+		writeDeleteStatus(w, h.namespaces.DeleteNamespace(r.Context(), np.sub, np.rg, np.name))
 	default:
 		writeMethodNotAllowed(w)
 	}

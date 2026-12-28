@@ -97,7 +97,7 @@ func (m *Mock) SetLogSink(l logdriver.Logging) {
 	m.logs = l
 }
 
-func (m *Mock) emitMetric(functionName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, functionName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -116,7 +116,7 @@ func (m *Mock) emitMetric(functionName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Azure Functions mock.
@@ -305,7 +305,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		// handler registered we return a successful stub echoing the request
 		// payload rather than a FunctionError, mirroring the AWS Lambda
 		// provider so identical cross-provider tests behave the same.
-		m.emitMetric(input.FunctionName, map[string]float64{
+		m.emitMetric(ctx, input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
 		})
 		m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
@@ -320,7 +320,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 
 	payload, err := h(ctx, input.Payload)
 	if err != nil {
-		m.emitMetric(input.FunctionName, map[string]float64{
+		m.emitMetric(ctx, input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1, "FunctionErrors": 1,
 		})
 		m.surfaceInvokeLogs(ctx, input.FunctionName, "", err.Error())
@@ -328,7 +328,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return &driver.InvokeOutput{StatusCode: 500, Error: err.Error()}, nil
 	}
 
-	m.emitMetric(input.FunctionName, map[string]float64{
+	m.emitMetric(ctx, input.FunctionName, map[string]float64{
 		"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
 	})
 	m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
@@ -379,7 +379,7 @@ func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*dri
 	}
 
 	if out.Error != "" {
-		m.emitMetric(input.FunctionName, map[string]float64{
+		m.emitMetric(ctx, input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1, "FunctionErrors": 1,
 		})
 		m.surfaceInvokeLogs(ctx, input.FunctionName, out.Logs, out.Error)
@@ -387,7 +387,7 @@ func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*dri
 		return out, nil
 	}
 
-	m.emitMetric(input.FunctionName, map[string]float64{
+	m.emitMetric(ctx, input.FunctionName, map[string]float64{
 		"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
 	})
 	m.surfaceInvokeLogs(ctx, input.FunctionName, out.Logs, "")

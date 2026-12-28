@@ -62,7 +62,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, topicName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -81,7 +81,7 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Notification Hubs mock with the given configuration options.
@@ -381,7 +381,9 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 }
 
 // Publish publishes a message to a notification hub.
-func (m *Mock) Publish(_ context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
+//
+//nolint:gocritic // input matches the driver method.
+func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
 	key := topicKey(input.TopicID)
 	if !m.topics.Has(key) {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
@@ -410,7 +412,7 @@ func (m *Mock) Publish(_ context.Context, input driver.PublishInput) (*driver.Pu
 		return nil
 	})
 
-	m.emitMetric(input.TopicID, map[string]float64{"OutgoingNotifications": 1})
+	m.emitMetric(ctx, input.TopicID, map[string]float64{"OutgoingNotifications": 1})
 
 	return &driver.PublishOutput{MessageID: msgID}, nil
 }

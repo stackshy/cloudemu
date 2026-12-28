@@ -65,7 +65,7 @@ func approxTokens(text string) int {
 // --- Azure OpenAI inference ---
 
 func (m *Mock) ChatCompletions(
-	_ context.Context, _, deployment string, req driver.ChatCompletionRequest,
+	ctx context.Context, _, deployment string, req driver.ChatCompletionRequest,
 ) (*driver.ChatCompletionResponse, error) {
 	prompt := 0
 	last := ""
@@ -81,7 +81,7 @@ func (m *Mock) ChatCompletions(
 	reply := "Echo: " + last
 	completion := approxTokens(reply)
 
-	m.emitMetric("inference/chatCompletions", 1, map[string]string{"deployment": deployment})
+	m.emitMetric(ctx, "inference/chatCompletions", 1, map[string]string{dimDeployment: deployment})
 
 	return &driver.ChatCompletionResponse{
 		ID:      m.nextID("chatcmpl"),
@@ -99,7 +99,7 @@ func (m *Mock) ChatCompletions(
 }
 
 func (m *Mock) Embeddings(
-	_ context.Context, _, deployment string, req driver.EmbeddingsRequest,
+	ctx context.Context, _, deployment string, req driver.EmbeddingsRequest,
 ) (*driver.EmbeddingsResponse, error) {
 	data := make([]driver.EmbeddingData, 0, len(req.Input))
 	prompt := 0
@@ -109,7 +109,7 @@ func (m *Mock) Embeddings(
 		data = append(data, driver.EmbeddingData{Index: i, Embedding: embed(in)})
 	}
 
-	m.emitMetric("inference/embeddings", float64(len(req.Input)), map[string]string{"deployment": deployment})
+	m.emitMetric(ctx, "inference/embeddings", float64(len(req.Input)), map[string]string{dimDeployment: deployment})
 
 	return &driver.EmbeddingsResponse{
 		Model: deployment,
@@ -133,13 +133,13 @@ func embed(s string) []float64 {
 }
 
 func (m *Mock) Completions(
-	_ context.Context, _, deployment string, req driver.CompletionsRequest,
+	ctx context.Context, _, deployment string, req driver.CompletionsRequest,
 ) (*driver.CompletionsResponse, error) {
 	prompt := approxTokens(req.Prompt)
 	text := "Echo: " + req.Prompt
 	completion := approxTokens(text)
 
-	m.emitMetric("inference/completions", 1, map[string]string{"deployment": deployment})
+	m.emitMetric(ctx, "inference/completions", 1, map[string]string{dimDeployment: deployment})
 
 	return &driver.CompletionsResponse{
 		ID:      m.nextID("cmpl"),
@@ -319,12 +319,12 @@ func (m *Mock) GetRun(_ context.Context, account, thread, id string) (*driver.Ru
 
 // --- AML online-endpoint scoring (filled by the AML phase's data plane) ---
 
-func (m *Mock) ScoreOnlineEndpoint(_ context.Context, endpoint string, body []byte) ([]byte, error) {
+func (m *Mock) ScoreOnlineEndpoint(ctx context.Context, endpoint string, body []byte) ([]byte, error) {
 	if endpoint == "" {
 		return nil, errors.New(errors.InvalidArgument, "endpoint is required")
 	}
 
-	m.emitMetric("inference/score", 1, map[string]string{"endpoint": endpoint})
+	m.emitMetric(ctx, "inference/score", 1, map[string]string{dimEndpoint: endpoint})
 
 	out := make([]byte, len(body))
 	copy(out, body)

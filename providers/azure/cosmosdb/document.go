@@ -57,7 +57,7 @@ func (m *Mock) write(ctx context.Context, name string, plan func(td *tableData) 
 	}
 
 	lifecycle.Defer(ctx, func(ctx context.Context) {
-		m.emitMetric(name, map[string]float64{metricRequests: 1, metricRequestUnits: float64(max(1, len(stored)))})
+		m.emitMetric(ctx, name, map[string]float64{metricRequests: 1, metricRequestUnits: float64(max(1, len(stored)))})
 
 		for _, doc := range stored {
 			m.dispatchFunctionTrigger(ctx, name, doc)

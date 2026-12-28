@@ -33,7 +33,7 @@ func cloneMLWorkspace(w *driver.MLWorkspace) *driver.MLWorkspace {
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateMLWorkspace(_ context.Context, cfg driver.MLWorkspaceConfig) (*driver.MLWorkspace, error) {
+func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConfig) (*driver.MLWorkspace, error) {
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "workspace name is required")
@@ -74,7 +74,7 @@ func (m *Mock) CreateMLWorkspace(_ context.Context, cfg driver.MLWorkspaceConfig
 		CreatedAt:         m.now(),
 	}
 	m.mlWorkspaces.Set(k, ws)
-	m.emitMetric("workspace/count", 1, map[string]string{"kind": kind})
+	m.emitMetric(ctx, "workspace/count", 1, map[string]string{dimKind: kind})
 
 	return cloneMLWorkspace(ws), nil
 }
