@@ -241,7 +241,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	// Opt-in: back the cache with a real Redis, replacing the synthetic endpoint
 	// with the real host:port a client connects to.
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
 		return nil, err
 	}
 
@@ -347,7 +347,29 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // request; identity, endpoint, and CreatedAt are preserved).
 //
 //cloudemu:operation lro
-func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	release := m.engineOps.HoldKeys(ctx, cfg.Name)
+	defer release()
+
+	out, err := m.updateInstance(&cfg)
+	if err != nil || cfg.AuthEnabled == nil {
+		return out, err
+	}
+
+	info, err := m.storedInfo(cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	// A real Redis asks for the AUTH string from now on, or stops asking.
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

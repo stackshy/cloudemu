@@ -44,16 +44,18 @@ func NewOn(host string) *Redis {
 }
 
 // Provision starts a real Redis server for the cache and returns its address.
-// It is idempotent per cache ID.
+// For a cache that already runs, it only sets the password.
 func (r *Redis) Provision(_ context.Context, req config.CacheProvisionRequest) (config.ProvisionResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if srv, ok := r.servers[req.CacheID]; ok {
+		srv.RequireAuth(req.AuthToken)
+
 		return r.addr(srv), nil
 	}
 
-	srv, err := r.start()
+	srv, err := r.start(req.AuthToken)
 	if err != nil {
 		return config.ProvisionResult{}, err
 	}
@@ -98,16 +100,21 @@ func (r *Redis) Close() error {
 }
 
 // start runs a server on the first free port of the published range, or on a
-// random port when only this machine connects.
-func (r *Redis) start() (*miniredis.Miniredis, error) {
+// random port when only this machine connects. The password is set before the
+// first client can connect.
+func (r *Redis) start(token string) (*miniredis.Miniredis, error) {
 	if r.listen.Loopback() {
-		return miniredis.Run()
+		srv := miniredis.NewMiniRedis()
+		srv.RequireAuth(token)
+
+		return srv, srv.Start()
 	}
 
 	var errs error
 
 	for port := firstPort; port < firstPort+maxPorts; port++ {
 		srv := miniredis.NewMiniRedis()
+		srv.RequireAuth(token)
 
 		err := srv.StartAddr(net.JoinHostPort(r.listen.Host(), strconv.Itoa(port)))
 		if err == nil {
