@@ -56,6 +56,7 @@ services/messagequeue/driver.PubSubDeliveries.SettleTriggerDelivery	allow	-	the 
 services/messagequeue/driver.PubSubDeliveries.TriggerDelivery	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
 services/messagequeue/driver.PubSubDeliveries.TriggerSubscriptions	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
 services/messagequeue/driver.PubSubTopicLogs.AppendMessages	allow	-	the Pub/Sub provider keeps its topic log behind Publish
+services/messagequeue/driver.PubSubTopicLogs.PublishEvent	allow	-	other providers publish their events with it; the client publish is PublishMessages
 services/messagequeue/driver.PubSubTopicLogs.TopicLog	allow	-	the Pub/Sub provider keeps its topic log behind Publish
 services/messagequeue/driver.PubSubTopicLogs.TrimTopicLog	allow	-	the Pub/Sub provider keeps its topic log behind Publish
 services/metastore/driver.Metastore.GetOperation	allow	-	the shared operations poll of the GCP server answers it

@@ -145,6 +145,7 @@ Some calls also behave differently from Go, because they follow the same rules a
 - `topology.CanConnect` needs a networking service that implements `driver.PacketRules`. Without it you get `Unimplemented`.
 - The network security group of an Azure subnet is in `SubnetInfo.NetworkSecurityGroupID`, not in a tag.
 - A storage engine of your own gets a random `Version` with every `Put` and `Copy`, and `Delete` can come later than the delete of the object.
+- An upload to `cloud.GCS` or a publish to `cloud.PubSub` from Go also reaches functions, Eventarc triggers and notifications. These deliveries skip the interceptors, so a recorder does not see them.
 - `config.WithLatency` really delays calls. It did nothing before.
 - A server you build by hand with `RPRegistration` needs the methods of `rpregistration/driver.Catalog`. `cloud.RPRegistration` has them.
 - `Close` of a provider leaves the engines you passed in open. [Close them yourself](real-engines.md).
@@ -174,6 +175,7 @@ The old name comes first, then what to use instead. Many methods also take a `co
 - `New` of the Databricks, Event Hubs, Synapse, Monitor and Application Insights handlers takes a driver
 
 **server/gcp and server/oci**
+- `SetPublisher`, `SetFunctionInvoker`, `SetTriggerDeliverer`, `PublishToTopic`, `PublishMessage`, `PublishEvent`, `InvokeForTopic`, `InvokeForObjectEvent` and `DeliverPubSub` of the handlers: the provider has them now
 - `DriversFromWithAlloyDB`: `DriversFrom`
 - `iam.WithTokenStore`: `WithAccessTokens`. `oauth.Store`: `cloud.OAuth`
 - `lro.Registry`, `SetOperationRegistry`, `opmeta`: `Drivers.Operations`

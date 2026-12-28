@@ -145,9 +145,8 @@ var azureExemptions = []exemption{
 	},
 }
 
-// gcpExemptions lists GCP's deliberate non-wirings: the notification-delivery
-// injectors of the monitoring mock are defaulted (webhook) or wired at the server
-// layer (pubsub), and so are the receivers of Pub/Sub messages.
+// gcpExemptions lists GCP's one deliberate non-wiring: monitoring defaults its
+// webhook deliverer.
 var gcpExemptions = []exemption{
 	{
 		field:  "CloudMonitoring",
@@ -157,28 +156,6 @@ var gcpExemptions = []exemption{
 			"a webhook notification channel POSTs the incident in production without " +
 			"any gcp.go wiring. SetWebhookDeliverer is only a test override that " +
 			"swaps in a fake to assert delivery, so New deliberately does not call it.",
-	},
-	{
-		field:  "CloudMonitoring",
-		method: "SetPubSubPublisher",
-		reason: "Pub/Sub topic fanout (topic -> subscriptions) lives in the wire " +
-			"handler, not the SQS-shaped message-queue driver, so a breach that " +
-			"targets a pubsub notification channel can only publish through the " +
-			"server layer. The publisher is wired in server/gcp/gcp.go as an adapter " +
-			"over the Pub/Sub handler (the same layer #803 wired the function-" +
-			"invoker at), so the provider factory deliberately does not call it.",
-	},
-	{
-		field:  "PubSub",
-		method: "SetTriggerDeliverer",
-		reason: "an Eventarc trigger turns a message into an event of its bus in the " +
-			"Eventarc handler, so server/gcp/gcp.go wires that handler.",
-	},
-	{
-		field:  "PubSub",
-		method: "SetFunctionInvoker",
-		reason: "the Cloud Functions handler matches a topic to the event triggers of " +
-			"its functions, so server/gcp/gcp.go wires that handler.",
 	},
 }
 

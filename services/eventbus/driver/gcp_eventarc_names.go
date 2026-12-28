@@ -9,10 +9,21 @@ import (
 // EventarcMatchPathPattern is the one eventFilter operator Eventarc defines.
 const EventarcMatchPathPattern = "match-path-pattern"
 
+// EventarcPubsubPublished is the event type of a trigger fed by a Pub/Sub topic.
+const EventarcPubsubPublished = "google.cloud.pubsub.topic.v1.messagePublished"
+
 // EventarcTriggerRef names a trigger by its backing bus and id.
 type EventarcTriggerRef struct {
 	Bus  string
 	Name string
+}
+
+// EventarcBusNames are the backing event buses of the triggers of a project's
+// location. Triggers saved before buses were per project are on the legacy one.
+func EventarcBusNames(project, location string) (name, legacy string) {
+	legacy = "eventarc-" + location
+
+	return legacy + "." + project, legacy
 }
 
 const (

@@ -1,6 +1,10 @@
 package gcs
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
+)
 
 // GCS REST JSON shapes (https://cloud.google.com/storage/docs/json_api).
 // Names map directly to the wire format the SDK expects.
@@ -51,17 +55,6 @@ type softDeletePolicy struct {
 // objectRetention reports whether objects may carry retention configurations.
 type objectRetention struct {
 	Mode string `json:"mode"`
-}
-
-// retentionConfig is an object's own retention configuration.
-type retentionConfig struct {
-	Mode            string `json:"mode,omitempty"`
-	RetainUntilTime string `json:"retainUntilTime,omitempty"`
-}
-
-type customerEncryption struct {
-	EncryptionAlgorithm string `json:"encryptionAlgorithm"`
-	KeySha256           string `json:"keySha256"`
 }
 
 // corsRule is one entry of the bucket cors[] array
@@ -143,39 +136,11 @@ type emptyListResponse struct {
 	Kind string `json:"kind"`
 }
 
+// objectResource is the storage#object resource with its ACL.
 type objectResource struct {
-	Kind                    string            `json:"kind"`
-	ID                      string            `json:"id"`
-	Name                    string            `json:"name"`
-	Bucket                  string            `json:"bucket"`
-	Generation              string            `json:"generation"`
-	Metageneration          string            `json:"metageneration"`
-	ContentType             string            `json:"contentType,omitempty"`
-	Size                    string            `json:"size"`
-	MD5Hash                 string            `json:"md5Hash,omitempty"`
-	CRC32C                  string            `json:"crc32c,omitempty"`
-	ETag                    string            `json:"etag,omitempty"`
-	StorageClass            string            `json:"storageClass,omitempty"`
-	CacheControl            string            `json:"cacheControl,omitempty"`
-	ContentEncoding         string            `json:"contentEncoding,omitempty"`
-	ContentDisposition      string            `json:"contentDisposition,omitempty"`
-	ContentLanguage         string            `json:"contentLanguage,omitempty"`
-	TimeCreated             string            `json:"timeCreated,omitempty"`
-	Updated                 string            `json:"updated,omitempty"`
-	TimeDeleted             string            `json:"timeDeleted,omitempty"`
-	Metadata                map[string]string `json:"metadata,omitempty"`
-	TemporaryHold           bool              `json:"temporaryHold,omitempty"`
-	EventBasedHold          bool              `json:"eventBasedHold,omitempty"`
-	RetentionExpirationTime string            `json:"retentionExpirationTime,omitempty"`
-	SelfLink                string            `json:"selfLink,omitempty"`
-	MediaLink               string            `json:"mediaLink,omitempty"`
-	ACL                     []aclResource     `json:"acl,omitempty"`
+	gcsobject.Resource
 
-	ComponentCount     int                 `json:"componentCount,omitempty"`
-	CustomerEncryption *customerEncryption `json:"customerEncryption,omitempty"`
-	Retention          *retentionConfig    `json:"retention,omitempty"`
-	SoftDeleteTime     string              `json:"softDeleteTime,omitempty"`
-	HardDeleteTime     string              `json:"hardDeleteTime,omitempty"`
+	ACL []aclResource `json:"acl,omitempty"`
 }
 
 type objectsListResponse struct {

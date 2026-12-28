@@ -53,8 +53,6 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
-	prev, replaced := h.objectResourceForEvent(r, bucket, dstKey, nil)
-
 	info, err := h.composer.ComposeWithAttrsGCS(
 		r.Context(), bucket, dstKey, srcs, contentType, metadata, attrs, parsePrecondition(r.URL.Query()),
 	)
@@ -72,7 +70,6 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
 	writeResource(w, r, resource)
-	h.emitWritten(r, bucket, &resource, &prev, replaced)
 
 	if body.DeleteSourceObjects {
 		h.deleteSources(r, bucket, dstKey, srcs)

@@ -25,15 +25,14 @@ const (
 
 const defaultContentType = "application/json"
 
-// triggerBusName is the backing event bus of a project's location. Triggers
-// persisted before buses were per project live on the location-only name.
+// busFor is the backing event bus of a project's location.
 func (h *Handler) busFor(ctx context.Context, project, location string) string {
-	legacy := "eventarc-" + location
+	name, legacy := ebdriver.EventarcBusNames(project, location)
 	if info, err := h.bus.GetEventBus(ctx, legacy); err == nil && info.Scope.Project == project {
 		return legacy
 	}
 
-	return legacy + "." + project
+	return name
 }
 
 // rule returns the stored trigger, reporting a missing one under its own name.
@@ -215,9 +214,9 @@ func (h *Handler) newMeta(ctx context.Context, rt *route, body *triggerJSON) (tr
 	}
 
 	meta.Topic = body.Transport.Pubsub.Topic
-	if typ, _ := filterValue(body.EventFilters, filterAttrType); typ != eventTypePubsubPublished {
+	if typ, _ := filterValue(body.EventFilters, filterAttrType); typ != ebdriver.EventarcPubsubPublished {
 		return meta, cerrors.Newf(cerrors.InvalidArgument,
-			"transport.pubsub.topic can only be set for %s triggers", eventTypePubsubPublished)
+			"transport.pubsub.topic can only be set for %s triggers", ebdriver.EventarcPubsubPublished)
 	}
 
 	if h.transport != nil && !h.transport.TopicExists(ctx, meta.Topic) {

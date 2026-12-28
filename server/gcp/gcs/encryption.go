@@ -7,12 +7,12 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
 	encryptionHeaderPrefix = "X-Goog-Encryption-"
-	encryptionAES256       = "AES256"
 	customerKeyBytes       = 32
 )
 
@@ -28,7 +28,7 @@ func parseCustomerKey(h http.Header, prefix string) (string, error) {
 		return "", nil
 	}
 
-	if algorithm != encryptionAES256 {
+	if algorithm != gcsobject.EncryptionAES256 {
 		return "", keyError(storagedriver.GCSReasonKeyAlgorithmInvalid, "Missing or invalid encryption algorithm; expected AES256.")
 	}
 

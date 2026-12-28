@@ -7,8 +7,6 @@
 package gcp
 
 import (
-	"context"
-
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
@@ -612,8 +610,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	// CloudFunctions matches /v1/projects/{p}/locations/{l}/functions paths
 	// before Firestore so the locations+functions guard wins over Firestore's
 	// /v1/projects/ prefix match.
-	var cfHandler *cloudfunctions.Handler
-
 	if d.CloudFunctions != nil {
 		var cfOpts []cloudfunctions.Option
 		if d.Storage != nil {
@@ -623,7 +619,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 			cfOpts = append(cfOpts, cloudfunctions.WithObjectStore(d.Storage))
 		}
 
-		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
+		cfHandler := cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetIAMStore(d.ResourceIAM)
 
 		hs = append(hs, cfHandler)
@@ -654,25 +650,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	if d.PubSub != nil {
 		pubsubHandler = pubsub.New(d.PubSub, d.ProjectID)
-		// PubSub -> Cloud Functions: a publish invokes every function whose
-		// eventTrigger targets the topic (gen1 resource / gen2 pubsubTopic),
-		// mirroring the AWS S3/DynamoDB -> Lambda event-delivery wiring. Push
-		// subscription HTTP delivery is self-contained in the PubSub handler.
-		if cfHandler != nil {
-			pubsubHandler.SetFunctionInvoker(cfHandler)
-		}
-
-		// Monitoring -> PubSub: an alert-policy breach publishes the incident to
-		// each pubsub notification channel's topic. Topic fanout is wire-only, so
-		// the publisher is wired here (not providers/gcp/gcp.go) as an adapter over
-		// the PubSub handler, the same layer #803 wired the function-invoker at.
-		if setter, ok := d.Monitoring.(interface {
-			SetPubSubPublisher(interface {
-				PublishIncident(ctx context.Context, topic string, data []byte)
-			})
-		}); ok {
-			setter.SetPubSubPublisher(monitoringPubSubAdapter{h: pubsubHandler})
-		}
 
 		hs = append(hs, pubsubHandler)
 	}
@@ -932,10 +909,8 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 
 	// Eventarc matches /v1/projects/{p}/locations/{l}/{triggers|channels|
 	// messageBuses|…}, collections no other /v1/projects/ handler serves.
-	var eaH *eventarc.Handler
-
 	if d.Eventarc != nil {
-		eaH = eventarc.New(d.Eventarc, d.Clock)
+		eaH := eventarc.New(d.Eventarc, d.Clock)
 		eaH.SetIAMStore(d.ResourceIAM)
 
 		// Destination validation: a trigger create/patch is rejected when it
@@ -956,10 +931,9 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		// Pub/Sub carries trigger events: triggers get real topics and
-		// subscriptions, and a publish reaches their destinations.
+		// subscriptions.
 		if pubsubHandler != nil {
 			eaH.SetTransport(pubsubHandler)
-			pubsubHandler.SetTriggerDeliverer(eaH)
 		}
 
 		hs = append(hs, eaH)
@@ -1046,43 +1020,8 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	}
 
 	if d.Storage != nil {
-		gcsHandler := gcs.New(d.Storage, d.Clock)
-		// GCS -> Pub/Sub: an object finalize/delete emits an event to each
-		// matching bucket notificationConfig's topic, completing the
-		// GCS -> Pub/Sub -> Cloud Functions chain.
-		if pubsubHandler != nil {
-			gcsHandler.SetPublisher(pubsubHandler)
-		}
-
-		// GCS -> Cloud Functions: an object finalize/delete also invokes any gen2
-		// function whose storage eventTrigger is bound directly to the bucket,
-		// the Eventarc-backed delivery a real gen2 storage trigger uses, separate
-		// from (and requiring no) notificationConfig/topic.
-		// The same object events reach Eventarc triggers filtering on them.
-		var objectEvents objectInvokers
-		if cfHandler != nil {
-			objectEvents = append(objectEvents, cfHandler)
-		}
-
-		if eaH != nil {
-			objectEvents = append(objectEvents, eaH)
-		}
-
-		if len(objectEvents) > 0 {
-			gcsHandler.SetFunctionInvoker(objectEvents)
-		}
-
-		hs = append(hs, gcsHandler)
+		hs = append(hs, gcs.New(d.Storage))
 	}
 
 	return hs, iamH
-}
-
-// objectInvokers fans a Cloud Storage object event out to each consumer.
-type objectInvokers []gcs.FunctionInvoker
-
-func (o objectInvokers) InvokeForObjectEvent(ctx context.Context, bucket, eventType string, resource []byte) {
-	for _, inv := range o {
-		inv.InvokeForObjectEvent(ctx, bucket, eventType, resource)
-	}
 }

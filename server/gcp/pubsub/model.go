@@ -13,10 +13,6 @@ type Backend interface {
 	mqdriver.PubSubDeliveries
 	mqdriver.PubSubCursors
 	mqdriver.PubSubSnapshots
-
-	// The Eventarc and Cloud Functions handlers receive messages.
-	SetTriggerDeliverer(d TriggerDeliverer)
-	SetFunctionInvoker(f FunctionInvoker)
 }
 
 // Handler serves Pub/Sub v1 REST requests. The provider holds the topics, their
@@ -24,8 +20,7 @@ type Backend interface {
 type Handler struct {
 	ps Backend
 
-	// defaultProject owns requests and cross-service publishes that name no
-	// project.
+	// defaultProject owns requests that name no project.
 	defaultProject string
 }
 

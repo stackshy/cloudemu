@@ -1,7 +1,6 @@
 package pubsub
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
@@ -154,31 +152,6 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, name string) {
 	}
 
 	writeJSON(w, http.StatusOK, out)
-}
-
-// PublishMessage publishes one message to a topic programmatically, mirroring
-// the publish() HTTP path: the message is appended to the topic log and fanned
-// out to push endpoints and event-triggered functions. It backs cross-service
-// publishers (e.g. a Cloud Monitoring pubsub notification channel) that publish
-// without an HTTP request. Best-effort: it returns the assigned message id and
-// never fails the caller.
-func (h *Handler) PublishMessage(
-	ctx context.Context, project, topic string, data []byte, attributes map[string]string,
-) string {
-	return h.publishEvent(ctx, project, topic, &mqdriver.PubSubMessage{Data: string(data), Attributes: attributes})
-}
-
-// publishEvent publishes one message without the checks of a client publish.
-func (h *Handler) publishEvent(ctx context.Context, project, topic string, msg *mqdriver.PubSubMessage) string {
-	if msg.Depth == 0 {
-		msg.Depth = recursionguard.Depth(ctx)
-	}
-
-	if project == "" {
-		project = h.defaultProject
-	}
-
-	return h.ps.PublishEvent(ctx, project, topic, msg).ID
 }
 
 func writeTopic(w http.ResponseWriter, t *mqdriver.PubSubTopic, err error) {
