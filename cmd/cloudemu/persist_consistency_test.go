@@ -617,7 +617,7 @@ const (
 	p09Reads  = 200
 	p09Run    = 5 * time.Second
 	p09Settle = 3 * time.Second // three save intervals
-	p09Wait   = time.Minute
+	p09Wait   = 20 * time.Second
 	p09Poll   = 100 * time.Millisecond
 	p09Name   = "p09"
 )
