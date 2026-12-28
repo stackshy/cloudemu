@@ -211,3 +211,33 @@ func TestRefuseReplication(t *testing.T) {
 		},
 	})
 }
+
+func TestCheckSecretMask(t *testing.T) {
+	m := newTestMock()
+
+	for _, mask := range []string{
+		"labels", "labels,annotations", "customerManagedEncryption", "rotation.next_rotation_time", "versionDestroyTtl",
+	} {
+		if err := m.CheckSecretMask(t.Context(), mask); err != nil {
+			t.Errorf("mask %q: unexpected error %v", mask, err)
+		}
+	}
+
+	for _, mask := range []string{"", "replication", "labels,replication", "name"} {
+		if err := m.CheckSecretMask(t.Context(), mask); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("mask %q: err = %v, want InvalidArgument", mask, err)
+		}
+	}
+}
+
+func TestGetSecretLocation(t *testing.T) {
+	m := newTestMock()
+
+	if l, err := m.GetSecretLocation(t.Context(), "us-central1"); err != nil || l.DisplayName != "Iowa" {
+		t.Errorf("location = %v, %v", l, err)
+	}
+
+	if _, err := m.GetSecretLocation(t.Context(), "none"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing location = %v, want NotFound", err)
+	}
+}

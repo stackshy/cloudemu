@@ -22,7 +22,14 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	if !validateZoneCreate(w, &req) {
+	x, err := h.zones()
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if err = x.CheckNewZone(r.Context(), req.Name, req.DNSName, req.Visibility); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -64,58 +71,10 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 	gcprest.WriteJSON(w, http.StatusOK, toManagedZoneJSON(info))
 }
 
-// validateZoneCreate enforces Cloud DNS's managed-zone create constraints: the
-// zone name must match [a-z]([-a-z0-9]*[a-z0-9])?, and dnsName must be present
-// and a fully qualified name ending in a trailing dot. On a violation it writes
-// a 400 and returns false so the caller stops.
-func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
-	if !isValidZoneName(req.Name) {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?"))
-		return false
-	}
-
-	if req.DNSName == "" || !strings.HasSuffix(req.DNSName, ".") {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "dnsName is required and must be a fully qualified name ending with a dot"))
-		return false
-	}
-
-	switch req.Visibility {
-	case "", visibilityPublic, visibilityPrivate:
-		return true
-	default:
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for 'entity.managedZone.visibility': '"+req.Visibility+"'"))
-
-		return false
-	}
-}
-
 const (
 	dnssecStateOff = "off"
 	dnssecNSEC3    = "nsec3"
 )
-
-// maxZoneNameLength is Cloud DNS's managed-zone name length cap.
-const maxZoneNameLength = 63
-
-// isValidZoneName reports whether name matches Cloud DNS's managed-zone name
-// grammar [a-z]([-a-z0-9]*[a-z0-9])?: a lowercase-letter start, lowercase
-// alphanumeric or hyphen body, no trailing hyphen, and at most 63 characters.
-func isValidZoneName(name string) bool {
-	if name == "" || len(name) > maxZoneNameLength || !isLowerLetter(name[0]) || name[len(name)-1] == '-' {
-		return false
-	}
-
-	for i := 1; i < len(name); i++ {
-		c := name[i]
-		if !isLowerLetter(c) && (c < '0' || c > '9') && c != '-' {
-			return false
-		}
-	}
-
-	return true
-}
-
-func isLowerLetter(c byte) bool { return c >= 'a' && c <= 'z' }
 
 // seedApexRecords creates the SOA and NS record sets Cloud DNS auto-provisions
 // at a new zone's apex, so rrsets.list on a fresh zone returns them (2 records)
@@ -596,19 +555,24 @@ func sortChanges(w http.ResponseWriter, r *http.Request, all []dnsdriver.GCPChan
 
 // getChange serves changes.get: a single applied change by its id.
 func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt *route) {
-	all, ok := h.zoneChanges(w, r, rt)
+	x, ok := h.extras(w)
 	if !ok {
 		return
 	}
 
-	for i := range all {
-		if all[i].ID == rt.changeID {
-			gcprest.WriteJSON(w, http.StatusOK, changeToJSON(&all[i]))
-			return
-		}
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "change "+rt.changeID+" not found"))
+	change, err := x.GetZoneChange(r.Context(), id, rt.changeID)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, changeToJSON(change))
 }
 
 func (h *Handler) listRRSets(w http.ResponseWriter, r *http.Request, rt *route) {

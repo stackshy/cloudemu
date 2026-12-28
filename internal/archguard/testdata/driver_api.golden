@@ -909,6 +909,7 @@ services/cache/driver.RedisChildren.ListFirewallRules(context.Context, string) (
 services/cache/driver.RedisChildren.PutFirewallRule(context.Context, string, FirewallRule) (bool, error)
 services/cache/driver.RedisChildren.SetPatchSchedule(context.Context, string, []PatchScheduleEntry) (bool, error)
 services/cache/driver.RedisInstanceOps.AuthString(context.Context, string) (string, error)
+services/cache/driver.RedisInstanceOps.CheckInstanceMask(context.Context, []string) error
 services/cache/driver.RedisInstanceOps.ExportCache(context.Context, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstanceOps.FailoverCache(context.Context, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstanceOps.ImportCache(context.Context, string, string) (*CacheInfo, error)
@@ -1079,7 +1080,9 @@ services/cloudrun/driver.CloudRun.DeleteRevision(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteRevisionWithOptions(context.Context, string, DeleteOptions) (*Revision, error)
 services/cloudrun/driver.CloudRun.DeleteService(context.Context, string) error
 services/cloudrun/driver.CloudRun.DeleteServiceWithOptions(context.Context, string, DeleteOptions) (*Service, error)
+services/cloudrun/driver.CloudRun.FindServiceByHost(context.Context, string) (*Service, error)
 services/cloudrun/driver.CloudRun.GetExecution(context.Context, string) (*Execution, error)
+services/cloudrun/driver.CloudRun.GetExecutionTask(context.Context, string, string) (*Task, error)
 services/cloudrun/driver.CloudRun.GetJob(context.Context, string) (*Job, error)
 services/cloudrun/driver.CloudRun.GetRevision(context.Context, string) (*Revision, error)
 services/cloudrun/driver.CloudRun.GetService(context.Context, string) (*Service, error)
@@ -1538,6 +1541,10 @@ services/containerinstances/driver.ContainerInstances.RestartContainerGroup(cont
 services/containerinstances/driver.ContainerInstances.StartContainerGroup(context.Context, string, string, string) error
 services/containerinstances/driver.ContainerInstances.StopContainerGroup(context.Context, string, string, string) error
 services/containerinstances/driver.ContainerInstances.UpdateContainerGroupTags(context.Context, string, string, string, map[string]string) (*ContainerGroup, error)
+services/containerregistry/driver.ArtifactRegistryPackages.CheckTagGCP(context.Context, string, string, string) error
+services/containerregistry/driver.ArtifactRegistryPackages.CheckTagVersionGCP(context.Context, string, string, string) error
+services/containerregistry/driver.ArtifactRegistryPackages.FindPackageGCP(context.Context, string, string) (*ImageDetail, error)
+services/containerregistry/driver.ArtifactRegistryPackages.FindVersionGCP(context.Context, string, string, string) (*ImageDetail, error)
 services/containerregistry/driver.AzureRegistryManager.CreateOrUpdateRegistry(context.Context, string, string, AzureRegistryConfig) (*AzureRegistry, bool, error)
 services/containerregistry/driver.AzureRegistryManager.CreateOrUpdateReplication(context.Context, string, string, string, AzureReplicationConfig) (*AzureReplication, bool, error)
 services/containerregistry/driver.AzureRegistryManager.CreateOrUpdateWebhook(context.Context, string, string, string, AzureWebhookConfig) (*AzureWebhook, bool, error)
@@ -2004,9 +2011,11 @@ services/dns/driver.GCPExtras.CreateResponsePolicyRule(context.Context, string, 
 services/dns/driver.GCPExtras.DeletePolicy(context.Context, string, string) error
 services/dns/driver.GCPExtras.DeleteResponsePolicy(context.Context, string, string) error
 services/dns/driver.GCPExtras.DeleteResponsePolicyRule(context.Context, string, string, string) error
+services/dns/driver.GCPExtras.GetDNSKey(context.Context, string, string, []string) (*DNSKey, error)
 services/dns/driver.GCPExtras.GetPolicy(context.Context, string, string) (*GCPPolicy, error)
 services/dns/driver.GCPExtras.GetResponsePolicy(context.Context, string, string) (*GCPResponsePolicy, error)
 services/dns/driver.GCPExtras.GetResponsePolicyRule(context.Context, string, string, string) (*GCPResponsePolicyRule, error)
+services/dns/driver.GCPExtras.GetZoneChange(context.Context, string, string) (*GCPChange, error)
 services/dns/driver.GCPExtras.GetZoneOperation(context.Context, string, string) (*ZoneOperation, error)
 services/dns/driver.GCPExtras.ListChanges(context.Context, string) ([]GCPChange, error)
 services/dns/driver.GCPExtras.ListDNSKeys(context.Context, string, []string) ([]DNSKey, error)
@@ -2019,6 +2028,8 @@ services/dns/driver.GCPExtras.UpdatePolicy(context.Context, string, *GCPPolicy) 
 services/dns/driver.GCPExtras.UpdateResponsePolicy(context.Context, string, *GCPResponsePolicy) (*GCPResponsePolicy, error)
 services/dns/driver.GCPExtras.UpdateResponsePolicyRule(context.Context, string, string, *GCPResponsePolicyRule) (*GCPResponsePolicyRule, error)
 services/dns/driver.GCPExtras.ValidateRecordSet(*RecordConfig) error
+services/dns/driver.GCPZones.CheckNewZone(context.Context, string, string, string) error
+services/dns/driver.GCPZones.FindZoneID(context.Context, string, string) (string, error)
 services/dns/driver.RecordChangeBatcher.ApplyRecordChanges(context.Context, string, []RecordChange) error
 services/ecs/driver.ECS.CreateCapacityProvider(context.Context, CreateCapacityProviderInput) (*CapacityProvider, error)
 services/ecs/driver.ECS.CreateCluster(context.Context, CreateClusterInput) (*Cluster, error)
@@ -2260,6 +2271,8 @@ services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []
 services/eventbus/driver.EventarcResources.GetEventarcResource(context.Context, EventarcRef) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.ListEventarcResources(context.Context, EventarcRef) ([]EventarcResource, error)
 services/eventbus/driver.EventarcResources.UpdateEventarcResource(context.Context, EventarcRef, map[string]any, []string, bool) (*EventarcResource, error)
+services/eventbus/driver.EventarcTriggerRules.NewEventarcTrigger(context.Context, EventarcRef, *EventarcTriggerSpec) error
+services/eventbus/driver.EventarcTriggerRules.PatchEventarcTrigger(context.Context, *EventarcTriggerSpec, *EventarcTriggerSpec, []string) (*EventarcTriggerSpec, error)
 services/eventbus/driver.EventarcTriggers.CreateEventarcTrigger(context.Context, *EventarcTriggerConfig) (*Rule, error)
 services/eventbus/driver.EventarcTriggers.DeleteEventarcTrigger(context.Context, EventarcTriggerDelete) (*Rule, error)
 services/eventbus/driver.EventarcTriggers.PutEventarcTrigger(context.Context, EventarcTriggerWrite) (*Rule, error)
@@ -2561,6 +2574,14 @@ services/iam/driver.AzureTokens.IssueToken(AzureTokenGrant) AzureAccessToken
 services/iam/driver.AzureTokens.VerifyToken(string, string) (AzureTokenPrincipal, error)
 services/iam/driver.AzureTokens.VerifyTokenFor(string, string) (AzureTokenPrincipal, error)
 services/iam/driver.ContextualAuthorizer.CheckPermissionWithContext(context.Context, string, string, string, map[string]string) (bool, error)
+services/iam/driver.GCPCredentialRules.CheckAccountEnabledGCP(context.Context, string) error
+services/iam/driver.GCPCredentialRules.CheckJWTClaimsGCP(context.Context, string) error
+services/iam/driver.GCPCredentialRules.CheckKeyChangeGCP(context.Context, string, string) error
+services/iam/driver.GCPCredentialRules.CheckKeyEnabledGCP(context.Context, string) error
+services/iam/driver.GCPCredentialRules.CheckKeyTypesGCP(context.Context, []string) error
+services/iam/driver.GCPCredentialRules.FindAccessKeyGCP(context.Context, string, string) (*AccessKeyInfo, error)
+services/iam/driver.GCPCredentialRules.NewKeyAlgorithmGCP(context.Context, string, string) (string, error)
+services/iam/driver.GCPCredentialRules.TokenLifetimeGCP(context.Context, string, string, []string) (time.Duration, error)
 services/iam/driver.GCPExtras.AccessKeyDisabled(string) bool
 services/iam/driver.GCPExtras.DeleteRoleAt(context.Context, string, int) error
 services/iam/driver.GCPExtras.DeletedRole(context.Context, string) (*RoleInfo, bool)
@@ -3916,6 +3937,7 @@ services/notification/driver.AzureNotificationHubs.PutSASRule(context.Context, s
 services/notification/driver.AzureNotificationHubs.RegenerateSASKey(context.Context, string, string, string) (AzureSASRule, error)
 services/notification/driver.AzureNotificationHubs.SetNamespaceMeta(context.Context, string, AzureNamespaceMeta) error
 services/notification/driver.AzureNotificationHubs.SetPnsCredentials(context.Context, string, string) error
+services/notification/driver.GCPMessages.CheckMessageTarget(context.Context, string, string, string) error
 services/notification/driver.Notification.CreateTopic(context.Context, TopicConfig) (*TopicInfo, error)
 services/notification/driver.Notification.DeleteTopic(context.Context, string) error
 services/notification/driver.Notification.GetTopic(context.Context, string) (*TopicInfo, error)
@@ -4495,11 +4517,13 @@ services/scheduler/driver.Scheduler.PauseJob(context.Context, string) (*Job, err
 services/scheduler/driver.Scheduler.ResumeJob(context.Context, string) (*Job, error)
 services/scheduler/driver.Scheduler.RunJob(context.Context, string) (*Job, error)
 services/secrets/driver.GCPSecrets.AddSecretVersion(context.Context, string, []byte, *int64) (*SecretVersion, error)
+services/secrets/driver.GCPSecrets.CheckSecretMask(context.Context, string) error
 services/secrets/driver.GCPSecrets.DeleteSecretWithEtag(context.Context, string, string) error
 services/secrets/driver.GCPSecrets.DestroySecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.DisableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.EnableSecretVersion(context.Context, string, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.GetSecretIAMPolicy(context.Context, string) (*GCPIAMPolicy, error)
+services/secrets/driver.GCPSecrets.GetSecretLocation(context.Context, string) (*GCPLocation, error)
 services/secrets/driver.GCPSecrets.GetSecretVersion(context.Context, string, string) (*SecretVersion, error)
 services/secrets/driver.GCPSecrets.ListSecretLocations(context.Context) ([]GCPLocation, error)
 services/secrets/driver.GCPSecrets.PatchSecret(context.Context, string, GCPSecretPatch) (*SecretInfo, error)
@@ -4666,6 +4690,7 @@ services/serverless/driver.FunctionDocuments.Document(string) (json.RawMessage, 
 services/serverless/driver.FunctionDocuments.DocumentKeys(string) []string
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument(context.Context, FunctionDocumentWrite) error
 services/serverless/driver.GCPFunctions.BumpGen1Metadata(context.Context, string, Gen1Metadata, []string) error
+services/serverless/driver.GCPFunctions.CheckGen1Name(context.Context, string) error
 services/serverless/driver.GCPFunctions.CreateGen2Function(context.Context, string, Gen2Function) (*Gen2Function, error)
 services/serverless/driver.GCPFunctions.DeleteGen1Metadata(context.Context, string) error
 services/serverless/driver.GCPFunctions.DeleteGen2Function(context.Context, string) (*Gen2Function, error)
@@ -4674,6 +4699,7 @@ services/serverless/driver.GCPFunctions.GetGen2Function(context.Context, string)
 services/serverless/driver.GCPFunctions.ListGen1Metadata(context.Context) ([]Gen1Metadata, error)
 services/serverless/driver.GCPFunctions.ListGen2Functions(context.Context) ([]Gen2Function, error)
 services/serverless/driver.GCPFunctions.ListRuntimes(context.Context) ([]GCPRuntime, error)
+services/serverless/driver.GCPFunctions.NewGen1Function(context.Context, *FunctionConfig, bool) error
 services/serverless/driver.GCPFunctions.PutGen1Metadata(context.Context, string, Gen1Metadata) error
 services/serverless/driver.GCPFunctions.UpdateGen2Function(context.Context, string, Gen2Function, []string) (*Gen2Function, error)
 services/serverless/driver.GCPFunctions.ValidateGen1Function(string, Gen1Trigger) error

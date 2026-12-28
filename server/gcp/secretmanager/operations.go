@@ -76,34 +76,6 @@ func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPa
 	return patch
 }
 
-// patchableFields are the secret fields secrets.patch may change. replication
-// is immutable once a secret exists.
-var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
-	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
-	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
-	"versionDestroyTtl": true, "version_destroy_ttl": true,
-	"customerManagedEncryption": true, "customer_managed_encryption": true,
-}
-
-// checkUpdateMask validates a secrets.patch update mask: it is required and may
-// only name mutable fields. It returns the INVALID_ARGUMENT message, or "".
-func checkUpdateMask(mask string) string {
-	if strings.TrimSpace(mask) == "" {
-		return "update mask is required"
-	}
-
-	for _, f := range strings.Split(mask, ",") {
-		// A nested path such as rotation.next_rotation_time is mutable when its
-		// top-level field is.
-		f = strings.TrimSpace(f)
-		if top, _, _ := strings.Cut(f, "."); !patchableFields[top] {
-			return "invalid update mask: field \"" + f + "\" cannot be updated"
-		}
-	}
-
-	return ""
-}
-
 const (
 	defaultPageSize = 100
 	maxPageSize     = 25000
@@ -380,8 +352,8 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	// The update mask names the fields to change. GCP masks name JSON fields in
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
-	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, msg))
+	if err := h.gcp.CheckSecretMask(r.Context(), mask); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

@@ -1,6 +1,7 @@
 package secretmanager
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
@@ -317,6 +318,35 @@ func checkNextRotation(now time.Time, next string) error {
 	t, err := time.Parse(time.RFC3339Nano, next)
 	if err != nil || t.Before(now.Add(minRotationLead)) || t.After(now.Add(maxRotationPeriod)) {
 		return invalid("nextRotationTime must be an RFC 3339 time at least 300s and at most 100 years from now")
+	}
+
+	return nil
+}
+
+// patchableFields are the secret fields secrets.patch may change, as a JSON or a
+// proto name. replication is immutable once a secret exists.
+func patchableFields() []string {
+	return []string{
+		"labels", "annotations", "topics", "rotation", "ttl", "expireTime", "expire_time", "versionAliases",
+		"version_aliases", "versionDestroyTtl", "version_destroy_ttl", "customerManagedEncryption", "customer_managed_encryption",
+	}
+}
+
+// CheckSecretMask implements driver.GCPSecrets.
+func (*Mock) CheckSecretMask(_ context.Context, mask string) error {
+	const reason = "invalidArgument"
+
+	if strings.TrimSpace(mask) == "" {
+		return errors.NewReason(errors.InvalidArgument, reason, "update mask is required")
+	}
+
+	for _, f := range strings.Split(mask, ",") {
+		// A nested path such as rotation.next_rotation_time is mutable when its
+		// top-level field is.
+		f = strings.TrimSpace(f)
+		if top, _, _ := strings.Cut(f, "."); !slices.Contains(patchableFields(), top) {
+			return errors.NewReason(errors.InvalidArgument, reason, "invalid update mask: field \""+f+"\" cannot be updated")
+		}
 	}
 
 	return nil

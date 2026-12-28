@@ -892,17 +892,17 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
-func (a *API) ExternalIPGCP(ctx context.Context, scope string, name string) string {
+func (a *API) ExternalIPGCP(ctx context.Context, addrScope string, name string) string {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ExternalIPGCP(ctx, scope, name)
+		return a.Mock.ExternalIPGCP(ctx, addrScope, name)
 	}
 
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ExternalIPGCP"},
-		func() map[string]any { return map[string]any{"scope": scope, "name": name} },
-		func(ctx context.Context) string { return a.Mock.ExternalIPGCP(ctx, scope, name) })
+		func() map[string]any { return map[string]any{"addrScope": addrScope, "name": name} },
+		func(ctx context.Context) string { return a.Mock.ExternalIPGCP(ctx, addrScope, name) })
 }
 
 func (a *API) FindNetworkGCP(ctx context.Context, name string) (*driver.VPCInfo, error) {

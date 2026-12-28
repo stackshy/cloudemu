@@ -34,10 +34,6 @@ const (
 	saEtagBytes = 9
 	roleEtagLen = 9 // bytes
 
-	privateKeyTypeJSON = "TYPE_GOOGLE_CREDENTIALS_FILE"
-	keyAlgRSA2048      = "KEY_ALG_RSA_2048"
-	keyAlgRSA1024      = "KEY_ALG_RSA_1024"
-
 	defaultPageSize = 100
 	maxPageSize     = 1000
 )
@@ -598,8 +594,19 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 		return
 	}
 
-	algorithm, ok := requestedKeyAlgorithm(w, &in)
+	if in.PrivateKeyType == "TYPE_PKCS12_FILE" {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not issue PKCS12 key files")
+		return
+	}
+
+	rules, ok := h.credentialRules(w)
 	if !ok {
+		return
+	}
+
+	algorithm, err := rules.NewKeyAlgorithmGCP(r.Context(), in.PrivateKeyType, in.KeyAlgorithm)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -614,32 +621,6 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	writeJSON(w, h.keyJSON(project, email, k, keyFile))
 }
 
-// requestedKeyAlgorithm validates the requested key format and algorithm and
-// returns the keyAlgorithm to record. It writes the error and returns false for
-// a bad request. KEY_ALG_RSA_1024 is accepted and reported back, but the key
-// material is always 2048-bit.
-func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string, bool) {
-	switch in.PrivateKeyType {
-	case "", "TYPE_UNSPECIFIED", privateKeyTypeJSON:
-	case "TYPE_PKCS12_FILE":
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not issue PKCS12 key files")
-		return "", false
-	default:
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for privateKeyType: "+in.PrivateKeyType)
-		return "", false
-	}
-
-	switch in.KeyAlgorithm {
-	case "", "KEY_ALG_UNSPECIFIED", keyAlgRSA2048:
-		return keyAlgRSA2048, true
-	case keyAlgRSA1024:
-		return keyAlgRSA1024, true
-	default:
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyAlgorithm: "+in.KeyAlgorithm)
-		return "", false
-	}
-}
-
 // keyJSON renders a stored key with its disabled state and algorithm.
 func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, private string) serviceAccountKey {
 	out := toKeyJSON(project, email, k.AccessKeyID, private, k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
@@ -651,17 +632,14 @@ func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, pri
 }
 
 func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, project, email, keyID string) {
-	keys, err := h.iam.ListAccessKeys(r.Context(), email)
-	if err != nil {
-		writeCErr(w, err)
+	rules, ok := h.credentialRules(w)
+	if !ok {
 		return
 	}
 
-	k := keyByID(keys, keyID)
-	if k == nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND",
-			"service account key "+keyID+" not found")
-
+	k, err := rules.FindAccessKeyGCP(r.Context(), email, keyID)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -677,11 +655,15 @@ func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, project, email,
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, project, email string) {
 	types := r.URL.Query()["keyTypes"]
-	for i, t := range types {
-		if (t != keyTypeUserManaged && t != keyTypeSystemManaged) || slices.Contains(types[:i], t) {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyTypes: "+t)
-			return
-		}
+
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	if err := rules.CheckKeyTypesGCP(r.Context(), types); err != nil {
+		writeCErr(w, err)
+		return
 	}
 
 	keys, err := h.iam.ListAccessKeys(r.Context(), email)
@@ -711,24 +693,6 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, email, keyID
 	}
 
 	writeJSON(w, struct{}{})
-}
-
-// mutableKey keeps a client from disabling a Google-managed key. The Go driver
-// can do it, to stand for a key Google took out of use; delete is refused there.
-func (h *Handler) mutableKey(w http.ResponseWriter, r *http.Request, email, keyID string) bool {
-	keys, err := h.iam.ListAccessKeys(r.Context(), email)
-	if err != nil {
-		writeCErr(w, err)
-		return false
-	}
-
-	if k := keyByID(keys, keyID); k != nil && keyTypeOf(k.SecretAccessKey) == keyTypeSystemManaged {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
-			"Google-managed service account keys cannot be deleted, disabled or enabled.")
-		return false
-	}
-
-	return true
 }
 
 // isKeyDisabled reports whether keyID currently carries the disabled bit set
@@ -863,8 +827,8 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 	out := serviceAccountKey{
 		Name: "projects/" + project + "/serviceAccounts/" + email +
 			"/keys/" + keyID,
-		PrivateKeyType:  privateKeyTypeJSON,
-		KeyAlgorithm:    keyAlgRSA2048,
+		PrivateKeyType:  iamdriver.GCPKeyFileJSON,
+		KeyAlgorithm:    iamdriver.GCPKeyAlgRSA2048,
 		PrivateKeyData:  private,
 		ValidAfterTime:  validAfter,
 		ValidBeforeTime: validBefore,

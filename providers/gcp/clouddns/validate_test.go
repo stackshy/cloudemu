@@ -1,10 +1,13 @@
 package clouddns
 
 import (
+	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestRefusals(t *testing.T) {
@@ -80,4 +83,43 @@ func TestRefusals(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestZoneRulesAndLookups(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	for _, tc := range []struct{ name, dnsName, visibility string }{
+		{"", "a.example.", ""}, {"Bad", "a.example.", ""}, {"bad-", "a.example.", ""}, {strings.Repeat("a", 64), "a.example.", ""},
+		{"z", "", ""}, {"z", "a.example", ""}, {"z", "a.example.", "hidden"},
+	} {
+		if err := m.CheckNewZone(ctx, tc.name, tc.dnsName, tc.visibility); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CheckNewZone(%+v) = %v, want InvalidArgument", tc, err)
+		}
+	}
+
+	if err := m.CheckNewZone(ctx, "a-1", "a.example.", "private"); err != nil {
+		t.Errorf("valid zone: %v", err)
+	}
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", DNSName: "a.example.", Scope: scope.Scope{Project: "p"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, ref := range []string{"z", numericID(zone.ID)} {
+		if id, err := m.FindZoneID(ctx, "p", ref); err != nil || id != zone.ID {
+			t.Errorf("FindZoneID(%s) = %q, %v", ref, id, err)
+		}
+	}
+
+	_, missingZone := m.FindZoneID(ctx, "p", "none")
+	_, missingChange := m.GetZoneChange(ctx, zone.ID, "9")
+	_, missingKey := m.GetDNSKey(ctx, zone.ID, "9", nil)
+
+	for _, err := range []error{missingZone, missingChange, missingKey} {
+		if !cerrors.IsNotFound(err) {
+			t.Errorf("err = %v, want NotFound", err)
+		}
+	}
 }

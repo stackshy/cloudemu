@@ -4456,6 +4456,10 @@
             "doc": "AuthString returns the AUTH string, empty when AUTH is disabled."
           },
           {
+            "name": "CheckInstanceMask",
+            "doc": "CheckInstanceMask checks the fields an update of an instance names."
+          },
+          {
             "name": "ExportCache",
             "doc": "ExportCache writes the instance data to a gs://bucket/object URI."
           },
@@ -5154,8 +5158,16 @@
         "doc": "DeleteServiceWithOptions is DeleteService with an etag precondition and"
       },
       {
+        "name": "FindServiceByHost",
+        "doc": "FindServiceByHost returns the service whose URL has that host."
+      },
+      {
         "name": "GetExecution",
         "doc": "GetExecution returns an execution by name (bare execution id or a fully"
+      },
+      {
+        "name": "GetExecutionTask",
+        "doc": "GetExecutionTask returns a task of the execution."
       },
       {
         "name": "GetJob",
@@ -7654,6 +7666,26 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "ArtifactRegistryPackages",
+        "doc": "ArtifactRegistryPackages is the optional capability to look up the packages of",
+        "operations": [
+          {
+            "name": "CheckTagGCP",
+            "doc": "CheckTagGCP requires the package to have tag."
+          },
+          {
+            "name": "CheckTagVersionGCP",
+            "doc": "CheckTagVersionGCP requires ref, the version a tag request names, to be the"
+          },
+          {
+            "name": "FindPackageGCP"
+          },
+          {
+            "name": "FindVersionGCP"
+          }
+        ]
+      },
+      {
         "name": "AzureRegistryManager",
         "doc": "AzureRegistryManager is the Azure-specific ACR management-plane surface,",
         "operations": [
@@ -9663,6 +9695,10 @@
             "name": "DeleteResponsePolicyRule"
           },
           {
+            "name": "GetDNSKey",
+            "doc": "GetDNSKey returns one of the keys of ListDNSKeys."
+          },
+          {
             "name": "GetPolicy"
           },
           {
@@ -9670,6 +9706,10 @@
           },
           {
             "name": "GetResponsePolicyRule"
+          },
+          {
+            "name": "GetZoneChange",
+            "doc": "GetZoneChange returns one of the changes of ListChanges."
           },
           {
             "name": "GetZoneOperation"
@@ -9711,6 +9751,20 @@
           {
             "name": "ValidateRecordSet",
             "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
+          }
+        ]
+      },
+      {
+        "name": "GCPZones",
+        "doc": "GCPZones is the optional capability behind the names and ids of Cloud DNS",
+        "operations": [
+          {
+            "name": "CheckNewZone",
+            "doc": "CheckNewZone checks the fields of a new managed zone."
+          },
+          {
+            "name": "FindZoneID",
+            "doc": "FindZoneID returns the id of the zone with that name or numeric id."
           }
         ]
       },
@@ -10906,6 +10960,20 @@
           {
             "name": "UpdateEventarcResource",
             "doc": "UpdateEventarcResource applies a field-masked update."
+          }
+        ]
+      },
+      {
+        "name": "EventarcTriggerRules",
+        "doc": "EventarcTriggerRules is the optional capability behind the rules of a GCP",
+        "operations": [
+          {
+            "name": "NewEventarcTrigger",
+            "doc": "NewEventarcTrigger checks a new trigger, also that its name is free and its"
+          },
+          {
+            "name": "PatchEventarcTrigger",
+            "doc": "PatchEventarcTrigger returns cur with the masked fields of change. Only"
           }
         ]
       },
@@ -13181,6 +13249,42 @@
         "operations": [
           {
             "name": "CheckPermissionWithContext"
+          }
+        ]
+      },
+      {
+        "name": "GCPCredentialRules",
+        "doc": "GCPCredentialRules is an optional capability: the rules of GCP on service",
+        "operations": [
+          {
+            "name": "CheckAccountEnabledGCP",
+            "doc": "CheckAccountEnabledGCP refuses a disabled account."
+          },
+          {
+            "name": "CheckJWTClaimsGCP",
+            "doc": "CheckJWTClaimsGCP checks the claims signJwt is asked to sign."
+          },
+          {
+            "name": "CheckKeyChangeGCP",
+            "doc": "CheckKeyChangeGCP refuses to disable or enable a Google-managed key."
+          },
+          {
+            "name": "CheckKeyEnabledGCP"
+          },
+          {
+            "name": "CheckKeyTypesGCP",
+            "doc": "CheckKeyTypesGCP checks the keyTypes filter of a key list."
+          },
+          {
+            "name": "FindAccessKeyGCP"
+          },
+          {
+            "name": "NewKeyAlgorithmGCP",
+            "doc": "NewKeyAlgorithmGCP checks a request for a key and returns the algorithm to"
+          },
+          {
+            "name": "TokenLifetimeGCP",
+            "doc": "TokenLifetimeGCP checks a request for an access token of account and returns"
           }
         ]
       },
@@ -19092,6 +19196,16 @@
             "doc": "SetPnsCredentials stores a hub's Platform Notification Service credentials"
           }
         ]
+      },
+      {
+        "name": "GCPMessages",
+        "doc": "GCPMessages is the optional capability behind the rules of Firebase Cloud",
+        "operations": [
+          {
+            "name": "CheckMessageTarget",
+            "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+          }
+        ]
       }
     ],
     "providers": {
@@ -23309,6 +23423,10 @@
             "doc": "AddSecretVersion adds a version, verifying the caller's CRC32C checksum of"
           },
           {
+            "name": "CheckSecretMask",
+            "doc": "CheckSecretMask checks an update mask of a secret: it is required and names"
+          },
+          {
             "name": "DeleteSecretWithEtag",
             "doc": "DeleteSecretWithEtag deletes a secret; a non-empty etag must match."
           },
@@ -23327,6 +23445,9 @@
           {
             "name": "GetSecretIAMPolicy",
             "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+          },
+          {
+            "name": "GetSecretLocation"
           },
           {
             "name": "GetSecretVersion",
@@ -24067,6 +24188,10 @@
             "doc": "BumpGen1Metadata is the last step of a 1st gen update: it merges meta"
           },
           {
+            "name": "CheckGen1Name",
+            "doc": "CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API"
+          },
+          {
             "name": "CreateGen2Function",
             "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
           },
@@ -24096,6 +24221,10 @@
           {
             "name": "ListRuntimes",
             "doc": "ListRuntimes lists the language runtimes of both generations."
+          },
+          {
+            "name": "NewGen1Function",
+            "doc": "NewGen1Function fills in the memory and the timeout of a new 1st gen"
           },
           {
             "name": "PutGen1Metadata",

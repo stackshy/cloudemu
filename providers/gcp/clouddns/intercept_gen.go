@@ -68,6 +68,21 @@ func (a *API) ApplyRecordChanges(ctx context.Context, zoneID string, changes []d
 		func(ctx context.Context) error { return a.Mock.ApplyRecordChanges(ctx, zoneID, changes) })
 }
 
+func (a *API) CheckNewZone(ctx context.Context, name string, dnsName string, visibility string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewZone(ctx, name, dnsName, visibility)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "CheckNewZone", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "dnsName": dnsName, "visibility": visibility}
+		},
+		func(ctx context.Context) error { return a.Mock.CheckNewZone(ctx, name, dnsName, visibility) })
+}
+
 func (a *API) CreateHealthCheck(ctx context.Context, cfg driver.HealthCheckConfig) (*driver.HealthCheckInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -228,6 +243,34 @@ func (a *API) DeleteZone(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteZone(ctx, id) })
 }
 
+func (a *API) FindZoneID(ctx context.Context, project string, nameOrID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindZoneID(ctx, project, nameOrID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "FindZoneID", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "nameOrID": nameOrID} },
+		func(ctx context.Context) (string, error) { return a.Mock.FindZoneID(ctx, project, nameOrID) })
+}
+
+func (a *API) GetDNSKey(ctx context.Context, zoneID string, id string, digestTypes []string) (*driver.DNSKey, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDNSKey(ctx, zoneID, id, digestTypes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "GetDNSKey", CanFail: true},
+		func() map[string]any { return map[string]any{"zoneID": zoneID, "id": id, "digestTypes": digestTypes} },
+		func(ctx context.Context) (*driver.DNSKey, error) {
+			return a.Mock.GetDNSKey(ctx, zoneID, id, digestTypes)
+		})
+}
+
 func (a *API) GetHealthCheck(ctx context.Context, id string) (*driver.HealthCheckInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -310,6 +353,19 @@ func (a *API) GetZone(ctx context.Context, id string) (*driver.ZoneInfo, error) 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "GetZone", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.ZoneInfo, error) { return a.Mock.GetZone(ctx, id) })
+}
+
+func (a *API) GetZoneChange(ctx context.Context, zoneID string, id string) (*driver.GCPChange, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetZoneChange(ctx, zoneID, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "GetZoneChange", CanFail: true},
+		func() map[string]any { return map[string]any{"zoneID": zoneID, "id": id} },
+		func(ctx context.Context) (*driver.GCPChange, error) { return a.Mock.GetZoneChange(ctx, zoneID, id) })
 }
 
 func (a *API) GetZoneOperation(ctx context.Context, zoneID string, id string) (*driver.ZoneOperation, error) {

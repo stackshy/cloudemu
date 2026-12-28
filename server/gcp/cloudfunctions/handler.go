@@ -69,11 +69,6 @@ const (
 	actionSetIamPolicy = "setIamPolicy"
 	// actionTestIamPermissions returns the caller's held permission subset.
 	actionTestIamPermissions = "testIamPermissions"
-	// gen1DefaultMemoryMb / gen1DefaultTimeoutSeconds are the values real gen1
-	// Cloud Functions assigns when create omits availableMemoryMb / timeout, so a
-	// client's Get reflects them (256MB, 60s) rather than a missing field.
-	gen1DefaultMemoryMb       = 256
-	gen1DefaultTimeoutSeconds = 60
 )
 
 // ObjectStore is the slice of the in-process GCS backend the handler needs to
@@ -416,20 +411,16 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		Timeout:     parseTimeoutSeconds(body.Timeout),
 	}
 
-	applyGen1CreateDefaults(&cfg)
+	// The code of a source deploy comes from the URL, not with the request.
+	fromSource := body.SourceUploadURL != "" || body.SourceArchiveURL != ""
 
-	// A source deploy carries the code out-of-band. gen1 functions run under the
-	// functions-framework request/response contract with a bare entrypoint, which
-	// real Cloud Functions requires. Reject a code deploy that omits it.
-	if body.SourceUploadURL != "" || body.SourceArchiveURL != "" {
-		if body.EntryPoint == "" {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "entryPoint is required")
-			return
-		}
+	if err := h.gcp.NewGen1Function(r.Context(), &cfg, fromSource); err != nil {
+		writeErr(w, err)
+		return
+	}
 
-		if !h.loadSource(w, r, &body, &cfg) {
-			return
-		}
+	if fromSource && !h.loadSource(w, r, &body, &cfg) {
+		return
 	}
 
 	info, err := h.fn.CreateFunction(r.Context(), cfg)
@@ -454,20 +445,6 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 // trigger returns the trigger the body asks for, for the create rules.
 func (f *cloudFunction) trigger() sdrv.Gen1Trigger {
 	return sdrv.Gen1Trigger{HTTPS: f.HTTPSTrigger != nil, Event: f.metadata().EventTrigger}
-}
-
-// applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
-// real gen1 Cloud Functions assigns (256MB, 60s) when the create omits them, so a
-// client's Get reads the same values it would from cloudfunctions.googleapis.com
-// rather than a missing field that surfaces as drift on a Terraform refresh.
-func applyGen1CreateDefaults(cfg *sdrv.FunctionConfig) {
-	if cfg.Memory == 0 {
-		cfg.Memory = gen1DefaultMemoryMb
-	}
-
-	if cfg.Timeout == 0 {
-		cfg.Timeout = gen1DefaultTimeoutSeconds
-	}
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {

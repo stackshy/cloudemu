@@ -43,6 +43,19 @@ func (a *API) BumpGen1Metadata(ctx context.Context, name string, meta driver.Gen
 		})
 }
 
+func (a *API) CheckGen1Name(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckGen1Name(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CheckGen1Name", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckGen1Name(ctx, name) })
+}
+
 func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -439,6 +452,19 @@ func (a *API) ListVersions(ctx context.Context, functionName string) ([]driver.F
 		func(ctx context.Context) ([]driver.FunctionVersion, error) {
 			return a.Mock.ListVersions(ctx, functionName)
 		})
+}
+
+func (a *API) NewGen1Function(ctx context.Context, cfg *driver.FunctionConfig, fromSource bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewGen1Function(ctx, cfg, fromSource)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "NewGen1Function", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg, "fromSource": fromSource} },
+		func(ctx context.Context) error { return a.Mock.NewGen1Function(ctx, cfg, fromSource) })
 }
 
 func (a *API) PublishLayerVersion(ctx context.Context, cfg driver.LayerConfig) (*driver.LayerVersion, error) {

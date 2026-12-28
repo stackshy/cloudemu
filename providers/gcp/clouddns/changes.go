@@ -324,3 +324,19 @@ func (m *Mock) checkCNAME(zoneID string, deletions []driver.RecordInfo, addition
 
 	return nil
 }
+
+// GetZoneChange returns one of the applied changes of a zone.
+func (m *Mock) GetZoneChange(ctx context.Context, zoneID, id string) (*driver.GCPChange, error) {
+	all, err := m.ListChanges(ctx, zoneID)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range all {
+		if all[i].ID == id {
+			return &all[i], nil
+		}
+	}
+
+	return nil, cerrors.New(cerrors.NotFound, "change "+id+" not found")
+}

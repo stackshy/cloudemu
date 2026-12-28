@@ -32,6 +32,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for
 
 - `AuthString`: AuthString returns the AUTH string, empty when AUTH is disabled.
+- `CheckInstanceMask`: CheckInstanceMask checks the fields an update of an instance names.
 - `ExportCache`: ExportCache writes the instance data to a gs://bucket/object URI.
 - `FailoverCache`: FailoverCache swaps the primary of a STANDARD_HA instance. An empty
 - `ImportCache`: ImportCache replaces the instance data with the gs://bucket/object file.

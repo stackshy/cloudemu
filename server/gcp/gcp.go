@@ -469,7 +469,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var iamH *iam.Handler
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, d.Clock, iam.WithAccessTokens(d.OAuth))
+		iamH = iam.New(d.IAM, iam.WithAccessTokens(d.OAuth))
 		iamH.SetIAMStore(d.ResourceIAM)
 
 		if d.OAuth != nil {

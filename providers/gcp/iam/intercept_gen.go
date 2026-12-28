@@ -4,6 +4,7 @@ package iam
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/intercept"
@@ -76,6 +77,71 @@ func (a *API) AttachUserPolicy(ctx context.Context, userName string, policyARN s
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "AttachUserPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"userName": userName, "policyARN": policyARN} },
 		func(ctx context.Context) error { return a.Mock.AttachUserPolicy(ctx, userName, policyARN) })
+}
+
+func (a *API) CheckAccountEnabledGCP(ctx context.Context, account string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckAccountEnabledGCP(ctx, account)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckAccountEnabledGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"account": account} },
+		func(ctx context.Context) error { return a.Mock.CheckAccountEnabledGCP(ctx, account) })
+}
+
+func (a *API) CheckJWTClaimsGCP(ctx context.Context, payload string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckJWTClaimsGCP(ctx, payload)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckJWTClaimsGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"payload": payload} },
+		func(ctx context.Context) error { return a.Mock.CheckJWTClaimsGCP(ctx, payload) })
+}
+
+func (a *API) CheckKeyChangeGCP(ctx context.Context, account string, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckKeyChangeGCP(ctx, account, keyID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckKeyChangeGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"account": account, "keyID": keyID} },
+		func(ctx context.Context) error { return a.Mock.CheckKeyChangeGCP(ctx, account, keyID) })
+}
+
+func (a *API) CheckKeyEnabledGCP(ctx context.Context, keyID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckKeyEnabledGCP(ctx, keyID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckKeyEnabledGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"keyID": keyID} },
+		func(ctx context.Context) error { return a.Mock.CheckKeyEnabledGCP(ctx, keyID) })
+}
+
+func (a *API) CheckKeyTypesGCP(ctx context.Context, types []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckKeyTypesGCP(ctx, types)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckKeyTypesGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"types": types} },
+		func(ctx context.Context) error { return a.Mock.CheckKeyTypesGCP(ctx, types) })
 }
 
 func (a *API) CheckPermission(ctx context.Context, principal string, action string, resource string) (bool, error) {
@@ -363,6 +429,21 @@ func (a *API) EnsureSystemManagedKey(ctx context.Context, userName string, acces
 		})
 }
 
+func (a *API) FindAccessKeyGCP(ctx context.Context, account string, keyID string) (*driver.AccessKeyInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAccessKeyGCP(ctx, account, keyID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "FindAccessKeyGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"account": account, "keyID": keyID} },
+		func(ctx context.Context) (*driver.AccessKeyInfo, error) {
+			return a.Mock.FindAccessKeyGCP(ctx, account, keyID)
+		})
+}
+
 func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -596,6 +677,19 @@ func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
 		func(ctx context.Context) ([]driver.UserInfo, error) { return a.Mock.ListUsers(ctx) })
 }
 
+func (a *API) NewKeyAlgorithmGCP(ctx context.Context, fileType string, algorithm string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewKeyAlgorithmGCP(ctx, fileType, algorithm)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "NewKeyAlgorithmGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"fileType": fileType, "algorithm": algorithm} },
+		func(ctx context.Context) (string, error) { return a.Mock.NewKeyAlgorithmGCP(ctx, fileType, algorithm) })
+}
+
 func (a *API) PatchRole(ctx context.Context, name string, rev int, doc string) (*driver.RoleInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -693,6 +787,23 @@ func (a *API) SetUserDisabled(ctx context.Context, name string, disabled bool) e
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "SetUserDisabled", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "disabled": disabled} },
 		func(ctx context.Context) error { return a.Mock.SetUserDisabled(ctx, name, disabled) })
+}
+
+func (a *API) TokenLifetimeGCP(ctx context.Context, account string, lifetime string, scopes []string) (time.Duration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.TokenLifetimeGCP(ctx, account, lifetime, scopes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "TokenLifetimeGCP", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"account": account, "lifetime": lifetime, "scopes": scopes}
+		},
+		func(ctx context.Context) (time.Duration, error) {
+			return a.Mock.TokenLifetimeGCP(ctx, account, lifetime, scopes)
+		})
 }
 
 func (a *API) UndeleteRole(ctx context.Context, name string) (*driver.RoleInfo, error) {

@@ -1,12 +1,16 @@
 package clouddns
 
 import (
+	"context"
 	"net"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+const visibilityPrivate = "private"
 
 // checkPrivateConfig checks the settings only a private zone has. It has one
 // of forwarding and peering, not both.
@@ -48,7 +52,7 @@ func checkForwarding(fwd *driver.ForwardingConfig) error {
 // validForwardingPath reports whether p is a forwardingPath, or left out.
 func validForwardingPath(p string) bool {
 	switch p {
-	case "", "default", "private":
+	case "", "default", visibilityPrivate:
 		return true
 	default:
 		return false
@@ -116,4 +120,61 @@ func checkAdditionShapes(dnsName string, additions []driver.RecordConfig) error 
 	}
 
 	return nil
+}
+
+// maxZoneNameLength is Cloud DNS's managed-zone name length cap.
+const maxZoneNameLength = 63
+
+// isValidZoneName reports whether name matches Cloud DNS's managed-zone name
+// grammar [a-z]([-a-z0-9]*[a-z0-9])?: a lowercase-letter start, lowercase
+// alphanumeric or hyphen body, no trailing hyphen, and at most 63 characters.
+func isValidZoneName(name string) bool {
+	if name == "" || len(name) > maxZoneNameLength || !isLowerLetter(name[0]) || name[len(name)-1] == '-' {
+		return false
+	}
+
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !isLowerLetter(c) && (c < '0' || c > '9') && c != '-' {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isLowerLetter(c byte) bool { return c >= 'a' && c <= 'z' }
+
+// CheckNewZone implements driver.GCPZones. dnsName is a fully qualified name.
+func (*Mock) CheckNewZone(_ context.Context, name, dnsName, visibility string) error {
+	if !isValidZoneName(name) {
+		return cerrors.New(cerrors.InvalidArgument, "the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?")
+	}
+
+	if !strings.HasSuffix(dnsName, ".") {
+		return cerrors.New(cerrors.InvalidArgument, "dnsName is required and must be a fully qualified name ending with a dot")
+	}
+
+	switch visibility {
+	case "", "public", visibilityPrivate:
+		return nil
+	}
+
+	return cerrors.New(cerrors.InvalidArgument, "Invalid value for 'entity.managedZone.visibility': '"+visibility+"'")
+}
+
+// FindZoneID implements driver.GCPZones.
+func (m *Mock) FindZoneID(ctx context.Context, project, nameOrID string) (string, error) {
+	zones, err := m.ListZones(ctx, scope.Scope{Project: project})
+	if err != nil {
+		return "", err
+	}
+
+	for i := range zones {
+		if zones[i].Name == nameOrID || numericID(zones[i].ID) == nameOrID {
+			return zones[i].ID, nil
+		}
+	}
+
+	return "", cerrors.Newf(cerrors.NotFound, "managed zone %q not found", nameOrID)
 }
