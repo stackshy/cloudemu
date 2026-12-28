@@ -2,7 +2,7 @@
 
 This page is for AI agents that change the cloudemu repository. People start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Do you only want an app to use cloudemu?** Then don't change this repository. Run the binary or the Docker image and change the endpoint of the app's SDK (`AWS_ENDPOINT_URL` or `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint). [llms.txt](llms.txt) has the exact settings, and [docs/integration.md](docs/integration.md) the details. Running cloudemu inside the process (`httptest.NewServer` or the typed Go API) is only for Go unit tests in code that already imports it.
+> **Do you only want an app to use cloudemu?** Then don't change this repository. Run the binary or the Docker image and change the endpoint of the app's SDK (`AWS_ENDPOINT_URL` or `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint). [llms.txt](llms.txt) has the exact settings, and [docs/getting-started.md](docs/getting-started.md) the details. Running cloudemu inside the process (`httptest.NewServer` or the typed Go API) is only for Go unit tests in code that already imports it.
 
 ## What cloudemu is
 
@@ -55,7 +55,7 @@ Every PR adds or keeps the tests for what it changes. There are two kinds:
 - Real-user tests run real SDKs, CLIs and Terraform against the `cloudemu serve` binary and the Docker image. They also cover the in-process server, the typed Go library, and saving and restoring state.
 - Guard tests check the architecture rules.
 
-A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/real-user-tests.md).
+A broken rule or a broken real-user flow fails CI; no check is report-only. How to write and run them: [Testing like a real user](docs/contributing/testing.md).
 
 ## Conventions that matter
 

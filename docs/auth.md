@@ -53,6 +53,12 @@ One difference to know: **a user without any policy may do everything here.** Th
 
 Keys from `AssumeRole` work too, and the trust policy of the role decides who gets them.
 
+In a Go test you can ask about a policy without a server. A `Deny` beats an `Allow`, no match means no, and `*` and `?` work as wildcards:
+
+```go
+ok, err := aws.IAM.CheckPermission(ctx, "bob", "s3:DeleteObject", "arn:aws:s3:::photos/cat.jpg")
+```
+
 ## GCP: get a service account key
 
 Create the account and its key with the admin token:
@@ -93,7 +99,7 @@ curl -X POST http://localhost:4571/20160918/users/<user OCID>/apiKeys -H "Author
 
 Put the tenancy, the user OCID, the `fingerprint` from the answer and your private key into the OCI config file. The SDKs and the CLI sign with it. (OCI runs only if you start it, with `--providers aws,azure,gcp,oci`.)
 
-You can also put the user and its public key into a [seed file](standalone-server.md#resetting-state-between-tests-_cloudemu). You pick the user OCID there, so you can write the OCI config file before the server starts:
+You can also put the user and its public key into a [seed file](server.md#load-test-data). You pick the user OCID there, so you can write the OCI config file before the server starts:
 
 ```json
 { "ociUsers": [{ "id": "ocid1.user.oc1..aaaaaaaaexample", "name": "admin",

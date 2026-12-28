@@ -20,7 +20,7 @@ If you start the server or container fresh each time and use an SDK, a CLI or Te
 
 **Engines clean up differently.** Deleting a database or cache works even when the real engine behind it does not stop. If containers stay behind, look for `engine teardown failed` in the log.
 
-**`cloudemu net can-connect` follows the rules of each cloud.** Network ACLs, Azure network security groups, Google Cloud firewall policies and OCI security lists count now, so a connection that was a YES can be a NO. The answer names the rule. [Can A reach B?](topology.md) has the details.
+**`cloudemu net can-connect` follows the rules of each cloud.** Network ACLs, Azure network security groups, Google Cloud firewall policies and OCI security lists count now, so a connection that was a YES can be a NO. The answer names the rule. [Can A reach B?](features.md#can-a-reach-b) has the details.
 
 **`--latency` slows down gRPC calls too.** Raise the timeout of a gRPC client if it now runs out.
 
@@ -113,7 +113,7 @@ SDKs, CLIs and Terraform keep working. You notice a change if you send raw reque
 
 ## If you save state
 
-**State files and snapshots from older versions do not load.** With `--persist`, the server stops at the start and names the file; it changes nothing. There is no conversion. Move or delete the file and its `<state-file>.d` directory, start empty and create your data again, best from a [seed file](standalone-server.md#resetting-state-between-tests-_cloudemu).
+**State files and snapshots from older versions do not load.** With `--persist`, the server stops at the start and names the file; it changes nothing. There is no conversion. Move or delete the file and its `<state-file>.d` directory, start empty and create your data again, best from a [seed file](server.md#load-test-data).
 
 **The state is now a small file and a directory.** `--state-file state.json` also makes `state.json.d` next to it. Copy or move both together. In Docker, mount the directory that holds them, not the single file. If a tool of yours read the state file, give it the output of `cloudemu snapshot save` or `GET /_cloudemu/snapshot`.
 

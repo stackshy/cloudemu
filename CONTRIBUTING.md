@@ -71,7 +71,7 @@ Terraform for one cloud:
 (cd contrib/terraform && CLOUDEMU_BIN="$BIN" CLOUDEMU_TF_LEG=aws go test -count=1 -timeout 40m -run 'TestTerraformLifecycle' ./...)
 ```
 
-[Testing like a real user](docs/real-user-tests.md) has the settings and shows how to add a test.
+[Testing like a real user](docs/contributing/testing.md) has the settings and shows how to add a test.
 
 ## When CI is red
 

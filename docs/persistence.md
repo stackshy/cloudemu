@@ -12,25 +12,11 @@ cloudemu start --persist
 aws --endpoint-url http://localhost:4566 s3 ls     # photos is still there
 ```
 
-```
-   cloudemu start --persist
-            |
-            |   every 15 seconds, and when you stop it
-            v
-   ~/.cloudemu/snapshot.json   and   snapshot.json.d/
-            |
-            |   next start
-            v
-   the same resources with the same IDs
-```
-
-This works for every service in every cloud, and for what you create inside Kubernetes clusters. An EC2 instance comes back with the ID it had, and an access key you got before the restart still signs requests after it.
+It saves every 15 seconds and when you stop it, to `~/.cloudemu/snapshot.json` and `snapshot.json.d/`. This works for every service in every cloud, and for what you create inside Kubernetes clusters. An EC2 instance comes back with the ID it had, and an access key you got before the restart still signs requests after it.
 
 > **A saved state contains your secrets.** Passwords, secret values, access keys and private keys are all in there, unencrypted. Don't commit one, and think before you send one to somebody.
 
 To throw the state away, run `cloudemu delete`.
-
-<a id="--persist-always-on-durability"></a>
 
 ## In the foreground or in Docker
 
@@ -74,8 +60,6 @@ Each save point is one file, `~/.cloudemu/snapshots/<name>.json`. Copy it to a c
 
 These commands work with a server that you started with `cloudemu start`. For `serve` and Docker, use HTTP.
 
-<a id="admin-endpoint-_cloudemusnapshot"></a>
-
 ## Over HTTP
 
 Download the whole state, and put it back later:
@@ -99,7 +83,7 @@ curl -X DELETE http://localhost:4566/_cloudemu/snapshot/try2                # de
 
 With `--enforce-auth` all of these need the admin token: `-H "Authorization: Bearer $CLOUDEMU_ADMIN_TOKEN"`. With `--admin=false` they are switched off.
 
-If you'd rather describe your starting point in a file than record it, look at [seeding](standalone-server.md).
+If you'd rather describe your starting point in a file than record it, [load test data](server.md#load-test-data).
 
 ## When does it save?
 
@@ -110,8 +94,6 @@ Every 15 seconds if something changed, and once more when you stop it. So after 
 - `manual` never saves by itself. You keep what is in your last snapshot.
 
 The default is called `scheduled`. To have it save more or less often, set `--persist-interval`.
-
-`CLOUDEMU_PERSIST_STRATEGY` and `CLOUDEMU_PERSIST_INTERVAL` do the same. The names will look familiar if you know LocalStack.
 
 Your requests don't wait for the disk. CloudEmu holds new ones back only for the moment it needs to take a picture of the state, and writes the files afterwards.
 
@@ -209,17 +191,13 @@ One small catch: for a cloud that isn't running, CloudEmu only counts resources.
 
 After the swap CloudEmu empties its real engines and starts the ones the new state needs. If that fails, the load still counts, and the problem is listed under `warnings` in the answer.
 
-## Long-running operations
+## Operations, projects and clusters
 
 If your app was polling an operation in Azure, GCP or OCI, it can go on after a restart. Old operations are dropped when there are too many: Azure keeps the newest 50,000, GCP 1,000 per parent (such as a location in a project) and OCI 1,000 per compartment.
 
-## GCP projects
+A GCP project must exist before you can use what is in it, also after a load. If a snapshot has resources in a project that it doesn't know, create the project or start with `--gcp-project <id>`.
 
-A project must exist before you can use what is in it, also after a load. If a snapshot has resources in a project that it doesn't know, create the project or start with `--gcp-project <id>`.
-
-## Kubernetes
-
-The clusters keep their addresses, certificates and tokens, so a kubeconfig from before the restart keeps working. Everything inside comes back too, custom resources included. Only a reset makes a new certificate authority, and then you need a new kubeconfig.
+Kubernetes clusters keep their addresses, certificates and tokens, so a kubeconfig from before the restart keeps working. Everything inside comes back too, custom resources included. Only a reset makes a new certificate authority, and then you need a new kubeconfig.
 
 ## From Go
 
