@@ -116,7 +116,7 @@ func TestRefusalsGolden(t *testing.T) {
 		missingIDs(), badFields(), badChanges(), badProjects(), badIdentities(), badBackendBuckets(), notFound(),
 		badQueries(), badDocuments(), badStorage(), badDisks(), badInstances(), badInstanceChanges(), badGroups(),
 		badNetworks(), badSubnetworks(), badAddresses(), badRoutes(),
-		badBackendServices(), badForwardingRules(), badBalancerParts(),
+		badBackendServices(), badForwardingRules(), badBalancerParts(), badTriggers(), badCredentials(), badZones(), badMasks(),
 	} {
 		for _, row := range rows {
 			log.last = nil

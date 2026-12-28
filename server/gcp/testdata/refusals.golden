@@ -1174,3 +1174,180 @@
 == attachment name
 400 application/json
 {"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== eventarc trigger without an id
+400 application/json
+{"error":{"code":400,"message":"triggerId is required","errors":[{"message":"triggerId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc trigger id
+400 application/json
+{"error":{"code":400,"message":"invalid resource id \"Bad_Id\"","errors":[{"message":"invalid resource id \"Bad_Id\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc no filters
+400 application/json
+{"error":{"code":400,"message":"eventFilters must include a non-empty 'type' filter","errors":[{"message":"eventFilters must include a non-empty 'type' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc bucket filter
+400 application/json
+{"error":{"code":400,"message":"a Cloud Storage trigger requires a non-empty 'bucket' filter","errors":[{"message":"a Cloud Storage trigger requires a non-empty 'bucket' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc service filter
+400 application/json
+{"error":{"code":400,"message":"an audit-log trigger requires a non-empty 'serviceName' filter","errors":[{"message":"an audit-log trigger requires a non-empty 'serviceName' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc method filter
+400 application/json
+{"error":{"code":400,"message":"an audit-log trigger requires a non-empty 'methodName' filter","errors":[{"message":"an audit-log trigger requires a non-empty 'methodName' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc filter operator
+400 application/json
+{"error":{"code":400,"message":"eventFilters[0].operator must be empty or 'match-path-pattern'","errors":[{"message":"eventFilters[0].operator must be empty or 'match-path-pattern'","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc type operator
+400 application/json
+{"error":{"code":400,"message":"the 'type' filter does not support the 'match-path-pattern' operator","errors":[{"message":"the 'type' filter does not support the 'match-path-pattern' operator","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc too many labels
+400 application/json
+{"error":{"code":400,"message":"too many eventFilters or labels","errors":[{"message":"too many eventFilters or labels","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc retry policy
+400 application/json
+{"error":{"code":400,"message":"retryPolicy.maxAttempts: the only valid value is 1","errors":[{"message":"retryPolicy.maxAttempts: the only valid value is 1","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc no destination
+400 application/json
+{"error":{"code":400,"message":"destination is required","errors":[{"message":"destination is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc two destinations
+400 application/json
+{"error":{"code":400,"message":"destination must set exactly one destination type","errors":[{"message":"destination must set exactly one destination type","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc gke destination
+400 application/json
+{"error":{"code":400,"message":"a gke destination needs cluster, location, namespace and service","errors":[{"message":"a gke destination needs cluster, location, namespace and service","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc endpoint
+400 application/json
+{"error":{"code":400,"message":"destination.httpEndpoint.uri must be an http or https URI","errors":[{"message":"destination.httpEndpoint.uri must be an http or https URI","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing function
+404 application/json
+{"error":{"code":404,"message":"destination cloud function \"projects/demo/locations/us-central1/functions/none\" not found","errors":[{"message":"destination cloud function \"projects/demo/locations/us-central1/functions/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing run service
+404 application/json
+{"error":{"code":404,"message":"destination cloud run service \"none\" not found","errors":[{"message":"destination cloud run service \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc workflow name
+400 application/json
+{"error":{"code":400,"message":"destination.workflow must be projects/{project}/locations/{location}/workflows/{workflow}, got \"w\"","errors":[{"message":"destination.workflow must be projects/{project}/locations/{location}/workflows/{workflow}, got \"w\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing workflow
+404 application/json
+{"error":{"code":404,"message":"destination workflow \"projects/demo/locations/us-central1/workflows/none\" not found","errors":[{"message":"destination workflow \"projects/demo/locations/us-central1/workflows/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc channel name
+400 application/json
+{"error":{"code":400,"message":"invalid channel \"c\"","errors":[{"message":"invalid channel \"c\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing channel
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/channels/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/channels/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing topic
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/topics/none' was not found","errors":[{"message":"Resource 'projects/demo/topics/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc topic of another event
+400 application/json
+{"error":{"code":400,"message":"transport.pubsub.topic can only be set for google.cloud.pubsub.topic.v1.messagePublished triggers","errors":[{"message":"transport.pubsub.topic can only be set for google.cloud.pubsub.topic.v1.messagePublished triggers","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch mask
+400 application/json
+{"error":{"code":400,"message":"invalid update_mask field \"uid\"","errors":[{"message":"invalid update_mask field \"uid\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch filters
+400 application/json
+{"error":{"code":400,"message":"eventFilters must include a non-empty 'type' filter","errors":[{"message":"eventFilters must include a non-empty 'type' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch destination
+400 application/json
+{"error":{"code":400,"message":"destination is required","errors":[{"message":"destination is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch missing function
+404 application/json
+{"error":{"code":404,"message":"destination cloud function \"none\" not found","errors":[{"message":"destination cloud function \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc trigger that exists
+409 application/json
+{"error":{"code":409,"message":"Resource 'projects/demo/locations/us-central1/triggers/refused' already exists","errors":[{"message":"Resource 'projects/demo/locations/us-central1/triggers/refused' already exists","reason":"alreadyExists"}],"status":"ALREADY_EXISTS"}}
+== eventarc missing trigger
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/triggers/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/triggers/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing provider
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/providers/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/providers/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== iam key file type
+400 application/json
+{"error":{"code":400,"message":"Invalid value for privateKeyType: BAD","status":"INVALID_ARGUMENT"}}
+== iam key algorithm
+400 application/json
+{"error":{"code":400,"message":"Invalid value for keyAlgorithm: BAD","status":"INVALID_ARGUMENT"}}
+== iam missing key
+404 application/json
+{"error":{"code":404,"message":"service account key none not found","status":"NOT_FOUND"}}
+== iam key types
+400 application/json
+{"error":{"code":400,"message":"Invalid value for keyTypes: USER_MANAGED","status":"INVALID_ARGUMENT"}}
+== iam disable a Google-managed key
+400 application/json
+{"error":{"code":400,"message":"Google-managed service account keys cannot be deleted, disabled or enabled.","status":"FAILED_PRECONDITION"}}
+== iam sign with a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam jwt payload
+400 application/json
+{"error":{"code":400,"message":"The payload must be a serialized JSON object that contains a JWT Claims Set.","status":"INVALID_ARGUMENT"}}
+== iam jwt exp
+400 application/json
+{"error":{"code":400,"message":"The exp claim must be an integer timestamp.","status":"INVALID_ARGUMENT"}}
+== iam jwt expired
+400 application/json
+{"error":{"code":400,"message":"The exp claim must not be in the past and must be no more than 12 hours in the future.","status":"INVALID_ARGUMENT"}}
+== iam jwt of a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam token lifetime
+400 application/json
+{"error":{"code":400,"message":"Invalid lifetime: the maximum is 3600s, with the default 3600s.","status":"INVALID_ARGUMENT"}}
+== iam token without a scope
+400 application/json
+{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}
+== iam token of a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam token of a missing account
+403 application/json
+{"error":{"code":403,"message":"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).","errors":[{"message":"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).","reason":"forbidden"}],"status":"PERMISSION_DENIED"}}
+== dns zone name
+400 application/json
+{"error":{"code":400,"message":"the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?","errors":[{"message":"the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns zone without a dnsName
+400 application/json
+{"error":{"code":400,"message":"dnsName is required and must be a fully qualified name ending with a dot","errors":[{"message":"dnsName is required and must be a fully qualified name ending with a dot","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns name without the dot
+400 application/json
+{"error":{"code":400,"message":"dnsName is required and must be a fully qualified name ending with a dot","errors":[{"message":"dnsName is required and must be a fully qualified name ending with a dot","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns zone visibility
+400 application/json
+{"error":{"code":400,"message":"Invalid value for 'entity.managedZone.visibility': 'hidden'","errors":[{"message":"Invalid value for 'entity.managedZone.visibility': 'hidden'","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns missing zone
+404 application/json
+{"error":{"code":404,"message":"managed zone \"none\" not found","errors":[{"message":"managed zone \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== dns missing change
+404 application/json
+{"error":{"code":404,"message":"change 99 not found","errors":[{"message":"change 99 not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== dns missing key
+404 application/json
+{"error":{"code":404,"message":"The 'parameters.dnsKeyId' resource named '9' does not exist.","errors":[{"message":"The 'parameters.dnsKeyId' resource named '9' does not exist.","reason":"notFound"}],"status":"NOT_FOUND"}}
+== secret patch without a mask
+400 application/json
+{"error":{"code":400,"message":"update mask is required","errors":[{"message":"update mask is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secret patch mask
+400 application/json
+{"error":{"code":400,"message":"invalid update mask: field \"replication\" cannot be updated","errors":[{"message":"invalid update mask: field \"replication\" cannot be updated","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== redis version in the mask
+400 application/json
+{"error":{"code":400,"message":"redisVersion cannot be changed with patch; use the upgrade method","errors":[{"message":"redisVersion cannot be changed with patch; use the upgrade method","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== redis mask
+400 application/json
+{"error":{"code":400,"message":"field tier in updateMask cannot be updated","errors":[{"message":"field tier in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== redis persistence mask
+400 application/json
+{"error":{"code":400,"message":"field persistenceConfig.bad in updateMask cannot be updated","errors":[{"message":"field persistenceConfig.bad in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== fcm message without a target
+400 application/json
+{"error":{"code":400,"message":"exactly one of token, topic, condition is required","errors":[{"message":"exactly one of token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+== fcm message with two targets
+400 application/json
+{"error":{"code":400,"message":"exactly one of token, topic, condition may be set","errors":[{"message":"exactly one of token, topic, condition may be set","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+== function source without an entry point
+400 application/json
+{"error":{"code":400,"message":"entryPoint is required","status":"INVALID_ARGUMENT"}}
+== artifact package missing
+404 application/json
+{"error":{"code":404,"message":"package none not found","errors":[{"message":"package none not found","reason":"notFound"}],"status":"NOT_FOUND"}}
