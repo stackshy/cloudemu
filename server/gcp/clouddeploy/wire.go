@@ -21,7 +21,7 @@ const maxBodyBytes = 8 << 20
 //nolint:gochecknoglobals // immutable lookup set
 var outputKeys = map[string]bool{
 	"name": true, "uid": true, "pipelineUid": true, "createTime": true,
-	"updateTime": true, "etag": true, "condition": true, "targetId": true,
+	"updateTime": true, "etag": true, "condition": true, targetIDField: true,
 }
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
@@ -119,7 +119,7 @@ func (c *collection) injectComputed(m map[string]json.RawMessage, r *cdriver.Res
 		return putJSON(m, "condition", pipelineCondition(r.UpdateTime))
 	}
 
-	return putJSON(m, "targetId", r.ID)
+	return putJSON(m, targetIDField, r.ID)
 }
 
 // pipelineCondition builds the computed PipelineCondition a freshly created or

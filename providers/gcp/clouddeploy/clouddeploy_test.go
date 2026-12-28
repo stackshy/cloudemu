@@ -96,7 +96,7 @@ func TestMaskLeavesUnmaskedFieldsUntouched(t *testing.T) {
 
 	_, _, err := m.CreateTarget(ctx, &cdriver.Config{
 		Project: "p", Location: "l", ID: "t",
-		Fields: fields(map[string]string{"description": "d", "targetLabel": "keep"}),
+		Fields: fields(map[string]string{"description": "d", "targetLabel": "keep", "run": "set"}),
 	})
 	if err != nil {
 		t.Fatalf("CreateTarget: %v", err)
@@ -124,13 +124,17 @@ func TestListScopedAndSorted(t *testing.T) {
 	ctx := context.Background()
 
 	for _, id := range []string{"c", "a", "b"} {
-		if _, _, err := m.CreateTarget(ctx, &cdriver.Config{Project: "p", Location: "l", ID: id}); err != nil {
+		if _, _, err := m.CreateTarget(ctx, &cdriver.Config{
+			Project: "p", Location: "l", ID: id, Fields: fields(map[string]string{"run": "set"}),
+		}); err != nil {
 			t.Fatalf("CreateTarget %s: %v", id, err)
 		}
 	}
 
 	// A target in a different location must not leak in.
-	if _, _, err := m.CreateTarget(ctx, &cdriver.Config{Project: "p", Location: "other", ID: "z"}); err != nil {
+	if _, _, err := m.CreateTarget(ctx, &cdriver.Config{
+		Project: "p", Location: "other", ID: "z", Fields: fields(map[string]string{"run": "set"}),
+	}); err != nil {
 		t.Fatalf("CreateTarget z: %v", err)
 	}
 
