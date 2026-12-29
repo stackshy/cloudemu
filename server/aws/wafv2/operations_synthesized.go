@@ -22,11 +22,14 @@ const mobileSdkReleaseURLTemplate = "https://waf-mobile-sdk.s3.amazonaws.com/emu
 
 func emptyRaw() []json.RawMessage { return []json.RawMessage{} }
 
-// nonexistentManagedRuleSet reports that a customer-managed rule set is absent.
-// The emulator does not host managed rule sets (those belong to AWS-managed and
-// Marketplace vendors), so Get/Put/Update against them return WAFNonexistent.
-func nonexistentManagedRuleSet(name string) error {
-	return cerrors.NewReasonf(cerrors.NotFound, wafdriver.ExNonexistentItem, "managed rule set %q not found", name)
+// managedRuleSets returns the driver's managed rule set operations.
+func (h *Handler) managedRuleSets() (wafdriver.ManagedRuleSets, error) {
+	sets, ok := h.waf.(wafdriver.ManagedRuleSets)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "managed rule sets are not supported")
+	}
+
+	return sets, nil
 }
 
 func (h *Handler) describeAllManagedProducts(w http.ResponseWriter, r *http.Request) {
@@ -89,20 +92,35 @@ func (h *Handler) listManagedRuleSets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getManagedRuleSet(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *getManagedRuleSetRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getManagedRuleSetRequest) (any, error) {
+		sets, err := h.managedRuleSets()
+		if err != nil {
+			return nil, err
+		}
+
+		return nil, sets.GetManagedRuleSet(ctx, req.Scope, req.Name, req.ID)
 	})
 }
 
 func (h *Handler) putManagedRuleSetVersions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *putManagedRuleSetVersionsRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *putManagedRuleSetVersionsRequest) (any, error) {
+		sets, err := h.managedRuleSets()
+		if err != nil {
+			return nil, err
+		}
+
+		return nil, sets.PutManagedRuleSetVersions(ctx, req.Scope, req.Name, req.ID)
 	})
 }
 
 func (h *Handler) updateManagedRuleSetVersionExpiryDate(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *updateManagedRuleSetVersionExpiryDateRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *updateManagedRuleSetVersionExpiryDateRequest) (any, error) {
+		sets, err := h.managedRuleSets()
+		if err != nil {
+			return nil, err
+		}
+
+		return nil, sets.UpdateManagedRuleSetVersionExpiryDate(ctx, req.Scope, req.Name, req.ID)
 	})
 }
 
