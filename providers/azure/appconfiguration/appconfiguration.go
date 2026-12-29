@@ -303,14 +303,16 @@ func validate(sub, rg, name string, in *driver.Input) error {
 	}
 }
 
+const defaultSoftDeleteRetentionInDays = 7
+
 // clone deep-copies a stored resource so callers never alias the backing store.
 func clone(s *driver.ConfigurationStore) driver.ConfigurationStore {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Sku = clonePtrSku(s.Sku)
-	out.DisableLocalAuth = clonePtrBool(s.DisableLocalAuth)
-	out.EnablePurgeProtection = clonePtrBool(s.EnablePurgeProtection)
-	out.SoftDeleteRetentionInDays = clonePtrInt(s.SoftDeleteRetentionInDays)
+	out.DisableLocalAuth = orDefault(s.DisableLocalAuth, false)
+	out.EnablePurgeProtection = orDefault(s.EnablePurgeProtection, false)
+	out.SoftDeleteRetentionInDays = orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
 	out.Encryption = cloneEncryption(s.Encryption)
 	out.DataPlaneProxy = cloneDataPlaneProxy(s.DataPlaneProxy)
 	out.Keys = append([]driver.AccessKey(nil), s.Keys...)
@@ -322,6 +324,14 @@ func clone(s *driver.ConfigurationStore) driver.ConfigurationStore {
 	}
 
 	return out
+}
+
+func orDefault[T any](p *T, def T) *T {
+	if p != nil {
+		def = *p
+	}
+
+	return &def
 }
 
 func clonePtrSku(in *driver.Sku) *driver.Sku {
