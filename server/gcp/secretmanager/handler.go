@@ -42,8 +42,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -142,11 +145,11 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims /v1/projects/{p}/secrets[...] paths, disjoint from IAM
+// claims accepts /v1/projects/{p}/secrets[...] paths, disjoint from IAM
 // (serviceAccounts|roles), Artifact Registry (locations/...), and Cloud Asset
 // among the /v1/projects/ family. Registered before Firestore's permissive
 // fallback.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if _, ok := parseLocationPath(r); ok {
 		return true
 	}
@@ -154,6 +157,14 @@ func (*Handler) Matches(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 
 	return ok && rt.project != ""
+}
+
+// Routes declares the global and regional secrets and, shared, the locations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.ProjectRoutes(sharedpath.SecretManager, h.claims,
+		secretsSeg, locationsSeg+"/{location}/"+secretsSeg),
+		sharedpath.Locations().Choose(sharedpath.SecretManager, h.claims),
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.
@@ -165,11 +176,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secret Manager path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Secret Manager path"))
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.ctxProject))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.ctxProject))
 
 	switch {
 	case rt.secret == "":
@@ -255,7 +266,7 @@ func (h *Handler) serveVersionVerb(w http.ResponseWriter, r *http.Request, rt *r
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Secret Manager operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Secret Manager operation"))
 }
 
 // getOnly runs fn for GET requests, else replies 400 unsupported.

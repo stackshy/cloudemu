@@ -8,15 +8,20 @@ import (
 
 	adminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	iampb "cloud.google.com/go/iam/apiv1/iampb"
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	btprovider "github.com/stackshy/cloudemu/v2/providers/gcp/bigtable"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
 	bigtableadmin "github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
@@ -33,14 +38,17 @@ const (
 type harness struct {
 	instances adminpb.BigtableInstanceAdminClient
 	tables    adminpb.BigtableTableAdminClient
+	polls     longrunningpb.OperationsClient
 	store     *btprovider.Mock
+	ops       *operations.Mock
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	store := btprovider.New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-central1"), config.WithAccountID("p1")))
+	ops := operations.New(fc, operations.Limits{})
+	store := btprovider.New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-central1"), config.WithAccountID("p1")), ops)
 
 	gs := cgrpc.New()
 	bigtableadmin.Register(gs, func() btdriver.Admin { return store })
@@ -66,7 +74,9 @@ func newHarness(t *testing.T) *harness {
 	return &harness{
 		instances: adminpb.NewBigtableInstanceAdminClient(conn),
 		tables:    adminpb.NewBigtableTableAdminClient(conn),
+		polls:     longrunningpb.NewOperationsClient(conn),
 		store:     store,
+		ops:       ops,
 	}
 }
 
@@ -422,5 +432,52 @@ func TestAlreadyExistsMapsToStatus(t *testing.T) {
 	})
 	if status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("duplicate CreateInstance: code = %v, want AlreadyExists", status.Code(err))
+	}
+}
+
+// TestBigtableAdminOperationAfterRestore: a poll on a server that restored the
+// state answers the resource as the operation left it, not as it is now.
+func TestBigtableAdminOperationAfterRestore(t *testing.T) {
+	ctx := t.Context()
+	src := newHarness(t)
+
+	create, err := src.instances.CreateInstance(ctx, &adminpb.CreateInstanceRequest{
+		Parent: project, InstanceId: instanceID,
+		Instance: &adminpb.Instance{DisplayName: "first", Type: adminpb.Instance_PRODUCTION},
+		Clusters: map[string]*adminpb.Cluster{
+			"c1": {Location: project + "/locations/us-central1-a", ServeNodes: 1, DefaultStorageType: adminpb.StorageType_SSD},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name := project + "/instances/" + instanceID
+	if _, err := src.instances.PartialUpdateInstance(ctx, &adminpb.PartialUpdateInstanceRequest{
+		Instance: &adminpb.Instance{Name: name, DisplayName: "second"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := newHarness(t)
+
+	for _, p := range []struct{ from, to snapshot.Snapshottable }{{src.store, dst.store}, {src.ops, dst.ops}} {
+		seg, err := snapshottest.Take(ctx, p.from, snapshot.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := p.to.Restore(ctx, seg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	poll, err := dst.polls.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: create.GetName()})
+	if err != nil || !proto.Equal(poll, create) {
+		t.Fatalf("GetOperation after restore = %v, %v; want %v", poll, err, create)
+	}
+
+	if _, err := dst.polls.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: "operations/unknown"}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetOperation of an unknown name = %v, want NotFound", err)
 	}
 }

@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/savingsplans"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -25,13 +25,7 @@ func clientFor(t *testing.T, p *awsprovider.Provider, region string) *savingspla
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", region, "test", "test", "")
 
 	return savingsplans.NewFromConfig(cfg, func(o *savingsplans.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }
@@ -66,13 +60,23 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 
 	id := aws.ToString(out.SavingsPlanId)
 
-	snap, err := persist.Export(ctx, src.SnapshotServices(), persist.Options{})
+	srcServices, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persisttest.Save(ctx, srcServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.Restore(ctx, dst.SnapshotServices(), &snap); err != nil {
+	dstServices, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persisttest.Load(ctx, dstServices, snap); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -81,9 +85,9 @@ func TestPlanSurvivesProviderRestore(t *testing.T) {
 	}
 }
 
-// TestPlanIsAccountWide reads a plan through a provider of another region
-// that shares the account's global services, as the region mux builds it.
-func TestPlanIsAccountWide(t *testing.T) {
+// TestSavingsPlansCrossRegion reads a plan through a provider of another region
+// that shares the account's global services, as the RegionSet builds it.
+func TestSavingsPlansCrossRegion(t *testing.T) {
 	ctx := context.Background()
 	home := cloudemu.NewAWS()
 

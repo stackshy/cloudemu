@@ -1,0 +1,53 @@
+# publishers
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers?api-version=2023-09-01
+
+# offers of a publisher
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers?api-version=2023-09-01
+
+# offers of a missing publisher
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/ghost/artifacttypes/vmimage/offers?api-version=2023-09-01
+
+# an unknown catalog path
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/nope?api-version=2023-09-01
+
+# an offer
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver?api-version=2023-09-01
+
+# a missing offer
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ghost?api-version=2023-09-01
+
+# an unknown child of an offer
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/nope?api-version=2023-09-01
+
+# skus of an offer
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus?api-version=2023-09-01
+
+# skus of an offer of another publisher
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/Debian/artifacttypes/vmimage/offers/ubuntuserver/skus?api-version=2023-09-01
+
+# a sku
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts?api-version=2023-09-01
+
+# a missing sku
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/ghost?api-version=2023-09-01
+
+# an unknown child of a sku
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts/nope?api-version=2023-09-01
+
+# versions of a sku
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts/versions?api-version=2023-09-01
+
+# the newest version
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts/versions?$orderby=name%20desc&$top=1&api-version=2023-09-01
+
+# a version
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts/versions/18.04.202401161?api-version=2023-09-01
+
+# a missing version
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/canonical/artifacttypes/vmimage/offers/ubuntuserver/skus/18.04-lts/versions/1.2.3?api-version=2023-09-01
+
+# a version of a windows sku
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/westus/publishers/MicrosoftWindowsServer/artifacttypes/vmimage/offers/WindowsServer/skus/2022-datacenter-g2/versions/20348.2322.240104?api-version=2023-09-01
+
+# sizes and disks of no region
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/skus?api-version=2023-09-01

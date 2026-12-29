@@ -1,0 +1,64 @@
+# setup create a private zone
+PUT rg:Microsoft.Network/privateDnsZones/priv.test?api-version=2020-06-01
+{"location":"global"}
+
+# link a private zone to a missing network
+PUT rg:Microsoft.Network/privateDnsZones/priv.test/virtualNetworkLinks/l?api-version=2020-06-01
+{"location":"global","properties":{"virtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost"},"registrationEnabled":false}}
+
+# link a missing private zone to a missing network
+PUT rg:Microsoft.Network/privateDnsZones/ghost.test/virtualNetworkLinks/l?api-version=2020-06-01
+{"location":"global","properties":{"virtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost"},"registrationEnabled":false}}
+
+# link with a malformed network id
+PUT rg:Microsoft.Network/privateDnsZones/priv.test/virtualNetworkLinks/l?api-version=2020-06-01
+{"location":"global","properties":{"virtualNetwork":{"id":"net"}}}
+
+# link without a network
+PUT rg:Microsoft.Network/privateDnsZones/priv.test/virtualNetworkLinks/bare?api-version=2020-06-01
+{"location":"global","properties":{}}
+
+# setup create a zone
+PUT rg:Microsoft.Network/dnsZones/pub.test?api-version=2018-05-01
+{"location":"global"}
+
+# delete the SOA record set
+DELETE rg:Microsoft.Network/dnsZones/pub.test/SOA/@?api-version=2018-05-01
+
+# delete the apex NS record set
+DELETE rg:Microsoft.Network/dnsZones/pub.test/NS/@?api-version=2018-05-01
+
+# delete the apex NS record set of a missing zone
+DELETE rg:Microsoft.Network/dnsZones/ghost.test/NS/@?api-version=2018-05-01
+
+# delete a missing record set
+DELETE rg:Microsoft.Network/dnsZones/pub.test/NS/sub?api-version=2018-05-01
+
+# delete a missing apex record set
+DELETE rg:Microsoft.Network/dnsZones/pub.test/A/@?api-version=2018-05-01
+
+# get a missing zone
+GET rg:Microsoft.Network/dnsZones/ghost.test?api-version=2018-05-01
+
+# delete a missing zone
+DELETE rg:Microsoft.Network/dnsZones/ghost.test?api-version=2018-05-01
+
+# update a missing zone
+PATCH rg:Microsoft.Network/dnsZones/ghost.test?api-version=2018-05-01
+{"tags":{"a":"b"}}
+
+# get a zone of another group
+GET rg2:Microsoft.Network/dnsZones/pub.test?api-version=2018-05-01
+
+# create a record set in a missing zone
+PUT rg:Microsoft.Network/dnsZones/ghost.test/A/www?api-version=2018-05-01
+{"properties":{"TTL":300,"ARecords":[{"ipv4Address":"1.2.3.4"}]}}
+
+# get a record set of a missing zone
+GET rg:Microsoft.Network/dnsZones/ghost.test/A/www?api-version=2018-05-01
+
+# list the record sets of a missing zone
+GET rg:Microsoft.Network/dnsZones/ghost.test/recordsets?api-version=2018-05-01
+
+# delete a record set of a missing zone
+DELETE rg:Microsoft.Network/dnsZones/ghost.test/A/www?api-version=2018-05-01

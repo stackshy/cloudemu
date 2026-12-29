@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,14 +15,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 const (
 	testSubscription = "11111111-1111-1111-1111-111111111111"
@@ -67,7 +61,7 @@ func newClientFactoryFor(t *testing.T, srv http.Handler) (*armauthorization.Clie
 		},
 	}
 
-	cf, err := armauthorization.NewClientFactory(testSubscription, fakeCred{}, opts)
+	cf, err := armauthorization.NewClientFactory(testSubscription, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

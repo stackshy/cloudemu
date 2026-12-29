@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -236,7 +238,7 @@ func TestExportGuardsSurviveSnapshotRestore(t *testing.T) {
 	createOK(t, m, "exporter", exporterTemplate)
 	createOK(t, m, "importer", importerTemplate)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newTestMock(store)

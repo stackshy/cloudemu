@@ -21,8 +21,8 @@ func newARServiceFixedClock(t *testing.T) *ar.Service {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
-	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
+	srv := gcpserver.New(gcpserver.Drivers{ArtifactRegistry: cloud.ArtifactRegistry, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

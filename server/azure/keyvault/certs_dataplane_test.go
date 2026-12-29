@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -35,7 +36,7 @@ func certRoundTrip(t *testing.T, client *http.Client, method, url, body string) 
 		r = strings.NewReader(body)
 	}
 
-	req, err := http.NewRequest(method, url, r)
+	req, err := http.NewRequest(method, sdkconfig.WithAPIVersion(url, "7.4"), r)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}

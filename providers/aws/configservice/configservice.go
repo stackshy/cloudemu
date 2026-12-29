@@ -37,19 +37,19 @@ const (
 	defaultName = "default"
 )
 
-// recorderData is a recorder plus its own lock.
+// recorderData is a stored recorder. Stored values are never edited in place:
+// writers go through the edit helpers below, which edit a clone under the
+// store's lock.
 type recorderData struct {
 	rec driver.ConfigurationRecorder
-	mu  sync.RWMutex
 }
 
-// channelData is a delivery channel plus its own lock.
+// channelData is a stored delivery channel.
 type channelData struct {
 	ch driver.DeliveryChannel
-	mu sync.RWMutex
 }
 
-// ruleData is a config rule plus its own lock.
+// ruleData is a stored config rule.
 type ruleData struct {
 	rule  driver.ConfigRule
 	evals []driver.Evaluation // synthesized/reported evaluations
@@ -59,19 +59,47 @@ type ruleData struct {
 	// emulator issues one at create time and refreshes it on
 	// StartConfigRulesEvaluation, validating incoming tokens against the registry.
 	resultToken string
-	mu          sync.RWMutex
 }
 
-// packData is a conformance pack plus its own lock.
+// packData is a stored conformance pack.
 type packData struct {
 	pack driver.ConformancePack
-	mu   sync.RWMutex
 }
 
-// aggData is a configuration aggregator plus its own lock.
+// aggData is a stored configuration aggregator.
 type aggData struct {
 	agg driver.ConfigurationAggregator
-	mu  sync.RWMutex
+}
+
+// edit runs fn on a clone of the value under k in s and stores the clone when
+// fn succeeds; a missing key is notFound(k).
+func edit[V any](s *memstore.Store[*V], k string, notFound func(string) error, fn func(*V) error) error {
+	found, err := s.Mutate(k, func(p **V) error { return fn(*p) })
+	if !found {
+		return notFound(k)
+	}
+
+	return err
+}
+
+func (m *Mock) editRecorder(rd *recorderData, fn func(*recorderData) error) error {
+	return edit(m.recorders, rd.rec.Name, noSuchRecorder, fn)
+}
+
+func (m *Mock) editChannel(cd *channelData, fn func(*channelData) error) error {
+	return edit(m.channels, cd.ch.Name, noSuchDeliveryChannel, fn)
+}
+
+func (m *Mock) editRule(rd *ruleData, fn func(*ruleData) error) error {
+	return edit(m.rules, rd.rule.ConfigRuleName, noSuchConfigRule, fn)
+}
+
+func (m *Mock) editPack(pd *packData, fn func(*packData) error) error {
+	return edit(m.packs, pd.pack.ConformancePackName, noSuchConformancePack, fn)
+}
+
+func (m *Mock) editAgg(ad *aggData, fn func(*aggData) error) error {
+	return edit(m.aggregators, ad.agg.Name, noSuchAggregator, fn)
 }
 
 // Mock is an in-memory implementation of AWS Config.
@@ -94,10 +122,6 @@ type Mock struct {
 	authMu         sync.RWMutex
 	authorizations []driver.AggregationAuthorization
 	remExceptions  map[string][]driver.RemediationException // rule name -> exceptions
-
-	// tagMu guards tag get/set on the stores whose values are plain pointers
-	// without a per-item lock (org rules/packs, stored queries).
-	tagMu sync.Mutex
 
 	// createMu serializes the one-per-account create paths (recorders and
 	// delivery channels) so the "at most one" cap holds under concurrent creates

@@ -17,9 +17,22 @@ variable "tag_value" {
   description = "Tag value the lifecycle test changes to drive an in-place update"
 }
 
+variable "access_key" {
+  type        = string
+  description = "Access key id the provider signs with; serve checks it only with --enforce-auth"
+  default     = "test"
+}
+
+variable "secret_key" {
+  type        = string
+  description = "Secret of access_key"
+  default     = "test"
+  sensitive   = true
+}
+
 provider "aws" {
-  access_key = "test"
-  secret_key = "test"
+  access_key = var.access_key
+  secret_key = var.secret_key
   region     = "us-east-1"
 
   # Point every service at CloudEmu and suppress the real-AWS preflight.

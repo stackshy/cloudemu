@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -22,7 +22,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	in := gke.CreateClusterInput{
+	in := gkedriver.CreateClusterInput{
 		InitialClusterVersion: body.Cluster.InitialClusterVersion,
 		Features:              clusterFeaturesFromWire(body.Cluster, p.project),
 		Name:                  body.Cluster.Name,
@@ -38,7 +38,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 	}
 
 	if nc := body.Cluster.NodeConfig; nc != nil {
-		in.NodeConfig = &gke.NodeConfigSpec{
+		in.NodeConfig = &gkedriver.NodeConfigSpec{
 			MachineType:    nc.MachineType,
 			DiskSizeGB:     nc.DiskSizeGb,
 			OauthScopes:    nc.OauthScopes,
@@ -72,8 +72,8 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 // clusterFeaturesFromWire gathers the cluster-level blocks of a create request.
 // An Autopilot cluster defaults to the REGULAR channel and the project workload
 // pool, as GKE does.
-func clusterFeaturesFromWire(c *gkeCluster, project string) *gke.ClusterFeatures {
-	f := &gke.ClusterFeatures{
+func clusterFeaturesFromWire(c *gkeCluster, project string) *gkedriver.ClusterFeatures {
+	f := &gkedriver.ClusterFeatures{
 		IPAllocationPolicy:             c.IPAllocationPolicy,
 		PrivateClusterConfig:           c.PrivateClusterConfig,
 		ReleaseChannel:                 c.ReleaseChannel,
@@ -90,19 +90,19 @@ func clusterFeaturesFromWire(c *gkeCluster, project string) *gke.ClusterFeatures
 
 	if c.Autopilot != nil && c.Autopilot.Enabled {
 		if f.ReleaseChannel == nil {
-			f.ReleaseChannel = &gke.ReleaseChannel{Channel: gke.ChannelRegular}
+			f.ReleaseChannel = &gkedriver.ReleaseChannel{Channel: gkedriver.ChannelRegular}
 		}
 
 		if f.WorkloadIdentityConfig == nil {
-			f.WorkloadIdentityConfig = &gke.WorkloadIdentityConfig{WorkloadPool: project + ".svc.id.goog"}
+			f.WorkloadIdentityConfig = &gkedriver.WorkloadIdentityConfig{WorkloadPool: project + ".svc.id.goog"}
 		}
 	}
 
 	return f
 }
 
-func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
-	spec := gke.NodePoolSpec{
+func nodePoolSpecFromWire(np *gkeNodePool) gkedriver.NodePoolSpec {
+	spec := gkedriver.NodePoolSpec{
 		Name:             np.Name,
 		InitialNodeCount: np.InitialNodeCount,
 		Version:          np.Version,
@@ -127,7 +127,7 @@ func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
 	}
 
 	if np.Management != nil {
-		spec.Management = &gke.NodePoolManagement{
+		spec.Management = &gkedriver.NodePoolManagement{
 			AutoUpgrade: np.Management.AutoUpgrade,
 			AutoRepair:  np.Management.AutoRepair,
 		}
@@ -156,7 +156,7 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *gkePath)
 	pools, _ := h.gke.ListNodePools(r.Context(), p.location, p.name)
 
 	igmFor := h.igmURLsFunc(reqHost(r), p.project)
-	writeJSON(w, http.StatusOK, toClusterResource(c, p.ref(), h.gke.Endpoint(p.location, p.name), pools, igmFor))
+	writeJSON(w, http.StatusOK, toClusterResource(c, p.ref(), h.gke.Endpoint(p.location, p.name), h.gke.ClusterCA(), pools, igmFor))
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -172,7 +172,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePat
 	for i := range clusters {
 		pools, _ := h.gke.ListNodePools(r.Context(), clusters[i].Location, clusters[i].Name)
 		endpoint := h.gke.Endpoint(clusters[i].Location, clusters[i].Name)
-		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.ref(), endpoint, pools, igmFor))
+		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.ref(), endpoint, h.gke.ClusterCA(), pools, igmFor))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -184,7 +184,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	in := &gke.UpdateClusterInput{}
+	in := &gkedriver.UpdateClusterInput{}
 
 	if body.Update != nil {
 		in.NodeVersion = body.Update.DesiredNodeVersion
@@ -204,7 +204,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.NodeImage = nodeImageConfig(body.Update.DesiredImage, body.Update.DesiredImageProject)
 
 		if a := body.Update.DesiredNodePoolAutoscaling; a != nil {
-			in.Autoscaling = &gke.PoolAutoscaling{Enabled: a.Enabled, MinNodeCount: a.MinNodeCount, MaxNodeCount: a.MaxNodeCount}
+			in.Autoscaling = &gkedriver.PoolAutoscaling{Enabled: a.Enabled, MinNodeCount: a.MinNodeCount, MaxNodeCount: a.MaxNodeCount}
 		}
 
 		if r := body.Update.RemovedPodRanges; r != nil {
@@ -349,7 +349,7 @@ func (h *Handler) setNetworkPolicy(w http.ResponseWriter, r *http.Request, p *gk
 		return
 	}
 
-	np := gke.NetworkPolicy{}
+	np := gkedriver.NetworkPolicy{}
 	if body.NetworkPolicy != nil {
 		np = *body.NetworkPolicy
 	}
@@ -488,7 +488,7 @@ func (h *Handler) createNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.syncNodePoolMIG(p.project, np)
+	h.syncNodePoolMIG(r.Context(), p.project, np)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -527,7 +527,7 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	in := &gke.UpdateNodePoolInput{
+	in := &gkedriver.UpdateNodePoolInput{
 		NodeVersion:     body.NodeVersion,
 		MachineType:     body.MachineType,
 		ImageType:       body.ImageType,
@@ -573,7 +573,7 @@ func (h *Handler) deleteNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.removeNodePoolMIG(p.project, zones, p.location, p.name, p.subName)
+	h.removeNodePoolMIG(r.Context(), p.project, zones, p.location, p.name, p.subName)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -613,7 +613,7 @@ func (h *Handler) setNodePoolSize(w http.ResponseWriter, r *http.Request, p *gke
 	}
 
 	if np, gerr := h.gke.GetNodePool(r.Context(), p.location, p.name, p.subName); gerr == nil {
-		h.syncNodePoolMIG(p.project, np)
+		h.syncNodePoolMIG(r.Context(), p.project, np)
 	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))

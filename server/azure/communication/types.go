@@ -3,7 +3,7 @@ package communication
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
 )
 
 // communicationRequest is the ARM PUT/PATCH body. location, tags and identity
@@ -86,7 +86,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored resource onto its ARM wire representation.
-func toResponse(s *communication.Communication) communicationResponse {
+func toResponse(s *driver.Communication) communicationResponse {
 	return communicationResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -98,7 +98,7 @@ func toResponse(s *communication.Communication) communicationResponse {
 	}
 }
 
-func toPropertiesResponse(s *communication.Communication) propertiesResponse {
+func toPropertiesResponse(s *driver.Communication) propertiesResponse {
 	return propertiesResponse{
 		ProvisioningState:   s.ProvisioningState,
 		HostName:            s.HostName,
@@ -110,7 +110,7 @@ func toPropertiesResponse(s *communication.Communication) propertiesResponse {
 	}
 }
 
-func toKeysResponse(s *communication.Communication) keysResponse {
+func toKeysResponse(s *driver.Communication) keysResponse {
 	return keysResponse{
 		PrimaryKey:                s.PrimaryKey,
 		SecondaryKey:              s.SecondaryKey,
@@ -119,7 +119,7 @@ func toKeysResponse(s *communication.Communication) keysResponse {
 	}
 }
 
-func toIdentityResponse(in *communication.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -138,17 +138,17 @@ func toIdentityResponse(in *communication.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *communication.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &communication.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]communication.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = communication.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

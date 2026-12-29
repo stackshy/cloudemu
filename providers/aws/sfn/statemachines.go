@@ -8,7 +8,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
@@ -41,12 +40,25 @@ func (m *Mock) getSM(arn string) (*smData, error) {
 	return sd, nil
 }
 
+// editSM applies fn to a copy of the state machine arn and stores it when fn
+// succeeds.
+func (m *Mock) editSM(arn string, fn func(*driver.StateMachine) error) error {
+	found, err := m.machines.Mutate(arn, func(p **smData) error {
+		return fn(&(*p).sm)
+	})
+	if !found {
+		return smNotFound(arn)
+	}
+
+	return err
+}
+
 // CreateStateMachine registers a new state machine. State machine names are
 // unique per account/region, so a duplicate name is StateMachineAlreadyExists.
 //
 //nolint:gocritic // in is a value to satisfy the driver.SFN interface signature.
 func (m *Mock) CreateStateMachine(
-	ctx context.Context, in driver.CreateStateMachineInput,
+	_ context.Context, in driver.CreateStateMachineInput,
 ) (arn, versionArn string, created time.Time, err error) {
 	if in.Name == "" {
 		return "", "", time.Time{}, invalidName("state machine name is required")
@@ -71,7 +83,7 @@ func (m *Mock) CreateStateMachine(
 		smType = driver.TypeStandard
 	}
 
-	arn = m.smARN(regionctx.RegionOr(ctx, m.opts.Region), in.Name)
+	arn = m.smARN(m.opts.Region, in.Name)
 	now := m.now()
 	sm := driver.StateMachine{
 		ARN: arn, Name: in.Name, Definition: in.Definition, RoleArn: in.RoleArn,
@@ -109,9 +121,6 @@ func (m *Mock) reconcileExisting(
 		return "", "", time.Time{}, smAlreadyExists(want.Name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	same := sd.sm.Definition == want.Definition &&
 		sd.sm.Type == want.Type &&
 		sd.sm.LoggingConfigJSON == want.LoggingConfigJSON &&
@@ -124,29 +133,32 @@ func (m *Mock) reconcileExisting(
 	return sd.sm.ARN, sd.sm.LatestVersionArn, sd.sm.CreationDate, nil
 }
 
-// publishLocked appends a new version to sm and returns its ARN. Callers must
-// hold exclusive access to sm (it is only ever called on a not-yet-stored value
-// or under the smData lock).
+// publishLocked appends a new version to sm and returns its ARN. sm is a
+// not-yet-stored value or a private copy inside a store write.
 func publishLocked(sm *driver.StateMachine, description string, now time.Time) string {
 	version := int64(len(sm.PublishedVersions) + 1)
 	versionArn := sm.ARN + ":" + strconv.FormatInt(version, 10)
 	sm.PublishedVersions = append(sm.PublishedVersions, driver.Version{
 		ARN: versionArn, Description: description, Definition: sm.Definition,
 		RoleArn: sm.RoleArn, RevisionID: sm.RevisionID, CreationDate: now,
+		LoggingConfigJSON: sm.LoggingConfigJSON, TracingConfigJSON: sm.TracingConfigJSON, EncryptionCfgJSON: sm.EncryptionCfgJSON,
 	})
 	sm.LatestVersionArn = versionArn
 
 	return versionArn
 }
 
+// DescribeStateMachine describes a state machine, or the version a version ARN
+// names.
 func (m *Mock) DescribeStateMachine(_ context.Context, arn string) (*driver.StateMachine, error) {
+	if smArn, ok := splitVersionARN(arn); ok {
+		return m.describeVersion(smArn, arn)
+	}
+
 	sd, err := m.getSM(arn)
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	out := copySM(&sd.sm)
 
@@ -167,8 +179,7 @@ func hasUpdatableField(in driver.UpdateStateMachineInput) bool {
 func (m *Mock) UpdateStateMachine(
 	_ context.Context, in driver.UpdateStateMachineInput,
 ) (*driver.UpdateStateMachineResult, error) {
-	sd, err := m.getSM(in.ARN)
-	if err != nil {
+	if _, err := m.getSM(in.ARN); err != nil {
 		return nil, err
 	}
 
@@ -188,24 +199,28 @@ func (m *Mock) UpdateStateMachine(
 		}
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	applyStateMachineUpdate(&sd.sm, in)
-
 	now := m.now()
-	sd.sm.RevisionID = idgen.GenerateID("")
+	res := &driver.UpdateStateMachineResult{UpdateDate: now, RevisionID: idgen.GenerateID("")}
 
-	res := &driver.UpdateStateMachineResult{UpdateDate: now, RevisionID: sd.sm.RevisionID}
-	if in.Publish {
-		res.StateMachineVersionArn = publishLocked(&sd.sm, in.VersionDesc, now)
+	err := m.editSM(in.ARN, func(sm *driver.StateMachine) error {
+		applyStateMachineUpdate(sm, in)
+		sm.RevisionID = res.RevisionID
+
+		if in.Publish {
+			res.StateMachineVersionArn = publishLocked(sm, in.VersionDesc, now)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return res, nil
 }
 
 // applyStateMachineUpdate copies each supplied (non-empty) UpdateStateMachine
-// field onto the stored state machine. The caller holds sm's write lock.
+// field onto sm, a private copy of the stored state machine.
 //
 //nolint:gocritic // in is a value to satisfy the driver.SFN interface signature.
 func applyStateMachineUpdate(sm *driver.StateMachine, in driver.UpdateStateMachineInput) {
@@ -251,9 +266,7 @@ func (m *Mock) ListStateMachines(_ context.Context) ([]driver.StateMachine, erro
 	out := make([]driver.StateMachine, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		out = append(out, copySM(&sd.sm))
-		sd.mu.RUnlock()
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {

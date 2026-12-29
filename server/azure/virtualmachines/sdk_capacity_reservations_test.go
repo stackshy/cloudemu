@@ -7,6 +7,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func putReservation(
@@ -33,8 +35,8 @@ func TestSDKCapacityReservationLifecycle(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	groups, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, fakeCred{}, opts)
-	reservations, _ := armcompute.NewCapacityReservationsClient(ppgSub, fakeCred{}, opts)
+	groups, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	reservations, _ := armcompute.NewCapacityReservationsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	created, err := groups.CreateOrUpdate(ctx, "rg-1", "crg-1", armcompute.CapacityReservationGroup{
 		Location: to.Ptr("eastus"), Zones: []*string{to.Ptr("1"), to.Ptr("2")},
@@ -100,8 +102,8 @@ func TestSDKCapacityReservationErrors(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	groups, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, fakeCred{}, opts)
-	reservations, _ := armcompute.NewCapacityReservationsClient(ppgSub, fakeCred{}, opts)
+	groups, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	reservations, _ := armcompute.NewCapacityReservationsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	_, err := putReservation(ctx, reservations, "missing", "cr-1", 1)
 	wantARMError(t, err, http.StatusNotFound, "ParentResourceNotFound")

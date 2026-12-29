@@ -1,11 +1,14 @@
 package vault
 
 import (
+	"context"
 	"maps"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Key protection modes.
@@ -30,59 +33,11 @@ var keyLengths = map[string][]int{
 	AlgorithmECDSA: {32, 48, 66},
 }
 
-// KeyShape is the algorithm and size of a master encryption key.
-type KeyShape struct {
-	Algorithm string
-	Length    int
-	// CurveID names the curve an ECDSA key uses; empty for AES and RSA.
-	CurveID string
-}
-
-// KeySpec describes a master encryption key to create.
-type KeySpec struct {
-	CompartmentID string
-	VaultID       string
-	DisplayName   string
-	Shape         KeyShape
-	// ProtectionMode is HSM or SOFTWARE; empty means HSM, OCI's default.
-	ProtectionMode string
-	FreeformTags   map[string]string
-}
-
-// KeyInfo describes a master encryption key.
-type KeyInfo struct {
-	ID                string
-	CompartmentID     string
-	VaultID           string
-	DisplayName       string
-	Shape             KeyShape
-	ProtectionMode    string
-	LifecycleState    string
-	CurrentKeyVersion string
-	TimeCreated       string
-	TimeOfDeletion    string
-	Etag              string
-	FreeformTags      map[string]string
-}
-
-// KeyVersionInfo describes one version of a master encryption key. Rotating a
-// key is creating a new version of it.
-type KeyVersionInfo struct {
-	ID             string
-	KeyID          string
-	VaultID        string
-	CompartmentID  string
-	LifecycleState string
-	TimeCreated    string
-	TimeOfDeletion string
-	Etag           string
-}
-
 type keyData struct {
 	ID             string
 	VaultID        string
 	DisplayName    string
-	Shape          KeyShape
+	Shape          driver.OCIKeyShape
 	ProtectionMode string
 	LifecycleState string
 	TimeCreated    string
@@ -108,14 +63,27 @@ type keyVersionData struct {
 	Etag           string
 	Scope          scope.Scope
 	// Material is the key itself: raw bytes for AES, PKCS#8 DER for RSA and
-	// ECDSA. It is persisted but never reported, never changes once set, and is
-	// nil only for a version from an older snapshot that no crypto used yet.
+	// ECDSA. It is persisted but never reported and never changes once set.
 	Material []byte
 }
 
 // CreateKey creates a master encryption key in a vault, along with its first
 // key version.
-func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateKey(_ context.Context, spec *driver.OCIKeySpec) (*driver.OCIKeyInfo, error) {
+	if err := checkSupported(spec.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if spec.Shape == (driver.OCIKeyShape{}) {
+		return nil, required("keyShape")
+	}
+
 	m.mu.RLock()
 	_, err := m.checkKeySpecLocked(spec)
 	m.mu.RUnlock()
@@ -147,7 +115,7 @@ func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
 
 // checkKeySpecLocked validates a key to create, fills in the vault when spec
 // names none, and returns the protection mode the key is stored under.
-func (m *Mock) checkKeySpecLocked(spec *KeySpec) (string, error) {
+func (m *Mock) checkKeySpecLocked(spec *driver.OCIKeySpec) (string, error) {
 	if spec.DisplayName == "" {
 		return "", cerrors.New(cerrors.InvalidArgument, "displayName is required")
 	}
@@ -175,7 +143,7 @@ func (m *Mock) checkKeySpecLocked(spec *KeySpec) (string, error) {
 
 // newKeyLocked stores a key built from spec and mints its first version, which
 // holds material.
-func (m *Mock) newKeyLocked(spec *KeySpec, mode string, material []byte) *keyData {
+func (m *Mock) newKeyLocked(spec *driver.OCIKeySpec, mode string, material []byte) *keyData {
 	id := m.newOCID(typeKey)
 	k := &keyData{
 		ID:             id,
@@ -190,13 +158,13 @@ func (m *Mock) newKeyLocked(spec *KeySpec, mode string, material []byte) *keyDat
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
 
-	m.keys.Set(id, k)
 	k.CurrentVersion = m.newKeyVersionLocked(k, material).ID
+	m.keys.Set(id, k)
 
 	return k
 }
 
-// newKeyVersionLocked mints a key version and points the key at it.
+// newKeyVersionLocked mints a version of k. The caller points the key at it.
 func (m *Mock) newKeyVersionLocked(k *keyData, material []byte) *keyVersionData {
 	kv := &keyVersionData{
 		ID:          m.newOCID(typeKeyVersion),
@@ -214,7 +182,7 @@ func (m *Mock) newKeyVersionLocked(k *keyData, material []byte) *keyVersionData 
 }
 
 // GetKey returns a key by OCID.
-func (m *Mock) GetKey(id string) (*KeyInfo, error) {
+func (m *Mock) GetKey(_ context.Context, id string) (*driver.OCIKeyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -229,7 +197,7 @@ func (m *Mock) GetKey(id string) (*KeyInfo, error) {
 }
 
 // ListKeys returns the keys of one vault in a compartment, ordered by OCID.
-func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
+func (m *Mock) ListKeys(_ context.Context, compartmentID, vaultID string) ([]driver.OCIKeyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -245,7 +213,7 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 	}
 
 	filter := scope.Scope{Compartment: compartmentID}
-	out := make([]KeyInfo, 0, m.keys.Len())
+	out := make([]driver.OCIKeyInfo, 0, m.keys.Len())
 
 	for _, k := range m.keys.SortedValues() {
 		if !k.Scope.Matches(filter) || k.VaultID != vaultID {
@@ -262,7 +230,17 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 // UpdateKey, the key must be ENABLED. An update that changes nothing is also
 // accepted on a DISABLED key, and leaves it as it is: Terraform's oracle/oci
 // provider sends UpdateKey before EnableKey even when only the state changes.
-func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) UpdateKey(_ context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIKeyInfo, error) {
+	if err := checkSupported(upd.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if upd.KeyShape != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, "keyShape cannot be changed after a key is created")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -271,7 +249,7 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	if m.keyStateLocked(k) == StateDisabled && !upd.changesKey(k) {
+	if m.keyStateLocked(k) == StateDisabled && !changesKey(&upd, k) {
 		info := m.toKeyInfo(k)
 
 		return &info, nil
@@ -281,30 +259,44 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	if upd.DisplayName != nil {
-		k.DisplayName = *upd.DisplayName
-	}
+	return m.changeKeyLocked(id, func(k *keyData) {
+		if upd.DisplayName != nil {
+			k.DisplayName = *upd.DisplayName
+		}
 
-	if upd.FreeformTags != nil {
-		k.FreeformTags = copyTags(upd.FreeformTags)
-	}
+		if upd.FreeformTags != nil {
+			k.FreeformTags = copyTags(upd.FreeformTags)
+		}
+	}), nil
+}
 
-	k.Etag = newEtag()
+// changeKeyLocked edits the key stored under id, gives it a new etag and
+// returns it. Callers hold mu and have found the key.
+func (m *Mock) changeKeyLocked(id string, fn func(*keyData)) *driver.OCIKeyInfo {
+	var info driver.OCIKeyInfo
 
-	info := m.toKeyInfo(k)
+	m.keys.Update(id, func(k *keyData) *keyData {
+		fn(k)
+		k.Etag = newEtag()
+		info = m.toKeyInfo(k)
 
-	return &info, nil
+		return k
+	})
+
+	return &info
 }
 
 // changesKey reports whether the update would alter the key.
-func (upd *Update) changesKey(k *keyData) bool {
+func changesKey(upd *driver.OCIVaultUpdate, k *keyData) bool {
 	return (upd.DisplayName != nil && *upd.DisplayName != k.DisplayName) ||
 		(upd.FreeformTags != nil && !maps.Equal(upd.FreeformTags, k.FreeformTags))
 }
 
 // ScheduleKeyDeletion marks a key for deletion at the given time, which must
 // fall between 7 and 30 days out.
-func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleKeyDeletion(_ context.Context, id, at, ifMatch string) (*driver.OCIKeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -322,16 +314,14 @@ func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	m.markKeyPendingLocked(k, when, false)
-
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.markKeyPendingLocked(id, when, false), nil
 }
 
 // CancelKeyDeletion returns a key scheduled for deletion to the state it was
 // in before, ENABLED or DISABLED.
-func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelKeyDeletion(_ context.Context, id, ifMatch string) (*driver.OCIKeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -344,16 +334,19 @@ func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is not scheduled for deletion", id)
 	}
 
-	restoreKey(k)
-
-	info := m.toKeyInfo(k)
-
-	return &info, nil
+	return m.changeKeyLocked(id, restoreKey), nil
 }
 
 // ChangeKeyCompartment moves a key to another compartment and returns the
 // key's new etag.
-func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, error) {
+//
+//cloudemu:operation workrequest
+//nolint:dupl // keys and vaults move alike but are records of different types.
+func (m *Mock) ChangeKeyCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -362,12 +355,18 @@ func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, 
 		return "", err
 	}
 
-	return moveCompartment(&k.Scope, &k.Etag, compartmentID, ifMatch)
+	if err := checkEtag(k.Etag, ifMatch); err != nil {
+		return "", err
+	}
+
+	return m.changeKeyLocked(id, func(k *keyData) { k.Scope = scope.Scope{Compartment: compartmentID} }).Etag, nil
 }
 
 // CreateKeyVersion rotates a key: it mints a new version and makes it the
 // key's current one. Earlier versions stay readable, as in real OCI.
-func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateKeyVersion(_ context.Context, keyID string) (*driver.OCIKeyVersionInfo, error) {
 	shape, err := m.rotatableShape(keyID)
 	if err != nil {
 		return nil, err
@@ -387,8 +386,7 @@ func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
 	}
 
 	kv := m.newKeyVersionLocked(k, material)
-	k.CurrentVersion = kv.ID
-	k.Etag = newEtag()
+	m.changeKeyLocked(keyID, func(k *keyData) { k.CurrentVersion = kv.ID })
 
 	info := toKeyVersionInfo(kv)
 
@@ -397,20 +395,20 @@ func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
 
 // rotatableShape is the shape of a key about to be rotated, which must be
 // ENABLED.
-func (m *Mock) rotatableShape(keyID string) (KeyShape, error) {
+func (m *Mock) rotatableShape(keyID string) (driver.OCIKeyShape, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	k, err := m.requireEnabledKeyLocked(keyID)
 	if err != nil {
-		return KeyShape{}, err
+		return driver.OCIKeyShape{}, err
 	}
 
 	return k.Shape, nil
 }
 
 // GetKeyVersion returns one version of a key.
-func (m *Mock) GetKeyVersion(keyID, versionID string) (*KeyVersionInfo, error) {
+func (m *Mock) GetKeyVersion(_ context.Context, keyID, versionID string) (*driver.OCIKeyVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -430,7 +428,7 @@ func (m *Mock) GetKeyVersion(keyID, versionID string) (*KeyVersionInfo, error) {
 
 // ListKeyVersions returns every version of a key, oldest first. Real OCI takes
 // no compartmentId here — the key already names one.
-func (m *Mock) ListKeyVersions(keyID string) ([]KeyVersionInfo, error) {
+func (m *Mock) ListKeyVersions(_ context.Context, keyID string) ([]driver.OCIKeyVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -438,7 +436,7 @@ func (m *Mock) ListKeyVersions(keyID string) ([]KeyVersionInfo, error) {
 		return nil, err
 	}
 
-	out := make([]KeyVersionInfo, 0, m.keyVersions.Len())
+	out := make([]driver.OCIKeyVersionInfo, 0, m.keyVersions.Len())
 
 	for _, kv := range m.keyVersions.SortedValues() {
 		if kv.KeyID != keyID {
@@ -468,6 +466,21 @@ func (m *Mock) enabledKeyLocked(keyID, vaultID string) error {
 	return err
 }
 
+// KeyVaultID returns the vault that holds a key.
+//
+//cloudemu:nointercept a routing lookup before the intercepted crypto call; no OCI operation
+func (m *Mock) KeyVaultID(_ context.Context, id string) (string, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	k, err := m.keyLocked(id)
+	if err != nil {
+		return "", false
+	}
+
+	return k.VaultID, true
+}
+
 // keyLocked reads a key, reporting OCI's not-found for an unknown OCID.
 func (m *Mock) keyLocked(id string) (*keyData, error) {
 	k, ok := m.keys.Get(id)
@@ -492,7 +505,7 @@ func protectionMode(mode string) (string, error) {
 }
 
 // validateShape checks a key's algorithm, length and curve.
-func validateShape(shape KeyShape) error {
+func validateShape(shape driver.OCIKeyShape) error {
 	lengths, ok := keyLengths[shape.Algorithm]
 	if !ok {
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -521,8 +534,8 @@ func validateShape(shape KeyShape) error {
 	return nil
 }
 
-func (m *Mock) toKeyInfo(k *keyData) KeyInfo {
-	return KeyInfo{
+func (m *Mock) toKeyInfo(k *keyData) driver.OCIKeyInfo {
+	return driver.OCIKeyInfo{
 		ID:                k.ID,
 		CompartmentID:     k.Scope.Compartment,
 		VaultID:           k.VaultID,
@@ -538,13 +551,13 @@ func (m *Mock) toKeyInfo(k *keyData) KeyInfo {
 	}
 }
 
-func toKeyVersionInfo(kv *keyVersionData) KeyVersionInfo {
+func toKeyVersionInfo(kv *keyVersionData) driver.OCIKeyVersionInfo {
 	state := StateEnabled
 	if kv.TimeOfDeletion != "" {
 		state = StatePendingDeletion
 	}
 
-	return KeyVersionInfo{
+	return driver.OCIKeyVersionInfo{
 		ID:             kv.ID,
 		KeyID:          kv.KeyID,
 		VaultID:        kv.VaultID,

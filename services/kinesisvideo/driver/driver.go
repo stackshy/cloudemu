@@ -160,6 +160,8 @@ type ChannelRef struct {
 
 // KinesisVideo is the Amazon Kinesis Video Streams control-plane surface:
 // streams, signaling channels, and their resource tags.
+//
+//cloudemu:primary
 type KinesisVideo interface {
 	CreateStream(ctx context.Context, in *CreateStreamInput) (*StreamInfo, error)
 	DescribeStream(ctx context.Context, ref StreamRef) (*StreamInfo, error)

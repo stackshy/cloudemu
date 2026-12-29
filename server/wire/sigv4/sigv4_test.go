@@ -12,6 +12,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
 
@@ -83,8 +84,8 @@ func TestVerifyWrongSecret(t *testing.T) {
 	signReq(t, r, body, "iam")
 
 	_, aerr := Verify(r, body, lookupOK("secret-different"), config.RealClock{})
-	if aerr == nil || aerr.Code != "SignatureDoesNotMatch" || aerr.HTTPStatus != http.StatusForbidden {
-		t.Fatalf("want SignatureDoesNotMatch/403, got %v", aerr)
+	if aerr == nil || cerrors.ReasonOf(aerr) != "SignatureDoesNotMatch" {
+		t.Fatalf("want SignatureDoesNotMatch, got %v", aerr)
 	}
 }
 
@@ -95,7 +96,7 @@ func TestVerifyUnknownKey(t *testing.T) {
 
 	lookup := func(string) (string, authctx.Principal, bool) { return "", authctx.Principal{}, false }
 	_, aerr := Verify(r, body, lookup, config.RealClock{})
-	if aerr == nil || aerr.Code != "InvalidClientTokenId" {
+	if aerr == nil || cerrors.ReasonOf(aerr) != "InvalidClientTokenId" {
 		t.Fatalf("want InvalidClientTokenId, got %v", aerr)
 	}
 }
@@ -104,7 +105,7 @@ func TestVerifyMissingAuth(t *testing.T) {
 	r, _ := http.NewRequest(http.MethodPost, "http://example.local/", nil)
 
 	_, aerr := Verify(r, nil, lookupOK(testSecret), config.RealClock{})
-	if aerr == nil || aerr.Code != "MissingAuthenticationToken" {
+	if aerr == nil || cerrors.ReasonOf(aerr) != "MissingAuthenticationToken" {
 		t.Fatalf("want MissingAuthenticationToken, got %v", aerr)
 	}
 }
@@ -116,8 +117,69 @@ func TestVerifyMalformedCredential(t *testing.T) {
 	r.Header.Set("X-Amz-Date", "20260101T000000Z")
 
 	_, aerr := Verify(r, nil, lookupOK(testSecret), config.RealClock{})
-	if aerr == nil || aerr.Code != "IncompleteSignature" {
+	if aerr == nil || cerrors.ReasonOf(aerr) != "IncompleteSignature" {
 		t.Fatalf("want IncompleteSignature, got %v", aerr)
+	}
+}
+
+// TestErrorReasons: every refusal carries the code and the reason the codecs
+// map to the answer of their protocol.
+func TestErrorReasons(t *testing.T) {
+	now := time.Now()
+	sign := func(edit func(*http.Request)) *http.Request {
+		r, _ := http.NewRequest(http.MethodPost, "http://example.local/", strings.NewReader("x"))
+		signReq(t, r, []byte("x"), "iam")
+
+		if edit != nil {
+			edit(r)
+		}
+
+		return r
+	}
+	known, unknown := lookupOK(testSecret), func(string) (string, authctx.Principal, bool) { return "", authctx.Principal{}, false }
+
+	for _, tt := range []struct {
+		name   string
+		req    *http.Request
+		body   string
+		lookup LookupFunc
+		clock  config.Clock
+		code   cerrors.Code
+		reason string
+	}{
+		{
+			"no signature", sign(func(r *http.Request) { r.Header.Del("Authorization") }), "x", known, config.NewFakeClock(now),
+			cerrors.Unauthenticated, ReasonMissingToken,
+		},
+		{"unknown key", sign(nil), "x", unknown, config.NewFakeClock(now), cerrors.Unauthenticated, ReasonUnknownKey},
+		{"wrong secret", sign(nil), "x", lookupOK("other"), config.NewFakeClock(now), cerrors.Unauthenticated, ReasonBadSignature},
+		{
+			"half a header", sign(func(r *http.Request) { r.Header.Set("Authorization", algorithm+" Credential=AKIA") }), "x", known,
+			config.NewFakeClock(now), cerrors.Unauthenticated, ReasonIncomplete,
+		},
+		{
+			"clock skew", sign(nil), "x", known, config.NewFakeClock(now.Add(time.Hour)),
+			cerrors.Unauthenticated, ReasonTimeSkewed,
+		},
+		{
+			"past presigned URL", presignWith(t, "60", false, now), "", known, config.NewFakeClock(now.Add(time.Hour)),
+			cerrors.Unauthenticated, ReasonRequestExpired,
+		},
+		{
+			"presigned URL without X-Amz-Expires", presignWith(t, "", true, now), "", known, config.NewFakeClock(now),
+			cerrors.InvalidArgument, ReasonBadQueryParams,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Verify(tt.req, []byte(tt.body), tt.lookup, tt.clock)
+			if cerrors.GetCode(err) != tt.code || cerrors.ReasonOf(err) != tt.reason {
+				t.Errorf("Verify: %v (reason %q), want %s with reason %s", err, cerrors.ReasonOf(err), tt.code, tt.reason)
+			}
+		})
+	}
+
+	if err := ErrExpiredToken(); cerrors.GetCode(err) != cerrors.Unauthenticated || cerrors.ReasonOf(err) != "ExpiredToken" {
+		t.Errorf("ErrExpiredToken = %v (reason %q)", err, cerrors.ReasonOf(err))
 	}
 }
 

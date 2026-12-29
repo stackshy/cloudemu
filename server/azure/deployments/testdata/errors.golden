@@ -1,0 +1,133 @@
+[pairs]
+## azurearm.WriteError 400 InvalidRequestContent
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidRequestContent",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 DeploymentNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DeploymentNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 DeploymentOperationNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DeploymentOperationNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 InvalidResourceType
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceType",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 DeploymentCannotBeCancelled
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DeploymentCannotBeCancelled",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 500 InternalServerError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InternalServerError",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "DeploymentNotFound",
+    "message": "Deployment '' could not be found."
+  }
+}
+

@@ -417,7 +417,7 @@ func pageWindow(pageNumber, pageSize int32, n int) (start, end int, err error) {
 // text with a simple term-frequency ranking (no semantic ranking); FAQ and
 // suggested-answer result types are not produced, so a result type filter of
 // QUESTION_ANSWER or ANSWER returns nothing.
-func (m *Mock) Query(_ context.Context, in *driver.QueryInput) (*driver.QueryOutput, error) {
+func (m *Mock) Query(ctx context.Context, in *driver.QueryInput) (*driver.QueryOutput, error) {
 	if err := validateQuery(in); err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func (m *Mock) Query(_ context.Context, in *driver.QueryInput) (*driver.QueryOut
 		out.FeaturedResultsItems = featured
 	}
 
-	m.recordQueryMetrics(in.IndexID)
+	m.recordQueryMetrics(ctx, in.IndexID)
 	m.logQuery(in.IndexID, in.QueryText, len(matches))
 
 	return out, nil
@@ -725,7 +725,7 @@ func buildFacet(matches []match, f driver.Facet) driver.FacetResult {
 // query: each document's text is cut into passages of up to 200 tokens and each
 // passage that contains a query term is returned. Documents come best first
 // and a document's passages follow in text order. QueryText is required.
-func (m *Mock) Retrieve(_ context.Context, in *driver.RetrieveInput) (*driver.RetrieveOutput, error) {
+func (m *Mock) Retrieve(ctx context.Context, in *driver.RetrieveInput) (*driver.RetrieveOutput, error) {
 	if err := validateIndexID(in.IndexID); err != nil {
 		return nil, err
 	}
@@ -770,7 +770,7 @@ func (m *Mock) Retrieve(_ context.Context, in *driver.RetrieveInput) (*driver.Re
 		return nil, err
 	}
 
-	m.recordQueryMetrics(in.IndexID)
+	m.recordQueryMetrics(ctx, in.IndexID)
 
 	return &driver.RetrieveOutput{QueryID: queryID, Items: items[start:end]}, nil
 }

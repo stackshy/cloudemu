@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -79,7 +80,7 @@ func TestEventsRebootNamedNodes(t *testing.T) {
 	assert.Equal(t, []string{"Cache node 0002 shutdown", "Cache node 0002 restarted"}, got[len(got)-2:])
 
 	_, err = m.RebootCache(ctx, "mc", "0004")
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 	assert.Len(t, eventMessages(t, m, sourceCacheCluster, "mc"), len(got))
 
 	// A repeated id reboots the node once.
@@ -107,7 +108,7 @@ func TestEventsMemcachedRemoveNamedNodes(t *testing.T) {
 	}
 	for _, cfg := range bad {
 		_, err = m.ModifyCache(ctx, cfg)
-		assert.Equal(t, FaultInvalidParameterValue, faultCode(err), "%+v", cfg)
+		assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err), "%+v", cfg)
 	}
 
 	info, err := m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "mc", NumCacheNodes: 1, CacheNodeIDsToRemove: []string{"0001", "0003"}})
@@ -120,7 +121,7 @@ func TestEventsMemcachedRemoveNamedNodes(t *testing.T) {
 	assert.Equal(t, []string{"0002", "0003"}, info.CacheNodeIDs)
 
 	_, err = m.RebootCache(ctx, "mc", "0001")
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 
 	got := eventMessages(t, m, sourceCacheCluster, "mc")[4:]
 	assert.Equal(t, []string{

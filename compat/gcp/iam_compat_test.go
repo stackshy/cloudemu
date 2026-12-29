@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -18,7 +19,7 @@ import (
 // driver's Users and custom roles back its Roles, so operation names match the
 // portable driver in docs/coverage/coverage.json.
 func TestGCPIAMCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{IAM: provider.IAM})
 	ctx := context.Background()
 

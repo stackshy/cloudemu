@@ -15,10 +15,10 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 
 // testGateJobs are the jobs the "Test" gate reports on besides its shards.
 // The ruleset requires only Test, Real-user (Docker), Contrib (terraform),
-// Lint and Format (owner decision 22), so these fail the PR only through
+// Lint and Format, so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
-	return append([]string{buildJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
+	return append([]string{buildJobName, releaseJobName, raceJobName, checksJobName, compatJobName},
 		slices.Sorted(maps.Keys(contribGateJobs()))...)
 }
 
@@ -34,13 +34,22 @@ func contribGateJobs() map[string]string {
 	}
 }
 
+// codeGateJobs are the jobs of a gate that a change of only text or of single
+// services skips, each with the classifier output it skips on.
+func codeGateJobs() map[string]string {
+	return map[string]string{
+		buildJobName: "binary", releaseJobName: "release", raceJobName: "program", compatJobName: "compat",
+		realUserImageName: "image",
+	}
+}
+
 // ciGates maps each aggregating gate, the check a branch rule requires, to
 // the jobs it reports on. The first is its matrix job, whose condition names
 // the classifier output the gate's skip rule reads.
 func ciGates() map[string][]string {
 	return map[string][]string{
 		"Test":            append([]string{testLegName}, testGateJobs()...),
-		realUserGateName:  {realUserLegName},
+		realUserGateName:  {realUserLegName, realUserImageName},
 		terraformGateName: {terraformLegName},
 	}
 }
@@ -61,7 +70,7 @@ var classifierOutput = regexp.MustCompile(`needs\.changes\.outputs\.([a-z_]+)`)
 // output. The gate job runs on ${{ !cancelled() }}, needs the classifier and
 // every job of ciGates, reads only the classifier outputs its jobs skip on,
 // each other job runs always or skips only on its output (the legs' output,
-// or its contribGateJobs output), and no step of the gate has a condition or
+// or its contribGateJobs or codeGateJobs output), and no step of the gate has a condition or
 // continue-on-error.
 func TestGuardGatesFailClosed(t *testing.T) {
 	t.Parallel()
@@ -159,12 +168,13 @@ func checkGate(t *testing.T, wf ciWorkflow, gateName string) []string {
 }
 
 // jobOutputs maps each job id of a gate (ids, in ciGates order) to the
-// classifier output it skips on: its contribGateJobs output, or legsOutput.
+// classifier output it skips on: its contribGateJobs or codeGateJobs output, or
+// legsOutput.
 func jobOutputs(gateName string, ids []string, legsOutput string) map[string]string {
 	out := make(map[string]string, len(ids))
 
 	for i, name := range ciGates()[gateName] {
-		out[ids[i]] = cmp.Or(contribGateJobs()[name], legsOutput)
+		out[ids[i]] = cmp.Or(contribGateJobs()[name], codeGateJobs()[name], legsOutput)
 	}
 
 	return out
@@ -280,6 +290,28 @@ func TestGatesFailClosedCatches(t *testing.T) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = strings.Replace(st.Run, "exit 1", "exit 0", 1) })
 			})
 		}, "with realuser failure"},
+		"realuser-ignores-image": {realUserGateName, func(wf *ciWorkflow) {
+			editJob(wf, realUserGateName, func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = dropLines(st.Run, "passed image")
+				})
+			})
+		}, "with realuser-image failure"},
+		"image-skip-read-from-the-binary-legs": {realUserGateName, func(wf *ciWorkflow) {
+			editJob(wf, realUserGateName, func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.image }}"`,
+						`"${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.realuser }}"`, 1)
+				})
+			})
+		}, "with realuser-image skipped"},
+		"compat-skip-read-from-program": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Test", func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.changes.outputs.compat }}"`, `"$changes_program"`, 1)
+				})
+			})
+		}, "with compat skipped"},
 		"test-ends-true": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = strings.Replace(st.Run, "exit 1", "true", 1) })
@@ -313,7 +345,20 @@ func TestGatesFailClosedCatches(t *testing.T) {
 		}, "with race failure"},
 		"race-skips-on-push": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) { j.If = "${{ github.event_name == 'push' }}" })
-		}, "may skip only on needs.changes.outputs.root"},
+		}, "may skip only on needs.changes.outputs.program"},
+		"race-skip-read-from-root": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Test", func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.race.result }}" "$changes_program"`, `"${{ needs.race.result }}" "$changes_root"`, 1)
+				})
+			})
+		}, "with race skipped"},
+		"build-skips-when-a-leg-needs-it": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, buildJobName, func(j *ciJob) { j.If = "${{ !cancelled() && needs.changes.outputs.program != 'false' }}" })
+		}, "may skip only on needs.changes.outputs.binary"},
+		"tests-skip-on-text": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) { j.If = "${{ !cancelled() && needs.changes.outputs.program != 'false' }}" })
+		}, "reads needs.changes.outputs.root, which none of its jobs skips on"},
 		"test-ignores-contrib": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = dropLines(st.Run, "needs.contrib-realengine.result") })

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -31,12 +31,6 @@ const (
 	testRG  = "rg-1"
 	testSub = "sub-1"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient, *httptest.Server) {
 	t.Helper()
@@ -67,7 +61,7 @@ func newWorkspacesClient(t *testing.T) (*armoperationalinsights.WorkspacesClient
 		},
 	}
 
-	client, err := armoperationalinsights.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}

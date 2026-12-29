@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -35,9 +34,9 @@ func (a *App) serveTimeTravel(w http.ResponseWriter, r *http.Request) {
 	case len(seg) == 1:
 		a.serveTimeTravelByName(w, r, seg[0])
 	case len(seg) == 2 && seg[1] == "rewind":
-		serveTimeTravelAction(w, r, http.MethodPost, "rewind", func() error { return a.timetravel.Rewind(seg[0]) })
+		a.serveRewind(w, r, seg[0])
 	case len(seg) == 3 && seg[1] == "fork":
-		serveTimeTravelAction(w, r, http.MethodPost, "forked", func() error { return a.timetravel.Fork(seg[0], seg[2]) })
+		a.serveFork(w, r, seg[0], seg[2])
 	default:
 		writeNetErr(w, http.StatusNotFound, "unknown snapshot endpoint")
 	}
@@ -58,7 +57,7 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 	switch r.Method {
 	case http.MethodPost:
 		if err := a.timetravel.Save(name); err != nil {
-			writeNetErr(w, statusForError(err), err.Error())
+			admin.WriteStateError(w, adminErrors().Resolve(err), err)
 
 			return
 		}
@@ -66,7 +65,7 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 		writeNetJSON(w, map[string]string{"status": "saved", "name": name})
 	case http.MethodDelete:
 		if err := a.timetravel.Delete(name); err != nil {
-			writeNetErr(w, statusForError(err), err.Error())
+			writeNetErr(w, adminErrors().Resolve(err), err.Error())
 
 			return
 		}
@@ -77,34 +76,44 @@ func (a *App) serveTimeTravelByName(w http.ResponseWriter, r *http.Request, name
 	}
 }
 
-// serveTimeTravelAction runs a single mutating registry op (rewind/fork) guarded
-// by the required method, reporting status on success.
-func serveTimeTravelAction(w http.ResponseWriter, r *http.Request, method, status string, do func() error) {
-	if r.Method != method {
-		writeNetErr(w, http.StatusMethodNotAllowed, "this snapshot action requires "+method)
+// serveRewind replaces the live state with the snapshot name. It answers like
+// POST /_cloudemu/snapshot does.
+func (a *App) serveRewind(w http.ResponseWriter, r *http.Request, name string) {
+	if !requirePost(w, r) {
+		return
+	}
+
+	warnings, err := a.timetravel.Rewind(name)
+	if err != nil {
+		admin.WriteStateError(w, adminErrors().Resolve(err), err)
 
 		return
 	}
 
-	if err := do(); err != nil {
-		writeNetErr(w, statusForError(err), err.Error())
-
-		return
-	}
-
-	writeNetJSON(w, map[string]string{"status": status})
+	admin.WriteInstalled(w, "rewind", warnings)
 }
 
-// statusForError maps a registry error's canonical code to an HTTP status.
-func statusForError(err error) int {
-	switch {
-	case errors.IsNotFound(err):
-		return http.StatusNotFound
-	case errors.IsAlreadyExists(err):
-		return http.StatusConflict
-	case errors.IsInvalidArgument(err):
-		return http.StatusBadRequest
-	default:
-		return http.StatusInternalServerError
+func (a *App) serveFork(w http.ResponseWriter, r *http.Request, from, to string) {
+	if !requirePost(w, r) {
+		return
 	}
+
+	if err := a.timetravel.Fork(from, to); err != nil {
+		writeNetErr(w, adminErrors().Resolve(err), err.Error())
+
+		return
+	}
+
+	writeNetJSON(w, map[string]string{"status": "forked"})
+}
+
+// requirePost answers 405 and reports false when r is not a POST.
+func requirePost(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return true
+	}
+
+	writeNetErr(w, http.StatusMethodNotAllowed, "this snapshot action requires POST")
+
+	return false
 }

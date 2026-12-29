@@ -1,0 +1,19 @@
+[pairs]
+## gcprest.WriteError 501 notImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
+  }
+}
+

@@ -48,14 +48,20 @@ type Mock struct {
 	plans      *memstore.Store[driver.Plan]
 	selections *memstore.Store[driver.Selection]
 	opts       *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AWS Backup mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		vaults:     memstore.New[driver.Vault](),
-		plans:      memstore.New[driver.Plan](),
-		selections: memstore.New[driver.Selection](),
+		writes:     writes,
+		vaults:     memstore.New[driver.Vault](counted),
+		plans:      memstore.New[driver.Plan](counted),
+		selections: memstore.New[driver.Selection](counted),
 		opts:       opts,
 	}
 }

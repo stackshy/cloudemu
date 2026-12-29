@@ -53,9 +53,10 @@ func TestEnforceAuthRejectsInvalidSignature(t *testing.T) {
 
 		for _, tc := range cases {
 			status, body := unsignedPost(t, awsURL+tc.path, tc.host, tc.target)
-			gated := status == http.StatusForbidden && strings.Contains(body, "MissingAuthenticationToken")
+			gated := strings.Contains(body, "MissingAuthenticationToken")
 
-			if gated != tc.wantGate {
+			// A JSON-RPC service refuses with 400, not 403.
+			if gated != tc.wantGate || (gated && status != http.StatusBadRequest) {
 				t.Fatalf("%s: status %d body %s, gate rejection = %v, want %v", tc.name, status, body, gated, tc.wantGate)
 			}
 		}

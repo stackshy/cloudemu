@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
@@ -115,7 +117,7 @@ func TestBranchRuleLifecycleEtagMaskValidateOnly(t *testing.T) {
 	// Stale etag -> sentinel.
 	_, _, err = m.PatchBranchRule(ctx, ruleCfg("r1", "b", rawJSON(map[string]string{"disabled": "true", "etag": `"stale"`})),
 		[]string{"disabled"}, false)
-	if !errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
+	if !errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) || cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale etag err = %v", err)
 	}
 
@@ -205,7 +207,7 @@ func TestBranchRuleListScopingAndCascade(t *testing.T) {
 	}
 }
 
-func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
+func TestBranchRuleSnapshotRestore(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 	seedRepo(t, m, "r1")
@@ -214,7 +216,7 @@ func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,21 +229,6 @@ func TestBranchRuleSnapshotAndLegacyRestore(t *testing.T) {
 	got, err := restored.GetBranchRule(ctx, tp, tl, "r1", "a")
 	if err != nil || string(got.Fields["disabled"]) != "true" {
 		t.Fatalf("restored rule = %+v, %v", got, err)
-	}
-
-	// An old snapshot has no branchRules key.
-	var snap map[string]json.RawMessage
-	_ = json.Unmarshal(blob, &snap)
-	delete(snap, "branchRules")
-	old, _ := json.Marshal(snap)
-
-	legacy := newMock(t)
-	if err := legacy.Restore(ctx, old); err != nil {
-		t.Fatalf("legacy restore: %v", err)
-	}
-
-	if l, err := legacy.ListBranchRules(ctx, tp, tl, "r1"); err != nil || len(l) != 0 {
-		t.Fatalf("legacy list = %d, %v", len(l), err)
 	}
 }
 

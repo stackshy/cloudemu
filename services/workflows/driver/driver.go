@@ -70,6 +70,8 @@ type Operation struct {
 }
 
 // Workflows is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Workflows interface {
 	CreateWorkflow(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetWorkflow(ctx context.Context, project, location, id string) (*Resource, error)

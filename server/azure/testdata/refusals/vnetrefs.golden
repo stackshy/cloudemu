@@ -1,0 +1,140 @@
+== setup network a
+201
+== setup network b
+201
+== setup network c
+201
+== peering without a remote network
+400 application/json
+{"error":{"code":"InvalidParameter","message":"remoteVirtualNetwork is required"}}
+== peering with an empty remote id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"remoteVirtualNetwork is required"}}
+== peering with a broken remote id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed remoteVirtualNetwork id"}}
+== peering with a remote id of another type
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed remoteVirtualNetwork id"}}
+== peering to a missing network
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtualNetwork ghost not found"}}
+== peering to itself
+400 application/json
+{"error":{"code":"InvalidParameter","message":"a virtual network cannot peer with itself"}}
+== peering with an overlap
+400 application/json
+{"error":{"code":"VnetAddressSpacesOverlap","message":"Cannot create or update peering /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p. Virtual networks /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a and /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/c cannot be peered because their address spaces overlap. Overlapping address prefixes: 10.0.0.0/16"}}
+== get a missing peering
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtual network peering p not found"}}
+== delete a missing peering
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"virtual network peering \"p\" not found"}}
+== setup first side
+201
+== first side is initiated
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p","name":"p","etag":"W/\"3c4204e6-d677-3b7a-7171-67f2e69e7e56\"","properties":{"provisioningState":"Succeeded","peeringState":"Initiated","remoteVirtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/b"},"remoteAddressSpace":{"addressPrefixes":["10.1.0.0/16"]},"allowVirtualNetworkAccess":true,"allowForwardedTraffic":false,"allowGatewayTransit":false,"useRemoteGateways":false}}
+== setup second side
+201
+== first side is connected
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a/virtualNetworkPeerings/p","name":"p","etag":"W/\"3c4204e6-d677-3b7a-7171-67f2e69e7e56\"","properties":{"provisioningState":"Succeeded","peeringState":"Connected","remoteVirtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/b"},"remoteAddressSpace":{"addressPrefixes":["10.1.0.0/16"]},"allowVirtualNetworkAccess":true,"allowForwardedTraffic":false,"allowGatewayTransit":false,"useRemoteGateways":false}}
+== second side is connected
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/b/virtualNetworkPeerings/q","name":"q","etag":"W/\"7345e5a5-1c49-8805-0b11-b4a4da182937\"","properties":{"provisioningState":"Succeeded","peeringState":"Connected","remoteVirtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/RG/providers/Microsoft.Network/virtualNetworks/a"},"remoteAddressSpace":{"addressPrefixes":["10.0.0.0/16"]},"allowVirtualNetworkAccess":true,"allowForwardedTraffic":false,"allowGatewayTransit":false,"useRemoteGateways":false}}
+== setup delete the first side
+202
+== second side is disconnected
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/b/virtualNetworkPeerings/q","name":"q","etag":"W/\"7345e5a5-1c49-8805-0b11-b4a4da182937\"","properties":{"provisioningState":"Succeeded","peeringState":"Disconnected","remoteVirtualNetwork":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/RG/providers/Microsoft.Network/virtualNetworks/a"},"remoteAddressSpace":{"addressPrefixes":["10.0.0.0/16"]},"allowVirtualNetworkAccess":true,"allowForwardedTraffic":false,"allowGatewayTransit":false,"useRemoteGateways":false}}
+== standard address with dynamic allocation
+400 application/json
+{"error":{"code":"StandardSkuPublicIPAddressesCannotBeDynamic","message":"Standard sku publicIp /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/bad must have AllocationMethod set to Static."}}
+== standard address with dynamic allocation, lower case
+400 application/json
+{"error":{"code":"StandardSkuPublicIPAddressesCannotBeDynamic","message":"Standard sku publicIp /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/bad must have AllocationMethod set to Static."}}
+== setup a dynamic address without a sku
+201
+== setup address one
+201
+== an existing address becomes dynamic
+400 application/json
+{"error":{"code":"StandardSkuPublicIPAddressesCannotBeDynamic","message":"Standard sku publicIp /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one must have AllocationMethod set to Static."}}
+== setup address two
+201
+== gateway with a broken address id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed publicIpAddresses[0].id \"nope\""}}
+== gateway with an address id of another type
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed publicIpAddresses[0].id \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a\""}}
+== gateway with a missing address
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"publicIPAddress ghost not found"}}
+== setup gateway with address one
+201
+== setup the same gateway again
+200
+== second gateway with the same address
+400 application/json
+{"error":{"code":"PublicIPAddressInUse","message":"public IP \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one\" is already associated with NAT gateway \"n\""}}
+== interface with a broken subnet id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"nope\""}}
+== interface with a network id as subnet
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/a\""}}
+== interface with a missing network
+400 application/json
+{"error":{"code":"InvalidParameter","message":"ipConfiguration references vnet \"ghost\" which does not exist"}}
+== interface with a missing subnet
+400 application/json
+{"error":{"code":"InvalidParameter","message":"ipConfiguration references subnet \"ghost\" which does not exist in vnet \"a\""}}
+== interface with a broken address id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed public IP id \"nope\""}}
+== interface with a missing address
+400 application/json
+{"error":{"code":"InvalidParameter","message":"ipConfiguration references public IP \"ghost\" which does not exist"}}
+== interface with the address of a gateway
+400 application/json
+{"error":{"code":"PublicIPAddressCannotBeAssignedToMultipleIpConfigs","message":"public IP \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/one\" is already associated with NAT gateway \"n\""}}
+== interface with a broken security group id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed networkSecurityGroup id"}}
+== interface with a missing security group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"networkSecurityGroup ghost not found"}}
+== the address is refused before the security group
+400 application/json
+{"error":{"code":"InvalidParameter","message":"ipConfiguration references public IP \"ghost\" which does not exist"}}
+== setup interface with address two
+201
+== setup the same interface again
+200
+== second interface with the same address
+400 application/json
+{"error":{"code":"PublicIPAddressCannotBeAssignedToMultipleIpConfigs","message":"public IP \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two\" is already associated with network interface \"i\""}}
+== gateway with the address of an interface
+400 application/json
+{"error":{"code":"PublicIPAddressInUse","message":"public IP \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two\" is already associated with network interface \"i\""}}
+== existing gateway takes the address of an interface
+400 application/json
+{"error":{"code":"PublicIPAddressInUse","message":"public IP \"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/two\" is already associated with network interface \"i\""}}
+== get a missing ip configuration
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"ipConfiguration 'ghost' of network interface 'i' not found"}}
+== interface with an empty subnet id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"\""}}
+== interface with a subnet without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"\""}}
+== interface with an empty public IP id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed public IP id \"\""}}
+== interface with an empty security group id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed networkSecurityGroup id"}}

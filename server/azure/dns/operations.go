@@ -186,15 +186,6 @@ func (h *Handler) createOrUpdateRecordSet(w http.ResponseWriter, r *http.Request
 	}
 
 	if err != nil {
-		if cerrors.IsFailedPrecondition(err) {
-			// A record-set ETag precondition (If-Match/If-None-Match) failure is
-			// HTTP 412, not the 409 azurearm.WriteCErr maps FailedPrecondition to
-			// for other ARM resources: real Azure DNS, and the armdns SDK's
-			// poller, expect 412 specifically for a stale/mismatched etag.
-			azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(err))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
 
 		return
@@ -221,7 +212,7 @@ func (h *Handler) createOrUpdateRecordSet(w http.ResponseWriter, r *http.Request
 func (h *Handler) upsertRecord(
 	r *http.Request, cfg *dnsdriver.RecordConfig, ifMatch, ifNoneMatch string,
 ) (*dnsdriver.RecordInfo, bool, error) {
-	if au, ok := h.dns.(atomicRecordUpserter); ok {
+	if au, ok := h.dns.(dnsdriver.AzureZones); ok {
 		return au.UpsertRecordAtomic(r.Context(), *cfg, ifMatch, ifNoneMatch)
 	}
 
@@ -361,14 +352,15 @@ func (h *Handler) getRecordSet(w http.ResponseWriter, r *http.Request, rp *azure
 }
 
 func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	recordType := recordTypeSegment(rp.SubResource)
+	name, recordType := rp.SubResourceName, recordTypeSegment(rp.SubResource)
 
-	// Azure auto-creates the apex SOA and NS record sets with the zone and
-	// forbids deleting them; the zone must own an SOA and its apex NS for its
-	// lifetime. Reject the delete rather than orphaning the zone.
-	if isApexProtectedRecord(rp.SubResourceName, recordType) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"the record set of type "+recordType+" at the zone apex cannot be deleted")
+	zones, err := h.zones()
+	if err == nil {
+		err = zones.CheckRecordSetDelete(name, recordType)
+	}
+
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -378,15 +370,8 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	derr := h.deleteRecord(r, zoneID, rp.SubResourceName, recordType)
+	derr := h.deleteRecord(r, zones, zoneID, name, recordType)
 	if derr != nil && !cerrors.IsNotFound(derr) {
-		if cerrors.IsFailedPrecondition(derr) {
-			// See createOrUpdateRecordSet: an etag precondition failure is 412,
-			// not the 409 azurearm.WriteCErr maps FailedPrecondition to.
-			azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", cerrors.Message(derr))
-			return
-		}
-
 		azurearm.WriteCErr(w, derr)
 
 		return
@@ -402,15 +387,12 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 	w.WriteHeader(http.StatusOK)
 }
 
-// deleteRecord performs Azure's RecordSets.Delete, honoring the request's
-// If-Match precondition when the driver exposes DeleteRecordAtomic (the
-// production Azure dns.Mock always does). It falls back to the plain
-// unconditional DeleteRecord, ignoring If-Match, for a driver that doesn't.
-func (h *Handler) deleteRecord(r *http.Request, zoneID, name, recordType string) error {
-	ifMatch := r.Header.Get(headerIfMatch)
-
-	if cd, ok := h.dns.(conditionalRecordDeleter); ok {
-		return cd.DeleteRecordAtomic(r.Context(), zoneID, name, recordType, ifMatch)
+// deleteRecord deletes the record set. An If-Match header has to be its ETag.
+func (h *Handler) deleteRecord(
+	r *http.Request, zones dnsdriver.AzureZones, zoneID, name, recordType string,
+) error {
+	if ifMatch := r.Header.Get(headerIfMatch); ifMatch != "" {
+		return zones.DeleteRecordAtomic(r.Context(), zoneID, name, recordType, ifMatch)
 	}
 
 	return h.dns.DeleteRecord(r.Context(), zoneID, name, recordType)

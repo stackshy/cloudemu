@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -33,7 +34,7 @@ func TestMoveStorageAccountKeepsData(t *testing.T) {
 		t.Fatalf("after move: attrs=%+v err=%v", attrs, err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "src"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "src"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

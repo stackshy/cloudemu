@@ -11,6 +11,8 @@ package driver
 import "context"
 
 // VPCLattice is the full VPC Lattice control-plane surface.
+//
+//cloudemu:primary
 type VPCLattice interface {
 	ServiceNetworks
 	Services

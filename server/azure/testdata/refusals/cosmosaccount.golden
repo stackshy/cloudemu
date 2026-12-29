@@ -1,0 +1,54 @@
+== read a missing account
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"container acct not found"}}
+== failover of a missing account
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"container acct not found"}}
+== setup an account without defaults
+200
+== the account
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct","name":"acct","type":"Microsoft.DocumentDB/databaseAccounts","location":"eastus","kind":"GlobalDocumentDB","properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Enabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/acct/","locations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"readLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"writeLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"acct-eastus","locationName":"eastus","failoverPriority":0}],"consistencyPolicy":{"defaultConsistencyLevel":"Session","maxIntervalInSeconds":5,"maxStalenessPrefix":100},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}
+== list the accounts
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct","name":"acct","type":"Microsoft.DocumentDB/databaseAccounts","location":"eastus","kind":"GlobalDocumentDB","properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Enabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/acct/","locations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"readLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"writeLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"acct-eastus","locationName":"eastus","failoverPriority":0}],"consistencyPolicy":{"defaultConsistencyLevel":"Session","maxIntervalInSeconds":5,"maxStalenessPrefix":100},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}]}
+== setup an account with a consistency level only
+200
+== the bounded account
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/bounded","name":"bounded","type":"Microsoft.DocumentDB/databaseAccounts","location":"westus","kind":"MongoDB","properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Disabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/bounded/","locations":[{"id":"bounded-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/bounded/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"readLocations":[{"id":"bounded-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/bounded/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"writeLocations":[{"id":"bounded-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/bounded/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"bounded-westus","locationName":"westus","failoverPriority":0}],"consistencyPolicy":{"defaultConsistencyLevel":"BoundedStaleness","maxIntervalInSeconds":5,"maxStalenessPrefix":100},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}
+== setup an account with two regions and no location
+200
+== the account with two regions
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/multi","name":"multi","type":"Microsoft.DocumentDB/databaseAccounts","location":"westus","kind":"GlobalDocumentDB","properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Enabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/multi/","locations":[{"id":"multi-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false},{"id":"multi-eastus2","locationName":"eastus2","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":1,"isZoneRedundant":false}],"readLocations":[{"id":"multi-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false},{"id":"multi-eastus2","locationName":"eastus2","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":1,"isZoneRedundant":false}],"writeLocations":[{"id":"multi-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"multi-westus","locationName":"westus","failoverPriority":0},{"id":"multi-eastus2","locationName":"eastus2","failoverPriority":1}],"consistencyPolicy":{"defaultConsistencyLevel":"Session","maxIntervalInSeconds":300,"maxStalenessPrefix":100000},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}
+== the name in another resource group
+400 application/json
+{"error":{"code":"BadRequest","message":"Dns record for acct under zone Document is already taken. Please use a different name for the account."}}
+== read it through another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.DocumentDB/databaseAccounts/acct' under resource group 'rg2' was not found."}}
+== update it through another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.DocumentDB/databaseAccounts/acct' under resource group 'rg2' was not found."}}
+== delete it through another resource group
+204 application/json
+
+== update the tags
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct","name":"acct","type":"Microsoft.DocumentDB/databaseAccounts","location":"eastus","kind":"GlobalDocumentDB","tags":{"a":"b"},"properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Enabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/acct/","locations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"readLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"writeLocations":[{"id":"acct-eastus","locationName":"eastus","documentEndpoint":"https://management.azure.com/acct/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"acct-eastus","locationName":"eastus","failoverPriority":0}],"consistencyPolicy":{"defaultConsistencyLevel":"Session","maxIntervalInSeconds":5,"maxStalenessPrefix":100},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}
+== regenerate an unknown key
+400 application/json
+{"error":{"code":"BadRequest","message":"Invalid keyKind 'third'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly."}}
+== regenerate without a key
+400 application/json
+{"error":{"code":"BadRequest","message":"Invalid keyKind ''. Valid values are primary, secondary, primaryReadonly and secondaryReadonly."}}
+== regenerate a key
+200 application/json
+
+== failover to another region
+204 application/json
+
+== the account after the failover
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/multi","name":"multi","type":"Microsoft.DocumentDB/databaseAccounts","location":"eastus2","kind":"GlobalDocumentDB","properties":{"databaseAccountOfferType":"Standard","enableFreeTier":false,"enableAutomaticFailover":false,"enableMultipleWriteLocations":false,"publicNetworkAccess":"Enabled","provisioningState":"Succeeded","documentEndpoint":"https://management.azure.com/multi/","locations":[{"id":"multi-eastus2","locationName":"eastus2","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false},{"id":"multi-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":1,"isZoneRedundant":false}],"readLocations":[{"id":"multi-eastus2","locationName":"eastus2","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false},{"id":"multi-westus","locationName":"westus","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":1,"isZoneRedundant":false}],"writeLocations":[{"id":"multi-eastus2","locationName":"eastus2","documentEndpoint":"https://management.azure.com/multi/","provisioningState":"Succeeded","failoverPriority":0,"isZoneRedundant":false}],"failoverPolicies":[{"id":"multi-eastus2","locationName":"eastus2","failoverPriority":0},{"id":"multi-westus","locationName":"westus","failoverPriority":1}],"consistencyPolicy":{"defaultConsistencyLevel":"Session","maxIntervalInSeconds":300,"maxStalenessPrefix":100000},"disableKeyBasedMetadataWriteAccess":false,"disableLocalAuth":false}}

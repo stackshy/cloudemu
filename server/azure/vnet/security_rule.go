@@ -2,73 +2,36 @@ package vnet
 
 import (
 	"net/http"
-	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// Azure port/prefix wildcard and the service tags the default rules reference.
 const (
-	anyPrefix         = "*"
-	anyPortRange      = "*"
-	protoAny          = "*"
-	accessAllow       = "Allow"
-	accessDeny        = "Deny"
-	directionInbound  = "Inbound"
-	directionOutbound = "Outbound"
-	tagVirtualNetwork = "VirtualNetwork"
-	tagAzureLB        = "AzureLoadBalancer"
-	tagInternet       = "Internet"
-
+	protoAny              = "*"
 	provisioningSucceeded = "Succeeded"
 )
 
-// defaultRuleSpec is the static shape of one built-in default security rule.
-type defaultRuleSpec struct {
-	name      string
-	priority  int
-	direction string
-	access    string
-	src       string
-	dst       string
-}
-
-// azureDefaultRules are the six rules Azure stamps on every network security
-// group. They cannot be created or removed by callers; a Get always echoes
-// them under defaultSecurityRules. Priorities and service tags match the
-// Microsoft.Network defaults exactly.
-//
-//nolint:gochecknoglobals // fixed platform constant, read-only lookup table
-var azureDefaultRules = [...]defaultRuleSpec{
-	{"AllowVnetInBound", 65000, directionInbound, accessAllow, tagVirtualNetwork, tagVirtualNetwork},
-	{"AllowAzureLoadBalancerInBound", 65001, directionInbound, accessAllow, tagAzureLB, anyPrefix},
-	{"DenyAllInBound", 65500, directionInbound, accessDeny, anyPrefix, anyPrefix},
-	{"AllowVnetOutBound", 65000, directionOutbound, accessAllow, tagVirtualNetwork, tagVirtualNetwork},
-	{"AllowInternetOutBound", 65001, directionOutbound, accessAllow, anyPrefix, tagInternet},
-	{"DenyAllOutBound", 65500, directionOutbound, accessDeny, anyPrefix, anyPrefix},
-}
-
 // defaultSecurityRules builds the six built-in default rules for the NSG whose
 // ARM id is nsgID.
-func defaultSecurityRules(nsgID string) []securityRule {
-	out := make([]securityRule, 0, len(azureDefaultRules))
+func defaultSecurityRules(nsgID string, rules []netdriver.AzureNSGRule) []securityRule {
+	out := make([]securityRule, 0, len(rules))
 
-	for i := range azureDefaultRules {
-		spec := azureDefaultRules[i]
+	for i := range rules {
+		r := &rules[i]
 		out = append(out, securityRule{
-			Name: spec.name,
-			ID:   nsgID + "/defaultSecurityRules/" + spec.name,
+			Name: r.Name,
+			ID:   nsgID + "/defaultSecurityRules/" + r.Name,
 			Properties: securityRuleProps{
-				Description:              "",
-				Protocol:                 protoAny,
-				SourceAddressPrefix:      spec.src,
-				DestinationAddressPrefix: spec.dst,
-				SourcePortRange:          anyPortRange,
-				DestinationPortRange:     anyPortRange,
-				Access:                   spec.access,
-				Priority:                 spec.priority,
-				Direction:                spec.direction,
+				Protocol:                 r.Protocol,
+				SourceAddressPrefix:      r.SourceAddressPrefix,
+				DestinationAddressPrefix: r.DestinationAddressPrefix,
+				SourcePortRange:          r.SourcePortRange,
+				DestinationPortRange:     r.DestinationPortRange,
+				Access:                   r.Access,
+				Priority:                 r.Priority,
+				Direction:                r.Direction,
 				ProvisioningState:        provisioningSucceeded,
 			},
 		})
@@ -174,30 +137,28 @@ func (h *Handler) serveDefaultSecurityRules(w http.ResponseWriter, r *http.Reque
 	}
 
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
-	if _, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); err != nil {
+	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	nsgID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
-	rules := defaultSecurityRules(nsgID)
 
 	if rp.SubResourceName == "" {
-		azurearm.WriteJSON(w, http.StatusOK, securityRuleListResponse{Value: rules})
+		azurearm.WriteJSON(w, http.StatusOK, securityRuleListResponse{Value: defaultSecurityRules(nsgID, netdriver.AzureDefaultNSGRules())})
 		return
 	}
 
-	for i := range rules {
-		if strings.EqualFold(rules[i].Name, rp.SubResourceName) {
-			azurearm.WriteJSON(w, http.StatusOK, rules[i])
-			return
-		}
+	rule, err := findChild(r.Context(), h.net, info.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureDefaultNSGRule)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-		"Default security rule "+rp.SubResourceName+" not found in network security group "+rp.ResourceName+".")
+	azurearm.WriteJSON(w, http.StatusOK, defaultSecurityRules(nsgID, []netdriver.AzureNSGRule{*rule})[0])
 }

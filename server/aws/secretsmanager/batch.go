@@ -67,8 +67,7 @@ func (h *Handler) batchGetSecretValue(w http.ResponseWriter, r *http.Request) {
 // request is valid.
 func validateBatchRequest(w http.ResponseWriter, req *batchGetSecretValueRequest) bool {
 	if len(req.SecretIDList) == 0 && len(req.Filters) == 0 {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"InvalidParameterException", "either SecretIdList or Filters must be provided")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "either SecretIdList or Filters must be provided"))
 
 		return false
 	}
@@ -103,12 +102,12 @@ func (h *Handler) batchLookup(r *http.Request, secretID string) (*secretValueEnt
 
 	info, err := h.secrets.GetSecret(r.Context(), name)
 	if err != nil {
-		return nil, &batchErrorEntry{SecretID: secretID, ErrorCode: batchErrorCode(err), Message: cerrors.Message(err)}
+		return nil, &batchErrorEntry{SecretID: secretID, ErrorCode: errorTable().Resolve(err).Type, Message: cerrors.Message(err)}
 	}
 
 	ver, err := h.getVersion(r, name, "", "")
 	if err != nil {
-		return nil, &batchErrorEntry{SecretID: secretID, ErrorCode: batchErrorCode(err), Message: cerrors.Message(err)}
+		return nil, &batchErrorEntry{SecretID: secretID, ErrorCode: errorTable().Resolve(err).Type, Message: cerrors.Message(err)}
 	}
 
 	entry := secretValueEntry{
@@ -126,19 +125,4 @@ func (h *Handler) batchLookup(r *http.Request, secretID string) (*secretValueEnt
 	}
 
 	return &entry, nil
-}
-
-// batchErrorCode maps a canonical cloudemu error to the per-item ErrorCode
-// BatchGetSecretValue reports.
-func batchErrorCode(err error) string {
-	switch {
-	case cerrors.IsNotFound(err):
-		return "ResourceNotFoundException"
-	case cerrors.IsFailedPrecondition(err):
-		return "InvalidRequestException"
-	case cerrors.IsInvalidArgument(err):
-		return "InvalidParameterException"
-	default:
-		return "InternalServiceError"
-	}
 }

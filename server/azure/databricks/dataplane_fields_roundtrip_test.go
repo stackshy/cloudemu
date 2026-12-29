@@ -139,3 +139,48 @@ func TestSDKClusterPolicyPoolAzureSource(t *testing.T) {
 		t.Fatalf("list dropped a field: %+v (azure=%+v)", listed, listed.AzureAttributes)
 	}
 }
+
+// TestSDKClusterAutoterminationAndPinnedFilter does what the Terraform
+// provider does for databricks_cluster: it reads autotermination_minutes back
+// and lists the pinned clusters to learn is_pinned.
+func TestSDKClusterAutoterminationAndPinnedFilter(t *testing.T) {
+	w := newWorkspace(t)
+	ctx := context.Background()
+
+	create := func(name string) string {
+		t.Helper()
+
+		c, err := w.Clusters.Create(ctx, compute.CreateCluster{
+			ClusterName: name, SparkVersion: "15.4.x-scala2.12", NodeTypeId: "Standard_DS3_v2", NumWorkers: 1, AutoterminationMinutes: 20,
+		})
+		if err != nil {
+			t.Fatalf("Create %s: %v", name, err)
+		}
+
+		return c.ClusterId
+	}
+
+	plain, pinned := create("plain"), create("pinned")
+
+	got, err := w.Clusters.Get(ctx, compute.GetClusterRequest{ClusterId: plain})
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.AutoterminationMinutes != 20 {
+		t.Errorf("autotermination_minutes = %d, want 20", got.AutoterminationMinutes)
+	}
+
+	if err := w.Clusters.PinByClusterId(ctx, pinned); err != nil {
+		t.Fatalf("Pin: %v", err)
+	}
+
+	list, err := w.Clusters.ListAll(ctx, compute.ListClustersRequest{FilterBy: &compute.ListClustersFilterBy{IsPinned: true}})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	if len(list) != 1 || list[0].ClusterId != pinned {
+		t.Errorf("pinned clusters %+v, want only %s", list, pinned)
+	}
+}

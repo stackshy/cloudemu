@@ -32,7 +32,7 @@ func runEnv(args []string) error {
 	}
 
 	if err := fs.Parse(args); err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
 	// The same --host as serve's works: a bind-all host is dialed on loopback.

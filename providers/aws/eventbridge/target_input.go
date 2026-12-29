@@ -33,10 +33,9 @@ func validateTargetInputs(targets []driver.Target) error {
 }
 
 // targetBody computes the payload EventBridge delivers to a single target given
-// the rendered event envelope. Precedence mirrors real EventBridge, where a
-// target carries at most one of these: InputTransformer > Input > InputPath >
-// the raw envelope. PutTargets rejects a target with more than one of them, so
-// the order only matters for targets restored from older state.
+// the rendered event envelope: its InputTransformer, Input or InputPath, else
+// the raw envelope. PutTargets rejects a target with more than one of them, as
+// real EventBridge does.
 func targetBody(t *driver.Target, envelope []byte, reserved map[string]json.RawMessage) string {
 	if t.InputTransformer != "" {
 		if body, ok := applyInputTransformer(t.InputTransformer, envelope, reserved); ok {

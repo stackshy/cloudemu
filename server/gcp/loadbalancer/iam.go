@@ -39,7 +39,7 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath) func() error {
 	switch rp.ResourceType {
 	case resourceBackendServices:
-		return func() error { _, err := h.findTGByName(ctx, rp, rp.ResourceName); return err }
+		return func() error { _, err := h.gce.FindGCPBackendService(ctx, scopeKeyOf(rp), rp.ResourceName); return err }
 	case resourceServiceAttachments:
 		store, ok := h.serviceAttachmentStore()
 		if !ok || rp.Scope != gcprest.ScopeRegions {

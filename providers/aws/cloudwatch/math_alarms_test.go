@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -292,10 +294,14 @@ func TestMathAlarmSnapshot(t *testing.T) {
 	src, _, _ := newClockMock()
 
 	cfg := rateAlarm("rate")
-	cfg.ThresholdMetricID = "err"
+	cfg.ThresholdMetricID = "band"
+	cfg.ComparisonOperator = "GreaterThanUpperThreshold"
+	cfg.Threshold = 0
+	cfg.Metrics[1].ReturnData = boolRef(true)
+	cfg.Metrics[2] = driver.MetricDataQuery{ID: "band", Expression: "ANOMALY_DETECTION_BAND(req, 2)", ReturnData: boolRef(true)}
 	requireNoError(t, src.CreateAlarm(ctx, cfg))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst, _, _ := newClockMock()
@@ -304,7 +310,7 @@ func TestMathAlarmSnapshot(t *testing.T) {
 	alarms, err := dst.DescribeAlarms(ctx, []string{"rate"})
 	requireNoError(t, err)
 	assertEqual(t, 3, len(alarms[0].Metrics))
-	assertEqual(t, "err", alarms[0].ThresholdMetricID)
+	assertEqual(t, "band", alarms[0].ThresholdMetricID)
 	assertEqual(t, "Requests", alarms[0].Metrics[1].MetricStat.MetricName)
 }
 
