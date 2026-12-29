@@ -212,7 +212,7 @@ func TestMergeQueueCatches(t *testing.T) {
 			})
 		}, "says root=false in the merge queue"},
 		"job-left-out": {func(wf *ciWorkflow) {
-			editJob(wf, "Release builds", func(j *ciJob) { j.If = "${{ !cancelled() && github.event_name != 'merge_group' }}" })
+			editJob(wf, releaseJobName, func(j *ciJob) { j.If = "${{ !cancelled() && github.event_name != 'merge_group' }}" })
 		}, "the merge queue leaves out"},
 		"required-check-left-out": {func(wf *ciWorkflow) {
 			editJob(wf, formatJobName, func(j *ciJob) { j.If = "${{ github.event_name == 'pull_request' }}" })
@@ -220,7 +220,7 @@ func TestMergeQueueCatches(t *testing.T) {
 		"required-check-renamed": {func(wf *ciWorkflow) {
 			editJob(wf, formatJobName, func(j *ciJob) { j.Name = "Format code" })
 		}, `the required check "Format" does not report`},
-		"ratchets-own-branch": {base(ratchetJobName, "go test", envRatchetBase,
+		"ratchets-own-branch": {base(ratchetJobName, "TestGuardRatchetsOnlyShrink", envRatchetBase,
 			"origin/${{ github.base_ref || github.ref_name }}"), "got " + envRatchetBase},
 		"lint-own-branch": {base(lintJobName, "--new-from-rev", "BASE", "origin/${{ github.base_ref || 'development' }}"), "got BASE="},
 		"race-no-base":    {base(raceJobName, "go test -race", "BASE_SHA", "${{ github.event.pull_request.base.sha }}"), "got BASE_SHA="},

@@ -34,6 +34,7 @@ func repoGraphs(t *testing.T) ([]*graph, map[string][]*graph) {
 // TestChoose holds the answer for one changed file of every kind.
 func TestChoose(t *testing.T) {
 	graphs, contrib := repoGraphs(t)
+	awsTF := []string{"aws-inprocess-1", "aws-inprocess-2", "aws-serve-1", "aws-serve-2"}
 	awsLegs, every := []string{"aws", "aws-state", "other"}, realUserLegs()
 
 	for name, tc := range map[string]struct {
@@ -46,9 +47,9 @@ func TestChoose(t *testing.T) {
 		terraform []string
 	}{
 		"aws-provider": {file: "providers/aws/s3/s3.go", legs: awsLegs, tests: []string{"providers/aws/s3", "server/aws/s3", guards},
-			left: []string{"providers/azure/vnet", "internal/memstore"}, terraform: []string{"aws-inprocess", "aws-serve", "k8s"}},
+			left: []string{"providers/azure/vnet", "internal/memstore"}, terraform: append(slices.Clone(awsTF), "k8s")},
 		"azure-handler": {file: "server/azure/vnet/handler.go", legs: []string{"azure", "other"}, tests: []string{"server/azure/vnet"},
-			left: []string{"providers/aws/s3", "server/aws/s3"}, terraform: []string{"azure", "k8s"}},
+			left: []string{"providers/aws/s3", "server/aws/s3"}, terraform: []string{"azure-1", "azure-2", "k8s"}},
 		"gcp-handler": {file: "server/gcp/gcs/handler.go", legs: []string{"gcp", "other"}, tests: []string{"server/gcp/gcs"},
 			left: []string{"server/azure/vnet"}, terraform: []string{"gcp", "k8s"}},
 		"oci-handler": {file: "server/oci/vcn/handler.go", legs: []string{"other"}, tests: []string{"server/oci/vcn"},
@@ -58,7 +59,7 @@ func TestChoose(t *testing.T) {
 		"memstore":             {file: "internal/memstore/memstore.go", legs: every, tests: []string{"providers/oci/vcn"}, terraform: terraformLegs()},
 		"one-test-file":        {file: "providers/aws/s3/s3_test.go", tests: []string{"providers/aws/s3", guards}, left: []string{"server/aws/s3"}},
 		"serve-test":           {file: "cmd/cloudemu/cli_test.go", legs: every, tests: []string{"cmd/cloudemu"}, terraform: terraformLegs()},
-		"embedded-file":        {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}, terraform: []string{"aws-inprocess", "aws-serve", "k8s"}},
+		"embedded-file":        {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}, terraform: append(slices.Clone(awsTF), "k8s")},
 		"engines":              {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, terraform: terraformLegs()},
 		"fixture":              {file: "contrib/terraform/fixtures/core-services/main.tf", legs: every, tests: []string{guards}, terraform: terraformLegs()},
 		"document":             {file: "docs/features.md", tests: []string{guards}, left: []string{"cmd/cloudemu"}},
@@ -577,7 +578,7 @@ func TestOutputs(t *testing.T) {
 	}
 
 	full := all("x")
-	if got := full.outputs(); !strings.Contains(got, "everything=true\nroot=true\ncode=true\ntests=\nrealuser=true\nshards=[1,2,3,4,5,6]\n") {
+	if got := full.outputs(); !strings.Contains(got, "everything=true\nroot=true\ncode=true\ntests=\nrealuser=true\nshards=[1,2,3,4,5,6,7,8]\n") {
 		t.Errorf("a full run prints\n%s", got)
 	}
 }

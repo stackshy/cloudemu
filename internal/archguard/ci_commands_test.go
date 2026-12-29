@@ -22,12 +22,12 @@ const (
 )
 
 // exactCommands are the steps each small job of ci.yml must have, by job name
-// and word for word. Lint, Ratchets, Test, Race, Tidy, Generate, Format and
-// the compat drift check have checks of their own.
+// and word for word. Lint, Test, Race, Format, the compat drift check and the
+// other steps of Checks have checks of their own.
 func exactCommands() map[string][]string {
 	return map[string][]string{
 		buildJobName:  {"go build ./...", `go build -o "$RUNNER_TEMP/cloudemu" ./cmd/cloudemu`},
-		"Structure":   {"go test -count=1 -run TestGuardStructure ./internal/archguard"},
+		checksJobName: {"go test -count=1 -run TestGuardStructure ./internal/archguard"},
 		compatJobName: {"go run ./internal/compatgen"},
 	}
 }
@@ -48,8 +48,7 @@ func testFilters() map[string][]string {
 		},
 		realUserImageName:                       {`TestTerraformLifecycle/^(${fixture})\$/serve/`},
 		"Real-user nightly (${{ matrix.leg }})": {"^TestServeLoad$"},
-		"Structure":                             {"TestGuardStructure"},
-		ratchetJobName:                          {strings.Trim(shellWords(ratchetRun())[4], "'")},
+		checksJobName:                           {"TestGuardStructure", strings.Trim(shellWords(ratchetRun())[4], "'")},
 	}
 }
 
@@ -77,9 +76,10 @@ func checkCommands(t *testing.T, wf ciWorkflow) []string {
 
 	for _, job := range slices.Sorted(maps.Keys(exactCommands())) {
 		for _, cmd := range exactCommands()[job] {
-			if !hasPlainStep(wf.Jobs[jobByName(wf, job)], cmd, "") {
+			j := wf.Jobs[jobByName(wf, job)]
+			if !hasPlainStep(j, cmd, "") && !hasPlainStep(j, cmd, gateIf) {
 				out = append(out, fmt.Sprintf("the %s job must have a step that runs exactly %q in the root of the repository, "+
-					"without a condition", job, cmd))
+					"without a condition but "+gateIf, job, cmd))
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 		want   string
 	}{
 		"build-one-command":  {replace(buildJobName, "go build ./...", "go build ./cmd/..."), "the Build job"},
-		"structure-other":    {replace("Structure", "TestGuardStructure", "TestStructure"), "the Structure job"},
+		"structure-other":    {replace(checksJobName, "TestGuardStructure", "TestStructure"), "the Checks job"},
 		"format-one-tree":    {replace(formatJobName, "gofmt -l .", "gofmt -l server"), "must run gofmt -l ."},
 		"format-report-only": {replace(formatJobName, `test -z "$unformatted"`, "true"), "exits 0 when gofmt lists"},
 		"compat-stat":        {replace(compatJobName, "exit 1", "true"), `with "modify" it failed: false`},
@@ -240,7 +240,7 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 			`with "add" it failed: false`},
 		"test-short":        {replace(testLegName, "go test -count=1", "go test -count=1 -short"), "go test -short"},
 		"test-skip":         {replace(testLegName, "go test -count=1", "go test -count=1 -skip 'TestFlaky|TestSlow'"), "filters its tests with"},
-		"structure-filter":  {replace("Structure", "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
+		"structure-filter":  {replace(checksJobName, "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
 		"base-change-unrun": {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list edited"},
 		"engines-off": {func(wf *ciWorkflow) {
 			editJob(wf, realUserImageName, func(j *ciJob) { editRunSteps(j, smokeEngines, func(st *ciStep) { st.If = "false" }) })

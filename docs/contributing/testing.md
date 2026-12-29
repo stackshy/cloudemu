@@ -90,7 +90,7 @@ A Kusto cluster and its database must exist before you query them. A client that
 
 ## What CI runs
 
-A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Tidy and the contrib modules.
+A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Checks and the contrib modules.
 
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 

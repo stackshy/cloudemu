@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 // rowsFile holds the minimum rows of every step runcheck checks; rowListsDir
@@ -160,9 +162,12 @@ func checkRowsFile(wf ciWorkflow, root string) []string {
 			}
 
 			for _, leg := range legsOf(j, st, js) {
-				key := js.kind + "/" + leg
+				whole, half := rowset.CutHalf(leg)
+				key := js.kind + "/" + whole
 
 				switch {
+				case half != 0 && !bothHalves(all, whole):
+					out = append(out, fmt.Sprintf("%q runs %s, but not both halves of %s: %v", j.Name, leg, whole, all))
 				case (leg == "all") != (len(all) == 0), leg != "all" && !slices.Contains(all, leg):
 					out = append(out, fmt.Sprintf("%q step %q checks leg %s, but the job's legs are %v", j.Name, st.Name, leg, all))
 				case floors[key] < 1:
@@ -181,6 +186,11 @@ func checkRowsFile(wf ciWorkflow, root string) []string {
 	}
 
 	return out
+}
+
+// bothHalves reports whether legs has each half of whole.
+func bothHalves(legs []string, whole string) bool {
+	return !slices.ContainsFunc(rowset.Halves(), func(h int) bool { return !slices.Contains(legs, fmt.Sprintf("%s-%d", whole, h)) })
 }
 
 // readRows reads rows.txt the way runcheck does: "<key> <minimum>" lines.

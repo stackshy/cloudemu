@@ -30,7 +30,7 @@ import (
 // a full run.
 const (
 	shardPackages = 60
-	maxShards     = 6
+	maxShards     = 8
 	outputMode    = 0o600
 )
 

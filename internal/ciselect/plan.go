@@ -101,7 +101,7 @@ type plan struct {
 	// Code is false when no job of the root module has work.
 	Code bool
 	// Text is true when only text changed that no program is built from
-	// (textOnly): the jobs that only build, generate or race the code are left out.
+	// (textOnly): the jobs that only build or race the code are left out.
 	Text bool
 	// Tests are the packages to test.
 	Tests []string
@@ -113,7 +113,11 @@ type plan struct {
 	Contrib []string
 }
 
-func terraformLegs() []string { return []string{"aws-inprocess", "aws-serve", azure, gcp, k8sLeg, oci} }
+func terraformLegs() []string {
+	return []string{
+		"aws-inprocess-1", "aws-inprocess-2", "aws-serve-1", "aws-serve-2", "azure-1", "azure-2", gcp, k8sLeg, oci,
+	}
+}
 
 func realUserLegs() []string {
 	out := make([]string, 0, len(servetest.Legs()))
@@ -522,9 +526,9 @@ func (p *plan) summary(total int) string {
 		left("Real-user", realUserLegs(), p.Legs) + left("Terraform", terraformLegs(), p.Terraform) + left("Contrib", contribModules(), p.Contrib)
 }
 
-// codeJobs are the jobs that only build, generate, lint or race the code.
+// codeJobs are the jobs that only build, lint or race the code.
 func codeJobs() []string {
-	return []string{raceJob, "Release builds", "Compat matrix", "Generate", "Lint"}
+	return []string{raceJob, "Release builds", "Compat matrix", "Lint"}
 }
 
 // textLeavesOut names the jobs a change of only text does not run.

@@ -17,7 +17,7 @@ import (
 const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
 
 // baseGuards lists the guards that compare the checkout with the base branch.
-// They skip in the Test job, whose checkout has no history; the Ratchets job
+// They skip in the Test job, whose checkout has no history; the Checks job
 // runs them.
 func baseGuards() []string {
 	return []string{"TestGuardCompatCellsOnlyGrow", "TestGuardDeferralsOwnerApproved", "TestGuardGuardsOnlyGrow",
@@ -31,7 +31,7 @@ func baseRevision(t *testing.T) (root, rev string) {
 
 	base := os.Getenv(envRatchetBase)
 	if base == "" {
-		t.Skipf("%s is not set; the Ratchets CI job compares the checkout with the base branch", envRatchetBase)
+		t.Skipf("%s is not set; the Checks CI job compares the checkout with the base branch", envRatchetBase)
 	}
 
 	root, err := servetest.RepoRoot()
@@ -157,7 +157,7 @@ func TestBaseGuardsListed(t *testing.T) {
 	slices.Sort(callers)
 
 	if want := baseGuards(); !slices.Equal(callers, want) {
-		t.Fatalf("guards that call baseRevision = %v, baseGuards = %v: list each one, so that the Ratchets CI job runs it", callers, want)
+		t.Fatalf("guards that call baseRevision = %v, baseGuards = %v: list each one, so that the Checks CI job runs it", callers, want)
 	}
 }
 
