@@ -1,7 +1,6 @@
 package eventbridge
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,16 +8,8 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// permissionManager is the AWS-specific EventBridge resource-policy surface,
-// asserted against the provider (not part of the portable EventBus driver, since
-// event-bus resource policies are an AWS-only concept).
-type permissionManager interface {
-	PutPermission(ctx context.Context, busName string, in ebdriver.PermissionInput) error
-	RemovePermission(ctx context.Context, busName, statementID string, removeAll bool) error
-}
-
-func (h *Handler) permissions() (permissionManager, bool) {
-	p, ok := h.bus.(permissionManager)
+func (h *Handler) permissions() (ebdriver.BusPermissions, bool) {
+	p, ok := h.bus.(ebdriver.BusPermissions)
 
 	return p, ok
 }

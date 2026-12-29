@@ -41,8 +41,18 @@ const (
 	ruleStateEnabledWithCloudTrail = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
 )
 
-// Compile-time check that Mock implements driver.EventBus.
-var _ driver.EventBus = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.EventBus               = (*Mock)(nil)
+	_ driver.Archives               = (*Mock)(nil)
+	_ driver.Connections            = (*Mock)(nil)
+	_ driver.GlobalEndpoints        = (*Mock)(nil)
+	_ driver.PartnerEventSources    = (*Mock)(nil)
+	_ driver.EventEntryPublisher    = (*Mock)(nil)
+	_ driver.EndpointEventPublisher = (*Mock)(nil)
+	_ driver.BusPermissions         = (*Mock)(nil)
+	_ driver.EventBridgeTagger      = (*Mock)(nil)
+)
 
 type ruleData struct {
 	rule    driver.Rule

@@ -1,28 +1,20 @@
 package eventbridge
 
 import (
-	"context"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-// resourceTagger is the AWS-specific EventBridge tagging surface, asserted
-// against the provider (not part of the portable EventBus driver).
-type resourceTagger interface {
-	TagResource(ctx context.Context, arn string, tags map[string]string) error
-	UntagResource(ctx context.Context, arn string, keys []string) error
-	ListResourceTags(ctx context.Context, arn string) (map[string]string, error)
-}
-
 type ebTag struct {
 	Key   string `json:"Key"`
 	Value string `json:"Value"`
 }
 
-func (h *Handler) tagger() (resourceTagger, bool) {
-	t, ok := h.bus.(resourceTagger)
+func (h *Handler) tagger() (ebdriver.EventBridgeTagger, bool) {
+	t, ok := h.bus.(ebdriver.EventBridgeTagger)
 
 	return t, ok
 }
