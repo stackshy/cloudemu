@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -140,20 +141,49 @@ func (m *Mock) DescribeBackup(_ context.Context, backupArn string) (driver.Backu
 	return describedBackup(&b.info), nil
 }
 
-// ListBackups returns every backup (ordered by BackupArn), or only those of
+// ListBackups returns the USER backups (ordered by BackupArn), or only those of
 // tableName when it is non-empty.
-func (m *Mock) ListBackups(_ context.Context, tableName string) ([]driver.BackupInfo, error) {
+func (m *Mock) ListBackups(ctx context.Context, tableName string) ([]driver.BackupInfo, error) {
+	return m.ListBackupsFiltered(ctx, driver.BackupFilter{TableName: tableName})
+}
+
+// selectedBackupTypes returns the backup types a BackupType filter selects. The
+// default is USER, and ALL covers USER and SYSTEM backups; the ones AWS Backup
+// took are only listed when asked for.
+func selectedBackupTypes(filter string) ([]string, error) {
+	switch filter {
+	case "":
+		return []string{driver.BackupTypeUser}, nil
+	case driver.BackupTypeAll:
+		return []string{driver.BackupTypeUser, driver.BackupTypeSystem}, nil
+	case driver.BackupTypeUser, driver.BackupTypeSystem, driver.BackupTypeAWSBackup:
+		return []string{filter}, nil
+	default:
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%s' at 'backupType' failed to satisfy "+
+			"constraint: Member must satisfy enum value set: [USER, SYSTEM, AWS_BACKUP, ALL]", filter)
+	}
+}
+
+// ListBackupsFiltered returns the backups filter selects, ordered by BackupArn.
+func (m *Mock) ListBackupsFiltered(_ context.Context, filter driver.BackupFilter) ([]driver.BackupInfo, error) {
+	types, err := selectedBackupTypes(filter.Type)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	out := make([]driver.BackupInfo, 0, len(m.backups))
 
 	for _, b := range m.backups {
-		if tableName != "" && b.info.SourceTable.Name != tableName {
+		if filter.TableName != "" && b.info.SourceTable.Name != filter.TableName {
 			continue
 		}
 
-		out = append(out, describedBackup(&b.info))
+		if slices.Contains(types, b.info.Type) {
+			out = append(out, describedBackup(&b.info))
+		}
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].BackupArn < out[j].BackupArn })

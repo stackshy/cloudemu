@@ -9831,7 +9831,11 @@
           },
           {
             "name": "ListBackups",
-            "doc": "ListBackups returns every backup, or only those of tableName when it is"
+            "doc": "ListBackups returns the USER backups, or only those of tableName when it is"
+          },
+          {
+            "name": "ListBackupsFiltered",
+            "doc": "ListBackupsFiltered returns the backups filter selects, ordered by"
           },
           {
             "name": "RestoreTableFromBackup",

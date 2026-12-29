@@ -173,6 +173,11 @@ func TestDynamoDBBackupAndRestore(t *testing.T) {
 		t.Fatalf("ListBackups shows %d backups by default", len(own.BackupSummaries))
 	}
 
+	managed := &dynamodb.ListBackupsInput{BackupType: ddbtypes.BackupTypeFilterAwsBackup}
+	if got := must[*dynamodb.ListBackupsOutput](t)(s.ddb.ListBackups(ctx, managed)); len(got.BackupSummaries) != 1 {
+		t.Fatalf("ListBackups shows %d AWS_BACKUP backups, want 1", len(got.BackupSummaries))
+	}
+
 	must[*dynamodb.DeleteTableOutput](t)(s.ddb.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String("orders")}))
 
 	created := requireRestored(t, s.restore(t, j.RecoveryPointArn, map[string]string{"targetTableName": "orders2"}))

@@ -47,7 +47,8 @@ Backuper is an OPTIONAL capability, discovered by type assertion (like the
 - `CreateBackup`: CreateBackup snapshots the table's schema and items under a new BackupArn.
 - `DeleteBackup`: DeleteBackup removes the backup identified by backupArn, returning its
 - `DescribeBackup`: DescribeBackup returns the backup identified by backupArn.
-- `ListBackups`: ListBackups returns every backup, or only those of tableName when it is
+- `ListBackups`: ListBackups returns the USER backups, or only those of tableName when it is
+- `ListBackupsFiltered`: ListBackupsFiltered returns the backups filter selects, ordered by
 - `RestoreTableFromBackup`: RestoreTableFromBackup creates targetTable from the backup's schema and
 - `RestoreTableToPointInTime`: RestoreTableToPointInTime creates targetTable from sourceTable. The
 

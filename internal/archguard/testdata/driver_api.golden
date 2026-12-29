@@ -2004,6 +2004,7 @@ services/database/driver.Backuper.CreateBackup(context.Context, string, string) 
 services/database/driver.Backuper.DeleteBackup(context.Context, string) (BackupInfo, error)
 services/database/driver.Backuper.DescribeBackup(context.Context, string) (BackupInfo, error)
 services/database/driver.Backuper.ListBackups(context.Context, string) ([]BackupInfo, error)
+services/database/driver.Backuper.ListBackupsFiltered(context.Context, BackupFilter) ([]BackupInfo, error)
 services/database/driver.Backuper.RestoreTableFromBackup(context.Context, string, string) error
 services/database/driver.Backuper.RestoreTableToPointInTime(context.Context, string, string, bool) error
 services/database/driver.ConditionalWriter.DeleteItemConditional(context.Context, string, map[string]any, Condition) (map[string]any, error)
