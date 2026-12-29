@@ -249,3 +249,72 @@ func assertQuotedInt(t *testing.T, field string, v any) {
 		t.Fatalf("%s = %q is not a decimal int string", field, s)
 	}
 }
+
+func TestWireTableSchemaValidation(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+	table := tables + "/t1"
+
+	if code, _ := do(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"projectId":"`+wireProject+`","datasetId":"ds1"}}`); code != http.StatusOK {
+		t.Fatalf("create dataset: %d", code)
+	}
+
+	base := `{"name":"id","type":"STRING","mode":"REQUIRED"},{"name":"name","type":"STRING","mode":"NULLABLE"}`
+	body := func(fields string) string {
+		return `{"tableReference":{"projectId":"` + wireProject + `","datasetId":"ds1","tableId":"t1"},"schema":{"fields":[` + fields + `]}}`
+	}
+
+	if code, _ := do(t, ts, http.MethodPost, tables, body(base)); code != http.StatusOK {
+		t.Fatalf("create table: %d", code)
+	}
+
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		fields string
+		want   int
+	}{
+		{"add required via patch", http.MethodPatch, table, base + `,{"name":"extra","type":"STRING","mode":"REQUIRED"}`, http.StatusBadRequest},
+		{"add required via update", http.MethodPut, table, base + `,{"name":"extra","type":"STRING","mode":"REQUIRED"}`, http.StatusBadRequest},
+		{"change type via patch", http.MethodPatch, table, `{"name":"id","type":"INT64","mode":"REQUIRED"},{"name":"name","type":"STRING","mode":"NULLABLE"}`, http.StatusBadRequest},
+		{"unknown type via patch", http.MethodPatch, table, base + `,{"name":"extra","type":"FROBNICATE","mode":"NULLABLE"}`, http.StatusBadRequest},
+		{"unknown type via update", http.MethodPut, table, base + `,{"name":"extra","type":"FROBNICATE","mode":"NULLABLE"}`, http.StatusBadRequest},
+		{"add nullable", http.MethodPatch, table, base + `,{"name":"extra","type":"STRING","mode":"NULLABLE"}`, http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := do(t, ts, tc.method, tc.path, body(tc.fields))
+			if code != tc.want {
+				t.Fatalf("status = %d, want %d: %v", code, tc.want, out)
+			}
+
+			if tc.want == http.StatusBadRequest {
+				errObj, _ := out["error"].(map[string]any)
+				errors, _ := errObj["errors"].([]any)
+				if len(errors) == 0 {
+					t.Fatalf("no error detail: %v", out)
+				}
+
+				first, _ := errors[0].(map[string]any)
+				if first["reason"] != "invalid" {
+					t.Fatalf("reason = %v, want invalid", first["reason"])
+				}
+			}
+		})
+	}
+
+	// Relaxing REQUIRED to NULLABLE still works, on the schema the
+	// add-nullable case left behind.
+	relaxed := `{"name":"id","type":"STRING","mode":"NULLABLE"},{"name":"name","type":"STRING","mode":"NULLABLE"},{"name":"extra","type":"STRING","mode":"NULLABLE"}`
+	if code, out := do(t, ts, http.MethodPatch, table, body(relaxed)); code != http.StatusOK {
+		t.Fatalf("relax required: %d %v", code, out)
+	}
+
+	// Unknown field type on create is refused too.
+	bad := `{"tableReference":{"projectId":"` + wireProject + `","datasetId":"ds1","tableId":"bad"},"schema":{"fields":[{"name":"x","type":"FROBNICATE","mode":"NULLABLE"}]}}`
+	if code, out := do(t, ts, http.MethodPost, tables, bad); code != http.StatusBadRequest {
+		t.Fatalf("create unknown type: %d %v", code, out)
+	}
+}
