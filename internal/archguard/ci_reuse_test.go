@@ -13,8 +13,8 @@ import (
 
 const (
 	testedRun = `go run ./internal/ciselect -tested "$HEAD_SHA"`
-	// testedIf never holds in the merge queue, nor on a pull request to development.
-	testedIf         = "github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'master'"
+	// testedIf never holds in the merge queue, at night, nor on a pull request to development.
+	testedIf         = "github.event_name == 'push' || github.event.schedule == '" + threeHourly + "' || github.event_name == 'pull_request' && github.base_ref == 'master'"
 	releaseFilesStep = "a release that tests the files of its head"
 	treeRaceShards   = 10
 )
@@ -22,7 +22,7 @@ const (
 // checksOfEveryRun are the jobs that run on every event but the queue's own
 // exceptions: the classifier, the checks of the whole tree and the gates.
 func checksOfEveryRun() []string {
-	return []string{changesJobName, checksJobName, formatJobName, lintJobName, "Test", realUserGateName, terraformGateName}
+	return []string{changesJobName, checksJobName, formatJobName, "Test", realUserGateName, terraformGateName}
 }
 
 // cacheJobs are the jobs that save a cache of development. They run on every
@@ -36,7 +36,7 @@ func cacheJobs() []string {
 // same files. Without such a run every job runs, on a push to development, a pull
 // request to master and a push to master. With one, a push to development runs the
 // jobs that save its caches, a pull request to master races the whole tree, and a
-// push to master runs the checks of the whole tree alone.
+// push to master and the run of every 3 hours do the checks of the whole tree alone.
 func TestGuardReuseNeedsAGreenFullRun(t *testing.T) {
 	t.Parallel()
 
@@ -90,7 +90,7 @@ func reuseCases() []reuseCase {
 	var out []reuseCase
 
 	for _, green := range []bool{false, true} {
-		jobs := map[string][]string{"development": cacheJobs(), "release": {raceJobName}, "master": {}}
+		jobs := map[string][]string{"development": cacheJobs(), "release": {raceJobName, lintJobName}, "master": {lintJobName}, "schedule": {}}
 		if !green {
 			jobs = map[string][]string{}
 		}
@@ -100,6 +100,7 @@ func reuseCases() []reuseCase {
 			reuseCase{event: "push", ref: "refs/heads/development", green: green, jobs: jobs["development"]},
 			reuseCase{event: "pull_request", base: "master", green: green, jobs: jobs["release"]},
 			reuseCase{event: "push", ref: "refs/heads/master", green: green, jobs: jobs["master"]},
+			reuseCase{event: "schedule", ref: "refs/heads/development", green: green, jobs: jobs["schedule"]},
 		)
 	}
 
@@ -158,7 +159,7 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 
 	r := stepRun{script: shellQuote(selection) + ` -tested "$HEAD_SHA"`, dir: dir, tools: map[string]string{"gh": fakeRuns(wf, c.green, head)},
 		env: map[string]string{"HEAD_SHA": asked, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": "", "GITHUB_REPOSITORY": "o/r",
-			"GITHUB_EVENT_NAME": c.event, "GITHUB_REF": c.ref, "GITHUB_BASE_REF": c.base}}.run(t)
+			"GITHUB_RUN_ID": "99", "GITHUB_EVENT_NAME": c.event, "GITHUB_REF": c.ref, "GITHUB_BASE_REF": c.base}}.run(t)
 	if r.code != 0 {
 		t.Fatalf("ciselect -tested: %s", r.output)
 	}

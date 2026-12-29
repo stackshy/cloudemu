@@ -13,7 +13,7 @@ import (
 // maxServices is how many services a small change may touch.
 const maxServices = 3
 
-// slowReaders are readers a small change leaves to the merge queue: they start
+// slowReaders are readers a small change leaves to the run of every 3 hours: they start
 // serve or write the generated pages, which the Checks job does too.
 func slowReaders() []string { return []string{serveDir, coverage, harness} }
 

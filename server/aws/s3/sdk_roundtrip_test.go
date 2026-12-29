@@ -511,6 +511,37 @@ func TestSDKDeleteObjects(t *testing.T) {
 	}
 }
 
+// A version-id of "null" deletes the object through the server too. The handler
+// reports success for a missing version, so HeadObject proves the delete.
+func TestSDKDeleteObjectsNullVersion(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateBucket(t, client, "nullver")
+
+	if _, err := client.PutObject(ctx, &awss3.PutObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"), Body: bytes.NewReader([]byte("x")),
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	out, err := client.DeleteObjects(ctx, &awss3.DeleteObjectsInput{
+		Bucket: aws.String("nullver"),
+		Delete: &types.Delete{Objects: []types.ObjectIdentifier{
+			{Key: aws.String("k"), VersionId: aws.String("null")},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("DeleteObjects: %v", err)
+	}
+	if len(out.Errors) != 0 {
+		t.Fatalf("Errors = %+v, want none", out.Errors)
+	}
+	if _, err := client.HeadObject(ctx, &awss3.HeadObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"),
+	}); err == nil {
+		t.Fatal("object is still there")
+	}
+}
+
 // TestSDKObjectAclNoDataLoss covers the data-loss bug: PutObjectAcl must NOT
 // overwrite the object, and GetObjectAcl must return an ACL doc (not the bytes).
 func TestSDKObjectAclNoDataLoss(t *testing.T) {

@@ -116,3 +116,37 @@ func TestMissedText(t *testing.T) {
 		t.Errorf("a red job nobody left out gives %q", got)
 	}
 }
+
+// TestLastFull: a green run of development after a small change left tests out, so
+// the merges are counted from the last one that ran everything.
+func TestLastFull(t *testing.T) {
+	at := func(id int64, event, sha string, jobs []ciJob) fakeRun {
+		r := knownRun(id, event, development, jobs)
+		r.SHA = sha
+
+		return r
+	}
+	small := set(fullRun(), "Real-user (gcp)", skipped)
+
+	for name, tc := range map[string]struct {
+		runs []fakeRun
+		want string
+	}{
+		"after-small": {[]fakeRun{at(9, pushEvent, "c", small), at(8, nightEvent, "b", fullRun()), at(7, pushEvent, "a", fullRun())}, "b"},
+		"push":        {[]fakeRun{at(9, pushEvent, "c", fullRun()), at(8, nightEvent, "b", fullRun())}, "c"},
+		"none":        {[]fakeRun{at(9, pushEvent, "c", small)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			polls := 0
+
+			got, err := lastFull(t.Context(), answers(t, tc.runs, "", &polls))
+			if err != nil || got != tc.want {
+				t.Fatalf("last full run on %q (%v), want %q", got, err, tc.want)
+			}
+		})
+	}
+
+	if _, err := lastFull(t.Context(), func(context.Context, string) ([]byte, error) { return nil, errors.New("down") }); err == nil {
+		t.Error("no answer of the API gives no error")
+	}
+}
