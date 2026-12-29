@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const redLog = "2026-12-28T21:00:00Z ok  \tgithub.com/stackshy/cloudemu/v2/persist\t1.0s\n" +
+	"2026-12-28T21:00:01Z FAIL\tgithub.com/stackshy/cloudemu/v2/server/gcp/gcs\t2.0s\n" +
+	"2026-12-28T21:00:02Z FAIL\tgithub.com/stackshy/cloudemu/v2/providers/aws/s3 [build failed]\n" +
+	"2026-12-28T21:00:03Z FAIL\n"
+
+// TestRedJobs reads the red jobs of a run without its gates.
+func TestRedJobs(t *testing.T) {
+	get := func(_ context.Context, path string) ([]byte, error) {
+		if path == "jobs/7/logs" {
+			return []byte(redLog), nil
+		}
+
+		return []byte(`{"jobs":[{"id":7,"name":"Test (2/6)","conclusion":"failure"},{"id":8,"name":"Lint","conclusion":"success"},` +
+			`{"id":9,"name":"Real-user (gcp)","conclusion":"cancelled"},{"id":10,"name":"Test","conclusion":"failure"}]}`), nil
+	}
+
+	reds, err := redJobs(t.Context(), get, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(reds) != 2 || reds[1].name != "Real-user (gcp)" || !slices.Equal(reds[0].packages, []string{"providers/aws/s3", "server/gcp/gcs"}) {
+		t.Fatalf("red jobs = %+v", reds)
+	}
+}
+
+// TestRedJobsFailsLoud: no answer of the API is an error, never an empty report.
+func TestRedJobsFailsLoud(t *testing.T) {
+	want := errors.New("down")
+
+	if _, err := redJobs(t.Context(), func(context.Context, string) ([]byte, error) { return nil, want }, "1"); !errors.Is(err, want) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// TestMissedText names the merge that had left out each red part.
+func TestMissedText(t *testing.T) {
+	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Clouds: []string{aws}, Terraform: []string{"aws-serve"}}
+	merges := []merge{
+		{commit: "aaaaaaaaaaaa", subject: "fix(aws-s3): x (#1)", plan: awsOnly},
+		{commit: "bbbbbbbbbbbb", subject: "ci: y (#2)", plan: all("ci.yml")},
+		{commit: "cccccccccccc", subject: "docs: z (#3)", plan: plan{Tests: documentReaders()}},
+	}
+
+	for name, tc := range map[string]struct {
+		red  red
+		want map[string]bool // the merge named for it
+	}{
+		"package":     {red{"Test (1/6)", []string{"server/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"own-package": {red{"Test (1/6)", []string{"providers/aws/s3"}}, map[string]bool{"(#3)": true}},
+		"leg":         {red{"Real-user image (gcp)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"own-leg":     {red{"Real-user (aws)", nil}, map[string]bool{"(#3)": true}},
+		"terraform":   {red{"Terraform (azure)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"contrib":     {red{"Contrib (server)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"race-cloud":  {red{"Race (1/4)", []string{"providers/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#3)": true}},
+		"every-pr":    {red{"Tidy", nil}, map[string]bool{"(#3)": true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := missedText([]red{tc.red}, merges)
+
+			for _, m := range merges {
+				pr := m.subject[strings.LastIndex(m.subject, "("):]
+				if strings.Contains(got, pr) != tc.want[pr] {
+					t.Errorf("report %q, names %s: want %v", got, pr, tc.want[pr])
+				}
+			}
+		})
+	}
+
+	if got := missedText([]red{{name: "Test (1/6)"}}, merges); !strings.Contains(got, "can't be told") || strings.Contains(got, "(#") {
+		t.Errorf("a shard without a package gives %q", got)
+	}
+
+	got := missedText([]red{{name: "Lint"}}, merges[:2])
+	if !strings.Contains(got, "left out by no merge since the last green run: Lint") {
+		t.Errorf("a red job nobody left out gives %q", got)
+	}
+}

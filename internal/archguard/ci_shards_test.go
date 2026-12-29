@@ -73,10 +73,38 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 
 	_, st := runStepOf(t, wf, testLegName, "go test")
 
+	if st.Env["TESTS"] != shardTests {
+		out = append(out, fmt.Sprintf("the shards must take their packages from TESTS=%s, got %q", shardTests, st.Env["TESTS"]))
+	}
+
+	// The whole tree, and a selection of a pull request with fewer shards.
+	out = append(out, runShards(t, st, "./...", shards, all)...)
+
+	some := all[:min(len(all), selectedPackages)]
+
+	return append(out, runShards(t, st, strings.Join(some, " "), shards[:min(len(shards), 2)], some)...)
+}
+
+// shardTests is where the shards get their packages: the selection, or the
+// whole tree when it left nothing out.
+const shardTests = "${{ needs.changes.outputs.tests || './...' }}"
+
+// selectedPackages is the size of the selection checkShards tries.
+const selectedPackages = 70
+
+// runShards runs the step for each shard with TESTS=tests, which go list
+// resolves to all, and wants each package in exactly one shard.
+func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []string {
+	t.Helper()
+
+	var out []string
+
 	list := filepath.Join(t.TempDir(), "packages")
 	if err := os.WriteFile(list, []byte(strings.Join(all, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	goTool := `if [ "$1" = list ]; then shift; [ "$*" = ` + shellQuote(tests) + ` ] && cat ` + shellQuote(list) + `; fi`
 
 	tested := map[string][]int{}
 
@@ -88,7 +116,8 @@ func checkShards(t *testing.T, wf ciWorkflow, all []string) []string {
 				"matrix.shard": shards[i],
 			},
 			dir:   t.TempDir(),
-			tools: map[string]string{"go": `if [ "$1" = list ]; then cat ` + shellQuote(list) + `; fi`},
+			env:   map[string]string{"TESTS": tests},
+			tools: map[string]string{"go": goTool},
 		}.run(t)
 
 		if r.code != 0 {
@@ -206,6 +235,11 @@ func TestShardsCoverEveryPackageCatches(t *testing.T) {
 				j.Strategy.Matrix["shard"] = []any{1, 2, 3, 4, 5}
 			})
 		}, "want exactly one"},
+		"selection-ignored": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Env["TESTS"] = "./server/..." })
+			})
+		}, "from TESTS="},
 		"gap-in-matrix": {func(wf *ciWorkflow) {
 			editJob(wf, testLegName, func(j *ciJob) { j.Strategy.Matrix["shard"] = []any{1, 2, 4} })
 		}, "1..n in order"},
