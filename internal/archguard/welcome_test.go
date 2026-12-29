@@ -71,8 +71,13 @@ func TestWelcomeRunsNoForeignCode(t *testing.T) {
 
 	for _, job := range allWorkflows(t)["welcome.yml"].Jobs {
 		for _, st := range job.Steps {
-			if st.Uses != "" && (st.Uses != "actions/checkout@v4" || st.With["ref"] != nil || st.With["repository"] != nil) {
-				t.Errorf("step %q %v: want only a checkout of our own branch", st.Uses, st.With)
+			switch {
+			case st.Uses == "actions/create-github-app-token@v3" && st.ContinueOnError == true && st.With["private-key"] == nil:
+			case st.Uses == "actions/checkout@v4" && st.With["ref"] == nil && st.With["repository"] == nil:
+			case st.Uses != "":
+				t.Errorf("step %q %v: want only a checkout of our own branch and an optional bot token without a key", st.Uses, st.With)
+			case st.Env["GH_TOKEN"] != "${{ steps.bot.outputs.token || github.token }}":
+				t.Errorf("step %q: GH_TOKEN = %q, want the bot's token or else github.token", st.Name, st.Env["GH_TOKEN"])
 			}
 
 			if st.Run != "" && !regexp.MustCompile(`^\.github/scripts/welcome\.sh [a-z-]+\n?$`).MatchString(st.Run) {

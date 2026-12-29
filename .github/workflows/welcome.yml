@@ -34,8 +34,8 @@ jobs:
       contents: read # the script
       issues: write # comment and assign
       pull-requests: write # comment
+      id-token: write # act as cloudemu-bot, without a stored key
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
       LOGIN: ${{ github.event.comment.user.login || github.event.pull_request.user.login || github.event.issue.user.login }}
@@ -44,15 +44,31 @@ jobs:
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
+      # The app trusts only this file on development. Without its token
+      # github-actions answers instead.
+      - name: Act as cloudemu-bot
+        id: bot
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23li27S9Ub8uWNVzxu
       - name: First pull request
         if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
         run: .github/scripts/welcome.sh pull-request
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
       - name: First pull request merged
         if: github.event_name == 'pull_request_target' && github.event.action == 'closed'
         run: .github/scripts/welcome.sh merged
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
       - name: First issue
         if: github.event_name == 'issues'
         run: .github/scripts/welcome.sh issue
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
       - name: Take an issue
         if: github.event_name == 'issue_comment'
         run: .github/scripts/welcome.sh take
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
