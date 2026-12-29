@@ -640,4 +640,9 @@ func TestSDKCloudAssetHidesInternalLabels(t *testing.T) {
 	out, err = client.V1.SearchAllResources("projects/" + projectID).Query("DIRECT_PEERING").Do()
 	require.NoError(t, err)
 	assert.Empty(t, out.Results)
+
+	op, err := client.V1.ExportAssets("projects/"+projectID, &cloudasset.ExportAssetsRequest{}).Do()
+	require.NoError(t, err)
+	assert.Contains(t, string(op.Response), "cache1")
+	assert.NotContains(t, string(op.Response), `"cloudemu:`)
 }
