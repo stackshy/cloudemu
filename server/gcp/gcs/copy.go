@@ -32,7 +32,7 @@ func (h *Handler) copyObject(
 		DstBucket: tail[1], DstKey: strings.Join(tail[3:], "/"),
 	}
 
-	if !decodeRewrite(w, r, req, rewrite) {
+	if !h.decodeRewrite(w, r, req, rewrite) {
 		return
 	}
 
@@ -101,7 +101,7 @@ func rewriteResponse(res *storagedriver.GCSRewriteResult, resource *objectResour
 
 // decodeRewrite reads the preconditions, keys, token and destination metadata
 // of a copy into req, writing the error response on failure.
-func decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GCSRewriteRequest, rewrite bool) bool {
+func (h *Handler) decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GCSRewriteRequest, rewrite bool) bool {
 	q := r.URL.Query()
 
 	req.DestinationPre = parsePrecondition(q)
@@ -115,12 +115,12 @@ func decodeRewrite(w http.ResponseWriter, r *http.Request, req *storagedriver.GC
 
 	var err error
 
-	if req.SourceKeySHA256, err = parseCustomerKey(r.Header, copySourceHeaderPrefix); err != nil {
+	if req.SourceKeySHA256, err = h.parseCustomerKey(r.Header, copySourceHeaderPrefix); err != nil {
 		writeErr(w, err)
 		return false
 	}
 
-	if req.DestinationKeySHA256, err = parseCustomerKey(r.Header, encryptionHeaderPrefix); err != nil {
+	if req.DestinationKeySHA256, err = h.parseCustomerKey(r.Header, encryptionHeaderPrefix); err != nil {
 		writeErr(w, err)
 		return false
 	}

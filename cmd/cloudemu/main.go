@@ -8,6 +8,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 )
@@ -60,6 +62,16 @@ var (
 	date    = "unknown"
 	builtBy = "unknown"
 )
+
+// ignoreHelp drops the error of -h: the flag set has printed its usage, which is
+// what the user asked for.
+func ignoreHelp(err error) error {
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+
+	return err
+}
 
 func main() {
 	if len(os.Args) < 2 {

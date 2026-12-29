@@ -1,7 +1,6 @@
 package loadbalancer
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -116,7 +115,7 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), rp.ResourceType, scopeKeyOf(rp), body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -207,16 +206,12 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	name, _ := body["name"].(string)
-	if name == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "name required"))
-		return
-	}
-
-	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
+	if err := h.gce.CheckNewGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
+
+	name, _ := body["name"].(string)
 
 	res := lbdriver.GCPResource{
 		Collection: rp.ResourceType,
@@ -321,16 +316,8 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	// Real GCP refuses to delete a resource still referenced by another (400
-	// resourceInUseByAnotherResource); deleting it here would orphan the
-	// dependent: a backend service pointing at a missing health check, a target
-	// proxy at a missing url-map, an https proxy at a missing certificate, a
-	// backend service at a missing instance group, or a forwarding rule at a
-	// missing proxy.
-	if ref := h.gcpResourceInUse(r.Context(), rp); ref != "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
-			"The "+singularOf(rp.ResourceType)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'"))
-
+	if err := h.gce.CheckGCPUnused(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -385,37 +372,6 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 	}
 
 	return out
-}
-
-// healthCheckInUse returns the name of a backend service whose healthChecks[]
-// references the health check being deleted, or "" when none does. Refs are
-// matched on the scope they name, so a regional backend service using a global
-// check pins it, and a same-named check in another scope does not.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) healthCheckInUse(ctx context.Context, rp gcprest.ResourcePath) string {
-	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	scope := scopeKeyOf(rp)
-
-	for i := range tgs {
-		refs := tgs[i].Tags[bsHealthChecksTag]
-		if refs == "" {
-			continue
-		}
-
-		for _, ref := range strings.Split(refs, ",") {
-			if lastPathSegment(ref) == rp.ResourceName && hcRefScope(ref, tgs[i].Tags[bsScopeTag]) == scope &&
-				refInProject(ref, rp.Project) {
-				return displayName(tgs[i].Tags, bsNameTag, tgs[i].Name)
-			}
-		}
-	}
-
-	return ""
 }
 
 // lastPathSegment returns the trailing name of a GCP self-link or relative

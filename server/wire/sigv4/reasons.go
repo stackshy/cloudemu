@@ -28,6 +28,11 @@ func ErrMissingToken() error {
 	return cerrors.NewReason(cerrors.Unauthenticated, ReasonMissingToken, "Request is missing Authentication Token")
 }
 
+func errBadSignature() error {
+	return cerrors.NewReason(cerrors.Unauthenticated, ReasonBadSignature,
+		"The request signature we calculated does not match the signature you provided.")
+}
+
 // ErrUnknownKey is the refusal of an access key id or session token the server
 // does not know.
 func ErrUnknownKey() error {

@@ -27,6 +27,19 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckMessageTarget(ctx context.Context, token string, topic string, condition string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckMessageTarget(ctx, token, topic, condition)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "CheckMessageTarget", CanFail: true},
+		func() map[string]any { return map[string]any{"token": token, "topic": topic, "condition": condition} },
+		func(ctx context.Context) error { return a.Mock.CheckMessageTarget(ctx, token, topic, condition) })
+}
+
 func (a *API) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -8,10 +8,9 @@ import (
 )
 
 // SeedMapRun creates a Map Run record for the given execution and returns its
-// ARN. The emulator does not interpret Amazon States Language, so distributed-
-// map runs are never produced by executing a state machine; this helper lets
-// callers and tests populate a Map Run for DescribeMapRun / ListMapRuns /
-// UpdateMapRun to operate on. It is not part of the SFN wire API.
+// ARN. An execution runs the items of a distributed Map state itself and records
+// no Map Run, so this helper lets callers and tests add one for DescribeMapRun,
+// ListMapRuns and UpdateMapRun. It is not part of the SFN wire API.
 //
 //nolint:gocritic // run is passed by value: SeedMapRun takes ownership of the seed record and mutates a copy.
 func (m *Mock) SeedMapRun(executionArn string, run driver.MapRun) (string, error) {

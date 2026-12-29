@@ -19,7 +19,8 @@ type Request struct {
 	// DataPlane is the parent resource of an Azure data-plane call.
 	DataPlane DataPlaneParent
 
-	allProjects bool
+	allProjects     bool
+	compartmentLess bool
 }
 
 type requestKey struct{}
@@ -90,6 +91,25 @@ func WithCompartment(ctx context.Context, compartment string) context.Context {
 	req.Scope.Compartment = compartment
 
 	return WithRequest(ctx, req)
+}
+
+// WithNamedCompartment is WithCompartment for an API in which every create names
+// its compartment: with an empty one, CompartmentMissing reports true and OCI
+// providers refuse the create instead of using their default compartment.
+func WithNamedCompartment(ctx context.Context, compartment string) context.Context {
+	req, _ := FromContext(ctx)
+	req.Scope.Compartment = compartment
+	req.compartmentLess = compartment == ""
+
+	return WithRequest(ctx, req)
+}
+
+// CompartmentMissing reports whether the caller had to name a compartment and
+// did not.
+func CompartmentMissing(ctx context.Context) bool {
+	req, _ := FromContext(ctx)
+
+	return req.compartmentLess
 }
 
 // WithRegion returns a copy of ctx whose Request carries region and keeps every

@@ -205,6 +205,10 @@ func (m *Mock) IDForNumber(number string) (string, bool) {
 //
 //cloudemu:operation lro
 func (m *Mock) CreateProject(ctx context.Context, in *driver.CreateProjectInput) (*driver.Project, error) {
+	if err := validateCreate(in); err != nil {
+		return nil, err
+	}
+
 	p, err := m.addProject(in)
 	if err != nil {
 		return nil, err
@@ -245,12 +249,16 @@ func (m *Mock) addProject(in *driver.CreateProjectInput) (*driver.Project, error
 //
 //cloudemu:operation lro
 func (m *Mock) UpdateProject(_ context.Context, id string, in *driver.UpdateProjectInput) (*driver.Project, error) {
+	if err := validateUpdate(id, in); err != nil {
+		return nil, err
+	}
+
 	return m.change(id, func(p *driver.Project) {
-		if in.Name != nil {
+		if in.Name != nil && masked(in.Mask, driver.FieldDisplayName) {
 			p.Name = *in.Name
 		}
 
-		if in.Labels != nil {
+		if in.Labels != nil && masked(in.Mask, driver.FieldLabels) {
 			p.Labels = maps.Clone(*in.Labels)
 		}
 	})
@@ -260,6 +268,10 @@ func (m *Mock) UpdateProject(_ context.Context, id string, in *driver.UpdateProj
 //
 //cloudemu:operation lro
 func (m *Mock) MoveProject(_ context.Context, id string, parent driver.ResourceID) (*driver.Project, error) {
+	if parent.ID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "destinationParent is required")
+	}
+
 	return m.change(id, func(p *driver.Project) { p.Parent = &parent })
 }
 

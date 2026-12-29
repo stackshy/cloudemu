@@ -25,13 +25,14 @@ func (h *Handler) createRRSet(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
-	id, info, ok := h.zoneOf(w, r, rt)
-	if !ok {
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	req := &changeJSON{Additions: []resourceRecordSetJSON{rr}}
-	if !h.checkChange(w, id, info, req) {
+	if !h.checkRecordSets(w, id, req) {
 		return
 	}
 
@@ -119,8 +120,9 @@ const rrsetAttempts = 8
 func (h *Handler) changeRRSet(
 	w http.ResponseWriter, r *http.Request, rt *route, build func(rec *dnsdriver.RecordInfo) *changeJSON,
 ) (*changeJSON, bool) {
-	id, info, ok := h.zoneOf(w, r, rt)
-	if !ok {
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return nil, false
 	}
 
@@ -135,7 +137,7 @@ func (h *Handler) changeRRSet(
 			return nil, true
 		}
 
-		if !h.checkChange(w, id, info, req) {
+		if !h.checkRecordSets(w, id, req) {
 			return nil, false
 		}
 

@@ -151,6 +151,7 @@ type CacheConfig struct {
 	NodeType      string
 	Engine        string // "redis", "memcached"
 	EngineVersion string
+	AuthToken     string // AWS ElastiCache AUTH token, empty for none
 	Tags          map[string]string
 
 	// Location is the geo-region the cache is created in (Azure Redis
@@ -378,6 +379,7 @@ type ReplicationGroup struct {
 	AtRestEncryptionEnabled   bool
 	TransitEncryptionEnabled  bool
 	AuthTokenEnabled          bool
+	AuthToken                 string // what a real engine asks clients for; no response carries it
 	KmsKeyID                  string
 	SnapshotRetentionLimit    int
 	SnapshotWindow            string
@@ -428,6 +430,11 @@ type ReplicationGroupSettings struct {
 
 	// SecurityGroupIDs, when non-empty, replaces the group's security groups.
 	SecurityGroupIDs []string
+
+	// AuthToken changes the AUTH token as AuthTokenUpdateStrategy says: ROTATE
+	// (the default) and SET replace it, DELETE removes it. Nil leaves it.
+	AuthToken               *string
+	AuthTokenUpdateStrategy string
 }
 
 // ReplicationGroupConfig describes a replication group to create.
@@ -449,11 +456,12 @@ type ReplicationGroupConfig struct {
 	// reflected as AutomaticFailover ("enabled"/"disabled") on Describe.
 	AutomaticFailoverEnabled bool
 
-	// Encryption, backup and log delivery settings. AuthTokenEnabled records
-	// that an AUTH token was given; the token itself is not kept. AWS-only.
+	// Encryption, backup and log delivery settings. A given AuthToken implies
+	// AuthTokenEnabled. AWS-only.
 	AtRestEncryptionEnabled  bool
 	TransitEncryptionEnabled bool
 	AuthTokenEnabled         bool
+	AuthToken                string
 	KmsKeyID                 string
 	SnapshotRetentionLimit   int
 	SnapshotWindow           string

@@ -73,5 +73,8 @@ func (a *app) Serve(ctx context.Context) error {
 // CLI is available; a Docker-backed engine degrades to in-memory (a MODE row)
 // when it is not.
 func buildOptions(cfg *appConfig, dockerProbe func() bool) ([]config.Option, []engineMode, error) {
-	return cfg.engines.buildEngineOptions(dockerProbe)
+	sel := cfg.engines
+	sel.host = cfg.Host
+
+	return sel.buildEngineOptions(dockerProbe)
 }

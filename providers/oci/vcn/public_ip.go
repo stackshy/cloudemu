@@ -6,7 +6,9 @@ import (
 	"fmt"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 type publicIPData struct {
@@ -138,6 +140,130 @@ func (m *Mock) DisassociateAddress(_ context.Context, associationID string) erro
 	}
 
 	return cerrors.Newf(cerrors.NotFound, "no public IP assigned to %q", associationID)
+}
+
+// CreatePublicIP creates a public IP and assigns it when the spec names a
+// private IP. A refused assignment leaves no public IP behind.
+func (m *Mock) CreatePublicIP(ctx context.Context, spec driver.OCIPublicIPSpec) (*driver.ElasticIP, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	// An ephemeral address exists only on a private IP.
+	if spec.Lifetime == driver.OCILifetimeEphemeral && spec.PrivateIPID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "privateIpId is required for an ephemeral public IP")
+	}
+
+	info, err := m.AllocateAddress(scope.WithCompartment(ctx, spec.CompartmentID),
+		driver.ElasticIPConfig{AllocationMethod: spec.Lifetime, Tags: spec.Tags})
+	if err != nil || spec.PrivateIPID == "" {
+		return info, err
+	}
+
+	if err := m.assign(ctx, info.AllocationID, spec.PrivateIPID); err != nil {
+		_ = m.ReleaseAddress(ctx, info.AllocationID)
+
+		return nil, err
+	}
+
+	return m.GetPublicIP(ctx, info.AllocationID)
+}
+
+// AssignPublicIP implements driver.OCINetwork. An ephemeral address stays on
+// the private IP it was created on; deleting it is the only way to let go.
+func (m *Mock) AssignPublicIP(ctx context.Context, id, privateIPID string) error {
+	info, err := m.GetPublicIP(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	previous := info.AssociationID
+	if privateIPID == previous {
+		return nil
+	}
+
+	if info.AllocationMethod == driver.OCILifetimeEphemeral {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"ephemeral public IP %s cannot be reassigned or unassigned; delete it instead", id)
+	}
+
+	if previous != "" {
+		if err := m.DisassociateAddress(ctx, previous); err != nil {
+			return err
+		}
+	}
+
+	if privateIPID == "" {
+		return nil
+	}
+
+	if err := m.assign(ctx, id, privateIPID); err != nil {
+		m.reassign(ctx, id, previous)
+
+		return err
+	}
+
+	return nil
+}
+
+// DeletePublicIP implements driver.OCINetwork.
+func (m *Mock) DeletePublicIP(ctx context.Context, id string) error {
+	info, err := m.GetPublicIP(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if info.AssociationID != "" {
+		if err := m.DisassociateAddress(ctx, info.AssociationID); err != nil {
+			return err
+		}
+	}
+
+	if err := m.ReleaseAddress(ctx, id); err != nil {
+		m.reassign(ctx, id, info.AssociationID)
+
+		return err
+	}
+
+	return nil
+}
+
+// reassign puts an address back on the private IP it was taken from. That one
+// was free a moment ago; nothing better is left when it is not any more.
+func (m *Mock) reassign(ctx context.Context, id, privateIPID string) {
+	if privateIPID != "" {
+		_, _ = m.AssociateAddress(ctx, id, driver.AssociateAddressInput{InstanceID: privateIPID})
+	}
+}
+
+// assign binds a public IP to a private IP.
+func (m *Mock) assign(ctx context.Context, id, privateIPID string) error {
+	if err := m.publicIPAllowed(privateIPID); err != nil {
+		return err
+	}
+
+	_, err := m.AssociateAddress(ctx, id, driver.AssociateAddressInput{InstanceID: privateIPID})
+
+	return err
+}
+
+// publicIPAllowed refuses a private IP in a subnet that prohibits public ones.
+// An unknown private IP passes: AssociateAddress reports it.
+func (m *Mock) publicIPAllowed(privateIPID string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	ip, ok := m.privateIPs.Get(privateIPID)
+	if !ok {
+		return nil
+	}
+
+	s, ok := m.subnets.Get(ip.SubnetID)
+	if ok && s.Tags[driver.OCITagProhibitPublicIP] == "true" {
+		return cerrors.Newf(cerrors.InvalidArgument, "subnet %s prohibits public IPs on its VNICs", s.ID)
+	}
+
+	return nil
 }
 
 func publicIPNotFound(id string) error {

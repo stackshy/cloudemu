@@ -3,6 +3,7 @@ package compute
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"path"
 
 	"github.com/stackshy/cloudemu/v2/internal/computeop"
@@ -266,4 +267,38 @@ func (m *Mock) setCommonInstanceMetadataGCPOperation(
 
 func (m *Mock) setDefaultNetworkTierGCPOperation(ctx context.Context, project, _ string) (opdriver.Start, bool) {
 	return m.projectOperation(ctx, project, "setDefaultNetworkTier")
+}
+
+func (m *Mock) setMachineTypeGCPOperation(ctx context.Context, instanceID, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "setMachineType")
+}
+
+func (m *Mock) renameInstanceGCPOperation(ctx context.Context, instanceID, _, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "setName")
+}
+
+func (m *Mock) setSchedulingGCPOperation(ctx context.Context, instanceID string, _ json.RawMessage) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "setScheduling")
+}
+
+func (m *Mock) updateShieldedConfigGCPOperation(
+	ctx context.Context, instanceID string, _ *driver.GCPShieldedConfig,
+) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "updateShieldedInstanceConfig")
+}
+
+func (m *Mock) detachDeviceGCPOperation(ctx context.Context, instanceID, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "detachDisk")
+}
+
+func (m *Mock) addAccessConfigGCPOperation(ctx context.Context, instanceID string, _ *driver.GCPAccessConfig) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "addAccessConfig")
+}
+
+func (m *Mock) updateAccessConfigGCPOperation(ctx context.Context, instanceID string, _ *driver.GCPAccessConfig) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "updateAccessConfig")
+}
+
+func (m *Mock) deleteAccessConfigGCPOperation(ctx context.Context, instanceID, _ string) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "deleteAccessConfig")
 }

@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -30,6 +31,10 @@ const (
 	maxDimensionLength = 256
 )
 
+// maxMetricDataEntries is the number of metricData objects real OCI accepts in
+// one PostMetricData call.
+const maxMetricDataEntries = 50
+
 // The compartment and the resource group are part of a series' identity. The
 // store keeps them as dimensions whose names no caller can use, because a
 // dimension key holds no period.
@@ -49,6 +54,32 @@ type metricSeries struct {
 // PostMetricData records metric data points against a compartment.
 func (m *Mock) PostMetricData(_ context.Context, compartmentID, resourceGroup string, data []driver.MetricDatum) error {
 	return m.postMetricData(compartmentID, resourceGroup, data, metricstore.OriginAPI)
+}
+
+// PostOCIMetricData implements driver.OCIMetricWriter.
+func (m *Mock) PostOCIMetricData(_ context.Context, entries []driver.OCIMetricData) error {
+	if len(entries) == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "metricData is required")
+	}
+
+	if len(entries) > maxMetricDataEntries {
+		return cerrors.Newf(cerrors.InvalidArgument, "metricData holds %d entries, more than the %d one request accepts",
+			len(entries), maxMetricDataEntries)
+	}
+
+	for i := range entries {
+		e := &entries[i]
+
+		if e.CompartmentID == "" {
+			return cerrors.New(cerrors.InvalidArgument, "compartmentId is required on every metricData entry")
+		}
+
+		if err := m.postMetricData(e.CompartmentID, e.ResourceGroup, e.Data, metricstore.OriginAPI); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // PostServiceMetricData records a sibling OCI service's own metrics against a
@@ -130,6 +161,10 @@ func (m *Mock) SummarizeOCIMetrics(
 ) ([]driver.OCIMetric, error) {
 	if compartmentID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+	}
+
+	if err := ocierr.Required("query", query.Query); err != nil {
+		return nil, err
 	}
 
 	sel, err := parseSelector(query.Query)

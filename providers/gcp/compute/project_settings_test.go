@@ -158,6 +158,46 @@ func TestSuspendResumeLifecycle(t *testing.T) {
 	}
 }
 
+// Both the disk and the disk list of the instance get the flag.
+func TestSetDiskAutoDeleteGCPKeepsTheListInStep(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{
+		Size: 10, AvailabilityZone: testZone, Tags: map[string]string{driver.GCPDiskNameTag: "d1", driver.GCPZoneTag: testZone},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := newVM(t, m, &driver.GCPNewInstance{Name: "vm", Disks: []driver.GCPAttachedDisk{
+		{DeviceName: "data", Source: "zones/" + testZone + "/disks/d1"},
+	}})
+
+	if err = m.AttachDiskGCP(ctx, id, vol.ID, "data", false); err != nil {
+		t.Fatal(err)
+	}
+
+	diskID, err := m.DiskOfDeviceGCP(ctx, id, "data")
+	if err != nil || diskID != vol.ID {
+		t.Fatalf("DiskOfDeviceGCP = %q, %v, want %q", diskID, err, vol.ID)
+	}
+
+	if err = m.SetDiskAutoDeleteGCP(ctx, diskID, id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	vols, err := m.DescribeVolumes(ctx, []string{vol.ID})
+	if err != nil || !vols[0].DeleteOnTermination {
+		t.Errorf("volumes = %+v, %v, want the flag on", vols, err)
+	}
+
+	inst, err := m.FindInstanceGCP(ctx, "vm", testZone)
+	if err != nil || !driver.GCPDisksOf(inst.Tags)[0].AutoDelete {
+		t.Errorf("instance = %+v, %v, want the flag on", inst, err)
+	}
+}
+
 func TestSetDiskAutoDeleteGCP(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

@@ -234,3 +234,28 @@ func TestSessionsConcurrent(t *testing.T) {
 		t.Errorf("%d sessions, want 16", n)
 	}
 }
+
+// TestSessionLifetimeBounds: STS takes 15 minutes to 12 hours for a role and
+// up to 36 hours for a session a user mints for itself.
+func TestSessionLifetimeBounds(t *testing.T) {
+	m, _ := newSTS(t)
+
+	for _, tc := range []struct {
+		kind     driver.SessionKind
+		lifetime time.Duration
+		ok       bool
+	}{
+		{driver.SessionRole, 899 * time.Second, false},
+		{driver.SessionRole, 15 * time.Minute, true},
+		{driver.SessionRole, 12 * time.Hour, true},
+		{driver.SessionRole, 12*time.Hour + time.Second, false},
+		{driver.SessionUser, 36 * time.Hour, true},
+		{driver.SessionFederation, 36*time.Hour + time.Second, false},
+		{driver.SessionUser, -time.Second, false},
+	} {
+		_, err := m.IssueSession(t.Context(), tc.lifetime, driver.SessionOwner{Kind: tc.kind})
+		if tc.ok != (err == nil) || err != nil && !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s session for %v: %v, want accepted = %v", tc.kind, tc.lifetime, err, tc.ok)
+		}
+	}
+}

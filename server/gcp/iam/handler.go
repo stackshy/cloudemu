@@ -44,7 +44,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -65,15 +64,14 @@ const (
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
-	clock    config.Clock
 	iam      iamdriver.IAM
 	tokens   iamdriver.AccessTokens
 	policies gcpiam.Store
 }
 
-// New returns an IAM handler backed by drv. clock checks JWT expiry.
-func New(drv iamdriver.IAM, clock config.Clock, opts ...Option) *Handler {
-	h := &Handler{iam: drv, clock: clock}
+// New returns an IAM handler backed by drv.
+func New(drv iamdriver.IAM, opts ...Option) *Handler {
+	h := &Handler{iam: drv}
 
 	for _, opt := range opts {
 		opt(h)
@@ -89,6 +87,17 @@ func (h *Handler) SetIAMStore(s gcpiam.Store) { h.policies = s }
 // does not provide it.
 func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
+}
+
+// credentialRules returns the rules of GCP on keys and tokens, writing a 501
+// when the driver does not have them.
+func (h *Handler) credentialRules(w http.ResponseWriter) (iamdriver.GCPCredentialRules, bool) {
+	s, ok := h.iam.(iamdriver.GCPCredentialRules)
 	if !ok {
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
 	}

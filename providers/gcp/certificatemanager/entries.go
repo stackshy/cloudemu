@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
 )
 
@@ -54,7 +55,7 @@ func rawString(fields map[string]json.RawMessage, key string) string {
 // entryCertificates decodes the certificates reference list.
 func entryCertificates(fields map[string]json.RawMessage) ([]string, error) {
 	raw, ok := fields["certificates"]
-	if !ok || string(raw) == "null" {
+	if !ok || !isSet(raw) {
 		return nil, nil
 	}
 
@@ -131,7 +132,11 @@ func (m *Mock) duplicateMatch(project, location, mapID string, fields map[string
 func (m *Mock) CreateCertificateMapEntry(_ context.Context, cfg *cmdriver.Config) (
 	*cmdriver.Resource, *cmdriver.Operation, error,
 ) {
-	if cfg.ID == "" || !entryIDPattern.MatchString(cfg.ID) {
+	if cfg.ID == "" {
+		return nil, nil, gcperr.MissingID("certificateMapEntries")
+	}
+
+	if !entryIDPattern.MatchString(cfg.ID) {
 		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "invalid certificate map entry id %q", cfg.ID)
 	}
 

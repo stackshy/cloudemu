@@ -22,11 +22,13 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 GCPSecrets is the GCP Secret Manager-specific surface kept off the shared
 
 - `AddSecretVersion`: AddSecretVersion adds a version, verifying the caller's CRC32C checksum of
+- `CheckSecretMask`: CheckSecretMask checks an update mask of a secret: it is required and names
 - `DeleteSecretWithEtag`: DeleteSecretWithEtag deletes a secret; a non-empty etag must match.
 - `DestroySecretVersion`: DestroySecretVersion moves a version to DESTROYED, wipes its payload, and
 - `DisableSecretVersion`: DisableSecretVersion moves a version to DISABLED. It fails on a DESTROYED
 - `EnableSecretVersion`: EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 - `GetSecretIAMPolicy`: GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
+- `GetSecretLocation`
 - `GetSecretVersion`: GetSecretVersion returns a version's metadata, resolving "latest" (empty
 - `ListSecretLocations`: ListSecretLocations returns the locations of the request project.
 - `PatchSecret`: PatchSecret applies a partial update (labels, annotations, topics, version

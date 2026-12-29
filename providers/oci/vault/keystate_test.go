@@ -48,7 +48,9 @@ func TestDisableAndEnableKey(t *testing.T) {
 	_, err = m.UpdateKey(ctx, keyID, driver.OCIVaultUpdate{FreeformTags: map[string]string{"a": "b"}})
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
-	_, err = m.CreateOCISecret(ctx, &driver.OCISecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s"})
+	_, err = m.CreateOCISecret(ctx, &driver.OCISecretSpec{
+		CompartmentID: testCompartment, VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one"),
+	})
 	assert.True(t, cerrors.IsFailedPrecondition(err))
 
 	k, err = m.EnableKey(ctx, keyID, "")
@@ -111,7 +113,9 @@ func TestDisabledKeyRefusesNewSecretContent(t *testing.T) {
 	m := newTestMock()
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	s, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one")})
+	s, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{
+		CompartmentID: testCompartment, VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one"),
+	})
 	require.NoError(t, err)
 
 	_, err = m.DisableKey(ctx, keyID, "")

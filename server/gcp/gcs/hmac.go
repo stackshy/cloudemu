@@ -115,10 +115,6 @@ func (h *Handler) hmacResource(w http.ResponseWriter, r *http.Request, project, 
 
 func (h *Handler) createHMACKey(w http.ResponseWriter, r *http.Request, project string) {
 	email := r.URL.Query().Get("serviceAccountEmail")
-	if email == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "serviceAccountEmail query parameter required"))
-		return
-	}
 
 	metaRaw, secret, err := h.hmac.CreateHMACKeyGCS(r.Context(), project, email)
 	if err != nil {

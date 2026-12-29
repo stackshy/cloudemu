@@ -208,6 +208,11 @@ type IAMBinding struct {
 type QueueConfig struct {
 	Name string
 
+	// Parent is the location CreateQueue creates the queue in,
+	// projects/{project}/locations/{location}. Name may then be the queue id
+	// alone. Without Parent, Name is the full name.
+	Parent string
+
 	AppEngineRoutingOverride *AppEngineRouting
 	RateLimits               *RateLimits
 	RetryConfig              *RetryConfig

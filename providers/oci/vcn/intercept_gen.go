@@ -66,6 +66,19 @@ func (a *API) AddIngressRule(ctx context.Context, groupID string, rule driver.Se
 		func(ctx context.Context) error { return a.Mock.AddIngressRule(ctx, groupID, rule) })
 }
 
+func (a *API) AddNSGRules(ctx context.Context, nsgID string, rules []driver.OCINSGRule) ([]driver.OCINSGRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AddNSGRules(ctx, nsgID, rules)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AddNSGRules", CanFail: true},
+		func() map[string]any { return map[string]any{"nsgID": nsgID, "rules": rules} },
+		func(ctx context.Context) ([]driver.OCINSGRule, error) { return a.Mock.AddNSGRules(ctx, nsgID, rules) })
+}
+
 func (a *API) AddNetworkACLRule(ctx context.Context, aclID string, rule *driver.NetworkACLRule) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -117,6 +130,19 @@ func (a *API) AllocateAddress(ctx context.Context, cfg driver.ElasticIPConfig) (
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AllocateAddress", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.ElasticIP, error) { return a.Mock.AllocateAddress(ctx, cfg) })
+}
+
+func (a *API) AssignPublicIP(ctx context.Context, id string, privateIPID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AssignPublicIP(ctx, id, privateIPID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AssignPublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "privateIPID": privateIPID} },
+		func(ctx context.Context) error { return a.Mock.AssignPublicIP(ctx, id, privateIPID) })
 }
 
 func (a *API) AssociateAddress(ctx context.Context, allocationID string, in driver.AssociateAddressInput) (string, error) {
@@ -339,6 +365,19 @@ func (a *API) CreatePrivateIP(ctx context.Context, vnicID string, address string
 		})
 }
 
+func (a *API) CreatePublicIP(ctx context.Context, spec driver.OCIPublicIPSpec) (*driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreatePublicIP(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreatePublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.ElasticIP, error) { return a.Mock.CreatePublicIP(ctx, spec) })
+}
+
 func (a *API) CreateRoute(ctx context.Context, routeTableID string, destinationCIDR string, targetID string, targetType string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -384,6 +423,19 @@ func (a *API) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupC
 		})
 }
 
+func (a *API) CreateServiceGateway(ctx context.Context, spec driver.OCIServiceGatewaySpec) (*driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateServiceGateway(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateServiceGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.VPCEndpoint, error) { return a.Mock.CreateServiceGateway(ctx, spec) })
+}
+
 func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -395,6 +447,19 @@ func (a *API) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*drive
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateSubnet", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.CreateSubnet(ctx, cfg) })
+}
+
+func (a *API) CreateVCN(ctx context.Context, spec driver.OCIVCNSpec) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateVCN(ctx, spec)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CreateVCN", CanFail: true},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.CreateVCN(ctx, spec) })
 }
 
 func (a *API) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
@@ -538,6 +603,19 @@ func (a *API) DeletePrivateIP(ctx context.Context, id string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeletePrivateIP", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) error { return a.Mock.DeletePrivateIP(ctx, id) })
+}
+
+func (a *API) DeletePublicIP(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeletePublicIP(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeletePublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.DeletePublicIP(ctx, id) })
 }
 
 func (a *API) DeleteRoute(ctx context.Context, routeTableID string, destinationCIDR string) error {
@@ -892,6 +970,45 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
+func (a *API) FindPrivateIPs(ctx context.Context, filter driver.OCIPrivateIPFilter) ([]driver.OCIPrivateIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindPrivateIPs(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindPrivateIPs", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.OCIPrivateIP, error) { return a.Mock.FindPrivateIPs(ctx, filter) })
+}
+
+func (a *API) FindVCNs(ctx context.Context, filter driver.OCIVCNFilter) ([]driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindVCNs(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindVCNs", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.VPCInfo, error) { return a.Mock.FindVCNs(ctx, filter) })
+}
+
+func (a *API) GetDHCPOptions(ctx context.Context, id string) (*driver.OCIDHCPOptions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDHCPOptions(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetDHCPOptions", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCIDHCPOptions, error) { return a.Mock.GetDHCPOptions(ctx, id) })
+}
+
 func (a *API) GetFlowLogRecords(ctx context.Context, flowLogID string, limit int) ([]driver.FlowLogRecord, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -905,6 +1022,164 @@ func (a *API) GetFlowLogRecords(ctx context.Context, flowLogID string, limit int
 		func(ctx context.Context) ([]driver.FlowLogRecord, error) {
 			return a.Mock.GetFlowLogRecords(ctx, flowLogID, limit)
 		})
+}
+
+func (a *API) GetInternetGateway(ctx context.Context, id string) (*driver.InternetGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetInternetGateway(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetInternetGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.InternetGateway, error) { return a.Mock.GetInternetGateway(ctx, id) })
+}
+
+func (a *API) GetLocalPeeringGateway(ctx context.Context, id string) (*driver.OCILocalPeeringGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetLocalPeeringGateway(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetLocalPeeringGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCILocalPeeringGateway, error) {
+			return a.Mock.GetLocalPeeringGateway(ctx, id)
+		})
+}
+
+func (a *API) GetNATGateway(ctx context.Context, id string) (*driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNATGateway(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetNATGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.NATGateway, error) { return a.Mock.GetNATGateway(ctx, id) })
+}
+
+func (a *API) GetNSG(ctx context.Context, id string) (*driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNSG(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetNSG", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.SecurityGroupInfo, error) { return a.Mock.GetNSG(ctx, id) })
+}
+
+func (a *API) GetPrivateIP(ctx context.Context, id string) (*driver.OCIPrivateIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPrivateIP(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetPrivateIP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCIPrivateIP, error) { return a.Mock.GetPrivateIP(ctx, id) })
+}
+
+func (a *API) GetPublicIP(ctx context.Context, id string) (*driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPublicIP(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetPublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.ElasticIP, error) { return a.Mock.GetPublicIP(ctx, id) })
+}
+
+func (a *API) GetSecurityList(ctx context.Context, id string) (*driver.NetworkACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSecurityList(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetSecurityList", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.NetworkACL, error) { return a.Mock.GetSecurityList(ctx, id) })
+}
+
+func (a *API) GetServiceGateway(ctx context.Context, id string) (*driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetServiceGateway(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetServiceGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.VPCEndpoint, error) { return a.Mock.GetServiceGateway(ctx, id) })
+}
+
+func (a *API) GetVCN(ctx context.Context, id string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVCN(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetVCN", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.GetVCN(ctx, id) })
+}
+
+func (a *API) GetVCNRouteTable(ctx context.Context, id string) (*driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVCNRouteTable(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetVCNRouteTable", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.RouteTable, error) { return a.Mock.GetVCNRouteTable(ctx, id) })
+}
+
+func (a *API) GetVCNSubnet(ctx context.Context, id string) (*driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVCNSubnet(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetVCNSubnet", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.SubnetInfo, error) { return a.Mock.GetVCNSubnet(ctx, id) })
+}
+
+func (a *API) GetVNIC(ctx context.Context, id string) (*driver.OCIVNIC, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVNIC(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetVNIC", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.OCIVNIC, error) { return a.Mock.GetVNIC(ctx, id) })
 }
 
 func (a *API) ModifyVPCAttribute(ctx context.Context, id string, update driver.VPCAttributeUpdate) error {
@@ -996,6 +1271,19 @@ func (a *API) RemoveIngressRule(ctx context.Context, groupID string, rule driver
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveIngressRule", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "rule": rule} },
 		func(ctx context.Context) error { return a.Mock.RemoveIngressRule(ctx, groupID, rule) })
+}
+
+func (a *API) RemoveNSGRules(ctx context.Context, nsgID string, ruleIDs []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RemoveNSGRules(ctx, nsgID, ruleIDs)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RemoveNSGRules", CanFail: true},
+		func() map[string]any { return map[string]any{"nsgID": nsgID, "ruleIDs": ruleIDs} },
+		func(ctx context.Context) error { return a.Mock.RemoveNSGRules(ctx, nsgID, ruleIDs) })
 }
 
 func (a *API) RemoveNetworkACLRule(ctx context.Context, aclID string, ruleNumber int, egress bool) error {
@@ -1108,6 +1396,21 @@ func (a *API) UpdateDHCPOptions(ctx context.Context, id string, name *string, se
 		},
 		func(ctx context.Context) (*driver.OCIDHCPOptions, error) {
 			return a.Mock.UpdateDHCPOptions(ctx, id, name, serverType, customDNS, searchDomains)
+		})
+}
+
+func (a *API) UpdateNSGRules(ctx context.Context, nsgID string, rules []driver.OCINSGRule) ([]driver.OCINSGRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateNSGRules(ctx, nsgID, rules)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "UpdateNSGRules", CanFail: true},
+		func() map[string]any { return map[string]any{"nsgID": nsgID, "rules": rules} },
+		func(ctx context.Context) ([]driver.OCINSGRule, error) {
+			return a.Mock.UpdateNSGRules(ctx, nsgID, rules)
 		})
 }
 

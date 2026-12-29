@@ -21,6 +21,19 @@ This page lists what CloudEmu can do for ArtifactRegistry on GCP. In Go, it is t
 - `StartImageScan`: Image scanning
 - `TagImage`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### ArtifactRegistryPackages
+
+ArtifactRegistryPackages is the optional capability to look up the packages of
+
+- `CheckTagGCP`: CheckTagGCP requires the package to have tag.
+- `CheckTagVersionGCP`: CheckTagVersionGCP requires ref, the version a tag request names, to be the
+- `FindPackageGCP`
+- `FindVersionGCP`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

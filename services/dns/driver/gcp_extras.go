@@ -91,6 +91,15 @@ type DNSKey struct {
 	Digests   []DNSKeyDigest
 }
 
+// GCPZones is the optional capability behind the names and ids of Cloud DNS
+// managed zones.
+type GCPZones interface {
+	// CheckNewZone checks the fields of a new managed zone.
+	CheckNewZone(ctx context.Context, name, dnsName, visibility string) error
+	// FindZoneID returns the id of the zone with that name or numeric id.
+	FindZoneID(ctx context.Context, project, nameOrID string) (string, error)
+}
+
 // GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 // driver: policies, response policies and their rules, managed-zone operations
 // and DNSSEC keys. The GCP provider implements it next to DNS.
@@ -134,6 +143,11 @@ type GCPExtras interface {
 	AppendChange(ctx context.Context, zoneID string, change *GCPChange) (*GCPChange, error)
 	// ListChanges returns the zone's changes, oldest first.
 	ListChanges(ctx context.Context, zoneID string) ([]GCPChange, error)
+
+	// GetZoneChange returns one of the changes of ListChanges.
+	GetZoneChange(ctx context.Context, zoneID, id string) (*GCPChange, error)
+	// GetDNSKey returns one of the keys of ListDNSKeys.
+	GetDNSKey(ctx context.Context, zoneID, id string, digestTypes []string) (*DNSKey, error)
 
 	// ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or
 	// transfer. digestTypes selects which DS digests the KSK carries; empty means

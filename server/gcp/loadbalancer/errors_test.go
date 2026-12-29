@@ -42,9 +42,6 @@ func TestErrorsGolden(t *testing.T) {
 		add(servetest.ErrorSectionPairs, name, write)
 	}
 
-	codes("conflictIfExists", func(w http.ResponseWriter, r *http.Request, err error) {
-		conflictIfExists(w, err, servetest.ErrorGoldenMessage)
-	})
 	codes("writeBackendServiceErr", func(w http.ResponseWriter, r *http.Request, err error) {
 		writeBackendServiceErr(w, gcprest.ResourcePath{}, err)
 	})

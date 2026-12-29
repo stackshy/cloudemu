@@ -56,6 +56,19 @@ AccessKeyImporter is an optional capability: an IAM implementation that can
 
 - `ImportAccessKey`
 
+### GCPCredentialRules
+
+GCPCredentialRules is an optional capability: the rules of GCP on service
+
+- `CheckAccountEnabledGCP`: CheckAccountEnabledGCP refuses a disabled account.
+- `CheckJWTClaimsGCP`: CheckJWTClaimsGCP checks the claims signJwt is asked to sign.
+- `CheckKeyChangeGCP`: CheckKeyChangeGCP refuses to disable or enable a Google-managed key.
+- `CheckKeyEnabledGCP`
+- `CheckKeyTypesGCP`: CheckKeyTypesGCP checks the keyTypes filter of a key list.
+- `FindAccessKeyGCP`
+- `NewKeyAlgorithmGCP`: NewKeyAlgorithmGCP checks a request for a key and returns the algorithm to
+- `TokenLifetimeGCP`: TokenLifetimeGCP checks a request for an access token of account and returns
+
 ### GCPExtras
 
 GCPExtras is an optional capability for GCP-only IAM operations.

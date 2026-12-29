@@ -136,11 +136,6 @@ func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rt route, 
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
 	ch, op, err := col.create(r.Context(), &acmdriver.ChildConfig{
 		PolicyNumber: rt.policyNum, ID: id, Fields: fields,
 	})

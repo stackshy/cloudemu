@@ -25,7 +25,9 @@ func TestConcurrentPatchEndpoint(t *testing.T) {
 		}
 	}
 
-	if _, _, err := m.CreateEndpoint(ctx, patch("description", 0)); err != nil {
+	if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
+		Project: "p", Location: "us-central1", ID: "one", Fields: rawFields(map[string]string{"severity": "HIGH"}),
+	}); err != nil {
 		t.Fatalf("CreateEndpoint: %v", err)
 	}
 

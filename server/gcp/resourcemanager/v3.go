@@ -127,11 +127,9 @@ func (h *Handler) v3Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	parent, perr := parseParent(in.Parent)
-
-	e := firstErr(validateID(in.ProjectID), validateName(in.DisplayName), perr, validateLabels(in.Labels))
-	if e != nil {
-		gcprest.WriteCErr(w, e)
+	parent, err := parseParent(in.Parent)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -151,21 +149,9 @@ func (h *Handler) v3Patch(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	mask := parseMask(r.URL.Query().Get("updateMask"))
-	all := len(mask) == 0 || mask["*"]
-
-	if e := firstErr(validateName(in.DisplayName), validateLabels(in.Labels)); e != nil {
-		gcprest.WriteCErr(w, e)
-		return
-	}
-
-	var upd driver.UpdateProjectInput
-	if (all || mask["displayName"]) && in.DisplayName != "" {
+	upd := driver.UpdateProjectInput{Labels: &in.Labels, Mask: fieldMask(r.URL.Query().Get("updateMask"))}
+	if in.DisplayName != "" {
 		upd.Name = &in.DisplayName
-	}
-
-	if all || mask["labels"] {
-		upd.Labels = &in.Labels
 	}
 
 	p, err := h.crm.UpdateProject(r.Context(), id, &upd)
@@ -196,14 +182,14 @@ func (h *Handler) v3Move(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	parent, e := parseParent(in.DestinationParent)
-	if e == nil && parent == nil {
-		e = invalid("destinationParent is required")
+	parent, err := parseParent(in.DestinationParent)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	if e != nil {
-		gcprest.WriteCErr(w, e)
-		return
+	if parent == nil {
+		parent = &driver.ResourceID{}
 	}
 
 	p, err := h.crm.MoveProject(r.Context(), id, *parent)
@@ -258,12 +244,16 @@ func writeV3Page(w http.ResponseWriter, r *http.Request, all []*driver.Project, 
 	gcprest.WriteJSON(w, http.StatusOK, body)
 }
 
-func parseMask(s string) map[string]bool {
-	mask := map[string]bool{}
+// fieldMask lists the fields an update mask names, nil when it stands for all
+// of them.
+func fieldMask(s string) []string {
+	var mask []string
 
 	for _, f := range strings.Split(s, ",") {
-		if f = strings.TrimSpace(f); f != "" {
-			mask[f] = true
+		if f = strings.TrimSpace(f); f == "*" {
+			return nil
+		} else if f != "" {
+			mask = append(mask, f)
 		}
 	}
 

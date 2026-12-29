@@ -274,3 +274,74 @@ func TestFirestoreAdminConcurrent(t *testing.T) {
 		t.Errorf("field = %+v, %v; want both updates", f, err)
 	}
 }
+
+// TestFirestoreAdminValues checks the enum fields, their defaults and the
+// address of an export.
+func TestFirestoreAdminValues(t *testing.T) {
+	m, _ := newAdminMock()
+	ctx := t.Context()
+	bad := "BAD"
+	index := driver.FirestoreIndex{Project: "p", Database: driver.FirestoreDefaultDatabase, CollectionGroup: "c"}
+	ref := driver.FirestoreFieldRef{Project: "p", Database: driver.FirestoreDefaultDatabase, CollectionGroup: "c", FieldPath: "f"}
+
+	database := must[*driver.FirestoreDatabase](t)(m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "db"}))
+	if database.Type != "FIRESTORE_NATIVE" || database.ConcurrencyMode != "OPTIMISTIC" || database.AppEngineMode != "DISABLED" ||
+		database.PointInTimeRecovery != "POINT_IN_TIME_RECOVERY_DISABLED" || database.DeleteProtection != "DELETE_PROTECTION_DISABLED" {
+		t.Errorf("defaults of a database: %+v", database)
+	}
+
+	made := must[*driver.FirestoreIndex](t)(m.CreateFirestoreIndex(ctx, index))
+	if made.QueryScope != "COLLECTION" || made.APIScope != "ANY_API" {
+		t.Errorf("defaults of an index: %+v", made)
+	}
+
+	for want, call := range map[string]func() error{
+		`invalid value "BAD" for "type"`: func() error {
+			_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "x", Type: bad})
+			return err
+		},
+		`invalid value "BAD" for "deleteProtectionState"`: func() error {
+			_, err := m.UpdateFirestoreDatabase(ctx, "p", "db", driver.FirestoreDatabaseUpdate{DeleteProtection: &bad})
+			return err
+		},
+		`invalid value "BAD" for "apiScope"`: func() error {
+			i := index
+			i.APIScope = bad
+			_, err := m.CreateFirestoreIndex(ctx, i)
+			return err
+		},
+		`invalid value "BAD" for "order"`: func() error {
+			i := index
+			i.Fields = []driver.FirestoreIndexField{{FieldPath: "a", Order: bad}}
+			_, err := m.CreateFirestoreIndex(ctx, i)
+			return err
+		},
+		`invalid value "BAD" for "queryScope"`: func() error {
+			_, err := m.UpdateFirestoreField(ctx, ref, driver.FirestoreFieldUpdate{
+				SetIndexConfig: true, Indexes: []driver.FirestoreFieldIndex{{QueryScope: bad}},
+			})
+			return err
+		},
+		"outputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]": func() error {
+			_, _, err := m.StartFirestoreTransfer(ctx, driver.FirestoreTransfer{Project: "p", Database: "db", URI: "s3://b"})
+			return err
+		},
+		"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]": func() error {
+			_, _, err := m.StartFirestoreTransfer(ctx, driver.FirestoreTransfer{Project: "p", Database: "db", Import: true})
+			return err
+		},
+	} {
+		if err := call(); !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+	}
+
+	bucket, prefix, err := m.StartFirestoreTransfer(ctx, driver.FirestoreTransfer{Project: "p", Database: "db", URI: "gs://b/a/c/"})
+	if err != nil || bucket != "b" || prefix != "a/c" {
+		t.Errorf("transfer to %q %q, %v", bucket, prefix, err)
+	}
+
+	if _, _, err = m.StartFirestoreTransfer(ctx, driver.FirestoreTransfer{Project: "p", Database: "none"}); !cerrors.IsNotFound(err) {
+		t.Errorf("transfer of a missing database: %v, want NotFound", err)
+	}
+}

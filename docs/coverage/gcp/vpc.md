@@ -99,7 +99,7 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 - `CreateGCPNetResource`: CreateGCPNetResource validates body, fills the server-assigned fields and
 - `DeleteGCPNetResource`: DeleteGCPNetResource removes the resource, or returns GCPReasonResourceInUse
 - `GCPEffectivePolicies`: GCPEffectivePolicies returns the network firewall policies that apply to
-- `GCPNetworkUser`: GCPNetworkUser returns the path of the first VPN gateway, packet
+- `GCPNetworkUser`: GCPNetworkUser returns the path of the first route, router, VPN
 - `GCPVPNGatewayStatus`: GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by
 - `GetGCPNetResource`
 - `GetGCPPolicyAssociation`
@@ -109,10 +109,20 @@ GCPNetResourceStore is the GCP-only networking resource surface.
 - `MoveGCPFirewallPolicy`: MoveGCPFirewallPolicy gives an organization firewall policy a new parent.
 - `PatchGCPNetResource`: PatchGCPNetResource merges patch into the resource. A stale fingerprint
 - `PatchGCPPolicyRule`
-- `PutGCPNetResource`: PutGCPNetResource stores body as given, replacing any resource under key.
+- `PutGCPNetResource`: PutGCPNetResource stores body, replacing any resource under key. The
 - `RemoveGCPPolicyAssociation`
 - `RemoveGCPPolicyRule`
 - `SetGCPNetResourceLabels`
+
+### GCPNetworkChecks
+
+GCPNetworkChecks checks the bodies of addresses, routes and routers, which
+
+- `CheckNewRouteGCP`
+- `CheckNewRouterGCP`
+- `CheckRouterGCP`: CheckRouterGCP checks a body that replaces the one of a router.
+- `ExternalIPGCP`: ExternalIPGCP is the IP of the external address name in scope, as long as
+- `NewAddressGCP`: NewAddressGCP returns the body of a new address with its type, tier and
 
 ### GCPNetworkLookup
 
@@ -121,6 +131,20 @@ GCPNetworkLookup is implemented by the GCP networking provider: it resolves
 - `ReleaseSubnetIP`: ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users.
 - `ReserveSubnetIP`: ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder.
 - `ResolveGCPInterface`
+
+### GCPNetworks
+
+GCPNetworks finds GCP networks and subnetworks by name and checks requests
+
+- `CheckConnectorRangeGCP`: CheckConnectorRangeGCP checks the network of a Serverless VPC Access
+- `CheckNetworkPatchGCP`: CheckNetworkPatchGCP checks new settings of the network with driver id.
+- `CheckSubnetworkExpansionGCP`: CheckSubnetworkExpansionGCP checks a wider primary range.
+- `CheckSubnetworkPatchGCP`: CheckSubnetworkPatchGCP checks a new role and new secondary ranges of the
+- `FindNetworkGCP`
+- `FindSubnetworkGCP`: FindSubnetworkGCP matches every region when region is empty.
+- `NewNetworkGCP`
+- `NewSubnetworkGCP`
+- `SwitchToCustomModeGCP`: SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its
 
 ### GCPPeerings
 

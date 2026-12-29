@@ -54,7 +54,7 @@ func (h *Handler) getEffectiveFirewalls(w http.ResponseWriter, r *http.Request, 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, region string) {
-	if _, err := findNetByName(r.Context(), h.net, rp.ResourceName); err != nil {
+	if _, err := h.gce.FindNetworkGCP(r.Context(), rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -154,7 +154,7 @@ func (h *Handler) listPeeringRoutes(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	v, err := findNetByName(r.Context(), h.net, rp.ResourceName)
+	v, err := h.gce.FindNetworkGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -197,7 +197,7 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 		}
 
 		peerCtx := scope.WithProject(ctx, refProject(p.Network, project))
-		if peer, err := findNetByName(peerCtx, h.net, lastSegment(p.Network)); err == nil {
+		if peer, err := h.gce.FindNetworkGCP(peerCtx, lastSegment(p.Network)); err == nil {
 			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, true)...)
 		}
 	}
@@ -238,77 +238,4 @@ func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, importe
 	}
 
 	return out
-}
-
-// networkUser returns the project-relative path of the first resource that
-// still depends on the network and is not a subnetwork or firewall (those are
-// guarded by the provider): a stored route, a router, a VPN gateway, packet
-// mirroring, firewall policy association or VPC_PEERING address. It returns ""
-// when none does.
-func (h *Handler) networkUser(ctx context.Context, project, netName string) (string, error) {
-	routes, err := h.routes.list(ctx, project, gcprest.ScopeGlobal)
-	if err != nil {
-		return "", err
-	}
-
-	for _, raw := range routes {
-		var b routeBody
-		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/global/routes/" + rawName(raw), nil
-		}
-	}
-
-	user, err := h.routerUser(ctx, project, netName)
-	if err != nil || user != "" {
-		return user, err
-	}
-
-	if h.netRes != nil {
-		path := "projects/" + project + "/global/networks/" + netName
-		if user = h.netRes.GCPNetworkUser(ctx, path); user != "" {
-			return user, nil
-		}
-	}
-
-	return h.peeringAddressUser(ctx, project, netName), nil
-}
-
-// routerUser returns the path of the first router of the project on the network.
-func (h *Handler) routerUser(ctx context.Context, project, netName string) (string, error) {
-	routers, err := h.routers.list(ctx, project, "")
-	if err != nil {
-		return "", err
-	}
-
-	for _, rt := range routers {
-		var b struct {
-			Name    string `json:"name"`
-			Network string `json:"network"`
-			Region  string `json:"region"`
-		}
-
-		if json.Unmarshal(rt, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/regions/" + lastSegment(b.Region) + "/routers/" + b.Name, nil
-		}
-	}
-
-	return "", nil
-}
-
-// peeringAddressUser returns the path of the first VPC_PEERING global address
-// reserved on the network.
-func (h *Handler) peeringAddressUser(ctx context.Context, project, netName string) string {
-	for _, raw := range h.addresses.list(ctx, project, gcprest.ScopeGlobal) {
-		var a struct {
-			Name    string `json:"name"`
-			Purpose string `json:"purpose"`
-			Network string `json:"network"`
-		}
-
-		if json.Unmarshal(raw, &a) == nil && a.Purpose == purposeVPCPeering && lastSegment(a.Network) == netName {
-			return "projects/" + project + "/global/addresses/" + a.Name
-		}
-	}
-
-	return ""
 }

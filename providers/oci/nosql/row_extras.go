@@ -22,10 +22,14 @@ const (
 // GetOCIRow returns one row by primary key. The key arrives as the wire's
 // column:value strings and is coerced to the column types the schema declares.
 func (m *Mock) GetOCIRow(_ context.Context, compartmentID, nameOrID string, key map[string]string) (*driver.OCIRow, error) {
+	if len(key) == 0 {
+		return nil, errNoKey()
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -49,10 +53,14 @@ func (m *Mock) GetOCIRow(_ context.Context, compartmentID, nameOrID string, key 
 func (m *Mock) PutOCIRow(
 	_ context.Context, compartmentID, nameOrID string, value map[string]any, opts driver.OCIWriteOptions,
 ) (*driver.OCIPutRowResult, error) {
+	if len(value) == 0 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "value is required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,10 +93,14 @@ func (m *Mock) PutOCIRow(
 // DeleteOCIRow removes one row, reporting whether it was there. OCI's
 // DeleteRow answers 200 either way.
 func (m *Mock) DeleteOCIRow(_ context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error) {
+	if len(key) == 0 {
+		return false, errNoKey()
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return false, err
 	}
@@ -126,10 +138,6 @@ func toRow(item map[string]any) *driver.OCIRow {
 // coerceKey turns the wire's column:value strings into a primary key,
 // requiring every key column and refusing anything that is not one.
 func coerceKey(t *tableData, key map[string]string) (map[string]any, error) {
-	if len(key) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "key is required")
-	}
-
 	out := make(map[string]any, len(key))
 
 	for name, raw := range key {
@@ -384,4 +392,8 @@ func toFloat(col *driver.OCIColumn, v any) (any, error) {
 
 func typeError(col *driver.OCIColumn, v any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "value %v does not fit column %q of type %s", v, col.Name, col.Type)
+}
+
+func errNoKey() error {
+	return cerrors.New(cerrors.InvalidArgument, "at least one key parameter is required")
 }

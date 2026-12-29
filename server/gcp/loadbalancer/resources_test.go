@@ -49,6 +49,7 @@ func TestCreationTimestampFollowsProviderClock(t *testing.T) {
 	opDone(ctx, t, op, err)
 
 	fc.Advance(time.Hour)
+	noErr(t, cloudP.GCS.CreateBucket(ctx, "some-bucket"))
 
 	op, err = bb.Insert(ctx, &computepb.InsertBackendBucketRequest{Project: testProject, BackendBucketResource: &computepb.BackendBucket{
 		Name: ptrStr("clock-bb"), BucketName: ptrStr("some-bucket"),

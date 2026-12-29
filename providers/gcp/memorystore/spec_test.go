@@ -133,3 +133,13 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 	assert.NoError(t, checkSecondaryRange("10.0.0.0/28"))
 	assert.NoError(t, checkSecondaryRange("my-allocated-range"))
 }
+
+func TestCheckInstanceMask(t *testing.T) {
+	m, _ := newTestMock()
+
+	require.NoError(t, m.CheckInstanceMask(t.Context(), []string{"labels", "persistenceConfig", "persistenceConfig.persistenceMode"}))
+
+	for _, f := range []string{"redisVersion", "tier", "persistenceConfig.bad"} {
+		assert.ErrorContains(t, m.CheckInstanceMask(t.Context(), []string{"labels", f}), f)
+	}
+}

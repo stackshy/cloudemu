@@ -87,8 +87,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("ocirest.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
-	pair("rejectDefinedTags", func(w http.ResponseWriter, r *http.Request) { rejectDefinedTags(w, r, nil) })
-	pair("rejectUnmodelled", func(w http.ResponseWriter, r *http.Request) { rejectUnmodelled(w, r, "field", false) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

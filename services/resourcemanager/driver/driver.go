@@ -67,10 +67,22 @@ type CreateProjectInput struct {
 	OperationKind string
 }
 
+// Fields an UpdateProjectInput can name in its Mask.
+const (
+	FieldDisplayName = "displayName"
+	FieldLabels      = "labels"
+)
+
 // UpdateProjectInput changes a project. Only non-nil fields are applied.
 type UpdateProjectInput struct {
+	// ID is the id the caller sent with the change. It can't differ from the
+	// id of the project.
+	ID     string
 	Name   *string
 	Labels *map[string]string
+	// Mask names the fields to apply; nil applies all. A field outside it is
+	// checked but not applied.
+	Mask []string
 }
 
 // ListProjectsInput selects projects. Every set field must match.

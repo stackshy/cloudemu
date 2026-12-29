@@ -16,6 +16,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
@@ -86,16 +87,23 @@ func toOperation(rec *opdriver.Operation) *cdriver.Operation {
 }
 
 // create provisions a new resource in the given collection with computed output
-// fields derived deterministically, and returns the completed LRO.
-func (m *Mock) create(store *memstore.Store[cdriver.Resource], coll string, cfg *cdriver.Config) (
-	*cdriver.Resource, *cdriver.Operation, error,
-) {
+// fields derived deterministically, and returns the completed LRO. validate, if
+// set, checks the body before anything is stored.
+func (m *Mock) create(store *memstore.Store[cdriver.Resource], coll string, cfg *cdriver.Config,
+	validate func(map[string]json.RawMessage) error,
+) (*cdriver.Resource, *cdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
+	}
+
+	if validate != nil {
+		if err := validate(cfg.Fields); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	m.mu.Lock()
@@ -218,7 +226,7 @@ func (m *Mock) del(store *memstore.Store[cdriver.Resource], coll, project, locat
 
 // CreatePipeline provisions a new delivery pipeline.
 func (m *Mock) CreatePipeline(_ context.Context, cfg *cdriver.Config) (*cdriver.Resource, *cdriver.Operation, error) {
-	return m.create(m.pipelines, pipelinesColl, cfg)
+	return m.create(m.pipelines, pipelinesColl, cfg, nil)
 }
 
 // GetPipeline returns a delivery pipeline by identity.
@@ -245,7 +253,7 @@ func (m *Mock) DeletePipeline(_ context.Context, project, location, id string) (
 
 // CreateTarget provisions a new target.
 func (m *Mock) CreateTarget(_ context.Context, cfg *cdriver.Config) (*cdriver.Resource, *cdriver.Operation, error) {
-	return m.create(m.targets, targetsColl, cfg)
+	return m.create(m.targets, targetsColl, cfg, validateTarget)
 }
 
 // GetTarget returns a target by identity.

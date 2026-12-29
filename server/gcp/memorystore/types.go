@@ -396,9 +396,10 @@ func (m fieldMask) mapMode(field string) mapFieldMode {
 // stringTagField pairs an updateMask field path with the reserved tag key and
 // request value that back it, so simple string fields fold in via one loop.
 type stringTagField struct {
-	field string
-	tag   string
-	value string
+	field     string
+	tag       string
+	value     string
+	patchable bool // instances.patch can change it
 }
 
 // instanceTags folds the GCP-specific request fields into the tag map. A non-nil
@@ -455,7 +456,7 @@ func applyLabels(out map[string]string, body *instanceJSON, mask fieldMask) {
 // applyStringTags folds the simple string fields in, honoring the mask.
 func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, patch bool) {
 	for _, f := range stringTagFields(body) {
-		if patch && !updatableField(f.field) {
+		if patch && !f.patchable {
 			continue
 		}
 
@@ -467,14 +468,14 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
-		{fieldDisplayName, displayNameTag, body.DisplayName},
-		{"reservedIpRange", reservedIPTag, body.ReservedIPRng},
-		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork},
-		{"connectMode", connectModeTag, body.ConnectMode},
-		{"locationId", locationIDTag, body.LocationID},
-		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
-		{"transitEncryptionMode", transitEncryptionTag, body.TransitEncryption},
-		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},
+		{fieldDisplayName, displayNameTag, body.DisplayName, true},
+		{"reservedIpRange", reservedIPTag, body.ReservedIPRng, false},
+		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork, false},
+		{fieldConnectMode, connectModeTag, body.ConnectMode, false},
+		{"locationId", locationIDTag, body.LocationID, false},
+		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone, false},
+		{fieldTransitEncryption, transitEncryptionTag, body.TransitEncryption, false},
+		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion, true},
 	}
 }
 

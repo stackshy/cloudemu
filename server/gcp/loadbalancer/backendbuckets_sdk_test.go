@@ -451,7 +451,12 @@ func TestSDKGCPURLMapBackendBucketReferences(t *testing.T) {
 // TestSDKGCPBackendBucketWithoutStorage: with no GCS backend wired, bucketName is
 // only required to be present.
 func TestSDKGCPBackendBucketWithoutStorage(t *testing.T) {
-	ts := newGCPLBServer(t)
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	cloudP.LB.SetBuckets(nil)
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Operations: cloudP.Operations}))
+	t.Cleanup(ts.Close)
+
 	ctx := context.Background()
 	c := newBackendBucketsClient(t, ts)
 

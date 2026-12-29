@@ -209,3 +209,18 @@ func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
 
 	return &exec.Clone().Tasks[idx], nil
 }
+
+// GetExecutionTask implements driver.CloudRun.
+func (m *Mock) GetExecutionTask(ctx context.Context, execution, name string) (*driver.Task, error) {
+	exec, err := m.GetExecution(ctx, execution)
+	if err != nil {
+		return nil, err
+	}
+
+	t, err := m.GetTask(ctx, name)
+	if err != nil || t.Execution != exec.Name {
+		return nil, cerrors.New(cerrors.NotFound, "task \""+name+"\" not found")
+	}
+
+	return t, nil
+}

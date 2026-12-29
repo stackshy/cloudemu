@@ -85,6 +85,10 @@ type CacheEngine interface {
 type CacheProvisionRequest struct {
 	CacheID string
 	Engine  string // "redis", "memcached"
+
+	// AuthToken is the password clients have to send. Empty means none. A
+	// Provision of a cache that already runs replaces its password.
+	AuthToken string
 }
 
 // FunctionEngine optionally executes real function code (e.g. a real Python or

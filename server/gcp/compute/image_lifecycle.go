@@ -1,7 +1,6 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -10,38 +9,7 @@ import (
 )
 
 // gcpImageDescriptionTag round-trips an image's description.
-const gcpImageDescriptionTag = "cloudemu:gcpImageDescription"
-
-// validateImage checks an images.insert body: it needs a source, and a source
-// in the caller's project must exist.
-func (h *Handler) validateImage(ctx context.Context, req *imageRequest, project string) error {
-	if err := computedriver.ValidateGCPResourceName(req.Name); err != nil {
-		return err
-	}
-
-	if req.SourceDisk == "" && req.SourceSnapshot == "" && req.SourceImage == "" && req.RawDisk == nil {
-		return requiredField("resource.sourceDisk")
-	}
-
-	if req.SourceDisk != "" {
-		diskCtx, owner := refScope(ctx, project, req.SourceDisk)
-		name, zone := lastSegment(req.SourceDisk), zoneFromDiskURL(req.SourceDisk)
-
-		if _, err := findDiskByName(diskCtx, h.compute, name, zone); err != nil {
-			return resourceNotFound("projects/" + owner + "/zones/" + zone + "/disks/" + name)
-		}
-	}
-
-	if req.SourceSnapshot != "" {
-		if _, err := h.sourceSnapshotSizeGb(ctx, project, req.SourceSnapshot); err != nil {
-			return err
-		}
-	}
-
-	_, err := h.sourceImageSizeGb(ctx, project, req.SourceImage)
-
-	return err
-}
+const gcpImageDescriptionTag = computedriver.GCPImageDescriptionTag
 
 // deprecateImage handles POST .../global/images/{image}/deprecate.
 //
@@ -52,7 +20,7 @@ func (h *Handler) deprecateImage(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	img, err := findImageByName(r.Context(), h.compute, rp.ResourceName)
+	img, err := h.gce.FindImageGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -88,7 +56,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	img, err := findImageByName(r.Context(), h.compute, rp.ResourceName)
+	img, err := h.gce.FindImageGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

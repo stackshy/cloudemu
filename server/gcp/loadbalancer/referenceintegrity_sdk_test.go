@@ -595,7 +595,7 @@ func TestSDKGCPBackendServiceInvalidBalancingMode(t *testing.T) {
 // google_compute_backend_bucket.self_link). An existing backend bucket must be
 // accepted, not misread as a dangling backend-service reference.
 func TestSDKGCPURLMapBackendBucketRefNotRejected(t *testing.T) {
-	ts := newGCPLBServer(t)
+	ts := newCDNServer(t, "static-assets")
 	ctx := context.Background()
 
 	um, err := gcpcompute.NewUrlMapsRESTClient(ctx, clientOpts(ts)...)

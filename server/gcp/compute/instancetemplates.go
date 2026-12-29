@@ -1,7 +1,6 @@
 package compute
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -79,7 +78,7 @@ func (h *Handler) serveInstanceTemplatesRoute(w http.ResponseWriter, r *http.Req
 	case http.MethodGet + " collection":
 		listTemplates(w, r, rp, backend)
 	case http.MethodGet + " item":
-		getTemplate(w, r, rp, backend)
+		h.getTemplate(w, r, rp)
 	case http.MethodDelete + " item":
 		h.deleteTemplate(w, r, rp, backend)
 	default:
@@ -88,8 +87,8 @@ func (h *Handler) serveInstanceTemplatesRoute(w http.ResponseWriter, r *http.Req
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend computedriver.GCPInstanceTemplates) {
-	t, err := findTemplate(r.Context(), backend, rp.Project, templateRegion(&rp), rp.ResourceName)
+func (h *Handler) getTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	t, err := h.gce.GetInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -193,17 +192,11 @@ func (*Handler) insertTemplate(
 	}
 
 	var req struct {
-		Name       string          `json:"name"`
-		Properties json.RawMessage `json:"properties"`
+		Name string `json:"name"`
 	}
 
 	if err := json.Unmarshal(spec, &req); err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
-		return
-	}
-
-	if req.Name == "" || len(req.Properties) == 0 {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instance template name and properties are required"))
 		return
 	}
 
@@ -223,7 +216,7 @@ func (h *Handler) deleteTemplate(
 ) {
 	name := rp.ResourceName
 
-	t, err := findTemplate(r.Context(), backend, rp.Project, templateRegion(&rp), name)
+	t, err := h.gce.GetInstanceTemplateGCP(r.Context(), rp.Project, templateRegion(&rp), name)
 	if err != nil && !cerrors.IsNotFound(err) {
 		gcprest.WriteCErr(w, err)
 		return
@@ -285,27 +278,4 @@ func templateSelfLink(host, project, region, name string) string {
 	}
 
 	return strings.TrimSuffix(link, "/")
-}
-
-// findTemplate resolves a template by name or by numeric id, as GCP accepts
-// either in the path. A missing one is GCP's 404.
-func findTemplate(ctx context.Context, backend computedriver.GCPInstanceTemplates,
-	project, region, nameOrID string) (*computedriver.GCPInstanceTemplate, error) {
-	t, err := backend.GetInstanceTemplateGCP(ctx, project, region, nameOrID)
-	if !cerrors.IsNotFound(err) {
-		return t, err
-	}
-
-	all, err := backend.ListInstanceTemplatesGCP(ctx, project, region)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range all {
-		if computedriver.GCPInstanceTemplateID(region, all[i].Name) == nameOrID {
-			return &all[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templatePath(project, region, nameOrID))
 }

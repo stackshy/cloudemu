@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dsdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
@@ -87,7 +88,7 @@ func (m *Mock) create(store *memstore.Store[dsdriver.Resource], coll string, cfg
 	*dsdriver.Resource, *dsdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {

@@ -1,7 +1,9 @@
 package memorystore
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -210,8 +212,14 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 
 	mask := parseFieldMask(r.URL.Query().Get("updateMask"))
 
-	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
+	ops, ok := h.cache.(cachedriver.RedisInstanceOps)
+	if !ok {
+		writeUnsupported(w)
+		return
+	}
+
+	if err := ops.CheckInstanceMask(r.Context(), slices.Sorted(maps.Keys(mask))); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

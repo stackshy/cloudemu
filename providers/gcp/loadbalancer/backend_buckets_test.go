@@ -53,3 +53,33 @@ func TestGCPBackendBucketStore(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 	assert.True(t, cerrors.IsNotFound(m.UpdateGCPBackendBucket(ctx, "bb", func(*driver.GCPResource) error { return nil })))
 }
+
+func TestRefusedBackendBuckets(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.InsertGCPBackendBucket(t.Context(), driver.GCPResource{Name: "live", Body: map[string]any{"bucketName": "b"}}))
+
+	for want, body := range map[string]map[string]any{
+		"resource.bucketName":      {},
+		"resource.compressionMode": {"bucketName": "b", "compressionMode": "BAD"},
+		"cdnPolicy.cacheMode":      {"bucketName": "b", "cdnPolicy": map[string]any{"cacheMode": "BAD"}},
+		"cdnPolicy.maxTtl":         {"bucketName": "b", "cdnPolicy": map[string]any{"cacheMode": "FORCE_CACHE_ALL", "maxTtl": 5.0}},
+		"cdnPolicy.clientTtl":      {"bucketName": "b", "cdnPolicy": map[string]any{"clientTtl": 20.0, "maxTtl": 10.0}},
+		"negativeCachingPolicy":    {"bucketName": "b", "cdnPolicy": map[string]any{"negativeCachingPolicy": []any{1}}},
+	} {
+		t.Run(want, func(t *testing.T) {
+			require.ErrorContains(t, m.InsertGCPBackendBucket(t.Context(), driver.GCPResource{Name: "new", Body: body}), want)
+
+			err := m.UpdateGCPBackendBucket(t.Context(), "live", func(res *driver.GCPResource) error {
+				res.Body = body
+				return nil
+			})
+			require.ErrorContains(t, err, want)
+			assert.True(t, cerrors.IsInvalidArgument(err))
+		})
+	}
+
+	got, err := m.GetGCPBackendBucket(t.Context(), "live")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"bucketName": "b"}, got.Body)
+}

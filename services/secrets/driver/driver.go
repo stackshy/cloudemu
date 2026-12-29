@@ -302,6 +302,7 @@ type GCPSecrets interface {
 	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
 	// ListSecretLocations returns the locations of the request project.
 	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
+	GetSecretLocation(ctx context.Context, id string) (*GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
 	// must match the version's currently stored etag or the call fails with a
@@ -318,6 +319,9 @@ type GCPSecrets interface {
 	// non-empty etag must match the version's currently stored etag or the call
 	// fails with GCPReasonEtagMismatch; an empty etag always succeeds.
 	DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
+	// CheckSecretMask checks an update mask of a secret: it is required and names
+	// only fields that can change.
+	CheckSecretMask(ctx context.Context, mask string) error
 	// PatchSecret applies a partial update (labels, annotations, topics, version
 	// aliases, rotation, expiry) to a secret's metadata, honoring the update
 	// mask. A non-empty patch.Etag must match the secret's currently stored

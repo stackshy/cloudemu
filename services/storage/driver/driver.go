@@ -121,6 +121,34 @@ type BucketCreator interface {
 	CreateBucketWithOptions(ctx context.Context, name string, opts CreateBucketOptions) error
 }
 
+// AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a
+// driver that serves one region of an account with buckets in several.
+type AccountBuckets interface {
+	// ListAccountBuckets lists the buckets of every region.
+	ListAccountBuckets(ctx context.Context) ([]BucketInfo, error)
+	// BucketInOtherRegion returns the region that serves the bucket and the
+	// error that sends a caller there, or "" when it is this region or there is
+	// no such bucket.
+	BucketInOtherRegion(ctx context.Context, name string) (string, error)
+}
+
+// PostForm is the form of an S3 browser upload.
+type PostForm struct {
+	// Policy is the policy document in base64, as sent.
+	Policy string
+	// Fields are the fields by lower case name, the bucket included and
+	// the policy left out.
+	Fields map[string]string
+	// Size is the size of the file.
+	Size int64
+}
+
+// PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:
+// it refuses a form its policy does not allow.
+type PostPolicyChecker interface {
+	CheckPostPolicy(ctx context.Context, form PostForm) error
+}
+
 // BucketInfo describes a storage bucket.
 type BucketInfo struct {
 	Name      string
@@ -930,6 +958,15 @@ type VersionedBucket interface {
 	ListObjectVersions(ctx context.Context, bucket string, opts ListOptions) (*VersionListResult, error)
 }
 
+// ObjectVersionTagger is an OPTIONAL S3-specific capability: every object
+// version has its own tags. An empty versionID is the current object, and a
+// version that is a delete marker is ErrDeleteMarker.
+type ObjectVersionTagger interface {
+	PutObjectVersionTagging(ctx context.Context, bucket, key, versionID string, tags map[string]string) error
+	GetObjectVersionTagging(ctx context.Context, bucket, key, versionID string) (map[string]string, error)
+	DeleteObjectVersionTagging(ctx context.Context, bucket, key, versionID string) error
+}
+
 // Object-lock retention modes (S3 Object Lock). GOVERNANCE can be bypassed by a
 // principal holding s3:BypassGovernanceRetention; COMPLIANCE can be bypassed by
 // no one, not even the root account, until the retention period elapses.
@@ -1368,6 +1405,14 @@ type GCSPrecondition struct {
 	IfMetagenerationNotMatch *int64
 }
 
+// GCSCustomerKey is an encryption key as a client sends it: the key and its
+// SHA-256, both in base64.
+type GCSCustomerKey struct {
+	Algorithm string
+	Key       string
+	SHA256    string
+}
+
 // Reasons of the Cloud Storage errors that need their own status or reason on
 // the wire.
 // https://cloud.google.com/storage/docs/json_api/v1/status-codes
@@ -1539,8 +1584,17 @@ type GCSExtensions interface {
 	// SetBucketAttrsGCS records the bucket's location and default storage class
 	// (empty values leave the current value unchanged).
 	SetBucketAttrsGCS(ctx context.Context, bucket, location, storageClass string) error
-	// BucketAttrsGCS returns the bucket's GCS-specific attributes.
+	// BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
+	// defaults of those that were never set.
 	BucketAttrsGCS(ctx context.Context, bucket string) (GCSBucketMeta, error)
+	// GetBucketGCS returns one bucket, or NotFound.
+	GetBucketGCS(ctx context.Context, bucket string) (*BucketInfo, error)
+	// CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the
+	// metageneration of a bucket is not the one pre asks for.
+	CheckBucketConditionGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
+	// CustomerKeyHashGCS checks a customer-supplied encryption key and returns
+	// its hash, "" when no part of one was given. The key is not stored.
+	CustomerKeyHashGCS(key GCSCustomerKey) (string, error)
 	// TouchBucket bumps the bucket's metageneration and updated timestamp,
 	// called after any bucket configuration change.
 	TouchBucket(ctx context.Context, bucket string) error

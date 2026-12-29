@@ -297,7 +297,13 @@ func (*DataPlane) Routes() []server.Route {
 		routes[i].Owns, routes[i].Auth = claimsRegistry, AuthBasic
 	}
 
-	routes = append(routes, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
+	// A layer URL is signed for S3, and the query parameter puts it before the
+	// route S3 has for such requests.
+	routes = append(routes, server.Route{
+		Service: iamServiceName,
+		Match:   server.Match{SigningName: s3ScopeName, Query: map[string]string{"X-Amz-Signature": ""}},
+		Owns:    claimsLayerDownload, Public: isPresignedLayer,
+	}, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
 
 	return server.WithCodec(server.PickCodec(codecOf), routes)
 }

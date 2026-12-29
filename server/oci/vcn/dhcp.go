@@ -1,10 +1,8 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -33,14 +31,9 @@ func (h *Handler) createDHCPOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	serverType, customDNS, searchDomains := splitOptions(req.Options)
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.extras.CreateDHCPOptions(ctx, req.VCNID, req.DisplayName, serverType, customDNS, searchDomains)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -68,7 +61,7 @@ func (h *Handler) listDHCPOptions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getDHCPOptions(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findDHCPOptions(r.Context(), id)
+	info, err := h.extras.GetDHCPOptions(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -123,21 +116,6 @@ func splitOptions(options []dhcpOption) (serverType string, customDNS, searchDom
 	}
 
 	return serverType, customDNS, searchDomains
-}
-
-// findDHCPOptions reads one DHCP options set, reporting OCI's not-found for an
-// unknown OCID.
-func (h *Handler) findDHCPOptions(ctx context.Context, id string) (*netdriver.OCIDHCPOptions, error) {
-	infos, err := h.extras.DescribeDHCPOptions(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "dhcpOptions %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toDHCPResponse(info *netdriver.OCIDHCPOptions) dhcpResponse {

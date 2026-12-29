@@ -40,7 +40,6 @@ func (h *Handler) levels() map[levelKind]*level {
 		},
 		levelZone: {
 			seg: zonesSeg, idParam: "zoneId", typeURL: zoneTypeURL, enums: zoneEnums,
-			validate:       validateZone,
 			injectComputed: injectZoneComputed,
 			create:         h.db.CreateZone,
 			get: func(ctx context.Context, rt *route) (*dpdriver.Resource, error) {
@@ -56,7 +55,6 @@ func (h *Handler) levels() map[levelKind]*level {
 		},
 		levelAsset: {
 			seg: assetsSeg, idParam: "assetId", typeURL: assetTypeURL, enums: assetEnums,
-			validate:       validateAsset,
 			injectComputed: injectAssetComputed,
 			create:         h.db.CreateAsset,
 			get: func(ctx context.Context, rt *route) (*dpdriver.Resource, error) {
@@ -82,9 +80,8 @@ func (rt *route) config(id string, fields map[string]json.RawMessage) *dpdriver.
 }
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
-// param, falling back to the trailing segment of the body name. A level's
-// validate hook rejects a malformed body (a zone type/location_type enum, an
-// asset resource_spec.type enum). The operation completes inline.
+// param, falling back to the trailing segment of the body name. The
+// operation completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *route, lvl *level) {
 	fields, bodyName, ok := decodeBody(w, r, lvl.enums)
 	if !ok {
@@ -94,18 +91,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 	id := r.URL.Query().Get(lvl.idParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, lvl.idParam+" is required"))
-		return
-	}
-
-	if lvl.validate != nil {
-		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, err.Error()))
-			return
-		}
 	}
 
 	res, op, err := lvl.create(r.Context(), rt.config(id, fields))
@@ -164,19 +149,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt *route,
 }
 
 // patchResource handles PATCH .../{collection}/{id}?updateMask=. Only the masked
-// top-level fields mutate. A level's validate hook still guards enum fields the
-// mask touches. The operation completes inline.
+// top-level fields mutate. The operation completes inline.
 func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *route, lvl *level) {
 	fields, _, ok := decodeBody(w, r, lvl.enums)
 	if !ok {
 		return
-	}
-
-	if lvl.validate != nil {
-		if err := lvl.validate(fields); err != nil {
-			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, err.Error()))
-			return
-		}
 	}
 
 	res, op, err := lvl.patch(r.Context(), rt.config(rt.name, fields), parseMask(r.URL.Query().Get("updateMask")))

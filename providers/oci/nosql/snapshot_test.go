@@ -25,6 +25,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	inA := createUsers(t, src)
 
 	inB, err := src.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -105,6 +106,7 @@ func TestSnapshotRestoreKeepsRowExpiry(t *testing.T) {
 	src, clock := newMock(t)
 
 	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "sessions",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
@@ -178,6 +180,7 @@ func TestSnapshotRestoreKeepsLongValues(t *testing.T) {
 	src, _ := newMock(t)
 
 	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "ids",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE ids (id LONG, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -213,6 +216,7 @@ func TestSnapshotRestoreKeepsEmptyDefault(t *testing.T) {
 	src, _ := newMock(t)
 
 	_, err := src.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "notes",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE notes (id INTEGER, s STRING NOT NULL DEFAULT '', PRIMARY KEY (id))",
 		Limits:        provisioned(),

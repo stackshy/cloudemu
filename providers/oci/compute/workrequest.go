@@ -13,6 +13,7 @@ import (
 const (
 	operationLaunch    = "LAUNCH_INSTANCE"
 	operationTerminate = "TERMINATE_INSTANCE"
+	operationUpdate    = "UPDATE_INSTANCE"
 	// The prefix of the operation types that name the action they ran.
 	operationInstanceAction = "INSTANCE_ACTION_"
 	operationPoolAction     = "INSTANCE_POOL_"
@@ -41,6 +42,18 @@ func (m *Mock) launchFromInstanceConfigurationOperation(
 	return m.instancesWork(operationLaunch, ociwork.Created, []string{out.ID})
 }
 
+//nolint:gocritic // the parameters are those of the marked driver method
+func (m *Mock) launchOCIInstanceOperation(_ context.Context, _ driver.OCILaunch, out *driver.Instance) (opdriver.Start, bool) {
+	return m.instancesWork(operationLaunch, ociwork.Created, []string{out.ID})
+}
+
+//nolint:gocritic // the parameters are those of the marked driver method
+func (m *Mock) updateOCIInstanceOperation(
+	_ context.Context, id string, _ driver.OCIInstanceUpdate, _ *driver.Instance,
+) (opdriver.Start, bool) {
+	return m.instancesWork(operationUpdate, ociwork.Updated, []string{id})
+}
+
 func (m *Mock) startInstancesOperation(_ context.Context, instanceIDs []string) (opdriver.Start, bool) {
 	return m.instancesWork(operationInstanceAction+"START", ociwork.Updated, instanceIDs)
 }
@@ -62,7 +75,7 @@ func (m *Mock) softResetInstanceOperation(_ context.Context, id string) (opdrive
 }
 
 func (m *Mock) modifyInstanceOperation(_ context.Context, instanceID string, _ driver.ModifyInstanceInput) (opdriver.Start, bool) {
-	return m.instancesWork("UPDATE_INSTANCE", ociwork.Updated, []string{instanceID})
+	return m.instancesWork(operationUpdate, ociwork.Updated, []string{instanceID})
 }
 
 func (m *Mock) terminateInstancesOperation(ctx context.Context, instanceIDs []string) (opdriver.Start, bool) {
@@ -167,6 +180,12 @@ func (m *Mock) createInstanceConfigurationOperation(
 	return m.createdWork("CREATE_INSTANCE_CONFIGURATION", out.ID)
 }
 
+func (m *Mock) saveInstanceConfigurationOperation(
+	_ context.Context, _ driver.OCIInstanceConfigurationSpec, out *driver.OCIInstanceConfiguration,
+) (opdriver.Start, bool) {
+	return m.createdWork("CREATE_INSTANCE_CONFIGURATION", out.ID)
+}
+
 func (m *Mock) deleteInstanceConfigurationOperation(ctx context.Context, id string) (opdriver.Start, bool) {
 	return m.deletedWork(ctx, "DELETE_INSTANCE_CONFIGURATION", id)
 }
@@ -189,6 +208,10 @@ func (m *Mock) instancePoolActionOperation(_ context.Context, id, action string,
 
 func (m *Mock) terminateInstancePoolOperation(ctx context.Context, id string) (opdriver.Start, bool) {
 	return m.deletedWork(ctx, "TERMINATE_INSTANCE_POOL", id)
+}
+
+func (m *Mock) moveOCIResourceOperation(ctx context.Context, _, id, compartmentID string) (opdriver.Start, bool) {
+	return m.changeCompartmentOperation(ctx, id, compartmentID)
 }
 
 func (m *Mock) changeCompartmentOperation(_ context.Context, id, _ string) (opdriver.Start, bool) {

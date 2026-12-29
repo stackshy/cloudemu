@@ -159,7 +159,7 @@ func keyAlgorithmOf(secret string) string {
 		return block.Headers[keyAlgorithmHeader]
 	}
 
-	return keyAlgRSA2048
+	return iamdriver.GCPKeyAlgRSA2048
 }
 
 // mintKey generates a 2048-bit RSA key and stores it in the driver as the

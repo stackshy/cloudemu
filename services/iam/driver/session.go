@@ -46,6 +46,11 @@ type SessionOwner struct {
 	// denied, with none of the no-policy bootstrap leniency a long-term user key
 	// gets.
 	Kind SessionKind `json:"kind,omitempty"`
+	// SessionPolicy and SessionPolicyARNs are the policies the session was
+	// requested with: an inline document, and managed policy ARNs separated by
+	// spaces. They only take permissions away from the session.
+	SessionPolicy     string `json:"sessionPolicy,omitempty"`
+	SessionPolicyARNs string `json:"sessionPolicyArns,omitempty"`
 }
 
 // SessionKind is the STS operation a temporary credential came from. It

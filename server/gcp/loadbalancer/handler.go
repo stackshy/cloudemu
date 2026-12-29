@@ -56,12 +56,18 @@ const (
 // health of its backends (compute.backendServices.getHealth).
 const actionGetHealth = "getHealth"
 
+// gceDriver is what Compute Engine load balancing adds to the portable driver.
+type gceDriver interface {
+	lbdriver.GCPLoadBalancingChecks
+	lbdriver.GCPSignedURLKeys
+}
+
 // Handler serves the GCP load-balancing REST surface.
 type Handler struct {
 	lb lbdriver.LoadBalancer
-	// buckets, when set, lets backendBuckets reject a bucketName that names no
-	// existing Cloud Storage bucket.
-	buckets BucketLister
+	// gce has the rules of Compute Engine load balancing, without which nothing
+	// is served.
+	gce gceDriver
 	// iam keeps backend service and service attachment policies keyed by full
 	// resource name.
 	iam gcpiam.Store
@@ -72,7 +78,9 @@ type Handler struct {
 
 // New returns a GCP load balancer handler backed by lb.
 func New(lb lbdriver.LoadBalancer) *Handler {
-	return &Handler{lb: lb}
+	gce, _ := lb.(gceDriver)
+
+	return &Handler{lb: lb, gce: gce}
 }
 
 // claims returns true for the load-balancing resource types: backendServices,
@@ -231,7 +239,7 @@ func (h *Handler) backendServiceAction(w http.ResponseWriter, r *http.Request, r
 	case rp.Action == actionGetHealth:
 		h.getBackendServiceHealth(w, r, rp)
 	case isSignedURLKeyAction(rp.Action):
-		h.backendServiceSignedURLKey(w, r, rp)
+		h.signedURLKey(w, r, rp)
 	case rp.Action == actionSetSecurityPolicy || rp.Action == actionSetEdgeSecurityPolicy:
 		h.setBackendServicePolicy(w, r, rp)
 	default:

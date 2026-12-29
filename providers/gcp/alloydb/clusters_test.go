@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -31,5 +32,12 @@ func TestUpdateAlloyDBBackup(t *testing.T) {
 
 	if _, err := m.UpdateAlloyDBBackup(ctx, "missing", rdsdriver.AlloyDBBackupUpdate{}); !cerrors.IsNotFound(err) {
 		t.Errorf("missing backup: err = %v, want NotFound", err)
+	}
+}
+
+func TestDescribeMissingBackup(t *testing.T) {
+	_, err := New(config.NewOptions()).DescribeClusterSnapshots(t.Context(), []string{"none"}, "")
+	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "backup none not found" {
+		t.Errorf("err = %v, want NotFound", err)
 	}
 }

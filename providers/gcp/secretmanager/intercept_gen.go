@@ -41,6 +41,19 @@ func (a *API) AddSecretVersion(ctx context.Context, name string, value []byte, c
 		})
 }
 
+func (a *API) CheckSecretMask(ctx context.Context, mask string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSecretMask(ctx, mask)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "CheckSecretMask", CanFail: true},
+		func() map[string]any { return map[string]any{"mask": mask} },
+		func(ctx context.Context) error { return a.Mock.CheckSecretMask(ctx, mask) })
+}
+
 func (a *API) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -149,6 +162,19 @@ func (a *API) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCPI
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecretIAMPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.GCPIAMPolicy, error) { return a.Mock.GetSecretIAMPolicy(ctx, name) })
+}
+
+func (a *API) GetSecretLocation(ctx context.Context, id string) (*driver.GCPLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSecretLocation(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetSecretLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.GCPLocation, error) { return a.Mock.GetSecretLocation(ctx, id) })
 }
 
 func (a *API) GetSecretValue(ctx context.Context, name string, versionID string) (*driver.SecretVersion, error) {

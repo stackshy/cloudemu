@@ -105,7 +105,9 @@ func seedProbed(t *testing.T, p *gcp.Provider) {
 	instance := json.RawMessage(`"projects/p/locations/us-central1/instances/r1"`)
 
 	_, alloyErr := p.AlloyDB.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "r1"})
-	_, _, idsErr := p.CloudIDS.CreateEndpoint(ctx, &idsdriver.Config{Project: probeProject, Location: probeRegion, ID: "r1"})
+	_, _, idsErr := p.CloudIDS.CreateEndpoint(ctx, &idsdriver.Config{
+		Project: probeProject, Location: probeRegion, ID: "r1", Fields: map[string]json.RawMessage{"severity": json.RawMessage(`"HIGH"`)},
+	})
 	_, jobErr := p.CloudRun.CreateJob(ctx, rundriver.JobConfig{
 		Name: "r1", Project: probeProject, Location: probeRegion, Containers: image,
 	})

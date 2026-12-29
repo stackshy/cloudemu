@@ -17,7 +17,10 @@ func TestCertificateMapEntryDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := m.CreateCertificate(ctx, &cmdriver.Config{Project: "p", Location: "global", ID: "c"}); err != nil {
+	if _, _, err := m.CreateCertificate(ctx, &cmdriver.Config{
+		Project: "p", Location: "global", ID: "c",
+		Fields: map[string]json.RawMessage{"managed": json.RawMessage(`{}`)},
+	}); err != nil {
 		t.Fatal(err)
 	}
 

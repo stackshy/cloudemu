@@ -505,3 +505,11 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
 }
+
+func TestCheckMessageTarget(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.CheckMessageTarget(t.Context(), "", "topic", ""))
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", ""), "is required")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "token", "topic", ""), "may be set")
+}

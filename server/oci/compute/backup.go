@@ -1,10 +1,8 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -32,12 +30,6 @@ func (h *Handler) createBackup(w http.ResponseWriter, r *http.Request, boot bool
 	volumeID := req.VolumeID
 	if boot {
 		volumeID = req.BootVolumeID
-	}
-
-	if volumeID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, backupSourceField(boot)+" is required"))
-
-		return
 	}
 
 	info, err := h.extras.CreateVolumeBackup(r.Context(), volumeID, req.DisplayName, req.Type, boot,
@@ -77,15 +69,9 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, boot bool)
 }
 
 func (h *Handler) getBackup(w http.ResponseWriter, r *http.Request, id string, boot bool) {
-	info, err := h.findBackup(r.Context(), id)
+	info, err := h.extras.GetVolumeBackup(r.Context(), id, boot)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	if h.isBootBackup(id) != boot {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "backup "+id+" is not a "+backupCollection(boot)+" member"))
-
 		return
 	}
 
@@ -121,20 +107,6 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, id string
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-// findBackup reads one backup, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findBackup(ctx context.Context, id string) (*computedriver.SnapshotInfo, error) {
-	infos, err := h.compute.DescribeSnapshots(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "volume backup %s not found", id)
-	}
-
-	return &infos[0], nil
-}
-
 func (h *Handler) isBootBackup(id string) bool {
 	_, boot, _ := h.extras.VolumeBackupDetails(id)
 
@@ -165,20 +137,4 @@ func (h *Handler) toBackupResponse(info *computedriver.SnapshotInfo) backupRespo
 	}
 
 	return out
-}
-
-func backupSourceField(boot bool) string {
-	if boot {
-		return "bootVolumeId"
-	}
-
-	return "volumeId"
-}
-
-func backupCollection(boot bool) string {
-	if boot {
-		return segBootVolumeBackups
-	}
-
-	return segVolumeBackups
 }

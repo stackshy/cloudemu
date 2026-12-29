@@ -26,11 +26,6 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	uploadID := r.URL.Query().Get("uploadId")
-	if uploadID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "uploadId is required"))
-		return
-	}
-
 	switch r.Method {
 	case http.MethodPut:
 		h.uploadPart(w, r, rt.Bucket, rt.Rest, uploadID)
@@ -41,6 +36,12 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 	case http.MethodDelete:
 		h.abortUpload(w, r, rt.Bucket, rt.Rest, uploadID)
 	default:
+		// The driver refuses a missing uploadId, which counts before the method.
+		if uploadID == "" {
+			h.listParts(w, r, rt.Bucket, rt.Rest, uploadID)
+			return
+		}
+
 		methodNotAllowed(w, r)
 	}
 }
@@ -49,11 +50,6 @@ func (h *Handler) createUpload(w http.ResponseWriter, r *http.Request, bucket st
 	var req createUploadBody
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.Object == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "object is required"))
 		return
 	}
 
@@ -112,11 +108,13 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, obj
 	}
 
 	data, ok := readBody(w, r)
-	if !ok || !contentMD5Holds(w, r, data) {
+	if !ok {
 		return
 	}
 
-	part, err := h.store.UploadPart(r.Context(), bucket, object, uploadID, partNum, data)
+	part, err := h.extras.UploadOCIPart(r.Context(), bucket, object, driver.OCIPartSpec{
+		UploadID: uploadID, PartNumber: partNum, ContentMD5: r.Header.Get("Content-MD5"),
+	}, data)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -146,17 +144,10 @@ func (h *Handler) commitUpload(w http.ResponseWriter, r *http.Request, bucket, o
 	parts := make([]driver.UploadPart, 0, len(req.PartsToCommit))
 
 	for _, p := range req.PartsToCommit {
-		if p.ETag == "" {
-			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-				"partsToCommit part "+strconv.Itoa(p.PartNum)+" needs the etag UploadPart returned"))
-
-			return
-		}
-
 		parts = append(parts, driver.UploadPart{PartNumber: p.PartNum, ETag: p.ETag})
 	}
 
-	if err := h.store.CompleteMultipartUpload(r.Context(), bucket, object, uploadID, parts); err != nil {
+	if err := h.extras.CommitOCIUpload(r.Context(), bucket, object, uploadID, parts); err != nil {
 		writeDriverError(w, r, err)
 		return
 	}

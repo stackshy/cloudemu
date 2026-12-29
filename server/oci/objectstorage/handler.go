@@ -92,6 +92,9 @@ const (
 // *providers/oci/objectstorage.Mock satisfies it; any driver that does not is
 // served 501 for every path this handler claims.
 type Extras interface {
+	driver.OCINamespaceChecker
+	driver.OCIPartUploader
+
 	Namespace() string
 	Region() string
 	Metadata(ctx context.Context) driver.OCINamespaceMetadata
@@ -316,13 +319,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // namespaceOK rejects a namespace that is not this tenancy's. Real OCI reports
 // the same 404 it reports for a missing bucket.
 func (h *Handler) namespaceOK(w http.ResponseWriter, r *http.Request, namespace string) bool {
-	if namespace == h.extras.Namespace() {
-		return true
+	if err := h.extras.CheckNamespace(r.Context(), namespace); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return false
 	}
 
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "namespace "+namespace+" not found"))
-
-	return false
+	return true
 }
 
 // serveBucketCollection serves /n/{ns} and /n/{ns}/b.

@@ -55,13 +55,16 @@ BucketUsage is an optional capability: how many bytes a bucket stores, for
 
 GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 
-- `BucketAttrsGCS`: BucketAttrsGCS returns the bucket's GCS-specific attributes.
+- `BucketAttrsGCS`: BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
 - `BucketIAMPolicy`: BucketIAMPolicy returns the bucket's IAM policy document verbatim
+- `CheckBucketConditionGCS`: CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the
 - `CompareAndSetBucketIAMPolicy`: CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write
 - `ComposeObjectGCS`: ComposeObjectGCS concatenates the source objects' bytes (in order) into
 - `CreateNotificationConfig`: CreateNotificationConfig registers a Pub/Sub notification config on a
+- `CustomerKeyHashGCS`: CustomerKeyHashGCS checks a customer-supplied encryption key and returns
 - `DeleteNotificationConfig`: DeleteNotificationConfig removes a bucket's notification config by id
 - `DeleteObjectGCS`: DeleteObjectGCS deletes an object honoring pre and optional generation
+- `GetBucketGCS`: GetBucketGCS returns one bucket, or NotFound.
 - `GetNotificationConfig`: GetNotificationConfig returns a bucket's notification config by id
 - `GetObjectGCS`: GetObjectGCS returns an object's bytes+info, selecting a specific
 - `HeadObjectGCS`: HeadObjectGCS returns an object's info, selecting a specific generation

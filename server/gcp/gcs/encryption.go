@@ -1,58 +1,26 @@
 package gcs
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/gcsobject"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-const (
-	encryptionHeaderPrefix = "X-Goog-Encryption-"
-	customerKeyBytes       = 32
-)
+const encryptionHeaderPrefix = "X-Goog-Encryption-"
 
-// parseCustomerKey validates the customer-supplied encryption headers with the
-// given prefix and returns the key's SHA-256, or "" when none were sent. The
-// key itself is never stored.
-func parseCustomerKey(h http.Header, prefix string) (string, error) {
-	algorithm := h.Get(prefix + "Algorithm")
-	key := h.Get(prefix + "Key")
-	digest := h.Get(prefix + "Key-Sha256")
-
-	if algorithm == "" && key == "" && digest == "" {
-		return "", nil
-	}
-
-	if algorithm != gcsobject.EncryptionAES256 {
-		return "", keyError(storagedriver.GCSReasonKeyAlgorithmInvalid, "Missing or invalid encryption algorithm; expected AES256.")
-	}
-
-	raw, err := base64.StdEncoding.DecodeString(key)
-	if err != nil || len(raw) != customerKeyBytes {
-		return "", keyError(storagedriver.GCSReasonKeyFormatInvalid, "The encryption key must be a base64-encoded 256-bit key.")
-	}
-
-	sum := sha256.Sum256(raw)
-	if base64.StdEncoding.EncodeToString(sum[:]) != digest {
-		return "", keyError(storagedriver.GCSReasonKeySHA256Invalid, "The SHA256 hash of the encryption key does not match.")
-	}
-
-	return digest, nil
-}
-
-func keyError(reason, message string) error {
-	return cerrors.NewReason(cerrors.InvalidArgument, reason, message)
+// parseCustomerKey reads the customer-supplied encryption headers with the
+// given prefix and returns the key's SHA-256, or "" when none were sent.
+func (h *Handler) parseCustomerKey(headers http.Header, prefix string) (string, error) {
+	return h.ext.CustomerKeyHashGCS(storagedriver.GCSCustomerKey{
+		Algorithm: headers.Get(prefix + "Algorithm"), Key: headers.Get(prefix + "Key"), SHA256: headers.Get(prefix + "Key-Sha256"),
+	})
 }
 
 // customerKeySHA returns the valid key hash a read request carries, else "".
 // A malformed key reads as a wrong one.
-func customerKeySHA(r *http.Request) string {
-	digest, err := parseCustomerKey(r.Header, encryptionHeaderPrefix)
+func (h *Handler) customerKeySHA(r *http.Request) string {
+	digest, err := h.parseCustomerKey(r.Header, encryptionHeaderPrefix)
 	if err != nil {
 		return "invalid"
 	}
@@ -61,8 +29,8 @@ func customerKeySHA(r *http.Request) string {
 }
 
 // withCustomerKey records the request's encryption key hash on attrs.
-func withCustomerKey(r *http.Request, attrs *storagedriver.GCSObjectAttrs) error {
-	digest, err := parseCustomerKey(r.Header, encryptionHeaderPrefix)
+func (h *Handler) withCustomerKey(r *http.Request, attrs *storagedriver.GCSObjectAttrs) error {
+	digest, err := h.parseCustomerKey(r.Header, encryptionHeaderPrefix)
 	attrs.CustomerKeySHA256 = digest
 
 	return err
@@ -83,7 +51,7 @@ func (h *Handler) hideHashesWithoutKey(r *http.Request, info *storagedriver.Obje
 		return nil
 	}
 
-	if key := customerKeySHA(r); key != "" {
+	if key := h.customerKeySHA(r); key != "" {
 		return h.verifyKey(info.CustomerKeySHA256, key)
 	}
 

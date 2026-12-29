@@ -38,21 +38,6 @@ func (s bodyStore) key(project, scope, name string) netdriver.GCPNetKey {
 	return netdriver.GCPNetKey{Collection: s.collection, Project: project, Scope: scope, Name: name}
 }
 
-// checkFree returns nil when name is not taken, AlreadyExists when it is, and
-// the lookup's own error when that failed.
-func (s bodyStore) checkFree(ctx context.Context, project, scope, name, kind string) error {
-	_, err := s.get(ctx, project, scope, name)
-	if err == nil {
-		return cerrors.Newf(cerrors.AlreadyExists, "%s %s already exists", kind, name)
-	}
-
-	if cerrors.IsNotFound(err) {
-		return nil
-	}
-
-	return err
-}
-
 // writeLookupError answers a failed get: a missing resource by its kind and
 // name, and any other failure with its own error.
 func writeLookupError(w http.ResponseWriter, err error, kind, name string) {

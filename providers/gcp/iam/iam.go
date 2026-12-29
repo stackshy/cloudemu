@@ -134,6 +134,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "service account name is required")
 	}
 
+	if err := checkAccount(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.life.Lock()
 	defer m.life.Unlock()
 
@@ -209,6 +213,10 @@ func (m *Mock) roleKey(ctx context.Context, name string) string {
 func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.RoleInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "role name is required")
+	}
+
+	if err := checkNewRole(&cfg); err != nil {
+		return nil, err
 	}
 
 	m.life.Lock()
@@ -1053,6 +1061,13 @@ func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretA
 func (m *Mock) DeleteAccessKey(
 	_ context.Context, userName, accessKeyID string,
 ) error {
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	if !m.users.Has(userName) {
+		return cerrors.Newf(cerrors.NotFound, "service account %q not found", userName)
+	}
+
 	ak, ok := m.accessKeys.Get(accessKeyID)
 	if !ok {
 		return cerrors.Newf(
@@ -1067,6 +1082,10 @@ func (m *Mock) DeleteAccessKey(
 			"access key %q not found for user %q",
 			accessKeyID, userName,
 		)
+	}
+
+	if err := checkKeyDelete(ak); err != nil {
+		return err
 	}
 
 	m.accessKeys.Delete(accessKeyID)

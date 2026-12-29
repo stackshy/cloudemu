@@ -431,9 +431,9 @@ func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	t, err := h.cr.GetTask(r.Context(), p.taskName)
-	if err != nil || t.Execution != exec.Name {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "task \""+p.taskName+"\" not found")
+	t, err := h.cr.GetExecutionTask(r.Context(), p.subName, p.taskName)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 

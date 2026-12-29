@@ -17,11 +17,6 @@ import (
 // when the request omits one.
 const defaultSessionName = "cloudemu-session"
 
-// sessionDuration is the lifetime baked into synthetic temporary credentials.
-// Real STS defaults to 1h for AssumeRole and 12h for GetSessionToken; a fixed
-// value in the future is all any SDK requires.
-const sessionDuration = time.Hour
-
 // getCallerIdentity reports the configured account and the caller identity
 // resolved from the request's presented credentials (see
 // Handler.resolveCallerIdentity), reflecting an IAM user's own access key, an
@@ -275,16 +270,21 @@ func (h *Handler) decodeAuthorizationMessage(w http.ResponseWriter, _ *http.Requ
 	})
 }
 
-// durationFromForm reads the optional DurationSeconds parameter, falling back to
-// the default session lifetime when it is absent or invalid.
+// durationFromForm reads the optional DurationSeconds parameter. Without one it
+// is 0, the driver's default. An explicit 0, or no number, becomes the shortest
+// duration there is, so the driver refuses it like any other too small value.
 func durationFromForm(r *http.Request) time.Duration {
-	if v := r.Form.Get("DurationSeconds"); v != "" {
-		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-			return time.Duration(secs) * time.Second
-		}
+	v := r.Form.Get("DurationSeconds")
+	if v == "" {
+		return 0
 	}
 
-	return sessionDuration
+	secs, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || secs == 0 {
+		return time.Nanosecond
+	}
+
+	return time.Duration(secs) * time.Second
 }
 
 // getSessionToken returns temporary credentials for the caller's own

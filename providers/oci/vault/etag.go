@@ -59,13 +59,3 @@ func versionMatching(s *secretData, number int64, ifMatch string) (*versionData,
 
 	return v, checkEtag(v.Etag, ifMatch)
 }
-
-// checkMove validates a move of a resource carrying etag to another
-// compartment.
-func checkMove(compartmentID, etag, ifMatch string) error {
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
-	}
-
-	return checkEtag(etag, ifMatch)
-}

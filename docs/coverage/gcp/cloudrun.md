@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the interface `driver.CloudRun` of the `cloudrun` service. See also [all GCP services](./README.md).
 
-## Operations (28)
+## Operations (30)
 
 - `CancelExecution`: CancelExecution cancels the tasks of the named execution that have not
 - `CreateJob`: CreateJob stores a job spec. It does not run anything; RunJob does.
@@ -15,7 +15,9 @@ This page lists what CloudEmu can do for CloudRun on GCP. In Go, it is the inter
 - `DeleteRevisionWithOptions`: DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
 - `DeleteService`: DeleteService removes a service and its revisions.
 - `DeleteServiceWithOptions`: DeleteServiceWithOptions is DeleteService with an etag precondition and
+- `FindServiceByHost`: FindServiceByHost returns the service whose URL has that host.
 - `GetExecution`: GetExecution returns an execution by name (bare execution id or a fully
+- `GetExecutionTask`: GetExecutionTask returns a task of the execution.
 - `GetJob`: GetJob returns a job by name. name may be the bare job id or a fully
 - `GetRevision`: GetRevision returns a revision by name (bare revision id or a fully
 - `GetService`: GetService returns a service by name (bare service id or a fully

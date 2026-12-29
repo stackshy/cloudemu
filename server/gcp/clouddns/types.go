@@ -10,7 +10,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Reserved tag keys the dns driver's ZoneInfo does not model, so they
@@ -504,22 +503,22 @@ func toRecordSetJSON(rec *dnsdriver.RecordInfo) resourceRecordSetJSON {
 	}
 }
 
-// resolveZoneID maps the SDK-facing {managedZone} URL segment to the driver's
-// internal zone id by scanning the zone list. Cloud DNS accepts either the zone
-// name or its numeric id there, so both are matched (the numeric id is the
-// FNV-folded value this handler hands back as ManagedZone.Id). Returns NotFound
-// if no zone matches.
+// resolveZoneID maps the {managedZone} URL segment, a zone name or its numeric
+// id, to the driver's zone id.
 func (h *Handler) resolveZoneID(ctx context.Context, project, nameOrID string) (string, error) {
-	zones, err := h.dns.ListZones(ctx, scope.Scope{Project: project})
+	x, err := h.zones()
 	if err != nil {
 		return "", err
 	}
 
-	for i := range zones {
-		if zones[i].Name == nameOrID || numericID(zones[i].ID) == nameOrID {
-			return zones[i].ID, nil
-		}
+	return x.FindZoneID(ctx, project, nameOrID)
+}
+
+func (h *Handler) zones() (dnsdriver.GCPZones, error) {
+	x, ok := h.dns.(dnsdriver.GCPZones)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "the DNS driver does not support managed zones")
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed zone %q not found", nameOrID)
+	return x, nil
 }

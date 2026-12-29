@@ -93,12 +93,6 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	e := firstErr(validateID(in.ProjectID), validateName(in.Name), validateParent(in.Parent), validateLabels(in.Labels))
-	if e != nil {
-		gcprest.WriteCErr(w, e)
-		return
-	}
-
 	p, err := h.crm.CreateProject(r.Context(), &driver.CreateProjectInput{
 		ID: in.ProjectID, Name: in.Name, Parent: in.Parent, Labels: in.Labels, OperationKind: driver.OperationV1Create,
 	})
@@ -116,17 +110,7 @@ func (h *Handler) v1Update(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	if in.ProjectID != "" && in.ProjectID != id {
-		gcprest.WriteCErr(w, invalid("project_id is immutable"))
-		return
-	}
-
-	if e := firstErr(validateName(in.Name), validateLabels(in.Labels)); e != nil {
-		gcprest.WriteCErr(w, e)
-		return
-	}
-
-	upd := &driver.UpdateProjectInput{Labels: &in.Labels}
+	upd := &driver.UpdateProjectInput{ID: in.ProjectID, Labels: &in.Labels}
 	if in.Name != "" {
 		upd.Name = &in.Name
 	}
@@ -186,14 +170,4 @@ func (h *Handler) v1List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, body)
-}
-
-func firstErr(errs ...error) error {
-	for _, e := range errs {
-		if e != nil {
-			return e
-		}
-	}
-
-	return nil
 }

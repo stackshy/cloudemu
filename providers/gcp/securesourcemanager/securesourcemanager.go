@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -85,16 +86,23 @@ func toOperation(rec *opdriver.Operation) *ssmdriver.Operation {
 }
 
 // create provisions a new resource in the given collection with computed output
-// fields derived deterministically, and returns the completed LRO.
-func (m *Mock) create(store *memstore.Store[ssmdriver.Resource], coll string, cfg *ssmdriver.Config) (
-	*ssmdriver.Resource, *ssmdriver.Operation, error,
-) {
+// fields derived deterministically, and returns the completed LRO. validate, if
+// set, checks the body before anything is stored.
+func (m *Mock) create(store *memstore.Store[ssmdriver.Resource], coll string, cfg *ssmdriver.Config,
+	validate func(map[string]json.RawMessage) error,
+) (*ssmdriver.Resource, *ssmdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
+	}
+
+	if validate != nil {
+		if err := validate(cfg.Fields); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	m.mu.Lock()
@@ -205,7 +213,7 @@ func (m *Mock) patch(store *memstore.Store[ssmdriver.Resource], coll string, cfg
 func (m *Mock) CreateInstance(_ context.Context, cfg *ssmdriver.Config) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,
 ) {
-	return m.create(m.instances, instancesColl, cfg)
+	return m.create(m.instances, instancesColl, cfg, nil)
 }
 
 // GetInstance returns an instance by identity.
@@ -249,7 +257,7 @@ func (m *Mock) DeleteInstance(_ context.Context, project, location, id string, f
 func (m *Mock) CreateRepository(_ context.Context, cfg *ssmdriver.Config) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,
 ) {
-	return m.create(m.repositories, repositoriesColl, cfg)
+	return m.create(m.repositories, repositoriesColl, cfg, validateRepository)
 }
 
 // GetRepository returns a repository by identity.

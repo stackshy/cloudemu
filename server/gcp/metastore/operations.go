@@ -34,11 +34,6 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rt route
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, serviceIDParam+" is required"))
-		return
-	}
-
 	seedService(fields, resourceName(rt.project, rt.location, id))
 
 	res, op, err := h.db.CreateService(r.Context(), &msdriver.Config{

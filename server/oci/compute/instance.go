@@ -2,9 +2,7 @@ package compute
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -55,118 +53,21 @@ func (h *Handler) launchInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.Shape == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "shape is required"))
-		return
-	}
-
-	if problem := h.launchProblem(&req); problem != "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, problem))
-		return
-	}
-
 	source := toSourceDetails(req.SourceDetails)
-
 	imageID := firstNonEmpty(req.ImageID, source.ID)
-	if imageID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "imageId or sourceDetails is required"))
 
-		return
-	}
-
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
-	instances, err := h.compute.RunInstances(ctx, launchConfig(&req, imageID, source), 1)
+	inst, err := h.extras.LaunchOCIInstance(r.Context(), computedriver.OCILaunch{
+		CompartmentID: req.CompartmentID,
+		Config:        launchConfig(&req, imageID, source),
+		Details:       launchDetails(&req, imageID, source),
+	})
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	inst := &instances[0]
-
-	if err := h.extras.SetInstanceDetails(inst.ID, launchDetails(&req, imageID, source)); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
 	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
-}
-
-// launchProblem names what OCI would refuse in a launch body, or returns "".
-// An unknown shape is left to the provider, which answers 404.
-func (h *Handler) launchProblem(req *launchInstanceRequest) string {
-	switch {
-	case req.AvailabilityDomain == "":
-		return "availabilityDomain is required"
-	case launchSubnet(req) == "":
-		return "createVnicDetails.subnetId is required"
-	case req.ShapeConfig == nil:
-		return ""
-	}
-
-	shape, ok := h.extras.Shape(req.Shape)
-	if !ok {
-		return ""
-	}
-
-	return shapeConfigProblem(&shape, req.ShapeConfig)
-}
-
-// updateShapeProblem checks an update's shapeConfig against the shape the
-// instance will have once updated, or returns "". An unknown shape is left to
-// the provider, which answers 404.
-func (h *Handler) updateShapeProblem(currentShape string, req *updateInstanceRequest) string {
-	if req.ShapeConfig == nil {
-		return ""
-	}
-
-	shape, ok := h.extras.Shape(firstNonEmpty(req.Shape, currentShape))
-	if !ok {
-		return ""
-	}
-
-	return shapeConfigProblem(&shape, req.ShapeConfig)
-}
-
-// shapeConfigProblem checks a shapeConfig against the shape's bounds. Only a
-// flexible shape takes one.
-func shapeConfigProblem(shape *computedriver.OCIShape, cfg *shapeConfigWire) string {
-	if !shape.IsFlexible {
-		return "shapeConfig is only valid for a flexible shape; " + shape.Name + " is fixed"
-	}
-
-	if cfg.Ocpus != 0 && (cfg.Ocpus < shape.MinOCPUs || cfg.Ocpus > shape.MaxOCPUs) {
-		return fmt.Sprintf("shapeConfig.ocpus %g is outside %g-%g for %s",
-			cfg.Ocpus, shape.MinOCPUs, shape.MaxOCPUs, shape.Name)
-	}
-
-	if cfg.MemoryInGBs != 0 && (cfg.MemoryInGBs < shape.MinMemoryInGBs || cfg.MemoryInGBs > shape.MaxMemoryInGBs) {
-		return fmt.Sprintf("shapeConfig.memoryInGBs %g is outside %g-%g for %s",
-			cfg.MemoryInGBs, shape.MinMemoryInGBs, shape.MaxMemoryInGBs, shape.Name)
-	}
-
-	return memoryPerOCPUProblem(shape, cfg)
-}
-
-// memoryPerOCPUProblem checks memory against the OCPUs chosen, for a shape
-// that caps it.
-func memoryPerOCPUProblem(shape *computedriver.OCIShape, cfg *shapeConfigWire) string {
-	ocpus := cfg.Ocpus
-	if ocpus == 0 {
-		ocpus = shape.OCPUs
-	}
-
-	if shape.MaxMemoryPerOCPU != 0 && cfg.MemoryInGBs > ocpus*shape.MaxMemoryPerOCPU {
-		return fmt.Sprintf("shapeConfig.memoryInGBs %g exceeds %g GB per OCPU for %g OCPUs on %s",
-			cfg.MemoryInGBs, shape.MaxMemoryPerOCPU, ocpus, shape.Name)
-	}
-
-	return ""
 }
 
 // launchConfig projects OCI's launch body onto the portable launch config.
@@ -252,86 +153,27 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := instanceFilters(r)
+	q := r.URL.Query()
 
-	infos, err := h.compute.DescribeInstances(r.Context(), nil, filters)
+	infos, err := h.extras.FindOCIInstances(r.Context(), computedriver.OCIInstanceFilter{
+		CompartmentID: compartmentID,
+		DisplayName:   q.Get("displayName"),
+		Filters:       instanceFilters(r),
+		SortBy:        strings.ToUpper(q.Get("sortBy")),
+		SortOrder:     strings.ToUpper(q.Get("sortOrder")),
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	name := r.URL.Query().Get("displayName")
 	out := make([]instanceResponse, 0, len(infos))
-
 	for i := range infos {
-		if !h.inCompartment(infos[i].ID, compartmentID) {
-			continue
-		}
-
-		resp := h.toInstanceResponse(&infos[i])
-		if name != "" && resp.DisplayName != name {
-			continue
-		}
-
-		out = append(out, resp)
-	}
-
-	if !sortInstances(w, r, out) {
-		return
+		out = append(out, h.toInstanceResponse(&infos[i]))
 	}
 
 	writePage(w, r, out)
 }
-
-// sortInstances applies ListInstances' sortBy and sortOrder. OCI sorts by
-// TIMECREATED descending unless told otherwise, and by DISPLAYNAME ascending
-// when that is the key and no order is named.
-func sortInstances(w http.ResponseWriter, r *http.Request, items []instanceResponse) bool {
-	sortBy := strings.ToUpper(r.URL.Query().Get("sortBy"))
-	order := strings.ToUpper(r.URL.Query().Get("sortOrder"))
-
-	var less func(a, b *instanceResponse) bool
-
-	switch sortBy {
-	case "", sortByTimeCreated:
-		less = func(a, b *instanceResponse) bool {
-			if a.TimeCreated != b.TimeCreated {
-				return a.TimeCreated < b.TimeCreated
-			}
-
-			return a.ID < b.ID
-		}
-
-		if order == "" {
-			order = sortDesc
-		}
-	case sortByDisplayName:
-		less = func(a, b *instanceResponse) bool { return a.DisplayName < b.DisplayName }
-	default:
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortBy must be TIMECREATED or DISPLAYNAME"))
-		return false
-	}
-
-	switch order {
-	case "", sortAsc:
-		sort.SliceStable(items, func(i, j int) bool { return less(&items[i], &items[j]) })
-	case sortDesc:
-		sort.SliceStable(items, func(i, j int) bool { return less(&items[j], &items[i]) })
-	default:
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortOrder must be ASC or DESC"))
-		return false
-	}
-
-	return true
-}
-
-// ListInstances' sort keys and orders.
-const (
-	sortByTimeCreated = "TIMECREATED"
-	sortByDisplayName = "DISPLAYNAME"
-	sortAsc           = "ASC"
-	sortDesc          = "DESC"
-)
 
 // instanceFilters turns ListInstances' query parameters into driver filters.
 func instanceFilters(r *http.Request) []computedriver.DescribeFilter {
@@ -369,7 +211,7 @@ func portableInstanceState(state string) string {
 }
 
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, id string) {
-	inst, err := h.findInstance(r.Context(), id)
+	inst, err := h.extras.GetOCIInstance(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -379,7 +221,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, id string)
 }
 
 func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, id string) {
-	inst, findErr := h.findInstance(r.Context(), id)
+	inst, findErr := h.extras.GetOCIInstance(r.Context(), id)
 	if findErr != nil {
 		ocirest.WriteDriverError(w, r, findErr)
 		return
@@ -391,25 +233,16 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	if problem := h.updateShapeProblem(inst.InstanceType, &req); problem != "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, problem))
-		return
-	}
-
-	err := h.compute.ModifyInstance(r.Context(), id, computedriver.ModifyInstanceInput{
-		InstanceType: req.Shape,
-		Tags:         updatedTags(inst.Tags, &req),
+	updated, err := h.extras.UpdateOCIInstance(r.Context(), id, computedriver.OCIInstanceUpdate{
+		Shape:            req.Shape,
+		Tags:             updatedTags(inst.Tags, &req),
+		DisplayName:      req.DisplayName,
+		FaultDomain:      req.FaultDomain,
+		Metadata:         req.Metadata,
+		ExtendedMetadata: req.ExtendedMetadata,
+		ShapeConfig:      toShapeConfig(req.ShapeConfig),
+		AgentConfig:      toAgentConfig(req.AgentConfig),
 	})
-	if err == nil {
-		err = h.applyInstanceDetails(id, &req)
-	}
-
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	updated, err := h.findInstance(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -444,44 +277,6 @@ func updatedTags(current map[string]string, req *updateInstanceRequest) map[stri
 	return out
 }
 
-// applyInstanceDetails folds an update's OCI-only fields into the stored
-// details, leaving the ones it did not name alone.
-func (h *Handler) applyInstanceDetails(id string, req *updateInstanceRequest) error {
-	d, ok := h.extras.InstanceDetails(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %s not found", id)
-	}
-
-	if req.DisplayName != "" {
-		d.DisplayName = req.DisplayName
-	}
-
-	if req.FaultDomain != "" {
-		d.FaultDomain = req.FaultDomain
-	}
-
-	if req.Metadata != nil {
-		d.Metadata = req.Metadata
-	}
-
-	if req.ExtendedMetadata != nil {
-		d.ExtendedMetadata = req.ExtendedMetadata
-	}
-
-	if req.ShapeConfig != nil {
-		d.ShapeConfig = toShapeConfig(req.ShapeConfig)
-	} else if shape, ok := h.extras.Shape(req.Shape); ok && !shape.IsFlexible {
-		// A move to a fixed shape takes the shape's own OCPUs and memory.
-		d.ShapeConfig = nil
-	}
-
-	if req.AgentConfig != nil {
-		d.AgentConfig = toAgentConfig(req.AgentConfig)
-	}
-
-	return h.extras.SetInstanceDetails(id, d)
-}
-
 // instanceAction runs OCI's lifecycle action, which real OCI performs
 // asynchronously and CloudEmu completes before the response is written.
 func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, id string) {
@@ -504,7 +299,7 @@ func (h *Handler) instanceAction(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	inst, err := h.findInstance(r.Context(), id)
+	inst, err := h.extras.GetOCIInstance(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -547,21 +342,6 @@ func (h *Handler) terminateInstance(w http.ResponseWriter, r *http.Request, id s
 
 	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// findInstance reads one instance, reporting OCI's not-found for an unknown
-// OCID.
-func (h *Handler) findInstance(ctx context.Context, id string) (*computedriver.Instance, error) {
-	infos, err := h.compute.DescribeInstances(ctx, []string{id}, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toInstanceResponse(inst *computedriver.Instance) instanceResponse {

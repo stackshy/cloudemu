@@ -165,10 +165,10 @@ func parseFieldIndexes(raw any) ([]dbdriver.FirestoreFieldIndex, error) {
 			return nil, cerrors.New(cerrors.InvalidArgument, "invalid index config index")
 		}
 
-		fi := dbdriver.FirestoreFieldIndex{QueryScope: queryScopeCollection}
+		fi := dbdriver.FirestoreFieldIndex{}
 
 		if rawScope, present := m[keyQueryScope]; present {
-			v, err := enumValue(rawScope, queryScopeByInt, keyQueryScope)
+			v, err := enumValue(rawScope, keyQueryScope)
 			if err != nil {
 				return nil, err
 			}

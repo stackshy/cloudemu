@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -28,20 +27,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if !validDNSLabel(req.DNSLabel) {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"dnsLabel must start with a letter, contain only letters and digits, "+
-				"and be at most 15 characters"))
-
-		return
-	}
-
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateSubnet(ctx, netdriver.SubnetConfig{
 		VPCID:            req.VCNID,
 		CIDRBlock:        req.CIDRBlock,
@@ -79,7 +65,7 @@ func (h *Handler) listSubnets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getSubnet(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findSubnet(r.Context(), id)
+	info, err := h.extras.GetVCNSubnet(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -89,7 +75,7 @@ func (h *Handler) getSubnet(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) updateSubnet(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findSubnet(r.Context(), id)
+	info, err := h.extras.GetVCNSubnet(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -176,20 +162,6 @@ func (h *Handler) routeTableOf(ctx context.Context, info *netdriver.SubnetInfo) 
 	}
 
 	return h.extras.Defaults(info.VPCID).RouteTableID
-}
-
-// findSubnet reads one subnet, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findSubnet(ctx context.Context, id string) (*netdriver.SubnetInfo, error) {
-	infos, err := h.net.DescribeSubnets(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "subnet %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toSubnetResponse(ctx context.Context, info *netdriver.SubnetInfo) subnetResponse {

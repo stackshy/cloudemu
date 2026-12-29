@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/filestore/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -12,25 +11,14 @@ import (
 
 // createInstance handles POST .../instances?instanceId={i}: Create (LRO).
 func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	instanceID := r.URL.Query().Get("instanceId")
-	if instanceID == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instanceId query parameter is required"))
-		return
-	}
-
 	var body instanceRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	rt.name = instanceID
+	rt.name = r.URL.Query().Get("instanceId")
 
-	cfg, ok := buildConfig(w, rt.instance(), &body)
-	if !ok {
-		return
-	}
-
-	_, err := h.fs.CreateInstance(r.Context(), cfg)
+	_, err := h.fs.CreateInstance(r.Context(), buildConfig(rt.instance(), &body))
 	writeOperation(w, r, err)
 }
 
@@ -68,10 +56,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	patch, ok := buildPatch(w, r.URL.Query().Get("updateMask"), &body)
-	if !ok {
-		return
-	}
+	patch := buildPatch(r.URL.Query().Get("updateMask"), &body)
 
 	_, err := h.fs.UpdateInstance(r.Context(), rt.instance(), &patch)
 	writeOperation(w, r, err)
@@ -114,23 +99,11 @@ func writeOperation(w http.ResponseWriter, r *http.Request, err error) {
 	gcprest.WriteJSON(w, http.StatusOK, gcprest.LongRunning(&op, response, metadata))
 }
 
-// buildConfig turns a create body into a driver config. An enum token it does
-// not know is written as an error, except a tier: the provider rejects an
-// empty one.
-func buildConfig(w http.ResponseWriter, name string, req *instanceRequest) (*driver.InstanceConfig, bool) {
+// buildConfig turns a create body into a driver config.
+func buildConfig(name string, req *instanceRequest) *driver.InstanceConfig {
 	tier, _, _ := req.Tier.normalize(tierNames)
 	if tier == tierNames[0] {
 		tier = ""
-	}
-
-	shares, ok := buildFileShares(w, req.FileShares)
-	if !ok {
-		return nil, false
-	}
-
-	networks, ok := buildNetworks(w, req.Networks)
-	if !ok {
-		return nil, false
 	}
 
 	return &driver.InstanceConfig{
@@ -138,127 +111,86 @@ func buildConfig(w http.ResponseWriter, name string, req *instanceRequest) (*dri
 		Description: req.Description,
 		Tier:        tier,
 		Labels:      req.Labels,
-		FileShares:  shares,
-		Networks:    networks,
+		FileShares:  buildFileShares(req.FileShares),
+		Networks:    buildNetworks(req.Networks),
 		Etag:        req.Etag,
 		KMSKeyName:  req.KmsKeyName,
-	}, true
+	}
 }
 
-func buildFileShares(w http.ResponseWriter, in []fileShareReq) ([]driver.FileShare, bool) {
+func buildFileShares(in []fileShareReq) []driver.FileShare {
 	out := make([]driver.FileShare, 0, len(in))
 
 	for i := range in {
 		fs := &in[i]
-
-		opts, ok := buildNfsOptions(w, fs.NfsExportOptions)
-		if !ok {
-			return nil, false
-		}
-
 		out = append(out, driver.FileShare{
 			Name:             fs.Name,
 			CapacityGb:       int64(fs.CapacityGb),
 			SourceBackup:     fs.SourceBackup,
-			NFSExportOptions: opts,
+			NFSExportOptions: buildNfsOptions(fs.NfsExportOptions),
 		})
 	}
 
-	return out, true
+	return out
 }
 
-func buildNfsOptions(w http.ResponseWriter, in []nfsExportReq) ([]driver.NFSExport, bool) {
+func buildNfsOptions(in []nfsExportReq) []driver.NFSExport {
 	out := make([]driver.NFSExport, 0, len(in))
 
 	for i := range in {
 		o := &in[i]
-
-		access, ok := enumName(w, o.AccessMode, accessModeNames, "accessMode")
-		if !ok {
-			return nil, false
-		}
-
-		squash, ok := enumName(w, o.SquashMode, squashModeNames, "squashMode")
-		if !ok {
-			return nil, false
-		}
-
 		out = append(out, driver.NFSExport{
 			IPRanges:   o.IPRanges,
 			Network:    o.Network,
-			AccessMode: access,
-			SquashMode: squash,
+			AccessMode: enumName(o.AccessMode, accessModeNames),
+			SquashMode: enumName(o.SquashMode, squashModeNames),
 			AnonUID:    int64(o.AnonUID),
 			AnonGID:    int64(o.AnonGID),
 		})
 	}
 
-	return out, true
+	return out
 }
 
-func buildNetworks(w http.ResponseWriter, in []networkReq) ([]driver.Network, bool) {
+func buildNetworks(in []networkReq) []driver.Network {
 	out := make([]driver.Network, 0, len(in))
 
 	for i := range in {
 		n := &in[i]
 
-		modes, ok := normalizeModes(w, n.Modes)
-		if !ok {
-			return nil, false
-		}
-
-		connect, ok := enumName(w, n.ConnectMode, connectModeNames, "connectMode")
-		if !ok {
-			return nil, false
+		modes := make([]string, 0, len(n.Modes))
+		for _, e := range n.Modes {
+			modes = append(modes, e.name(addressModeNames))
 		}
 
 		out = append(out, driver.Network{
 			Network:         n.Network,
 			Modes:           modes,
 			ReservedIPRange: n.ReservedIPRange,
-			ConnectMode:     connect,
+			ConnectMode:     enumName(n.ConnectMode, connectModeNames),
 		})
 	}
 
-	return out, true
-}
-
-// normalizeModes resolves the modes[] enum array.
-func normalizeModes(w http.ResponseWriter, in []rawEnum) ([]string, bool) {
-	out := make([]string, 0, len(in))
-
-	for _, e := range in {
-		name, ok, _ := e.normalize(addressModeNames)
-		if !ok {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid network mode"))
-			return nil, false
-		}
-
-		out = append(out, name)
-	}
-
-	return out, true
+	return out
 }
 
 // enumName resolves an optional enum. It is empty when the field is absent or
-// has the unspecified value, which leaves the default to the provider. An
-// unknown token is a 400.
-func enumName(w http.ResponseWriter, e rawEnum, names map[int32]string, field string) (string, bool) {
-	name, ok, present := e.normalize(names)
-	if present && !ok {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid "+field))
-		return "", false
+// has the unspecified value, which leaves the default to the provider.
+func enumName(e rawEnum, names map[int32]string) string {
+	if !e.set {
+		return ""
 	}
 
+	name := e.name(names)
 	if name == names[0] {
-		return "", true
+		return ""
 	}
 
-	return name, true
+	return name
 }
 
 // buildPatch turns a masked patch body into an driver.InstancePatch.
-func buildPatch(w http.ResponseWriter, mask string, req *instanceRequest) (driver.InstancePatch, bool) {
+func buildPatch(mask string, req *instanceRequest) driver.InstancePatch {
 	patch := driver.InstancePatch{}
 
 	if maskHas(mask, "description") {
@@ -270,15 +202,10 @@ func buildPatch(w http.ResponseWriter, mask string, req *instanceRequest) (drive
 	}
 
 	if maskHas(mask, "fileShares", "file_shares") {
-		shares, ok := buildFileShares(w, req.FileShares)
-		if !ok {
-			return driver.InstancePatch{}, false
-		}
-
-		patch.FileShares, patch.SetFileShares = shares, true
+		patch.FileShares, patch.SetFileShares = buildFileShares(req.FileShares), true
 	}
 
-	return patch, true
+	return patch
 }
 
 // maskHas reports whether an update mask names any of the given field aliases.

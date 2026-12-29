@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // IAMChecks names the IAM actions and resource ARNs a request needs. It
@@ -355,6 +356,8 @@ func deleteObjectsChecks(r *http.Request, _ *opArgs, c *checkSet) bool {
 	if r.Body == nil {
 		return false
 	}
+
+	r = sigv4.DecodeChunked(r)
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDeleteBody+1))
 	if err != nil || len(body) > maxDeleteBody {

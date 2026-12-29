@@ -29,13 +29,17 @@ func (m *Mock) tagsOf(id string) (map[string]string, bool) {
 		if d, ok := m.instances.Get(id); ok {
 			return d.Tags, true
 		}
+	case strings.HasPrefix(id, "lt-"):
+		if d, err := m.resolveTemplate("", id); err == nil {
+			return d.Tags, true
+		}
 	}
 
 	return nil, false
 }
 
 // editTags runs fn against the tags of a copy of the instance, volume,
-// snapshot or image id and stores the copy. Returns false when the resource
+// snapshot, image or launch template id and stores the copy. Returns false when the resource
 // does not exist.
 func (m *Mock) editTags(id string, fn func(map[string]string)) bool {
 	var found bool
@@ -49,6 +53,13 @@ func (m *Mock) editTags(id string, fn func(map[string]string)) bool {
 		found, _ = m.snapshots.Mutate(id, func(p **driver.SnapshotInfo) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
 	case strings.HasPrefix(id, "ami-"):
 		found, _ = m.images.Mutate(id, func(p **driver.ImageInfo) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
+	case strings.HasPrefix(id, "lt-"):
+		tmpl, err := m.resolveTemplate("", id)
+		if err != nil {
+			return false
+		}
+
+		found, _ = m.templates.Mutate(tmpl.Name, func(p **driver.LaunchTemplate) error { (*p).Tags = withTags((*p).Tags, fn); return nil })
 	}
 
 	return found

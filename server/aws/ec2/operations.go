@@ -63,6 +63,12 @@ const (
 	rootDeviceDefault = "/dev/sda1"
 )
 
+// resourceInstance is the resource type of an instance in tag calls.
+const resourceInstance = "instance"
+
+// resourceVolume is the resource type of a volume in tag calls.
+const resourceVolume = "volume"
+
 // runInstances handles Action=RunInstances.
 func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
@@ -144,7 +150,11 @@ func (h *Handler) launchTemplateBaseConfig(ctx context.Context, form url.Values)
 			"launch template version %q not found", version)
 	}
 
-	return versions[0].InstanceConfig, nil
+	cfg := versions[0].InstanceConfig
+	cfg.LaunchTemplateID = versions[0].LaunchTemplateID
+	cfg.LaunchTemplateVersion = strconv.Itoa(versions[0].VersionNumber)
+
+	return cfg, nil
 }
 
 // applyRunInstancesForm overlays the explicit RunInstances request parameters
@@ -185,8 +195,22 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.IamInstanceProfileName = v
 	}
 
-	if tags := mergeTagSpecs(awsquery.TagSpecs(form), "instance"); len(tags) > 0 {
+	if v := form.Get("DisableApiTermination"); v != "" {
+		cfg.DisableAPITermination = v == formTrue
+	}
+
+	applyRunTagSpecs(cfg, awsquery.TagSpecs(form))
+}
+
+// applyRunTagSpecs sets the tags of a launch: for each type of resource, the
+// ones of the request replace the ones of the template.
+func applyRunTagSpecs(cfg *computedriver.InstanceConfig, specs []awsquery.TagSpec) {
+	if tags := mergeTagSpecs(specs, resourceInstance); len(tags) > 0 {
 		cfg.Tags = tags
+	}
+
+	if tags := mergeTagSpecs(specs, resourceVolume); len(tags) > 0 {
+		cfg.TagSpecifications = []computedriver.TagSpecification{{ResourceType: resourceVolume, Tags: tags}}
 	}
 }
 

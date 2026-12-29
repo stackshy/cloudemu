@@ -416,6 +416,19 @@ func (a *API) ListIndexes(ctx context.Context, table string) ([]driver.IndexInfo
 		func(ctx context.Context) ([]driver.IndexInfo, error) { return a.Mock.ListIndexes(ctx, table) })
 }
 
+func (a *API) ListOrdered(ctx context.Context, list driver.FirestoreList) (*driver.FirestoreListResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOrdered(ctx, list)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListOrdered", CanFail: true},
+		func() map[string]any { return map[string]any{"list": list} },
+		func(ctx context.Context) (*driver.FirestoreListResult, error) { return a.Mock.ListOrdered(ctx, list) })
+}
+
 func (a *API) ListTables(ctx context.Context) ([]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -440,6 +453,19 @@ func (a *API) ListTagsOfResource(ctx context.Context, table string) (map[string]
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListTagsOfResource", CanFail: true},
 		func() map[string]any { return map[string]any{"table": table} },
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.ListTagsOfResource(ctx, table) })
+}
+
+func (a *API) PartitionQuery(ctx context.Context, query driver.FirestoreQuery, count int) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PartitionQuery(ctx, query, count)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "PartitionQuery", CanFail: true},
+		func() map[string]any { return map[string]any{"query": query, "count": count} },
+		func(ctx context.Context) ([]string, error) { return a.Mock.PartitionQuery(ctx, query, count) })
 }
 
 func (a *API) PutItem(ctx context.Context, table string, item map[string]any) error {
@@ -494,6 +520,34 @@ func (a *API) RollbackTransaction(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.RollbackTransaction(ctx, id) })
 }
 
+func (a *API) RunAggregationQuery(ctx context.Context, query driver.FirestoreQuery, aggregations []driver.FirestoreAggregation) (*driver.FirestoreAggregationResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RunAggregationQuery(ctx, query, aggregations)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "RunAggregationQuery", CanFail: true},
+		func() map[string]any { return map[string]any{"query": query, "aggregations": aggregations} },
+		func(ctx context.Context) (*driver.FirestoreAggregationResult, error) {
+			return a.Mock.RunAggregationQuery(ctx, query, aggregations)
+		})
+}
+
+func (a *API) RunQuery(ctx context.Context, query driver.FirestoreQuery) (*driver.FirestoreQueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RunQuery(ctx, query)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "RunQuery", CanFail: true},
+		func() map[string]any { return map[string]any{"query": query} },
+		func(ctx context.Context) (*driver.FirestoreQueryResult, error) { return a.Mock.RunQuery(ctx, query) })
+}
+
 func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -505,6 +559,19 @@ func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryRe
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "Scan", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
 		func(ctx context.Context) (*driver.QueryResult, error) { return a.Mock.Scan(ctx, input) })
+}
+
+func (a *API) StartFirestoreTransfer(ctx context.Context, t driver.FirestoreTransfer) (string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartFirestoreTransfer(ctx, t)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "StartFirestoreTransfer", CanFail: true},
+		func() map[string]any { return map[string]any{"t": t} },
+		func(ctx context.Context) (string, string, error) { return a.Mock.StartFirestoreTransfer(ctx, t) })
 }
 
 func (a *API) TagResource(ctx context.Context, table string, tags map[string]string) error {

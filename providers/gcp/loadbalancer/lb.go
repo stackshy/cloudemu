@@ -48,6 +48,7 @@ type Mock struct {
 	attrs   map[string]driver.LBAttributes // lbARN -> attributes
 
 	subnetIPs netdriver.SubnetIPs
+	buckets   BucketLister
 	// frontendMu makes the check that no other rule has the same IP, protocol
 	// and port one step with making the rule active.
 	frontendMu sync.Mutex

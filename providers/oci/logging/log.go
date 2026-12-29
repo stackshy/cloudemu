@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -24,7 +25,7 @@ func (m *Mock) createLog(groupID string, spec driver.OCILogSpec) (*driver.OCILog
 		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", groupID)
 	}
 
-	if err := requireName(spec.DisplayName, "log displayName"); err != nil {
+	if err := ocierr.Required("log displayName", spec.DisplayName); err != nil {
 		return nil, err
 	}
 
@@ -278,7 +279,7 @@ func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := requireName(targetGroupID, "targetLogGroupId"); err != nil {
+	if err := ocierr.Required("targetLogGroupId", targetGroupID); err != nil {
 		return nil, err
 	}
 

@@ -34,11 +34,6 @@ func (h *Handler) setAddressLabels(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	if h.addresses.store == nil {
-		writeAddressErr(w, errAddressesUnsupported)
-		return
-	}
-
 	err := h.addresses.store.SetGCPAddressLabels(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName,
 		req.Labels, req.LabelFingerprint)
 

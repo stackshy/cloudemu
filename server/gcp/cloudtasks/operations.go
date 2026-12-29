@@ -45,25 +45,10 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	// The queue id is the trailing segment of the name supplied in the body
-	// (Cloud Tasks create takes the full resource name in the body; there is no
-	// queueId query param).
-	id := lastSegment(body.Name)
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "queue name is required"))
-		return
-	}
+	cfg := body.toDriverConfig(body.Name)
+	cfg.Parent = rt.parent()
 
-	// A name carrying a different project or location than the request path is
-	// an error, not something to rewrite silently.
-	if strings.Contains(body.Name, "/") && body.Name != rt.parent()+"/queues/"+id {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Queue name "+body.Name+" must be under the parent "+rt.parent()))
-		return
-	}
-
-	rt.queue = id
-
-	q, err := h.queues.CreateQueue(r.Context(), body.toDriverConfig(rt.fullName()))
+	q, err := h.queues.CreateQueue(r.Context(), cfg)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -215,15 +200,6 @@ func parseMask(raw string) []string {
 	}
 
 	return out
-}
-
-// lastSegment returns the trailing path segment of a resource name.
-func lastSegment(name string) string {
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		return name[i+1:]
-	}
-
-	return name
 }
 
 // pageSize reads ?pageSize, clamping to a sane default and ceiling.

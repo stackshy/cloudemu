@@ -39,54 +39,9 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	return true
 }
 
-// validateJob enforces the target oneof (exactly one target) and a recognized
-// HTTP method. Returns false (and writes a 400) on a violation.
-func validateJob(w http.ResponseWriter, job *jobJSON) bool {
-	targets := boolToInt(job.HTTPTarget != nil) +
-		boolToInt(job.PubsubTarget != nil) +
-		boolToInt(job.AppEngineHTTPTarget != nil)
-
-	if targets != 1 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set"))
-		return false
-	}
-
-	if job.HTTPTarget != nil && !methodOK(job.HTTPTarget.HTTPMethod) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid httpTarget.httpMethod"))
-		return false
-	}
-
-	if job.AppEngineHTTPTarget != nil && !methodOK(job.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid appEngineHttpTarget.httpMethod"))
-		return false
-	}
-
-	return true
-}
-
-// methodOK reports whether m is empty (defaults to POST) or a valid HttpMethod.
-func methodOK(m string) bool {
-	return m == "" || validMethods[m]
-}
-
-// boolToInt returns 1 for true, 0 for false, used to count the set targets in
-// the oneof.
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-
-	return 0
-}
-
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
 	var body jobJSON
 	if !decodeJob(w, r, &body) {
-		return
-	}
-
-	if !validateJob(w, &body) {
 		return
 	}
 
@@ -95,11 +50,6 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
 	id := r.URL.Query().Get("jobId")
 	if id == "" {
 		id = lastSegment(body.Name)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "jobId is required"))
-		return
 	}
 
 	rt.job = id
@@ -149,17 +99,6 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rt route) {
 	var body jobJSON
 	if !decodeJob(w, r, &body) {
-		return
-	}
-
-	// Validate methods only when a target carrying one is being written.
-	if body.HTTPTarget != nil && !methodOK(body.HTTPTarget.HTTPMethod) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid httpTarget.httpMethod"))
-		return
-	}
-
-	if body.AppEngineHTTPTarget != nil && !methodOK(body.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid appEngineHttpTarget.httpMethod"))
 		return
 	}
 
