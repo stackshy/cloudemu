@@ -4,13 +4,13 @@ package loadbalancer
 // grouped under "global", "regions/{r}" or "zones/{z}".
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"regexp"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 var zoneScope = regexp.MustCompile(`-[a-z]$`)
@@ -147,7 +147,7 @@ func (h *Handler) aggregatedForwardingRules(ctx context.Context, project, host s
 	out := make([]gcplist.Scoped[map[string]any], 0, len(lbs))
 
 	for i := range lbs {
-		scope := lbdriver.GCPScopeOrGlobal(lbs[i].Tags[frScopeTag])
+		scope := cmp.Or(lbs[i].Tags[frScopeTag], gcprest.ScopeGlobal)
 
 		item, err := toMap(h.toForwardingRuleResponse(ctx, &lbs[i], scopedPath(project, scope, resourceForwardingRules), host))
 		if err != nil {
@@ -170,7 +170,7 @@ func (h *Handler) aggregatedBackendServices(ctx context.Context, project, host s
 	out := make([]gcplist.Scoped[map[string]any], 0, len(tgs))
 
 	for i := range tgs {
-		scope := lbdriver.GCPScopeOrGlobal(tgs[i].Tags[bsScopeTag])
+		scope := cmp.Or(tgs[i].Tags[bsScopeTag], gcprest.ScopeGlobal)
 
 		path := scopedPath(project, scope, resourceBackendServices)
 		out = append(out, gcplist.Scoped[map[string]any]{

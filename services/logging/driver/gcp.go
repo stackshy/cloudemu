@@ -1,7 +1,6 @@
 package driver
 
 import (
-	"cmp"
 	"context"
 	"time"
 )
@@ -174,16 +173,13 @@ type SinkUpdate struct {
 	SetExclusions      bool
 	UsePartitioned     bool
 	SetUsePartitioned  bool
+	// Unmasked is an update without an updateMask. It sets the destination, the
+	// filter and includeChildren, whatever their Set flags say.
+	Unmasked bool
 	// WriterIdentity, when non-empty, requests a new writer identity:
 	// UniqueWriterIdentity or a custom service account. Empty leaves the stored
 	// identity unchanged.
 	WriterIdentity string
-}
-
-// GCPSinkUpdateMask returns the updateMask of a sink update: mask, or the
-// documented field set of an update without one.
-func GCPSinkUpdateMask(mask string) string {
-	return cmp.Or(mask, "destination,filter,includeChildren")
 }
 
 // BucketUpdate describes a partial update (PATCH) to a log bucket's mutable

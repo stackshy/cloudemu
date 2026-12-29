@@ -648,7 +648,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		ID:                  numericID(lb.ID),
 		Name:                name,
 		IPAddress:           forwardingRuleIP(lb),
-		IPProtocol:          lbdriver.GCPProtocolOrDefault(lb.Tags[frProtocolTag]),
+		IPProtocol:          lb.Tags[frProtocolTag],
 		PortRange:           lb.Tags[frPortRangeTag],
 		Target:              lb.Tags[frTargetTag],
 		Description:         lb.Tags[frDescriptionTag],
@@ -665,7 +665,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 	// A linked listener (a rule referencing a backend service) supersedes the
 	// round-tripped protocol/portRange and adds the backendService self-link.
 	if listeners, err := h.lb.DescribeListeners(ctx, lb.ARN); err == nil && len(listeners) > 0 {
-		out.IPProtocol = lbdriver.GCPProtocolOrDefault(listeners[0].Protocol)
+		out.IPProtocol = listeners[0].Protocol
 		// An allPorts or ports[] rule has no portRange; never report "0".
 		if listeners[0].Port > 0 && !usesPortList(lb.Tags) {
 			out.PortRange = strconv.Itoa(listeners[0].Port)

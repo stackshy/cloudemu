@@ -1,6 +1,8 @@
 package clouddns
 
 import (
+	"cmp"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -64,6 +66,16 @@ func mergeDNSSEC(cur, in *driver.DNSSECConfig) *driver.DNSSECConfig {
 	if in.DefaultKeySpecs != nil {
 		out.DefaultKeySpecs = cloneDNSSEC(in).DefaultKeySpecs
 	}
+
+	return out
+}
+
+// replaceDNSSEC is the config managedZones.update stores: a field in leaves out
+// gets the default of Cloud DNS.
+func replaceDNSSEC(in *driver.DNSSECConfig) *driver.DNSSECConfig {
+	out := cloneDNSSEC(in)
+	out.State = cmp.Or(out.State, driver.GCPDNSSECOff)
+	out.NonExistence = cmp.Or(out.NonExistence, driver.GCPDNSSECNonExistence3)
 
 	return out
 }

@@ -221,11 +221,9 @@ func zoneUpdateConfig(info *dnsdriver.ZoneInfo, req *managedZoneJSON, raw map[st
 		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
 	}
 
-	clearNamed(&cfg, named)
+	cfg.ReplaceDNSSEC = replace && req.DnssecConfig != nil
 
-	if replace && req.DnssecConfig != nil {
-		cfg.DNSSECConfig.FillGCPDefaults()
-	}
+	clearNamed(&cfg, named)
 
 	return cfg
 }

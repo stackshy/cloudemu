@@ -112,7 +112,7 @@ func updateSink(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		return
 	}
 
-	mask := logdriver.GCPSinkUpdateMask(r.URL.Query().Get("updateMask"))
+	mask := r.URL.Query().Get("updateMask")
 
 	s, err := gcp.UpdateSink(r.Context(), rt.parent, rt.id, &logdriver.SinkUpdate{
 		Destination: body.Destination, SetDestination: maskHas(mask, "destination"),
@@ -123,6 +123,7 @@ func updateSink(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		InterceptChildren: body.InterceptChildren, SetIntercept: maskHas(mask, "interceptChildren"),
 		Exclusions: body.exclusions(), SetExclusions: maskHas(mask, "exclusions"),
 		UsePartitioned: body.partitioned(), SetUsePartitioned: maskHas(mask, "bigqueryOptions"),
+		Unmasked:       mask == "",
 		WriterIdentity: requestedWriter(r),
 	})
 	respond(w, s, err, toSinkJSON)

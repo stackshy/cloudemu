@@ -791,7 +791,7 @@ func (m *Mock) applyClusterUpdate(c *gkedriver.Cluster, input *gkedriver.UpdateC
 
 	node := input.NodeVersion
 	if node == "-" {
-		node = gkedriver.VersionOrDefault(c.MasterVersion)
+		node = masterOrStub(c.MasterVersion)
 	}
 
 	if node != "" {
@@ -1097,7 +1097,7 @@ func (m *Mock) addNodePool(
 		poolChannel = cluster.ReleaseChannel.Channel
 	}
 
-	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, gkedriver.VersionOrDefault(cluster.MasterVersion), cluster.NodeVersion)
+	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, masterOrStub(cluster.MasterVersion), cluster.NodeVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -1272,7 +1272,7 @@ func (m *Mock) clusterMasterVersionLocked(location, name string) string {
 		return gkedriver.StubMasterVer
 	}
 
-	return gkedriver.VersionOrDefault(c.MasterVersion)
+	return masterOrStub(c.MasterVersion)
 }
 
 // touchClusterLocked advances the cluster etag after a change to one of its node
@@ -1299,7 +1299,7 @@ func (m *Mock) versionContext(location, name string) (channel, master string, er
 		channel = c.ReleaseChannel.Channel
 	}
 
-	return channel, gkedriver.VersionOrDefault(c.MasterVersion), nil
+	return channel, masterOrStub(c.MasterVersion), nil
 }
 
 // resolvePoolVersion resolves a node pool's requested version. Empty keeps
@@ -1314,6 +1314,15 @@ func resolvePoolVersion(requested, channel, master, fallback string) (string, er
 	}
 
 	return resolveNodeVersion(requested, channel)
+}
+
+// masterOrStub falls back to the default version when none is recorded.
+func masterOrStub(v string) string {
+	if v == "" {
+		return gkedriver.StubMasterVer
+	}
+
+	return v
 }
 
 // DeleteNodePool removes a node pool.

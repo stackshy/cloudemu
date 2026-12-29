@@ -1,7 +1,5 @@
 package driver
 
-import "cmp"
-
 // Release channel names accepted by cluster.releaseChannel.channel.
 const (
 	ChannelUnspecified = "UNSPECIFIED"
@@ -63,9 +61,3 @@ func ValidImageTypes() []string { return append([]string(nil), validImageTypes..
 
 // ChannelDefaultVersion returns the default version of a release channel.
 func ChannelDefaultVersion(channel string) string { return channelDefaults[channel] }
-
-// VersionOrDefault returns the version of a cluster, or the default for one that
-// has none recorded.
-func VersionOrDefault(v string) string {
-	return cmp.Or(v, StubMasterVer)
-}

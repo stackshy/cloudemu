@@ -98,3 +98,22 @@ func TestUpdateSinkNotFound(t *testing.T) {
 	_, err := m.UpdateSink(context.Background(), testProject, "nope", &driver.SinkUpdate{})
 	require.Error(t, err)
 }
+
+// An update without an updateMask replaces the fields a mask defaults to.
+func TestUpdateSinkUnmasked(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+
+	_, err := m.CreateSink(ctx, testProject, &driver.LogSink{
+		Name: "s", Destination: "storage.googleapis.com/old", Filter: "severity>=ERROR", IncludeChildren: true, Description: "keep me",
+	})
+	require.NoError(t, err)
+
+	got, err := m.UpdateSink(ctx, testProject, "s", &driver.SinkUpdate{Destination: "storage.googleapis.com/new", Unmasked: true})
+	require.NoError(t, err)
+
+	assert.Equal(t, "storage.googleapis.com/new", got.Destination)
+	assert.Empty(t, got.Filter)
+	assert.False(t, got.IncludeChildren)
+	assert.Equal(t, "keep me", got.Description)
+}

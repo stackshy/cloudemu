@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
-	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // AlloyDB serves the same /v1/projects/{p}/locations/{l}/clusters paths. When
@@ -62,15 +61,13 @@ func (h *Handler) sharedCreateConflict(w http.ResponseWriter, r *http.Request, p
 		return false
 	}
 
-	id := r.URL.Query().Get(clusterIDParam)
-
-	err := gkedriver.CheckClusterIDFree(id, id != "" && h.gke.HasClusterNamed(id))
-	if err == nil {
-		err = gkedriver.CheckClusterIDFree(name, name != "" && h.alloy.OwnsCluster(p.project, p.location, name))
+	if id := r.URL.Query().Get(clusterIDParam); id != "" && h.gke.HasClusterNamed(id) {
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "cluster "+id+" already exists")
+		return true
 	}
 
-	if err != nil {
-		writeErr(w, err)
+	if name != "" && h.alloy.OwnsCluster(p.project, p.location, name) {
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "cluster "+name+" already exists")
 		return true
 	}
 

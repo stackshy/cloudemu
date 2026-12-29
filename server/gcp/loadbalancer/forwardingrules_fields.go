@@ -98,7 +98,7 @@ func applyForwardingRuleExtras(out *forwardingRuleResponse, lb *lbdriver.LBInfo,
 	decodeJSONTag(lb.Tags, frPortsTag, &out.Ports)
 	decodeJSONTag(lb.Tags, frLabelsTag, &out.Labels)
 	out.IPVersion = lb.Tags[frIPVersionTag]
-	out.NetworkTier = lbdriver.GCPNetworkTierOf(lb.Tags)
+	out.NetworkTier = lb.Tags[frNetworkTierTag]
 	out.LabelFingerprint = labelFingerprint(out.Labels)
 	out.Fingerprint = generationFingerprint(lb.Name, lb.Tags, frGenerationTag)
 }
