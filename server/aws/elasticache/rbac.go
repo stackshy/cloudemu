@@ -11,8 +11,6 @@ import (
 
 const (
 	authModePassword = "password"
-	authModeNoPass   = "no-password-required"
-	authModeIAM      = "iam"
 )
 
 type authenticationXML struct {
@@ -104,24 +102,17 @@ func (h *Handler) accessControl(w http.ResponseWriter) (cachedriver.AccessContro
 }
 
 // parseAuth reads the credential parameters shared by CreateUser and ModifyUser.
-func parseAuth(form url.Values) (authType string, passwords []string, noPassword *bool, err error) {
+func parseAuth(form url.Values) (authType string, passwords []string, noPassword *bool) {
 	passwords = awsquery.ListStrings(form, "Passwords.member")
-	noPassword = optionalBool(form, "NoPasswordRequired")
 
-	if t := form.Get("AuthenticationMode.Type"); t != "" {
-		switch t {
-		case authModePassword:
-			passwords = append(passwords, awsquery.ListStrings(form, "AuthenticationMode.Passwords.member")...)
-		case authModeNoPass:
-			authType = authModeNoPass
-		case authModeIAM:
-			authType = authModeIAM
-		default:
-			return "", nil, nil, paramValueError("Invalid value for AuthenticationMode.Type: %s", t)
-		}
+	authType = form.Get("AuthenticationMode.Type")
+	if authType == authModePassword {
+		// The driver reads the password mode from the passwords themselves.
+		authType = ""
+		passwords = append(passwords, awsquery.ListStrings(form, "AuthenticationMode.Passwords.member")...)
 	}
 
-	return authType, passwords, noPassword, nil
+	return authType, passwords, optionalBool(form, "NoPasswordRequired")
 }
 
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
@@ -130,11 +121,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	authType, passwords, noPass, err := parseAuth(r.Form)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
+	authType, passwords, noPass := parseAuth(r.Form)
 
 	u, err := ac.CreateUser(r.Context(), &cachedriver.UserConfig{
 		ID: r.Form.Get("UserId"), Name: r.Form.Get("UserName"), Engine: r.Form.Get("Engine"),
@@ -161,11 +148,7 @@ func (h *Handler) modifyUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	authType, passwords, noPass, err := parseAuth(r.Form)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
+	authType, passwords, noPass := parseAuth(r.Form)
 
 	u, err := ac.ModifyUser(r.Context(), &cachedriver.UserChange{
 		ID: r.Form.Get("UserId"), AccessString: optionalString(r.Form, "AccessString"),

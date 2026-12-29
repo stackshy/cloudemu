@@ -152,8 +152,23 @@ func resolveAuth(cfg *cachedriver.UserConfig) (authType string, count int, err e
 	}
 }
 
+// checkAuthType refuses an unknown AuthenticationMode.Type. "" means the request
+// names none, or the password mode, which the passwords themselves select.
+func checkAuthType(authType string) error {
+	switch authType {
+	case "", authIAM, authNoPasswordMode:
+		return nil
+	default:
+		return invalidValue("Invalid value for AuthenticationMode.Type: %s", authType)
+	}
+}
+
 // CreateUser creates an RBAC user.
 func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+	if err := checkAuthType(cfg.AuthType); err != nil {
+		return nil, err
+	}
+
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -260,6 +275,10 @@ func userGroupNotFound(id string) *cerrors.Error {
 
 // ModifyUser changes a user's access string or credentials.
 func (m *Mock) ModifyUser(_ context.Context, ch *cachedriver.UserChange) (*cachedriver.User, error) {
+	if err := checkAuthType(ch.AuthType); err != nil {
+		return nil, err
+	}
+
 	if ch.AccessString != nil && ch.AppendAccessString != nil {
 		return nil, invalidCombination("AccessString cannot be combined with AppendAccessString")
 	}
