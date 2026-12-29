@@ -45,8 +45,8 @@ func testFilters() map[string][]string {
 		},
 		realUserLegName: {
 			"TestRDSEmbeddedPostgresRoundTrip", "^(TestKubectl.*|TestOpenShift_OcLoginE2E)$",
-			`TestTerraformLifecycle/^(${fixture})\$/serve/`,
 		},
+		realUserImageName:                       {`TestTerraformLifecycle/^(${fixture})\$/serve/`},
 		"Real-user nightly (${{ matrix.leg }})": {"^TestServeLoad$"},
 		"Structure":                             {"TestGuardStructure"},
 		ratchetJobName:                          {strings.Trim(shellWords(ratchetRun())[4], "'")},
@@ -84,8 +84,8 @@ func checkCommands(t *testing.T, wf ciWorkflow) []string {
 		}
 	}
 
-	if !hasPlainStep(wf.Jobs[jobByName(wf, realUserLegName)], smokeEngines, "matrix.leg == 'other'") {
-		out = append(out, fmt.Sprintf("the other leg of %s must run %s on every run", realUserLegName, smokeEngines))
+	if !hasPlainStep(wf.Jobs[jobByName(wf, realUserImageName)], smokeEngines, "matrix.leg == 'other'") {
+		out = append(out, fmt.Sprintf("the other leg of %s must run %s on every run", realUserImageName, smokeEngines))
 	}
 
 	return out
@@ -243,7 +243,7 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 		"structure-filter":  {replace("Structure", "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
 		"base-change-unrun": {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list edited"},
 		"engines-off": {func(wf *ciWorkflow) {
-			editJob(wf, realUserLegName, func(j *ciJob) { editRunSteps(j, smokeEngines, func(st *ciStep) { st.If = "false" }) })
+			editJob(wf, realUserImageName, func(j *ciJob) { editRunSteps(j, smokeEngines, func(st *ciStep) { st.If = "false" }) })
 		}, "must run " + smokeEngines},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -351,7 +351,9 @@ func TestRequiredCheckNamesCatches(t *testing.T) {
 // TestGuardOnlyDevelopmentSavesCaches keeps the Actions cache quota for caches
 // pull requests can read, the ones of the base branch: in every workflow a
 // step saves a cache only on development, and actions/cache, setup-go's own
-// cache and a docker cache-to, which save on every branch, are not used.
+// cache and a docker cache-to, which save on every branch, are not used. Only
+// the Go cache job saves the Go build and module caches: with one per job they
+// push each other out of the quota and every job compiles from nothing.
 func TestGuardOnlyDevelopmentSavesCaches(t *testing.T) {
 	t.Parallel()
 
@@ -377,6 +379,8 @@ func checkCacheSaves(wf ciWorkflow) []string {
 				out = append(out, fmt.Sprintf("%s: step %q uses actions/cache, which saves on every branch: use actions/cache/restore", id, st.Name))
 			case action == "actions/cache/save" && !strings.Contains(st.If, saveCondition):
 				out = append(out, fmt.Sprintf("%s: step %q saves a cache without the condition %s", id, st.Name, saveCondition))
+			case action == "actions/cache/save" && wf.Jobs[id].Name != goCacheJobName && savesGoCache(st):
+				out = append(out, fmt.Sprintf("%s: step %q saves a Go cache; only the %s job does", id, st.Name, goCacheJobName))
 			case action == "actions/setup-go" && fmt.Sprint(st.With["cache"]) != "false":
 				out = append(out, fmt.Sprintf("%s: setup-go must have cache: false, its cache saves on every branch", id))
 			case to != "" && !strings.HasPrefix(to, "${{ "+saveCondition+" && "):
@@ -388,6 +392,13 @@ func checkCacheSaves(wf ciWorkflow) []string {
 	return out
 }
 
+// savesGoCache reports whether a step saves the Go build or module cache.
+func savesGoCache(st ciStep) bool {
+	p, _ := st.With["path"].(string)
+
+	return strings.Contains(p, "~/.cache/go-build") || strings.Contains(p, "~/go/pkg/mod")
+}
+
 func TestOnlyDevelopmentSavesCachesCatches(t *testing.T) {
 	t.Parallel()
 
@@ -395,8 +406,10 @@ func TestOnlyDevelopmentSavesCachesCatches(t *testing.T) {
 		step ciStep
 		want string
 	}{
-		"cache-action":   {ciStep{Uses: "actions/cache@v4"}, "uses actions/cache"},
-		"save-always":    {ciStep{Uses: "actions/cache/save@v4", If: "always()"}, "saves a cache without"},
+		"cache-action": {ciStep{Uses: "actions/cache@v4"}, "uses actions/cache"},
+		"save-always":  {ciStep{Uses: "actions/cache/save@v4", If: "always()"}, "saves a cache without"},
+		"go-build-per-job": {ciStep{Uses: "actions/cache/save@v4", If: saveCondition, With: map[string]any{"path": "~/.cache/go-build"}},
+			"saves a Go cache"},
 		"setup-go":       {ciStep{Uses: "actions/setup-go@v5"}, "cache: false"},
 		"setup-go-cache": {ciStep{Uses: "actions/setup-go@v5", With: map[string]any{"cache": true}}, "cache: false"},
 		"docker":         {ciStep{Uses: "docker/build-push-action@v6", With: map[string]any{"cache-to": "type=gha"}}, "has a cache-to"},

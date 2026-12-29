@@ -284,6 +284,8 @@ var (
 		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(github\.event_name == 'schedule' \|\| ` +
 			`github\.event_name == 'workflow_dispatch'\) \}\}$`),
 	}
+	// execFlag matches go test -exec: go test -exec true runs no test.
+	execFlag = regexp.MustCompile(`go( -C \S+)? test [^|\n]*-exec\b`)
 	// checkStep matches a step that runs a check.
 	checkStep = regexp.MustCompile(`go (test|vet|generate|mod tidy)\b|golangci-lint"? run|internal/servetest/runcheck`)
 )
@@ -297,11 +299,18 @@ func checkConditions(wf ciWorkflow) []string {
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		j := wf.Jobs[id]
 
-		if !slices.ContainsFunc(jobConditions, func(re *regexp.Regexp) bool { return re.MatchString(strings.TrimSpace(j.If)) }) {
+		// The Go cache job fills the cache of development and checks nothing.
+		onlyCache := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"
+
+		if !onlyCache && !slices.ContainsFunc(jobConditions, func(re *regexp.Regexp) bool { return re.MatchString(strings.TrimSpace(j.If)) }) {
 			out = append(out, fmt.Sprintf("%s: job %q runs only if %q; a job runs always, on a classifier output, or nightly", id, j.Name, j.If))
 		}
 
 		for _, st := range j.Steps {
+			if !onlyCache && execFlag.MatchString(st.Run) {
+				out = append(out, fmt.Sprintf("%s: step %q runs go test with -exec, which can leave the tests out", id, st.Name))
+			}
+
 			if checkStep.MatchString(st.Run) && !runsOnEveryPR(j, st) {
 				out = append(out, fmt.Sprintf("%s: step %q runs a check only if %q; it must run on every run of its job, "+
 					"or on named legs of its matrix", id, st.Name, st.If))

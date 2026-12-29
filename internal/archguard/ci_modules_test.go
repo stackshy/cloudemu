@@ -205,13 +205,18 @@ var legCondition = regexp.MustCompile(`^matrix\.leg == '[a-z0-9-]+'( \|\| matrix
 
 // runsOnEveryPR reports whether a step runs on every run of its job: it has
 // no condition, also runs after a red step (!cancelled()), or only picks legs
-// of the job's matrix.
+// of the job's matrix (after a red step too or not).
 func runsOnEveryPR(j ciJob, st ciStep) bool {
 	if st.If == "" || st.If == gateIf {
 		return true
 	}
 
-	if !legCondition.MatchString(strings.TrimSpace(st.If)) {
+	cond := strings.TrimSpace(st.If)
+	if inner, ok := strings.CutPrefix(cond, "${{ !cancelled() && ("); ok {
+		cond, _ = strings.CutSuffix(inner, ") }}")
+	}
+
+	if !legCondition.MatchString(cond) {
 		return false
 	}
 
