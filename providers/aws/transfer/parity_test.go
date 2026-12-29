@@ -4,10 +4,23 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
 
 const testCertARN = "arn:aws:acm:us-east-1:123456789012:certificate/abc"
+
+func requireException(t *testing.T, err error, want string) {
+	t.Helper()
+
+	if err == nil {
+		t.Fatalf("expected %s, got nil", want)
+	}
+
+	if got := cerrors.ReasonOf(err); got != want {
+		t.Fatalf("error = %v (reason %q), want %s", err, got, want)
+	}
+}
 
 func TestCreateServerRejectsInvalidCombinations(t *testing.T) {
 	cases := map[string]driver.Server{
@@ -21,17 +34,20 @@ func TestCreateServerRejectsInvalidCombinations(t *testing.T) {
 		"ftp on public":       {Protocols: []string{"FTP"}, IdentityProviderType: "API_GATEWAY"},
 		"ftp on vpc_endpoint": {Protocols: []string{"FTP"}, EndpointType: "VPC_ENDPOINT", IdentityProviderType: "API_GATEWAY"},
 		"ftp service managed": {Protocols: []string{"FTP"}, EndpointType: "VPC"},
-		"ftps on public": {Protocols: []string{"FTPS"}, EndpointType: "PUBLIC", IdentityProviderType: "AWS_LAMBDA",
-			Certificate: testCertARN},
+		"ftps on public": {
+			Protocols:            []string{"FTPS"},
+			EndpointType:         "PUBLIC",
+			IdentityProviderType: "AWS_LAMBDA",
+			Certificate:          testCertARN,
+		},
 		"ftps service managed": {Protocols: []string{"FTPS"}, EndpointType: "VPC", Certificate: testCertARN},
 		"ftps without cert":    {Protocols: []string{"FTPS"}, EndpointType: "VPC", IdentityProviderType: "API_GATEWAY"},
 	}
 
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := newMock(t).CreateServer(context.Background(), in); err == nil {
-				t.Fatalf("expected error")
-			}
+			_, err := newMock(t).CreateServer(context.Background(), in)
+			requireException(t, err, driver.ExInvalidRequest)
 		})
 	}
 
@@ -73,30 +89,23 @@ func TestUpdateServerValidatesMergedState(t *testing.T) {
 	})
 	requireNoError(t, err, "CreateServer")
 
-	if err := m.UpdateServer(ctx, id, driver.ServerUpdate{Protocols: []string{"FTP"}}); err == nil {
-		t.Fatal("FTP on PUBLIC endpoint accepted")
-	}
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{Protocols: []string{"FTP"}}), driver.ExInvalidRequest)
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{EndpointType: ptr("BOGUS")}), driver.ExInvalidRequest)
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
+		EndpointType: ptr(""),
+		Protocols:    []string{"FTP"},
+	}), driver.ExInvalidRequest)
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{IdentityProviderType: ptr("BOGUS")}), driver.ExInvalidRequest)
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{IdentityProviderType: ptr("")}), driver.ExInvalidRequest)
 
-	if err := m.UpdateServer(ctx, id, driver.ServerUpdate{EndpointType: ptr("BOGUS")}); err == nil {
-		t.Fatal("bogus EndpointType accepted")
-	}
-
-	if err := m.UpdateServer(ctx, id, driver.ServerUpdate{EndpointType: ptr(""), Protocols: []string{"FTP"}}); err == nil {
-		t.Fatal("empty EndpointType with FTP accepted")
-	}
-
-	if err := m.UpdateServer(ctx, id, driver.ServerUpdate{
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
 		EndpointType: ptr("VPC"),
 		Protocols:    []string{"FTPS"},
-	}); err == nil {
-		t.Fatal("FTPS without Certificate accepted")
-	}
+	}), driver.ExInvalidRequest)
 
-	if err := m.UpdateServer(ctx, id, driver.ServerUpdate{
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
 		Protocols: []string{"AS2"},
-	}); err == nil {
-		t.Fatal("AS2 on PUBLIC endpoint accepted")
-	}
+	}), driver.ExInvalidRequest)
 
 	requireNoError(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
 		EndpointType: ptr("VPC"),
@@ -107,8 +116,18 @@ func TestUpdateServerValidatesMergedState(t *testing.T) {
 	smID, err := m.CreateServer(ctx, driver.Server{EndpointType: driver.EndpointTypeVPC})
 	requireNoError(t, err, "CreateServer SERVICE_MANAGED")
 
-	if err := m.UpdateServer(ctx, smID, driver.ServerUpdate{Protocols: []string{"FTP"}}); err == nil {
-		t.Fatal("FTP on SERVICE_MANAGED server accepted")
+	requireException(t, m.UpdateServer(ctx, smID, driver.ServerUpdate{Protocols: []string{"FTP"}}), driver.ExInvalidRequest)
+
+	requireNoError(t, m.UpdateServer(ctx, smID, driver.ServerUpdate{
+		IdentityProviderType: ptr(driver.IdentityProviderLambda),
+		Protocols:            []string{driver.ProtocolSFTP, driver.ProtocolFTP},
+	}), "update IdentityProviderType with FTP")
+
+	updated, err := m.DescribeServer(ctx, smID)
+	requireNoError(t, err, "DescribeServer after IdP update")
+
+	if updated.IdentityProviderType != driver.IdentityProviderLambda || len(updated.Protocols) != 2 {
+		t.Fatalf("unexpected updated server: %+v", updated)
 	}
 
 	efsID, err := m.CreateServer(ctx, driver.Server{
@@ -117,9 +136,37 @@ func TestUpdateServerValidatesMergedState(t *testing.T) {
 	})
 	requireNoError(t, err, "CreateServer EFS")
 
-	if err := m.UpdateServer(ctx, efsID, driver.ServerUpdate{Protocols: []string{"AS2"}}); err == nil {
-		t.Fatal("AS2 on EFS domain server accepted")
+	requireException(t, m.UpdateServer(ctx, efsID, driver.ServerUpdate{Protocols: []string{"AS2"}}), driver.ExInvalidRequest)
+}
+
+func TestUpdateServerSkipsProtocolRulesForUnrelatedFields(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	id := "s-legacy00000000001"
+
+	m.servers.Set(id, driver.Server{
+		ServerID:             id,
+		Arn:                  m.serverARN(id),
+		Domain:               driver.DomainS3,
+		EndpointType:         driver.EndpointTypePublic,
+		IdentityProviderType: driver.IdentityProviderServiceManaged,
+		Protocols:            []string{driver.ProtocolFTP},
+		State:                driver.StateOnline,
+	})
+
+	role := "arn:aws:iam::123456789012:role/logging"
+	requireNoError(t, m.UpdateServer(ctx, id, driver.ServerUpdate{LoggingRole: ptr(role)}), "LoggingRole update on legacy server")
+
+	s, err := m.DescribeServer(ctx, id)
+	requireNoError(t, err, "DescribeServer")
+
+	if s.LoggingRole != role {
+		t.Fatalf("LoggingRole = %q, want %q", s.LoggingRole, role)
 	}
+
+	requireException(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
+		Protocols: []string{driver.ProtocolFTP},
+	}), driver.ExInvalidRequest)
 }
 
 func TestTagsOnUnknownARNNotFound(t *testing.T) {
@@ -127,15 +174,9 @@ func TestTagsOnUnknownARNNotFound(t *testing.T) {
 	ctx := context.Background()
 	arn := m.serverARN("s-00000000000000000")
 
-	if err := m.TagResource(ctx, arn, map[string]string{"a": "b"}); err == nil {
-		t.Fatal("TagResource on unknown ARN succeeded")
-	}
+	requireException(t, m.TagResource(ctx, arn, map[string]string{"a": "b"}), driver.ExResourceNotFound)
+	requireException(t, m.UntagResource(ctx, arn, []string{"a"}), driver.ExResourceNotFound)
 
-	if err := m.UntagResource(ctx, arn, []string{"a"}); err == nil {
-		t.Fatal("UntagResource on unknown ARN succeeded")
-	}
-
-	if _, err := m.ListTagsForResource(ctx, arn); err == nil {
-		t.Fatal("ListTagsForResource on unknown ARN succeeded")
-	}
+	_, err := m.ListTagsForResource(ctx, arn)
+	requireException(t, err, driver.ExResourceNotFound)
 }

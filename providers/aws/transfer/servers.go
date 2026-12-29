@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
@@ -50,17 +51,37 @@ func (m *Mock) CreateServer(_ context.Context, in driver.Server) (string, error)
 // validateServerInput rejects invalid enum values and an over-long Protocols
 // list before the server is materialized.
 func validateServerInput(in *driver.Server) error {
-	if in.Domain != "" && in.Domain != driver.DomainS3 && in.Domain != driver.DomainEFS {
+	if in.Domain != "" && !validDomain(in.Domain) {
 		return invalidRequest("invalid Domain %q", in.Domain)
 	}
 
-	if len(in.Protocols) > maxProtocols {
+	if err := validateProtocols(in.Protocols); err != nil {
+		return err
+	}
+
+	if in.EndpointType != "" && !validEndpointType(in.EndpointType) {
+		return invalidRequest("invalid EndpointType %q", in.EndpointType)
+	}
+
+	if in.IdentityProviderType != "" && !validIdentityProviderType(in.IdentityProviderType) {
+		return invalidRequest("invalid IdentityProviderType %q", in.IdentityProviderType)
+	}
+
+	return nil
+}
+
+func validDomain(d string) bool {
+	return d == driver.DomainS3 || d == driver.DomainEFS
+}
+
+func validateProtocols(protocols []string) error {
+	if len(protocols) > maxProtocols {
 		return invalidRequest("at most %d protocols are allowed", maxProtocols)
 	}
 
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(protocols))
 
-	for _, p := range in.Protocols {
+	for _, p := range protocols {
 		if !validProtocol(p) {
 			return invalidRequest("invalid protocol %q", p)
 		}
@@ -70,14 +91,6 @@ func validateServerInput(in *driver.Server) error {
 		}
 
 		seen[p] = true
-	}
-
-	if in.EndpointType != "" && !validEndpointType(in.EndpointType) {
-		return invalidRequest("invalid EndpointType %q", in.EndpointType)
-	}
-
-	if in.IdentityProviderType != "" && !validIdentityProviderType(in.IdentityProviderType) {
-		return invalidRequest("invalid IdentityProviderType %q", in.IdentityProviderType)
 	}
 
 	return nil
@@ -105,43 +118,47 @@ func validIdentityProviderType(t string) bool {
 // validateProtocolRules enforces AWS Transfer cross-field rules on the
 // effective server state (defaults applied on create, delta merged on update).
 func validateProtocolRules(s *driver.Server) error {
-	var hasAS2, hasSFTP, hasFTP, hasFTPS bool
-
-	for _, p := range s.Protocols {
-		switch p {
-		case driver.ProtocolAS2:
-			hasAS2 = true
-		case driver.ProtocolSFTP:
-			hasSFTP = true
-		case driver.ProtocolFTP:
-			hasFTP = true
-		case driver.ProtocolFTPS:
-			hasFTPS = true
-		}
+	if err := validateAS2Rules(s); err != nil {
+		return err
 	}
 
-	if hasAS2 {
-		if hasSFTP {
-			return invalidRequest("AS2 cannot be combined with SFTP")
-		}
+	return validateFTPRules(s)
+}
 
-		if s.EndpointType != driver.EndpointTypeVPC {
-			return invalidRequest("AS2 requires EndpointType VPC")
-		}
-
-		if s.Domain != driver.DomainS3 {
-			return invalidRequest("AS2 requires Domain S3")
-		}
+func validateAS2Rules(s *driver.Server) error {
+	if !slices.Contains(s.Protocols, driver.ProtocolAS2) {
+		return nil
 	}
 
-	if hasFTP || hasFTPS {
-		if s.EndpointType != driver.EndpointTypeVPC {
-			return invalidRequest("FTP and FTPS require EndpointType VPC")
-		}
+	if slices.Contains(s.Protocols, driver.ProtocolSFTP) {
+		return invalidRequest("AS2 cannot be combined with SFTP")
+	}
 
-		if s.IdentityProviderType == driver.IdentityProviderServiceManaged {
-			return invalidRequest("FTP and FTPS require AWS_DIRECTORY_SERVICE, AWS_LAMBDA, or API_GATEWAY IdentityProviderType")
-		}
+	if s.EndpointType != driver.EndpointTypeVPC {
+		return invalidRequest("AS2 requires EndpointType VPC")
+	}
+
+	if s.Domain != driver.DomainS3 {
+		return invalidRequest("AS2 requires Domain S3")
+	}
+
+	return nil
+}
+
+func validateFTPRules(s *driver.Server) error {
+	hasFTP := slices.Contains(s.Protocols, driver.ProtocolFTP)
+	hasFTPS := slices.Contains(s.Protocols, driver.ProtocolFTPS)
+
+	if !hasFTP && !hasFTPS {
+		return nil
+	}
+
+	if s.EndpointType != driver.EndpointTypeVPC {
+		return invalidRequest("FTP and FTPS require EndpointType VPC")
+	}
+
+	if s.IdentityProviderType == driver.IdentityProviderServiceManaged {
+		return invalidRequest("FTP and FTPS require AWS_DIRECTORY_SERVICE, AWS_LAMBDA, or API_GATEWAY IdentityProviderType")
 	}
 
 	if hasFTPS && s.Certificate == "" {
@@ -197,6 +214,8 @@ func (m *Mock) DescribeServer(_ context.Context, serverID string) (*driver.Serve
 }
 
 // UpdateServer applies the mutable-field delta to a server.
+//
+//nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.ServerUpdate) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -206,7 +225,30 @@ func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.Serve
 		return notFound("server %s does not exist", serverID)
 	}
 
-	if err := validateServerInput(&driver.Server{Protocols: upd.Protocols}); err != nil {
+	if err := validateServerUpdateFields(&upd); err != nil {
+		return err
+	}
+
+	merged := copyServer(s)
+	applyServerUpdate(&merged, &upd)
+
+	if updatesProtocolRuleFields(&upd) {
+		if err := validateProtocolRules(&merged); err != nil {
+			return err
+		}
+	}
+
+	if err := m.checkWorkflowDetails(upd.WorkflowDetails); err != nil {
+		return err
+	}
+
+	m.servers.Set(serverID, merged)
+
+	return nil
+}
+
+func validateServerUpdateFields(upd *driver.ServerUpdate) error {
+	if err := validateProtocols(upd.Protocols); err != nil {
 		return err
 	}
 
@@ -214,29 +256,29 @@ func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.Serve
 		return invalidRequest("invalid EndpointType %q", *upd.EndpointType)
 	}
 
-	merged := copyServer(s)
-	applyServerUpdate(&merged, upd)
-
-	if err := validateProtocolRules(&merged); err != nil {
-		return err
+	if upd.IdentityProviderType != nil && !validIdentityProviderType(*upd.IdentityProviderType) {
+		return invalidRequest("invalid IdentityProviderType %q", *upd.IdentityProviderType)
 	}
-
-	if err := m.checkWorkflowDetails(upd.WorkflowDetails); err != nil {
-		return err
-	}
-
-	s = copyServer(s)
-	applyServerUpdate(&s, upd)
-	m.servers.Set(serverID, s)
 
 	return nil
 }
 
+func updatesProtocolRuleFields(upd *driver.ServerUpdate) bool {
+	return upd.EndpointType != nil ||
+		upd.Protocols != nil ||
+		upd.Certificate != nil ||
+		upd.IdentityProviderType != nil
+}
+
 // applyServerUpdate mutates s in place from the supplied delta.
-func applyServerUpdate(s *driver.Server, upd driver.ServerUpdate) {
-	if upd.EndpointType != nil {
-		s.EndpointType = *upd.EndpointType
-	}
+func applyServerUpdate(s *driver.Server, upd *driver.ServerUpdate) {
+	assignString(&s.EndpointType, upd.EndpointType)
+	assignString(&s.IdentityProviderType, upd.IdentityProviderType)
+	assignString(&s.LoggingRole, upd.LoggingRole)
+	assignString(&s.SecurityPolicyName, upd.SecurityPolicyName)
+	assignString(&s.Certificate, upd.Certificate)
+	assignString(&s.PreAuthenticationLoginBanner, upd.PreAuthenticationLoginBanner)
+	assignString(&s.PostAuthenticationLoginBanner, upd.PostAuthenticationLoginBanner)
 
 	if upd.EndpointDetails != nil {
 		s.EndpointDetails = copyEndpointDetails(upd.EndpointDetails)
@@ -246,32 +288,18 @@ func applyServerUpdate(s *driver.Server, upd driver.ServerUpdate) {
 		s.IdentityProviderDetails = copyStringMap(upd.IdentityProviderDetails)
 	}
 
-	if upd.LoggingRole != nil {
-		s.LoggingRole = *upd.LoggingRole
-	}
-
 	if upd.Protocols != nil {
 		s.Protocols = copyStringSlice(upd.Protocols)
 	}
 
-	if upd.SecurityPolicyName != nil {
-		s.SecurityPolicyName = *upd.SecurityPolicyName
-	}
-
-	if upd.Certificate != nil {
-		s.Certificate = *upd.Certificate
-	}
-
-	if upd.PreAuthenticationLoginBanner != nil {
-		s.PreAuthenticationLoginBanner = *upd.PreAuthenticationLoginBanner
-	}
-
-	if upd.PostAuthenticationLoginBanner != nil {
-		s.PostAuthenticationLoginBanner = *upd.PostAuthenticationLoginBanner
-	}
-
 	if upd.WorkflowDetails != nil {
 		s.WorkflowDetails = copyWorkflowDetails(upd.WorkflowDetails)
+	}
+}
+
+func assignString(dst, src *string) {
+	if src != nil {
+		*dst = *src
 	}
 }
 
