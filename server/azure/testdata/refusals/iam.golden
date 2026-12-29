@@ -39,3 +39,9 @@
 == write a deny assignment
 405 application/json
 {"error":{"code":"MethodNotAllowed","message":"denyAssignments is a read-only surface: PUT is not supported"}}
+== a role assignment id that is no GUID on a missing resource
+400 application/json
+{"error":{"code":"InvalidRoleAssignmentId","message":"The role assignment ID 'nope' is not valid. The role assignment ID must be a GUID."}}
+== a role assignment without a role on a missing resource
+400 application/json
+{"error":{"code":"MissingProperty","message":"properties.roleDefinitionId is required"}}

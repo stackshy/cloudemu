@@ -59,3 +59,6 @@ GET rg:Microsoft.Network/dnsZones/ghost.test/A/www?api-version=2018-05-01
 
 # list the record sets of a missing zone
 GET rg:Microsoft.Network/dnsZones/ghost.test/recordsets?api-version=2018-05-01
+
+# delete a record set of a missing zone
+DELETE rg:Microsoft.Network/dnsZones/ghost.test/A/www?api-version=2018-05-01

@@ -50,3 +50,6 @@
 == list the record sets of a missing zone
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== delete a record set of a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}

@@ -177,3 +177,19 @@ PUT rg:Microsoft.Network/natGateways/n?api-version=2023-09-01
 
 # get a missing ip configuration
 GET rg:Microsoft.Network/networkInterfaces/i/ipConfigurations/ghost?api-version=2023-09-01
+
+# interface with an empty subnet id
+PUT rg:Microsoft.Network/networkInterfaces/e1?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":""}}}]}}
+
+# interface with a subnet without an id
+PUT rg:Microsoft.Network/networkInterfaces/e2?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{}}}]}}
+
+# interface with an empty public IP id
+PUT rg:Microsoft.Network/networkInterfaces/e3?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"c","properties":{"publicIPAddress":{"id":""}}}]}}
+
+# interface with an empty security group id
+PUT rg:Microsoft.Network/networkInterfaces/e4?api-version=2023-09-01
+{"location":"eastus","properties":{"networkSecurityGroup":{"id":""},"ipConfigurations":[]}}

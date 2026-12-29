@@ -45,3 +45,11 @@ GET sub:providers/Microsoft.Authorization/denyAssignments/d1?api-version=2022-04
 # write a deny assignment
 PUT sub:providers/Microsoft.Authorization/denyAssignments/d1?api-version=2022-04-01
 {}
+
+# a role assignment id that is no GUID on a missing resource
+PUT rg:Microsoft.Network/virtualNetworks/ghost/providers/Microsoft.Authorization/roleAssignments/nope?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"x","principalId":"p"}}
+
+# a role assignment without a role on a missing resource
+PUT rg:Microsoft.Network/virtualNetworks/ghost/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"principalId":"p"}}

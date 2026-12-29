@@ -44,3 +44,7 @@ Content-Type: multipart/mixed; boundary=b
 POST https://acct.table.core.windows.net/$batch
 Content-Type: multipart/mixed; boundary=b
 --b\r\nContent-Type: multipart/mixed; boundary=c\r\n\r\n--c\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nDELETE https://acct.table.core.windows.net/people(PartitionKey='0',RowKey='r0') HTTP/1.1\r\nIf-Match: *\r\n\r\n\r\n--c\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nDELETE https://acct.table.core.windows.net/people(PartitionKey='1',RowKey='r1') HTTP/1.1\r\nIf-Match: *\r\n\r\n\r\n--c--\r\n--b--\r\n
+
+# create a table without a name
+POST https://acct.table.core.windows.net/Tables
+{}

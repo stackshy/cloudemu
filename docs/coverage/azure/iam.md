@@ -61,6 +61,7 @@ AzureDenyAssignments is an optional capability: the deny assignments Azure
 
 AzureRoleAssignments is an optional capability: Azure RBAC role assignments,
 
+- `CheckRoleAssignment`: CheckRoleAssignment refuses an id that is no GUID and a missing role or
 - `CheckRoleAssignmentScope`: CheckRoleAssignmentScope refuses a for a request at another scope than
 - `DeleteRoleAssignment`: DeleteRoleAssignment removes an assignment and returns it, or NotFound.
 - `GetRoleAssignment`: GetRoleAssignment returns the assignment with the id, or NotFound.

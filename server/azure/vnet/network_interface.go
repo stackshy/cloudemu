@@ -176,16 +176,22 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	var nsgID string
+	ipConfigs, err := buildIPConfigs(req.Properties.IPConfigurations)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	if req.Properties.NetworkSecurityGroup != nil {
-		nsgID = req.Properties.NetworkSecurityGroup.ID
+	nsgID, err := givenID(req.Properties.NetworkSecurityGroup, "malformed networkSecurityGroup id")
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	cfg := netdriver.AzureNICConfig{
 		Location:               req.Location,
 		Tags:                   req.Tags,
-		IPConfigs:              buildIPConfigs(req.Properties.IPConfigurations),
+		IPConfigs:              ipConfigs,
 		IPForwarding:           req.Properties.EnableIPForwarding,
 		NetworkSecurityGroupID: nsgID,
 	}
@@ -294,12 +300,22 @@ func (*Handler) listNICs(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-// buildIPConfigs maps the wire ipConfigurations to driver configs, resolving
-// each referenced subnet to its address prefix so the mock can allocate a
-// dynamic private IP from the right range. rg/nicName identify the NIC being
-// created or updated, so a re-PUT of the same NIC doesn't conflict with its
-// own existing public IP reference.
-func buildIPConfigs(in []nicIPConfigRequest) []netdriver.AzureIPConfig {
+// givenID returns the id of an optional reference. The driver cannot tell a
+// reference without an id from none, so malformed is the answer to it here.
+func givenID(ref *armIDRef, malformed string) (string, error) {
+	if ref != nil && ref.ID == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, malformed)
+	}
+
+	if ref == nil {
+		return "", nil
+	}
+
+	return ref.ID, nil
+}
+
+// buildIPConfigs maps the wire ipConfigurations to driver configs.
+func buildIPConfigs(in []nicIPConfigRequest) ([]netdriver.AzureIPConfig, error) {
 	out := make([]netdriver.AzureIPConfig, 0, len(in))
 
 	for i := range in {
@@ -315,18 +331,20 @@ func buildIPConfigs(in []nicIPConfigRequest) []netdriver.AzureIPConfig {
 			ASGIDs:              refIDs(p.ApplicationSecurityGroups),
 		}
 
-		if p.Subnet != nil {
-			cfg.SubnetID = p.Subnet.ID
+		var err error
+
+		if cfg.SubnetID, err = givenID(p.Subnet, `malformed subnet id ""`); err != nil {
+			return nil, err
 		}
 
-		if p.PublicIPAddress != nil {
-			cfg.PublicIPID = p.PublicIPAddress.ID
+		if cfg.PublicIPID, err = givenID(p.PublicIPAddress, `malformed public IP id ""`); err != nil {
+			return nil, err
 		}
 
 		out = append(out, cfg)
 	}
 
-	return out
+	return out, nil
 }
 
 // refIDs extracts the non-empty ARM resource ids from a slice of id references

@@ -720,7 +720,7 @@ func writeMessage(w http.ResponseWriter, msg *mqdriver.Message, status int) {
 	}
 
 	writeCustomProperties(w.Header(), msg.Attributes)
-	w.Header().Set("Content-Type", msg.SystemProperties["ContentType"])
+	w.Header().Set("Content-Type", cmp.Or(msg.SystemProperties["ContentType"], "application/octet-stream"))
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(msg.Body))
 }

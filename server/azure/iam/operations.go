@@ -56,12 +56,7 @@ func (h *Handler) createRoleAssignment(
 	// properties.scope is read-only: the URL decides where the assignment lives.
 	props.Scope = scope
 
-	if identity, group, missing := h.scopeResourceMissing(r, scope); missing {
-		writeCErr(w, cerrors.New(cerrors.NotFound, scopeNotFoundMessage(identity, group)))
-		return
-	}
-
-	info, created, err := h.iam.PutRoleAssignment(r.Context(), &iamdriver.RoleAssignmentConfig{
+	cfg := &iamdriver.RoleAssignmentConfig{
 		ID:                                 id,
 		RoleDefinitionID:                   props.RoleDefinitionID,
 		PrincipalID:                        props.PrincipalID,
@@ -71,7 +66,19 @@ func (h *Handler) createRoleAssignment(
 		Condition:                          props.Condition,
 		ConditionVersion:                   props.ConditionVersion,
 		DelegatedManagedIdentityResourceID: props.DelegatedManagedIdentityResourceID,
-	})
+	}
+
+	if err := h.iam.CheckRoleAssignment(cfg); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	if identity, group, missing := h.scopeResourceMissing(r, scope); missing {
+		writeCErr(w, cerrors.New(cerrors.NotFound, scopeNotFoundMessage(identity, group)))
+		return
+	}
+
+	info, created, err := h.iam.PutRoleAssignment(r.Context(), cfg)
 	if err != nil {
 		writeRoleAssignmentPutErr(w, err)
 		return
