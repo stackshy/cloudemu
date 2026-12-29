@@ -178,6 +178,20 @@ func TestInvalidObjectNameRejected(t *testing.T) {
 	}
 }
 
+func TestSignWrongDigestLengthRejected(t *testing.T) {
+	ts, base := newDataPlane(t)
+	client := ts.Client()
+
+	status, _, raw := certRoundTrip(t, client, http.MethodPost, base+"/keys/sigk/create", `{"kty":"RSA","key_size":2048}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	// "AAAAAAA" base64url-decodes to 5 bytes, not the 32 bytes required by RS256.
+	status, _, raw = certRoundTrip(t, client, http.MethodPost, base+"/keys/sigk/sign?api-version=7.5", `{"alg":"RS256","value":"AAAAAAA"}`)
+	assert.Equal(t, http.StatusBadRequest, status, string(raw))
+	assert.Contains(t, string(raw), "BadParameter")
+	assert.Contains(t, string(raw), "digest length")
+}
+
 func TestSecretVersionIs32Hex(t *testing.T) {
 	ts, base := newDataPlane(t)
 
