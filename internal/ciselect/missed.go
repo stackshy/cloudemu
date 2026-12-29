@@ -16,10 +16,18 @@ import (
 // maxMerges is how many merges a report looks at, the newest first.
 const maxMerges = 20
 
-// The jobs whose logs name packages.
+// The jobs whose logs name packages, and one a small change may leave out.
 const (
-	testJob = "Test"
-	raceJob = "Race"
+	testJob   = "Test"
+	raceJob   = "Race"
+	compatJob = "Compat matrix"
+	lintJob   = "Lint"
+
+	releaseJob   = "Release builds"
+	realUserJob  = "Real-user"
+	imageLegJob  = "Real-user image"
+	terraformJob = "Terraform"
+	contribJob   = "Contrib"
 )
 
 // buildJob is the job whose binary the real-user and Terraform legs run.
@@ -318,10 +326,6 @@ func (r *red) parts() []string {
 // leftOut returns the parts of a red job the pull request of the plan did not
 // run. A job every code change runs is never left out.
 func (p *plan) leftOut(r red) []string {
-	if p.Why != "" {
-		return nil
-	}
-
 	if p.Text {
 		if name, _, _ := strings.Cut(r.name, " ("); slices.Contains(p.textLeavesOut(), name) {
 			return r.parts()
@@ -331,26 +335,43 @@ func (p *plan) leftOut(r red) []string {
 	kind, rest, _ := strings.Cut(r.name, " (")
 	name := strings.TrimSuffix(rest, ")")
 
-	out := !p.Code
-
-	switch kind {
-	case "Contrib":
-		out = !slices.Contains(p.Contrib, name)
-	case "Terraform":
-		out = !slices.Contains(p.Terraform, name)
-	case "Real-user", "Real-user image":
-		out = !slices.Contains(p.Legs, name)
-	case testJob, raceJob:
-		if p.Code {
+	if kind == testJob || kind == raceJob {
+		switch {
+		case p.Why != "":
+			return nil
+		case p.Code:
 			return p.packagesLeftOut(kind, r)
 		}
 	}
 
-	if !out {
+	if !p.leavesOutLeg(kind, name) {
 		return nil
 	}
 
 	return r.parts()
+}
+
+// leavesOutLeg reports whether the pull request of the plan ran the leg of a job
+// not at all, or not with all its rows.
+func (p *plan) leavesOutLeg(kind, name string) bool {
+	out := !p.Code
+
+	switch kind {
+	case releaseJob:
+		out = len(p.Small) > 0
+	case compatJob:
+		out = !p.Compat
+	case contribJob:
+		out = !slices.Contains(p.Contrib, name)
+	case terraformJob:
+		out = !slices.Contains(p.Terraform, name) || p.SkipFixtures != ""
+	case realUserJob:
+		out = !slices.Contains(p.Legs, name) || p.SkipRows != ""
+	case imageLegJob:
+		out = !slices.Contains(p.ImageLegs, name)
+	}
+
+	return out
 }
 
 // packagesLeftOut are the red packages a code change did not test. Race runs
@@ -365,7 +386,7 @@ func (p *plan) packagesLeftOut(kind string, r red) []string {
 
 		if kind == raceJob {
 			c := cloudOf(dir)
-			ran = ran || c == "" || slices.Contains(p.Clouds, c)
+			ran = slices.Contains(p.Raced, dir) || len(p.Small) == 0 && (ran || c == "" || slices.Contains(p.Clouds, c))
 		}
 
 		if !ran {

@@ -139,7 +139,7 @@ func basePackage(t *testing.T, s *source) *goPkg {
 	return newGoPkg(s.fset, path.Clean(guardPackage), files)
 }
 
-// ratchetRuns returns the go test commands of the Ratchets job.
+// ratchetRuns returns the go test commands of the Checks job.
 func ratchetRuns(wf ciWorkflow) []testRun {
 	var out []testRun
 
@@ -327,7 +327,7 @@ func goReleases(s *source) ([]string, error) {
 }
 
 // TestNoBareSkipsCatches proves the skip scan on fixtures, a new skip against
-// the list, and the guard skips the Ratchets job must run.
+// the list, and the guard skips the Checks job must run.
 func TestNoBareSkipsCatches(t *testing.T) {
 	t.Parallel()
 
@@ -355,7 +355,7 @@ func TestNoBareSkipsCatches(t *testing.T) {
 	runs[0].run = "^(TestGuardRatchetsOnlyShrink)$"
 
 	if _, problems := dropBaseSkips(sites, p, runs); !strings.Contains(strings.Join(problems, "\n"), "TestGuardRowFloorsOnlyRise skips when") {
-		t.Errorf("a guard the Ratchets job does not run: problems = %v", problems)
+		t.Errorf("a guard the Checks job does not run: problems = %v", problems)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,9 @@ type graph struct {
 	// users maps a directory to the packages whose code, not tests, is built
 	// from it, itself included.
 	users map[string]map[string]bool
+	// importers maps a directory to the packages whose code names it in an
+	// import, testers to those whose tests do.
+	importers, testers map[string]map[string]bool
 }
 
 // listed is the part of a go list package this command reads.
@@ -32,8 +36,11 @@ type listed struct {
 	ForTest    string
 	Standard   bool
 	Deps       []string
-	Error      *struct{ Err string }
-	DepsErrors []*struct{ Err string }
+	Imports    []string
+	// The imports of the tests of the package, in it and beside it.
+	TestImports, XTestImports []string
+	Error                     *struct{ Err string }
+	DepsErrors                []*struct{ Err string }
 }
 
 var errGoList = errors.New("go list cannot load the module")
@@ -41,7 +48,7 @@ var errGoList = errors.New("go list cannot load the module")
 // loadGraph lists the module in root/module with its tests. An error of any
 // package is an error: a graph with a hole would leave tests out.
 func loadGraph(ctx context.Context, root, module string) (*graph, error) {
-	const fields = "-json=ImportPath,Dir,ForTest,Standard,Deps,Error,DepsErrors"
+	const fields = "-json=ImportPath,Dir,ForTest,Standard,Deps,Imports,TestImports,XTestImports,Error,DepsErrors"
 
 	var stderr bytes.Buffer
 
@@ -64,7 +71,10 @@ func parseGraph(out []byte, root, module string) (*graph, error) {
 		return nil, err
 	}
 
-	g := &graph{packages: map[string]bool{}, tests: map[string]map[string]bool{}, users: map[string]map[string]bool{}}
+	g := &graph{
+		packages: map[string]bool{}, tests: map[string]map[string]bool{}, users: map[string]map[string]bool{},
+		importers: map[string]map[string]bool{}, testers: map[string]map[string]bool{},
+	}
 
 	for i := range pkgs {
 		g.add(&pkgs[i], dirs, module)
@@ -125,12 +135,25 @@ func (g *graph) add(p *listed, dirs map[string]string, module string) {
 	}
 
 	for d := range closure(p, dir, dirs) {
-		if g.users[d] == nil {
-			g.users[d] = map[string]bool{}
-		}
-
-		g.users[d][dir] = true
+		link(g.users, d, dir)
 	}
+
+	for _, i := range p.Imports {
+		link(g.importers, dirs[i], dir)
+	}
+
+	for _, i := range slices.Concat(p.TestImports, p.XTestImports) {
+		link(g.testers, dirs[i], dir)
+	}
+}
+
+// link records that the package by names the directory dir.
+func link(m map[string]map[string]bool, dir, by string) {
+	if m[dir] == nil {
+		m[dir] = map[string]bool{}
+	}
+
+	m[dir][by] = true
 }
 
 // closure returns the repository directories p is built from.
