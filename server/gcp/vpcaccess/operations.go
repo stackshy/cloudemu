@@ -33,12 +33,8 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, connectorIDParam+" is required"))
-		return
-	}
-
-	if !h.checkConnectorNetwork(w, r, rt, fields) {
+	// The provider refuses a missing id before anything else.
+	if id != "" && !h.checkConnectorNetwork(w, r, rt, fields) {
 		return
 	}
 

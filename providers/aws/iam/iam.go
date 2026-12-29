@@ -788,8 +788,23 @@ func (m *Mock) ListAttachedRolePolicies(_ context.Context, roleName string) ([]s
 }
 
 type policyDoc struct {
-	Version   string            `json:"Version"`
-	Statement []policyStatement `json:"Statement"`
+	Version   string        `json:"Version"`
+	Statement statementList `json:"Statement"`
+}
+
+// statementList is the Statement of a policy document: a list, or a single
+// statement without one.
+type statementList []policyStatement
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (l *statementList) UnmarshalJSON(b []byte) error {
+	if !strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+		return json.Unmarshal(b, (*[]policyStatement)(l))
+	}
+
+	*l = make(statementList, 1)
+
+	return json.Unmarshal(b, &(*l)[0])
 }
 
 type policyStatement struct {
@@ -1375,13 +1390,14 @@ func (m *Mock) ListAccessKeys(
 
 // AccessKeyByID resolves an access key id to its secret and owning principal so
 // the wire layer's SigV4 authentication gate can verify a request signature. It
-// reports ok=false when no such key exists. The secret is returned only to the
+// reports ok=false when no such key exists or the key is Inactive, which cannot
+// sign requests. The secret is returned only to the
 // in-process verifier and never surfaces on any wire response.
 //
 //cloudemu:nointercept the auth gate's lookup before the intercepted call; no IAM operation
 func (m *Mock) AccessKeyByID(_ context.Context, id string) (driver.AccessKeyAuth, bool) {
 	ak, ok := m.accessKeys.Get(id)
-	if !ok {
+	if !ok || ak.Status == accessKeyStatusInactive {
 		return driver.AccessKeyAuth{}, false
 	}
 

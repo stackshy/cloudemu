@@ -19,6 +19,10 @@ import (
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
 func (m *Mock) CreateOCIAlarm(_ context.Context, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
+	if err := checkSupported(&spec); err != nil {
+		return nil, err
+	}
+
 	if err := validateSpec(&spec); err != nil {
 		return nil, err
 	}
@@ -110,6 +114,10 @@ func (m *Mock) ListOCIAlarms(_ context.Context, compartmentID string) ([]*driver
 //
 //nolint:gocritic // hugeParam: spec is the alarm's full definition.
 func (m *Mock) UpdateOCIAlarm(_ context.Context, id string, spec driver.OCIAlarmSpec) (*driver.OCIAlarm, error) {
+	if err := checkSupported(&spec); err != nil {
+		return nil, err
+	}
+
 	rec, ok := m.alarms.Get(id)
 	if !ok {
 		return nil, alarmNotFound(id)
@@ -379,6 +387,15 @@ func (rec *alarmRecord) info() *driver.OCIAlarm {
 		TimeUpdated:    rec.timeUpdated,
 		TimeTriggered:  rec.timeTriggered,
 	}
+}
+
+// checkSupported refuses a definition that asks for more than the emulator does.
+func checkSupported(spec *driver.OCIAlarmSpec) error {
+	if len(spec.Unsupported) == 0 {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "alarm %s is not supported by this emulator", spec.Unsupported[0])
 }
 
 // validateSpec rejects an alarm OCI would reject and fills its defaults.

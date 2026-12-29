@@ -23,7 +23,7 @@ var snapshotWindowRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-
 // validateRGSettings checks the encryption, backup and log delivery settings
 // of a replication group create.
 func validateRGSettings(cfg *cachedriver.ReplicationGroupConfig) error {
-	if cfg.AuthTokenEnabled && !cfg.TransitEncryptionEnabled {
+	if (cfg.AuthTokenEnabled || cfg.AuthToken != "") && !cfg.TransitEncryptionEnabled {
 		return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 			"The AUTH token is only supported when encryption-in-transit is enabled")
 	}
@@ -124,11 +124,60 @@ func (m *Mock) CheckReplicationGroupSettings(ctx context.Context, s cachedriver.
 		return err
 	}
 
+	if err := validateAuthTokenChange(&s); err != nil {
+		return err
+	}
+
 	return m.checkSecurityGroups(ctx, s.SecurityGroupIDs)
 }
 
+const authTokenDelete = "DELETE"
+
+func validateAuthTokenChange(s *cachedriver.ReplicationGroupSettings) error {
+	if s.AuthToken == nil {
+		return nil
+	}
+
+	switch s.AuthTokenUpdateStrategy {
+	case "", "ROTATE", "SET":
+		if *s.AuthToken == "" {
+			return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
+				"An AuthToken is required with this AuthTokenUpdateStrategy")
+		}
+	case authTokenDelete:
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid AuthTokenUpdateStrategy %q: must be ROTATE, SET or DELETE", s.AuthTokenUpdateStrategy)
+	}
+
+	return nil
+}
+
+// changeAuthToken gives the group's real engine, if any, the token of s. It
+// returns the token the group has then.
+func (m *Mock) changeAuthToken(ctx context.Context, id string, s *cachedriver.ReplicationGroupSettings) (string, error) {
+	m.mu.Lock()
+	rg, err := m.mutableReplicationGroup(id)
+	m.mu.Unlock()
+
+	if err != nil || s.AuthToken == nil {
+		return rg.AuthToken, err
+	}
+
+	rg.AuthToken = *s.AuthToken
+
+	if s.AuthTokenUpdateStrategy == authTokenDelete {
+		rg.AuthToken = ""
+	} else if !rg.TransitEncryptionEnabled {
+		return "", newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
+			"The AUTH token is only supported when encryption-in-transit is enabled")
+	}
+
+	return rg.AuthToken, m.provisionPrimaryEndpoint(ctx, &rg)
+}
+
 // ModifyReplicationGroupSettings changes a replication group's snapshot
-// retention, snapshot window and log delivery. AWS-only; the wire handler
+// retention, snapshot window, log delivery and AUTH token. AWS-only; the wire handler
 // reaches it by type assertion.
 func (m *Mock) ModifyReplicationGroupSettings(
 	ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
@@ -138,12 +187,21 @@ func (m *Mock) ModifyReplicationGroupSettings(
 		return nil, err
 	}
 
+	token, err := m.changeAuthToken(ctx, id, &s)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rg, err := m.mutableReplicationGroup(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if s.AuthToken != nil {
+		rg.AuthToken, rg.AuthTokenEnabled = token, token != ""
 	}
 
 	if s.SnapshotRetentionLimit != nil {

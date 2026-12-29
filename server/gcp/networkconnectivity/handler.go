@@ -67,10 +67,6 @@ type collection struct {
 	idParam string // "hubId" | "spokeId"
 	typeURL string
 
-	// validateCreate, if set, rejects a malformed create body before it reaches
-	// the driver (a spoke's exactly-one linked_* oneof).
-	validateCreate func(map[string]jsonRaw) error
-
 	create func(context.Context, *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error)
 	get    func(context.Context, string, string, string) (*nccdriver.Resource, error)
 	list   func(context.Context, string, string) ([]nccdriver.Resource, error)
@@ -97,7 +93,7 @@ func (h *Handler) collections() map[string]*collection {
 			patch: h.db.PatchHub, del: h.db.DeleteHub,
 		},
 		spokesColl: {
-			seg: spokesColl, idParam: "spokeId", typeURL: spokeTypeURL, validateCreate: validateSpokeLink,
+			seg: spokesColl, idParam: "spokeId", typeURL: spokeTypeURL,
 			create: h.db.CreateSpoke, get: h.db.GetSpoke, list: h.db.ListSpokes,
 			patch: h.db.PatchSpoke, del: h.db.DeleteSpoke,
 		},
@@ -172,11 +168,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return

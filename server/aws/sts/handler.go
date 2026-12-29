@@ -66,6 +66,9 @@ type Handler struct {
 	// boundaries evaluates a caller role's permissions boundary on its own,
 	// for a trust policy that names the role's ARN.
 	boundaries iamdriver.RoleBoundaryEvaluator
+	// sessionPolicies evaluates the session policies of a caller that signs
+	// with a session.
+	sessionPolicies iamdriver.SessionPolicyEvaluator
 	// roles resolves the role an AssumeRole-family call will assume, so its
 	// stored ARN is the resource the gate authorizes. Nil without IAM.
 	roles roleGetter
@@ -105,6 +108,10 @@ func New(accountID, region string, iam iamdriver.IAM, sessions iamdriver.Session
 		h.boundaries = be
 	}
 
+	if se, ok := iam.(iamdriver.SessionPolicyEvaluator); ok {
+		h.sessionPolicies = se
+	}
+
 	if iam != nil {
 		h.roles = iam
 	}
@@ -128,7 +135,7 @@ const signingName = "sts"
 func (*Handler) Routes() []server.Route {
 	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2011-06-15"}, claimsAction)
 
-	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), routes)
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
 }
 
 // claimsAction reports whether a query call that names no service, only

@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -41,6 +42,10 @@ type policyRevision struct {
 
 // CreateStatementPolicy creates a policy from its statements.
 func (m *Mock) CreateStatementPolicy(_ context.Context, spec *driver.OCIPolicySpec) (*driver.OCIStatementPolicyInfo, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

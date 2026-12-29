@@ -19,8 +19,7 @@ const (
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
 // param, falling back to the trailing segment of the body name. A collection's
-// validate hook rejects a malformed body (a certificate's managed/self_managed
-// oneof); its seed hook mints computed values (a dnsAuthorization's
+// seed hook mints computed values (a dnsAuthorization's
 // dnsResourceRecord, a managed certificate's state) so a later GET is stable.
 // The operation completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
@@ -32,18 +31,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	id := r.URL.Query().Get(col.idParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
-	if col.validate != nil {
-		if err := col.validate(fields); err != nil {
-			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, err.Error()))
-			return
-		}
 	}
 
 	if col.seed != nil {

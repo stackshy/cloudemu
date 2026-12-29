@@ -94,11 +94,6 @@ type level struct {
 	// to stored fields on read.
 	enums gcpenum.Fields
 
-	// validate rejects a create/patch body that violates a level invariant (a
-	// zone type/location_type enum, an asset resource_spec.type enum). Nil where
-	// none applies.
-	validate func(fields map[string]json.RawMessage) error
-
 	// injectComputed writes the level's output-only fields (uid, state, the status
 	// blocks, a lake's service_account) into a rendered resource so every read is
 	// stable.

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -71,6 +72,18 @@ type keyVersionData struct {
 //
 //cloudemu:operation workrequest
 func (m *Mock) CreateKey(_ context.Context, spec *driver.OCIKeySpec) (*driver.OCIKeyInfo, error) {
+	if err := checkSupported(spec.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if spec.Shape == (driver.OCIKeyShape{}) {
+		return nil, required("keyShape")
+	}
+
 	m.mu.RLock()
 	_, err := m.checkKeySpecLocked(spec)
 	m.mu.RUnlock()
@@ -220,6 +233,14 @@ func (m *Mock) ListKeys(_ context.Context, compartmentID, vaultID string) ([]dri
 //
 //cloudemu:operation workrequest
 func (m *Mock) UpdateKey(_ context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIKeyInfo, error) {
+	if err := checkSupported(upd.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if upd.KeyShape != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, "keyShape cannot be changed after a key is created")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -322,6 +343,10 @@ func (m *Mock) CancelKeyDeletion(_ context.Context, id, ifMatch string) (*driver
 //cloudemu:operation workrequest
 //nolint:dupl // keys and vaults move alike but are records of different types.
 func (m *Mock) ChangeKeyCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -330,7 +355,7 @@ func (m *Mock) ChangeKeyCompartment(_ context.Context, id, compartmentID, ifMatc
 		return "", err
 	}
 
-	if err := checkMove(compartmentID, k.Etag, ifMatch); err != nil {
+	if err := checkEtag(k.Etag, ifMatch); err != nil {
 		return "", err
 	}
 

@@ -208,6 +208,97 @@ func (a *API) AttachInternetGateway(ctx context.Context, igwID string, vpcID str
 		func(ctx context.Context) error { return a.Mock.AttachInternetGateway(ctx, igwID, vpcID) })
 }
 
+func (a *API) CheckConnectorRangeGCP(ctx context.Context, network string, cidr string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckConnectorRangeGCP(ctx, network, cidr)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckConnectorRangeGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"network": network, "cidr": cidr} },
+		func(ctx context.Context) error { return a.Mock.CheckConnectorRangeGCP(ctx, network, cidr) })
+}
+
+func (a *API) CheckNetworkPatchGCP(ctx context.Context, id string, s *driver.GCPNetworkSettings) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNetworkPatchGCP(ctx, id, s)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckNetworkPatchGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "s": s} },
+		func(ctx context.Context) error { return a.Mock.CheckNetworkPatchGCP(ctx, id, s) })
+}
+
+func (a *API) CheckNewRouteGCP(ctx context.Context, project string, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewRouteGCP(ctx, project, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckNewRouteGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "body": body} },
+		func(ctx context.Context) error { return a.Mock.CheckNewRouteGCP(ctx, project, body) })
+}
+
+func (a *API) CheckNewRouterGCP(ctx context.Context, key driver.GCPNetKey, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNewRouterGCP(ctx, key, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckNewRouterGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"key": key, "body": body} },
+		func(ctx context.Context) error { return a.Mock.CheckNewRouterGCP(ctx, key, body) })
+}
+
+func (a *API) CheckRouterGCP(ctx context.Context, body json.RawMessage) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckRouterGCP(ctx, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckRouterGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"body": body} },
+		func(ctx context.Context) error { return a.Mock.CheckRouterGCP(ctx, body) })
+}
+
+func (a *API) CheckSubnetworkExpansionGCP(ctx context.Context, id string, cidr string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetworkExpansionGCP(ctx, id, cidr)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetworkExpansionGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "cidr": cidr} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetworkExpansionGCP(ctx, id, cidr) })
+}
+
+func (a *API) CheckSubnetworkPatchGCP(ctx context.Context, id string, role string, secondary []driver.GCPSecondaryRange) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetworkPatchGCP(ctx, id, role, secondary)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetworkPatchGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "role": role, "secondary": secondary} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetworkPatchGCP(ctx, id, role, secondary) })
+}
+
 func (a *API) CloneGCPPolicyRules(ctx context.Context, dst driver.GCPNetKey, src driver.GCPNetKey) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -788,6 +879,47 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
+func (a *API) ExternalIPGCP(ctx context.Context, addrScope string, name string) string {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ExternalIPGCP(ctx, addrScope, name)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ExternalIPGCP"},
+		func() map[string]any { return map[string]any{"addrScope": addrScope, "name": name} },
+		func(ctx context.Context) string { return a.Mock.ExternalIPGCP(ctx, addrScope, name) })
+}
+
+func (a *API) FindNetworkGCP(ctx context.Context, name string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindNetworkGCP(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindNetworkGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.FindNetworkGCP(ctx, name) })
+}
+
+func (a *API) FindSubnetworkGCP(ctx context.Context, name string, region string) (*driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindSubnetworkGCP(ctx, name, region)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindSubnetworkGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "region": region} },
+		func(ctx context.Context) (*driver.SubnetInfo, error) {
+			return a.Mock.FindSubnetworkGCP(ctx, name, region)
+		})
+}
+
 func (a *API) GCPEffectivePolicies(ctx context.Context, networkPath string, region string) ([]json.RawMessage, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1045,6 +1177,45 @@ func (a *API) MoveGCPFirewallPolicy(ctx context.Context, key driver.GCPNetKey, p
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.moveGCPFirewallPolicyOperation(ctx, key, parent)
 		})
+}
+
+func (a *API) NewAddressGCP(ctx context.Context, addr *driver.GCPAddress) (json.RawMessage, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewAddressGCP(ctx, addr)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "NewAddressGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"addr": addr} },
+		func(ctx context.Context) (json.RawMessage, bool, error) { return a.Mock.NewAddressGCP(ctx, addr) })
+}
+
+func (a *API) NewNetworkGCP(ctx context.Context, n *driver.GCPNewNetwork) (*driver.VPCConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewNetworkGCP(ctx, n)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "NewNetworkGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"n": n} },
+		func(ctx context.Context) (*driver.VPCConfig, error) { return a.Mock.NewNetworkGCP(ctx, n) })
+}
+
+func (a *API) NewSubnetworkGCP(ctx context.Context, s *driver.GCPNewSubnetwork) (*driver.SubnetConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewSubnetworkGCP(ctx, s)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "NewSubnetworkGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"s": s} },
+		func(ctx context.Context) (*driver.SubnetConfig, error) { return a.Mock.NewSubnetworkGCP(ctx, s) })
 }
 
 func (a *API) PacketRules(ctx context.Context, arg1 *driver.Attachment) ([]driver.RuleLayer, error) {
@@ -1360,6 +1531,22 @@ func (a *API) SetGCPNetResourceLabels(ctx context.Context, key driver.GCPNetKey,
 		func(ctx context.Context) error { return a.Mock.SetGCPNetResourceLabels(ctx, key, labels, fingerprint) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.setGCPNetResourceLabelsOperation(ctx, key, labels, fingerprint)
+		})
+}
+
+func (a *API) SwitchToCustomModeGCP(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SwitchToCustomModeGCP(ctx, name)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SwitchToCustomModeGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.SwitchToCustomModeGCP(ctx, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.switchToCustomModeGCPOperation(ctx, name)
 		})
 }
 

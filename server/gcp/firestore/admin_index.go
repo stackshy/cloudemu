@@ -8,33 +8,7 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// Index enum canonical names.
-const (
-	queryScopeCollection      = "COLLECTION"
-	queryScopeCollectionGroup = "COLLECTION_GROUP"
-
-	apiScopeAny = "ANY_API"
-
-	orderAscending  = "ASCENDING"
-	orderDescending = "DESCENDING"
-
-	arrayConfigContains = "CONTAINS"
-
-	indexStateReady = "READY"
-)
-
-//nolint:gochecknoglobals // static enum lookup tables (int→name) for index request normalization.
-var (
-	queryScopeByInt = map[int32]string{
-		1: queryScopeCollection, 2: queryScopeCollectionGroup, 3: "COLLECTION_RECURSIVE",
-	}
-
-	apiScopeByInt = map[int32]string{0: apiScopeAny, 1: "DATASTORE_MODE_API", 2: "MONGODB_COMPATIBLE_API"}
-
-	orderByInt = map[int32]string{1: orderAscending, 2: orderDescending}
-
-	arrayConfigByInt = map[int32]string{1: arrayConfigContains}
-)
+const indexStateReady = "READY"
 
 // parseIndexPath parses .../collectionGroups/{cg}/indexes[/{i}] into p. It
 // returns false for any malformed shape.
@@ -153,11 +127,10 @@ func (h *AdminHandler) deleteIndex(w http.ResponseWriter, r *http.Request, p *ad
 func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error) {
 	index := dbdriver.FirestoreIndex{
 		Project: p.project, Database: p.database, CollectionGroup: p.collGroup,
-		QueryScope: queryScopeCollection, APIScope: apiScopeAny,
 	}
 
 	if raw, present := body[keyQueryScope]; present {
-		v, err := enumValue(raw, queryScopeByInt, keyQueryScope)
+		v, err := enumValue(raw, keyQueryScope)
 		if err != nil {
 			return dbdriver.FirestoreIndex{}, err
 		}
@@ -165,8 +138,8 @@ func indexOf(p *adminPath, body map[string]any) (dbdriver.FirestoreIndex, error)
 		index.QueryScope = v
 	}
 
-	if raw, present := body["apiScope"]; present {
-		v, err := enumValue(raw, apiScopeByInt, "apiScope")
+	if raw, present := body[dbdriver.FirestoreFieldAPIScope]; present {
+		v, err := enumValue(raw, dbdriver.FirestoreFieldAPIScope)
 		if err != nil {
 			return dbdriver.FirestoreIndex{}, err
 		}
@@ -213,8 +186,8 @@ func parseIndexFields(raw any) ([]dbdriver.FirestoreIndexField, error) {
 
 // assignFieldMode sets the order or arrayConfig of one index field.
 func assignFieldMode(fr *dbdriver.FirestoreIndexField, m map[string]any) error {
-	if raw, present := m["order"]; present {
-		v, err := enumValue(raw, orderByInt, "order")
+	if raw, present := m[dbdriver.FirestoreFieldOrder]; present {
+		v, err := enumValue(raw, dbdriver.FirestoreFieldOrder)
 		if err != nil {
 			return err
 		}
@@ -222,8 +195,8 @@ func assignFieldMode(fr *dbdriver.FirestoreIndexField, m map[string]any) error {
 		fr.Order = v
 	}
 
-	if raw, present := m["arrayConfig"]; present {
-		v, err := enumValue(raw, arrayConfigByInt, "arrayConfig")
+	if raw, present := m[dbdriver.FirestoreFieldArrayConfig]; present {
+		v, err := enumValue(raw, dbdriver.FirestoreFieldArrayConfig)
 		if err != nil {
 			return err
 		}
@@ -243,11 +216,11 @@ func renderIndexFields(fields []dbdriver.FirestoreIndexField) []map[string]any {
 	for _, f := range fields {
 		fm := map[string]any{"fieldPath": f.FieldPath}
 		if f.Order != "" {
-			fm["order"] = f.Order
+			fm[dbdriver.FirestoreFieldOrder] = f.Order
 		}
 
 		if f.ArrayConfig != "" {
-			fm["arrayConfig"] = f.ArrayConfig
+			fm[dbdriver.FirestoreFieldArrayConfig] = f.ArrayConfig
 		}
 
 		out = append(out, fm)
@@ -259,10 +232,10 @@ func renderIndexFields(fields []dbdriver.FirestoreIndexField) []map[string]any {
 // renderIndex builds the JSON map for an Index resource.
 func renderIndex(index *dbdriver.FirestoreIndex) map[string]any {
 	return map[string]any{
-		keyName:       index.Name(),
-		keyQueryScope: index.QueryScope,
-		"apiScope":    index.APIScope,
-		segFields:     renderIndexFields(index.Fields),
-		keyState:      indexStateReady,
+		keyName:                         index.Name(),
+		keyQueryScope:                   index.QueryScope,
+		dbdriver.FirestoreFieldAPIScope: index.APIScope,
+		segFields:                       renderIndexFields(index.Fields),
+		keyState:                        indexStateReady,
 	}
 }

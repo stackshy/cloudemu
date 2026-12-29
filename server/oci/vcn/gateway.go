@@ -1,10 +1,8 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -30,7 +28,7 @@ func (h *Handler) createInternetGateway(w http.ResponseWriter, r *http.Request) 
 
 	enabled := req.IsEnabled == nil || *req.IsEnabled
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateInternetGateway(ctx, netdriver.InternetGatewayConfig{
 		Tags: withInternal(req.FreeformTags,
 			tagDisplayName, req.DisplayName, tagIsEnabled, boolText(enabled)),
@@ -74,7 +72,7 @@ func (h *Handler) listInternetGateways(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getInternetGateway(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findInternetGateway(r.Context(), id)
+	info, err := h.extras.GetInternetGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -85,7 +83,7 @@ func (h *Handler) getInternetGateway(w http.ResponseWriter, r *http.Request, id 
 
 //nolint:dupl // the two gateways differ only in the flag they carry; the shared part is already factored out.
 func (h *Handler) updateInternetGateway(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findInternetGateway(r.Context(), id)
+	info, err := h.extras.GetInternetGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -107,7 +105,7 @@ func (h *Handler) updateInternetGateway(w http.ResponseWriter, r *http.Request, 
 }
 
 func (h *Handler) deleteInternetGateway(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findInternetGateway(r.Context(), id)
+	info, err := h.extras.GetInternetGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -126,19 +124,6 @@ func (h *Handler) deleteInternetGateway(w http.ResponseWriter, r *http.Request, 
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-func (h *Handler) findInternetGateway(ctx context.Context, id string) (*netdriver.InternetGateway, error) {
-	infos, err := h.net.DescribeInternetGateways(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "internetGateway %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toInternetGatewayResponse(info *netdriver.InternetGateway) internetGatewayResponse {
@@ -175,7 +160,7 @@ func (h *Handler) createNATGateway(w http.ResponseWriter, r *http.Request) {
 
 	blocked := req.BlockTraffic != nil && *req.BlockTraffic
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateNATGateway(ctx, netdriver.NATGatewayConfig{
 		SubnetID: req.VCNID,
 		Tags: withInternal(req.FreeformTags,
@@ -207,7 +192,7 @@ func (h *Handler) listNATGateways(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getNATGateway(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findNATGateway(r.Context(), id)
+	info, err := h.extras.GetNATGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -218,7 +203,7 @@ func (h *Handler) getNATGateway(w http.ResponseWriter, r *http.Request, id strin
 
 //nolint:dupl // see updateInternetGateway.
 func (h *Handler) updateNATGateway(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findNATGateway(r.Context(), id)
+	info, err := h.extras.GetNATGateway(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -246,19 +231,6 @@ func (h *Handler) deleteNATGateway(w http.ResponseWriter, r *http.Request, id st
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-func (h *Handler) findNATGateway(ctx context.Context, id string) (*netdriver.NATGateway, error) {
-	infos, err := h.net.DescribeNATGateways(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "natGateway %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toNATGatewayResponse(info *netdriver.NATGateway) natGatewayResponse {
@@ -297,17 +269,11 @@ func (h *Handler) applyGatewayUpdate(
 	return tags, true
 }
 
-// decodeGateway reads the body every gateway create and update shares and
-// checks the compartment OCI requires on creates.
+// decodeGateway reads the body every gateway create and update shares.
 func decodeGateway(w http.ResponseWriter, r *http.Request) (gatewayRequest, bool) {
 	var req gatewayRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return req, false
-	}
-
-	if r.Method == http.MethodPost && req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return req, false
 	}
 

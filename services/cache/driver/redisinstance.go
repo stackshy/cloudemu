@@ -57,6 +57,9 @@ type RedisMaintenanceWindow struct {
 // the GCP Memorystore for Redis instance verbs that the portable Cache interface
 // does not cover. Other clouds do not implement it.
 type RedisInstanceOps interface {
+	// CheckInstanceMask checks the fields an update of an instance names.
+	CheckInstanceMask(ctx context.Context, fields []string) error
+
 	// UpgradeRedisVersion moves an instance to a newer Redis version. A version
 	// that is unknown or not newer than the current one reports InvalidArgument.
 	UpgradeRedisVersion(ctx context.Context, name, version string) (*CacheInfo, error)

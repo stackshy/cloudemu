@@ -764,7 +764,7 @@ func TestCompleteMultipartUploadPartsValidation(t *testing.T) {
 		assertEqual(t, "AAAA", string(obj.Data))
 	})
 
-	t.Run("parts listed out of order still assemble by PartNumber", func(t *testing.T) {
+	t.Run("parts listed out of order are refused", func(t *testing.T) {
 		mp, err := m.CreateMultipartUpload(ctx, "bkt", "file2.bin", "application/octet-stream")
 		requireNoError(t, err)
 
@@ -773,9 +773,12 @@ func TestCompleteMultipartUploadPartsValidation(t *testing.T) {
 		part2, err := m.UploadPart(ctx, "bkt", "file2.bin", mp.UploadID, 2, []byte("BBBB"))
 		requireNoError(t, err)
 
-		// Parts passed to Complete in reverse order; S3 assembles by ascending
-		// PartNumber, so the object is part1||part2 regardless of list order.
+		// S3 answers InvalidPartOrder to a list in reverse order. The upload
+		// stays, so the right list completes it.
 		err = m.CompleteMultipartUpload(ctx, "bkt", "file2.bin", mp.UploadID, []driver.UploadPart{*part2, *part1})
+		assertError(t, err, true)
+
+		err = m.CompleteMultipartUpload(ctx, "bkt", "file2.bin", mp.UploadID, []driver.UploadPart{*part1, *part2})
 		requireNoError(t, err)
 
 		obj, err := m.GetObject(ctx, "bkt", "file2.bin")

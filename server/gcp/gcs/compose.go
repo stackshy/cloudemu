@@ -43,7 +43,7 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		}
 	}
 
-	if err := withCustomerKey(r, attrs); err != nil {
+	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
 	}

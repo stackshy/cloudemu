@@ -36,7 +36,6 @@ package logging
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -251,46 +250,12 @@ func parsePath(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// pageOffset reads OCI's opaque page cursor, which CloudEmu mints as the
-// offset the next page starts at. An absent cursor is the first page; one
-// CloudEmu did not mint is rejected rather than silently restarting at zero,
-// which would loop a paginating client forever.
-func pageOffset(w http.ResponseWriter, r *http.Request) (int, bool) {
-	token := ocirest.Page(r)
-	if token == "" {
-		return 0, true
-	}
+// foreignPage ends the refusal of a page cursor no listing issued.
+const foreignPage = "is not a cursor this API returned in opc-next-page"
 
-	n, err := strconv.Atoi(token)
-	if err != nil || n < 0 {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"page "+strconv.Quote(token)+" is not a cursor this API returned in opc-next-page"))
-
-		return 0, false
-	}
-
-	return n, true
-}
-
-// paginate applies OCI's limit and page cursor, stamping opc-next-page when
-// more items follow.
+// paginate applies OCI's limit and page cursor to a listing.
 func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
-	start, ok := pageOffset(w, r)
-	if !ok {
-		return nil, false
-	}
-
-	// items[:0] rather than nil: an empty page is [] on the wire, not null.
-	if start >= len(items) {
-		return items[:0], true
-	}
-
-	end := min(start+ocirest.Limit(r), len(items))
-	if end < len(items) {
-		ocirest.SetNextPage(w, strconv.Itoa(end))
-	}
-
-	return items[start:end], true
+	return ocirest.Paginate(w, r, items, foreignPage)
 }
 
 // methodNotAllowed is the response for a verb a collection does not serve.

@@ -130,7 +130,7 @@ func (h *Handler) setProxyField(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	value := body[field]
-	if err := h.validateGCPResourceRefs(r.Context(), rp, map[string]any{field: value}); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), rp.ResourceType, scopeKeyOf(rp), map[string]any{field: value}); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -176,7 +176,7 @@ func (h *Handler) validateURLMap(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	result := map[string]any{fieldLoadSucceeded: true, fieldTestPassed: true}
-	if err := h.validateURLMapServiceRefs(r.Context(), rp, req.Resource); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), resourceURLMaps, scopeKeyOf(rp), req.Resource); err != nil {
 		result = map[string]any{fieldLoadSucceeded: false, fieldTestPassed: false, "loadErrors": []string{err.Error()}}
 	}
 

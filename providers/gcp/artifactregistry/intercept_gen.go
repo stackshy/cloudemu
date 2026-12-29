@@ -27,6 +27,32 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckTagGCP(ctx context.Context, repository string, pkg string, tag string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTagGCP(ctx, repository, pkg, tag)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "CheckTagGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"repository": repository, "pkg": pkg, "tag": tag} },
+		func(ctx context.Context) error { return a.Mock.CheckTagGCP(ctx, repository, pkg, tag) })
+}
+
+func (a *API) CheckTagVersionGCP(ctx context.Context, repository string, pkg string, ref string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTagVersionGCP(ctx, repository, pkg, ref)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "CheckTagVersionGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"repository": repository, "pkg": pkg, "ref": ref} },
+		func(ctx context.Context) error { return a.Mock.CheckTagVersionGCP(ctx, repository, pkg, ref) })
+}
+
 func (a *API) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -114,6 +140,36 @@ func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "EvaluateLifecyclePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"repository": repository} },
 		func(ctx context.Context) ([]string, error) { return a.Mock.EvaluateLifecyclePolicy(ctx, repository) })
+}
+
+func (a *API) FindPackageGCP(ctx context.Context, repository string, pkg string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindPackageGCP(ctx, repository, pkg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "FindPackageGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"repository": repository, "pkg": pkg} },
+		func(ctx context.Context) (*driver.ImageDetail, error) {
+			return a.Mock.FindPackageGCP(ctx, repository, pkg)
+		})
+}
+
+func (a *API) FindVersionGCP(ctx context.Context, repository string, pkg string, version string) (*driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindVersionGCP(ctx, repository, pkg, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "FindVersionGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"repository": repository, "pkg": pkg, "version": version} },
+		func(ctx context.Context) (*driver.ImageDetail, error) {
+			return a.Mock.FindVersionGCP(ctx, repository, pkg, version)
+		})
 }
 
 func (a *API) GetImage(ctx context.Context, repository string, reference string) (*driver.ImageDetail, error) {

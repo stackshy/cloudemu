@@ -87,6 +87,12 @@ RoleBoundaryEvaluator is an optional capability: an IAM implementation
 
 - `EvaluateRoleBoundary`
 
+### SessionPolicyEvaluator
+
+SessionPolicyEvaluator is an optional capability: an IAM implementation that
+
+- `EvaluateSessionPolicy`
+
 ### TrustEvaluator
 
 TrustEvaluator is an optional capability: an IAM implementation that

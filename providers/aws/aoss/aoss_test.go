@@ -184,6 +184,52 @@ func TestSecurityPolicyLifecycle(t *testing.T) {
 	requireError(t, err)
 }
 
+func TestPolicyDocument(t *testing.T) {
+	ctx, m := context.Background(), newMock()
+
+	message := func(t *testing.T, err error) string {
+		t.Helper()
+		assertEqual(t, cerrors.GetCode(err), cerrors.InvalidArgument)
+
+		return cerrors.Message(err)
+	}
+
+	lifecycle := `{"Rules":[{"ResourceType":"index","Resource":["index/a/*"],"NoMinIndexRetention":true}]}`
+	surfaces := []struct {
+		name, policyType, doc string
+		create                func(context.Context, *driver.CreatePolicyInput) (*driver.Policy, error)
+		update                func(context.Context, *driver.UpdatePolicyInput) (*driver.Policy, error)
+	}{
+		{"access", driver.AccessPolicyData, `[{"Rules":[]}]`, m.CreateAccessPolicy, m.UpdateAccessPolicy},
+		{"lifecycle", driver.LifecyclePolicyRetention, lifecycle, m.CreateLifecyclePolicy, m.UpdateLifecyclePolicy},
+	}
+
+	for _, s := range surfaces {
+		t.Run(s.name, func(t *testing.T) {
+			in := driver.CreatePolicyInput{Type: s.policyType, Name: "pol"}
+			_, err := s.create(ctx, &in)
+			assertEqual(t, message(t, err), "policy is required")
+
+			in.Policy = json.RawMessage("{")
+			_, err = s.create(ctx, &in)
+			assertEqual(t, message(t, err), "policy is not valid JSON")
+
+			in.Policy = json.RawMessage(" " + s.doc + " ")
+			p, err := s.create(ctx, &in)
+			requireNoError(t, err)
+			assertEqual(t, string(p.Policy), s.doc)
+
+			up := driver.UpdatePolicyInput{Type: s.policyType, Name: "pol", PolicyVersion: p.PolicyVersion, Policy: json.RawMessage{}}
+			_, err = s.update(ctx, &up)
+			assertEqual(t, message(t, err), "policy is required")
+
+			up.Policy = json.RawMessage("nope")
+			_, err = s.update(ctx, &up)
+			assertEqual(t, message(t, err), "policy is not valid JSON")
+		})
+	}
+}
+
 func TestAccessPolicyRejectsBadType(t *testing.T) {
 	m := newMock()
 

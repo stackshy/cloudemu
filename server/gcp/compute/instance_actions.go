@@ -1,7 +1,6 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -20,7 +19,7 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -52,7 +51,7 @@ func (h *Handler) setMetadata(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -75,7 +74,7 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -104,27 +103,13 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	// Real GCP rejects changing the machine type of an instance that is not
-	// TERMINATED (stopped) with a 400. The VM must be stopped first.
-	if gcpStatusFor(inst.State) != statusTerminated {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonStateNotMet,
-			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed."))
-
-		return
-	}
-
-	if err := checkMachineType(body.MachineType, rp.Project, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	h.applyMutation(w, r, inst.ID, nil, nil, machineTypeShort(body.MachineType))
+	h.finishInstanceOp(w, r, h.gce.SetMachineTypeGCP(r.Context(), inst.ID, body.MachineType))
 }
 
 // attachDisk handles POST .../instances/{name}/attachDisk. It flips the backing
@@ -138,13 +123,13 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	existing := decodeDisks(inst.Tags)
+	existing := computedriver.GCPDisksOf(inst.Tags)
 
 	attacher, ok := h.compute.(computedriver.GCPDisks)
 	if !ok {
@@ -170,63 +155,13 @@ func (h *Handler) attachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) detachDisk(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	device := r.URL.Query().Get("deviceName")
-	if device == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "deviceName is required"))
-		return
-	}
-
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	current := decodeDisks(inst.Tags)
-	kept := make([]attachedDisk, 0, len(current))
-
-	var detached *attachedDisk
-
-	for i := range current {
-		if current[i].DeviceName == device {
-			detached = &current[i]
-			continue
-		}
-
-		kept = append(kept, current[i])
-	}
-
-	if detached == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no attached disk with deviceName "+device))
-		return
-	}
-
-	if err := h.detachDriverVolume(r.Context(), inst.ID, detached, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	h.applyMutation(w, r, inst.ID, map[string]string{keyDisks: encodeJSON(kept)}, nil, "")
-}
-
-// detachDriverVolume flips the driver volume backing a detached disks[] entry
-// back to available. The disk is resolved by its recorded source (or, lacking
-// one, its device name); a volume that cannot be resolved is a no-op so a
-// disks[]-only entry never blocks the detach.
-func (h *Handler) detachDriverVolume(
-	ctx context.Context, instanceID string, d *attachedDisk, zone string,
-) error {
-	name := lastSegment(d.Source)
-	if name == "" {
-		name = d.DeviceName
-	}
-
-	vol, err := findDiskByName(ctx, h.compute, name, zone)
-	if err != nil {
-		return nil //nolint:nilerr // a disks[]-only entry with no backing volume needs no driver detach.
-	}
-
-	return h.compute.DetachVolume(ctx, vol.ID, instanceID, d.DeviceName)
+	h.finishInstanceOp(w, r, h.gce.DetachDeviceGCP(r.Context(), inst.ID, r.URL.Query().Get("deviceName")))
 }
 
 // addAccessConfig handles POST .../instances/{name}/addAccessConfig?
@@ -245,16 +180,13 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	existing := decodeAccessConfigs(inst.Tags)
-	updated := append(existing, fillAccessConfigDefaults(&body, rp.ResourceName, len(existing)))
-
-	h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(updated)}, nil, "")
+	h.finishInstanceOp(w, r, h.gce.AddAccessConfigGCP(r.Context(), inst.ID, &body))
 }
 
 // deleteAccessConfig handles POST .../instances/{name}/deleteAccessConfig?
@@ -266,38 +198,13 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	name := r.URL.Query().Get("accessConfig")
-	if name == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "accessConfig is required"))
-		return
-	}
-
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	current := decodeAccessConfigs(inst.Tags)
-	kept := make([]accessConfig, 0, len(current))
-
-	found := false
-
-	for i := range current {
-		if current[i].Name == name {
-			found = true
-			continue
-		}
-
-		kept = append(kept, current[i])
-	}
-
-	if !found {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "no accessConfig named "+name))
-		return
-	}
-
-	h.applyMutation(w, r, inst.ID, map[string]string{keyAccessConfigs: encodeJSON(kept)}, nil, "")
+	h.finishInstanceOp(w, r, h.gce.DeleteAccessConfigGCP(r.Context(), inst.ID, r.URL.Query().Get("accessConfig")))
 }
 
 // setDeletionProtection handles POST .../instances/{name}/
@@ -306,7 +213,7 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

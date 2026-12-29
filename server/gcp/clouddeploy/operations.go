@@ -17,15 +17,9 @@ const (
 	maxPageSize     = 500
 )
 
-// deploymentTargetKeys are the mutually-exclusive deployment-target oneof keys a
-// Cloud Deploy target may set; exactly one must be present on create.
-//
-//nolint:gochecknoglobals // immutable lookup set
-var deploymentTargetKeys = []string{"gke", "anthosCluster", "run", "multiTarget", "customTarget"}
-
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
-// param, falling back to the trailing segment of the body name. Targets enforce
-// the deployment-target oneof. The operation completes inline.
+// param, falling back to the trailing segment of the body name. The operation
+// completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	fields, bodyName, ok := decodeBody(w, r)
 	if !ok {
@@ -35,15 +29,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	id := r.URL.Query().Get(col.idParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
-	if col.oneof && !validateOneof(w, fields) {
-		return
 	}
 
 	res, op, err := col.create(r.Context(), &cdriver.Config{
@@ -134,25 +119,6 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
-}
-
-// validateOneof enforces exactly one deployment-target block on a target create.
-func validateOneof(w http.ResponseWriter, fields map[string]json.RawMessage) bool {
-	count := 0
-
-	for _, k := range deploymentTargetKeys {
-		if _, ok := fields[k]; ok {
-			count++
-		}
-	}
-
-	if count != 1 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set"))
-		return false
-	}
-
-	return true
 }
 
 // writeResource renders a driver resource as clouddeploy/v1 wire JSON.

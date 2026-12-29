@@ -15,6 +15,11 @@ type OCISecretSpec struct {
 	// ContentName labels the first version; OCI's secretContent.name.
 	ContentName  string
 	FreeformTags map[string]string
+	// ContentType is the type of the content. Empty is BASE64, the only one OCI has.
+	ContentType string
+	// Unsupported names the fields of the request that CloudEmu does not model.
+	// A request with one is refused.
+	Unsupported []string
 }
 
 // OCISecretUpdate carries the mutable fields of a secret. A nil field leaves the
@@ -34,6 +39,13 @@ type OCISecretUpdate struct {
 	FreeformTags map[string]string
 	// IfMatch, when set, must equal the stored etag.
 	IfMatch string
+	// ContentType is the type of the content. Empty is BASE64, the only one OCI has.
+	ContentType string
+	// KeyID is a new key for the secret, whose key is fixed when it is made.
+	KeyID string
+	// Unsupported names the fields of the request that CloudEmu does not model.
+	// A request with one is refused.
+	Unsupported []string
 }
 
 // OCISecretInfo describes a secret as the OCI Vault API reports it.

@@ -116,7 +116,7 @@ func (h *Handler) routerStatusOf(ctx context.Context, rp gcprest.ResourcePath, b
 		}
 
 		if n.AllocateOpt == natAllocateAutoOnly {
-			ns.AutoAllocatedNatIPs = append(ns.AutoAllocatedNatIPs, h.publicIP(ctx, rp, "nat/"+n.Name))
+			ns.AutoAllocatedNatIPs = append(ns.AutoAllocatedNatIPs, h.gce.ExternalIPGCP(ctx, rp.ScopeName, "nat/"+n.Name))
 		}
 
 		status.NatStatus = append(status.NatStatus, ns)

@@ -15,13 +15,11 @@ package loadbalancer
 // /compute/v1/projects/{p}/global/operations/{op}.
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
@@ -56,17 +54,6 @@ var backendBucketOutputOnly = []string{
 	fieldID, fieldKind, fieldSelfLink, fieldCreationTimestamp, fieldUsedBy, fieldParams, fieldEdgeSecurityPolicy,
 }
 
-// BucketLister is the slice of the storage driver the handler needs to check
-// that a backend bucket's bucketName names an existing Cloud Storage bucket.
-type BucketLister interface {
-	ListBuckets(ctx context.Context) ([]storagedriver.BucketInfo, error)
-}
-
-// SetBucketLister wires the Cloud Storage backend so backendBuckets insert,
-// patch and update reject a bucketName that names no existing bucket. Without
-// it bucketName is only required to be present.
-func (h *Handler) SetBucketLister(b BucketLister) { h.buckets = b }
-
 // backendBucketStore returns the backend-bucket capability, or false when the
 // backing driver does not implement it (non-GCP driver).
 func (h *Handler) backendBucketStore() (lbdriver.GCPBackendBucketStore, bool) {
@@ -99,7 +86,7 @@ func (h *Handler) routeBackendBucketCollection(w http.ResponseWriter, r *http.Re
 ) {
 	switch r.Method {
 	case http.MethodPost:
-		h.insertBackendBucket(w, r, rp, store)
+		insertBackendBucket(w, r, store)
 	case http.MethodGet:
 		listBackendBuckets(w, r, rp, store)
 	default:
@@ -130,7 +117,7 @@ func (h *Handler) backendBucketAction(w http.ResponseWriter, r *http.Request, rp
 	store lbdriver.GCPBackendBucketStore,
 ) {
 	if r.Method == http.MethodPost && isSignedURLKeyAction(rp.Action) {
-		h.backendBucketSignedURLKey(w, r, rp, store)
+		h.signedURLKey(w, r, rp)
 		return
 	}
 
@@ -170,29 +157,17 @@ func (h *Handler) backendBucketAction(w http.ResponseWriter, r *http.Request, rp
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
-	store lbdriver.GCPBackendBucketStore,
-) {
+func insertBackendBucket(w http.ResponseWriter, r *http.Request, store lbdriver.GCPBackendBucketStore) {
 	var body map[string]any
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
 
 	name, _ := body["name"].(string)
-	if err := validateRFC1035Name(name); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
 
 	stripOutputOnly(body)
 	stripClientKeyNames(body)
 	applyBackendBucketDefaults(body)
-
-	if err := h.validateBackendBucket(r.Context(), body, true); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
 
 	res := lbdriver.GCPResource{
 		Name: name,
@@ -211,8 +186,8 @@ func (h *Handler) insertBackendBucket(w http.ResponseWriter, r *http.Request, rp
 // mutateBackendBucket serves backendBuckets.patch (merge=true, RFC 7386 JSON
 // merge patch: only members present in the body change, nested objects such as
 // cdnPolicy merge member-by-member, null removes) and backendBuckets.update
-// (merge=false, full replace). The merged result is validated under the store
-// lock, so a rejected change leaves the stored record untouched.
+// (merge=false, full replace). The provider checks the merged result under the
+// store lock, so a rejected change leaves the stored record untouched.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateBackendBucket(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
@@ -228,21 +203,16 @@ func (h *Handler) mutateBackendBucket(w http.ResponseWriter, r *http.Request, rp
 
 	// The GCS lookup happens outside the store lock; only a changed bucketName
 	// needs it.
-	if _, present := body[fieldBucketName]; present {
-		if err := h.requireStorageBucket(r.Context(), body[fieldBucketName]); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	bucket, _ := body[fieldBucketName].(string)
+	if err := h.gce.CheckGCPStorageBucket(r.Context(), bucket); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
 	err := store.UpdateGCPBackendBucket(r.Context(), rp.ResourceName, func(res *lbdriver.GCPResource) error {
 		next := nextBackendBucketBody(res.Body, body, merge)
 		next["name"] = res.Name
 		carryKeyNames(res.Body, next)
-
-		if err := h.validateBackendBucket(r.Context(), next, false); err != nil {
-			return err
-		}
 
 		res.Body = next
 
@@ -305,12 +275,8 @@ func listBackendBuckets(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 func (h *Handler) deleteBackendBucket(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	store lbdriver.GCPBackendBucketStore,
 ) {
-	// Real GCP refuses to delete a backend bucket a url-map still routes to (400
-	// resourceInUseByAnotherResource), so the url-map is never left dangling.
-	if ref := h.urlMapRefBackendBucket(r.Context(), rp.ResourceName); ref != "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
-			"The "+singularOf(resourceBackendBuckets)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'"))
-
+	if err := h.gce.CheckGCPUnused(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -320,80 +286,6 @@ func (h *Handler) deleteBackendBucket(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// urlMapRefBackendBucket returns the name of a global url-map whose
-// defaultService / pathMatchers[].defaultService / pathRules[].service /
-// routeRules[].service names the backend bucket, or "" when none does.
-func (h *Handler) urlMapRefBackendBucket(ctx context.Context, name string) string {
-	store, ok := h.gcpStore()
-	if !ok {
-		return ""
-	}
-
-	maps, err := store.ListGCPResources(ctx, resourceURLMaps, gcprest.ScopeGlobal)
-	if err != nil {
-		return ""
-	}
-
-	for i := range maps {
-		var refs []namedRef
-
-		collectRefs(maps[i].Body, urlMapServiceFields, &refs)
-
-		for _, ref := range refs {
-			if isBackendBucketRef(ref.value) && lastPathSegment(ref.value) == name {
-				return maps[i].Name
-			}
-		}
-	}
-
-	return ""
-}
-
-// requireStorageBucket rejects a bucketName that names no existing Cloud
-// Storage bucket. It is a no-op when no storage backend is wired.
-func (h *Handler) requireStorageBucket(ctx context.Context, v any) error {
-	name, _ := v.(string)
-	if name == "" || h.buckets == nil {
-		return nil
-	}
-
-	buckets, err := h.buckets.ListBuckets(ctx)
-	if err != nil {
-		return err
-	}
-
-	for i := range buckets {
-		if buckets[i].Name == name {
-			return nil
-		}
-	}
-
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.bucketName': '%s'. The referenced Cloud Storage bucket cannot be found.", name)
-}
-
-// validateBackendBucket checks a complete backend-bucket body: bucketName is
-// required (and, on insert, must name an existing Cloud Storage bucket), and
-// compressionMode / cdnPolicy must hold values the real API accepts.
-func (h *Handler) validateBackendBucket(ctx context.Context, body map[string]any, checkBucket bool) error {
-	bucket, _ := body[fieldBucketName].(string)
-	if bucket == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'resource.bucketName': ''. Required.")
-	}
-
-	if checkBucket {
-		if err := h.requireStorageBucket(ctx, bucket); err != nil {
-			return err
-		}
-	}
-
-	if err := validateCompressionMode(body["compressionMode"]); err != nil {
-		return err
-	}
-
-	return validateCDNPolicy(body["cdnPolicy"])
 }
 
 // stripOutputOnly drops server-owned members from a request body.

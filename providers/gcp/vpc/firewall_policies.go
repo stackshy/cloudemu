@@ -140,22 +140,23 @@ func (m *Mock) classicRules(a *driver.Attachment) []driver.PacketRule {
 }
 
 func peersFrom(ranges, tags, accounts []string) []driver.Peer {
-	out := make([]driver.Peer, 0, len(ranges)+len(tags)+len(accounts))
-
-	for _, r := range ranges {
-		out = append(out, driver.Peer{CIDR: r})
-	}
-
-	for _, t := range tags {
-		out = append(out, driver.Peer{NetworkTag: t})
-	}
-
-	for _, sa := range accounts {
-		out = append(out, driver.Peer{ServiceAccount: sa})
-	}
+	out := slices.Concat(
+		peersOf(ranges, func(r string) driver.Peer { return driver.Peer{CIDR: r} }),
+		peersOf(tags, func(t string) driver.Peer { return driver.Peer{NetworkTag: t} }),
+		peersOf(accounts, func(sa string) driver.Peer { return driver.Peer{ServiceAccount: sa} }),
+	)
 
 	if len(out) == 0 {
 		out = []driver.Peer{{CIDR: anySource}, {CIDR: anyIPv6}}
+	}
+
+	return out
+}
+
+func peersOf(names []string, peer func(string) driver.Peer) []driver.Peer {
+	out := make([]driver.Peer, 0, len(names))
+	for _, n := range names {
+		out = append(out, peer(n))
 	}
 
 	return out

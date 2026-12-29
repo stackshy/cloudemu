@@ -4456,6 +4456,10 @@
             "doc": "AuthString returns the AUTH string, empty when AUTH is disabled."
           },
           {
+            "name": "CheckInstanceMask",
+            "doc": "CheckInstanceMask checks the fields an update of an instance names."
+          },
+          {
             "name": "ExportCache",
             "doc": "ExportCache writes the instance data to a gs://bucket/object URI."
           },
@@ -5154,8 +5158,16 @@
         "doc": "DeleteServiceWithOptions is DeleteService with an etag precondition and"
       },
       {
+        "name": "FindServiceByHost",
+        "doc": "FindServiceByHost returns the service whose URL has that host."
+      },
+      {
         "name": "GetExecution",
         "doc": "GetExecution returns an execution by name (bare execution id or a fully"
+      },
+      {
+        "name": "GetExecutionTask",
+        "doc": "GetExecutionTask returns a task of the execution."
       },
       {
         "name": "GetJob",
@@ -6609,7 +6621,7 @@
           },
           {
             "name": "SetDiskAutoDeleteGCP",
-            "doc": "SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance."
+            "doc": "SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,"
           }
         ]
       },
@@ -6658,6 +6670,44 @@
           {
             "name": "UpdateInstanceGroupManagerGCP",
             "doc": "UpdateInstanceGroupManagerGCP stores what edit makes of the group. edit"
+          }
+        ]
+      },
+      {
+        "name": "GCPInstanceSettings",
+        "doc": "GCPInstanceSettings changes one setting of an instance, each checked under",
+        "operations": [
+          {
+            "name": "AddAccessConfigGCP"
+          },
+          {
+            "name": "DeleteAccessConfigGCP"
+          },
+          {
+            "name": "DetachDeviceGCP",
+            "doc": "DetachDeviceGCP detaches the disk an instance has as device."
+          },
+          {
+            "name": "DiskOfDeviceGCP",
+            "doc": "DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an"
+          },
+          {
+            "name": "RenameInstanceGCP",
+            "doc": "RenameInstanceGCP renames a stopped instance whose name is current."
+          },
+          {
+            "name": "SetMachineTypeGCP"
+          },
+          {
+            "name": "SetSchedulingGCP",
+            "doc": "SetSchedulingGCP lays a JSON scheduling block over the current one."
+          },
+          {
+            "name": "UpdateAccessConfigGCP",
+            "doc": "UpdateAccessConfigGCP changes the PTR settings of the config ac names."
+          },
+          {
+            "name": "UpdateShieldedConfigGCP"
           }
         ]
       },
@@ -6759,6 +6809,48 @@
         ]
       },
       {
+        "name": "GCPResources",
+        "doc": "GCPResources finds Compute Engine resources by name and checks new ones. A",
+        "operations": [
+          {
+            "name": "CheckMachineTypeGCP",
+            "doc": "CheckMachineTypeGCP takes a machine type as a bare name or a URL."
+          },
+          {
+            "name": "FindDiskGCP"
+          },
+          {
+            "name": "FindImageGCP"
+          },
+          {
+            "name": "FindInstanceGCP"
+          },
+          {
+            "name": "FindSnapshotGCP"
+          },
+          {
+            "name": "NewDiskGCP"
+          },
+          {
+            "name": "NewImageGCP"
+          },
+          {
+            "name": "NewInstanceDiskGCP",
+            "doc": "NewInstanceDiskGCP is the disk that initializeParams of d describe."
+          },
+          {
+            "name": "NewInstanceGCP"
+          },
+          {
+            "name": "NewSnapshotGCP"
+          },
+          {
+            "name": "NormalizeSchedulingGCP",
+            "doc": "NormalizeSchedulingGCP checks a scheduling block and fills its defaults;"
+          }
+        ]
+      },
+      {
         "name": "IamInstanceProfileAssociator",
         "doc": "IamInstanceProfileAssociator is an optional AWS-only capability for attaching",
         "operations": [
@@ -6853,6 +6945,15 @@
         ]
       },
       {
+        "name": "LaunchTemplateFinder",
+        "doc": "LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch",
+        "operations": [
+          {
+            "name": "LaunchTemplateByID"
+          }
+        ]
+      },
+      {
         "name": "LaunchTemplateModifier",
         "doc": "LaunchTemplateModifier is an AWS-only optional capability implementing",
         "operations": [
@@ -6876,6 +6977,38 @@
           {
             "name": "GetLaunchTemplateData",
             "doc": "GetLaunchTemplateData synthesizes launch-template data from a running"
+          }
+        ]
+      },
+      {
+        "name": "OCICompute",
+        "doc": "OCICompute is the part of OCI Compute whose requests the portable driver",
+        "operations": [
+          {
+            "name": "FindOCIInstances"
+          },
+          {
+            "name": "GetOCIInstance"
+          },
+          {
+            "name": "GetOCIVolume"
+          },
+          {
+            "name": "GetVolumeBackup",
+            "doc": "GetVolumeBackup reads a backup of a boot volume or of a block volume. A"
+          },
+          {
+            "name": "LaunchOCIInstance"
+          },
+          {
+            "name": "MoveOCIResource",
+            "doc": "MoveOCIResource moves a resource to another compartment. resourceType is"
+          },
+          {
+            "name": "SaveInstanceConfiguration"
+          },
+          {
+            "name": "UpdateOCIInstance"
           }
         ]
       },
@@ -7575,6 +7708,26 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "ArtifactRegistryPackages",
+        "doc": "ArtifactRegistryPackages is the optional capability to look up the packages of",
+        "operations": [
+          {
+            "name": "CheckTagGCP",
+            "doc": "CheckTagGCP requires the package to have tag."
+          },
+          {
+            "name": "CheckTagVersionGCP",
+            "doc": "CheckTagVersionGCP requires ref, the version a tag request names, to be the"
+          },
+          {
+            "name": "FindPackageGCP"
+          },
+          {
+            "name": "FindVersionGCP"
+          }
+        ]
+      },
+      {
         "name": "AzureRegistryManager",
         "doc": "AzureRegistryManager is the Azure-specific ACR management-plane surface,",
         "operations": [
@@ -8186,6 +8339,10 @@
             "doc": "ListFirestoreIndexes lists the indexes of a collection group, or of every"
           },
           {
+            "name": "StartFirestoreTransfer",
+            "doc": "StartFirestoreTransfer checks an export or import before its documents are"
+          },
+          {
             "name": "UpdateFirestoreDatabase"
           },
           {
@@ -8206,8 +8363,20 @@
             "doc": "BeginTransaction opens a transaction on a database and returns its token."
           },
           {
+            "name": "CheckDatabase",
+            "doc": "CheckDatabase fails with NotFound when a database was never created. The"
+          },
+          {
             "name": "Commit",
             "doc": "Commit applies every write or none. It fails with Aborted when a document"
+          },
+          {
+            "name": "ListOrdered",
+            "doc": "ListOrdered returns one page of a collection in a given order."
+          },
+          {
+            "name": "PartitionQuery",
+            "doc": "PartitionQuery returns the resource names of up to count documents that"
           },
           {
             "name": "ReadDocuments",
@@ -8220,6 +8389,14 @@
           {
             "name": "RollbackTransaction",
             "doc": "RollbackTransaction drops an open transaction. An unknown token is ignored."
+          },
+          {
+            "name": "RunAggregationQuery",
+            "doc": "RunAggregationQuery computes values over the documents a query matches."
+          },
+          {
+            "name": "RunQuery",
+            "doc": "RunQuery returns the documents a structured query matches."
           }
         ]
       },
@@ -8264,6 +8441,16 @@
           {
             "name": "UpdateKinesisStreamingDestination",
             "doc": "UpdateKinesisStreamingDestination changes the precision of the table's"
+          }
+        ]
+      },
+      {
+        "name": "OCITableFinder",
+        "doc": "OCITableFinder lists tables by a filter.",
+        "operations": [
+          {
+            "name": "FindOCITables",
+            "doc": "FindOCITables returns the tables filter selects, in its order. A state, key"
           }
         ]
       },
@@ -9560,6 +9747,10 @@
             "name": "DeleteResponsePolicyRule"
           },
           {
+            "name": "GetDNSKey",
+            "doc": "GetDNSKey returns one of the keys of ListDNSKeys."
+          },
+          {
             "name": "GetPolicy"
           },
           {
@@ -9567,6 +9758,10 @@
           },
           {
             "name": "GetResponsePolicyRule"
+          },
+          {
+            "name": "GetZoneChange",
+            "doc": "GetZoneChange returns one of the changes of ListChanges."
           },
           {
             "name": "GetZoneOperation"
@@ -9608,6 +9803,20 @@
           {
             "name": "ValidateRecordSet",
             "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
+          }
+        ]
+      },
+      {
+        "name": "GCPZones",
+        "doc": "GCPZones is the optional capability behind the names and ids of Cloud DNS",
+        "operations": [
+          {
+            "name": "CheckNewZone",
+            "doc": "CheckNewZone checks the fields of a new managed zone."
+          },
+          {
+            "name": "FindZoneID",
+            "doc": "FindZoneID returns the id of the zone with that name or numeric id."
           }
         ]
       },
@@ -10803,6 +11012,20 @@
           {
             "name": "UpdateEventarcResource",
             "doc": "UpdateEventarcResource applies a field-masked update."
+          }
+        ]
+      },
+      {
+        "name": "EventarcTriggerRules",
+        "doc": "EventarcTriggerRules is the optional capability behind the rules of a GCP",
+        "operations": [
+          {
+            "name": "NewEventarcTrigger",
+            "doc": "NewEventarcTrigger checks a new trigger, also that its name is free and its"
+          },
+          {
+            "name": "PatchEventarcTrigger",
+            "doc": "PatchEventarcTrigger returns cur with the masked fields of change. Only"
           }
         ]
       },
@@ -13082,6 +13305,42 @@
         ]
       },
       {
+        "name": "GCPCredentialRules",
+        "doc": "GCPCredentialRules is an optional capability: the rules of GCP on service",
+        "operations": [
+          {
+            "name": "CheckAccountEnabledGCP",
+            "doc": "CheckAccountEnabledGCP refuses a disabled account."
+          },
+          {
+            "name": "CheckJWTClaimsGCP",
+            "doc": "CheckJWTClaimsGCP checks the claims signJwt is asked to sign."
+          },
+          {
+            "name": "CheckKeyChangeGCP",
+            "doc": "CheckKeyChangeGCP refuses to disable or enable a Google-managed key."
+          },
+          {
+            "name": "CheckKeyEnabledGCP"
+          },
+          {
+            "name": "CheckKeyTypesGCP",
+            "doc": "CheckKeyTypesGCP checks the keyTypes filter of a key list."
+          },
+          {
+            "name": "FindAccessKeyGCP"
+          },
+          {
+            "name": "NewKeyAlgorithmGCP",
+            "doc": "NewKeyAlgorithmGCP checks a request for a key and returns the algorithm to"
+          },
+          {
+            "name": "TokenLifetimeGCP",
+            "doc": "TokenLifetimeGCP checks a request for an access token of account and returns"
+          }
+        ]
+      },
+      {
         "name": "GCPExtras",
         "doc": "GCPExtras is an optional capability for GCP-only IAM operations.",
         "operations": [
@@ -13169,6 +13428,16 @@
         ]
       },
       {
+        "name": "OCICompartmentFinder",
+        "doc": "OCICompartmentFinder lists compartments the way ListCompartments of the OCI",
+        "operations": [
+          {
+            "name": "FindCompartments",
+            "doc": "FindCompartments returns the compartments filter selects. An unknown"
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -13195,6 +13464,15 @@
         "operations": [
           {
             "name": "EvaluateRoleBoundary"
+          }
+        ]
+      },
+      {
+        "name": "SessionPolicyEvaluator",
+        "doc": "SessionPolicyEvaluator is an optional capability: an IAM implementation that",
+        "operations": [
+          {
+            "name": "EvaluateSessionPolicy"
           }
         ]
       },
@@ -15038,6 +15316,68 @@
         ]
       },
       {
+        "name": "GCPLoadBalancingChecks",
+        "doc": "GCPLoadBalancingChecks is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "CheckGCPBackendServicePatch",
+            "doc": "CheckGCPBackendServicePatch checks what a patch names. The health checks"
+          },
+          {
+            "name": "CheckGCPCachePath",
+            "doc": "CheckGCPCachePath checks what a cache invalidation names."
+          },
+          {
+            "name": "CheckGCPPoolBackup",
+            "doc": "CheckGCPPoolBackup checks the backup of a target pool. ratio is nil when"
+          },
+          {
+            "name": "CheckGCPReferences",
+            "doc": "CheckGCPReferences checks the references of a changed one. body can hold"
+          },
+          {
+            "name": "CheckGCPRuleAttachment",
+            "doc": "CheckGCPRuleAttachment requires the service attachment a rule targets to be"
+          },
+          {
+            "name": "CheckGCPRuleTarget",
+            "doc": "CheckGCPRuleTarget checks the new target of an existing rule, which has to"
+          },
+          {
+            "name": "CheckGCPSecurityPolicy",
+            "doc": "CheckGCPSecurityPolicy requires the policy ref to exist and to be of"
+          },
+          {
+            "name": "CheckGCPStorageBucket"
+          },
+          {
+            "name": "CheckGCPUnused",
+            "doc": "CheckGCPUnused refuses the delete of a resource that another one uses."
+          },
+          {
+            "name": "CheckNewGCPBackendService",
+            "doc": "CheckNewGCPBackendService refuses a name that is taken and a health check,"
+          },
+          {
+            "name": "CheckNewGCPForwardingRule"
+          },
+          {
+            "name": "CheckNewGCPResource",
+            "doc": "CheckNewGCPResource checks the name and the references of a new resource"
+          },
+          {
+            "name": "CheckRuleBackendGCP",
+            "doc": "CheckRuleBackendGCP returns the backend service a rule in scope names."
+          },
+          {
+            "name": "FindGCPBackendService"
+          },
+          {
+            "name": "FindGCPForwardingRule"
+          }
+        ]
+      },
+      {
         "name": "GCPNetworkEndpointStore",
         "doc": "GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -15115,6 +15455,18 @@
           {
             "name": "UpdateGCPServiceAttachment",
             "doc": "UpdateGCPServiceAttachment applies mutate under the store lock, keeps the"
+          }
+        ]
+      },
+      {
+        "name": "GCPSignedURLKeys",
+        "doc": "GCPSignedURLKeys is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "AddGCPSignedURLKey"
+          },
+          {
+            "name": "DeleteGCPSignedURLKey"
           }
         ]
       },
@@ -16934,6 +17286,16 @@
             "doc": "ListMetricDefinitions returns the platform metrics of namespace (a"
           }
         ]
+      },
+      {
+        "name": "OCIMetricWriter",
+        "doc": "OCIMetricWriter takes the metric data of a request that names its",
+        "operations": [
+          {
+            "name": "PostOCIMetricData",
+            "doc": "PostOCIMetricData records the entries in order. It stops at the first one"
+          }
+        ]
       }
     ],
     "providers": {
@@ -17987,7 +18349,7 @@
           },
           {
             "name": "GCPNetworkUser",
-            "doc": "GCPNetworkUser returns the path of the first VPN gateway, packet"
+            "doc": "GCPNetworkUser returns the path of the first route, router, VPN"
           },
           {
             "name": "GCPVPNGatewayStatus",
@@ -18023,7 +18385,7 @@
           },
           {
             "name": "PutGCPNetResource",
-            "doc": "PutGCPNetResource stores body as given, replacing any resource under key."
+            "doc": "PutGCPNetResource stores body, replacing any resource under key. The"
           },
           {
             "name": "RemoveGCPPolicyAssociation"
@@ -18033,6 +18395,30 @@
           },
           {
             "name": "SetGCPNetResourceLabels"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworkChecks",
+        "doc": "GCPNetworkChecks checks the bodies of addresses, routes and routers, which",
+        "operations": [
+          {
+            "name": "CheckNewRouteGCP"
+          },
+          {
+            "name": "CheckNewRouterGCP"
+          },
+          {
+            "name": "CheckRouterGCP",
+            "doc": "CheckRouterGCP checks a body that replaces the one of a router."
+          },
+          {
+            "name": "ExternalIPGCP",
+            "doc": "ExternalIPGCP is the IP of the external address name in scope, as long as"
+          },
+          {
+            "name": "NewAddressGCP",
+            "doc": "NewAddressGCP returns the body of a new address with its type, tier and"
           }
         ]
       },
@@ -18050,6 +18436,45 @@
           },
           {
             "name": "ResolveGCPInterface"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworks",
+        "doc": "GCPNetworks finds GCP networks and subnetworks by name and checks requests",
+        "operations": [
+          {
+            "name": "CheckConnectorRangeGCP",
+            "doc": "CheckConnectorRangeGCP checks the network of a Serverless VPC Access"
+          },
+          {
+            "name": "CheckNetworkPatchGCP",
+            "doc": "CheckNetworkPatchGCP checks new settings of the network with driver id."
+          },
+          {
+            "name": "CheckSubnetworkExpansionGCP",
+            "doc": "CheckSubnetworkExpansionGCP checks a wider primary range."
+          },
+          {
+            "name": "CheckSubnetworkPatchGCP",
+            "doc": "CheckSubnetworkPatchGCP checks a new role and new secondary ranges of the"
+          },
+          {
+            "name": "FindNetworkGCP"
+          },
+          {
+            "name": "FindSubnetworkGCP",
+            "doc": "FindSubnetworkGCP matches every region when region is empty."
+          },
+          {
+            "name": "NewNetworkGCP"
+          },
+          {
+            "name": "NewSubnetworkGCP"
+          },
+          {
+            "name": "SwitchToCustomModeGCP",
+            "doc": "SwitchToCustomModeGCP makes an auto mode network a custom mode one. Its"
           }
         ]
       },
@@ -18467,6 +18892,85 @@
         ]
       },
       {
+        "name": "OCINetwork",
+        "doc": "OCINetwork is the part of OCI Core Networking the portable driver cannot",
+        "operations": [
+          {
+            "name": "AddNSGRules",
+            "doc": "AddNSGRules returns the rules as they were stored."
+          },
+          {
+            "name": "AssignPublicIP",
+            "doc": "AssignPublicIP moves a public IP to a private IP. An empty privateIPID"
+          },
+          {
+            "name": "CreatePublicIP"
+          },
+          {
+            "name": "CreateServiceGateway"
+          },
+          {
+            "name": "CreateVCN"
+          },
+          {
+            "name": "DeletePublicIP",
+            "doc": "DeletePublicIP unassigns a public IP and deletes it."
+          },
+          {
+            "name": "FindPrivateIPs"
+          },
+          {
+            "name": "FindVCNs"
+          },
+          {
+            "name": "GetDHCPOptions"
+          },
+          {
+            "name": "GetInternetGateway"
+          },
+          {
+            "name": "GetLocalPeeringGateway"
+          },
+          {
+            "name": "GetNATGateway"
+          },
+          {
+            "name": "GetNSG"
+          },
+          {
+            "name": "GetPrivateIP"
+          },
+          {
+            "name": "GetPublicIP"
+          },
+          {
+            "name": "GetSecurityList"
+          },
+          {
+            "name": "GetServiceGateway"
+          },
+          {
+            "name": "GetVCN"
+          },
+          {
+            "name": "GetVCNRouteTable"
+          },
+          {
+            "name": "GetVCNSubnet"
+          },
+          {
+            "name": "GetVNIC"
+          },
+          {
+            "name": "RemoveNSGRules"
+          },
+          {
+            "name": "UpdateNSGRules",
+            "doc": "UpdateNSGRules replaces the rules the given ids name."
+          }
+        ]
+      },
+      {
         "name": "PacketRules",
         "doc": "PacketRules is implemented by a networking provider that says which packet",
         "operations": [
@@ -18498,6 +19002,15 @@
           },
           {
             "name": "ModifyManagedPrefixList"
+          }
+        ]
+      },
+      {
+        "name": "SecurityGroupRuleRevoker",
+        "doc": "SecurityGroupRuleRevoker is the AWS-specific way to remove rules",
+        "operations": [
+          {
+            "name": "RevokeSecurityGroupRules"
           }
         ]
       },
@@ -18846,6 +19359,34 @@
           {
             "name": "SetPnsCredentials",
             "doc": "SetPnsCredentials stores a hub's Platform Notification Service credentials"
+          }
+        ]
+      },
+      {
+        "name": "GCPMessages",
+        "doc": "GCPMessages is the optional capability behind the rules of Firebase Cloud",
+        "operations": [
+          {
+            "name": "CheckMessageTarget",
+            "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+          }
+        ]
+      },
+      {
+        "name": "OCITopics",
+        "doc": "OCITopics is what the OCI API asks of a topic beyond Notification.",
+        "operations": [
+          {
+            "name": "ChangeOCITopicCompartment",
+            "doc": "ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its"
+          },
+          {
+            "name": "CreateOCITopic",
+            "doc": "CreateOCITopic is CreateTopic for a caller that has to name the compartment."
+          },
+          {
+            "name": "FindOCITopics",
+            "doc": "FindOCITopics returns the topics filter selects, in its order. A key or"
           }
         ]
       }
@@ -23065,6 +23606,10 @@
             "doc": "AddSecretVersion adds a version, verifying the caller's CRC32C checksum of"
           },
           {
+            "name": "CheckSecretMask",
+            "doc": "CheckSecretMask checks an update mask of a secret: it is required and names"
+          },
+          {
             "name": "DeleteSecretWithEtag",
             "doc": "DeleteSecretWithEtag deletes a secret; a non-empty etag must match."
           },
@@ -23083,6 +23628,9 @@
           {
             "name": "GetSecretIAMPolicy",
             "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+          },
+          {
+            "name": "GetSecretLocation"
           },
           {
             "name": "GetSecretVersion",
@@ -23823,6 +24371,10 @@
             "doc": "BumpGen1Metadata is the last step of a 1st gen update: it merges meta"
           },
           {
+            "name": "CheckGen1Name",
+            "doc": "CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API"
+          },
+          {
             "name": "CreateGen2Function",
             "doc": "CreateGen2Function deploys fn and the Cloud Run service behind it. Source"
           },
@@ -23852,6 +24404,10 @@
           {
             "name": "ListRuntimes",
             "doc": "ListRuntimes lists the language runtimes of both generations."
+          },
+          {
+            "name": "NewGen1Function",
+            "doc": "NewGen1Function fills in the memory and the timeout of a new 1st gen"
           },
           {
             "name": "PutGen1Metadata",
@@ -25001,6 +25557,20 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountBuckets",
+        "doc": "AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a",
+        "operations": [
+          {
+            "name": "BucketInOtherRegion",
+            "doc": "BucketInOtherRegion returns the region that serves the bucket and the"
+          },
+          {
+            "name": "ListAccountBuckets",
+            "doc": "ListAccountBuckets lists the buckets of every region."
+          }
+        ]
+      },
+      {
         "name": "AccountEncryptionConfig",
         "doc": "AccountEncryptionConfig is an OPTIONAL Azure-specific capability,",
         "operations": [
@@ -25384,11 +25954,15 @@
         "operations": [
           {
             "name": "BucketAttrsGCS",
-            "doc": "BucketAttrsGCS returns the bucket's GCS-specific attributes."
+            "doc": "BucketAttrsGCS returns the bucket's GCS-specific attributes, with the"
           },
           {
             "name": "BucketIAMPolicy",
             "doc": "BucketIAMPolicy returns the bucket's IAM policy document verbatim"
+          },
+          {
+            "name": "CheckBucketConditionGCS",
+            "doc": "CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the"
           },
           {
             "name": "CompareAndSetBucketIAMPolicy",
@@ -25403,12 +25977,20 @@
             "doc": "CreateNotificationConfig registers a Pub/Sub notification config on a"
           },
           {
+            "name": "CustomerKeyHashGCS",
+            "doc": "CustomerKeyHashGCS checks a customer-supplied encryption key and returns"
+          },
+          {
             "name": "DeleteNotificationConfig",
             "doc": "DeleteNotificationConfig removes a bucket's notification config by id"
           },
           {
             "name": "DeleteObjectGCS",
             "doc": "DeleteObjectGCS deletes an object honoring pre and optional generation"
+          },
+          {
+            "name": "GetBucketGCS",
+            "doc": "GetBucketGCS returns one bucket, or NotFound."
           },
           {
             "name": "GetNotificationConfig",
@@ -25467,6 +26049,29 @@
           {
             "name": "PutBucketMetricsConfiguration",
             "doc": "PutBucketMetricsConfiguration adds cfg, or replaces the one with its ID."
+          }
+        ]
+      },
+      {
+        "name": "OCINamespaceChecker",
+        "doc": "OCINamespaceChecker knows the Object Storage namespace of the tenancy.",
+        "operations": [
+          {
+            "name": "CheckNamespace",
+            "doc": "CheckNamespace answers a NotFound error for any other namespace."
+          }
+        ]
+      },
+      {
+        "name": "OCIPartUploader",
+        "doc": "OCIPartUploader stores the parts of a multipart upload as UploadPart of the",
+        "operations": [
+          {
+            "name": "CommitOCIUpload",
+            "doc": "CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the"
+          },
+          {
+            "name": "UploadOCIPart"
           }
         ]
       },
@@ -25676,6 +26281,30 @@
         "operations": [
           {
             "name": "ValidateObjectTags"
+          }
+        ]
+      },
+      {
+        "name": "ObjectVersionTagger",
+        "doc": "ObjectVersionTagger is an OPTIONAL S3-specific capability: every object",
+        "operations": [
+          {
+            "name": "DeleteObjectVersionTagging"
+          },
+          {
+            "name": "GetObjectVersionTagging"
+          },
+          {
+            "name": "PutObjectVersionTagging"
+          }
+        ]
+      },
+      {
+        "name": "PostPolicyChecker",
+        "doc": "PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CheckPostPolicy"
           }
         ]
       },

@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Reasons of an Object Storage error the portable error codes cannot tell apart,
 // read with cerrors.ReasonOf.
@@ -40,6 +43,9 @@ type OCIBucketSpec struct {
 // OCIBucketUpdate is a partial bucket update. A nil pointer leaves the field
 // alone; OCI's UpdateBucket replaces only what the caller sends.
 type OCIBucketUpdate struct {
+	// Namespace is the namespace to move the bucket to. The emulator refuses any
+	// but the tenancy's own.
+	Namespace           string
 	Name                *string
 	IfMatch             string
 	CompartmentID       *string
@@ -101,19 +107,48 @@ type OCIPutOptions struct {
 	Metadata    map[string]string
 	IfMatch     string
 	IfNoneMatch string
+	// ContentMD5 is the base64 MD5 the caller computed. It is checked when set.
+	ContentMD5 string
+}
+
+// OCIPartSpec names the part of a multipart upload that UploadOCIPart stores.
+type OCIPartSpec struct {
+	UploadID   string
+	PartNumber int
+	// ContentMD5 is the base64 MD5 the caller computed. It is checked when set.
+	ContentMD5 string
+}
+
+// OCIPartUploader stores the parts of a multipart upload as UploadPart of the
+// OCI API does.
+type OCIPartUploader interface {
+	UploadOCIPart(ctx context.Context, bucket, object string, spec OCIPartSpec, data []byte) (*UploadPart, error)
+	// CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the
+	// etag of every part.
+	CommitOCIUpload(ctx context.Context, bucket, object, uploadID string, parts []UploadPart) error
+}
+
+// OCINamespaceChecker knows the Object Storage namespace of the tenancy.
+type OCINamespaceChecker interface {
+	// CheckNamespace answers a NotFound error for any other namespace.
+	CheckNamespace(ctx context.Context, namespace string) error
 }
 
 // OCICopySpec is OCI's CopyObjectDetails within one namespace and region. Nil
 // Metadata keeps the source's user metadata; an empty StorageTier keeps its
 // tier.
 type OCICopySpec struct {
-	SourceBucket       string
-	SourceObject       string
-	SourceVersionID    string
-	SourceIfMatch      string
-	DestinationBucket  string
-	DestinationObject  string
-	DestinationIfMatch string
+	SourceBucket    string
+	SourceObject    string
+	SourceVersionID string
+	SourceIfMatch   string
+	// DestinationNamespace may be empty; DestinationRegion is required. The
+	// emulator refuses any but its own.
+	DestinationNamespace string
+	DestinationRegion    string
+	DestinationBucket    string
+	DestinationObject    string
+	DestinationIfMatch   string
 	// DestinationIfNoneMatch accepts only "*", as OCI's does.
 	DestinationIfNoneMatch string
 	Metadata               map[string]string

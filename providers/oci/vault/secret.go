@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -30,6 +31,22 @@ type secretData struct {
 //
 //cloudemu:operation workrequest
 func (m *Mock) CreateOCISecret(_ context.Context, spec *driver.OCISecretSpec) (*driver.OCISecretInfo, error) {
+	if err := checkSupported(spec.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if spec.Content == nil {
+		return nil, required("secretContent")
+	}
+
+	if err := checkContentType(spec.ContentType); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -147,6 +164,18 @@ func (m *Mock) ListOCISecrets(_ context.Context, compartmentID, vaultID, name st
 //
 //cloudemu:operation workrequest
 func (m *Mock) UpdateOCISecret(_ context.Context, id string, upd *driver.OCISecretUpdate) (*driver.OCISecretInfo, error) {
+	if err := checkSupported(upd.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if upd.KeyID != "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "keyId cannot be changed on update")
+	}
+
+	if err := checkContentType(upd.ContentType); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -294,6 +323,10 @@ func (m *Mock) CancelOCISecretDeletion(_ context.Context, id, ifMatch string) (*
 //
 //cloudemu:operation workrequest
 func (m *Mock) ChangeSecretCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -302,7 +335,7 @@ func (m *Mock) ChangeSecretCompartment(_ context.Context, id, compartmentID, ifM
 		return "", err
 	}
 
-	if moveErr := checkMove(compartmentID, s.Etag, ifMatch); moveErr != nil {
+	if moveErr := checkEtag(s.Etag, ifMatch); moveErr != nil {
 		return "", moveErr
 	}
 

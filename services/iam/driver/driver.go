@@ -288,6 +288,25 @@ type PermissionEvaluator interface {
 	EvaluateServiceWide(ctx context.Context, principal, service string, condCtx map[string]string) Decision
 }
 
+// SessionPolicyRequest is one permission question about the session policies of
+// a session (see SessionOwner). With Service set it asks about every action of
+// that service on every resource, and only Context of the EvalRequest is read.
+type SessionPolicyRequest struct {
+	EvalRequest
+
+	Policy     string
+	PolicyARNs string
+	Service    string
+}
+
+// SessionPolicyEvaluator is an optional capability: an IAM implementation that
+// evaluates session policies on their own. A session may do only what both the
+// policies of its user or role and its session policies allow. A session
+// without session policies is allowed. AWS-only.
+type SessionPolicyEvaluator interface {
+	EvaluateSessionPolicy(ctx context.Context, req *SessionPolicyRequest) Decision
+}
+
 // ConditionValueSeparator joins the values of a multivalued condition key
 // (aws:TagKeys, sts:TransitiveTagKeys) in a condition context. Tag keys
 // cannot contain it.

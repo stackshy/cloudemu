@@ -18,15 +18,15 @@ const dynamicGroupLabel = "dynamic group"
 // groups too, and of user groups, as OCI requires; it is unique regardless of
 // case.
 func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec driver.OCIDynamicGroupSpec) (*driver.OCIDynamicGroupInfo, error) {
+	if err := checkDynamicGroupSpec(&spec); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.checkDynamicGroupName(spec.Name); err != nil {
 		return nil, err
-	}
-
-	if strings.TrimSpace(spec.MatchingRule) == "" {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", spec.Name)
 	}
 
 	dg := &dynamicGroup{
@@ -35,7 +35,7 @@ func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec driver.OCIDynamicGr
 		Description:  spec.Description,
 		MatchingRule: spec.MatchingRule,
 		TimeCreated:  m.now(),
-		Scope:        scope.Scope{Compartment: m.compartmentOr(spec.CompartmentID)},
+		Scope:        scope.Scope{Compartment: spec.CompartmentID},
 		FreeformTags: copyTags(spec.FreeformTags),
 	}
 	m.dynamicGroups.Set(dg.ID, dg)

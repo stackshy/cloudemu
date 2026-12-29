@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"time"
 )
 
@@ -56,6 +57,24 @@ type OCIAlarmSpec struct {
 	FreeformTags               map[string]string
 	DefinedTags                map[string]map[string]any //clonegen:tree
 	IsEnabled                  bool
+	// Unsupported names the fields of a request the emulator does not act on.
+	// A spec with one is refused, so nothing is stored.
+	Unsupported []string `json:"-"`
+}
+
+// OCIMetricData is one entry of a PostMetricData request.
+type OCIMetricData struct {
+	CompartmentID string
+	ResourceGroup string
+	Data          []MetricDatum
+}
+
+// OCIMetricWriter takes the metric data of a request that names its
+// compartments itself.
+type OCIMetricWriter interface {
+	// PostOCIMetricData records the entries in order. It stops at the first one
+	// that is refused.
+	PostOCIMetricData(ctx context.Context, entries []OCIMetricData) error
 }
 
 // OCIAlarm is a stored alarm with its generated identity and current status.

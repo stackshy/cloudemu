@@ -13,6 +13,11 @@ import (
 const (
 	// defaultLifetime is the lifetime of a session issued without one.
 	defaultLifetime = time.Hour
+	// minLifetime is the shortest session. A role session lasts at most
+	// maxRoleLifetime, one a user mints for itself maxUserLifetime.
+	minLifetime     = 15 * time.Minute
+	maxRoleLifetime = 12 * time.Hour
+	maxUserLifetime = 36 * time.Hour
 	// expiredRetention is how long an expired session is kept, so its holder is
 	// told that it expired and not that it never existed.
 	expiredRetention = 24 * time.Hour
@@ -27,8 +32,16 @@ const (
 // never a predictable credential. It also drops the sessions that expired long
 // ago.
 func (m *Mock) IssueSession(_ context.Context, lifetime time.Duration, owner driver.SessionOwner) (*driver.Session, error) {
-	if lifetime <= 0 {
+	if err := checkSessionPolicies(&owner); err != nil {
+		return nil, err
+	}
+
+	if lifetime == 0 {
 		lifetime = defaultLifetime
+	}
+
+	if err := checkLifetime(lifetime, owner.Kind); err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -62,6 +75,28 @@ func (m *Mock) IssueSession(_ context.Context, lifetime time.Duration, owner dri
 	}
 
 	return nil, cerrors.New(cerrors.Internal, "could not generate a unique temporary access key id")
+}
+
+// checkLifetime refuses a lifetime outside the range STS has for the kind of
+// session.
+func checkLifetime(lifetime time.Duration, kind driver.SessionKind) error {
+	longest := maxUserLifetime
+	if kind == driver.SessionRole {
+		longest = maxRoleLifetime
+	}
+
+	bound, limit := "greater", minLifetime
+
+	switch {
+	case lifetime < minLifetime:
+	case lifetime > longest:
+		bound, limit = "less", longest
+	default:
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%d' at 'durationSeconds' failed to satisfy constraint: "+
+		"Member must have value %s than or equal to %d", int64(lifetime/time.Second), bound, int64(limit/time.Second))
 }
 
 // AuthenticateSession implements driver.Sessions.

@@ -84,7 +84,7 @@ func (m *Mock) CreateEnvironment(
 	_ context.Context, cfg *cdriver.CreateEnvironmentConfig,
 ) (*cdriver.Environment, *cdriver.Operation, error) {
 	if cfg.EnvironmentID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "environment name is required")
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "environment.name is required and must end in the environment id")
 	}
 
 	if cfg.Location == "" {

@@ -55,6 +55,7 @@ func reasonEntries() map[string]awsquery.Entry {
 		lbdriver.ELBReasonCapacityReservationPending:    {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCapacityReservationPending},
 		lbdriver.ELBReasonCapacityDecreaseLimitExceeded: {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonCapacityDecreaseLimitExceeded},
 		lbdriver.ELBReasonInvalidConfigurationRequest:   {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonInvalidConfigurationRequest},
+		lbdriver.ELBReasonDuplicateListener:             {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonDuplicateListener},
 		lbdriver.ELBReasonLoadBalancerNotFound:          {Status: http.StatusBadRequest, Code: lbdriver.ELBReasonLoadBalancerNotFound},
 	}
 }

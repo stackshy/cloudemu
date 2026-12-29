@@ -17,7 +17,9 @@ func TestOperationsSharedStore(t *testing.T) {
 		m := New(o, ops)
 
 		return func(ctx context.Context) (*cdriver.Operation, string, error) {
-			_, op, err := m.CreateTarget(ctx, &cdriver.Config{Project: "p", Location: "us-central1", ID: "t"})
+			_, op, err := m.CreateTarget(ctx, &cdriver.Config{
+				Project: "p", Location: "us-central1", ID: "t", Fields: fields(map[string]string{"run": "set"}),
+			})
 			if err != nil {
 				return nil, "", err
 			}

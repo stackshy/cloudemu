@@ -1,7 +1,6 @@
 package loadbalancer
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -27,7 +26,7 @@ const (
 	frAllowGlobalAccessTag = "cloudemu:gcpFrAllowGlobalAccess"
 	frMirroringTag         = "cloudemu:gcpFrIsMirroringCollector"
 	frGenerationTag        = "cloudemu:gcpFrGeneration"
-	bsGenerationTag        = "cloudemu:gcpBsGeneration"
+	bsGenerationTag        = lbdriver.GCPServiceGenerationTag
 )
 
 const (
@@ -35,9 +34,7 @@ const (
 	// emptyLabelFingerprint is the labelFingerprint real GCP returns for a
 	// resource with no labels.
 	emptyLabelFingerprint = "42WmSpB8rSM="
-	// maxForwardingRulePorts is the API limit on ports[].
-	maxForwardingRulePorts = 5
-	defaultNetworkTier     = "PREMIUM"
+	defaultNetworkTier    = "PREMIUM"
 )
 
 // setLabelsRequest is the forwardingRules.setLabels body.
@@ -53,21 +50,6 @@ type forwardingRulePatchRequest struct {
 	NetworkTier       string `json:"networkTier,omitempty"`
 	AllowGlobalAccess *bool  `json:"allowGlobalAccess,omitempty"`
 	Fingerprint       string `json:"fingerprint,omitempty"`
-}
-
-// validateForwardingRulePorts rejects the port combinations real GCP rejects.
-func validateForwardingRulePorts(req *forwardingRuleRequest) error {
-	if req.AllPorts != nil && *req.AllPorts && (req.PortRange != "" || len(req.Ports) > 0) {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.allPorts': 'true'. portRange and ports cannot be used with allPorts.")
-	}
-
-	if len(req.Ports) > maxForwardingRulePorts {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.ports': too many ports, at most 5 are allowed.")
-	}
-
-	return nil
 }
 
 // mergeForwardingRuleExtraTags stores the optional insert fields that have no
@@ -166,27 +148,12 @@ func labelFingerprint(labels map[string]string) string {
 	return base64.StdEncoding.EncodeToString(b[:])
 }
 
-// generationOf reads a generation counter tag, treating absent or malformed as 0.
-func generationOf(tags map[string]string, key string) int {
-	n, err := strconv.Atoi(tags[key])
-	if err != nil {
-		return 0
-	}
-
-	return n
-}
-
-// bumpGeneration advances the generation counter so the next fingerprint differs.
-func bumpGeneration(tags map[string]string, key string) {
-	tags[key] = strconv.Itoa(generationOf(tags, key) + 1)
-}
-
 // generationFingerprint changes on every mutation. driverName is the
 // scope-qualified store key, so a global and a regional resource of the same
 // name never share a fingerprint. Generation 0, a record never mutated, hashes
 // the key alone.
 func generationFingerprint(driverName string, tags map[string]string, key string) string {
-	gen := generationOf(tags, key)
+	gen := lbdriver.GCPGeneration(tags, key)
 	if gen == 0 {
 		return fingerprintOf(driverName)
 	}
@@ -280,12 +247,7 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if req.Target == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required field 'target' not specified"))
-		return
-	}
-
-	if err := h.validateNewTarget(r.Context(), rp, req.Target); err != nil {
+	if err := h.gce.CheckGCPRuleTarget(r.Context(), scopeKeyOf(rp), rp.ResourceName, req.Target); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -294,25 +256,6 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
-}
-
-// validateNewTarget requires the new target of setTarget to exist and to be of
-// the same type as the rule's current one.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateNewTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
-	lb, err := h.findLBByName(ctx, rp, rp.ResourceName)
-	if err != nil {
-		return err
-	}
-
-	collection := targetCollectionFor(target)
-	if collection == "" || collection != targetCollectionFor(lb.Tags[frTargetTag]) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'target.target': '%s'. The new target must be of the same type as the old target.", target)
-	}
-
-	return h.validateForwardingRuleTarget(ctx, rp, &forwardingRuleRequest{Target: target})
 }
 
 // setTagIfChanged stores value under key and reports whether it differed.
@@ -348,7 +291,7 @@ func (h *Handler) mutateForwardingRule(w http.ResponseWriter, r *http.Request, r
 		}
 
 		if changed {
-			bumpGeneration(lb.Tags, frGenerationTag)
+			lbdriver.BumpGCPGeneration(lb.Tags, frGenerationTag)
 		}
 
 		return nil

@@ -182,6 +182,19 @@ func (a *API) DeleteServiceWithOptions(ctx context.Context, name string, opts dr
 		})
 }
 
+func (a *API) FindServiceByHost(ctx context.Context, host string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindServiceByHost(ctx, host)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "FindServiceByHost", CanFail: true},
+		func() map[string]any { return map[string]any{"host": host} },
+		func(ctx context.Context) (*driver.Service, error) { return a.Mock.FindServiceByHost(ctx, host) })
+}
+
 func (a *API) GetExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -193,6 +206,19 @@ func (a *API) GetExecution(ctx context.Context, name string) (*driver.Execution,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "GetExecution", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.Execution, error) { return a.Mock.GetExecution(ctx, name) })
+}
+
+func (a *API) GetExecutionTask(ctx context.Context, execution string, name string) (*driver.Task, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetExecutionTask(ctx, execution, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cloudrun", Native: a.native, Operation: "GetExecutionTask", CanFail: true},
+		func() map[string]any { return map[string]any{"execution": execution, "name": name} },
+		func(ctx context.Context) (*driver.Task, error) { return a.Mock.GetExecutionTask(ctx, execution, name) })
 }
 
 func (a *API) GetJob(ctx context.Context, name string) (*driver.Job, error) {

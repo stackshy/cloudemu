@@ -40,3 +40,16 @@ func TestParseFlagsRejectsUnexpectedArgument(t *testing.T) {
 		}
 	}
 }
+
+// TestHelpIsNoError: -h prints the usage, so the server exits with 0.
+func TestHelpIsNoError(t *testing.T) {
+	var usage strings.Builder
+
+	if err := run([]string{"-h"}, io.Discard, &usage); err != nil {
+		t.Errorf("run(-h) = %v, want no error", err)
+	}
+
+	if !strings.Contains(usage.String(), "-db") {
+		t.Errorf("run(-h) printed no usage: %q", usage.String())
+	}
+}

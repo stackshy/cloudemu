@@ -274,6 +274,10 @@ type Event struct {
 	// empty for one that succeeded.
 	ErrorCode    string
 	ErrorMessage string
+	// CallerARN and CallerID are the ARN and the unique id of who made the call.
+	// Username is the name in the ARN when the recorder gives none.
+	CallerARN string
+	CallerID  string
 }
 
 // PublicKey is a digest-signing public key returned by ListPublicKeys.

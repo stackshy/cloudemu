@@ -28,11 +28,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	id := col.resolveID(r, bodyName)
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParamName()+" is required"))
-		return
-	}
-
 	res, op, err := col.create(r.Context(), &gdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})
@@ -58,16 +53,6 @@ func (c *collection) resolveID(r *http.Request, bodyName string) string {
 	}
 
 	return c.defaultID
-}
-
-// idParamName returns the primary create id query param for an error message,
-// or a generic label for the singleton fleet.
-func (c *collection) idParamName() string {
-	if len(c.idParams) == 0 {
-		return "id"
-	}
-
-	return c.idParams[0]
 }
 
 // getResource handles GET .../{collection}/{id}.

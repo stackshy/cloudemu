@@ -50,11 +50,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, m.idParam+" is required"))
-		return
-	}
-
 	cfg := cfgFrom(rt, id, fields)
 
 	if rt.coll == certificatesColl {

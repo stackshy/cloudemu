@@ -14,7 +14,6 @@ package artifactregistry
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -98,7 +97,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	if !checkTagVersion(w, rt, body.Version, img.Digest) {
+	if !h.checkTagVersion(w, r, rt, body.Version) {
 		return
 	}
 
@@ -133,7 +132,7 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	if body.Version != "" && !checkTagVersion(w, rt, body.Version, img.Digest) {
+	if body.Version != "" && !h.checkTagVersion(w, r, rt, body.Version) {
 		return
 	}
 
@@ -174,45 +173,18 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// checkTagVersion validates that versionRef names an existing version under
-// the same package (rt.pkg), i.e. the digest the package's single image
-// carries. Writes a 404 and returns false otherwise.
-func checkTagVersion(w http.ResponseWriter, rt *route, versionRef, wantDigest string) bool {
-	if versionRef == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "version is required"))
+// checkTagVersion writes the error of a tag request whose version is not the one
+// of the package.
+func (h *Handler) checkTagVersion(w http.ResponseWriter, r *http.Request, rt *route, ref string) bool {
+	x, ok := h.packages(w)
+	if !ok {
 		return false
 	}
 
-	pkg, version, ok := parseVersionRef(versionRef)
-	if !ok || pkg != rt.pkg || version != wantDigest {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "version "+versionRef+" not found"))
+	if err := x.CheckTagVersionGCP(r.Context(), rt.repository, rt.pkg, ref); err != nil {
+		gcprest.WriteCErr(w, err)
 		return false
 	}
 
 	return true
-}
-
-const (
-	tagPackagesMarker = "/packages/"
-	tagVersionsMarker = "/versions/"
-)
-
-// parseVersionRef extracts the package and version ids from a Tag.version
-// resource name (".../packages/{pkg}/versions/{version}").
-func parseVersionRef(ref string) (pkg, version string, ok bool) {
-	pi := strings.Index(ref, tagPackagesMarker)
-	vi := strings.Index(ref, tagVersionsMarker)
-
-	if pi < 0 || vi < 0 || vi < pi {
-		return "", "", false
-	}
-
-	pkg = ref[pi+len(tagPackagesMarker) : vi]
-	version = ref[vi+len(tagVersionsMarker):]
-
-	if pkg == "" || version == "" {
-		return "", "", false
-	}
-
-	return pkg, version, true
 }

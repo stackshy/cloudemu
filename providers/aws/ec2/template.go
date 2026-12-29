@@ -2,8 +2,10 @@ package ec2
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -13,7 +15,40 @@ import (
 var (
 	_ driver.LaunchTemplateVersioner = (*Mock)(nil)
 	_ driver.LaunchTemplateModifier  = (*Mock)(nil)
+	_ driver.LaunchTemplateFinder    = (*Mock)(nil)
 )
+
+// awsTagPrefix starts the tags that AWS sets itself.
+const awsTagPrefix = "aws:"
+
+// launchTags are the tags of a new instance: the ones asked for, and the ones
+// by which EC2 names the launch template.
+func launchTags(cfg *driver.InstanceConfig) map[string]string {
+	tags := maps.Clone(cfg.Tags)
+	if tags == nil {
+		tags = map[string]string{}
+	}
+
+	if cfg.LaunchTemplateID != "" {
+		tags["aws:ec2launchtemplate:id"] = cfg.LaunchTemplateID
+		tags["aws:ec2launchtemplate:version"] = cfg.LaunchTemplateVersion
+	}
+
+	return tags
+}
+
+// volumeTags are the tags for the volumes of a new instance.
+func volumeTags(cfg *driver.InstanceConfig) map[string]string {
+	tags := map[string]string{}
+
+	for _, spec := range cfg.TagSpecifications {
+		if spec.ResourceType == "volume" {
+			maps.Copy(tags, spec.Tags)
+		}
+	}
+
+	return tags
+}
 
 // templateVersionKey is the store key for one launch-template version.
 func templateVersionKey(name string, version int) string {
@@ -86,7 +121,21 @@ func (m *Mock) DeleteLaunchTemplate(_ context.Context, name string) error {
 func (m *Mock) GetLaunchTemplate(_ context.Context, name string) (*driver.LaunchTemplate, error) {
 	tmpl, ok := m.templates.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "template %q not found", name)
+		return nil, cerrors.NewReasonf(cerrors.NotFound, "InvalidLaunchTemplateName.NotFoundException",
+			"The specified launch template, with template name %s, does not exist.", name)
+	}
+
+	result := *tmpl
+
+	return &result, nil
+}
+
+// LaunchTemplateByID implements driver.LaunchTemplateFinder.
+func (m *Mock) LaunchTemplateByID(_ context.Context, id string) (*driver.LaunchTemplate, error) {
+	tmpl, err := m.resolveTemplate("", id)
+	if err != nil {
+		return nil, cerrors.NewReasonf(cerrors.NotFound, "InvalidLaunchTemplateId.NotFound",
+			"The specified launch template, with template ID %s, does not exist.", id)
 	}
 
 	result := *tmpl
@@ -251,8 +300,12 @@ func mergeInstanceConfig(base, override driver.InstanceConfig) driver.InstanceCo
 		out.SecurityGroups = override.SecurityGroups
 	}
 
-	if len(override.Tags) > 0 {
-		out.Tags = override.Tags
+	if len(override.Tags) > 0 || len(override.TagSpecifications) > 0 {
+		out.Tags, out.TagSpecifications = override.Tags, override.TagSpecifications
+	}
+
+	if override.DisableAPITermination {
+		out.DisableAPITermination = true
 	}
 
 	return out
@@ -399,13 +452,18 @@ func (m *Mock) GetLaunchTemplateData(_ context.Context, instanceID string) (*dri
 	sg := make([]string, len(inst.SecurityGroups))
 	copy(sg, inst.SecurityGroups)
 
+	tags := copyTags(inst.Tags)
+	maps.DeleteFunc(tags, func(k, _ string) bool { return strings.HasPrefix(k, awsTagPrefix) })
+
 	cfg := &driver.InstanceConfig{
 		ImageID:        inst.ImageID,
 		InstanceType:   inst.InstanceType,
 		KeyName:        inst.keyName,
 		SubnetID:       inst.SubnetID,
 		SecurityGroups: sg,
-		Tags:           copyTags(inst.Tags),
+		Tags:           tags,
+
+		DisableAPITermination: inst.disableAPITermination,
 	}
 
 	return cfg, nil

@@ -91,19 +91,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validSecretRequest(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.SecretContent == nil {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "secretContent is required"))
-		return
-	}
+	body := deref(req.SecretContent)
 
 	content, ok := decodeContent(w, r, req.SecretContent)
 	if !ok {
@@ -117,7 +105,9 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		Name:          req.SecretName,
 		Description:   deref(req.Description),
 		Content:       content,
-		ContentName:   req.SecretContent.Name,
+		ContentName:   body.Name,
+		ContentType:   body.ContentType,
+		Unsupported:   req.unsupported(),
 		FreeformTags:  req.FreeformTags,
 	})
 	if err != nil {
@@ -147,14 +137,6 @@ func (h *Handler) writeSecretAction(
 	ocirest.AcceptWorkRequest(w, r)
 	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// validSecretRequest refuses the secret inputs CloudEmu does not model.
-func validSecretRequest(w http.ResponseWriter, r *http.Request, req *secretRequest) bool {
-	return rejectDefinedTags(w, r, req.DefinedTags) &&
-		rejectUnmodelled(w, r, "secretRules", len(req.SecretRules) > 0) &&
-		rejectUnmodelled(w, r, "rotationConfig", req.RotationConfig != nil) &&
-		rejectUnmodelled(w, r, "secretGenerationContext", req.SecretGeneration != nil)
 }
 
 func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
@@ -190,21 +172,13 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
-	if !validSecretRequest(w, r, &req) {
-		return
-	}
-
-	// UpdateSecretDetails has no keyId: a secret's key is fixed at creation.
-	if req.KeyID != "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyId cannot be changed on update"))
-		return
-	}
-
 	upd := &secretsdriver.OCISecretUpdate{
 		Description:          req.Description,
 		CurrentVersionNumber: req.CurrentVersionNumber,
 		FreeformTags:         req.FreeformTags,
 		IfMatch:              ifMatch(r),
+		KeyID:                req.KeyID,
+		Unsupported:          req.unsupported(),
 	}
 
 	if req.SecretContent != nil {
@@ -215,6 +189,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 
 		upd.Content = content
 		upd.ContentName = req.SecretContent.Name
+		upd.ContentType = req.SecretContent.ContentType
 		upd.Stage = req.SecretContent.Stage
 		upd.ContentGiven = true
 	}
@@ -338,13 +313,15 @@ func (h *Handler) cancelSecretVersionDeletion(w http.ResponseWriter, r *http.Req
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-// decodeContent reads a secretContent payload, which OCI base64-encodes.
+// decodeContent reads a secretContent payload, which OCI base64-encodes. A
+// payload of another type goes on as it is: the driver refuses the type.
 func decodeContent(w http.ResponseWriter, r *http.Request, sc *secretContent) ([]byte, bool) {
-	if sc.ContentType != "" && sc.ContentType != contentTypeBase64 {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"secretContent.contentType "+sc.ContentType+" is not supported; only "+contentTypeBase64+" is"))
+	if sc == nil {
+		return nil, true
+	}
 
-		return nil, false
+	if sc.ContentType != "" && sc.ContentType != contentTypeBase64 {
+		return []byte(sc.Content), true
 	}
 
 	content, err := base64.StdEncoding.DecodeString(sc.Content)
@@ -384,4 +361,14 @@ func toSecretVersionResponse(info *secretsdriver.OCISecretVersionInfo) secretVer
 		TimeCreated:    info.TimeCreated,
 		TimeOfDeletion: info.TimeOfDeletion,
 	}
+}
+
+// unsupported names the fields of the request that CloudEmu does not model.
+func (req *secretRequest) unsupported() []string {
+	return given(
+		field{fieldDefinedTags, len(req.DefinedTags) > 0},
+		field{"secretRules", len(req.SecretRules) > 0},
+		field{"rotationConfig", req.RotationConfig != nil},
+		field{"secretGenerationContext", req.SecretGeneration != nil},
+	)
 }

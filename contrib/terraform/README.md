@@ -34,10 +34,6 @@ The Azure tests need Linux, because Go on macOS ignores `SSL_CERT_FILE`. On a Ma
 
 [Testing like a real user](../../docs/contributing/testing.md#terraform) explains every step.
 
-## Known limits
-
-An `aws_network_interface` with `security_groups` shows a change in every plan, because CloudEmu doesn't give the groups back. It does know them: a group that an interface uses can't be deleted, as on AWS.
-
 ## Add a test
 
 Make a directory in `fixtures/` with a variable `tag_value`, and use it on at least one resource. Commit its `.terraform.lock.hcl`, so everybody gets the same provider. Then add a row to `lifecycleRows()`. A test reminds you if you forget.

@@ -278,7 +278,9 @@ func New(opts ...config.Option) *Provider {
 	// subnetworks, the same store internal addresses lease from.
 	p.GCE.SetNetworkLookup(p.VPC.Mock)
 	p.LB.SetSubnetIPs(p.VPC.Mock)
+	p.LB.SetBuckets(p.GCS.Mock)
 	p.VPC.SetLeaseHolders(p.GCE.Mock, p.LB.Mock)
+	p.VPC.SetInstances(p.GCE.Mock)
 	p.GCS.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Firestore.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.CloudFunctions.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())

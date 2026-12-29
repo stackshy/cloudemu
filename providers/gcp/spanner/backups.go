@@ -268,6 +268,10 @@ func (m *Mock) checkRestoreTarget(instance, backup string) error {
 
 // RestoreDatabase creates the database name from a backup.
 func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdriver.Database, *spdriver.Operation, error) {
+	if lastSegment(name) == "" {
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "databaseId is required")
+	}
+
 	if err := checkDatabaseID(name); err != nil {
 		return nil, nil, err
 	}

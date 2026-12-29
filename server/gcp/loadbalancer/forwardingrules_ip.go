@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	schemeInternal        = "INTERNAL"
 	schemeInternalManaged = "INTERNAL_MANAGED"
 
 	// Tags the VPC handler stamps on a subnetwork's driver record.

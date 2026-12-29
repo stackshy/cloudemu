@@ -93,8 +93,12 @@ func Filters(form url.Values) []Filter {
 
 // TagSpecs parses TagSpecification.N.ResourceType plus
 // TagSpecification.N.Tag.M.Key / TagSpecification.N.Tag.M.Value groups.
-func TagSpecs(form url.Values) []TagSpec {
-	indexed := collectIndices(form, "TagSpecification")
+func TagSpecs(form url.Values) []TagSpec { return TagSpecsAt(form, "TagSpecification") }
+
+// TagSpecsAt is TagSpecs for a list under another prefix, such as
+// LaunchTemplateData.TagSpecification.
+func TagSpecsAt(form url.Values, prefix string) []TagSpec {
+	indexed := collectIndices(form, prefix)
 	if len(indexed) == 0 {
 		return nil
 	}
@@ -102,7 +106,7 @@ func TagSpecs(form url.Values) []TagSpec {
 	out := make([]TagSpec, 0, len(indexed))
 
 	for _, idx := range indexed {
-		base := "TagSpecification." + strconv.Itoa(idx)
+		base := prefix + "." + strconv.Itoa(idx)
 		spec := TagSpec{
 			ResourceType: form.Get(base + ".ResourceType"),
 			Tags:         parseTagMap(form, base+".Tag"),

@@ -51,7 +51,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	}
 
 	attrs := uploadAttrs(&meta)
-	if err := withCustomerKey(r, attrs); err != nil {
+	if err := h.withCustomerKey(r, attrs); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -59,7 +59,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 	id, err := h.resumable.StartResumableUpload(r.Context(), &storagedriver.ResumableUpload{
 		Bucket:       bucket,
 		Key:          name,
-		ContentType:  firstNonEmpty(meta.ContentType, r.Header.Get("X-Upload-Content-Type"), contentTypeBinary),
+		ContentType:  firstNonEmpty(meta.ContentType, r.Header.Get("X-Upload-Content-Type")),
 		Metadata:     meta.Metadata,
 		Attrs:        *objectACLAttrs(attrs, q.Get("predefinedAcl"), meta.ACL),
 		Precondition: parsePrecondition(q),

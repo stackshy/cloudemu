@@ -40,7 +40,6 @@ package vcn
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -102,15 +101,17 @@ const maxPathSegments = 5
 // *providers/oci/vcn.Mock satisfies it; any driver that does not is served
 // 501 for every path this handler claims.
 type Extras interface {
+	netdriver.OCINetwork
+
 	Scope(id string) scope.Scope
 	ChangeCompartment(ctx context.Context, id, compartmentID string) error
 	Created(id string) string
 	Defaults(vcnID string) netdriver.OCIDefaultResources
 	SetTags(id string, tags map[string]string) error
+	SetVCNDefinedTags(id string, tags map[string]map[string]string) error
 
 	VCNCIDRs(vcnID string) []string
 	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
-	AddVCNCIDRs(ctx context.Context, vcnID string, cidrs []string) error
 	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
 
 	ReplaceRoutes(ctx context.Context, routeTableID string, routes []netdriver.Route) error
@@ -132,13 +133,11 @@ type Extras interface {
 	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]netdriver.OCILocalPeeringGateway, error)
 	ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error
 
-	DescribeVNICs(ctx context.Context, ids []string) ([]netdriver.OCIVNIC, error)
 	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*netdriver.OCIVNIC, error)
 	VNICsInNSG(ctx context.Context, nsgID string) ([]netdriver.OCIVNIC, error)
 
 	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*netdriver.OCIPrivateIP, error)
 	DeletePrivateIP(ctx context.Context, id string) error
-	DescribePrivateIPs(ctx context.Context, ids []string) ([]netdriver.OCIPrivateIP, error)
 	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*netdriver.OCIPrivateIP, error)
 }
 
@@ -334,11 +333,6 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	if err := h.extras.ChangeCompartment(r.Context(), id, req.CompartmentID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -382,36 +376,9 @@ func parsePath(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// paginate applies OCI's limit and opaque page cursor, stamping the cursor for
-// the next page. The cursor is the offset the next page starts at. A cursor
-// this handler never issued is a 400, not a silent restart from page one, so
-// a client holding a corrupted cursor cannot loop forever.
+// paginate applies OCI's limit and page cursor to a listing.
 func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
-	start := 0
-
-	if token := ocirest.Page(r); token != "" {
-		n, err := strconv.Atoi(token)
-		if err != nil || n < 0 {
-			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-				"page "+strconv.Quote(token)+" is not a page token this listing issued"))
-
-			return nil, false
-		}
-
-		start = n
-	}
-
-	// items[:0] rather than nil: an empty page is [] on the wire, not null.
-	if start >= len(items) {
-		return items[:0], true
-	}
-
-	end := min(start+ocirest.Limit(r), len(items))
-	if end < len(items) {
-		ocirest.SetNextPage(w, strconv.Itoa(end))
-	}
-
-	return items[start:end], true
+	return ocirest.Paginate(w, r, items, "is not a page token this listing issued")
 }
 
 // methodNotAllowed is the response for a verb a collection does not serve.

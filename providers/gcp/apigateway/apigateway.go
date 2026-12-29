@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
@@ -462,7 +463,7 @@ func (m *Mock) GetOperation(ctx context.Context, name string) (*agdriver.Operati
 // requireIDLocation validates the id and location present on every create.
 func requireIDLocation(cfg *agdriver.Config, idParam string) error {
 	if cfg.ID == "" {
-		return cerrors.New(cerrors.InvalidArgument, idParam+" is required")
+		return gcperr.Invalid(idParam + " is required")
 	}
 
 	if cfg.Location == "" {

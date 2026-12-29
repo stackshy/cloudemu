@@ -247,7 +247,10 @@ func TestSDKDNSSECPatchMergesAndUpdateReplaces(t *testing.T) {
 }
 
 // plainDNS hides the GCP extras, like a wrapper that does not forward them.
-type plainDNS struct{ dnsdriver.DNS }
+type plainDNS struct {
+	dnsdriver.DNS
+	dnsdriver.GCPZones
+}
 
 // TestWrappedDriverRejectedChangeKeepsRecords runs the handler on a provider
 // with the chaos engine in its chain: a change with a bad addition is refused
@@ -293,7 +296,7 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 // keeps its records.
 func TestPlainDriverChangeNotImplemented(t *testing.T) {
 	d := cloudemu.NewGCP(config.WithGCPProjects(testProject)).CloudDNS
-	base := newRawDNS(t, plainDNS{d})
+	base := newRawDNS(t, plainDNS{DNS: d, GCPZones: d})
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 
 	zones, err := d.ListZones(context.Background(), scope.Scope{})

@@ -89,6 +89,10 @@ func (m *Mock) ListInstances(_ context.Context, parent string) ([]driver.Instanc
 //
 //cloudemu:operation lro
 func (m *Mock) UpdateInstance(_ context.Context, name string, patch *driver.InstancePatch) (*driver.Instance, error) {
+	if err := checkShares(patch.FileShares); err != nil {
+		return nil, err
+	}
+
 	return m.change(name, func(inst *driver.Instance) error {
 		if patch.SetDescription {
 			inst.Description = patch.Description
@@ -177,7 +181,20 @@ func (m *Mock) instance(name string) (*driver.Instance, error) {
 }
 
 func checkConfig(cfg *driver.InstanceConfig) error {
-	if parent, id, ok := strings.Cut(cfg.Name, instancesPath); !ok || parent == "" || id == "" {
+	parent, id, ok := strings.Cut(cfg.Name, instancesPath)
+	if ok && id == "" {
+		return cerrors.New(cerrors.InvalidArgument, "instanceId query parameter is required")
+	}
+
+	if err := checkShares(cfg.FileShares); err != nil {
+		return err
+	}
+
+	if err := checkNetworks(cfg.Networks); err != nil {
+		return err
+	}
+
+	if !ok || parent == "" {
 		return cerrors.Newf(cerrors.InvalidArgument, "instance name %q is not projects/{p}/locations/{l}/instances/{i}", cfg.Name)
 	}
 

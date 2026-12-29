@@ -270,6 +270,19 @@ func (a *API) DescribeTable(ctx context.Context, name string) (*driver.TableConf
 		func(ctx context.Context) (*driver.TableConfig, error) { return a.Mock.DescribeTable(ctx, name) })
 }
 
+func (a *API) FindOCITables(ctx context.Context, filter driver.OCITableFilter) ([]driver.OCITable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindOCITables(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FindOCITables", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.OCITable, error) { return a.Mock.FindOCITables(ctx, filter) })
+}
+
 func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

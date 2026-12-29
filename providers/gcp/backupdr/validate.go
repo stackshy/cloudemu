@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
 )
 
@@ -105,6 +106,10 @@ var mutableFields = map[string]bool{
 // validateCreate checks a create request: the vault id and the required
 // retention duration, plus every optional enum/timestamp the caller supplied.
 func validateCreate(cfg *bdrdriver.BackupVaultConfig) error {
+	if cfg.ID == "" {
+		return gcperr.MissingID("backupVaults")
+	}
+
 	if cfg.Location == "" || cfg.Location == anyLocation {
 		return cerrors.New(cerrors.InvalidArgument, "a concrete location is required")
 	}

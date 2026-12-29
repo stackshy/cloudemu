@@ -42,6 +42,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 GCPFunctions is an optional capability only GCP Cloud Functions has: the
 
 - `BumpGen1Metadata`: BumpGen1Metadata is the last step of a 1st gen update: it merges meta
+- `CheckGen1Name`: CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API
 - `CreateGen2Function`: CreateGen2Function deploys fn and the Cloud Run service behind it. Source
 - `DeleteGen1Metadata`: DeleteGen1Metadata is the last step of a 1st gen delete. A function
 - `DeleteGen2Function`: DeleteGen2Function removes a function and its Cloud Run service, and
@@ -50,6 +51,7 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 - `ListGen1Metadata`: ListGen1Metadata returns the stored metadata, ordered by name.
 - `ListGen2Functions`: ListGen2Functions returns every 2nd gen function, ordered by name.
 - `ListRuntimes`: ListRuntimes lists the language runtimes of both generations.
+- `NewGen1Function`: NewGen1Function fills in the memory and the timeout of a new 1st gen
 - `PutGen1Metadata`: PutGen1Metadata is the last step of a 1st gen create. It fills in what the
 - `UpdateGen2Function`: UpdateGen2Function merges fn into the function under mask and redeploys
 - `ValidateGen1Function`: ValidateGen1Function applies the rules of a 1st gen create to the runtime

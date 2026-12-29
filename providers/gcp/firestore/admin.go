@@ -50,6 +50,10 @@ func (m *Mock) CreateFirestoreDatabase(_ context.Context, db driver.FirestoreDat
 		return nil, cerrors.New(cerrors.InvalidArgument, "databaseId is required")
 	}
 
+	if err := fillDatabase(&db); err != nil {
+		return nil, err
+	}
+
 	now := m.opts.Clock.Now().UTC()
 	db.UID, db.Etag, db.CreateTime, db.UpdateTime = idgen.UUID(), newEtag(), now, now
 	db.VersionRetention, db.EarliestVersion = 0, time.Time{}
@@ -133,6 +137,10 @@ func under[V any](s *memstore.Store[V], prefix string) []V {
 func (m *Mock) UpdateFirestoreDatabase(
 	_ context.Context, project, database string, u driver.FirestoreDatabaseUpdate,
 ) (*driver.FirestoreDatabase, error) {
+	if err := checkDatabaseUpdate(&u); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -201,6 +209,10 @@ func (m *Mock) DeleteFirestoreDatabase(_ context.Context, project, database, eta
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: the index is a value like every other driver input.
 func (m *Mock) CreateFirestoreIndex(_ context.Context, index driver.FirestoreIndex) (*driver.FirestoreIndex, error) {
+	if err := fillIndex(&index); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -306,6 +318,11 @@ func (m *Mock) ListFirestoreFields(_ context.Context, project, database, collect
 func (m *Mock) UpdateFirestoreField(
 	_ context.Context, ref driver.FirestoreFieldRef, u driver.FirestoreFieldUpdate,
 ) (*driver.FirestoreField, error) {
+	indexes := copyFieldIndexes(u.Indexes)
+	if err := fillFieldIndexes(indexes); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -321,7 +338,7 @@ func (m *Mock) UpdateFirestoreField(
 	if u.SetIndexConfig {
 		f.HasIndexConfig, f.Indexes = !u.ClearIndexConfig, nil
 		if f.HasIndexConfig {
-			f.Indexes = copyFieldIndexes(u.Indexes)
+			f.Indexes = indexes
 		}
 	}
 
@@ -332,6 +349,29 @@ func (m *Mock) UpdateFirestoreField(
 	m.admin.fields.Set(ref.Name(), f)
 
 	return copyField(f), nil
+}
+
+// StartFirestoreTransfer implements driver.FirestoreAdmin.
+//
+//nolint:gocritic // hugeParam: the transfer is a value like every other driver input.
+func (m *Mock) StartFirestoreTransfer(_ context.Context, t driver.FirestoreTransfer) (bucket, prefix string, err error) {
+	if !m.DatabaseExists(t.Project, t.Database) {
+		return "", "", databaseNotFound(t.Database)
+	}
+
+	rest, ok := strings.CutPrefix(t.URI, "gs://")
+	bucket, prefix, _ = strings.Cut(rest, "/")
+
+	if !ok || bucket == "" {
+		field := "outputUriPrefix"
+		if t.Import {
+			field = "inputUriPrefix"
+		}
+
+		return "", "", cerrors.Newf(cerrors.InvalidArgument, "%s must be of the form gs://BUCKET_NAME[/PATH]", field)
+	}
+
+	return bucket, strings.TrimSuffix(prefix, "/"), nil
 }
 
 // FinishFirestoreTransfer implements driver.FirestoreAdmin.

@@ -36,7 +36,7 @@ func (h *Handler) serveSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	offset, ok := pageOffset(w, r)
+	offset, ok := ocirest.PageOffset(w, r, foreignPage)
 	if !ok {
 		return
 	}

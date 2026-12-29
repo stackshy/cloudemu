@@ -68,6 +68,11 @@ type CloudRun interface {
 	// ListTasks returns the tasks of the named execution.
 	ListTasks(ctx context.Context, executionName string) ([]Task, error)
 
+	// GetExecutionTask returns a task of the execution.
+	GetExecutionTask(ctx context.Context, execution, name string) (*Task, error)
+	// FindServiceByHost returns the service whose URL has that host.
+	FindServiceByHost(ctx context.Context, host string) (*Service, error)
+
 	// GetTask returns a task by name (bare task id {execution}-{index} or a
 	// fully qualified …/tasks/{id} resource name).
 	GetTask(ctx context.Context, name string) (*Task, error)

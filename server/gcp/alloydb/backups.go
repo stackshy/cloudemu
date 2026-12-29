@@ -79,11 +79,6 @@ func (h *Handler) getBackup(w http.ResponseWriter, r *http.Request, p *alloyPath
 		return
 	}
 
-	if len(snaps) == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "backup "+p.backupID+" not found")
-		return
-	}
-
 	writeJSON(w, http.StatusOK, toWireBackup(&snaps[0], defaultBackupType))
 }
 

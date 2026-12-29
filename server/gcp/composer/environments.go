@@ -80,16 +80,10 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	id := environmentIDFromName(raw.Name)
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "environment.name is required and must end in the environment id"))
-		return
-	}
-
 	cfg := cdriver.CreateEnvironmentConfig{
 		Project:       rt.project,
 		Location:      rt.location,
-		EnvironmentID: id,
+		EnvironmentID: environmentIDFromName(raw.Name),
 		Labels:        raw.Labels,
 		Config:        fromWireConfig(typed.Config, raw.Config),
 	}

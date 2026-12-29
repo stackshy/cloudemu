@@ -29,11 +29,6 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	id := createID(r, bodyName)
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, instanceIDParam+" is required"))
-		return
-	}
-
 	res, op, err := h.db.CreateInstance(r.Context(), &dfdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})

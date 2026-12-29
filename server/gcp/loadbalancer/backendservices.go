@@ -6,7 +6,6 @@ package loadbalancer
 // rest round-trip. Cloud Armor policies are attached with their own verbs.
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
@@ -17,8 +16,8 @@ import (
 
 const (
 	bsExtraTag          = "cloudemu:gcpBsExtra"
-	bsSecurityPolicyTag = "cloudemu:gcpBsSecurityPolicy"
-	bsEdgePolicyTag     = "cloudemu:gcpBsEdgeSecurityPolicy"
+	bsSecurityPolicyTag = lbdriver.GCPServiceSecurityPolicyTag
+	bsEdgePolicyTag     = lbdriver.GCPServiceEdgePolicyTag
 
 	actionSetSecurityPolicy = "setSecurityPolicy"
 
@@ -202,7 +201,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 
 	mergeBackendServiceExtras(tags, raw)
 	keepStoredSecrets(tags, tg.Tags)
-	bumpGeneration(tags, bsGenerationTag)
+	lbdriver.BumpGCPGeneration(tags, bsGenerationTag)
 
 	tg.Tags, tg.Protocol, tg.Port = tags, req.Protocol, req.Port
 
@@ -233,7 +232,7 @@ func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request
 		tag, wantType = bsEdgePolicyTag, "CLOUD_ARMOR_EDGE"
 	}
 
-	if err := h.requireSecurityPolicy(r.Context(), rp, req.SecurityPolicy, wantType); err != nil {
+	if err := h.gce.CheckGCPSecurityPolicy(r.Context(), scopeKeyOf(rp), req.SecurityPolicy, wantType); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -245,7 +244,7 @@ func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request
 			tg.Tags[tag] = req.SecurityPolicy
 		}
 
-		bumpGeneration(tg.Tags, bsGenerationTag)
+		lbdriver.BumpGCPGeneration(tg.Tags, bsGenerationTag)
 	})
 	if err != nil {
 		writeBackendServiceErr(w, rp, err)
@@ -253,30 +252,6 @@ func (h *Handler) setBackendServicePolicy(w http.ResponseWriter, r *http.Request
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) requireSecurityPolicy(ctx context.Context, rp gcprest.ResourcePath, ref, wantType string) error {
-	store, ok := h.gcpStore()
-	if !ok || ref == "" {
-		return nil
-	}
-
-	res, err := store.GetGCPResource(ctx, resourceSecurityPolicies, scopeKeyOf(rp), lastPathSegment(ref))
-	if cerrors.IsNotFound(err) || (err == nil && !refInProject(ref, rp.Project)) {
-		return invalidRefErr(fieldSecurityPolicy, ref, "security_policy")
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if typ, _ := res.Body["type"].(string); typ != wantType {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.securityPolicy': '%s'. The security policy must be of type %s.", ref, wantType)
-	}
-
-	return nil
 }
 
 // writeBackendServiceErr reports a missing backend service by its client-facing

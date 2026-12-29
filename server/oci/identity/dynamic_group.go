@@ -2,9 +2,7 @@ package identity
 
 import (
 	"net/http"
-	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -31,15 +29,6 @@ func (h *Handler) routeDynamicGroup(w http.ResponseWriter, r *http.Request, id s
 func (h *Handler) createDynamicGroup(w http.ResponseWriter, r *http.Request) {
 	var body createDynamicGroupBody
 	if !ocirest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if !requireBodyCompartment(w, r, body.CompartmentID) {
-		return
-	}
-
-	if strings.TrimSpace(body.MatchingRule) == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "matchingRule is required"))
 		return
 	}
 

@@ -250,6 +250,10 @@ func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body j
 	m.netMu.Lock()
 	defer m.netMu.Unlock()
 
+	if key.Collection == driver.GCPColRouters {
+		fillNATTimeouts(obj)
+	}
+
 	obj[fieldCreated] = m.nowStamp()
 
 	if prior, ok := m.netResources.Get(netStoreKey(key)); ok {
@@ -573,10 +577,26 @@ func (m *Mock) netUser(path, self string) string {
 
 // GCPNetworkUser returns a resource that refers to the network at networkPath.
 func (m *Mock) GCPNetworkUser(_ context.Context, networkPath string) string {
-	m.netMu.Lock()
-	defer m.netMu.Unlock()
+	project := segmentAfter(networkPath, "projects")
+	name := lastSegment(networkPath)
 
-	return m.netUser(networkPath, "")
+	if name == "" {
+		return "" // the GCP API did not name the network
+	}
+
+	if user := m.routeUser(project, name); user != "" {
+		return user
+	}
+
+	m.netMu.Lock()
+	user := m.netUser(networkPath, "")
+	m.netMu.Unlock()
+
+	if user != "" {
+		return user
+	}
+
+	return m.peeringRangeUser(project, name)
 }
 
 // refers reports whether any string below v is path.

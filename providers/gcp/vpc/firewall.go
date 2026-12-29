@@ -33,8 +33,8 @@ func firewallNotFound(name string) error {
 //
 //cloudemu:operation compute
 func (m *Mock) InsertGCPFirewall(ctx context.Context, cfg *driver.GCPFirewallConfig) (*driver.GCPFirewall, error) {
-	if cfg.Name == "" {
-		return nil, requiredField("resource.name")
+	if err := checkNewName(cfg.Name); err != nil {
+		return nil, err
 	}
 
 	project := m.project(ctx)

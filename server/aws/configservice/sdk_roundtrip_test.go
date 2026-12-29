@@ -705,3 +705,29 @@ func TestSDKRetentionRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected retention: %+v", got.RetentionConfigurations)
 	}
 }
+
+// TestSDKSelectResourceConfigWhereAnd: a second condition narrows the rows.
+func TestSDKSelectResourceConfigWhereAnd(t *testing.T) {
+	ctx := context.Background()
+	c := newConfigClient(t)
+
+	for _, id := range []string{"b1", "b2"} {
+		if _, err := c.PutResourceConfig(ctx, &cfgsdk.PutResourceConfigInput{
+			ResourceType: aws.String("MyCo::App::Thing"), ResourceId: aws.String(id), SchemaVersionId: aws.String("1"),
+			Configuration: aws.String(`{"owner":"` + id + `"}`),
+		}); err != nil {
+			t.Fatalf("PutResourceConfig: %v", err)
+		}
+	}
+
+	out, err := c.SelectResourceConfig(ctx, &cfgsdk.SelectResourceConfigInput{
+		Expression: aws.String("SELECT resourceId WHERE resourceType = 'MyCo::App::Thing' AND configuration.owner = 'b2'"),
+	})
+	if err != nil {
+		t.Fatalf("SelectResourceConfig: %v", err)
+	}
+
+	if len(out.Results) != 1 || !strings.Contains(out.Results[0], `"b2"`) {
+		t.Errorf("results = %v, want only b2", out.Results)
+	}
+}

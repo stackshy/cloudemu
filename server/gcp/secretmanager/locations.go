@@ -51,6 +51,18 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
+	if rt.id != "" {
+		l, err := h.gcp.GetSecretLocation(r.Context(), rt.id)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, toLocationJSON(rt.project, *l))
+
+		return
+	}
+
 	locations, err := h.gcp.ListSecretLocations(r.Context())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -62,11 +74,6 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		all = append(all, toLocationJSON(rt.project, l))
 	}
 
-	if rt.id != "" {
-		writeLocation(w, all, rt.id)
-		return
-	}
-
 	page, err := pagination.KeyedPage(all,
 		func(v locationJSON) []string { return []string{v.LocationID} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
@@ -76,17 +83,6 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, listLocationsResponse{Locations: page.Items, NextPageToken: page.NextPageToken})
-}
-
-func writeLocation(w http.ResponseWriter, all []locationJSON, id string) {
-	for _, l := range all {
-		if l.LocationID == id {
-			gcprest.WriteJSON(w, http.StatusOK, l)
-			return
-		}
-	}
-
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "location "+id+" not found"))
 }
 
 func toLocationJSON(project string, l secretsdriver.GCPLocation) locationJSON {

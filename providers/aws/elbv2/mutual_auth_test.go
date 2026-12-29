@@ -28,9 +28,11 @@ func TestListenerMutualAuthentication(t *testing.T) {
 	requireNoError(t, err)
 
 	lb := createTestLB(m)
+	port := 443
 
 	create := func(proto string, ma *driver.MutualAuth) error {
-		cfg := driver.ListenerConfig{LBARN: lb.ARN, Protocol: proto, Port: 443, MutualAuth: ma}
+		port++ // a port has one listener
+		cfg := driver.ListenerConfig{LBARN: lb.ARN, Protocol: proto, Port: port, MutualAuth: ma}
 		if proto == "HTTPS" {
 			cfg.Certificates = testCerts
 		} else {

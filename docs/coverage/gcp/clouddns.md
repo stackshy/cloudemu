@@ -38,9 +38,11 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 - `DeletePolicy`: DeletePolicy fails while the policy is still attached to a network.
 - `DeleteResponsePolicy`: DeleteResponsePolicy fails while the policy has rules or networks.
 - `DeleteResponsePolicyRule`
+- `GetDNSKey`: GetDNSKey returns one of the keys of ListDNSKeys.
 - `GetPolicy`
 - `GetResponsePolicy`
 - `GetResponsePolicyRule`
+- `GetZoneChange`: GetZoneChange returns one of the changes of ListChanges.
 - `GetZoneOperation`
 - `ListChanges`: ListChanges returns the zone's changes, oldest first.
 - `ListDNSKeys`: ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or
@@ -53,6 +55,13 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 - `UpdateResponsePolicy`
 - `UpdateResponsePolicyRule`
 - `ValidateRecordSet`: ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata
+
+### GCPZones
+
+GCPZones is the optional capability behind the names and ids of Cloud DNS
+
+- `CheckNewZone`: CheckNewZone checks the fields of a new managed zone.
+- `FindZoneID`: FindZoneID returns the id of the zone with that name or numeric id.
 
 ### RecordChangeBatcher
 

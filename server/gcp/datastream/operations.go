@@ -32,11 +32,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
 	col.seedState(fields)
 
 	res, op, err := col.create(r.Context(), &dsdriver.Config{

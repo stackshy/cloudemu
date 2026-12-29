@@ -4,6 +4,7 @@ resource "oci_identity_compartment" "c" {
   description    = "CloudEmu Terraform lifecycle"
   enable_delete  = true
   freeform_tags  = { env = var.tag_value }
+  defined_tags   = { "Operations.CostCenter" = var.tag_value }
 }
 
 resource "oci_core_vcn" "vcn" {
@@ -11,6 +12,7 @@ resource "oci_core_vcn" "vcn" {
   cidr_blocks    = ["10.60.0.0/16"]
   display_name   = "cloudemu-tf-vcn"
   freeform_tags  = { env = var.tag_value }
+  defined_tags   = { "Operations.CostCenter" = var.tag_value }
 }
 
 resource "oci_core_subnet" "subnet" {

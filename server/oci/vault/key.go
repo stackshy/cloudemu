@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -105,38 +104,17 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validKeyRequest(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.KeyShape == nil {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyShape is required"))
-		return
-	}
-
 	info, err := h.extras.CreateKey(r.Context(), &secretsdriver.OCIKeySpec{
 		CompartmentID:  req.CompartmentID,
 		VaultID:        h.keyVaultID(r),
 		DisplayName:    deref(req.DisplayName),
-		Shape:          toProviderShape(*req.KeyShape),
+		Shape:          deref(toProviderShape(req.KeyShape)),
 		ProtectionMode: req.ProtectionMode,
+		Unsupported:    req.unsupported(),
 		FreeformTags:   req.FreeformTags,
 	})
 
 	h.writeKey(w, r, info, err)
-}
-
-// validKeyRequest refuses the key inputs CloudEmu does not model.
-func validKeyRequest(w http.ResponseWriter, r *http.Request, req *keyRequest) bool {
-	return rejectDefinedTags(w, r, req.DefinedTags) &&
-		rejectUnmodelled(w, r, "autoKeyRotationDetails", req.AutoKeyRotationDetails != nil) &&
-		rejectUnmodelled(w, r, "externalKeyReference", req.ExternalKeyReference != nil) &&
-		rejectUnmodelled(w, r, "desiredState", req.DesiredState != "")
 }
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
@@ -172,20 +150,12 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	if !validKeyRequest(w, r, &req) {
-		return
-	}
-
-	if req.KeyShape != nil {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "keyShape cannot be changed after a key is created"))
-
-		return
-	}
-
 	info, err := h.extras.UpdateKey(r.Context(), id, secretsdriver.OCIVaultUpdate{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
 		IfMatch:      ifMatch(r),
+		KeyShape:     toProviderShape(req.KeyShape),
+		Unsupported:  req.unsupported(),
 	})
 
 	h.writeKey(w, r, info, err)
@@ -343,8 +313,12 @@ func endpointLabelOf(host, domain string) (string, bool) {
 	return "", false
 }
 
-func toProviderShape(shape keyShape) secretsdriver.OCIKeyShape {
-	return secretsdriver.OCIKeyShape{
+func toProviderShape(shape *keyShape) *secretsdriver.OCIKeyShape {
+	if shape == nil {
+		return nil
+	}
+
+	return &secretsdriver.OCIKeyShape{
 		Algorithm: shape.Algorithm,
 		Length:    shape.Length,
 		CurveID:   shape.CurveID,
@@ -382,4 +356,14 @@ func toKeyVersionResponse(info *secretsdriver.OCIKeyVersionInfo) keyVersionRespo
 		TimeCreated:    info.TimeCreated,
 		TimeOfDeletion: info.TimeOfDeletion,
 	}
+}
+
+// unsupported names the fields of the request that CloudEmu does not model.
+func (req *keyRequest) unsupported() []string {
+	return given(
+		field{fieldDefinedTags, len(req.DefinedTags) > 0},
+		field{"autoKeyRotationDetails", req.AutoKeyRotationDetails != nil},
+		field{"externalKeyReference", req.ExternalKeyReference != nil},
+		field{"desiredState", req.DesiredState != ""},
+	)
 }

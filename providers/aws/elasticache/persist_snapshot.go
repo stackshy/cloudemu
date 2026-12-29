@@ -240,7 +240,7 @@ func (m *Mock) reconcileCache(ctx context.Context, name string) error {
 	}
 
 	info := cd.info
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, info.PrimaryKey); err != nil {
 		return err
 	}
 

@@ -199,16 +199,10 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 
 // bucketCreated returns the bucket's creation time.
 func (h *Handler) bucketCreated(ctx context.Context, name string) string {
-	buckets, err := h.bucket.ListBuckets(ctx)
+	b, err := h.ext.GetBucketGCS(ctx, name)
 	if err != nil {
 		return ""
 	}
 
-	for _, b := range buckets {
-		if b.Name == name {
-			return b.CreatedAt
-		}
-	}
-
-	return ""
+	return b.CreatedAt
 }

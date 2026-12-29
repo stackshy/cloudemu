@@ -97,6 +97,10 @@ type engineSelection struct {
 	storage    string
 	storageDir string // root dir for --storage=localfs; empty picks a temp dir
 
+	// host is the --host of the server. The embedded Postgres and Redis listen
+	// there too, so a container can publish their ports.
+	host string
+
 	// euid reports the process's effective uid; nil uses os.Geteuid. Tests set
 	// it to force the root and non-root paths on any host.
 	euid func() int
@@ -174,11 +178,11 @@ func (s *engineSelection) buildEngineOptions(dockerAvailable func() bool) ([]con
 
 	// A zero-value selection field means "off" (in-memory): the flag path always
 	// resolves to "off", but a directly-constructed selection may leave it empty.
-	if err := addErr(databaseOption(orOff(s.db), dockerAvailable, s.runningAsRoot())); err != nil {
+	if err := addErr(databaseOption(orOff(s.db), s.host, dockerAvailable, s.runningAsRoot())); err != nil {
 		return nil, nil, err
 	}
 
-	add(cacheOption(orOff(s.cache)))
+	add(cacheOption(orOff(s.cache), s.host))
 	add(functionsOption(orOff(s.functions)))
 
 	if err := addErr(computeOption(orOff(s.compute), dockerAvailable)); err != nil {
@@ -200,7 +204,7 @@ func (s *engineSelection) buildEngineOptions(dockerAvailable func() bool) ([]con
 // need Docker; without it they degrade to in-memory. The embedded Postgres engine
 // cannot run as root: asRoot degrades postgres to in-memory and narrows both to
 // MySQL only.
-func databaseOption(v string, dockerAvailable func() bool, asRoot bool) (config.Option, engineMode, error) {
+func databaseOption(v, host string, dockerAvailable func() bool, asRoot bool) (config.Option, engineMode, error) {
 	switch v {
 	case engineOff:
 		return nil, engineMode{capDB, modeOff, ""}, nil
@@ -209,7 +213,7 @@ func databaseOption(v string, dockerAvailable func() bool, asRoot bool) (config.
 			return nil, engineMode{capDB, modeMemory, reasonPostgresRoot}, nil
 		}
 
-		return config.WithDatabaseEngine(realpostgres.New(defaultEnginePort)),
+		return config.WithDatabaseEngine(realpostgres.NewOn(host, defaultEnginePort)),
 			engineMode{capDB, modeReal, "embedded postgres"}, nil
 	case dbMySQL:
 		if !dockerAvailable() {
@@ -237,7 +241,7 @@ func databaseOption(v string, dockerAvailable func() bool, asRoot bool) (config.
 			return config.WithDatabaseEngine(eng), engineMode{capDB, modeReal, detailMySQLOnlyRoot}, nil
 		}
 
-		pg, my := realpostgres.New(defaultEnginePort), dockermysql.New(defaultEnginePort)
+		pg, my := realpostgres.NewOn(host, defaultEnginePort), dockermysql.New(defaultEnginePort)
 		eng := closableDB{
 			DatabaseEngine: dbengine.NewMultiEngine(
 				dbengine.FamilyEngine{Match: dbengine.IsMySQLFamily, Engine: my},
@@ -254,9 +258,9 @@ func databaseOption(v string, dockerAvailable func() bool, asRoot bool) (config.
 
 // cacheOption builds the cache-engine option. Only redis is backed (miniredis,
 // no Docker); any other non-off value leaves the cache in-memory.
-func cacheOption(v string) (config.Option, engineMode) {
+func cacheOption(v, host string) (config.Option, engineMode) {
 	if v == cacheRedis {
-		return config.WithCacheEngine(realredis.New()), engineMode{capCache, modeReal, "miniredis"}
+		return config.WithCacheEngine(realredis.NewOn(host)), engineMode{capCache, modeReal, "miniredis"}
 	}
 
 	return nil, engineMode{capCache, modeOff, ""}

@@ -2,23 +2,10 @@ package notifications
 
 import (
 	"net/http"
-	"net/url"
-	"sort"
-	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
-)
-
-// Sort keys ListTopics accepts.
-const (
-	sortByTimeCreated    = "TIMECREATED"
-	sortByLifecycleState = "LIFECYCLESTATE"
-
-	sortOrderAsc  = "ASC"
-	sortOrderDesc = "DESC"
 )
 
 // serveTopics routes the topic collection, a single topic, its message
@@ -69,12 +56,7 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	info, err := h.notif.CreateTopic(r.Context(), notifdriver.TopicConfig{
+	info, err := h.extras.CreateOCITopic(r.Context(), notifdriver.TopicConfig{
 		Name:        req.Name,
 		DisplayName: req.Description,
 		Tags:        req.FreeformTags,
@@ -114,30 +96,25 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, ok := sortSpec(w, r)
-	if !ok {
-		return
-	}
+	query := r.URL.Query()
 
-	infos, err := h.notif.ListTopics(r.Context(), scope.Scope{Compartment: compartmentID})
+	infos, err := h.extras.FindOCITopics(r.Context(), notifdriver.OCITopicFilter{
+		CompartmentID:  compartmentID,
+		ID:             query.Get("id"),
+		Name:           query.Get("name"),
+		LifecycleState: query.Get("lifecycleState"),
+		SortBy:         query.Get("sortBy"),
+		SortOrder:      query.Get("sortOrder"),
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	query := r.URL.Query()
 	out := make([]topicResponse, 0, len(infos))
-
 	for i := range infos {
-		topic := h.topicWire(r, &infos[i])
-		if !topicMatches(&topic, query) {
-			continue
-		}
-
-		out = append(out, topic)
+		out = append(out, h.topicWire(r, &infos[i]))
 	}
-
-	sortTopics(out, order)
 
 	page, ok := paginate(w, r, out)
 	if !ok {
@@ -191,15 +168,7 @@ func (h *Handler) changeTopicCompartment(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if _, err := h.extras.UpdateTopicIfMatch(r.Context(), notifdriver.TopicConfig{
-		Name:  id,
-		Scope: scope.Scope{Compartment: req.CompartmentID},
-	}, ifMatch(r)); err != nil {
+	if _, err := h.extras.ChangeOCITopicCompartment(r.Context(), id, req.CompartmentID, ifMatch(r)); err != nil {
 		writeError(w, r, err)
 		return
 	}
@@ -240,96 +209,7 @@ func (h *Handler) topicWire(r *http.Request, info *notifdriver.TopicInfo) topicR
 	return out
 }
 
-// topicMatches applies ONS's id, name and lifecycleState narrowing.
-func topicMatches(topic *topicResponse, query url.Values) bool {
-	if id := query.Get("id"); id != "" && topic.TopicID != id {
-		return false
-	}
-
-	if name := query.Get("name"); name != "" && topic.Name != name {
-		return false
-	}
-
-	if state := query.Get("lifecycleState"); state != "" && topic.LifecycleState != state {
-		return false
-	}
-
-	return true
-}
-
-// sortSpec reads ONS's sortBy and sortOrder, refusing a key this handler does
-// not order on rather than returning an arbitrary order under its name.
-func sortSpec(w http.ResponseWriter, r *http.Request) (order [2]string, ok bool) {
-	query := r.URL.Query()
-	by, dir := query.Get("sortBy"), query.Get("sortOrder")
-
-	if by != "" && by != sortByTimeCreated && by != sortByLifecycleState {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortBy must be "+sortByTimeCreated+" or "+sortByLifecycleState))
-
-		return order, false
-	}
-
-	if dir != "" && dir != sortOrderAsc && dir != sortOrderDesc {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "sortOrder must be "+sortOrderAsc+" or "+sortOrderDesc))
-
-		return order, false
-	}
-
-	return [2]string{by, dir}, true
-}
-
-// sortTopics applies the caller's sortBy and sortOrder to a listing.
-func sortTopics(topics []topicResponse, order [2]string) {
-	if order[0] == "" && order[1] == "" {
-		return
-	}
-
-	less := func(i, j int) bool { return topics[i].TimeCreated < topics[j].TimeCreated }
-	if order[0] == sortByLifecycleState {
-		less = func(i, j int) bool { return topics[i].LifecycleState < topics[j].LifecycleState }
-	}
-
-	sort.SliceStable(topics, less)
-
-	if order[1] == sortOrderDesc {
-		reverse(topics)
-	}
-}
-
-func reverse[T any](items []T) {
-	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-		items[i], items[j] = items[j], items[i]
-	}
-}
-
-// paginate applies OCI's limit and opaque page cursor, stamping the cursor for
-// the next page. The cursor is the offset the next page starts at. A cursor
-// this handler never issued is a 400, not a silent restart from page one, so
-// a client holding a corrupted cursor cannot loop forever.
+// paginate applies OCI's limit and page cursor to a listing.
 func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
-	start := 0
-
-	if token := ocirest.Page(r); token != "" {
-		n, err := strconv.Atoi(token)
-		if err != nil || n < 0 {
-			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-				"page "+strconv.Quote(token)+" is not a page token this listing issued"))
-
-			return nil, false
-		}
-
-		start = n
-	}
-
-	// items[:0] rather than nil: an empty page is [] on the wire, not null.
-	if start >= len(items) {
-		return items[:0], true
-	}
-
-	end := min(start+ocirest.Limit(r), len(items))
-	if end < len(items) {
-		ocirest.SetNextPage(w, strconv.Itoa(end))
-	}
-
-	return items[start:end], true
+	return ocirest.Paginate(w, r, items, "is not a page token this listing issued")
 }

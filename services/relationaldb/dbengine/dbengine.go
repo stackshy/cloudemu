@@ -67,6 +67,10 @@ func Provision(ctx context.Context, engine config.DatabaseEngine, inst *rdsdrive
 		Username:   cfg.MasterUsername,
 		Password:   cfg.MasterUserPassword,
 	})
+	if cerrors.IsInvalidArgument(err) {
+		return err
+	}
+
 	if err != nil {
 		return cerrors.Newf(cerrors.Internal, "provision database engine: %v", err)
 	}

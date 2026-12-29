@@ -261,6 +261,19 @@ func (a *API) PostMetricData(ctx context.Context, compartmentID string, resource
 		func(ctx context.Context) error { return a.Mock.PostMetricData(ctx, compartmentID, resourceGroup, data) })
 }
 
+func (a *API) PostOCIMetricData(ctx context.Context, entries []driver.OCIMetricData) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PostOCIMetricData(ctx, entries)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "PostOCIMetricData", CanFail: true},
+		func() map[string]any { return map[string]any{"entries": entries} },
+		func(ctx context.Context) error { return a.Mock.PostOCIMetricData(ctx, entries) })
+}
+
 func (a *API) PostServiceMetricData(ctx context.Context, compartmentID string, data []driver.MetricDatum) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

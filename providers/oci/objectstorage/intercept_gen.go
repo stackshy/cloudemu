@@ -66,6 +66,34 @@ func (a *API) BucketDetails(ctx context.Context, name string) (*driver.OCIBucket
 		func(ctx context.Context) (*driver.OCIBucket, error) { return a.Mock.BucketDetails(ctx, name) })
 }
 
+func (a *API) CheckNamespace(ctx context.Context, namespace string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNamespace(ctx, namespace)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CheckNamespace", CanFail: true},
+		func() map[string]any { return map[string]any{"namespace": namespace} },
+		func(ctx context.Context) error { return a.Mock.CheckNamespace(ctx, namespace) })
+}
+
+func (a *API) CommitOCIUpload(ctx context.Context, bucket string, object string, uploadID string, parts []driver.UploadPart) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CommitOCIUpload(ctx, bucket, object, uploadID, parts)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CommitOCIUpload", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "uploadID": uploadID, "parts": parts}
+		},
+		func(ctx context.Context) error { return a.Mock.CommitOCIUpload(ctx, bucket, object, uploadID, parts) })
+}
+
 func (a *API) CompleteMultipartUpload(ctx context.Context, bucket string, key string, uploadID string, parts []driver.UploadPart) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -984,6 +1012,23 @@ func (a *API) UpdateRetentionRule(ctx context.Context, bucket string, ruleID str
 		func() map[string]any { return map[string]any{"bucket": bucket, "ruleID": ruleID, "spec": spec} },
 		func(ctx context.Context) (*driver.OCIRetentionRule, error) {
 			return a.Mock.UpdateRetentionRule(ctx, bucket, ruleID, spec)
+		})
+}
+
+func (a *API) UploadOCIPart(ctx context.Context, bucket string, object string, spec driver.OCIPartSpec, data []byte) (*driver.UploadPart, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UploadOCIPart(ctx, bucket, object, spec, data)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "UploadOCIPart", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "object": object, "spec": spec, "data": data}
+		},
+		func(ctx context.Context) (*driver.UploadPart, error) {
+			return a.Mock.UploadOCIPart(ctx, bucket, object, spec, data)
 		})
 }
 

@@ -142,7 +142,10 @@ func TestRouterAndRouteLookupsKeepTheirError(t *testing.T) {
 
 	runSteps(t, insertSteps(svc))
 
-	rules := []inject.Rule{{Operation: "GetGCPNetResource"}, {Operation: "ListGCPNetResources"}}
+	rules := []inject.Rule{
+		{Operation: "GetGCPNetResource"}, {Operation: "ListGCPNetResources"},
+		{Operation: "CheckNewRouterGCP"}, {Operation: "CheckNewRouteGCP"}, {Operation: "DeleteVPC"},
+	}
 	for _, r := range rules {
 		inj.Set(r, cerrors.New(cerrors.Throttled, "injected"), inject.Always{})
 	}

@@ -70,6 +70,10 @@ func notFound(kind, name string) error {
 
 // CreateKeyRing creates ref's key ring.
 func (m *Mock) CreateKeyRing(_ context.Context, ref *driver.GCPKeyRef) (driver.GCPKeyRing, error) {
+	if err := checkID("keyRingId", ref.KeyRing); err != nil {
+		return driver.GCPKeyRing{}, err
+	}
+
 	kr := driver.GCPKeyRing{Name: ref.RingName(), CreateTime: m.clock.Now()}
 	if !m.keyRings.SetIfAbsent(kr.Name, kr) {
 		return driver.GCPKeyRing{}, cerrors.Newf(cerrors.AlreadyExists, "KeyRing %s already exists", kr.Name)
@@ -133,6 +137,11 @@ func (m *Mock) withPrimary(in *cryptoKey) driver.GCPCryptoKey {
 // SkipInitialVersion or ImportOnly is set, version 1 is created ENABLED (and
 // made primary for ENCRYPT_DECRYPT), matching real Cloud KMS.
 func (m *Mock) CreateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, cfg *driver.GCPKeyConfig) (driver.GCPCryptoKey, error) {
+	cfg, err := resolveKeyConfig(cfg)
+	if err != nil {
+		return driver.GCPCryptoKey{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -224,6 +233,10 @@ func (m *Mock) ListCryptoKeys(_ context.Context, ref *driver.GCPKeyRef) ([]drive
 
 // UpdateCryptoKey applies p to ref's crypto key.
 func (m *Mock) UpdateCryptoKey(_ context.Context, ref *driver.GCPKeyRef, p *driver.GCPKeyPatch) (driver.GCPCryptoKey, error) {
+	if err := checkKeyPatch(p); err != nil {
+		return driver.GCPCryptoKey{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -193,6 +193,7 @@ type versionSnapshot struct {
 	ETag         string            `json:"etag,omitempty"`
 	LastModified string            `json:"lastModified,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
+	Tags         map[string]string `json:"tags,omitempty"`
 	DeleteMarker bool              `json:"deleteMarker,omitempty"`
 	Lock         *lockSnapshot     `json:"lock,omitempty"`
 	// SystemProps are the version's storage class and S3 system properties.
@@ -315,7 +316,7 @@ func snapshotBucketVersions(vs *versionState, bs *bucketSnapshot, bodies *snapsh
 			out = append(out, &versionSnapshot{
 				VersionID: v.versionID, Body: bodies.Ref(v.data), Size: v.size,
 				ContentType: v.contentType, ETag: v.etag, LastModified: v.lastModified,
-				Metadata: v.metadata, DeleteMarker: v.deleteMarker, Lock: lockToSnapshot(v.lock),
+				Metadata: v.metadata, Tags: v.tags, DeleteMarker: v.deleteMarker, Lock: lockToSnapshot(v.lock),
 				SystemProps: systemPropsToSnapshot(&v.systemProps), Restore: restoreToSnapshot(v.restore),
 			})
 		}
@@ -355,7 +356,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		// Re-claim the name in the shared cross-region namespace so a post-restore
 		// CreateBucket still sees restored names as taken. A nil reservation (the
 		// single-region library path) makes this a no-op.
-		m.bucketNames.reserve(name)
+		m.bucketNames.reserve(driver.BucketInfo{Name: name, Region: m.opts.Region, CreatedAt: bkt.CreatedAt})
 	}
 
 	return nil
@@ -462,9 +463,14 @@ func (m *Mock) restoreBucketVersions(seg *snapshot.Segment, vs *versionState, bs
 				return fmt.Errorf("object %s version %s: %w", key, v.VersionID, err)
 			}
 
+			tags := v.Tags
+			if cur := bs.Objects[key]; len(tags) == 0 && cur != nil && cur.VersionID == v.VersionID {
+				tags = cur.Tags // an older build stored the tags on the current object only
+			}
+
 			out = append(out, &s3Version{
 				versionID: v.VersionID, data: data, size: data.Len(), contentType: v.ContentType,
-				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, deleteMarker: v.DeleteMarker,
+				etag: etag, lastModified: v.LastModified, metadata: v.Metadata, tags: tags, deleteMarker: v.DeleteMarker,
 				lock: lockFromSnapshot(v.Lock), systemProps: systemPropsFromSnapshot(v.SystemProps),
 				restore: restoreFromSnapshot(v.Restore),
 			})

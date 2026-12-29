@@ -15,10 +15,15 @@ import (
 func (m *Mock) CreateOCIIndex(
 	_ context.Context, compartmentID, nameOrID string, spec driver.OCIIndexSpec, ifNotExists bool,
 ) (*driver.OCIIndex, error) {
+	if spec.JSONKeys {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			"JSON-path index keys (jsonPath, jsonFieldType) are not supported; CloudEmu indexes declared columns")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +49,7 @@ func (m *Mock) GetOCIIndex(_ context.Context, compartmentID, nameOrID, indexName
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +68,7 @@ func (m *Mock) ListOCIIndexes(_ context.Context, compartmentID, nameOrID, indexN
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +96,7 @@ func (m *Mock) DeleteOCIIndex(_ context.Context, compartmentID, nameOrID, indexN
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return err
 	}

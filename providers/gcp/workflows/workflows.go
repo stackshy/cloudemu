@@ -22,6 +22,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -102,7 +103,7 @@ func toOperation(rec *opdriver.Operation) *wdriver.Operation {
 // deterministically, and returns the completed LRO.
 func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.Resource, *wdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "workflow id is required")
+		return nil, nil, gcperr.MissingID(workflowsColl)
 	}
 
 	if cfg.Location == "" {

@@ -49,6 +49,7 @@ func createUsers(t *testing.T, m *nosql.Mock) *driver.OCITable {
 	t.Helper()
 
 	table, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentA,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -88,13 +89,14 @@ func TestCreateOCITableErrors(t *testing.T) {
 	}{
 		{
 			name:       "missing compartment",
-			spec:       driver.OCITableSpec{DDLStatement: usersDDL, Limits: provisioned()},
+			spec:       driver.OCITableSpec{Name: "users", DDLStatement: usersDDL, Limits: provisioned()},
 			expectCode: cerrors.InvalidArgument,
 			expectWord: "compartmentId is required",
 		},
 		{
 			name: "alter statement passed to create",
 			spec: driver.OCITableSpec{
+				Name:          "users",
 				CompartmentID: compartmentA, DDLStatement: "ALTER TABLE users (ADD x STRING)", Limits: provisioned(),
 			},
 			expectCode: cerrors.InvalidArgument,
@@ -103,6 +105,7 @@ func TestCreateOCITableErrors(t *testing.T) {
 		{
 			name: "on demand table naming read units",
 			spec: driver.OCITableSpec{
+				Name:          "users",
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
 				Limits:        driver.OCITableLimits{MaxReadUnits: 10, CapacityMode: nosql.CapacityOnDemand},
@@ -113,6 +116,7 @@ func TestCreateOCITableErrors(t *testing.T) {
 		{
 			name: "provisioned table naming no units",
 			spec: driver.OCITableSpec{
+				Name:          "users",
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
 				Limits:        driver.OCITableLimits{CapacityMode: nosql.CapacityProvisioned},
@@ -123,6 +127,7 @@ func TestCreateOCITableErrors(t *testing.T) {
 		{
 			name: "unknown capacity mode",
 			spec: driver.OCITableSpec{
+				Name:          "users",
 				CompartmentID: compartmentA,
 				DDLStatement:  usersDDL,
 				Limits:        driver.OCITableLimits{CapacityMode: "ELASTIC"},
@@ -150,6 +155,7 @@ func TestCreateOCITableAlreadyExists(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentA, DDLStatement: usersDDL, Limits: provisioned(),
 	})
 
@@ -162,6 +168,7 @@ func TestCreateOCITableIfNotExistsIsIdempotent(t *testing.T) {
 	first := createUsers(t, m)
 
 	second, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE IF NOT EXISTS users (id INTEGER, email STRING, PRIMARY KEY (SHARD(id), email))",
 		Limits:        provisioned(),
@@ -198,6 +205,7 @@ func TestListOCITablesFiltersByCompartment(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "audits",
 		CompartmentID: compartmentB,
 		DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -489,6 +497,7 @@ func TestTableTTLExpiresRows(t *testing.T) {
 	m, clock := newMock(t)
 
 	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "sessions",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
@@ -956,6 +965,7 @@ func TestTableNamesScopePerCompartment(t *testing.T) {
 	inA := createUsers(t, m)
 
 	inB, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -987,7 +997,7 @@ func TestTableNamesScopePerCompartment(t *testing.T) {
 
 // TestGetOCITableRejectsOtherCompartment pins that naming a table from a
 // compartment that does not hold it is a 404, whether it is addressed by name
-// or by the OCID the handler checks the compartment of.
+// or by its OCID.
 func TestGetOCITableRejectsOtherCompartment(t *testing.T) {
 	m, _ := newMock(t)
 	table := createUsers(t, m)
@@ -995,9 +1005,12 @@ func TestGetOCITableRejectsOtherCompartment(t *testing.T) {
 	_, err := m.GetOCITable(context.Background(), compartmentB, "users")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	// An OCID is unique across the tenancy, so it still resolves; the handler
-	// is what collapses the compartment mismatch into a 404.
-	got, err := m.GetOCITable(context.Background(), compartmentB, table.ID)
+	// An OCID is unique across the tenancy, but a table of another compartment
+	// answers as one that is not there.
+	_, err = m.GetOCITable(context.Background(), compartmentB, table.ID)
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
+
+	got, err := m.GetOCITable(context.Background(), "", table.ID)
 	require.NoError(t, err)
 	assert.Equal(t, compartmentA, got.CompartmentID)
 }
@@ -1011,6 +1024,7 @@ func TestChangeOCITableCompartmentNameTaken(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1032,6 +1046,7 @@ func TestPortableAddressesTablesAcrossCompartments(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "audits",
 		CompartmentID: compartmentB,
 		DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1051,6 +1066,7 @@ func TestPortableAddressesTablesAcrossCompartments(t *testing.T) {
 	createUsers(t, m)
 
 	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1075,6 +1091,7 @@ func TestPortableSkipsAmbiguousNames(t *testing.T) {
 
 	for _, c := range []string{compartmentB, "ocid1.compartment.oc1..cccc"} {
 		_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+			Name:          "audits",
 			CompartmentID: c,
 			DDLStatement:  "CREATE TABLE audits (id STRING, PRIMARY KEY (id))",
 			Limits:        provisioned(),
@@ -1099,6 +1116,7 @@ func TestQueryOCIScopesTableByCompartment(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentB,
 		DDLStatement:  usersDDL,
 		Limits:        provisioned(),
@@ -1216,6 +1234,7 @@ func TestPortableQueryOnIndex(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "people",
 		CompartmentID: compartmentA,
 		DDLStatement: "CREATE TABLE people (pk STRING, sk STRING, city STRING, age STRING, " +
 			"PRIMARY KEY (SHARD(pk), sk))",
@@ -1255,6 +1274,7 @@ func TestTypedColumnCoercion(t *testing.T) {
 		"blob BINARY, at TIMESTAMP, doc JSON, PRIMARY KEY (id))"
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "typed",
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
@@ -1284,6 +1304,7 @@ func TestTypedColumnCoercionErrors(t *testing.T) {
 	ddl := "CREATE TABLE typed (id LONG, ratio DOUBLE, ok BOOLEAN, at TIMESTAMP, PRIMARY KEY (id))"
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "typed",
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
@@ -1325,6 +1346,7 @@ func TestTypedColumnDefaults(t *testing.T) {
 		"ok BOOLEAN DEFAULT true, tag STRING, PRIMARY KEY (id))"
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "defs",
 		CompartmentID: compartmentA, DDLStatement: ddl, Limits: provisioned(),
 	})
 	require.NoError(t, err)
@@ -1387,6 +1409,7 @@ func TestQueryOCINumericLiterals(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "readings",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE readings (id STRING, level DOUBLE, code STRING, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1432,6 +1455,7 @@ func TestCompositeKeysDoNotCollide(t *testing.T) {
 	m, _ := newMock(t)
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "kv",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE kv (a STRING, b STRING, v STRING, PRIMARY KEY (SHARD(a), b))",
 		Limits:        provisioned(),
@@ -1478,6 +1502,7 @@ func TestImplicitShardKeySurvivesAlter(t *testing.T) {
 	m, _ := newMock(t)
 
 	table, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "people",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE people (id INTEGER, email STRING, name STRING, PRIMARY KEY (id, email))",
 		Limits:        provisioned(),
@@ -1500,6 +1525,7 @@ func TestTableNamesFoldCase(t *testing.T) {
 	createUsers(t, m)
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentA,
 		DDLStatement:  strings.Replace(usersDDL, "users", "USERS", 1),
 		Limits:        provisioned(),
@@ -1548,6 +1574,7 @@ func TestProvisionedLimitsNeedStorage(t *testing.T) {
 	limits.MaxStorageInGBs = 0
 
 	_, err := m.CreateOCITable(context.Background(), driver.OCITableSpec{
+		Name:          "users",
 		CompartmentID: compartmentA, DDLStatement: usersDDL, Limits: limits,
 	})
 	require.Error(t, err)
@@ -1560,6 +1587,7 @@ func TestDefaultNotNullColumnTakesInserts(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "people",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE people (id INTEGER, age INTEGER DEFAULT 0 NOT NULL, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1580,6 +1608,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "sessions",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE sessions (id STRING, PRIMARY KEY (id)) USING TTL 2 DAYS",
 		Limits:        provisioned(),
@@ -1611,6 +1640,7 @@ func TestRowTTLOverridesTableTTL(t *testing.T) {
 
 	// A row TTL on a table with none still expires the row.
 	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "kv",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE kv (k STRING, PRIMARY KEY (k))",
 		Limits:        provisioned(),
@@ -1651,6 +1681,7 @@ func TestLongKeyAbove2To53IsExact(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "ids",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE ids (id LONG, n DOUBLE, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1830,6 +1861,7 @@ func TestIntegerRanges(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "nums",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE nums (id LONG, i INTEGER, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1881,6 +1913,7 @@ func TestIntegerRanges(t *testing.T) {
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 
 	_, err = m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "bad",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE bad (id INTEGER, i INTEGER DEFAULT 3000000000, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1894,6 +1927,7 @@ func TestEmptyStringDefault(t *testing.T) {
 	ctx := context.Background()
 
 	table, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "notes",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE notes (id INTEGER, s STRING NOT NULL DEFAULT '', t STRING DEFAULT '', PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1934,6 +1968,7 @@ func TestJSONColumnNumbersAreFloat(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "docs",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE docs (id STRING, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),
@@ -1957,6 +1992,7 @@ func TestJSONColumnKeepsLargeIntegersExact(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateOCITable(ctx, driver.OCITableSpec{
+		Name:          "docs",
 		CompartmentID: compartmentA,
 		DDLStatement:  "CREATE TABLE docs (id STRING, j JSON, PRIMARY KEY (id))",
 		Limits:        provisioned(),

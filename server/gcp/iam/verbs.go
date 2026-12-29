@@ -24,9 +24,6 @@ const (
 
 	stageDisabled = "DISABLED"
 
-	// maxTokenLifetime is the longest lifetime generateAccessToken grants.
-	maxTokenLifetime = time.Hour
-
 	// keyDisableReasonUserInitiated mirrors the real GCP enum value stamped on
 	// a key disabled via the disable() method (as opposed to automatic
 	// rotation-driven disablement, which cloudemu does not model).
@@ -225,27 +222,20 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	lifetime, ok := parseTokenLifetime(body.Lifetime)
+	rules, ok := h.credentialRules(w)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"Invalid lifetime: the maximum is 3600s, with the default 3600s.")
-
 		return
 	}
 
-	if len(body.Scope) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request contains an invalid argument.")
+	lifetime, err := rules.TokenLifetimeGCP(r.Context(), email, body.Lifetime, body.Scope)
+	if err != nil {
+		writeTokenErr(w, err)
 		return
 	}
 
 	before, err := h.iam.GetUser(r.Context(), email)
 	if err != nil {
-		writeTokenDenied(w)
-		return
-	}
-
-	if h.isDisabled(email) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Service account "+email+" is disabled.")
+		writeCErr(w, err)
 		return
 	}
 
@@ -273,25 +263,15 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 	})
 }
 
-// writeTokenDenied writes generateAccessToken's answer for a missing account.
-func writeTokenDenied(w http.ResponseWriter) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied,
-		"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist)."))
-}
-
-// parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting
-// to and capped at an hour. ok is false for an unparsable or too-long value.
-func parseTokenLifetime(raw string) (time.Duration, bool) {
-	if raw == "" {
-		return maxTokenLifetime, true
+// writeTokenErr writes an error of generateAccessToken. A denied permission has
+// the error list of the newer APIs.
+func writeTokenErr(w http.ResponseWriter, err error) {
+	if cerrors.IsPermissionDenied(err) {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	d, err := time.ParseDuration(raw)
-	if err != nil || d <= 0 || d > maxTokenLifetime {
-		return 0, false
-	}
-
-	return d, true
+	writeCErr(w, err)
 }
 
 func (h *Handler) setDisabled(w http.ResponseWriter, r *http.Request, email string, disabled bool) {
@@ -337,7 +317,13 @@ func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, 
 		return
 	}
 
-	if !h.mutableKey(w, r, email, keyID) {
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	if err := rules.CheckKeyChangeGCP(r.Context(), email, keyID); err != nil {
+		writeCErr(w, err)
 		return
 	}
 

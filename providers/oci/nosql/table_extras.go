@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -25,6 +26,14 @@ func (m *Mock) CreateOCITable(_ context.Context, spec driver.OCITableSpec) (*dri
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
+	if spec.Limits == (driver.OCITableLimits{}) {
+		return nil, cerrors.New(cerrors.InvalidArgument, "tableLimits is required")
+	}
+
+	if err := ocierr.Required("name", spec.Name); err != nil {
+		return nil, err
+	}
+
 	d, err := ParseDDL(spec.DDLStatement)
 	if err != nil {
 		return nil, err
@@ -36,7 +45,7 @@ func (m *Mock) CreateOCITable(_ context.Context, spec driver.OCITableSpec) (*dri
 
 	// CreateTableDetails names the table alongside the DDL; the two must agree
 	// before anything, an existing table included, is touched.
-	if spec.Name != "" && !strings.EqualFold(spec.Name, d.Table) {
+	if !strings.EqualFold(spec.Name, d.Table) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"name %s does not match the table named by ddlStatement, %s", spec.Name, d.Table)
 	}
@@ -107,7 +116,7 @@ func (m *Mock) GetOCITable(_ context.Context, compartmentID, nameOrID string) (*
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +153,28 @@ func (m *Mock) ListOCITables(_ context.Context, compartmentID, name string) ([]d
 	return out, nil
 }
 
+// FindOCITables implements driver.OCITableFinder.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) FindOCITables(ctx context.Context, filter driver.OCITableFilter) ([]driver.OCITable, error) {
+	if err := checkTableFilter(&filter); err != nil {
+		return nil, err
+	}
+
+	tables, err := m.ListOCITables(ctx, filter.CompartmentID, filter.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	if filter.LifecycleState != "" && filter.LifecycleState != stateAll {
+		tables = slices.DeleteFunc(tables, func(t driver.OCITable) bool { return t.LifecycleState != filter.LifecycleState })
+	}
+
+	sortTables(tables, filter.SortBy, filter.SortOrder)
+
+	return tables, nil
+}
+
 // UpdateOCITable applies an ALTER TABLE statement, new limits, tags and the
 // auto-reclaim flag. Every field is optional, as UpdateTable's are.
 //
@@ -152,7 +183,7 @@ func (m *Mock) UpdateOCITable(_ context.Context, compartmentID, nameOrID string,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}
@@ -359,11 +390,7 @@ func (m *Mock) DeleteOCITable(_ context.Context, compartmentID, nameOrID string,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	t, err := m.resolve(compartmentID, nameOrID)
-	if err == nil && compartmentID != "" && t.Scope.Compartment != compartmentID {
-		err = cerrors.Newf(cerrors.NotFound, "table %q not found", nameOrID)
-	}
-
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		if ifExists && cerrors.IsNotFound(err) {
 			return &driver.OCITable{ID: nameOrID, CompartmentID: compartmentID}, nil
@@ -390,7 +417,7 @@ func (m *Mock) ChangeOCITableCompartment(_ context.Context, compartmentID, nameO
 		return nil, cerrors.New(cerrors.InvalidArgument, "toCompartmentId is required")
 	}
 
-	t, err := m.resolve(compartmentID, nameOrID)
+	t, err := m.resolveIn(compartmentID, nameOrID)
 	if err != nil {
 		return nil, err
 	}

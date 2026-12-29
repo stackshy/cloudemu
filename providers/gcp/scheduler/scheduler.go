@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -70,6 +71,14 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
+	}
+
+	if err := validateTargets(&cfg); err != nil {
+		return nil, err
+	}
+
+	if strings.HasSuffix(cfg.Name, "/jobs/") {
+		return nil, gcperr.MissingID("jobs")
 	}
 
 	m.mu.Lock()
@@ -130,6 +139,10 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the driver interface.
 func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) (*driver.Job, error) {
+	if err := validateMethods(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -255,6 +268,7 @@ func applyDefaults(j *driver.Job) {
 		j.AttemptDeadline = defaultAttemptDeadline
 	}
 
+	defaultMethods(j)
 	injectSystemHeaders(j)
 
 	// Only fill retry defaults when the job actually carries a retry policy.

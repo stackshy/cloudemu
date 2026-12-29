@@ -68,7 +68,7 @@ func (h *Handler) editTargetPoolList(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	if add && field == fieldHealthChecks {
-		if err := h.validateGCPResourceRefs(r.Context(), rp, map[string]any{field: toAnySlice(refs)}); err != nil {
+		if err := h.gce.CheckGCPReferences(r.Context(), rp.ResourceType, scopeKeyOf(rp), map[string]any{field: toAnySlice(refs)}); err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
@@ -81,19 +81,14 @@ func (h *Handler) editTargetPoolList(w http.ResponseWriter, r *http.Request, rp 
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setTargetPoolBackup(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, target string) {
-	ratio, err := strconv.ParseFloat(r.URL.Query().Get("failoverRatio"), 64)
-	hasRatio := err == nil
+	var ratio *float64
+	if f, err := strconv.ParseFloat(r.URL.Query().Get("failoverRatio"), 64); err == nil {
+		ratio = &f
+	}
 
-	if target != "" {
-		if err := h.requireGCPResource(r.Context(), rp, resourceTargetPools, target, "target"); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-
-		if !hasRatio || ratio < 0 || ratio > 1 {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'failoverRatio'."))
-			return
-		}
+	if err := h.gce.CheckGCPPoolBackup(r.Context(), scopeKeyOf(rp), target, ratio); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
 	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) {
@@ -104,7 +99,7 @@ func (h *Handler) setTargetPoolBackup(w http.ResponseWriter, r *http.Request, rp
 			return
 		}
 
-		res.Body["backupPool"], res.Body["failoverRatio"] = target, ratio
+		res.Body["backupPool"], res.Body["failoverRatio"] = target, *ratio
 	})
 }
 

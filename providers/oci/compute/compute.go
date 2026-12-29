@@ -20,6 +20,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -67,6 +68,7 @@ const ipSegmentSize = 256
 var (
 	_ driver.Compute       = (*Mock)(nil)
 	_ driver.ConsoleReader = (*Mock)(nil)
+	_ driver.OCICompute    = (*Mock)(nil)
 )
 
 // Mock is an in-memory mock implementation of OCI Compute and Block Volume.
@@ -159,8 +161,8 @@ func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
 	}
 
 	if !m.created.Has(id) {
@@ -170,6 +172,22 @@ func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) er
 	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
 
 	return nil
+}
+
+// MoveOCIResource implements driver.OCICompute.
+//
+//cloudemu:operation workrequest
+func (m *Mock) MoveOCIResource(ctx context.Context, resourceType, id, compartmentID string) error {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
+	}
+
+	// A volume cannot be moved as an instance.
+	if m.Created(id) == "" || idgen.OCIDType(id) != resourceType {
+		return notFoundf("resource %s not found", id)
+	}
+
+	return m.ChangeCompartment(ctx, id, compartmentID)
 }
 
 // Created returns the OCI timestamp a resource was created at, or the empty

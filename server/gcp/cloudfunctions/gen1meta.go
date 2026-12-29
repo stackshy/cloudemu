@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -40,18 +39,12 @@ func (cf *cloudFunction) metadata() sdrv.Gen1Metadata {
 // checkGen1 lets a v1 call through unless it names a gen2 function, which the
 // v1 API does not know. It writes the 404 and returns false for one.
 func (h *Handler) checkGen1(w http.ResponseWriter, r *http.Request, p functionPath) bool {
-	_, err := h.gcp.GetGen2Function(r.Context(), p.fullName())
-	if cerrors.IsNotFound(err) {
-		return true
+	if err := h.gcp.CheckGen1Name(r.Context(), p.fullName()); err != nil {
+		writeErr(w, err)
+		return false
 	}
 
-	if err == nil {
-		err = cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
-	}
-
-	writeErr(w, err)
-
-	return false
+	return true
 }
 
 // pageRange is a half-open [start, end) slice of a sorted result set.

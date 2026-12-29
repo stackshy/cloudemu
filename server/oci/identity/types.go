@@ -2,9 +2,9 @@ package identity
 
 import iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 
-// definedTags is OCI's namespaced tag map. CloudEmu records only freeform
-// tags, so the field is always present and empty.
-type definedTags map[string]map[string]any
+// definedTags is OCI's namespaced tag map. A compartment keeps
+// its tags; the other resources answer with none.
+type definedTags map[string]map[string]string
 
 // createPrincipalBody is the request body of CreateUser and CreateGroup.
 type createPrincipalBody struct {
@@ -20,6 +20,7 @@ type updateBody struct {
 	Name         string            `json:"name"`
 	Description  string            `json:"description"`
 	FreeformTags map[string]string `json:"freeformTags"`
+	DefinedTags  definedTags       `json:"definedTags"`
 }
 
 // identityUpdate maps the request body onto the driver's update struct.
@@ -28,6 +29,7 @@ func (b *updateBody) identityUpdate() iamdriver.OCIUpdate {
 		Name:         b.Name,
 		Description:  b.Description,
 		FreeformTags: b.FreeformTags,
+		DefinedTags:  b.DefinedTags,
 	}
 }
 
@@ -154,6 +156,7 @@ type createCompartmentBody struct {
 	Name          string            `json:"name"`
 	Description   string            `json:"description"`
 	FreeformTags  map[string]string `json:"freeformTags"`
+	DefinedTags   definedTags       `json:"definedTags"`
 }
 
 // compartmentResource is OCI's Compartment response shape.
@@ -222,6 +225,15 @@ func toPolicyResource(p *iamdriver.OCIStatementPolicyInfo) policyResource {
 	}
 }
 
+// definedOrEmpty keeps the tag map an object rather than null on the wire.
+func definedOrEmpty(tags definedTags) definedTags {
+	if tags == nil {
+		return definedTags{}
+	}
+
+	return tags
+}
+
 func toCompartmentResource(c *iamdriver.OCICompartmentInfo) compartmentResource {
 	return compartmentResource{
 		ID:             c.ID,
@@ -232,7 +244,7 @@ func toCompartmentResource(c *iamdriver.OCICompartmentInfo) compartmentResource 
 		LifecycleState: c.LifecycleState,
 		IsAccessible:   true,
 		FreeformTags:   nonNilTags(c.FreeformTags),
-		DefinedTags:    definedTags{},
+		DefinedTags:    definedOrEmpty(c.DefinedTags),
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -142,6 +143,14 @@ func (m *Mock) now() string {
 //
 //cloudemu:operation workrequest
 func (m *Mock) CreateVault(_ context.Context, spec *driver.OCIVaultSpec) (*driver.OCIVaultInfo, error) {
+	if err := checkSupported(spec.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -224,6 +233,10 @@ func (m *Mock) ListVaults(_ context.Context, compartmentID string) ([]driver.OCI
 //
 //cloudemu:operation workrequest
 func (m *Mock) UpdateVault(_ context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIVaultInfo, error) {
+	if err := checkSupported(upd.Unsupported); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -342,6 +355,10 @@ func (m *Mock) CancelVaultDeletion(_ context.Context, id, ifMatch string) (*driv
 //cloudemu:operation workrequest
 //nolint:dupl // keys and vaults move alike but are records of different types.
 func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -350,7 +367,7 @@ func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMa
 		return "", err
 	}
 
-	if err := checkMove(compartmentID, v.Etag, ifMatch); err != nil {
+	if err := checkEtag(v.Etag, ifMatch); err != nil {
 		return "", err
 	}
 
@@ -510,4 +527,32 @@ func copyTags(tags map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// contentTypeBase64 is the only type a secret's content has.
+const contentTypeBase64 = "BASE64"
+
+func required(field string) error { return ocierr.Required(field, "") }
+
+// checkSupported refuses a request that names a field CloudEmu does not model.
+// Dropping the field would leave the caller believing it had been applied.
+func checkSupported(unsupported []string) error {
+	switch {
+	case len(unsupported) == 0:
+		return nil
+	case unsupported[0] == "definedTags":
+		return cerrors.New(cerrors.InvalidArgument,
+			"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags")
+	}
+
+	return cerrors.New(cerrors.InvalidArgument, unsupported[0]+" is not emulated")
+}
+
+func checkContentType(contentType string) error {
+	if contentType == "" || contentType == contentTypeBase64 {
+		return nil
+	}
+
+	return cerrors.New(cerrors.InvalidArgument,
+		"secretContent.contentType "+contentType+" is not supported; only "+contentTypeBase64+" is")
 }

@@ -18,6 +18,16 @@ This page lists what CloudEmu can do for Monitoring on OCI. In Go, it is the int
 - `PutMetricData`
 - `SetAlarmState`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### OCIMetricWriter
+
+OCIMetricWriter takes the metric data of a request that names its
+
+- `PostOCIMetricData`: PostOCIMetricData records the entries in order. It stops at the first one
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
