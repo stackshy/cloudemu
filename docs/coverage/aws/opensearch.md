@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the interface `driver.OpenSearch` of the `opensearch` service. See also [all AWS services](./README.md).
 
-## Operations (96)
+## Operations (118)
 
 - `AcceptInboundConnection`
 - `AddDataSource`: Data sources (per-domain).
@@ -13,8 +13,10 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `AssociatePackages`
 - `AttachDataSource`: Data-source attachments (per-application).
 - `AuthorizeVpcEndpointAccess`
+- `BulkDocuments`
 - `CancelDomainConfigChange`
 - `CancelServiceSoftwareUpdate`
+- `CountDocuments`
 - `CreateApplication`: Applications.
 - `CreateDomain`: Domains.
 - `CreateIndex`: Indexes. They act on the indexes of the domain's data plane. schema is the
@@ -24,9 +26,12 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `DeleteApplication`
 - `DeleteDataSource`
 - `DeleteDirectQueryDataSource`
+- `DeleteDocument`
+- `DeleteDocumentsByQuery`
 - `DeleteDomain`
 - `DeleteInboundConnection`
 - `DeleteIndex`
+- `DeleteIndexes`
 - `DeleteOutboundConnection`
 - `DeletePackage`
 - `DeleteVpcEndpoint`
@@ -41,6 +46,7 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `DescribeDomains`
 - `DescribeDryRunProgress`
 - `DescribeInboundConnections`
+- `DescribeIndexes`
 - `DescribeInsightDetails`
 - `DescribeInstanceTypeLimits`
 - `DescribeOutboundConnections`
@@ -51,18 +57,25 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `DetachDataSource`
 - `DissociatePackage`
 - `DissociatePackages`
+- `FindDomain`: FindDomain returns the name of the domain a request addresses. It is the
 - `GetApplication`
 - `GetCapability`
+- `GetClusterHealth`
+- `GetClusterInfo`: Cluster.
 - `GetCompatibleVersions`
 - `GetDataSource`
 - `GetDefaultApplicationSetting`
 - `GetDirectQueryDataSource`
+- `GetDocument`
+- `GetDocumentSource`
 - `GetDomainMaintenanceStatus`
 - `GetIndex`
 - `GetMigration`
 - `GetPackageVersionHistory`
 - `GetUpgradeHistory`
 - `GetUpgradeStatus`
+- `IndexDocument`: Documents. GetDocument reports a missing document with Found false, and
+- `IndexesExist`
 - `InsightFeedback`
 - `ListApplications`
 - `ListDataSourceAttachments`
@@ -71,6 +84,7 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `ListDomainMaintenances`
 - `ListDomainNames`
 - `ListDomainsForPackage`
+- `ListIndexStats`
 - `ListInsights`: Insights.
 - `ListInstanceTypeDetails`
 - `ListMigrations`
@@ -81,19 +95,27 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `ListVpcEndpointAccess`
 - `ListVpcEndpoints`
 - `ListVpcEndpointsForDomain`
+- `MultiGetDocuments`
 - `PurchaseReservedInstanceOffering`: Reserved instances.
 - `PutDefaultApplicationSetting`
+- `PutIndex`: Indexes. A body is the JSON body of the REST API.
+- `PutIndexMapping`
+- `PutIndexSettings`
+- `RefreshIndexes`
+- `RefuseRequest`: RefuseRequest takes a request the cluster refuses before it runs an
 - `RegisterCapability`: Capabilities & default application setting.
 - `RejectInboundConnection`
 - `RemoveTags`
 - `RevokeVpcEndpointAccess`
 - `RollbackServiceSoftwareUpdate`
+- `SearchDocuments`: Search. A body is the JSON body of the REST API.
 - `StartDomainMaintenance`: Domain maintenance.
 - `StartMigration`: Migrations (serverless).
 - `StartServiceSoftwareUpdate`: Service software update.
 - `UpdateApplication`
 - `UpdateDataSource`
 - `UpdateDirectQueryDataSource`
+- `UpdateDocument`
 - `UpdateDomainConfig`
 - `UpdateIndex`
 - `UpdatePackage`
@@ -101,6 +123,37 @@ This page lists what CloudEmu can do for OpenSearch on AWS. In Go, it is the int
 - `UpdateScheduledAction`
 - `UpdateVpcEndpoint`
 - `UpgradeDomain`: Upgrades.
+
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### DataPlane
+
+DataPlane is the REST API the cluster of a domain serves at its own
+
+- `BulkDocuments`
+- `CountDocuments`
+- `DeleteDocument`
+- `DeleteDocumentsByQuery`
+- `DeleteIndexes`
+- `DescribeIndexes`
+- `FindDomain`: FindDomain returns the name of the domain a request addresses. It is the
+- `GetClusterHealth`
+- `GetClusterInfo`: Cluster.
+- `GetDocument`
+- `GetDocumentSource`
+- `IndexDocument`: Documents. GetDocument reports a missing document with Found false, and
+- `IndexesExist`
+- `ListIndexStats`
+- `MultiGetDocuments`
+- `PutIndex`: Indexes. A body is the JSON body of the REST API.
+- `PutIndexMapping`
+- `PutIndexSettings`
+- `RefreshIndexes`
+- `RefuseRequest`: RefuseRequest takes a request the cluster refuses before it runs an
+- `SearchDocuments`: Search. A body is the JSON body of the REST API.
+- `UpdateDocument`
 
 ## Not in scope
 

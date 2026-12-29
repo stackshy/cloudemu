@@ -1,10 +1,12 @@
-package searchengine
+package searchcluster
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // list renders n clauses made by f as a JSON array.
@@ -78,12 +80,10 @@ func TestClauseLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := c.Search("i", []byte(`{"query":`+tt.query+`}`), ResolveOptions{})
 
-			var e *Error
-
 			switch {
 			case tt.want == "" && err != nil:
 				t.Fatalf("refused: %v", err)
-			case tt.want != "" && (!errors.As(err, &e) || e.Type != tt.want):
+			case tt.want != "" && cerrors.ReasonOf(err) != tt.want:
 				t.Fatalf("error = %v, want %s", err, tt.want)
 			}
 		})
@@ -97,24 +97,17 @@ func TestClauseLimit(t *testing.T) {
 	}
 }
 
-func TestClauseLimitErrorBody(t *testing.T) {
+// The shards of an index raise the error, so it names the index.
+func TestClauseLimitError(t *testing.T) {
 	c := seedBooks(t)
 	query := `{"query":` + should(list(600, func(i int) string {
 		return `{"bool":{"must":[` + tagTerm(i) + `,{"term":{"n":1}}]}}`
 	})) + `}`
 
-	_, _, err := c.Count("i", []byte(query), ResolveOptions{})
+	_, err := c.Count("i", []byte(query), ResolveOptions{})
+	wantError(t, err, cerrors.Internal, "too_many_nested_clauses")
 
-	var e *Error
-	if !errors.As(err, &e) {
-		t.Fatalf("error = %v", err)
-	}
-
-	cause := `{"reason":"Query contains too many nested clauses; maxClauseCount is set to 1024","type":"too_many_nested_clauses"}`
-	want := `{"error":{"failed_shards":[{"index":"i","reason":` + cause + `,"shard":0}],"grouped":true,"phase":"query",` +
-		`"reason":"all shards failed","root_cause":[` + cause + `],"type":"search_phase_execution_exception"},"status":500}`
-
-	if got := compactJSON(e.Body()); got != want {
-		t.Fatalf("body = %s\nwant   %s", got, want)
+	if f, _ := cerrors.DetailOf[driver.SearchFailure](err); !f.Shard || f.ShardIndex != "i" || f.Meta != nil {
+		t.Fatalf("failure = %+v", f)
 	}
 }

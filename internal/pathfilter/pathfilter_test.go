@@ -1,7 +1,8 @@
-package searchengine
+package pathfilter
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func backtrackingMatch(pattern, path []string) bool {
 	case pattern[0] == "**":
 		return backtrackingMatch(pattern[1:], path) || (len(path) > 0 && backtrackingMatch(pattern, path[1:]))
 	default:
-		return len(path) > 0 && globMatch(pattern[0], path[0], false) && backtrackingMatch(pattern[1:], path[1:])
+		return len(path) > 0 && Glob(pattern[0], path[0], false) && backtrackingMatch(pattern[1:], path[1:])
 	}
 }
 
@@ -53,7 +54,7 @@ func TestSegmentsMatchAgreesWithDefinition(t *testing.T) {
 
 // With backtracking none of these would finish within a test run, so the test
 // needs no clock.
-func TestFilterResponseManyWildcards(t *testing.T) {
+func TestResponseManyWildcards(t *testing.T) {
 	const depth = 30
 
 	var doc any = "leaf"
@@ -64,16 +65,16 @@ func TestFilterResponseManyWildcards(t *testing.T) {
 	obj, _ := doc.(map[string]any)
 
 	for _, p := range []string{strings.Repeat("**.", 40) + "zzz", strings.Repeat("**.o.", 20) + "zzz"} {
-		if got := FilterResponse(obj, []string{p}, nil); len(got) != 0 {
+		if got := Response(obj, []string{p}, nil); len(got) != 0 {
 			t.Errorf("include %s = %v, want nothing", p, got)
 		}
 
-		if got := FilterResponse(obj, nil, []string{p}); compactJSON(got) != compactJSON(obj) {
+		if got := Response(obj, nil, []string{p}); !reflect.DeepEqual(got, obj) {
 			t.Errorf("exclude %s = %v, want everything", p, got)
 		}
 	}
 
-	if globMatch(strings.Repeat("*a", 40)+"z", strings.Repeat("a", 200), true) {
+	if Glob(strings.Repeat("*a", 40)+"z", strings.Repeat("a", 200), true) {
 		t.Error("a wildcard pattern matched without its last character")
 	}
 }

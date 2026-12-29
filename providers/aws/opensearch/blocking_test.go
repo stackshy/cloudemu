@@ -1,9 +1,11 @@
 package opensearch_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime/debug"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,12 +15,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
-// gateClock blocks the next reader of the time once armed. A search reads the
-// time while it holds the cluster, which makes it a search that does not end
-// until the test says so.
+// gateClock blocks the next search that reads the time once armed. A search
+// reads the time while it holds the cluster, which makes it a search that does
+// not end until the test says so.
 type gateClock struct {
 	config.Clock
 	armed   atomic.Bool
@@ -27,7 +28,7 @@ type gateClock struct {
 }
 
 func (c *gateClock) Now() time.Time {
-	if c.armed.CompareAndSwap(true, false) {
+	if bytes.Contains(debug.Stack(), []byte("searchcluster.(*Cluster).Search")) && c.armed.CompareAndSwap(true, false) {
 		close(c.entered)
 		<-c.release
 	}
@@ -41,21 +42,14 @@ func TestRunningSearchBlocksNothingElse(t *testing.T) {
 	ctx := context.Background()
 	createDomain(t, m, "dom")
 
-	c, err := m.Cluster(ctx, "dom")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err = c.IndexDocument("i", "1", []byte(`{"a":1}`), searchengine.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	putDoc(t, m, "dom", "i", "1", `{"a":1}`)
 
 	clock.armed.Store(true)
 
 	searched := make(chan error, 1)
 
 	go func() {
-		_, serr := c.Search("i", []byte(`{}`), searchengine.ResolveOptions{})
+		_, serr := m.SearchDocuments(ctx, "dom", driver.IndexSelector{Names: "i"}, nil)
 		searched <- serr
 	}()
 
@@ -66,7 +60,7 @@ func TestRunningSearchBlocksNothingElse(t *testing.T) {
 	go func() { others <- useDomain(ctx, m) }()
 
 	select {
-	case err = <-others:
+	case err := <-others:
 		if err != nil {
 			t.Error(err)
 		}
@@ -76,7 +70,7 @@ func TestRunningSearchBlocksNothingElse(t *testing.T) {
 
 	close(clock.release)
 
-	if err = <-searched; err != nil {
+	if err := <-searched; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -84,12 +78,8 @@ func TestRunningSearchBlocksNothingElse(t *testing.T) {
 // useDomain reads a document and changes the configuration and the version of
 // the domain, and checks that the data plane reports each change at once.
 func useDomain(ctx context.Context, m *opensearch.Mock) error {
-	c, err := m.Cluster(ctx, "dom")
-	if err != nil {
-		return err
-	}
-
-	if doc, err := c.GetDocument("i", "1"); err != nil || !doc.Found {
+	doc, err := m.GetDocument(ctx, "dom", &driver.GetDocumentInput{Index: "i", ID: "1"})
+	if err != nil || !doc.Found {
 		return fmt.Errorf("GetDocument = %+v, %w", doc, err)
 	}
 
@@ -108,17 +98,18 @@ func useDomain(ctx context.Context, m *opensearch.Mock) error {
 		return fmt.Errorf("DescribeDomainHealth = %s, %w", h, err)
 	}
 
-	if c, err = m.Cluster(ctx, "dom"); err != nil {
-		return err
-	}
-
-	return checkProfile(c, 3, 3)
+	return checkProfile(ctx, m, 3, "3.1.0")
 }
 
-func checkProfile(c *searchengine.Cluster, nodes, major int) error {
-	h, err := c.Health("")
-	if err != nil || h.DataNodes != nodes || c.Version().Major != major {
-		return fmt.Errorf("data plane = %+v, version %+v, %w; want %d nodes and version %d", h, c.Version(), err, nodes, major)
+func checkProfile(ctx context.Context, m *opensearch.Mock, nodes int, version string) error {
+	h, err := m.GetClusterHealth(ctx, "dom", driver.ClusterHealthInput{})
+	if err != nil || h.DataNodes != nodes {
+		return fmt.Errorf("health = %+v, %w; want %d nodes", h, err, nodes)
+	}
+
+	info, err := m.GetClusterInfo(ctx, "dom")
+	if v, _ := info["version"].(map[string]any); err != nil || v["number"] != version {
+		return fmt.Errorf("info = %v, %w; want version %s", info, err, version)
 	}
 
 	return nil
@@ -144,12 +135,7 @@ func TestRestoredDomainReportsItsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, err := restored.Cluster(ctx, "dom")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err = checkProfile(c, 2, 1); err != nil {
+	if err = checkProfile(ctx, restored, 2, "1.3.0"); err != nil {
 		t.Fatal(err)
 	}
 }

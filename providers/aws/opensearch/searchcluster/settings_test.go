@@ -1,8 +1,12 @@
-package searchengine
+package searchcluster
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 func TestNullSettings(t *testing.T) {
@@ -14,7 +18,9 @@ func TestNullSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := compactJSON(desc)
+	raw, _ := json.Marshal(desc)
+	got := string(raw)
+
 	if !strings.Contains(got, `"number_of_shards":"5"`) || !strings.Contains(got, `"number_of_replicas":"1"`) || strings.Contains(got, "refresh") {
 		t.Fatalf("settings = %s, want the defaults", got)
 	}
@@ -24,6 +30,6 @@ func TestNullSettings(t *testing.T) {
 	}
 
 	err = c.PutSettings("i", []byte(`{"index.blocks.read_only":true}`), ResolveOptions{})
-	wantError(t, err, 501, typeUnsupported)
-	wantError(t, c.CreateIndex("j", []byte(`{"settings":{"index.uuid":null}}`)), 400, typeIllegalArgument)
+	wantError(t, err, cerrors.Unimplemented, driver.TypeUnsupported)
+	wantError(t, c.CreateIndex("j", []byte(`{"settings":{"index.uuid":null}}`)), cerrors.InvalidArgument, driver.TypeIllegalArgument)
 }

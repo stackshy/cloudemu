@@ -2,12 +2,14 @@ package opensearch
 
 import (
 	"cmp"
+	"context"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // catColumn is a column of GET /_cat/indices.
@@ -16,40 +18,40 @@ type catColumn struct {
 	aliases []string
 	number  bool
 	// value returns the cell, and sort what it sorts by when that is a number.
-	value func(row *searchengine.CatIndex) string
-	sort  func(row *searchengine.CatIndex) int64
+	value func(row *driver.IndexStats) string
+	sort  func(row *driver.IndexStats) int64
 }
 
 // catColumns lists the columns in display order. rawBytes prints sizes as
 // plain byte counts.
 func catColumns(rawBytes bool) []catColumn {
-	number := func(name string, get func(*searchengine.CatIndex) int64, aliases ...string) catColumn {
+	number := func(name string, get func(*driver.IndexStats) int64, aliases ...string) catColumn {
 		return catColumn{
 			name: name, aliases: aliases, number: true, sort: get,
-			value: func(r *searchengine.CatIndex) string { return strconv.FormatInt(get(r), 10) },
+			value: func(r *driver.IndexStats) string { return strconv.FormatInt(get(r), 10) },
 		}
 	}
 
-	size := func(name string, get func(*searchengine.CatIndex) int64, aliases ...string) catColumn {
+	size := func(name string, get func(*driver.IndexStats) int64, aliases ...string) catColumn {
 		c := number(name, get, aliases...)
 		if !rawBytes {
-			c.value = func(r *searchengine.CatIndex) string { return byteSize(get(r)) }
+			c.value = func(r *driver.IndexStats) string { return byteSize(get(r)) }
 		}
 
 		return c
 	}
 
 	return []catColumn{
-		{name: colHealth, aliases: []string{"h"}, value: func(r *searchengine.CatIndex) string { return r.Health }},
-		{name: fieldStatus, value: func(*searchengine.CatIndex) string { return stateOpen }},
-		{name: nameIndex, aliases: []string{"i", "idx"}, value: func(r *searchengine.CatIndex) string { return r.Index }},
-		{name: "uuid", aliases: []string{colUUIDAlias}, value: func(r *searchengine.CatIndex) string { return r.UUID }},
-		number("pri", func(r *searchengine.CatIndex) int64 { return int64(r.Shards) }, "p", "shards.primary", "shardsPrimary"),
-		number("rep", func(r *searchengine.CatIndex) int64 { return int64(r.Replicas) }, "r", "shards.replica", "shardsReplica"),
-		number("docs.count", func(r *searchengine.CatIndex) int64 { return int64(r.Documents) }, "dc", "docsCount"),
-		number("docs.deleted", func(*searchengine.CatIndex) int64 { return 0 }, "dd", "docsDeleted"),
-		size("store.size", func(r *searchengine.CatIndex) int64 { return r.StoreBytes }, "ss", "storeSize"),
-		size("pri.store.size", func(r *searchengine.CatIndex) int64 { return r.PrimaryBytes }),
+		{name: colHealth, aliases: []string{"h"}, value: func(r *driver.IndexStats) string { return r.Health }},
+		{name: fieldStatus, value: func(*driver.IndexStats) string { return stateOpen }},
+		{name: nameIndex, aliases: []string{"i", "idx"}, value: func(r *driver.IndexStats) string { return r.Index }},
+		{name: "uuid", aliases: []string{colUUIDAlias}, value: func(r *driver.IndexStats) string { return r.UUID }},
+		number("pri", func(r *driver.IndexStats) int64 { return int64(r.Shards) }, "p", "shards.primary", "shardsPrimary"),
+		number("rep", func(r *driver.IndexStats) int64 { return int64(r.Replicas) }, "r", "shards.replica", "shardsReplica"),
+		number("docs.count", func(r *driver.IndexStats) int64 { return int64(r.Documents) }, "dc", "docsCount"),
+		number("docs.deleted", func(*driver.IndexStats) int64 { return 0 }, "dd", "docsDeleted"),
+		size("store.size", func(r *driver.IndexStats) int64 { return r.StoreBytes }, "ss", "storeSize"),
+		size("pri.store.size", func(r *driver.IndexStats) int64 { return r.PrimaryBytes }),
 	}
 }
 
@@ -84,22 +86,25 @@ func findColumn(cols []catColumn, name string) *catColumn {
 	return nil
 }
 
-func catIndices(c *call) (*reply, error) {
-	rows, err := c.cluster.CatIndices(c.index)
-	if err != nil {
-		return nil, err
-	}
-
+func catIndices(ctx context.Context, c *call) (*reply, error) {
 	cols := catColumns(c.query.Has("bytes"))
 
-	if serr := sortCat(rows, cols, c.query.Get("s")); serr != nil {
-		return nil, serr
+	order, err := sortColumns(cols, c.query.Get("s"))
+	if err != nil {
+		return c.refuse(ctx, err)
 	}
 
 	shown, names, err := selectColumns(cols, c.query.Get("h"))
 	if err != nil {
+		return c.refuse(ctx, err)
+	}
+
+	rows, err := c.os.ListIndexStats(ctx, c.domain, c.index)
+	if err != nil {
 		return nil, err
 	}
+
+	sortCat(rows, order)
 
 	cells := make([][]string, len(rows))
 
@@ -110,7 +115,7 @@ func catIndices(c *call) (*reply, error) {
 	}
 
 	if c.query.Get("format") != formatJSON {
-		return &reply{status: 200, text: catText(cells, shown, names, c.flag("v"))}, nil
+		return &reply{status: http.StatusOK, text: catText(cells, shown, names, c.flag("v"))}, nil
 	}
 
 	list := make([]map[string]string, 0, len(rows))
@@ -142,7 +147,7 @@ func selectColumns(cols []catColumn, h string) (shown []*catColumn, names []stri
 	for name := range strings.SplitSeq(h, ",") {
 		col := findColumn(cols, name)
 		if col == nil {
-			return nil, nil, searchengine.Unsupported("the _cat/indices column [%s]", name)
+			return nil, nil, driver.Unsupported("the _cat/indices column [%s]", name)
 		}
 
 		shown = append(shown, col)
@@ -152,31 +157,36 @@ func selectColumns(cols []catColumn, h string) (shown []*catColumn, names []stri
 	return shown, names, nil
 }
 
-// sortCat applies the s parameter, "column[:asc|:desc],...".
-func sortCat(rows []searchengine.CatIndex, cols []catColumn, s string) error {
+// catKey is a column to sort by.
+type catKey struct {
+	col  *catColumn
+	desc bool
+}
+
+// sortColumns reads the s parameter, "column[:asc|:desc],...".
+func sortColumns(cols []catColumn, s string) ([]catKey, error) {
 	if s == "" {
-		return nil
+		return nil, nil
 	}
 
-	type key struct {
-		col  *catColumn
-		desc bool
-	}
-
-	var keys []key
+	var keys []catKey
 
 	for part := range strings.SplitSeq(s, ",") {
 		name, order, _ := strings.Cut(part, ":")
 
 		col := findColumn(cols, name)
 		if col == nil {
-			return searchengine.Unsupported("sorting _cat/indices by [%s]", name)
+			return nil, driver.Unsupported("sorting _cat/indices by [%s]", name)
 		}
 
-		keys = append(keys, key{col: col, desc: order == orderDesc})
+		keys = append(keys, catKey{col: col, desc: order == "desc"})
 	}
 
-	slices.SortStableFunc(rows, func(a, b searchengine.CatIndex) int {
+	return keys, nil
+}
+
+func sortCat(rows []driver.IndexStats, keys []catKey) {
+	slices.SortStableFunc(rows, func(a, b driver.IndexStats) int {
 		for _, k := range keys {
 			var n int
 			if k.col.sort != nil {
@@ -196,8 +206,6 @@ func sortCat(rows []searchengine.CatIndex, cols []catColumn, s string) error {
 
 		return 0
 	})
-
-	return nil
 }
 
 // catText lays the table out in aligned columns.

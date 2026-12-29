@@ -11,8 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 // defaultZoneCount is the ZoneAwarenessConfig.AvailabilityZoneCount default.
@@ -330,8 +330,8 @@ func (m *Mock) UpdateDomainConfig(_ context.Context, in driver.UpdateDomainConfi
 	)
 
 	err = m.editDomain(dd, func(dd *domainData) error {
-		if err := changeable(dd); err != nil {
-			return err
+		if cerr := changeable(dd); cerr != nil {
+			return cerr
 		}
 
 		next := snapshotConfig(dd.config)
@@ -680,7 +680,7 @@ func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]
 		return nil, err
 	}
 
-	h, err := c.Health("")
+	h, err := c.Health(driver.ClusterHealthInput{})
 	if err != nil {
 		return nil, err
 	}
@@ -700,7 +700,7 @@ func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]
 
 // clusterHealthName is the DomainHealth form of a cluster status.
 func clusterHealthName(status string) string {
-	if status == healthYellow {
+	if status == driver.HealthYellow {
 		return "Yellow"
 	}
 
@@ -859,7 +859,7 @@ func (m *Mock) claimDomain(name string, dd *domainData) bool {
 		return false
 	}
 
-	m.clusters[name] = searchengine.New(m.opts.Clock)
+	m.clusters[name] = searchcluster.New(m.opts.Clock)
 
 	return true
 }

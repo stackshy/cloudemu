@@ -5,6 +5,8 @@ import (
 	"math/bits"
 	"slices"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // BM25 parameters, the OpenSearch defaults.
@@ -29,8 +31,8 @@ func (q *queryCompiler) stats(f *field, terms []string) (s fieldStats, docFreq m
 
 	total := 0
 
-	for _, d := range q.x.docs {
-		fd := d.data[f.name]
+	for _, d := range q.x.Docs {
+		fd := d.Fields[f.name]
 		if fd == nil {
 			continue
 		}
@@ -118,8 +120,8 @@ func storedLength(n int) int {
 func (q *queryCompiler) scoredTerms(f *field, terms []string, boost float64, need int) matcher {
 	stats, docFreq := q.stats(f, terms)
 
-	return func(d *document) (score float64, ok bool) {
-		fd := d.data[f.name]
+	return func(d *Document) (score float64, ok bool) {
+		fd := d.Fields[f.name]
 		if fd == nil {
 			return 0, false
 		}
@@ -253,8 +255,8 @@ func (q *queryCompiler) phrase(f *field, terms []string, boost float64) matcher 
 		idf += stats.idf(docFreq[t])
 	}
 
-	return func(d *document) (float64, bool) {
-		fd := d.data[f.name]
+	return func(d *Document) (float64, bool) {
+		fd := d.Fields[f.name]
 		if fd == nil {
 			return 0, false
 		}
@@ -318,7 +320,7 @@ func (q *queryCompiler) multiMatch(body map[string]any) (matcher, error) {
 	}
 
 	if !slices.Contains([]string{multiBest, multiMost, multiPhrase}, kind) {
-		return nil, Unsupported("the multi_match type [%s]", kind)
+		return nil, driver.Unsupported("the multi_match type [%s]", kind)
 	}
 
 	boost, err := readBoost(body)
@@ -349,7 +351,7 @@ func (q *queryCompiler) multiMatch(body map[string]any) (matcher, error) {
 func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher, error) {
 	fields := stringList(body[keyFields])
 	if len(fields) == 0 {
-		return nil, Unsupported("a multi_match query without [fields]")
+		return nil, driver.Unsupported("a multi_match query without [fields]")
 	}
 
 	out := make([]matcher, 0, len(fields))
@@ -358,7 +360,7 @@ func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher
 	for _, spec := range fields {
 		name, weight, weighted := strings.Cut(spec, "^")
 		if strings.Contains(name, "*") {
-			return nil, Unsupported("a wildcard in the multi_match field [%s]", name)
+			return nil, driver.Unsupported("a wildcard in the multi_match field [%s]", name)
 		}
 
 		boost := 1.0
@@ -390,7 +392,7 @@ func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher
 
 // bestOf scores a document with its best field, plus tie times the others.
 func bestOf(matchers []matcher, boost, tie float64) matcher {
-	return func(d *document) (float64, bool) {
+	return func(d *Document) (float64, bool) {
 		best, sum, ok := 0.0, 0.0, false
 
 		for _, m := range matchers {

@@ -67,8 +67,8 @@ func (m *Mock) UpgradeDomain(_ context.Context, name, targetVersion string, perf
 	}
 
 	err = m.editDomain(dd, func(dd *domainData) error {
-		if err := changeable(dd); err != nil {
-			return err
+		if cerr := changeable(dd); cerr != nil {
+			return cerr
 		}
 
 		if perform {

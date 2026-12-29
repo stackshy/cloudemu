@@ -1,6 +1,7 @@
 package opensearch
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -8,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // APIs of the data plane, named by their path element.
@@ -36,15 +37,15 @@ const (
 	opCreate     = "create"
 	stateOpen    = "open"
 	statusGreen  = "green"
-	orderDesc    = "desc"
 	formatJSON   = "json"
 	colHealth    = "health"
 	colUUIDAlias = "id"
 	fieldAck     = "acknowledged"
 	fieldShards  = "_shards"
+	fieldIndex   = "_index"
+	fieldID      = "_id"
 	fieldError   = "error"
 	fieldStatus  = "status"
-	fieldDocs    = "docs"
 
 	paramTrue  = "true"
 	paramFalse = "false"
@@ -64,23 +65,29 @@ type endpoint struct {
 }
 
 // action runs one API call.
-type action func(c *call) (*reply, error)
+type action func(ctx context.Context, c *call) (*reply, error)
 
 // call is a routed request.
 type call struct {
-	cluster   *searchengine.Cluster
-	method    string
+	os        driver.OpenSearch
+	domain    string
 	index, id string
 	query     url.Values
 	body      []byte
+}
+
+// refuse reports a request that reaches no operation of the domain.
+func (c *call) refuse(ctx context.Context, refusal error) (*reply, error) {
+	return nil, c.os.RefuseRequest(ctx, c.domain, refusal)
 }
 
 func (c *call) flag(name string) bool {
 	return c.query.Has(name) && c.query.Get(name) != paramFalse
 }
 
-func (c *call) resolve() searchengine.ResolveOptions {
-	return searchengine.ResolveOptions{
+func (c *call) indexes() driver.IndexSelector {
+	return driver.IndexSelector{
+		Names:             c.index,
 		IgnoreUnavailable: c.flag("ignore_unavailable"),
 		ForbidNoIndices:   c.query.Get("allow_no_indices") == paramFalse,
 	}
@@ -89,54 +96,49 @@ func (c *call) resolve() searchengine.ResolveOptions {
 // parseRoute reads the path below an endpoint: /, /<api>, /<index>,
 // /<index>/<api> or /<index>/<api>/<id>. The _cluster and _cat APIs put the
 // index last.
-func parseRoute(segs []string) (routeKey, *call, error) {
+func parseRoute(segs []string) (key routeKey, index, id string, err error) {
 	if len(segs) == 0 {
-		return routeKey{api: apiRoot}, &call{}, nil
+		return routeKey{api: apiRoot}, "", "", nil
 	}
 
 	if segs[0] == "_cluster" || segs[0] == "_cat" {
-		key, c := parseClusterRoute(segs)
+		key, index = parseClusterRoute(segs)
 
-		return key, c, nil
+		return key, index, "", nil
 	}
 
-	var (
-		key routeKey
-		c   = &call{}
-	)
-
 	if !isAPIName(segs[0]) {
-		c.index, key.hasIndex = segs[0], true
+		index, key.hasIndex = segs[0], true
 		segs = segs[1:]
 	}
 
 	if len(segs) > 0 && !isAPIName(segs[0]) {
-		return key, nil, searchengine.Unsupported("the mapping type [%s] in the path", segs[0])
+		return key, "", "", driver.Unsupported("the mapping type [%s] in the path", segs[0])
 	}
 
 	const apiAndID = 2
 
 	if len(segs) == apiAndID && key.hasIndex {
-		key.api, key.hasID, c.id = segs[0], true, segs[1]
+		key.api, key.hasID, id = segs[0], true, segs[1]
 	} else {
 		key.api = strings.Join(segs, "/")
 	}
 
-	return key, c, nil
+	return key, index, id, nil
 }
 
 // isAPIName reports whether a path element is an API rather than an index.
 func isAPIName(seg string) bool { return strings.HasPrefix(seg, "_") && seg != allIndexes }
 
 // parseClusterRoute reads /_cluster/<api>[/<index>] and /_cat/<api>[/<index>].
-func parseClusterRoute(segs []string) (routeKey, *call) {
+func parseClusterRoute(segs []string) (key routeKey, index string) {
 	const withIndex = 3
 
 	if len(segs) != withIndex {
-		return routeKey{api: strings.Join(segs, "/")}, &call{}
+		return routeKey{api: strings.Join(segs, "/")}, ""
 	}
 
-	return routeKey{api: segs[0] + "/" + segs[1], hasIndex: true}, &call{index: segs[2]}
+	return routeKey{api: segs[0] + "/" + segs[1], hasIndex: true}, segs[2]
 }
 
 // commonParams are accepted by every API. The ones that only affect waiting
@@ -158,7 +160,7 @@ func (e *endpoint) checkParams(q url.Values) error {
 
 		values, ok := e.params[name]
 		if !ok || (len(values) > 0 && !slices.Contains(values, q.Get(name))) {
-			return searchengine.Unsupported("the query parameter [%s=%s]", name, q.Get(name))
+			return driver.Unsupported("the query parameter [%s=%s]", name, q.Get(name))
 		}
 	}
 
@@ -305,92 +307,78 @@ func addSearchRoutes(routes map[routeKey]endpoint) {
 
 // Cluster and index actions.
 
-func acknowledged() (*reply, error) { return ok(map[string]any{fieldAck: true}) }
-
-func info(c *call) (*reply, error) { return ok(c.cluster.Info()) }
-
-// health answers at once. A wait_for_status the cluster has not reached
-// reports what a real wait ends with, a timeout.
-func health(c *call) (*reply, error) {
-	h, err := c.cluster.Health(c.index)
+// replyWith turns the answer of an operation into a reply.
+func replyWith[T any](body T, err error) (*reply, error) {
 	if err != nil {
 		return nil, err
 	}
 
-	rep := &reply{status: http.StatusOK, body: h}
-
-	if c.query.Get("wait_for_status") == statusGreen && h.Status != statusGreen {
-		h.TimedOut = true
-		rep.status = http.StatusRequestTimeout
-	}
-
-	return rep, nil
+	return ok(body)
 }
 
-func createIndex(c *call) (*reply, error) {
-	if err := c.cluster.CreateIndex(c.index, c.body); err != nil {
-		return nil, err
-	}
-
-	return ok(map[string]any{fieldAck: true, "shards_acknowledged": true, nameIndex: c.index})
+func acknowledge(err error) (*reply, error) {
+	return replyWith(map[string]any{fieldAck: true}, err)
 }
 
-func describeIndex(c *call) (*reply, error) {
-	return c.describe(searchengine.IndexParts{Settings: true, Mappings: true, Aliases: true})
+func info(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.GetClusterInfo(ctx, c.domain))
 }
 
-func getMapping(c *call) (*reply, error) { return c.describe(searchengine.IndexParts{Mappings: true}) }
-
-func getSettings(c *call) (*reply, error) { return c.describe(searchengine.IndexParts{Settings: true}) }
-
-func (c *call) describe(parts searchengine.IndexParts) (*reply, error) {
-	desc, err := c.cluster.GetIndex(c.index, parts, c.resolve())
+func health(ctx context.Context, c *call) (*reply, error) {
+	h, err := c.os.GetClusterHealth(ctx, c.domain, driver.ClusterHealthInput{
+		Indexes: c.index, WaitForStatus: c.query.Get("wait_for_status"),
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	return ok(desc)
+	return &reply{status: healthStatus(h), body: h}, nil
 }
 
-func indexExists(c *call) (*reply, error) {
-	if !c.cluster.IndexExists(c.index) {
-		return &reply{status: http.StatusNotFound}, nil
-	}
+func createIndex(ctx context.Context, c *call) (*reply, error) {
+	err := c.os.PutIndex(ctx, c.domain, c.index, c.body)
 
-	return &reply{status: http.StatusOK}, nil
+	return replyWith(map[string]any{fieldAck: true, "shards_acknowledged": true, nameIndex: c.index}, err)
 }
 
-func deleteIndex(c *call) (*reply, error) {
-	if err := c.cluster.DeleteIndex(c.index, c.resolve()); err != nil {
-		return nil, err
-	}
-
-	return acknowledged()
+func describeIndex(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.DescribeIndexes(ctx, c.domain,
+		driver.DescribeIndexesInput{IndexSelector: c.indexes(), Settings: true, Mappings: true, Aliases: true}))
 }
 
-func putMapping(c *call) (*reply, error) {
-	if err := c.cluster.PutMapping(c.index, c.body, c.resolve()); err != nil {
-		return nil, err
-	}
-
-	return acknowledged()
+func getMapping(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.DescribeIndexes(ctx, c.domain, driver.DescribeIndexesInput{IndexSelector: c.indexes(), Mappings: true}))
 }
 
-func putSettings(c *call) (*reply, error) {
-	if err := c.cluster.PutSettings(c.index, c.body, c.resolve()); err != nil {
-		return nil, err
-	}
-
-	return acknowledged()
+func getSettings(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.DescribeIndexes(ctx, c.domain, driver.DescribeIndexesInput{IndexSelector: c.indexes(), Settings: true}))
 }
 
-func refresh(c *call) (*reply, error) {
-	shards, err := c.cluster.Refresh(c.index, c.resolve())
+func indexExists(ctx context.Context, c *call) (*reply, error) {
+	exist, err := c.os.IndexesExist(ctx, c.domain, c.index)
 	if err != nil {
 		return nil, err
 	}
 
-	return ok(map[string]any{fieldShards: shards})
+	return &reply{status: foundStatus(exist)}, nil
+}
+
+func deleteIndex(ctx context.Context, c *call) (*reply, error) {
+	return acknowledge(c.os.DeleteIndexes(ctx, c.domain, c.indexes()))
+}
+
+func putMapping(ctx context.Context, c *call) (*reply, error) {
+	return acknowledge(c.os.PutIndexMapping(ctx, c.domain, c.indexes(), c.body))
+}
+
+func putSettings(ctx context.Context, c *call) (*reply, error) {
+	return acknowledge(c.os.PutIndexSettings(ctx, c.domain, c.indexes(), c.body))
+}
+
+func refresh(ctx context.Context, c *call) (*reply, error) {
+	shards, err := c.os.RefreshIndexes(ctx, c.domain, c.indexes())
+
+	return replyWith(map[string]any{fieldShards: shards}, err)
 }
 
 // Search actions.
@@ -407,16 +395,9 @@ func (c *call) searchBody() ([]byte, error) {
 	}
 
 	for _, name := range []string{"from", "size", "track_total_hits", "version", "seq_no_primary_term", "track_scores"} {
-		if !c.query.Has(name) {
-			continue
+		if c.query.Has(name) {
+			body[name] = queryValue(c.query.Get(name))
 		}
-
-		v := c.query.Get(name)
-		if v == "" {
-			v = paramTrue
-		}
-
-		body[name] = marshalString(v)
 	}
 
 	if s := c.query.Get("sort"); s != "" {
@@ -430,7 +411,13 @@ func (c *call) searchBody() ([]byte, error) {
 	return json.Marshal(body)
 }
 
-func marshalString(s string) json.RawMessage {
+// queryValue is a parameter value in a JSON body. One without a value is a flag
+// that is set.
+func queryValue(s string) json.RawMessage {
+	if s == "" {
+		return json.RawMessage(paramTrue)
+	}
+
 	raw, _ := json.Marshal(s) //nolint:errchkjson // a string always marshals
 
 	return raw
@@ -438,18 +425,14 @@ func marshalString(s string) json.RawMessage {
 
 // sortParam turns "field:desc,other" into a body sort.
 func sortParam(s string) json.RawMessage {
-	list := []map[string]string{}
+	list := []any{}
 
 	for part := range strings.SplitSeq(s, ",") {
-		name, order, hasOrder := strings.Cut(part, ":")
-		if !hasOrder {
-			order = "asc"
-			if name == "_score" {
-				order = orderDesc
-			}
+		if name, order, hasOrder := strings.Cut(part, ":"); hasOrder {
+			list = append(list, map[string]string{name: order})
+		} else {
+			list = append(list, part)
 		}
-
-		list = append(list, map[string]string{name: order})
 	}
 
 	raw, _ := json.Marshal(list) //nolint:errchkjson // strings always marshal
@@ -457,7 +440,7 @@ func sortParam(s string) json.RawMessage {
 	return raw
 }
 
-func sourceBody(f searchengine.SourceFilter) json.RawMessage {
+func sourceBody(f driver.SourceFilter) json.RawMessage {
 	var v any = map[string][]string{"includes": f.Includes, "excludes": f.Excludes}
 	if f.Disabled {
 		v = false
@@ -469,7 +452,7 @@ func sourceBody(f searchengine.SourceFilter) json.RawMessage {
 }
 
 // sourceParams reads the _source query parameters.
-func (c *call) sourceParams() (f searchengine.SourceFilter, given bool) {
+func (c *call) sourceParams() (f driver.SourceFilter, given bool) {
 	list := func(name string) []string {
 		if v := c.query.Get(name); v != "" {
 			given = true
@@ -487,7 +470,7 @@ func (c *call) sourceParams() (f searchengine.SourceFilter, given bool) {
 	case paramTrue:
 		given = true
 	case paramFalse:
-		return searchengine.SourceFilter{Disabled: true}, true
+		return driver.SourceFilter{Disabled: true}, true
 	default:
 		f.Includes = append(f.Includes, list("_source")...)
 	}
@@ -495,34 +478,19 @@ func (c *call) sourceParams() (f searchengine.SourceFilter, given bool) {
 	return f, given
 }
 
-func search(c *call) (*reply, error) {
+func search(ctx context.Context, c *call) (*reply, error) {
 	body, err := c.searchBody()
 	if err != nil {
-		return nil, err
+		return c.refuse(ctx, err)
 	}
 
-	res, err := c.cluster.Search(c.index, body, c.resolve())
-	if err != nil {
-		return nil, err
-	}
-
-	return ok(res)
+	return replyWith(c.os.SearchDocuments(ctx, c.domain, c.indexes(), body))
 }
 
-func count(c *call) (*reply, error) {
-	n, shards, err := c.cluster.Count(c.index, c.body, c.resolve())
-	if err != nil {
-		return nil, err
-	}
-
-	return ok(map[string]any{"count": n, fieldShards: shards})
+func count(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.CountDocuments(ctx, c.domain, c.indexes(), c.body))
 }
 
-func deleteByQuery(c *call) (*reply, error) {
-	res, err := c.cluster.DeleteByQuery(c.index, c.body, c.resolve())
-	if err != nil {
-		return nil, err
-	}
-
-	return ok(res)
+func deleteByQuery(ctx context.Context, c *call) (*reply, error) {
+	return replyWith(c.os.DeleteDocumentsByQuery(ctx, c.domain, c.indexes(), c.body))
 }

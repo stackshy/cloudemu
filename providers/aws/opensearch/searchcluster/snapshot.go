@@ -1,4 +1,4 @@
-package searchengine
+package searchcluster
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"github.com/stackshy/cloudemu/v2/internal/searchengine"
 )
 
 // clusterSnapshot is the serialized state of a Cluster. The compiled schemas
@@ -65,18 +67,18 @@ func (c *Cluster) Snapshot() (json.RawMessage, error) {
 
 func (x *index) snapshot() *indexSnapshot {
 	s := &indexSnapshot{
-		Name: x.name, UUID: x.uuid, Created: x.created, CreatedBy: x.createdBy,
-		Settings: x.settings, Mapping: x.mapping, NextSeq: x.nextSeq, RemapSeq: x.remapSeq,
+		Name: x.Name, UUID: x.UUID, Created: x.created, CreatedBy: x.createdBy,
+		Settings: x.Settings, Mapping: x.Mapping, NextSeq: x.nextSeq, RemapSeq: x.remapSeq,
 		Deleted: make(map[string]tombstoneSnapshot, len(x.deleted)),
 	}
 
-	for _, id := range slices.Sorted(maps.Keys(x.docs)) {
-		d := x.docs[id]
-		ds := docSnapshot{ID: id, Version: d.version, Seq: d.seq}
-		ds.setSource(d.source)
+	for _, id := range slices.Sorted(maps.Keys(x.Docs)) {
+		d := x.Docs[id]
+		ds := docSnapshot{ID: d.ID, Version: d.Version, Seq: d.Seq}
+		ds.setSource(d.Source)
 
-		if d.seq < x.remapSeq {
-			ds.Fields = slices.Sorted(maps.Keys(d.data))
+		if d.Seq < x.remapSeq {
+			ds.Fields = d.Fields.Names()
 		}
 
 		s.Docs = append(s.Docs, ds)
@@ -109,14 +111,14 @@ func (ds *docSnapshot) source() json.RawMessage {
 
 // Restore replaces the cluster's state with a snapshot.
 func (c *Cluster) Restore(raw json.RawMessage) error {
-	v, err := decode(raw)
+	v, err := searchengine.Decode(raw)
 	if err != nil {
-		return fmt.Errorf("searchengine: parse snapshot: %w", err)
+		return fmt.Errorf("searchcluster: parse snapshot: %w", err)
 	}
 
 	var snap clusterSnapshot
 	if err := json.Unmarshal(raw, &snap); err != nil {
-		return fmt.Errorf("searchengine: parse snapshot: %w", err)
+		return fmt.Errorf("searchcluster: parse snapshot: %w", err)
 	}
 
 	// The generic decode keeps mapping numbers exact.
@@ -131,7 +133,7 @@ func (c *Cluster) Restore(raw json.RawMessage) error {
 
 		x, err := s.restore()
 		if err != nil {
-			return fmt.Errorf("searchengine: restore index %s: %w", s.Name, err)
+			return fmt.Errorf("searchcluster: restore index %s: %w", s.Name, err)
 		}
 
 		indexes[s.Name] = x
@@ -147,45 +149,51 @@ func (c *Cluster) Restore(raw json.RawMessage) error {
 
 func (s *indexSnapshot) restore() (*index, error) {
 	x := &index{
-		name: s.Name, uuid: s.UUID, created: s.Created, createdBy: s.CreatedBy, nextSeq: s.NextSeq,
-		remapSeq: s.RemapSeq,
-		settings: map[string]any{}, mapping: s.Mapping,
-		docs: make(map[string]*document, len(s.Docs)), deleted: make(map[string]tombstone, len(s.Deleted)),
+		Index: searchengine.Index{
+			Name: s.Name, UUID: s.UUID, Settings: s.Settings, Mapping: s.Mapping,
+			Docs: make(map[string]*searchengine.Document, len(s.Docs)),
+		},
+		created: s.Created, createdBy: s.CreatedBy, nextSeq: s.NextSeq, remapSeq: s.RemapSeq,
+		deleted: make(map[string]tombstone, len(s.Deleted)),
 	}
 
-	if x.mapping == nil {
-		x.mapping = map[string]any{}
+	if x.Settings == nil {
+		x.Settings = map[string]any{}
 	}
 
-	flattenInto(x.settings, "", s.Settings)
+	if x.Mapping == nil {
+		x.Mapping = map[string]any{}
+	}
 
-	err := x.readShardSettings()
+	err := x.CheckShards()
 	if err != nil {
 		return nil, err
 	}
 
-	if x.schema, err = x.compileMapping(x.mapping); err != nil {
+	if x.Schema, err = x.LoadMapping(x.Mapping); err != nil {
 		return nil, err
 	}
 
 	for _, d := range s.Docs {
 		source := d.source()
 
-		src, err := parseSource(source)
+		src, err := searchengine.ParseSource(source)
 		if err != nil {
 			return nil, err
 		}
 
-		data, err := x.reindex(d.ID, src)
+		data, err := x.Reindex(d.ID, src)
 		if err != nil {
 			return nil, err
 		}
 
 		if d.Seq < s.RemapSeq {
-			maps.DeleteFunc(data, func(name string, _ *fieldData) bool { return !slices.Contains(d.Fields, name) })
+			data.Keep(d.Fields)
 		}
 
-		x.docs[d.ID] = &document{id: d.ID, source: compactSource(source), version: d.Version, seq: d.Seq, data: data}
+		x.Docs[d.ID] = &searchengine.Document{
+			ID: d.ID, Source: searchengine.CompactSource(source), Version: d.Version, Seq: d.Seq, Fields: data,
+		}
 	}
 
 	for id, t := range s.Deleted {

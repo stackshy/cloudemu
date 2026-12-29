@@ -1,6 +1,11 @@
 package searchengine
 
-import "net/http"
+import (
+	"fmt"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
+)
 
 // OpenSearch counts the clauses of a query twice
 // (indices.query.bool.max_clause_count):
@@ -134,12 +139,8 @@ func (q *queryCompiler) compileQuery(raw any) (matcher, error) {
 }
 
 // tooManyClauses is the error of a shard whose query overflows while Lucene
-// rewrites it. OpenSearch does not map that exception, so it is a 500.
-func (x *index) tooManyClauses(typ, prefix string) *Error {
-	e := badRequest(typ, "%smaxClauseCount is set to %d", prefix, maxClauseCount)
-	e.Status = http.StatusInternalServerError
-	e.Shard = true
-	e.shardIndex = x.name
-
-	return e
+// rewrites it. OpenSearch does not map that exception, so it is an internal one.
+func (x *Index) tooManyClauses(typ, prefix string) *cerrors.Error {
+	return driver.NewSearchError(cerrors.Internal, typ, fmt.Sprintf("%smaxClauseCount is set to %d", prefix, maxClauseCount),
+		driver.SearchFailure{Shard: true, ShardIndex: x.Name})
 }

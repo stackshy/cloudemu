@@ -1,0 +1,428 @@
+package searchengine
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pathfilter"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
+)
+
+const (
+	defaultSize         = 10
+	defaultResultWindow = 10000
+	defaultTrackTotal   = 10000
+	trackAll            = -1
+	trackNone           = 0
+)
+
+// SearchRequest is a parsed search body.
+type SearchRequest struct {
+	query        any
+	from, size   int
+	trackTotal   int
+	minScore     float64
+	sort         []sortKey
+	after        []any
+	source       driver.SourceFilter
+	version      bool
+	seqNo        bool
+	trackScores  bool
+	hasMinScore  bool
+	explicitSort bool
+}
+
+// ParseSearch reads a search body.
+func ParseSearch(body []byte) (*SearchRequest, error) {
+	raw, err := DecodeObject(body)
+	if err != nil {
+		return nil, err
+	}
+
+	return parseSearch(raw)
+}
+
+// ParseCount reads a count body, which holds only a query.
+func ParseCount(body []byte) (*SearchRequest, error) {
+	raw, err := DecodeObject(body)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		if k != keyQuery {
+			return nil, parsing("request does not support [%s]", k)
+		}
+	}
+
+	return &SearchRequest{query: raw[keyQuery]}, nil
+}
+
+// ParseDeleteByQuery reads the body of a delete by query, which needs a query.
+func ParseDeleteByQuery(body []byte) (*SearchRequest, error) {
+	raw, err := DecodeObject(body)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		if k != keyQuery {
+			return nil, driver.Unsupported("[%s] in a delete by query", k)
+		}
+	}
+
+	if raw[keyQuery] == nil {
+		return nil, badRequest(typeValidation, "Validation Failed: 1: query is missing;")
+	}
+
+	return &SearchRequest{query: raw[keyQuery]}, nil
+}
+
+// Search runs a search over indexes.
+func (v View) Search(indexes []*Index, req *SearchRequest) (*driver.SearchResult, error) {
+	hits, shards, err := v.collect(indexes, req)
+	if err != nil {
+		return nil, err
+	}
+
+	return v.page(hits, shards, req)
+}
+
+// Match is a document a query matches.
+type Match struct {
+	Index *Index
+	Doc   *Document
+}
+
+// Matches returns every document of indexes that a query matches, and the shards
+// it ran on.
+func (v View) Matches(indexes []*Index, req *SearchRequest) ([]Match, driver.SearchShards, error) {
+	hits, shards, err := v.collect(indexes, req)
+	out := make([]Match, 0, len(hits))
+
+	for i := range hits {
+		out = append(out, Match{Index: hits[i].x, Doc: hits[i].doc})
+	}
+
+	return out, shards, err
+}
+
+func parseSearch(raw map[string]any) (*SearchRequest, error) {
+	req := &SearchRequest{size: defaultSize, trackTotal: defaultTrackTotal}
+
+	for _, k := range slices.Sorted(maps.Keys(raw)) {
+		if err := req.option(k, raw[k]); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(req.after) > 0 {
+		if req.from > 0 {
+			return nil, badRequest(typeValidation, "Validation Failed: 1: `from` parameter must be set to 0 when `search_after` is used.;")
+		}
+
+		if len(req.after) != len(req.sort) {
+			return nil, illegal("search_after has %d value(s) but sort has %d.", len(req.after), len(req.sort))
+		}
+	}
+
+	return req, nil
+}
+
+func (r *SearchRequest) option(k string, v any) error {
+	var err error
+
+	switch k {
+	case keyQuery:
+		r.query = v
+	case "from":
+		r.from, err = nonNegative(k, v)
+	case "size":
+		r.size, err = nonNegative(k, v)
+	case "track_total_hits":
+		r.trackTotal, err = trackTotal(v)
+	case "sort":
+		r.explicitSort = true
+		r.sort, err = parseSort(v)
+	case "search_after":
+		list, ok := v.([]any)
+		if !ok || len(list) == 0 {
+			return illegal("Values must contains at least one value.")
+		}
+
+		r.after = list
+	case keySource:
+		r.source, err = parseSourceFilter(v)
+	default:
+		return r.flag(k, v)
+	}
+
+	return err
+}
+
+func (r *SearchRequest) flag(k string, v any) error {
+	switch k {
+	case keyVersion:
+		r.version = scalarString(v) == dynamicTrue
+	case "seq_no_primary_term":
+		r.seqNo = scalarString(v) == dynamicTrue
+	case "track_scores":
+		r.trackScores = scalarString(v) == dynamicTrue
+	case "min_score":
+		f, err := strconv.ParseFloat(scalarString(v), 64)
+		if err != nil {
+			return parsing("failed to parse [min_score] value [%s]", scalarString(v))
+		}
+
+		r.minScore, r.hasMinScore = f, true
+	case "timeout":
+	case "aggs", "aggregations", "highlight", "post_filter", "rescore", "collapse", "suggest", "script_fields", "fields",
+		"docvalue_fields", "stored_fields", "explain", "profile", "indices_boost", "pit", "slice", "terminate_after",
+		"ext", "stats", nameDerived, "runtime_mappings", "search_pipeline", queryKNN, "include_named_queries_score", "verbose_pipeline":
+		return driver.Unsupported("[%s] in a search request", k)
+	default:
+		return parsing("Unknown key for a value in [%s].", k)
+	}
+
+	return nil
+}
+
+func nonNegative(k string, v any) (int, error) {
+	n, err := strconv.ParseInt(scalarString(v), 10, 32)
+	if err != nil {
+		return 0, parsing("failed to parse [%s] value [%s]", k, scalarString(v))
+	}
+
+	if n < 0 {
+		return 0, illegal("[%s] parameter cannot be negative, found [%d]", k, n)
+	}
+
+	return int(n), nil
+}
+
+func trackTotal(v any) (int, error) {
+	switch s := scalarString(v); s {
+	case dynamicTrue:
+		return trackAll, nil
+	case dynamicFalse:
+		return trackNone, nil
+	default:
+		n, err := strconv.ParseInt(s, 10, 32)
+		if err != nil || n < trackAll {
+			return 0, illegal("[track_total_hits] parameter must be positive or equals to -1, got %s", s)
+		}
+
+		return int(n), nil
+	}
+}
+
+// scored is one matching document.
+type scored struct {
+	x     *Index
+	doc   *Document
+	score float64
+	keys  []sortValue
+}
+
+// collect runs the query over every document of the indexes.
+func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards driver.SearchShards, err error) {
+	query := req.query
+	if query == nil {
+		query = map[string]any{queryMatchAll: map[string]any{}}
+	}
+
+	if len(found) == 0 {
+		// Still reject a malformed query.
+		empty := &Index{Schema: &Schema{fields: map[string]*field{}, objects: map[string]*object{}}}
+		q := v.newQuery(empty)
+		_, err = q.compileQuery(query)
+
+		return nil, shards, err
+	}
+
+	for _, x := range found {
+		shards.Total += x.Shards()
+
+		if limit := x.intSetting(settingResultWindow, defaultResultWindow); req.from+req.size > limit {
+			return nil, shards, x.shardFailure(typeIllegalArgument,
+				"Result window is too large, from + size must be less than or equal to: [%d] but was [%d]. "+
+					"See the scroll api for a more efficient way to request large data sets. This limit can be set by changing the "+
+					"[index.max_result_window] index level setting.", limit, req.from+req.size)
+		}
+
+		q := v.newQuery(x)
+
+		m, err := q.compileQuery(query)
+		if err != nil {
+			return nil, shards, err
+		}
+
+		if hits, err = x.match(hits, m, req); err != nil {
+			return nil, shards, err
+		}
+	}
+
+	shards.Successful = shards.Total
+
+	return hits, shards, nil
+}
+
+func (x *Index) match(hits []scored, m matcher, req *SearchRequest) ([]scored, error) {
+	sorts, err := x.bindSort(req.sort)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, d := range x.Docs {
+		score, ok := m(d)
+		// Scores are compared and reported as 32-bit floats.
+		score = float64(float32(score))
+
+		if !ok || (req.hasMinScore && score < req.minScore) {
+			continue
+		}
+
+		h := scored{x: x, doc: d, score: score}
+		for i := range sorts {
+			h.keys = append(h.keys, sorts[i].value(&h))
+		}
+
+		hits = append(hits, h)
+	}
+
+	return hits, nil
+}
+
+// page sorts the hits and cuts the requested page.
+func (v View) page(hits []scored, shards driver.SearchShards, req *SearchRequest) (*driver.SearchResult, error) {
+	slices.SortFunc(hits, func(a, b scored) int { return req.compare(&a, &b) })
+
+	out := &driver.SearchResult{Shards: shards, Hits: driver.Hits{Total: totalOf(len(hits), req.trackTotal), Hits: []driver.Hit{}}}
+
+	withScores := !req.explicitSort || req.trackScores || slices.ContainsFunc(req.sort, func(k sortKey) bool { return k.field == sortScore })
+
+	if withScores && len(hits) > 0 && req.size > 0 {
+		best := slices.MaxFunc(hits, func(a, b scored) int { return cmp.Compare(a.score, b.score) })
+		n := jsonFloat(best.score)
+		out.Hits.MaxScore = &n
+	}
+
+	if len(req.after) > 0 {
+		var err error
+		if hits, err = v.afterCursor(hits, req); err != nil {
+			return nil, err
+		}
+	}
+
+	start := min(req.from, len(hits))
+	hits = hits[start:min(start+req.size, len(hits))]
+
+	for i := range hits {
+		h, err := v.hit(&hits[i], req, withScores)
+		if err != nil {
+			return nil, err
+		}
+
+		out.Hits.Hits = append(out.Hits.Hits, *h)
+	}
+
+	return out, nil
+}
+
+func totalOf(n, track int) *driver.Total {
+	switch {
+	case track == trackNone:
+		return nil
+	case track != trackAll && n > track:
+		return &driver.Total{Value: track, Relation: boundGTE}
+	default:
+		return &driver.Total{Value: n, Relation: "eq"}
+	}
+}
+
+func (v View) hit(s *scored, req *SearchRequest, withScore bool) (*driver.Hit, error) {
+	h := &driver.Hit{Index: s.x.Name, Type: v.Version.DocType(), ID: s.doc.ID}
+
+	if withScore {
+		n := jsonFloat(s.score)
+		h.Score = &n
+	}
+
+	if req.version {
+		version := s.doc.Version
+		h.Version = &version
+	}
+
+	if req.seqNo {
+		seq, term := s.doc.Seq, int64(PrimaryTerm)
+		h.SeqNo, h.PrimaryTerm = &seq, &term
+	}
+
+	for _, k := range s.keys {
+		h.Sort = append(h.Sort, k.json())
+	}
+
+	src, err := ApplySource(req.source, s.doc.Source)
+	h.Source = src
+
+	return h, err
+}
+
+func parseSourceFilter(v any) (driver.SourceFilter, error) {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		if b, isBool := v.(bool); isBool {
+			return driver.SourceFilter{Disabled: !b}, nil
+		}
+
+		return driver.SourceFilter{Includes: stringList(v)}, nil
+	}
+
+	var f driver.SourceFilter
+
+	for k, list := range obj {
+		switch k {
+		case "includes", "include":
+			f.Includes = stringList(list)
+		case "excludes", "exclude":
+			f.Excludes = stringList(list)
+		default:
+			return f, parsing("Unknown key for a value in [_source.%s].", k)
+		}
+	}
+
+	return f, nil
+}
+
+// ApplySource returns the parts of a document source that f selects, as a copy.
+func ApplySource(f driver.SourceFilter, source json.RawMessage) (json.RawMessage, error) {
+	if f.Disabled {
+		return nil, nil
+	}
+
+	if len(f.Includes)+len(f.Excludes) == 0 {
+		return bytes.Clone(source), nil
+	}
+
+	obj, err := DecodeObject(source)
+	if err != nil {
+		return nil, err
+	}
+
+	return EncodeJSON(pathfilter.Source(obj, f.Includes, f.Excludes))
+}
+
+// readSourceFilter reads a keySource value: a boolean, a pattern, a list of
+// patterns or an object with includes and excludes.
+func readSourceFilter(raw json.RawMessage) (driver.SourceFilter, error) {
+	v, err := Decode(raw)
+	if err != nil {
+		return driver.SourceFilter{}, parsing("failed to parse [_source]: %s", err)
+	}
+
+	return parseSourceFilter(v)
+}

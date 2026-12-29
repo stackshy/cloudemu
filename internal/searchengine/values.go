@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // arrayPositionGap separates the values of a text array, so a phrase does not
@@ -51,8 +54,8 @@ type fieldData struct {
 // extraction walks a document: first to find the fields dynamic mapping must
 // add, then to index the values.
 type extraction struct {
-	x       *index
-	schema  *schema
+	x       *Index
+	schema  *Schema
 	added   map[string]any
 	values  map[string][]any
 	docID   string
@@ -62,26 +65,26 @@ type extraction struct {
 	restoring bool
 }
 
-// indexSource maps a parsed document: it returns the indexed fields, and the
+// IndexSource maps a parsed document: it returns the indexed fields, and the
 // new mapping and schema when dynamic mapping added a field.
-func (x *index) indexSource(id string, src map[string]any) (
-	data map[string]*fieldData, mapping map[string]any, sch *schema, err error,
+func (x *Index) IndexSource(id string, src map[string]any) (
+	data Fields, mapping map[string]any, sch *Schema, err error,
 ) {
 	e := &extraction{
-		x: x, schema: x.schema, added: map[string]any{}, values: map[string][]any{}, docID: id,
-		dateOff: scalarString(x.mapping["date_detection"]) == dynamicFalse,
+		x: x, schema: x.Schema, added: map[string]any{}, values: map[string][]any{}, docID: id,
+		dateOff: scalarString(x.Mapping["date_detection"]) == dynamicFalse,
 	}
 
-	if oerr := e.object(src, "", *x.schema.objects[""], 1); oerr != nil {
+	if oerr := e.object(src, "", *x.Schema.objects[""], 1); oerr != nil {
 		return nil, nil, nil, oerr
 	}
 
 	if len(e.added) > 0 {
-		if mapping, err = mergeMapping(x.mapping, map[string]any{keyProperties: e.added}); err != nil {
+		if mapping, err = MergeMapping(x.Mapping, map[string]any{keyProperties: e.added}); err != nil {
 			return nil, nil, nil, err
 		}
 
-		if sch, err = x.newSchema(mapping); err != nil {
+		if sch, err = x.CompileMapping(mapping); err != nil {
 			return nil, nil, nil, err
 		}
 
@@ -93,11 +96,11 @@ func (x *index) indexSource(id string, src map[string]any) (
 	return data, mapping, sch, err
 }
 
-// reindex rebuilds the indexed fields of a document that is already stored.
-func (x *index) reindex(id string, src map[string]any) (map[string]*fieldData, error) {
-	e := &extraction{x: x, schema: x.schema, values: map[string][]any{}, docID: id, restoring: true}
+// Reindex rebuilds the indexed fields of a document that is already stored.
+func (x *Index) Reindex(id string, src map[string]any) (Fields, error) {
+	e := &extraction{x: x, schema: x.Schema, values: map[string][]any{}, docID: id, restoring: true}
 
-	if err := e.object(src, "", *x.schema.objects[""], 1); err != nil {
+	if err := e.object(src, "", *x.Schema.objects[""], 1); err != nil {
 		return nil, err
 	}
 
@@ -105,8 +108,8 @@ func (x *index) reindex(id string, src map[string]any) (map[string]*fieldData, e
 }
 
 // index builds the data of every field that has a value.
-func (e *extraction) index() (map[string]*fieldData, error) {
-	data := map[string]*fieldData{}
+func (e *extraction) index() (Fields, error) {
+	data := Fields{}
 
 	for _, path := range slices.Sorted(maps.Keys(e.values)) {
 		for _, f := range e.schema.bySource[path] {
@@ -319,12 +322,10 @@ func (e *extraction) infer(v any) map[string]any {
 	}
 }
 
-func (f *field) parseError(id, preview, cause string) *Error {
-	e := mapperParsing("failed to parse field [%s] of type [%s] in document with id '%s'. Preview of field's value: '%s'",
+func (f *field) parseError(id, preview, cause string) *cerrors.Error {
+	return rejected(typeMapperParsing, driver.SearchFailure{Cause: &driver.SearchFailureCause{Type: typeIllegalArgument, Reason: cause}},
+		"failed to parse field [%s] of type [%s] in document with id '%s'. Preview of field's value: '%s'",
 		f.name, f.kind, id, preview)
-	e.Cause = &Error{Type: typeIllegalArgument, Reason: cause}
-
-	return e
 }
 
 // index turns the values of one document into searchable data. It returns nil

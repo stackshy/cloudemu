@@ -1,9 +1,9 @@
 // Package opensearch provides an in-memory mock implementation of Amazon
-// OpenSearch Service: domains with a working search data plane (see
-// services/opensearch/searchengine) and CloudWatch metrics, domain
-// configuration, tags, packages and their domain associations, VPC endpoints, cross-cluster inbound/outbound connections,
-// per-domain and direct-query data sources, applications, reserved instances,
-// upgrades, and read-only version/instance-type catalogs.
+// OpenSearch Service: domains with a working search data plane (its clusters are
+// in searchcluster) and CloudWatch metrics, domain configuration, tags, packages
+// and their domain associations, VPC endpoints, cross-cluster inbound/outbound
+// connections, per-domain and direct-query data sources, applications, reserved
+// instances, upgrades, and read-only version/instance-type catalogs.
 //
 // A domain is Active at once unless config.Options.AsyncSettle opens the
 // Creating and Deleting windows of real AWS.
@@ -27,9 +27,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 // Compile-time check that Mock implements driver.OpenSearch.
@@ -93,7 +93,7 @@ type Mock struct {
 	lifeMu sync.RWMutex
 	// clusters holds the indexes and documents of each domain by its name. A
 	// cluster has its own lock, so it is no part of the stored domain.
-	clusters map[string]*searchengine.Cluster
+	clusters map[string]*searchcluster.Cluster
 
 	monitoring mondriver.Monitoring
 	opts       *config.Options
@@ -114,7 +114,7 @@ func New(opts *config.Options) *Mock {
 		pkgNames:      memstore.New[string](),
 		appNames:      memstore.New[string](),
 		defaultAppSet: map[string]json.RawMessage{},
-		clusters:      map[string]*searchengine.Cluster{},
+		clusters:      map[string]*searchcluster.Cluster{},
 		opts:          opts,
 	}
 }

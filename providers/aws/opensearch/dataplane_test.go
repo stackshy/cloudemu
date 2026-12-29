@@ -3,7 +3,6 @@ package opensearch_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 func wantException(t *testing.T, err error, want string) {
@@ -37,6 +35,14 @@ func createDomain(t *testing.T, m *opensearch.Mock, name string) *driver.DomainS
 	}
 
 	return st
+}
+
+func putDoc(t *testing.T, m *opensearch.Mock, domain, index, id, doc string) {
+	t.Helper()
+
+	if _, err := m.IndexDocument(context.Background(), domain, &driver.WriteDocumentInput{Index: index, ID: id, Body: []byte(doc)}); err != nil {
+		t.Fatalf("IndexDocument: %v", err)
+	}
 }
 
 func settling(t *testing.T) (*opensearch.Mock, *config.FakeClock) {
@@ -118,7 +124,7 @@ func TestDomainSettles(t *testing.T) {
 
 	_, err = m.CreateDomain(ctx, driver.CreateDomainInput{DomainName: "slow"})
 	wantException(t, err, driver.ExResourceAlreadyExists)
-	_, err = m.Cluster(ctx, "slow")
+	_, err = m.GetClusterInfo(ctx, "slow")
 	wantException(t, err, driver.ExDependencyFailure)
 
 	clock.Advance(2500 * time.Millisecond)
@@ -185,14 +191,11 @@ func TestIndexOperationsShareTheDataPlane(t *testing.T) {
 		t.Fatalf("CreateIndex = %s, %v", out, err)
 	}
 
-	c, err := m.Cluster(ctx, "dom")
-	if err != nil || !c.IndexExists("books") {
+	if exist, err := m.IndexesExist(ctx, "dom", "books"); err != nil || !exist {
 		t.Fatalf("the data plane does not see the index: %v", err)
 	}
 
-	if _, err := c.IndexDocument("books", "1", []byte(`{"a":"x"}`), searchengine.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	putDoc(t, m, "dom", "books", "1", `{"a":"x"}`)
 
 	_, err = m.CreateIndex(ctx, "dom", "books", schema)
 	wantException(t, err, driver.ExResourceAlreadyExists)
@@ -238,9 +241,8 @@ func TestDataPlaneVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var e *searchengine.Error
-	if _, err := m.Cluster(ctx, "old"); !errors.As(err, &e) || e.Status != 501 {
-		t.Fatalf("Elasticsearch 6 = %v, want 501", err)
+	if _, err := m.GetClusterInfo(ctx, "old"); cerrors.GetCode(err) != cerrors.Unimplemented {
+		t.Fatalf("Elasticsearch 6 = %v, want Unimplemented", err)
 	}
 
 	_, err := m.GetIndex(ctx, "old", "i")
@@ -281,21 +283,15 @@ func TestMetrics(t *testing.T) {
 
 	m.SetMonitoring(cw)
 
-	c, err := m.Cluster(ctx, "dom")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.IndexDocument("i", "1", []byte(`{}`), searchengine.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	putDoc(t, m, "dom", "i", "1", `{}`)
 
 	if !m.Tick(context.Background(), clock.Now()) || m.Tick(context.Background(), clock.Now().Add(10*time.Second)) {
 		t.Fatal("cluster metrics are due once a minute")
 	}
 
-	m.RecordRequest(ctx, "dom", 201)
-	m.RecordRequest(ctx, "dom", 404)
+	if _, err := m.GetDocument(ctx, "dom", &driver.GetDocumentInput{Index: "i", ID: "missing"}); err != nil {
+		t.Fatal(err)
+	}
 
 	// One data node cannot hold the replicas of the 5 default shards.
 	for metric, want := range map[string]float64{
@@ -327,14 +323,7 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 	clock.Advance(time.Minute)
 	createDomain(t, src, "young")
 
-	c, err := src.Cluster(ctx, "dom")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := c.IndexDocument("i", "1", []byte(`{"t":"hello"}`), searchengine.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	putDoc(t, src, "dom", "i", "1", `{"t":"hello"}`)
 
 	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
@@ -346,12 +335,9 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if c, err = dst.Cluster(ctx, "dom"); err != nil {
-		t.Fatal(err)
-	}
-
-	if n, _, err := c.Count("i", []byte(`{"query":{"match":{"t":"hello"}}}`), searchengine.ResolveOptions{}); err != nil || n != 1 {
-		t.Fatalf("documents after restore = %d, %v", n, err)
+	n, err := dst.CountDocuments(ctx, "dom", driver.IndexSelector{Names: "i"}, []byte(`{"query":{"match":{"t":"hello"}}}`))
+	if err != nil || n.Count != 1 {
+		t.Fatalf("documents after restore = %+v, %v", n, err)
 	}
 
 	if st, err := dst.DescribeDomain(ctx, "young"); err != nil || st.DomainProcessingStatus != "Creating" {

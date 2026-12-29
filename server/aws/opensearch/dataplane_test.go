@@ -13,8 +13,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsos "github.com/aws/aws-sdk-go-v2/service/opensearch"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch/document"
 	ostypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
@@ -22,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -40,13 +39,7 @@ func newDataPlane(t *testing.T, opts ...config.Option) *dataPlane {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS(opts...))))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	d := &dataPlane{t: t, url: ts.URL, client: awsos.NewFromConfig(cfg, func(o *awsos.Options) { o.BaseEndpoint = aws.String(ts.URL) })}
+	d := &dataPlane{t: t, url: ts.URL, client: awsos.NewFromConfig(sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", ""))}
 
 	out, err := d.client.CreateDomain(context.Background(), &awsos.CreateDomainInput{DomainName: aws.String("shop")})
 	if err != nil {

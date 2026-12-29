@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // Special sort fields.
@@ -68,7 +70,7 @@ func parseSortField(name string, spec any) (sortKey, error) {
 	}
 
 	if name == "_geo_distance" || name == "_script" {
-		return k, Unsupported("the sort [%s]", name)
+		return k, driver.Unsupported("the sort [%s]", name)
 	}
 
 	for opt, v := range opts {
@@ -86,20 +88,20 @@ func (k *sortKey) option(opt, s string) error {
 		return k.order(strings.ToLower(s))
 	case "missing":
 		if s != missingLast && s != missingFirst {
-			return Unsupported("the sort option [missing: %s]", s)
+			return driver.Unsupported("the sort option [missing: %s]", s)
 		}
 
 		k.missingFirst = s == missingFirst
 	case "mode":
 		if s != "min" && s != modeMax {
-			return Unsupported("the sort mode [%s]", s)
+			return driver.Unsupported("the sort mode [%s]", s)
 		}
 
 		k.mode = s
 	case "unmapped_type":
 		k.unmappedType = s
 	default:
-		return Unsupported("the sort option [%s]", opt)
+		return driver.Unsupported("the sort option [%s]", opt)
 	}
 
 	return nil
@@ -140,7 +142,7 @@ type boundSort struct {
 	kind string
 }
 
-func (x *index) bindSort(keys []sortKey) ([]boundSort, error) {
+func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 	out := make([]boundSort, 0, len(keys))
 
 	for _, k := range keys {
@@ -150,11 +152,11 @@ func (x *index) bindSort(keys []sortKey) ([]boundSort, error) {
 			continue
 		}
 
-		f := x.schema.fields[k.field]
+		f := x.Schema.fields[k.field]
 
 		switch {
 		case k.field == fieldID:
-			return nil, Unsupported("a sort on [%s]", fieldID)
+			return nil, driver.Unsupported("a sort on [%s]", fieldID)
 		case f == nil && k.unmappedType == "":
 			return nil, x.shardError("No mapping found for [%s] in order to sort on", k.field)
 		case f == nil:
@@ -162,15 +164,13 @@ func (x *index) bindSort(keys []sortKey) ([]boundSort, error) {
 
 			continue
 		case f.unsupported != "":
-			return nil, Unsupported("a sort on the field [%s]: %s", k.field, f.unsupported)
+			return nil, driver.Unsupported("a sort on the field [%s]: %s", k.field, f.unsupported)
 		case f.kind == kindText:
-			e := x.shardError("Text fields are not optimized for operations that require per-document field data like aggregations "+
-				"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set "+
-				"fielddata=true on [%s] in order to load field data by uninverting the inverted index. Note that this can use "+
-				"significant memory.", k.field)
-			e.Type = typeIllegalArgument
-
-			return nil, e
+			return nil, x.shardFailure(typeIllegalArgument,
+				"Text fields are not optimized for operations that require per-document field data like aggregations "+
+					"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set "+
+					"fielddata=true on [%s] in order to load field data by uninverting the inverted index. Note that this can use "+
+					"significant memory.", k.field)
 		}
 
 		out = append(out, boundSort{key: k, kind: f.kind})
@@ -186,10 +186,10 @@ func (b *boundSort) value(h *scored) sortValue {
 	case sortScore:
 		return sortValue{num: number{f: h.score}}
 	case sortDoc:
-		return sortValue{num: intNumber(h.doc.seq)}
+		return sortValue{num: intNumber(h.doc.Seq)}
 	}
 
-	fd := h.doc.data[b.key.field]
+	fd := h.doc.Fields[b.key.field]
 	if fd == nil {
 		return sortValue{missing: true}
 	}
@@ -250,7 +250,7 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 }
 
 // compare orders two hits; without a sort by score, then in index order.
-func (r *searchRequest) compare(a, b *scored) int {
+func (r *SearchRequest) compare(a, b *scored) int {
 	if len(r.sort) == 0 {
 		if c := cmp.Compare(b.score, a.score); c != 0 {
 			return c
@@ -263,11 +263,11 @@ func (r *searchRequest) compare(a, b *scored) int {
 		}
 	}
 
-	return cmp.Or(cmp.Compare(a.x.name, b.x.name), cmp.Compare(a.doc.seq, b.doc.seq))
+	return cmp.Or(cmp.Compare(a.x.Name, b.x.Name), cmp.Compare(a.doc.Seq, b.doc.Seq))
 }
 
 // afterCursor drops the hits up to and including the search_after values.
-func (c *Cluster) afterCursor(hits []scored, req *searchRequest) ([]scored, error) {
+func (v View) afterCursor(hits []scored, req *SearchRequest) ([]scored, error) {
 	if len(hits) == 0 {
 		return hits, nil
 	}
@@ -275,12 +275,12 @@ func (c *Cluster) afterCursor(hits []scored, req *searchRequest) ([]scored, erro
 	cursor := make([]sortValue, len(req.after))
 
 	for i, raw := range req.after {
-		v, err := c.cursorValue(hits[0].x, req.sort[i].field, raw)
+		value, err := v.cursorValue(hits[0].x, req.sort[i].field, raw)
 		if err != nil {
 			return nil, err
 		}
 
-		cursor[i] = v
+		cursor[i] = value
 	}
 
 	return slices.DeleteFunc(hits, func(h scored) bool {
@@ -295,12 +295,12 @@ func (c *Cluster) afterCursor(hits []scored, req *searchRequest) ([]scored, erro
 }
 
 // cursorValue parses a search_after value as the sorted field reports it.
-func (c *Cluster) cursorValue(x *index, name string, raw any) (sortValue, error) {
+func (v View) cursorValue(x *Index, name string, raw any) (sortValue, error) {
 	if raw == nil {
 		return sortValue{missing: true}, nil
 	}
 
-	f := x.schema.fields[name]
+	f := x.Schema.fields[name]
 
 	switch {
 	case f != nil && f.kind == kindKeyword:
@@ -309,7 +309,7 @@ func (c *Cluster) cursorValue(x *index, name string, raw any) (sortValue, error)
 		// "sort" returned the value in milliseconds.
 		formats := f.formats + formatSeparator + formatEpochMillis
 
-		ms, ok := resolveDate(scalarString(raw), formats, c.clock.Now(), false)
+		ms, ok := resolveDate(scalarString(raw), formats, v.Clock.Now(), false)
 		if !ok {
 			return sortValue{}, illegal("Failed to parse search_after value for field [%s].", name)
 		}

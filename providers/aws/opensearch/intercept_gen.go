@@ -10,7 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -144,6 +143,23 @@ func (a *API) AuthorizeVpcEndpointAccess(ctx context.Context, domainName string,
 		})
 }
 
+func (a *API) BulkDocuments(ctx context.Context, domainName string, defaultIndex string, body []byte) ([]driver.BulkItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BulkDocuments(ctx, domainName, defaultIndex, body)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "BulkDocuments", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"domainName": domainName, "defaultIndex": defaultIndex, "body": body}
+		},
+		func(ctx context.Context) ([]driver.BulkItem, error) {
+			return a.Mock.BulkDocuments(ctx, domainName, defaultIndex, body)
+		})
+}
+
 func (a *API) CancelDomainConfigChange(ctx context.Context, name string, arg2 bool) ([]map[string]json.RawMessage, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -174,17 +190,19 @@ func (a *API) CancelServiceSoftwareUpdate(ctx context.Context, name string) (map
 		})
 }
 
-func (a *API) Cluster(ctx context.Context, domainName string) (*searchengine.Cluster, error) {
+func (a *API) CountDocuments(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) (*driver.CountResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.Cluster(ctx, domainName)
+		return a.Mock.CountDocuments(ctx, domainName, sel, body)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "Cluster", CanFail: true},
-		func() map[string]any { return map[string]any{"domainName": domainName} },
-		func(ctx context.Context) (*searchengine.Cluster, error) { return a.Mock.Cluster(ctx, domainName) })
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "CountDocuments", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func(ctx context.Context) (*driver.CountResult, error) {
+			return a.Mock.CountDocuments(ctx, domainName, sel, body)
+		})
 }
 
 func (a *API) CreateApplication(ctx context.Context, in driver.CreateApplicationInput) (*driver.Application, error) {
@@ -312,6 +330,36 @@ func (a *API) DeleteDirectQueryDataSource(ctx context.Context, name string) erro
 		func(ctx context.Context) error { return a.Mock.DeleteDirectQueryDataSource(ctx, name) })
 }
 
+func (a *API) DeleteDocument(ctx context.Context, domainName string, in driver.DeleteDocumentInput) (*driver.WriteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteDocument(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "DeleteDocument", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (*driver.WriteResult, error) {
+			return a.Mock.DeleteDocument(ctx, domainName, in)
+		})
+}
+
+func (a *API) DeleteDocumentsByQuery(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) (*driver.DeleteByQueryResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteDocumentsByQuery(ctx, domainName, sel, body)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "DeleteDocumentsByQuery", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func(ctx context.Context) (*driver.DeleteByQueryResult, error) {
+			return a.Mock.DeleteDocumentsByQuery(ctx, domainName, sel, body)
+		})
+}
+
 func (a *API) DeleteDomain(ctx context.Context, name string) (*driver.DomainStatus, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -353,6 +401,19 @@ func (a *API) DeleteIndex(ctx context.Context, domainName string, indexName stri
 		func(ctx context.Context) (map[string]json.RawMessage, error) {
 			return a.Mock.DeleteIndex(ctx, domainName, indexName)
 		})
+}
+
+func (a *API) DeleteIndexes(ctx context.Context, domainName string, sel driver.IndexSelector) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteIndexes(ctx, domainName, sel)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "DeleteIndexes", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel} },
+		func(ctx context.Context) error { return a.Mock.DeleteIndexes(ctx, domainName, sel) })
 }
 
 func (a *API) DeleteOutboundConnection(ctx context.Context, id string) (*driver.OutboundConnection, error) {
@@ -555,6 +616,19 @@ func (a *API) DescribeInboundConnections(ctx context.Context, page driver.Page) 
 		})
 }
 
+func (a *API) DescribeIndexes(ctx context.Context, domainName string, in driver.DescribeIndexesInput) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeIndexes(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "DescribeIndexes", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (map[string]any, error) { return a.Mock.DescribeIndexes(ctx, domainName, in) })
+}
+
 func (a *API) DescribeInsightDetails(ctx context.Context, insightID string) (map[string]json.RawMessage, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -735,6 +809,34 @@ func (a *API) GetCapability(ctx context.Context, applicationID string, capabilit
 		})
 }
 
+func (a *API) GetClusterHealth(ctx context.Context, domainName string, in driver.ClusterHealthInput) (*driver.ClusterHealth, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetClusterHealth(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "GetClusterHealth", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (*driver.ClusterHealth, error) {
+			return a.Mock.GetClusterHealth(ctx, domainName, in)
+		})
+}
+
+func (a *API) GetClusterInfo(ctx context.Context, domainName string) (map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetClusterInfo(ctx, domainName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "GetClusterInfo", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName} },
+		func(ctx context.Context) (map[string]any, error) { return a.Mock.GetClusterInfo(ctx, domainName) })
+}
+
 func (a *API) GetCompatibleVersions(ctx context.Context, domainName string) (map[string][]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -792,6 +894,34 @@ func (a *API) GetDirectQueryDataSource(ctx context.Context, name string) (*drive
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.DirectQueryDataSource, error) {
 			return a.Mock.GetDirectQueryDataSource(ctx, name)
+		})
+}
+
+func (a *API) GetDocument(ctx context.Context, domainName string, in *driver.GetDocumentInput) (*driver.GetResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDocument(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "GetDocument", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (*driver.GetResult, error) { return a.Mock.GetDocument(ctx, domainName, in) })
+}
+
+func (a *API) GetDocumentSource(ctx context.Context, domainName string, in *driver.GetDocumentInput) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDocumentSource(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "GetDocumentSource", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (json.RawMessage, error) {
+			return a.Mock.GetDocumentSource(ctx, domainName, in)
 		})
 }
 
@@ -881,6 +1011,34 @@ func (a *API) GetUpgradeStatus(ctx context.Context, name string) (*driver.Upgrad
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "GetUpgradeStatus", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*driver.UpgradeStep, error) { return a.Mock.GetUpgradeStatus(ctx, name) })
+}
+
+func (a *API) IndexDocument(ctx context.Context, domainName string, in *driver.WriteDocumentInput) (*driver.WriteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.IndexDocument(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "IndexDocument", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (*driver.WriteResult, error) {
+			return a.Mock.IndexDocument(ctx, domainName, in)
+		})
+}
+
+func (a *API) IndexesExist(ctx context.Context, domainName string, indexes string) (bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.IndexesExist(ctx, domainName, indexes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "IndexesExist", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "indexes": indexes} },
+		func(ctx context.Context) (bool, error) { return a.Mock.IndexesExist(ctx, domainName, indexes) })
 }
 
 func (a *API) InsightFeedback(ctx context.Context, insightID string, arg2 string) error {
@@ -996,6 +1154,21 @@ func (a *API) ListDomainsForPackage(ctx context.Context, packageID string, page 
 		func() map[string]any { return map[string]any{"packageID": packageID, "page": page} },
 		func(ctx context.Context) ([]driver.DomainPackageAssociation, string, error) {
 			return a.Mock.ListDomainsForPackage(ctx, packageID, page)
+		})
+}
+
+func (a *API) ListIndexStats(ctx context.Context, domainName string, indexes string) ([]driver.IndexStats, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListIndexStats(ctx, domainName, indexes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "ListIndexStats", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "indexes": indexes} },
+		func(ctx context.Context) ([]driver.IndexStats, error) {
+			return a.Mock.ListIndexStats(ctx, domainName, indexes)
 		})
 }
 
@@ -1143,6 +1316,21 @@ func (a *API) ListVpcEndpointsForDomain(ctx context.Context, domainName string, 
 		})
 }
 
+func (a *API) MultiGetDocuments(ctx context.Context, domainName string, in *driver.MultiGetInput) ([]driver.MultiGetItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.MultiGetDocuments(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "MultiGetDocuments", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) ([]driver.MultiGetItem, error) {
+			return a.Mock.MultiGetDocuments(ctx, domainName, in)
+		})
+}
+
 func (a *API) PurchaseReservedInstanceOffering(ctx context.Context, offeringID string, reservationName string, instanceCount int32) (string, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1175,19 +1363,73 @@ func (a *API) PutDefaultApplicationSetting(ctx context.Context, setting map[stri
 		})
 }
 
-func (a *API) RecordRequest(ctx context.Context, domainName string, status int) {
+func (a *API) PutIndex(ctx context.Context, domainName string, indexName string, body []byte) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		a.Mock.RecordRequest(ctx, domainName, status)
-
-		return
+		return a.Mock.PutIndex(ctx, domainName, indexName, body)
 	}
 
-	intercept.Call0(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "RecordRequest"},
-		func() map[string]any { return map[string]any{"domainName": domainName, "status": status} },
-		func(ctx context.Context) { a.Mock.RecordRequest(ctx, domainName, status) })
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "PutIndex", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"domainName": domainName, "indexName": indexName, "body": body}
+		},
+		func(ctx context.Context) error { return a.Mock.PutIndex(ctx, domainName, indexName, body) })
+}
+
+func (a *API) PutIndexMapping(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutIndexMapping(ctx, domainName, sel, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "PutIndexMapping", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func(ctx context.Context) error { return a.Mock.PutIndexMapping(ctx, domainName, sel, body) })
+}
+
+func (a *API) PutIndexSettings(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutIndexSettings(ctx, domainName, sel, body)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "PutIndexSettings", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func(ctx context.Context) error { return a.Mock.PutIndexSettings(ctx, domainName, sel, body) })
+}
+
+func (a *API) RefreshIndexes(ctx context.Context, domainName string, sel driver.IndexSelector) (*driver.ShardResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RefreshIndexes(ctx, domainName, sel)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "RefreshIndexes", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel} },
+		func(ctx context.Context) (*driver.ShardResult, error) {
+			return a.Mock.RefreshIndexes(ctx, domainName, sel)
+		})
+}
+
+func (a *API) RefuseRequest(ctx context.Context, domainName string, refusal error) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RefuseRequest(ctx, domainName, refusal)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "RefuseRequest", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "refusal": refusal} },
+		func(ctx context.Context) error { return a.Mock.RefuseRequest(ctx, domainName, refusal) })
 }
 
 func (a *API) RegisterCapability(ctx context.Context, applicationID string, capability string, payload map[string]json.RawMessage) (map[string]json.RawMessage, error) {
@@ -1260,6 +1502,21 @@ func (a *API) RollbackServiceSoftwareUpdate(ctx context.Context, name string) (m
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (map[string]json.RawMessage, error) {
 			return a.Mock.RollbackServiceSoftwareUpdate(ctx, name)
+		})
+}
+
+func (a *API) SearchDocuments(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) (*driver.SearchResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SearchDocuments(ctx, domainName, sel, body)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "SearchDocuments", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func(ctx context.Context) (*driver.SearchResult, error) {
+			return a.Mock.SearchDocuments(ctx, domainName, sel, body)
 		})
 }
 
@@ -1347,6 +1604,21 @@ func (a *API) UpdateDirectQueryDataSource(ctx context.Context, ds driver.DirectQ
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "UpdateDirectQueryDataSource", CanFail: true},
 		func() map[string]any { return map[string]any{"ds": ds} },
 		func(ctx context.Context) (string, error) { return a.Mock.UpdateDirectQueryDataSource(ctx, ds) })
+}
+
+func (a *API) UpdateDocument(ctx context.Context, domainName string, in *driver.WriteDocumentInput) (*driver.WriteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateDocument(ctx, domainName, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "UpdateDocument", CanFail: true},
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
+		func(ctx context.Context) (*driver.WriteResult, error) {
+			return a.Mock.UpdateDocument(ctx, domainName, in)
+		})
 }
 
 func (a *API) UpdateDomainConfig(ctx context.Context, in driver.UpdateDomainConfigInput) (*driver.DomainConfig, bool, error) {

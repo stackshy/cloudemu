@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 // Mapping keys and field types the engine interprets.
@@ -63,8 +65,8 @@ type object struct {
 	nested   bool
 }
 
-// schema is the compiled form of an index mapping.
-type schema struct {
+// Schema is the compiled form of an index mapping.
+type Schema struct {
 	// fields holds every searchable name, including multi-fields.
 	fields map[string]*field
 	// bySource lists the fields fed by a source path: the field itself and its
@@ -75,23 +77,23 @@ type schema struct {
 
 // compiler builds a schema from a mapping tree.
 type compiler struct {
-	out       *schema
+	out       *Schema
 	analyzers map[string]bool
 	// textUnsupported is set when the index replaces the default analyzer.
 	textUnsupported string
 }
 
-// compileMapping validates a mapping tree and compiles it.
-func (x *index) compileMapping(root map[string]any) (*schema, error) {
+// LoadMapping validates a mapping tree and compiles it.
+func (x *Index) LoadMapping(root map[string]any) (*Schema, error) {
 	c := &compiler{
-		out: &schema{
+		out: &Schema{
 			fields: map[string]*field{}, bySource: map[string][]*field{},
 			objects: map[string]*object{"": {dynamic: dynamicTrue}},
 		},
 		analyzers: map[string]bool{},
 	}
 
-	for k := range x.settings {
+	for k := range x.Settings {
 		if name, ok := strings.CutPrefix(k, "index.analysis.analyzer."); ok {
 			name, _, _ = strings.Cut(name, ".")
 			c.analyzers[name] = true
@@ -122,15 +124,15 @@ func (x *index) compileMapping(root map[string]any) (*schema, error) {
 	return c.out, nil
 }
 
-// newSchema compiles a mapping that a request asks for, which must fit the
+// CompileMapping compiles a mapping that a request asks for, which must fit the
 // index's field limit.
-func (x *index) newSchema(root map[string]any) (*schema, error) {
-	sch, err := x.compileMapping(root)
+func (x *Index) CompileMapping(root map[string]any) (*Schema, error) {
+	sch, err := x.LoadMapping(root)
 	if err != nil {
 		return nil, err
 	}
 
-	limit := x.intSetting("index.mapping.total_fields.limit", defaultFieldLimit)
+	limit := x.intSetting(settingFieldLimit, defaultFieldLimit)
 	if len(sch.fields)+len(sch.objects)-1 > limit {
 		return nil, illegal("Limit of total fields [%d] has been exceeded", limit)
 	}
@@ -148,7 +150,7 @@ func (c *compiler) rootParam(k string, v any) error {
 
 		return err
 	case "dynamic_templates", "_routing", keySource, "numeric_detection", "dynamic_date_formats", "runtime", nameDerived:
-		return Unsupported("the mapping parameter [%s]", k)
+		return driver.Unsupported("the mapping parameter [%s]", k)
 	default:
 		return mapperParsing("Root mapping definition has unsupported parameters:  [%s : %s]", k, compactJSON(v))
 	}
@@ -159,7 +161,7 @@ func dynamicValue(v any) (string, error) {
 	case dynamicTrue, dynamicFalse, dynamicStrict:
 		return s, nil
 	default:
-		return "", Unsupported("the mapping parameter [dynamic: %s]", s)
+		return "", driver.Unsupported("the mapping parameter [dynamic: %s]", s)
 	}
 }
 
@@ -276,7 +278,7 @@ func (c *compiler) object(path, name, kind string, def map[string]any, parent ob
 		case "enabled":
 			obj.disabled = obj.disabled || scalarString(v) == dynamicFalse
 		case "include_in_parent", "include_in_root":
-			return Unsupported("the mapping parameter [%s]", k)
+			return driver.Unsupported("the mapping parameter [%s]", k)
 		default:
 			return mapperParsing("Mapping definition for [%s] has unsupported parameters:  [%s : %s]", name, k, compactJSON(v))
 		}
@@ -464,10 +466,10 @@ func (c *compiler) markCopyTargets() {
 	}
 }
 
-// mergeMapping merges update into a copy of base, rejecting a change of an
+// MergeMapping merges update into a copy of base, rejecting a change of an
 // existing field that OpenSearch does not allow.
-func mergeMapping(base, update map[string]any) (map[string]any, error) {
-	out := cloneMap(base)
+func MergeMapping(base, update map[string]any) (map[string]any, error) {
+	out := CloneMap(base)
 
 	for k, v := range update {
 		if k != keyProperties {
@@ -501,7 +503,7 @@ func mergeProperties(cur, update map[string]any, prefix string) (map[string]any,
 
 		old, exists := cur[name].(map[string]any)
 		if !exists {
-			cur[name] = cloneMap(def)
+			cur[name] = CloneMap(def)
 
 			continue
 		}
@@ -560,8 +562,8 @@ func mergeProperty(old, def map[string]any, path string) error {
 	return nil
 }
 
-// cloneMap deep-copies a JSON object.
-func cloneMap(m map[string]any) map[string]any {
+// CloneMap deep-copies a JSON object.
+func CloneMap(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
 		out[k] = cloneValue(v)
@@ -573,7 +575,7 @@ func cloneMap(m map[string]any) map[string]any {
 func cloneValue(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
-		return cloneMap(t)
+		return CloneMap(t)
 	case []any:
 		out := make([]any, len(t))
 		for i := range t {
@@ -587,7 +589,7 @@ func cloneValue(v any) any {
 }
 
 func compactJSON(v any) string {
-	b, err := encodeJSON(v)
+	b, err := EncodeJSON(v)
 	if err != nil {
 		return fmt.Sprint(v)
 	}

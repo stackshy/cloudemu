@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch/searchcluster"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -163,7 +163,7 @@ func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) error {
 			dd.dataSrcs = map[string]driver.DataSource{}
 		}
 
-		cluster := searchengine.New(m.opts.Clock)
+		cluster := searchcluster.New(m.opts.Clock)
 		if err := cluster.Restore(ds.Cluster); err != nil {
 			return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
 		}

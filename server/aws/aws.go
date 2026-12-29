@@ -690,9 +690,7 @@ func handlers(d Drivers) []server.Handler {
 	// (search-<name>-<id>.<region>.es.amazonaws.com) and on /_opensearch/ paths, a
 	// root no S3 bucket name can have.
 	if d.OpenSearch != nil {
-		if dp, ok := opensearchsrv.NewDataPlane(d.OpenSearch); ok {
-			hs = append(hs, dp)
-		}
+		hs = append(hs, opensearchsrv.NewDataPlane(d.OpenSearch))
 	}
 
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and /tags

@@ -1,14 +1,16 @@
-package searchengine
+package searchcluster
 
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 func source(t *testing.T, c *Cluster, id string) string {
 	t.Helper()
 
-	res, err := c.GetDocument("i", id)
+	res, err := c.GetDocument("i", id, driver.SourceFilter{})
 	if err != nil || !res.Found {
 		t.Fatalf("GetDocument(%s) = %+v, %v", id, res, err)
 	}

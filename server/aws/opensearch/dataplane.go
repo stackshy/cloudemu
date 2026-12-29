@@ -3,24 +3,22 @@ package opensearch
 import (
 	"bytes"
 	"compress/gzip"
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pathfilter"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
-	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 // This file is the data plane of OpenSearch Service domains: the OpenSearch
@@ -55,31 +53,15 @@ var (
 	foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.|\.lambda-url\.`)
 )
 
-// dataBackend is the AWS-specific data-plane surface of the OpenSearch
-// provider. It is not part of the driver interface, so NewDataPlane
-// type-asserts for it.
-type dataBackend interface {
-	Region() string
-	DomainForHost(host string) (name string, ok bool)
-	Cluster(ctx context.Context, domainName string) (*searchengine.Cluster, error)
-	RecordRequest(ctx context.Context, domainName string, status int)
-}
-
 // DataPlane serves the OpenSearch REST API of the domains.
 type DataPlane struct {
-	backend dataBackend
-	routes  map[routeKey]endpoint
+	os     driver.OpenSearch
+	routes map[routeKey]endpoint
 }
 
-// NewDataPlane returns the data-plane handler for d, and false when d has no
-// data plane.
-func NewDataPlane(d driver.OpenSearch) (*DataPlane, bool) {
-	backend, ok := d.(dataBackend)
-	if !ok {
-		return nil, false
-	}
-
-	return &DataPlane{backend: backend, routes: dataRoutes()}, true
+// NewDataPlane returns the data-plane handler for d.
+func NewDataPlane(d driver.OpenSearch) *DataPlane {
+	return &DataPlane{os: d, routes: dataRoutes()}
 }
 
 func hostOf(r *http.Request) string {
@@ -91,12 +73,11 @@ func hostOf(r *http.Request) string {
 	return host
 }
 
-// target is the domain endpoint a request addresses.
+// target is the domain endpoint a request addresses, by its host or by the name
+// of the domain in the path.
 type target struct {
-	region string
-	host   string // set for the Host form
-	domain string // set for the path form
-	path   string // the escaped path below the endpoint
+	driver.DomainEndpoint
+	path string // the escaped path below the endpoint
 }
 
 // parseTarget reports the endpoint r addresses, and false for a request that
@@ -105,7 +86,7 @@ func parseTarget(r *http.Request) (target, bool) {
 	host := hostOf(r)
 
 	if m := endpointHostPattern.FindStringSubmatch(host); m != nil {
-		return target{region: m[1], host: host, path: escapedPath(r)}, true
+		return target{DomainEndpoint: driver.DomainEndpoint{Region: m[1], Host: host}, path: escapedPath(r)}, true
 	}
 
 	rest, ok := strings.CutPrefix(escapedPath(r), endpointRoot)
@@ -124,7 +105,7 @@ func parseTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	return target{region: region, domain: domain, path: "/" + rest}, true
+	return target{DomainEndpoint: driver.DomainEndpoint{Region: region, Name: domain}, path: "/" + rest}, true
 }
 
 func signedService(r *http.Request) string {
@@ -141,7 +122,7 @@ func signedService(r *http.Request) string {
 func EndpointRegion(r *http.Request) string {
 	t, _ := parseTarget(r)
 
-	return t.region
+	return t.Region
 }
 
 // Routes declares the domain endpoints, by host and by path.
@@ -160,19 +141,6 @@ func claimsEndpoint(r *http.Request) bool {
 	_, ok := parseTarget(r)
 
 	return ok
-}
-
-// domainOf resolves the domain a target names in this backend's region.
-func (d *DataPlane) domainOf(t *target) (string, bool) {
-	if t.region != d.backend.Region() {
-		return "", false
-	}
-
-	if t.host == "" {
-		return t.domain, true
-	}
-
-	return d.backend.DomainForHost(t.host)
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
@@ -211,26 +179,15 @@ func (d *DataPlane) IAMChecks(r *http.Request, s awsauthz.Scope) (checks []awsau
 		return nil, false
 	}
 
-	domain, ok := d.domainOf(&t)
-	if !ok {
+	domain, err := d.os.FindDomain(r.Context(), t.DomainEndpoint)
+	if err != nil {
 		return nil, false
 	}
 
-	arn := "arn:" + s.Partition + ":es:" + t.region + ":" + s.AccountID + ":domain/" + domain +
+	arn := "arn:" + s.Partition + ":es:" + t.Region + ":" + s.AccountID + ":domain/" + domain +
 		"/" + strings.Join(splitPath(t.path), "/")
 
 	return awsauthz.Single(action, arn), true
-}
-
-// writeMessage writes the {"Message": ...} body of an error the service itself
-// returns before a request reaches the cluster.
-func writeMessage(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(struct {
-		Message string `json:"Message"`
-	}{msg})
 }
 
 // reply is the response of a data-plane action: a JSON body, or text.
@@ -243,116 +200,79 @@ type reply struct {
 
 func ok(body any) (*reply, error) { return &reply{status: http.StatusOK, body: body}, nil }
 
-// restError is an error OpenSearch reports as a plain string.
-func restError(status int, msg string) *reply {
-	return &reply{status: status, body: map[string]any{fieldError: msg, fieldStatus: status}}
-}
-
 // ServeHTTP runs one OpenSearch REST request.
 func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t, _ := parseTarget(r)
 
-	domain, found := d.domainOf(&t)
-	if !found {
-		writeMessage(w, http.StatusNotFound, "No OpenSearch domain in "+t.region+" has this endpoint")
+	domain, err := d.os.FindDomain(r.Context(), t.DomainEndpoint)
+	if err != nil {
+		writeDataErr(w, r, err)
 
 		return
 	}
 
-	cluster, err := d.backend.Cluster(r.Context(), domain)
+	rep, err := d.run(w, r, domain, splitPath(t.path))
 	if err != nil {
-		writeUnavailable(w, err)
+		writeDataErr(w, r, err)
 
 		return
 	}
 
-	rep := d.run(w, r, cluster, splitPath(t.path))
-	status := writeReply(w, r, rep)
-	d.backend.RecordRequest(r.Context(), domain, status)
+	writeReply(w, r, rep)
 }
 
-// writeUnavailable reports why a domain does not serve requests.
-func writeUnavailable(w http.ResponseWriter, err error) {
-	var engErr *searchengine.Error
-	if errors.As(err, &engErr) {
-		err = cerrors.New(cerrors.Unimplemented, engErr.Reason)
+// run makes the one call to the backend that the request asks for, which is
+// RefuseRequest when it has no such call.
+func (d *DataPlane) run(w http.ResponseWriter, r *http.Request, domain string, segs []string) (*reply, error) {
+	c := &call{os: d.os, domain: domain, query: r.URL.Query()}
+
+	action, err := d.route(w, r, c, segs)
+	if err != nil {
+		return c.refuse(r.Context(), err)
 	}
 
-	awsjson.WriteRESTMessage(w, dataErrors(), err)
+	return action(r.Context(), c)
 }
 
-// run routes the request and turns an error into its reply.
-func (d *DataPlane) run(w http.ResponseWriter, r *http.Request, cluster *searchengine.Cluster, segs []string) *reply {
-	key, c, err := parseRoute(segs)
+// route finds the action of a request and reads its input into c.
+func (d *DataPlane) route(w http.ResponseWriter, r *http.Request, c *call, segs []string) (action, error) {
+	key, index, id, err := parseRoute(segs)
 	if err != nil {
-		return errorReply(err)
+		return nil, err
 	}
 
 	ep, known := d.routes[key]
 	if !known {
-		return errorReply(searchengine.Unsupported("the API [%s]", key.api))
+		return nil, driver.Unsupported("the API [%s]", key.api)
 	}
 
-	action := ep.methods[r.Method]
-	if action == nil {
-		allowed := make([]string, 0, len(ep.methods))
-		for m := range ep.methods {
-			allowed = append(allowed, m)
-		}
-
-		slices.Sort(allowed)
-		w.Header().Set("Allow", strings.Join(allowed, ","))
-
-		return restError(http.StatusMethodNotAllowed, "Incorrect HTTP method for uri ["+r.URL.Path+"] and method ["+r.Method+
-			"], allowed: ["+strings.Join(allowed, ", ")+"]")
+	act := ep.methods[r.Method]
+	if act == nil {
+		return nil, wrongMethod(r, slices.Sorted(maps.Keys(ep.methods)))
 	}
 
-	c.cluster, c.method, c.query = cluster, r.Method, r.URL.Query()
-
-	if err = ep.checkParams(c.query); err != nil {
-		return errorReply(err)
+	if perr := ep.checkParams(c.query); perr != nil {
+		return nil, perr
 	}
 
-	body, rejected := readBody(w, r)
-	if rejected != nil {
-		return rejected
-	}
+	c.index, c.id = index, id
+	c.body, err = readBody(w, r)
 
-	c.body = body
-
-	rep, err := action(c)
-	if err != nil {
-		return errorReply(err)
-	}
-
-	return rep
+	return act, err
 }
 
-func errorReply(err error) *reply {
-	var e *searchengine.Error
-	if errors.As(err, &e) {
-		return &reply{status: e.Status, body: e.Body()}
-	}
-
-	return restError(http.StatusInternalServerError, err.Error())
-}
-
-// readBody reads the request body, unpacking gzip. A body it cannot accept
-// yields the reply to send.
-func readBody(w http.ResponseWriter, r *http.Request) (body []byte, rejected *reply) {
+// readBody reads the request body, unpacking gzip.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxDataBody))
 	if err == nil && strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
 		raw, err = gunzip(raw)
 	}
 
-	var tooLarge *http.MaxBytesError
+	if err != nil {
+		return nil, unreadableBody(err)
+	}
 
-	switch {
-	case errors.As(err, &tooLarge):
-		return nil, restError(http.StatusRequestEntityTooLarge, "Request size exceeded the limit of the domain")
-	case err != nil:
-		return nil, restError(http.StatusBadRequest, "failed to read the request body: "+err.Error())
-	case len(raw) == 0:
+	if len(raw) == 0 {
 		return nil, nil
 	}
 
@@ -362,7 +282,7 @@ func readBody(w http.ResponseWriter, r *http.Request) (body []byte, rejected *re
 	case contentTypeJSON, "application/x-ndjson":
 		return raw, nil
 	default:
-		return nil, restError(http.StatusNotAcceptable, "Content-Type header ["+r.Header.Get("Content-Type")+"] is not supported")
+		return nil, unsupportedMedia(r)
 	}
 }
 
@@ -376,16 +296,11 @@ func gunzip(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	out, err := io.ReadAll(io.LimitReader(zr, maxDataBody+1))
-	if err == nil && len(out) > maxDataBody {
-		return nil, &http.MaxBytesError{Limit: maxDataBody}
-	}
-
-	return out, err
+	return io.ReadAll(http.MaxBytesReader(nil, io.NopCloser(zr), maxDataBody))
 }
 
-// writeReply writes a reply and returns the status sent.
-func writeReply(w http.ResponseWriter, r *http.Request, rep *reply) int {
+// writeReply writes a reply.
+func writeReply(w http.ResponseWriter, r *http.Request, rep *reply) {
 	if rep.location != "" {
 		w.Header().Set("Location", rep.location)
 	}
@@ -396,21 +311,20 @@ func writeReply(w http.ResponseWriter, r *http.Request, rep *reply) int {
 
 		_, _ = io.WriteString(w, rep.text) //nolint:gosec // G705: a text/plain table, not an HTML sink
 
-		return rep.status
+		return
 	}
 
 	raw, err := encodeBody(r, rep.body)
 	if err != nil {
-		rep.status = http.StatusInternalServerError
-		raw, _ = json.Marshal(map[string]any{fieldError: err.Error(), fieldStatus: rep.status})
+		awsjson.WriteRESTMessage(w, dataErrors(), err)
+
+		return
 	}
 
 	w.Header().Set("Content-Type", contentTypeUTF8)
 	w.WriteHeader(rep.status)
 
 	_, _ = w.Write(raw) //nolint:gosec // G705: a JSON body, not an HTML sink
-
-	return rep.status
 }
 
 // encodeBody renders a JSON body with the filter_path and pretty parameters
@@ -470,7 +384,7 @@ func filterBody(buf *bytes.Buffer, filter string) (bytes.Buffer, error) {
 	}
 
 	if obj, isObject := v.(map[string]any); isObject {
-		v = searchengine.FilterResponse(obj, includes, excludes)
+		v = pathfilter.Response(obj, includes, excludes)
 	}
 
 	enc := json.NewEncoder(&out)

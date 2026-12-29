@@ -7,6 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pathfilter"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 const (
@@ -28,12 +32,12 @@ const (
 )
 
 // matcher decides whether a document matches a query and how well.
-type matcher func(d *document) (score float64, ok bool)
+type matcher func(d *Document) (score float64, ok bool)
 
 // queryCompiler turns a query into a matcher for one index: field types and
 // term statistics differ between indexes.
 type queryCompiler struct {
-	x   *index
+	x   *Index
 	now time.Time
 	// scale is the constant factor of the engine version's BM25 scores.
 	scale float64
@@ -44,33 +48,32 @@ type queryCompiler struct {
 	last clauseShape
 	// overflow is the first clause limit error found; a malformed query is
 	// reported before it.
-	overflow *Error
+	overflow *cerrors.Error
 }
 
 // newQuery prepares the compilation of a query for one index.
-func (c *Cluster) newQuery(x *index) *queryCompiler {
+func (v View) newQuery(x *Index) *queryCompiler {
 	const (
 		firstUnscaled   = 3
 		firstWholeLimit = 2
 	)
 
-	v := ParseVersion(c.profile.EngineVersion)
-	q := &queryCompiler{x: x, now: c.clock.Now(), scale: 1, wholeLimit: !v.Elasticsearch && v.Major >= firstWholeLimit}
+	q := &queryCompiler{x: x, now: v.Clock.Now(), scale: 1, wholeLimit: !v.Version.Elasticsearch && v.Version.Major >= firstWholeLimit}
 
 	// LegacyBM25Similarity multiplies by (k1 + 1). OpenSearch 3 replaced it
 	// (https://github.com/opensearch-project/OpenSearch/pull/17306).
-	if v.Elasticsearch || v.Major < firstUnscaled {
+	if v.Version.Elasticsearch || v.Version.Major < firstUnscaled {
 		q.scale = bm25K1 + 1
 	}
 
 	return q
 }
 
-func matchNone(*document) (score float64, ok bool) { return 0, false }
+func matchNone(*Document) (score float64, ok bool) { return 0, false }
 
 // constant scores every document ok accepts with boost.
-func constant(boost float64, ok func(d *document) bool) matcher {
-	return func(d *document) (float64, bool) {
+func constant(boost float64, ok func(d *Document) bool) matcher {
+	return func(d *Document) (float64, bool) {
 		if ok(d) {
 			return boost, true
 		}
@@ -141,7 +144,7 @@ func (q *queryCompiler) termLevel(name string, body map[string]any) (matcher, er
 		"geo_bounding_box", "geo_distance", "geo_polygon", nameGeoShape, nameXYShape, queryKNN, "neural", "neural_sparse",
 		"hybrid", "agentic", "template", "intervals", "span_term", "span_near", "span_first", "span_or", "span_not",
 		"span_containing", "span_within", "span_multi", "span_field_masking", "common", "combined_fields":
-		return nil, Unsupported("the [%s] query", name)
+		return nil, driver.Unsupported("the [%s] query", name)
 	default:
 		return nil, parsing("unknown query [%s]", name)
 	}
@@ -151,7 +154,7 @@ func (q *queryCompiler) termLevel(name string, body map[string]any) (matcher, er
 func onlyKeys(query string, body map[string]any, allowed ...string) error {
 	for _, k := range slices.Sorted(maps.Keys(body)) {
 		if !slices.Contains(allowed, k) {
-			return Unsupported("the parameter [%s] of the [%s] query", k, query)
+			return driver.Unsupported("the parameter [%s] of the [%s] query", k, query)
 		}
 	}
 
@@ -192,7 +195,7 @@ func (q *queryCompiler) matchAll(name string, body map[string]any) (matcher, err
 
 	q.last = clauseShape{leaves: 1}
 
-	return constant(boost, func(*document) bool { return true }), nil
+	return constant(boost, func(*Document) bool { return true }), nil
 }
 
 func (q *queryCompiler) constantScore(body map[string]any, depth int) (matcher, error) {
@@ -216,7 +219,7 @@ func (q *queryCompiler) constantScore(body map[string]any, depth int) (matcher, 
 
 	q.last.disjuncts = 0
 
-	return constant(boost, func(d *document) bool {
+	return constant(boost, func(d *Document) bool {
 		_, ok := inner(d)
 
 		return ok
@@ -272,7 +275,7 @@ func (b *boolClauses) matcher() matcher {
 	required := len(b.must) + len(b.filter)
 
 	if required+len(b.should)+len(b.mustNot) == 0 {
-		return constant(b.boost, func(*document) bool { return true })
+		return constant(b.boost, func(*Document) bool { return true })
 	}
 
 	// Without a required clause at least one optional clause must match.
@@ -322,7 +325,7 @@ func (q *queryCompiler) clauses(key string, raw any, depth int, shape *boolShape
 	return out, nil
 }
 
-func (b *boolClauses) match(d *document) (score float64, ok bool) {
+func (b *boolClauses) match(d *Document) (score float64, ok bool) {
 	for _, m := range b.mustNot {
 		if _, hit := m(d); hit {
 			return 0, false
@@ -366,7 +369,7 @@ func minimumMatch(s string, n int) (int, error) {
 	v, err := strconv.ParseInt(num, 10, 32)
 	if err != nil {
 		if strings.ContainsAny(s, "<") {
-			return 0, Unsupported("the minimum_should_match combination [%s]", s)
+			return 0, driver.Unsupported("the minimum_should_match combination [%s]", s)
 		}
 
 		return 0, illegal("failed to parse [minimum_should_match] value [%s]", s)
@@ -405,7 +408,7 @@ func (q *queryCompiler) idMatcher(ids []string, boost float64) matcher {
 		set[id] = true
 	}
 
-	return constant(boost, func(d *document) bool { return set[d.id] })
+	return constant(boost, func(d *Document) bool { return set[d.ID] })
 }
 
 func (q *queryCompiler) exists(body map[string]any) (matcher, error) {
@@ -424,7 +427,7 @@ func (q *queryCompiler) exists(body map[string]any) (matcher, error) {
 	}
 
 	if strings.HasPrefix(name, "_") || strings.Contains(name, "*") {
-		return nil, Unsupported("an [exists] query on [%s]", name)
+		return nil, driver.Unsupported("an [exists] query on [%s]", name)
 	}
 
 	names, err := q.fieldsUnder(name)
@@ -433,13 +436,13 @@ func (q *queryCompiler) exists(body map[string]any) (matcher, error) {
 	}
 
 	for _, n := range names {
-		if q.x.schema.fields[n] != nil {
+		if q.x.Schema.fields[n] != nil {
 			q.last.leaves++
 		}
 	}
 
-	return constant(boost, func(d *document) bool {
-		return slices.ContainsFunc(names, func(n string) bool { return d.data[n] != nil })
+	return constant(boost, func(d *Document) bool {
+		return slices.ContainsFunc(names, func(n string) bool { return d.Fields[n] != nil })
 	}), nil
 }
 
@@ -448,15 +451,15 @@ func (q *queryCompiler) exists(body map[string]any) (matcher, error) {
 func (q *queryCompiler) fieldsUnder(name string) ([]string, error) {
 	names := []string{name}
 
-	if q.x.schema.objects[name] != nil {
-		names = slices.DeleteFunc(slices.Collect(maps.Keys(q.x.schema.fields)), func(f string) bool {
+	if q.x.Schema.objects[name] != nil {
+		names = slices.DeleteFunc(slices.Collect(maps.Keys(q.x.Schema.fields)), func(f string) bool {
 			return !strings.HasPrefix(f, name+".")
 		})
 	}
 
 	for _, n := range names {
-		if f := q.x.schema.fields[n]; f != nil && f.unsupported != "" {
-			return nil, Unsupported("an [exists] query on [%s]: %s", n, f.unsupported)
+		if f := q.x.Schema.fields[n]; f != nil && f.unsupported != "" {
+			return nil, driver.Unsupported("an [exists] query on [%s]: %s", n, f.unsupported)
 		}
 	}
 
@@ -515,17 +518,17 @@ func parseClause(query, short string, body map[string]any, allowed ...string) (*
 // lookup resolves a queried field. A nil field means the index does not map
 // it, so nothing matches.
 func (q *queryCompiler) lookup(name string) (*field, error) {
-	if strings.HasPrefix(name, "_") && q.x.schema.fields[name] == nil {
-		return nil, Unsupported("a query on the metadata field [%s]", name)
+	if strings.HasPrefix(name, "_") && q.x.Schema.fields[name] == nil {
+		return nil, driver.Unsupported("a query on the metadata field [%s]", name)
 	}
 
-	f := q.x.schema.fields[name]
+	f := q.x.Schema.fields[name]
 
 	switch {
 	case f == nil:
 		return nil, nil //nolint:nilnil // an unmapped field is not an error
 	case f.unsupported != "":
-		return nil, Unsupported("a query on the field [%s]: %s", name, f.unsupported)
+		return nil, driver.Unsupported("a query on the field [%s]: %s", name, f.unsupported)
 	case f.notIndexed:
 		return nil, q.x.shardError("failed to create query: Cannot search on field [%s] since it is not indexed.", name)
 	}
@@ -569,7 +572,7 @@ func (q *queryCompiler) exact(f *field, v any, boost float64) (matcher, error) {
 			return nil, err
 		}
 
-		return constant(boost, func(d *document) bool { return in.matches(d.data[f.name]) }), nil
+		return constant(boost, func(d *Document) bool { return in.matches(d.Fields[f.name]) }), nil
 	}
 }
 
@@ -619,10 +622,7 @@ func (q *queryCompiler) bound(f *field, v any, roundUp bool) (number, error) {
 	if f.kind == kindDate {
 		ms, ok := resolveDate(s, f.formats, q.now, roundUp)
 		if !ok {
-			e := q.x.shardError("failed to parse date field [%s] with format [%s]", s, f.formats)
-			e.Type = "parse_exception"
-
-			return number{}, e
+			return number{}, q.x.shardFailure("parse_exception", "failed to parse date field [%s] with format [%s]", s, f.formats)
 		}
 
 		return intNumber(ms), nil
@@ -655,7 +655,7 @@ func (q *queryCompiler) terms(body map[string]any) (matcher, error) {
 		switch {
 		case !ok:
 			if _, lookup := raw.(map[string]any); lookup {
-				return nil, Unsupported("a terms lookup")
+				return nil, driver.Unsupported("a terms lookup")
 			}
 
 			return nil, parsing("[terms] query does not support [%s]", name)
@@ -703,8 +703,8 @@ func (q *queryCompiler) anyOf(name string, list []any, boost float64) (matcher, 
 		}
 	}
 
-	return constant(boost, func(d *document) bool {
-		fd := d.data[f.name]
+	return constant(boost, func(d *Document) bool {
+		fd := d.Fields[f.name]
 		if fd == nil {
 			return false
 		}
@@ -769,7 +769,7 @@ func (q *queryCompiler) rangeQuery(body map[string]any) (matcher, error) {
 		return nil, err
 	}
 
-	return constant(c.boost, func(d *document) bool { return in.matches(d.data[f.name]) }), nil
+	return constant(c.boost, func(d *Document) bool { return in.matches(d.Fields[f.name]) }), nil
 }
 
 func (q *queryCompiler) interval(f *field, c *clause) (*interval, error) {
@@ -827,8 +827,8 @@ func withinBound(op string, c int) bool {
 }
 
 func anyTerm(name string, boost float64, ok func(term string) bool) matcher {
-	return constant(boost, func(d *document) bool {
-		fd := d.data[name]
+	return constant(boost, func(d *Document) bool {
+		fd := d.Fields[name]
 
 		return fd != nil && slices.ContainsFunc(fd.tokens, func(t token) bool { return ok(t.term) })
 	})
@@ -859,7 +859,7 @@ func (q *queryCompiler) pattern(name string, body map[string]any) (matcher, erro
 			return strings.HasPrefix(t, want)
 		}
 
-		return globMatch(want, t, true)
+		return pathfilter.Glob(want, t, true)
 	}), nil
 }
 

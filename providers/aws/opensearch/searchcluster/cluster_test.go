@@ -1,16 +1,18 @@
-package searchengine
+package searchcluster
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
 var testNow = time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)
@@ -33,7 +35,7 @@ func mustIndex(t *testing.T, c *Cluster, name, body string) {
 	}
 }
 
-func put(t *testing.T, c *Cluster, name, id, doc string) *WriteResult {
+func put(t *testing.T, c *Cluster, name, id, doc string) *driver.WriteResult {
 	t.Helper()
 
 	res, err := c.IndexDocument(name, id, []byte(doc), WriteOptions{})
@@ -44,17 +46,11 @@ func put(t *testing.T, c *Cluster, name, id, doc string) *WriteResult {
 	return res
 }
 
-func wantError(t *testing.T, err error, status int, typ string) {
+func wantError(t *testing.T, err error, code cerrors.Code, typ string) {
 	t.Helper()
 
-	var e *Error
-	if !errors.As(err, &e) {
-		t.Fatalf("error = %v, want %d %s", err, status, typ)
-	}
-
-	root, _ := e.Object()["root_cause"].([]any)
-	if e.Status != status || (e.Type != typ && !strings.Contains(fmt.Sprint(root), typ)) {
-		t.Fatalf("error = %d %s (%s), want %d %s", e.Status, e.Type, e.Reason, status, typ)
+	if _, ok := cerrors.DetailOf[driver.SearchFailure](err); !ok || cerrors.GetCode(err) != code || cerrors.ReasonOf(err) != typ {
+		t.Fatalf("error = %v (%s), want %s %s", err, cerrors.ReasonOf(err), code, typ)
 	}
 }
 
@@ -139,9 +135,9 @@ func TestQueries(t *testing.T) {
 			t.Errorf("%s = %q, want %q", tc.query, got, tc.want)
 		}
 
-		n, _, err := c.Count("i", []byte(`{"query":`+tc.query+`}`), ResolveOptions{})
-		if err != nil || n != len(strings.Fields(tc.want)) {
-			t.Errorf("count %s = %d, %v", tc.query, n, err)
+		n, err := c.Count("i", []byte(`{"query":`+tc.query+`}`), ResolveOptions{})
+		if err != nil || n.Count != len(strings.Fields(tc.want)) {
+			t.Errorf("count %s = %+v, %v", tc.query, n, err)
 		}
 	}
 }
@@ -150,38 +146,38 @@ func TestQueryErrors(t *testing.T) {
 	c := seedBooks(t)
 
 	tests := []struct {
-		body   string
-		status int
-		typ    string
+		body string
+		code cerrors.Code
+		typ  string
 	}{
-		{`{"query":{"foo":{}}}`, 400, "parsing_exception"},
-		{`{"query":{"match":{"title":"a","tag":"b"}}}`, 400, "parsing_exception"},
-		{`{"query":{"fuzzy":{"title":"a"}}}`, 501, "unsupported_operation_exception"},
-		{`{"query":{"query_string":{"query":"a"}}}`, 501, "unsupported_operation_exception"},
-		{`{"query":{"match":{"title":{"query":"a","fuzziness":"AUTO"}}}}`, 501, "unsupported_operation_exception"},
-		{`{"query":{"bool":{"must":[{"nested":{"path":"x","query":{}}}]}}}`, 501, "unsupported_operation_exception"},
-		{`{"query":{"term":{"n":"abc"}}}`, 400, "query_shard_exception"},
-		{`{"query":{"range":{"when":{"gte":"garbage"}}}}`, 400, "parse_exception"},
-		{`{"aggs":{"a":{"terms":{"field":"tag"}}}}`, 501, "unsupported_operation_exception"},
-		{`{"highlight":{}}`, 501, "unsupported_operation_exception"},
-		{`{"nonsense":1}`, 400, "parsing_exception"},
-		{`{"size":10001}`, 400, "illegal_argument_exception"},
-		{`{"size":-1}`, 400, "illegal_argument_exception"},
-		{`{"sort":["title"]}`, 400, "illegal_argument_exception"},
-		{`{"sort":["nosuch"]}`, 400, "query_shard_exception"},
-		{`{"sort":["n"],"search_after":[1,2]}`, 400, "illegal_argument_exception"},
-		{`{"query":`, 400, "parsing_exception"},
+		{`{"query":{"foo":{}}}`, cerrors.InvalidArgument, "parsing_exception"},
+		{`{"query":{"match":{"title":"a","tag":"b"}}}`, cerrors.InvalidArgument, "parsing_exception"},
+		{`{"query":{"fuzzy":{"title":"a"}}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"query":{"query_string":{"query":"a"}}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"query":{"match":{"title":{"query":"a","fuzziness":"AUTO"}}}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"query":{"bool":{"must":[{"nested":{"path":"x","query":{}}}]}}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"query":{"term":{"n":"abc"}}}`, cerrors.InvalidArgument, "query_shard_exception"},
+		{`{"query":{"range":{"when":{"gte":"garbage"}}}}`, cerrors.InvalidArgument, "parse_exception"},
+		{`{"aggs":{"a":{"terms":{"field":"tag"}}}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"highlight":{}}`, cerrors.Unimplemented, "unsupported_operation_exception"},
+		{`{"nonsense":1}`, cerrors.InvalidArgument, "parsing_exception"},
+		{`{"size":10001}`, cerrors.InvalidArgument, "illegal_argument_exception"},
+		{`{"size":-1}`, cerrors.InvalidArgument, "illegal_argument_exception"},
+		{`{"sort":["title"]}`, cerrors.InvalidArgument, "illegal_argument_exception"},
+		{`{"sort":["nosuch"]}`, cerrors.InvalidArgument, "query_shard_exception"},
+		{`{"sort":["n"],"search_after":[1,2]}`, cerrors.InvalidArgument, "illegal_argument_exception"},
+		{`{"query":`, cerrors.InvalidArgument, "parsing_exception"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.body, func(t *testing.T) {
 			_, err := c.Search("i", []byte(tc.body), ResolveOptions{})
-			wantError(t, err, tc.status, tc.typ)
+			wantError(t, err, tc.code, tc.typ)
 		})
 	}
 
 	deep := strings.Repeat(`{"bool":{"must":`, 25) + `{"match_all":{}}` + strings.Repeat(`}}`, 25)
 	_, err := c.Search("i", []byte(`{"query":`+deep+`}`), ResolveOptions{})
-	wantError(t, err, 400, "illegal_argument_exception")
+	wantError(t, err, cerrors.InvalidArgument, "illegal_argument_exception")
 }
 
 // The expected scores are the well-known ones a one-shard index reports.
@@ -265,18 +261,18 @@ func TestSortAndPaging(t *testing.T) {
 func TestDocumentLifecycle(t *testing.T) {
 	c, clock := newTestCluster(t)
 
-	if r := put(t, c, "i", "1", `{"a": 1,  "b": {"c": "x"}}`); r.Status() != 201 || r.Version != 1 || r.SeqNo != 0 || r.Shards.Total != 2 {
+	if r := put(t, c, "i", "1", `{"a": 1,  "b": {"c": "x"}}`); r.Result != driver.ResultCreated || r.Version != 1 || r.SeqNo != 0 || r.Shards.Total != 2 {
 		t.Fatalf("create = %+v", r)
 	}
 
 	_, err := c.IndexDocument("i", "1", []byte(`{}`), WriteOptions{Create: true})
-	wantError(t, err, 409, "version_conflict_engine_exception")
+	wantError(t, err, cerrors.Aborted, "version_conflict_engine_exception")
 
 	seq, term, stale := int64(0), int64(1), int64(7)
 	_, err = c.IndexDocument("i", "1", []byte(`{}`), WriteOptions{IfSeqNo: &stale, IfPrimaryTerm: &term})
-	wantError(t, err, 409, "version_conflict_engine_exception")
+	wantError(t, err, cerrors.Aborted, "version_conflict_engine_exception")
 	_, err = c.IndexDocument("i", "1", []byte(`{}`), WriteOptions{IfSeqNo: &seq})
-	wantError(t, err, 400, "action_request_validation_exception")
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
 
 	r, err := c.UpdateDocument("i", "1", []byte(`{"doc":{"b":{"d":2}}}`), WriteOptions{IfSeqNo: &seq, IfPrimaryTerm: &term})
 	if err != nil || r.Result != "updated" || r.Version != 2 {
@@ -288,7 +284,7 @@ func TestDocumentLifecycle(t *testing.T) {
 		t.Fatalf("noop = %+v, %v", r, err)
 	}
 
-	g, err := c.GetDocument("i", "1")
+	g, err := c.GetDocument("i", "1", driver.SourceFilter{})
 	if err != nil || !g.Found || string(g.Source) != `{"a":1,"b":{"c":"x","d":2}}` {
 		t.Fatalf("get = %+v %s, %v", g, g.Source, err)
 	}
@@ -298,7 +294,7 @@ func TestDocumentLifecycle(t *testing.T) {
 		t.Fatalf("delete = %+v", r)
 	}
 
-	if r, _ = c.DeleteDocument("i", "zz", WriteOptions{}); r.Status() != 404 || r.Result != "not_found" {
+	if r, _ = c.DeleteDocument("i", "zz", WriteOptions{}); r.Result != driver.ResultNotFound {
 		t.Fatalf("delete missing = %+v", r)
 	}
 
@@ -315,15 +311,15 @@ func TestDocumentLifecycle(t *testing.T) {
 	}
 
 	_, err = c.UpdateDocument("i", "none", []byte(`{"doc":{}}`), WriteOptions{})
-	wantError(t, err, 404, "document_missing_exception")
+	wantError(t, err, cerrors.NotFound, "document_missing_exception")
 	_, err = c.UpdateDocument("i", "none", []byte(`{"script":"x"}`), WriteOptions{})
-	wantError(t, err, 501, "unsupported_operation_exception")
-	_, err = c.GetDocument("nope", "1")
-	wantError(t, err, 404, "index_not_found_exception")
+	wantError(t, err, cerrors.Unimplemented, "unsupported_operation_exception")
+	_, err = c.GetDocument("nope", "1", driver.SourceFilter{})
+	wantError(t, err, cerrors.NotFound, "index_not_found_exception")
 	_, err = c.IndexDocument("i", "x", []byte(`[1]`), WriteOptions{})
-	wantError(t, err, 400, "mapper_parsing_exception")
+	wantError(t, err, cerrors.InvalidArgument, "mapper_parsing_exception")
 	_, err = c.IndexDocument("i", strings.Repeat("x", 513), []byte(`{}`), WriteOptions{})
-	wantError(t, err, 400, "action_request_validation_exception")
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
 
 	r, err = c.UpdateDocument("i", "up", []byte(`{"doc":{"k":1},"doc_as_upsert":true}`), WriteOptions{})
 	if err != nil || r.Result != "created" {
@@ -355,9 +351,9 @@ func TestDynamicMapping(t *testing.T) {
 	}
 
 	_, err = c.IndexDocument("i", "2", []byte(`{"l":"abc"}`), WriteOptions{})
-	wantError(t, err, 400, "mapper_parsing_exception")
+	wantError(t, err, cerrors.InvalidArgument, "mapper_parsing_exception")
 
-	if g, _ := c.GetDocument("i", "2"); g.Found {
+	if g, _ := c.GetDocument("i", "2", driver.SourceFilter{}); g.Found {
 		t.Fatal("a rejected document was stored")
 	}
 }
@@ -366,7 +362,7 @@ func TestStrictAndDisabledDynamic(t *testing.T) {
 	c, _ := newTestCluster(t)
 	mustIndex(t, c, "s", `{"mappings":{"dynamic":"strict","properties":{"a":{"type":"long"}}}}`)
 	_, err := c.IndexDocument("s", "1", []byte(`{"b":1}`), WriteOptions{})
-	wantError(t, err, 400, "strict_dynamic_mapping_exception")
+	wantError(t, err, cerrors.InvalidArgument, "strict_dynamic_mapping_exception")
 
 	mustIndex(t, c, "i", `{"mappings":{"dynamic":false,"properties":{"a":{"type":"long"}}}}`)
 	put(t, c, "i", "1", `{"a":1,"b":"x"}`)
@@ -379,26 +375,26 @@ func TestStrictAndDisabledDynamic(t *testing.T) {
 func TestIndexAdmin(t *testing.T) {
 	c, _ := newTestCluster(t)
 	mustIndex(t, c, "i", `{"settings":{"number_of_shards":2,"index":{"number_of_replicas":"2"}},"mappings":{"properties":{"a":{"type":"text"}}}}`)
-	wantError(t, c.CreateIndex("i", nil), 400, "resource_already_exists_exception")
-	wantError(t, c.CreateIndex("Bad", nil), 400, "invalid_index_name_exception")
-	wantError(t, c.CreateIndex("_bad", nil), 400, "invalid_index_name_exception")
-	wantError(t, c.CreateIndex("x", []byte(`{"mappings":{"properties":{"a":{"type":"nope"}}}}`)), 400, "mapper_parsing_exception")
-	wantError(t, c.CreateIndex("x", []byte(`{"settings":{"number_of_shards":0}}`)), 400, "illegal_argument_exception")
-	wantError(t, c.CreateIndex("x", []byte(`{"aliases":{"y":{}}}`)), 501, "unsupported_operation_exception")
+	wantError(t, c.CreateIndex("i", nil), cerrors.AlreadyExists, "resource_already_exists_exception")
+	wantError(t, c.CreateIndex("Bad", nil), cerrors.InvalidArgument, "invalid_index_name_exception")
+	wantError(t, c.CreateIndex("_bad", nil), cerrors.InvalidArgument, "invalid_index_name_exception")
+	wantError(t, c.CreateIndex("x", []byte(`{"mappings":{"properties":{"a":{"type":"nope"}}}}`)), cerrors.InvalidArgument, "mapper_parsing_exception")
+	wantError(t, c.CreateIndex("x", []byte(`{"settings":{"number_of_shards":0}}`)), cerrors.InvalidArgument, "illegal_argument_exception")
+	wantError(t, c.CreateIndex("x", []byte(`{"aliases":{"y":{}}}`)), cerrors.Unimplemented, "unsupported_operation_exception")
 
 	if c.IndexExists("x") {
 		t.Fatal("a rejected index was created")
 	}
 
-	wantError(t, c.PutMapping("i", []byte(`{"properties":{"a":{"type":"long"}}}`), ResolveOptions{}), 400, "illegal_argument_exception")
+	wantError(t, c.PutMapping("i", []byte(`{"properties":{"a":{"type":"long"}}}`), ResolveOptions{}), cerrors.InvalidArgument, "illegal_argument_exception")
 
 	if err := c.PutMapping("i", []byte(`{"properties":{"b":{"type":"long"}}}`), ResolveOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
-	wantError(t, c.PutSettings("i", []byte(`{"number_of_shards":3}`), ResolveOptions{}), 400, "illegal_argument_exception")
+	wantError(t, c.PutSettings("i", []byte(`{"number_of_shards":3}`), ResolveOptions{}), cerrors.InvalidArgument, "illegal_argument_exception")
 
-	h, _ := c.Health("")
+	h, _ := c.Health(driver.ClusterHealthInput{})
 	if h.Status != "yellow" || h.ActivePrimaryShards != 2 || h.ActiveShards != 4 || h.UnassignedShards != 2 {
 		t.Fatalf("health = %+v", h)
 	}
@@ -407,7 +403,7 @@ func TestIndexAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if h, _ = c.Health(""); h.Status != "green" || h.ActiveShardsPercent != 100 {
+	if h, _ = c.Health(driver.ClusterHealthInput{}); h.Status != "green" || h.ActiveShardsPercent != 100 {
 		t.Fatalf("health = %+v", h)
 	}
 
@@ -418,7 +414,7 @@ func TestIndexAdmin(t *testing.T) {
 		t.Fatalf("default shards = %+v", rows)
 	}
 
-	wantError(t, c.DeleteIndex("nope", ResolveOptions{}), 404, "index_not_found_exception")
+	wantError(t, c.DeleteIndex("nope", ResolveOptions{}), cerrors.NotFound, "index_not_found_exception")
 
 	if err := c.DeleteIndex("d*,i", ResolveOptions{}); err != nil || c.Stats().Documents != 0 || c.IndexExists("i") {
 		t.Fatalf("delete: %v", err)
@@ -444,26 +440,22 @@ func TestBulk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var statuses []string
+	var got []string
 
-	raw, _ := json.Marshal(res)
-
-	var out struct {
-		Errors bool
-		Items  []map[string]struct{ Status int }
-	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, it := range out.Items {
-		for op, v := range it {
-			statuses = append(statuses, fmt.Sprint(op, v.Status))
+	for i := range res {
+		if it := &res[i]; it.Err != nil {
+			got = append(got, it.Op+" "+cerrors.ReasonOf(it.Err))
+		} else {
+			got = append(got, it.Op+" "+it.Result.Result)
 		}
 	}
 
-	if got := strings.Join(statuses, " "); !out.Errors || got != "index201 create409 update200 delete404 index400 delete200" {
-		t.Fatalf("bulk = %s\n%s", got, raw)
+	want := []string{
+		"index created", "create version_conflict_engine_exception", "update updated", "delete index_not_found_exception",
+		"index mapper_parsing_exception", "delete deleted",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("bulk = %q, want %q", got, want)
 	}
 
 	for bad, typ := range map[string]string{
@@ -472,7 +464,7 @@ func TestBulk(t *testing.T) {
 		"{\"delete\":{}}\n": "action_request_validation_exception",
 	} {
 		_, err := c.Bulk("i", []byte(bad))
-		wantError(t, err, 400, typ)
+		wantError(t, err, cerrors.InvalidArgument, typ)
 	}
 }
 
@@ -485,7 +477,7 @@ func TestDeleteByQuery(t *testing.T) {
 	}
 
 	_, err = c.DeleteByQuery("i", nil, ResolveOptions{})
-	wantError(t, err, 400, "action_request_validation_exception")
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
 }
 
 func TestSnapshotRoundTrip(t *testing.T) {
@@ -562,28 +554,5 @@ func TestConcurrentUse(t *testing.T) {
 
 	if n := c.Stats().Documents; n != 240 {
 		t.Fatalf("documents = %d, want 240", n)
-	}
-}
-
-func TestTokensAndDates(t *testing.T) {
-	for in, want := range map[string]string{
-		"Hello, World!": "hello world", "it's 3.14 e-mail foo_bar": "it's 3.14 e mail foo_bar", "": "", "日本": "日 本",
-	} {
-		if got := strings.Join(analyze("", in), " "); got != want {
-			t.Errorf("analyze(%q) = %q, want %q", in, got, want)
-		}
-	}
-
-	for expr, want := range map[string]string{
-		"now": "2026-03-15T12:00:00Z", "now-1d/d": "2026-03-14T00:00:00Z", "2024-02||+1M": "2024-03-01T00:00:00Z", "2024": "2024-01-01T00:00:00Z",
-	} {
-		ms, ok := resolveDate(expr, defaultDateFormat, testNow, false)
-		if got := time.UnixMilli(ms).UTC().Format(time.RFC3339); !ok || got != want {
-			t.Errorf("resolveDate(%s) = %s %v, want %s", expr, got, ok, want)
-		}
-	}
-
-	if ms, _ := resolveDate("2024", defaultDateFormat, testNow, true); time.UnixMilli(ms).UTC().Year() != 2024 || time.UnixMilli(ms+1).UTC().Year() != 2025 {
-		t.Errorf("rounding 2024 up = %d", ms)
 	}
 }

@@ -350,6 +350,8 @@ type Page struct {
 //nolint:interfacebloat // OpenSearch Service exposes 96 operations; full parity requires them all.
 //cloudemu:primary
 type OpenSearch interface {
+	DataPlane
+
 	// Domains.
 	CreateDomain(ctx context.Context, in CreateDomainInput) (*DomainStatus, error)
 	DeleteDomain(ctx context.Context, name string) (*DomainStatus, error)
