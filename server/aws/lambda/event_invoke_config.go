@@ -23,18 +23,6 @@ const (
 	eventInvokeListSegment  = "list"
 )
 
-// eventInvokeConfigManager is the AWS-specific asynchronous-invoke-config
-// surface (retries, max event age, OnSuccess/OnFailure destinations). It has no
-// Azure/GCP equivalent, so the handler type-asserts for it rather than adding it
-// to the portable Serverless driver, mirroring functionURLManager.
-type eventInvokeConfigManager interface {
-	PutFunctionEventInvokeConfig(ctx context.Context, cfg sdrv.EventInvokeConfig) (*sdrv.EventInvokeConfig, error)
-	UpdateFunctionEventInvokeConfig(ctx context.Context, cfg sdrv.EventInvokeConfig) (*sdrv.EventInvokeConfig, error)
-	GetFunctionEventInvokeConfig(ctx context.Context, functionName, qualifier string) (*sdrv.EventInvokeConfig, error)
-	DeleteFunctionEventInvokeConfig(ctx context.Context, functionName, qualifier string) error
-	ListFunctionEventInvokeConfigs(ctx context.Context, functionName string) ([]sdrv.EventInvokeConfig, error)
-}
-
 // destinationJSON is the AWS OnSuccess/OnFailure Destination shape.
 type destinationJSON struct {
 	Destination string `json:"Destination"`
@@ -134,7 +122,7 @@ func epochSeconds(rfc3339 string) float64 {
 // GET=get, DELETE=delete) and .../event-invoke-config/list (GET=list). The
 // Qualifier query parameter scopes the config to a version or alias.
 func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	mgr, ok := h.fn.(eventInvokeConfigManager)
+	mgr, ok := h.fn.(sdrv.LambdaEventInvokeConfigs)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "event invoke config not supported"))
 		return
@@ -176,7 +164,7 @@ func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request,
 // serveEventInvokeConfigItem handles PUT/POST/GET/DELETE on
 // .../{name}/event-invoke-config.
 func serveEventInvokeConfigItem(
-	w http.ResponseWriter, r *http.Request, op opID, mgr eventInvokeConfigManager, name, qualifier string,
+	w http.ResponseWriter, r *http.Request, op opID, mgr sdrv.LambdaEventInvokeConfigs, name, qualifier string,
 ) {
 	switch op {
 	case opPutEventInvokeConfig:
@@ -232,7 +220,7 @@ func writeEventInvokeConfig(
 
 // listEventInvokeConfigs renders ListFunctionEventInvokeConfigs. The GET-only
 // method guard sits in the dispatcher (serveEventInvokeConfig).
-func listEventInvokeConfigs(w http.ResponseWriter, r *http.Request, mgr eventInvokeConfigManager, name string) {
+func listEventInvokeConfigs(w http.ResponseWriter, r *http.Request, mgr sdrv.LambdaEventInvokeConfigs, name string) {
 	configs, err := mgr.ListFunctionEventInvokeConfigs(r.Context(), name)
 	if err != nil {
 		writeErr(w, err)

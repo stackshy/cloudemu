@@ -37,6 +37,99 @@ This page lists what CloudEmu can do for Lambda on AWS. In Go, it is the interfa
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### LambdaAccountSettings
+
+LambdaAccountSettings is an OPTIONAL capability, discovered by type
+
+- `GetAccountSettings`
+
+### LambdaCodeSigning
+
+LambdaCodeSigning is an OPTIONAL capability, discovered by type assertion:
+
+- `CreateCodeSigningConfig`
+- `DeleteCodeSigningConfig`
+- `DeleteFunctionCodeSigningConfig`
+- `GetCodeSigningConfig`
+- `GetFunctionCodeSigningConfig`
+- `ListCodeSigningConfigs`
+- `ListFunctionsByCodeSigningConfig`
+- `PutFunctionCodeSigningConfig`
+- `UpdateCodeSigningConfig`
+
+### LambdaCodeSigningTagger
+
+LambdaCodeSigningTagger is an OPTIONAL capability, discovered by type
+
+- `ListCodeSigningConfigTags`
+- `TagCodeSigningConfig`
+- `UntagCodeSigningConfig`
+
+### LambdaConfigurations
+
+LambdaConfigurations is an OPTIONAL capability, discovered by type assertion:
+
+- `GetFunctionAWSConfig`
+- `SetFunctionAWSConfig`
+
+### LambdaEventInvokeConfigs
+
+LambdaEventInvokeConfigs is an OPTIONAL capability, discovered by type
+
+- `DeleteFunctionEventInvokeConfig`
+- `GetFunctionEventInvokeConfig`
+- `ListFunctionEventInvokeConfigs`
+- `PutFunctionEventInvokeConfig`
+- `UpdateFunctionEventInvokeConfig`
+
+### LambdaFunctionURLResolver
+
+LambdaFunctionURLResolver is an OPTIONAL capability, discovered by type
+
+- `ResolveFunctionURL`
+- `ResolveFunctionURLRequest`
+
+### LambdaFunctionURLs
+
+LambdaFunctionURLs is an OPTIONAL capability, discovered by type assertion:
+
+- `CreateFunctionURLConfig`
+- `DeleteFunctionURLConfig`
+- `GetFunctionURLConfig`
+- `ListFunctionURLConfigs`
+- `UpdateFunctionURLConfig`
+
+### LambdaLayerPermissions
+
+LambdaLayerPermissions is an OPTIONAL capability, discovered by type
+
+- `AddLayerVersionPermission`
+- `GetLayerVersionPolicy`
+- `RemoveLayerVersionPermission`
+
+### LambdaPermissions
+
+LambdaPermissions is an OPTIONAL capability, discovered by type assertion:
+
+- `AddPermission`
+- `GetPolicy`
+- `RemovePermission`
+
+### LambdaPolicyStatements
+
+LambdaPolicyStatements is an OPTIONAL capability, discovered by type
+
+- `PolicyStatements`
+
+### LambdaProvisionedConcurrency
+
+LambdaProvisionedConcurrency is an OPTIONAL capability, discovered by type
+
+- `DeleteFunctionProvisionedConcurrencyConfig`
+- `GetFunctionProvisionedConcurrencyConfig`
+- `ListFunctionProvisionedConcurrencyConfigs`
+- `PutFunctionProvisionedConcurrencyConfig`
+
 ### LambdaRequests
 
 LambdaRequests is the optional AWS capability that checks Lambda requests
@@ -47,6 +140,32 @@ LambdaRequests is the optional AWS capability that checks Lambda requests
 - `GetFunctionVersion`: GetFunctionVersion returns a published version or $LATEST.
 - `GetPermission`: GetPermission returns the JSON of one statement of the policy GetPolicy
 - `UpdateFunctionCode`: UpdateFunctionCode deploys a new package. Without architectures the
+
+### LambdaTagger
+
+LambdaTagger is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListFunctionTags`
+- `TagFunction`
+- `UntagFunction`
+
+### LambdaVersionConfigurations
+
+LambdaVersionConfigurations is an OPTIONAL capability, discovered by type
+
+- `GetVersionAWSConfig`
+
+### LambdaVersionDeleter
+
+LambdaVersionDeleter is an OPTIONAL capability, discovered by type assertion:
+
+- `DeleteVersion`
+
+### LambdaWritePublisher
+
+LambdaWritePublisher is an OPTIONAL capability, discovered by type assertion:
+
+- `PublishVersionOnWrite`
 
 ### LayerContents
 

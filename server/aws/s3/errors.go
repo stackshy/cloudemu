@@ -44,6 +44,7 @@ func errorTable() wire.Table[awsrestxml.Entry] {
 			codeNoSuchBucket, codeNoSuchBucketPolicy, codeNoSuchCORSConfiguration, "NoSuchConfiguration",
 			codeNoSuchLifecycleConfiguration,
 			"NoSuchObjectLockConfiguration", codeNoSuchPublicAccessBlock, "NoSuchTagSet", codeNoSuchWebsiteConfiguration,
+			driver.S3ReasonNoSuchUpload,
 			codeObjectLockConfigurationNotFound, codeOwnershipControlsNotFound, codeReplicationConfigurationNotFound,
 		},
 		http.StatusMethodNotAllowed:             {"MethodNotAllowed"},

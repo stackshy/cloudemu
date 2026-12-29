@@ -157,12 +157,17 @@ func (m *Mock) blobBody(repository, digest string) (memstore.Body, error) {
 	return body, nil
 }
 
-// MissingBlobs returns the digests, in order, that repository does not hold. A
+// missingBlobs returns the digests, in order, that repository does not hold. A
 // manifest push uses it to refuse a manifest whose layers were never uploaded.
-func (m *Mock) MissingBlobs(_ context.Context, repository string, digests []string) ([]string, error) {
+func (m *Mock) missingBlobs(repository string, digests []string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.missingBlobsLocked(repository, digests)
+}
+
+// missingBlobsLocked is missingBlobs for a caller that holds m.mu.
+func (m *Mock) missingBlobsLocked(repository string, digests []string) ([]string, error) {
 	rd, err := m.repoLocked(repository)
 	if err != nil {
 		return nil, err

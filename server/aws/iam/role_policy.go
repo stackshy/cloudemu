@@ -45,8 +45,8 @@ type listRolePoliciesResponse struct {
 	Metadata responseMetadata       `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) rolePolicies() (rolePolicyManager, bool) {
-	pm, ok := h.iam.(rolePolicyManager)
+func (h *Handler) rolePolicies() (iamdriver.RolePolicies, bool) {
+	pm, ok := h.iam.(iamdriver.RolePolicies)
 
 	return pm, ok
 }

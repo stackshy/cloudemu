@@ -267,6 +267,19 @@ func (a *API) GetLoggingConfiguration(ctx context.Context, resourceARN string) (
 		})
 }
 
+func (a *API) GetManagedRuleSet(ctx context.Context, arg1 string, name string, arg3 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetManagedRuleSet(ctx, arg1, name, arg3)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "wafv2", Native: a.native, Operation: "GetManagedRuleSet", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "name": name, "arg3": arg3} },
+		func(ctx context.Context) error { return a.Mock.GetManagedRuleSet(ctx, arg1, name, arg3) })
+}
+
 func (a *API) GetPermissionPolicy(ctx context.Context, resourceARN string) (string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -472,6 +485,19 @@ func (a *API) PutLoggingConfiguration(ctx context.Context, cfg json.RawMessage) 
 		func(ctx context.Context) (json.RawMessage, error) { return a.Mock.PutLoggingConfiguration(ctx, cfg) })
 }
 
+func (a *API) PutManagedRuleSetVersions(ctx context.Context, arg1 string, name string, arg3 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutManagedRuleSetVersions(ctx, arg1, name, arg3)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "wafv2", Native: a.native, Operation: "PutManagedRuleSetVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "name": name, "arg3": arg3} },
+		func(ctx context.Context) error { return a.Mock.PutManagedRuleSetVersions(ctx, arg1, name, arg3) })
+}
+
 func (a *API) PutPermissionPolicy(ctx context.Context, resourceARN string, policy string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -522,6 +548,21 @@ func (a *API) UpdateIPSet(ctx context.Context, in driver.UpdateIPSetInput) (stri
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "wafv2", Native: a.native, Operation: "UpdateIPSet", CanFail: true},
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (string, error) { return a.Mock.UpdateIPSet(ctx, in) })
+}
+
+func (a *API) UpdateManagedRuleSetVersionExpiryDate(ctx context.Context, arg1 string, name string, arg3 string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateManagedRuleSetVersionExpiryDate(ctx, arg1, name, arg3)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "wafv2", Native: a.native, Operation: "UpdateManagedRuleSetVersionExpiryDate", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "name": name, "arg3": arg3} },
+		func(ctx context.Context) error {
+			return a.Mock.UpdateManagedRuleSetVersionExpiryDate(ctx, arg1, name, arg3)
+		})
 }
 
 func (a *API) UpdateRegexPatternSet(ctx context.Context, in driver.UpdateRegexPatternSetInput) (string, error) {

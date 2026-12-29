@@ -69,8 +69,8 @@ type listGroupPoliciesResponse struct {
 	Metadata responseMetadata        `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) groupPolicies() (groupPolicyManager, bool) {
-	pm, ok := h.iam.(groupPolicyManager)
+func (h *Handler) groupPolicies() (iamdriver.GroupPolicies, bool) {
+	pm, ok := h.iam.(iamdriver.GroupPolicies)
 
 	return pm, ok
 }
