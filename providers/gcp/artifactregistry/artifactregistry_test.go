@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -864,4 +865,21 @@ func TestMetricsEmission(t *testing.T) {
 		require.NoError(t, getErr)
 		assert.Greater(t, len(metrics.Values), 0)
 	})
+}
+
+func TestCreateRepositoryFormat(t *testing.T) {
+	m, _ := newTestMock()
+
+	create := func(name, format string) error {
+		_, err := m.CreateRepository(t.Context(), driver.RepositoryConfig{Name: name, Tags: map[string]string{driver.GCPFormatTag: format}})
+		return err
+	}
+
+	require.NoError(t, create("npm", "NPM"))
+
+	for _, bad := range []string{"", "FORMAT_UNSPECIFIED", "npm"} {
+		err := create("bad", bad)
+		assert.True(t, errors.IsInvalidArgument(err), "%q: %v", bad, err)
+		assert.Equal(t, "required", errors.ReasonOf(err), bad)
+	}
 }

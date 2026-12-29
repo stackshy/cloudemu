@@ -2,7 +2,9 @@ package eventarc
 
 import (
 	"context"
+	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -38,4 +40,17 @@ func (*Mock) EventarcProviders(_ context.Context) []driver.EventarcProvider {
 			{Type: "google.cloud.storage.object.v1.metadataUpdated", Description: "Object metadata updated", Attributes: bucket},
 		}},
 	}
+}
+
+// GetEventarcProvider implements driver.EventarcResources.
+func (m *Mock) GetEventarcProvider(ctx context.Context, ref driver.EventarcRef) (*driver.EventarcProvider, error) {
+	all := m.EventarcProviders(ctx)
+
+	i := slices.IndexFunc(all, func(p driver.EventarcProvider) bool { return p.ID == ref.ID })
+	if i < 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "Resource 'projects/%s/locations/%s/providers/%s' was not found",
+			ref.Project, ref.Location, ref.ID)
+	}
+
+	return &all[i], nil
 }

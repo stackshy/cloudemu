@@ -6,36 +6,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// machineTypeSpec is one entry in the static machine-type catalog. gcloud and
-// Terraform sometimes validate a machine type exists (machineTypes.get) or
-// enumerate the catalog (machineTypes.list) before creating an instance; a
-// fixed common set satisfies that without a live provider lookup.
-type machineTypeSpec struct {
-	name        string
-	guestCPUs   int64
-	memoryMb    int64
-	description string
-}
-
-// machineTypeCatalog is the representative machine-type set the handler reports.
-// Memory follows GCP's published specs (n1/n2 standard = ~3.75 GB/vCPU; e2
-// standard = 4 GB/vCPU).
-var machineTypeCatalog = []machineTypeSpec{ //nolint:gochecknoglobals // static lookup table
-	{"e2-micro", 2, 1024, "Efficient Instance, 2 vCPUs (shared), 1 GB RAM"},
-	{"e2-small", 2, 2048, "Efficient Instance, 2 vCPUs (shared), 2 GB RAM"},
-	{"e2-medium", 2, 4096, "Efficient Instance, 2 vCPUs (shared), 4 GB RAM"},
-	{"e2-standard-2", 2, 8192, "Efficient Instance, 2 vCPUs, 8 GB RAM"},
-	{"e2-standard-4", 4, 16384, "Efficient Instance, 4 vCPUs, 16 GB RAM"},
-	{"n1-standard-1", 1, 3840, "1 vCPU, 3.75 GB RAM"},
-	{"n1-standard-2", 2, 7680, "2 vCPUs, 7.5 GB RAM"},
-	{"n1-standard-4", 4, 15360, "4 vCPUs, 15 GB RAM"},
-	{"n2-standard-2", 2, 8192, "2 vCPUs, 8 GB RAM"},
-	{"n2-standard-4", 4, 16384, "4 vCPUs, 16 GB RAM"},
-	{"f1-micro", 1, 614, "1 vCPU (shared), 0.6 GB RAM"},
-	{"g1-small", 1, 1740, "1 vCPU (shared), 1.7 GB RAM"},
-}
 
 type machineTypeResponse struct {
 	Kind        string `json:"kind"`
@@ -57,7 +29,7 @@ type machineTypeListResponse struct {
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -73,28 +45,28 @@ func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	getMachineType(w, r, rp)
+	h.getMachineType(w, r, rp)
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	for i := range machineTypeCatalog {
-		if machineTypeCatalog[i].name == rp.ResourceName {
-			gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(&machineTypeCatalog[i], rp, hostFromRequest(r)))
-			return
-		}
+func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown machine type: "+rp.ResourceName))
+	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(spec, rp, hostFromRequest(r)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostFromRequest(r)
-	items := make([]machineTypeResponse, 0, len(machineTypeCatalog))
+	catalog := computedriver.GCPMachineTypes()
+	items := make([]machineTypeResponse, 0, len(catalog))
 
-	for i := range machineTypeCatalog {
-		items = append(items, toMachineTypeResponse(&machineTypeCatalog[i], rp, host))
+	for i := range catalog {
+		items = append(items, toMachineTypeResponse(&catalog[i], rp, host))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, func(m machineTypeResponse) string { return m.Name })
@@ -112,15 +84,15 @@ func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.Resourc
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func toMachineTypeResponse(spec *machineTypeSpec, rp gcprest.ResourcePath, host string) machineTypeResponse {
+func toMachineTypeResponse(spec *computedriver.GCPMachineType, rp gcprest.ResourcePath, host string) machineTypeResponse {
 	return machineTypeResponse{
 		Kind:        "compute#machineType",
-		ID:          numericID(rp.ScopeName + "/" + spec.name),
-		Name:        spec.name,
-		Description: spec.description,
-		GuestCpus:   spec.guestCPUs,
-		MemoryMb:    spec.memoryMb,
+		ID:          numericID(rp.ScopeName + "/" + spec.Name),
+		Name:        spec.Name,
+		Description: spec.Description,
+		GuestCpus:   spec.GuestCPUs,
+		MemoryMb:    spec.MemoryMb,
 		Zone:        host + "/compute/v1/projects/" + rp.Project + "/zones/" + rp.ScopeName,
-		SelfLink:    gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "machineTypes", spec.name),
+		SelfLink:    gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "machineTypes", spec.Name),
 	}
 }

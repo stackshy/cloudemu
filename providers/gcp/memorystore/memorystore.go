@@ -269,7 +269,9 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 //
 //cloudemu:operation lro
 func (m *Mock) DeleteCache(ctx context.Context, name string) error {
-	release := m.engineOps.HoldKeys(ctx, name)
+	id, _ := splitName(name)
+
+	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
 	info, err := m.storedInfo(name)
@@ -278,7 +280,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	}
 
 	m.mu.Lock()
-	m.caches.Delete(name)
+	m.caches.Delete(id)
 	m.instSettle.Clear(info.Name)
 	m.mu.Unlock()
 
@@ -293,9 +295,9 @@ func (m *Mock) storedInfo(name string) (driver.CacheInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return driver.CacheInfo{}, errors.Newf(errors.NotFound, "cache %q not found", name)
+	cd, err := m.instanceCache(name)
+	if err != nil {
+		return driver.CacheInfo{}, err
 	}
 
 	return cd.info, nil
@@ -306,9 +308,9 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	cd, err := m.instanceCache(name)
+	if err != nil {
+		return nil, err
 	}
 
 	return m.view(cd), nil
@@ -349,7 +351,9 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 //cloudemu:operation lro
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	release := m.engineOps.HoldKeys(ctx, cfg.Name)
+	id, _ := splitName(cfg.Name)
+
+	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
 	out, err := m.updateInstance(&cfg)
@@ -412,7 +416,7 @@ func (m *Mock) updateInstance(cfg *driver.CacheConfig) (*driver.CacheInfo, error
 	}
 
 	setAuth(&cd.info, cfg.AuthEnabled)
-	m.caches.Set(cfg.Name, cd)
+	m.store(cfg.Name, cd)
 
 	// Under AsyncSettle an updated instance briefly reports UPDATING before
 	// settling back to READY, matching real Memorystore (instances.patch →
@@ -433,7 +437,8 @@ func (m *Mock) updatedSpec(cfg *driver.CacheConfig, info *driver.CacheInfo) (*dr
 		return nil, err
 	}
 
-	allocateSecondaryRange(spec, cfg.Name)
+	id, _ := splitName(cfg.Name)
+	allocateSecondaryRange(spec, id)
 
 	return spec, nil
 }

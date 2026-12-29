@@ -141,9 +141,9 @@ server/azure/servicebus serveDeadLetter | FailedPrecondition | InvalidOperation 
 server/azure/servicebus serveSubscriptionData | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot send to a subscription; send to the parent topic
 server/azure/virtualmachines writeVMPutErr | FailedPrecondition | NicInUse | table of server/azure/virtualmachines | Network Interface ... is used by existing resource .... In order to delete the network interface, it must be dissociated from the resource. To learn more, see aka.ms/deletenic.
 server/azure/vnet deleteNIC | FailedPrecondition | NicInUse | 400 NicInUse | Network Interface ... is used by existing resource .... In order to delete the network interface, it must be dissociated from the resource. To learn more, see aka.ms/deletenic.
-services/compute/driver var | FailedPrecondition | conditionNotMet | 409 Conflict | Supplied fingerprint does not match current fingerprint.
 services/iam/driver StaleRevision | Aborted | staleRevision | 412 PreconditionFailed | role %s was modified since it was read
 services/networking/driver AzureNICInUse | FailedPrecondition | NicInUse | 400 NicInUse | network interface %s is used by existing resource %s
+services/networking/driver Refusal | FailedPrecondition | resourceInUseByAnotherResource | 409 Conflict | The ... resource '......' is already being used by '......'
 services/resourcediscovery driverAs | FailedPrecondition |  | 409 Conflict | %s driver does not support tagging
 services/resourcediscovery driverAs | FailedPrecondition |  | 409 Conflict | %s driver not configured on engine
 services/resourcediscovery tagDynamoDB | FailedPrecondition |  | 409 Conflict | database driver not configured on engine

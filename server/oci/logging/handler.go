@@ -34,7 +34,6 @@
 package logging
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -69,40 +68,15 @@ const (
 // the shape of an action on a log nested under its group.
 const maxPathSegments = 7
 
-// Extras is the OCI-only surface the portable logging driver cannot express:
-// log groups and logs are addressed by OCID inside a compartment, a log
-// carries a type and a service source, ingestion batches entries, and search
-// speaks OCI's own query language.
-// *providers/oci/logging.Mock satisfies it; any driver that does not is served
-// 501 for every path this handler claims.
-type Extras interface {
-	CreateGroup(ctx context.Context, spec logdriver.OCILogGroupSpec) (*logdriver.OCILogGroup, error)
-	GetGroup(ctx context.Context, id string) (*logdriver.OCILogGroup, error)
-	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logdriver.OCILogGroup, error)
-	UpdateGroup(ctx context.Context, id string, u logdriver.OCILogGroupUpdate) (*logdriver.OCILogGroup, error)
-	DeleteGroup(ctx context.Context, id string) (*logdriver.OCILogGroup, error)
-	MoveGroup(ctx context.Context, id, compartmentID string) error
-
-	CreateLog(ctx context.Context, groupID string, spec logdriver.OCILogSpec) (*logdriver.OCILog, error)
-	GetLog(ctx context.Context, groupID, logID string) (*logdriver.OCILog, error)
-	ListLogs(ctx context.Context, groupID string, f logdriver.OCILogFilter) ([]logdriver.OCILog, error)
-	UpdateLog(ctx context.Context, groupID, logID string, u logdriver.OCILogUpdate) (*logdriver.OCILog, error)
-	DeleteLog(ctx context.Context, groupID, logID string) (*logdriver.OCILog, error)
-	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) (*logdriver.OCILog, error)
-
-	PutLogs(ctx context.Context, logID string, batches []logdriver.OCILogEntryBatch) error
-	SearchLogs(ctx context.Context, req logdriver.OCILogSearchRequest) (*logdriver.OCILogSearchResult, error)
-}
-
 // Handler serves OCI Logging against a logging driver.
 type Handler struct {
-	extras Extras
+	extras logdriver.OCILogging
 }
 
 // New returns a Logging handler. work records the asynchronous log group and
 // log mutations; a nil store leaves those paths unserved.
 func New(l logdriver.Logging) *Handler {
-	extras, _ := l.(Extras)
+	extras, _ := l.(logdriver.OCILogging)
 
 	return &Handler{extras: extras}
 }

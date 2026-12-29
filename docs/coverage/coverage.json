@@ -6727,6 +6727,32 @@
         ]
       },
       {
+        "name": "GCPCatalog",
+        "doc": "GCPCatalog is what Google Cloud offers, which no caller can change. A name it",
+        "operations": [
+          {
+            "name": "GetMachineTypeGCP"
+          },
+          {
+            "name": "GetPublicImageGCP",
+            "doc": "GetPublicImageGCP returns an image of a public image project."
+          },
+          {
+            "name": "GetRegionGCP"
+          },
+          {
+            "name": "GetZoneGCP"
+          },
+          {
+            "name": "ListDiskTypesGCP",
+            "doc": "ListDiskTypesGCP returns the disk types of a zone or, for the scope"
+          },
+          {
+            "name": "PublicImageFromFamilyGCP"
+          }
+        ]
+      },
+      {
         "name": "GCPDisks",
         "doc": "GCPDisks grows disks and attaches them with their auto-delete flag.",
         "operations": [
@@ -6813,6 +6839,10 @@
           {
             "name": "RenameInstanceGCP",
             "doc": "RenameInstanceGCP renames a stopped instance whose name is current."
+          },
+          {
+            "name": "ReplaceInstanceGCP",
+            "doc": "ReplaceInstanceGCP makes an instance what in says. A change that needs a"
           },
           {
             "name": "SetMachineTypeGCP"
@@ -7100,6 +7130,51 @@
         ]
       },
       {
+        "name": "OCIBlockVolumes",
+        "doc": "OCIBlockVolumes are the block volume requests with a source or a performance",
+        "operations": [
+          {
+            "name": "CreateVolumeFrom"
+          },
+          {
+            "name": "UpdateBlockVolume"
+          }
+        ]
+      },
+      {
+        "name": "OCIBootVolumes",
+        "doc": "OCIBootVolumes are boot volumes and their attachments.",
+        "operations": [
+          {
+            "name": "AttachBootVolume"
+          },
+          {
+            "name": "CreateBootVolume"
+          },
+          {
+            "name": "DeleteBootVolume"
+          },
+          {
+            "name": "DetachBootVolume"
+          },
+          {
+            "name": "GetBootVolume"
+          },
+          {
+            "name": "GetBootVolumeAttachment"
+          },
+          {
+            "name": "ListBootVolumeAttachments"
+          },
+          {
+            "name": "ListBootVolumes"
+          },
+          {
+            "name": "UpdateBootVolume"
+          }
+        ]
+      },
+      {
         "name": "OCICompute",
         "doc": "OCICompute is the part of OCI Compute whose requests the portable driver",
         "operations": [
@@ -7128,6 +7203,183 @@
           },
           {
             "name": "UpdateOCIInstance"
+          }
+        ]
+      },
+      {
+        "name": "OCIComputeDetails",
+        "doc": "OCIComputeDetails are the attributes OCI shows on a resource that its portable",
+        "operations": [
+          {
+            "name": "Created"
+          },
+          {
+            "name": "InstanceDetails"
+          },
+          {
+            "name": "Scope"
+          },
+          {
+            "name": "VolumeBackupDetails"
+          },
+          {
+            "name": "VolumeSource"
+          }
+        ]
+      },
+      {
+        "name": "OCIImages",
+        "doc": "OCIImages are images as OCI has them: in a compartment, and named by their",
+        "operations": [
+          {
+            "name": "GetImage"
+          },
+          {
+            "name": "ListImages"
+          },
+          {
+            "name": "UpdateImage"
+          }
+        ]
+      },
+      {
+        "name": "OCIInstanceActions",
+        "doc": "OCIInstanceActions are the ways OCI ends or resets an instance that the portable",
+        "operations": [
+          {
+            "name": "SoftResetInstance"
+          },
+          {
+            "name": "SoftStopInstance"
+          },
+          {
+            "name": "TerminateInstance"
+          }
+        ]
+      },
+      {
+        "name": "OCIInstanceConfigurations",
+        "doc": "OCIInstanceConfigurations are saved launch requests.",
+        "operations": [
+          {
+            "name": "DeleteInstanceConfiguration"
+          },
+          {
+            "name": "GetInstanceConfiguration"
+          },
+          {
+            "name": "LaunchFromInstanceConfiguration"
+          },
+          {
+            "name": "ListInstanceConfigurations"
+          },
+          {
+            "name": "UpdateInstanceConfiguration"
+          }
+        ]
+      },
+      {
+        "name": "OCIInstancePools",
+        "doc": "OCIInstancePools are groups of instances made from one configuration.",
+        "operations": [
+          {
+            "name": "CreateInstancePool"
+          },
+          {
+            "name": "GetInstancePool"
+          },
+          {
+            "name": "InstancePoolAction"
+          },
+          {
+            "name": "ListInstancePoolInstances"
+          },
+          {
+            "name": "ListInstancePools"
+          },
+          {
+            "name": "TerminateInstancePool"
+          },
+          {
+            "name": "UpdateInstancePool"
+          }
+        ]
+      },
+      {
+        "name": "OCIShapes",
+        "doc": "OCIShapes lists the shapes an image runs on, or all of them without an image.",
+        "operations": [
+          {
+            "name": "ListShapes"
+          }
+        ]
+      },
+      {
+        "name": "OCIVNICAttachments",
+        "doc": "OCIVNICAttachments connect an instance to a subnet.",
+        "operations": [
+          {
+            "name": "AttachVNIC"
+          },
+          {
+            "name": "DetachVNIC"
+          },
+          {
+            "name": "GetVNICAttachment"
+          },
+          {
+            "name": "ListVNICAttachments"
+          }
+        ]
+      },
+      {
+        "name": "OCIVolumeAttachments",
+        "doc": "OCIVolumeAttachments are volume attachments, which OCI gives an OCID.",
+        "operations": [
+          {
+            "name": "AttachVolumeToInstance"
+          },
+          {
+            "name": "DetachVolumeAttachment"
+          },
+          {
+            "name": "GetVolumeAttachment"
+          },
+          {
+            "name": "ListVolumeAttachments"
+          }
+        ]
+      },
+      {
+        "name": "OCIVolumeBackups",
+        "doc": "OCIVolumeBackups are the backups of block and boot volumes.",
+        "operations": [
+          {
+            "name": "CreateVolumeBackup"
+          },
+          {
+            "name": "UpdateVolumeBackup"
+          }
+        ]
+      },
+      {
+        "name": "OCIVolumeGroups",
+        "doc": "OCIVolumeGroups are sets of volumes that are managed as one.",
+        "operations": [
+          {
+            "name": "CreateVolumeGroup"
+          },
+          {
+            "name": "DeleteVolumeGroup"
+          },
+          {
+            "name": "GetVolumeGroup"
+          },
+          {
+            "name": "ListVolumeGroups"
+          },
+          {
+            "name": "UpdateVolumeGroup"
           }
         ]
       },
@@ -7959,6 +8211,42 @@
         ]
       },
       {
+        "name": "GCPRepositoryUpdater",
+        "doc": "GCPRepositoryUpdater replaces the labels of a repository.",
+        "operations": [
+          {
+            "name": "UpdateRepository"
+          }
+        ]
+      },
+      {
+        "name": "GCPTagCreator",
+        "doc": "GCPTagCreator is packages.tags.create, which refuses a tag that exists.",
+        "operations": [
+          {
+            "name": "CreateTag"
+          }
+        ]
+      },
+      {
+        "name": "GCPTagPatcher",
+        "doc": "GCPTagPatcher is packages.tags.patch. An immutable tag does not move.",
+        "operations": [
+          {
+            "name": "PatchTag"
+          }
+        ]
+      },
+      {
+        "name": "GCPTagRemover",
+        "doc": "GCPTagRemover is packages.tags.delete, which keeps the version of the tag.",
+        "operations": [
+          {
+            "name": "UntagImage"
+          }
+        ]
+      },
+      {
         "name": "ImageSelector",
         "doc": "ImageSelector is an OPTIONAL capability, discovered by type assertion: AWS",
         "operations": [
@@ -8675,6 +8963,55 @@
           {
             "name": "UpdateKinesisStreamingDestination",
             "doc": "UpdateKinesisStreamingDestination changes the precision of the table's"
+          }
+        ]
+      },
+      {
+        "name": "OCINoSQL",
+        "doc": "OCINoSQL is OCI NoSQL where the portable driver cannot express it. A table name is",
+        "operations": [
+          {
+            "name": "ChangeOCITableCompartment"
+          },
+          {
+            "name": "CreateOCIIndex"
+          },
+          {
+            "name": "CreateOCITable"
+          },
+          {
+            "name": "DeleteOCIIndex"
+          },
+          {
+            "name": "DeleteOCIRow"
+          },
+          {
+            "name": "DeleteOCITable"
+          },
+          {
+            "name": "FindOCITables",
+            "doc": "FindOCITables returns the tables filter selects, in its order. A state, key"
+          },
+          {
+            "name": "GetOCIIndex"
+          },
+          {
+            "name": "GetOCIRow"
+          },
+          {
+            "name": "GetOCITable"
+          },
+          {
+            "name": "ListOCIIndexes"
+          },
+          {
+            "name": "PutOCIRow"
+          },
+          {
+            "name": "QueryOCI"
+          },
+          {
+            "name": "UpdateOCITable"
           }
         ]
       },
@@ -11317,6 +11654,10 @@
             "doc": "EventarcProviders lists the event providers, ordered by id."
           },
           {
+            "name": "GetEventarcProvider",
+            "doc": "GetEventarcProvider returns the provider ref names; its Kind is unused."
+          },
+          {
             "name": "GetEventarcResource",
             "doc": "GetEventarcResource returns one resource."
           },
@@ -13714,6 +14055,10 @@
             "name": "UndeleteRole"
           },
           {
+            "name": "UndeleteRoleAt",
+            "doc": "UndeleteRoleAt is UndeleteRole of a role deleted at revision rev. A role"
+          },
+          {
             "name": "UndeleteUser"
           },
           {
@@ -13769,6 +14114,128 @@
           {
             "name": "FindCompartments",
             "doc": "FindCompartments returns the compartments filter selects. An unknown"
+          }
+        ]
+      },
+      {
+        "name": "OCICompartmentReader",
+        "doc": "OCICompartmentReader reads one compartment. The server asks it for the",
+        "operations": [
+          {
+            "name": "GetCompartment"
+          }
+        ]
+      },
+      {
+        "name": "OCICompartments",
+        "doc": "OCICompartments is the compartment tree, the resource container of OCI.",
+        "operations": [
+          {
+            "name": "CreateCompartment"
+          },
+          {
+            "name": "DeleteCompartment"
+          },
+          {
+            "name": "FindCompartments",
+            "doc": "FindCompartments returns the compartments filter selects. An unknown"
+          },
+          {
+            "name": "GetCompartment"
+          },
+          {
+            "name": "UpdateCompartment"
+          }
+        ]
+      },
+      {
+        "name": "OCIDynamicGroups",
+        "doc": "OCIDynamicGroups are groups whose members a matching rule selects. The rule is",
+        "operations": [
+          {
+            "name": "CreateOCIDynamicGroup"
+          },
+          {
+            "name": "DeleteOCIDynamicGroup"
+          },
+          {
+            "name": "GetOCIDynamicGroup"
+          },
+          {
+            "name": "ListOCIDynamicGroups"
+          },
+          {
+            "name": "UpdateOCIDynamicGroup"
+          }
+        ]
+      },
+      {
+        "name": "OCIIdentity",
+        "doc": "OCIIdentity is the users and groups of OCI, which have OCIDs and a compartment.",
+        "operations": [
+          {
+            "name": "CreateOCIGroup"
+          },
+          {
+            "name": "CreateOCIGroupMembership"
+          },
+          {
+            "name": "CreateOCIUser"
+          },
+          {
+            "name": "DeleteOCIGroup"
+          },
+          {
+            "name": "DeleteOCIGroupMembership"
+          },
+          {
+            "name": "DeleteOCIUser"
+          },
+          {
+            "name": "GetOCIGroup"
+          },
+          {
+            "name": "GetOCIGroupMembership"
+          },
+          {
+            "name": "GetOCIUser"
+          },
+          {
+            "name": "ListOCIGroupMemberships",
+            "doc": "ListOCIGroupMemberships filters by compartment, and further by userID or"
+          },
+          {
+            "name": "ListOCIGroups"
+          },
+          {
+            "name": "ListOCIUsers"
+          },
+          {
+            "name": "UpdateOCIGroup"
+          },
+          {
+            "name": "UpdateOCIUser"
+          }
+        ]
+      },
+      {
+        "name": "OCIStatementPolicies",
+        "doc": "OCIStatementPolicies are policies written as statements for a compartment",
+        "operations": [
+          {
+            "name": "CreateStatementPolicy"
+          },
+          {
+            "name": "DeleteStatementPolicy"
+          },
+          {
+            "name": "GetStatementPolicy"
+          },
+          {
+            "name": "ListStatementPolicies"
+          },
+          {
+            "name": "UpdateStatementPolicy"
           }
         ]
       },
@@ -16471,7 +16938,8 @@
             "name": "UpdateSink"
           },
           {
-            "name": "UpdateView"
+            "name": "UpdateView",
+            "doc": "UpdateView changes the fields in mask, or every field when it is empty."
           },
           {
             "name": "WriteEntries"
@@ -16493,6 +16961,54 @@
           },
           {
             "name": "Updates"
+          }
+        ]
+      },
+      {
+        "name": "OCILogging",
+        "doc": "OCILogging is OCI Logging where the portable driver cannot express it: log groups",
+        "operations": [
+          {
+            "name": "CreateGroup"
+          },
+          {
+            "name": "CreateLog"
+          },
+          {
+            "name": "DeleteGroup"
+          },
+          {
+            "name": "DeleteLog"
+          },
+          {
+            "name": "GetGroup"
+          },
+          {
+            "name": "GetLog"
+          },
+          {
+            "name": "ListGroups"
+          },
+          {
+            "name": "ListLogs"
+          },
+          {
+            "name": "MoveGroup"
+          },
+          {
+            "name": "MoveLog"
+          },
+          {
+            "name": "PutLogs"
+          },
+          {
+            "name": "SearchLogs"
+          },
+          {
+            "name": "UpdateGroup"
+          },
+          {
+            "name": "UpdateLog"
           }
         ]
       }
@@ -17778,6 +18294,40 @@
             "doc": "PostOCIMetricData records the entries in order. It stops at the first one"
           }
         ]
+      },
+      {
+        "name": "OCIMonitoring",
+        "doc": "OCIMonitoring is OCI Monitoring where the portable driver cannot express it: every",
+        "operations": [
+          {
+            "name": "CreateOCIAlarm"
+          },
+          {
+            "name": "DeleteOCIAlarm"
+          },
+          {
+            "name": "GetOCIAlarm"
+          },
+          {
+            "name": "ListOCIAlarms"
+          },
+          {
+            "name": "ListOCIMetrics"
+          },
+          {
+            "name": "OCIAlarmHistory"
+          },
+          {
+            "name": "PostOCIMetricData",
+            "doc": "PostOCIMetricData records the entries in order. It stops at the first one"
+          },
+          {
+            "name": "SummarizeOCIMetrics"
+          },
+          {
+            "name": "UpdateOCIAlarm"
+          }
+        ]
       }
     ],
     "providers": {
@@ -19036,6 +19586,19 @@
         ]
       },
       {
+        "name": "GCPSystemRoutes",
+        "doc": "GCPSystemRoutes serves the routes Google Cloud makes itself: the internet route",
+        "operations": [
+          {
+            "name": "DeleteSystemRouteGCP",
+            "doc": "DeleteSystemRouteGCP deletes the internet route of a network. A local route"
+          },
+          {
+            "name": "SystemRoutesGCP"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
@@ -19417,6 +19980,42 @@
         ]
       },
       {
+        "name": "OCIDHCP",
+        "doc": "OCIDHCP is the DHCP options of a VCN.",
+        "operations": [
+          {
+            "name": "CreateDHCPOptions"
+          },
+          {
+            "name": "DeleteDHCPOptions"
+          },
+          {
+            "name": "DescribeDHCPOptions"
+          },
+          {
+            "name": "UpdateDHCPOptions"
+          }
+        ]
+      },
+      {
+        "name": "OCILocalPeering",
+        "doc": "OCILocalPeering is the gateways that peer two VCNs.",
+        "operations": [
+          {
+            "name": "ConnectLocalPeeringGateways"
+          },
+          {
+            "name": "CreateLocalPeeringGateway"
+          },
+          {
+            "name": "DeleteLocalPeeringGateway"
+          },
+          {
+            "name": "DescribeLocalPeeringGateways"
+          }
+        ]
+      },
+      {
         "name": "OCINetwork",
         "doc": "OCINetwork is the part of OCI Core Networking the portable driver cannot",
         "operations": [
@@ -19492,6 +20091,78 @@
           {
             "name": "UpdateNSGRules",
             "doc": "UpdateNSGRules replaces the rules the given ids name."
+          }
+        ]
+      },
+      {
+        "name": "OCINetworkDetails",
+        "doc": "OCINetworkDetails are the attributes OCI shows on a resource that its portable",
+        "operations": [
+          {
+            "name": "Created"
+          },
+          {
+            "name": "Defaults"
+          },
+          {
+            "name": "Scope"
+          },
+          {
+            "name": "SetTags"
+          },
+          {
+            "name": "SetVCNDefinedTags"
+          },
+          {
+            "name": "VCNCIDRs"
+          }
+        ]
+      },
+      {
+        "name": "OCIRuleReplacer",
+        "doc": "OCIRuleReplacer replaces a whole rule list, as the updates of a route table and",
+        "operations": [
+          {
+            "name": "ReplaceNetworkACLRules"
+          },
+          {
+            "name": "ReplaceRoutes"
+          }
+        ]
+      },
+      {
+        "name": "OCIVCNUpdates",
+        "doc": "OCIVCNUpdates change a VCN after it was created, and move networking resources",
+        "operations": [
+          {
+            "name": "AddVCNCIDR"
+          },
+          {
+            "name": "ChangeCompartment"
+          },
+          {
+            "name": "RemoveVCNCIDR"
+          }
+        ]
+      },
+      {
+        "name": "OCIVNICs",
+        "doc": "OCIVNICs are network interfaces and the private IPs on them.",
+        "operations": [
+          {
+            "name": "CreatePrivateIP"
+          },
+          {
+            "name": "DeletePrivateIP"
+          },
+          {
+            "name": "UpdatePrivateIP"
+          },
+          {
+            "name": "UpdateVNIC"
+          },
+          {
+            "name": "VNICsInNSG"
           }
         ]
       },
@@ -19902,6 +20573,63 @@
           {
             "name": "CheckMessageTarget",
             "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+          }
+        ]
+      },
+      {
+        "name": "OCINotifications",
+        "doc": "OCINotifications is OCI Notifications where the portable driver cannot express it:",
+        "operations": [
+          {
+            "name": "ChangeOCITopicCompartment",
+            "doc": "ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its"
+          },
+          {
+            "name": "ChangeSubscriptionCompartment"
+          },
+          {
+            "name": "ConfirmSubscription"
+          },
+          {
+            "name": "CreateOCITopic",
+            "doc": "CreateOCITopic is CreateTopic for a caller that has to name the compartment."
+          },
+          {
+            "name": "CreateSubscription"
+          },
+          {
+            "name": "DeleteSubscription"
+          },
+          {
+            "name": "DeleteTopicIfMatch"
+          },
+          {
+            "name": "FindOCITopics",
+            "doc": "FindOCITopics returns the topics filter selects, in its order. A key or"
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "ListOCISubscriptions"
+          },
+          {
+            "name": "PublishMessage"
+          },
+          {
+            "name": "ResendSubscriptionConfirmation"
+          },
+          {
+            "name": "TopicDetails"
+          },
+          {
+            "name": "UnsubscribeByToken"
+          },
+          {
+            "name": "UpdateSubscription"
+          },
+          {
+            "name": "UpdateTopicAttributes"
           }
         ]
       },
@@ -24591,7 +25319,7 @@
           },
           {
             "name": "KeyVaultID",
-            "doc": "KeyVaultID returns the vault that holds a key. The wire layer uses it to"
+            "doc": "KeyVaultID returns the vault that holds a key."
           },
           {
             "name": "ListKeyVersions"
@@ -25160,7 +25888,7 @@
           },
           {
             "name": "TakeUpload",
-            "doc": "TakeUpload returns the uploaded source and closes the slot."
+            "doc": "TakeUpload returns the uploaded source and closes the slot. A token"
           }
         ]
       }
@@ -26699,6 +27427,72 @@
         ]
       },
       {
+        "name": "GCSACLs",
+        "doc": "GCSACLs is the access control lists of buckets and objects. Entries are JSON. A",
+        "operations": [
+          {
+            "name": "ApplyPredefinedACLGCS"
+          },
+          {
+            "name": "DeleteACLGCS"
+          },
+          {
+            "name": "GetACLGCS"
+          },
+          {
+            "name": "ListACLGCS"
+          },
+          {
+            "name": "ReplaceACLGCS"
+          },
+          {
+            "name": "SetACLGCS"
+          },
+          {
+            "name": "ValidatePredefinedACLGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSBucketOwner",
+        "doc": "GCSBucketOwner names the project a bucket belongs to.",
+        "operations": [
+          {
+            "name": "BucketProject"
+          }
+        ]
+      },
+      {
+        "name": "GCSBucketSettings",
+        "doc": "GCSBucketSettings is object retention, the default event-based hold and the",
+        "operations": [
+          {
+            "name": "BucketSettingsGCS"
+          },
+          {
+            "name": "EnableObjectRetentionGCS"
+          },
+          {
+            "name": "ObjectRetentionEnabledGCS"
+          },
+          {
+            "name": "SetBucketDefaultHoldGCS"
+          },
+          {
+            "name": "SetBucketExtrasGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSComposer",
+        "doc": "GCSComposer composes objects and sets the properties of the result.",
+        "operations": [
+          {
+            "name": "ComposeWithAttrsGCS"
+          }
+        ]
+      },
+      {
         "name": "GCSExtensions",
         "doc": "GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type",
         "operations": [
@@ -26781,6 +27575,105 @@
         ]
       },
       {
+        "name": "GCSHMACKeys",
+        "doc": "GCSHMACKeys is the HMAC keys of the service accounts of a project. Metadata is",
+        "operations": [
+          {
+            "name": "CreateHMACKeyGCS"
+          },
+          {
+            "name": "DeleteHMACKeyGCS"
+          },
+          {
+            "name": "GetHMACKeyGCS"
+          },
+          {
+            "name": "ListHMACKeysGCS"
+          },
+          {
+            "name": "UpdateHMACKeyStateGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSIAMConfig",
+        "doc": "GCSIAMConfig is the uniform bucket-level access and the public access prevention",
+        "operations": [
+          {
+            "name": "BucketIAMConfigGCS"
+          },
+          {
+            "name": "SetBucketIAMConfigGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSKeyVerifier",
+        "doc": "GCSKeyVerifier checks the hash of a customer-supplied key against the one of an",
+        "operations": [
+          {
+            "name": "VerifyCustomerKeyGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSLifecycle",
+        "doc": "GCSLifecycle keeps the lifecycle configuration of a bucket as JSON, with the",
+        "operations": [
+          {
+            "name": "GetLifecycleGCS"
+          },
+          {
+            "name": "SetLifecycleGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSRetention",
+        "doc": "GCSRetention is the retention policy of a bucket.",
+        "operations": [
+          {
+            "name": "BucketRetentionPolicyGCS"
+          },
+          {
+            "name": "LockBucketRetentionPolicyGCS"
+          },
+          {
+            "name": "SetBucketRetentionPolicyGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSRewriter",
+        "doc": "GCSRewriter is objects.rewrite and objects.copy.",
+        "operations": [
+          {
+            "name": "RewriteObjectGCS"
+          }
+        ]
+      },
+      {
+        "name": "GCSSoftDelete",
+        "doc": "GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring",
+        "operations": [
+          {
+            "name": "BucketSoftDeletePolicyGCS"
+          },
+          {
+            "name": "HeadSoftDeletedGCS"
+          },
+          {
+            "name": "ListSoftDeletedGCS"
+          },
+          {
+            "name": "RestoreObjectGCS"
+          },
+          {
+            "name": "SetBucketSoftDeletePolicyGCS"
+          }
+        ]
+      },
+      {
         "name": "MetricsBucket",
         "doc": "MetricsBucket is an OPTIONAL S3-specific capability (discovered by type",
         "operations": [
@@ -26803,12 +27696,98 @@
         ]
       },
       {
+        "name": "OCIBucketLifecycle",
+        "doc": "OCIBucketLifecycle is the lifecycle policy of a bucket.",
+        "operations": [
+          {
+            "name": "DeleteLifecyclePolicy"
+          },
+          {
+            "name": "GetLifecyclePolicy"
+          },
+          {
+            "name": "PutLifecyclePolicy"
+          }
+        ]
+      },
+      {
+        "name": "OCIBuckets",
+        "doc": "OCIBuckets are buckets with a compartment and the settings of OCI.",
+        "operations": [
+          {
+            "name": "AllowAnonymousRead"
+          },
+          {
+            "name": "BucketDetails"
+          },
+          {
+            "name": "CreateBucketWith"
+          },
+          {
+            "name": "DeleteBucketIf"
+          },
+          {
+            "name": "ListBucketsIn"
+          },
+          {
+            "name": "Metadata"
+          },
+          {
+            "name": "Namespace",
+            "doc": "Namespace returns the Object Storage namespace of the tenancy."
+          },
+          {
+            "name": "Scope"
+          },
+          {
+            "name": "UpdateBucket"
+          }
+        ]
+      },
+      {
         "name": "OCINamespaceChecker",
         "doc": "OCINamespaceChecker knows the Object Storage namespace of the tenancy.",
         "operations": [
           {
             "name": "CheckNamespace",
             "doc": "CheckNamespace answers a NotFound error for any other namespace."
+          }
+        ]
+      },
+      {
+        "name": "OCIObjects",
+        "doc": "OCIObjects are objects with the headers, tiers and preconditions of OCI.",
+        "operations": [
+          {
+            "name": "CopyObjectWith"
+          },
+          {
+            "name": "CreateMultipartUploadWith"
+          },
+          {
+            "name": "DeleteObjectIf"
+          },
+          {
+            "name": "GetObjectIf",
+            "doc": "GetObjectIf and HeadObjectIf read the version versionID, or the current one"
+          },
+          {
+            "name": "HeadObjectIf"
+          },
+          {
+            "name": "ListObjectDetails"
+          },
+          {
+            "name": "ObjectDetailsOf"
+          },
+          {
+            "name": "PutObjectWith"
+          },
+          {
+            "name": "RenameObject"
+          },
+          {
+            "name": "UpdateObjectStorageTier"
           }
         ]
       },
@@ -26822,6 +27801,54 @@
           },
           {
             "name": "UploadOCIPart"
+          }
+        ]
+      },
+      {
+        "name": "OCIPreauthenticatedRequests",
+        "doc": "OCIPreauthenticatedRequests are links that give access without credentials.",
+        "operations": [
+          {
+            "name": "CreatePAR"
+          },
+          {
+            "name": "DeletePAR"
+          },
+          {
+            "name": "GetPAR"
+          },
+          {
+            "name": "ListPARs"
+          },
+          {
+            "name": "PARAllows"
+          },
+          {
+            "name": "PARAllowsListing"
+          },
+          {
+            "name": "ResolvePAR"
+          }
+        ]
+      },
+      {
+        "name": "OCIRetentionRules",
+        "doc": "OCIRetentionRules keep the objects of a bucket from being changed.",
+        "operations": [
+          {
+            "name": "CreateRetentionRule"
+          },
+          {
+            "name": "DeleteRetentionRule"
+          },
+          {
+            "name": "GetRetentionRule"
+          },
+          {
+            "name": "ListRetentionRules"
+          },
+          {
+            "name": "UpdateRetentionRule"
           }
         ]
       },

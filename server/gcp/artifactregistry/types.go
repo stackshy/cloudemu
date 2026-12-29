@@ -1,6 +1,7 @@
 package artifactregistry
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -31,20 +32,6 @@ var formatNames = map[int]string{
 	9:  "KFP",
 	10: "GO",
 	11: "GENERIC",
-}
-
-// isKnownFormat reports whether name is a settable Repository.format enum value,
-// i.e. a known name other than FORMAT_UNSPECIFIED. Real Artifact Registry
-// requires a concrete format on create and rejects an unknown or unspecified one
-// with INVALID_ARGUMENT.
-func isKnownFormat(name string) bool {
-	for _, known := range formatNames {
-		if known == name {
-			return name != formatUnspecified
-		}
-	}
-
-	return false
 }
 
 // UnmarshalJSON accepts the format as a JSON string or a numeric enum.
@@ -177,9 +164,8 @@ const (
 	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"
 	standardMode      = "STANDARD_REPOSITORY"
-	formatTag         = "cloudemu:gcpArFormat"
-	descriptionTag    = "cloudemu:gcpArDescription"
 	modeTag           = "cloudemu:gcpArMode"
+	descriptionTag    = "cloudemu:gcpArDescription"
 	kmsKeyTag         = "cloudemu:gcpArKmsKeyName"
 	immutableTagsTag  = crdriver.ImmutableTagsReservedTag
 	cleanupPolicyTag  = "cloudemu:gcpArCleanupPolicies"
@@ -212,16 +198,6 @@ func repoName(name string) string {
 }
 
 func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeBytes int64) repositoryJSON {
-	format := dockerFormat
-	if f := r.Tags[formatTag]; f != "" {
-		format = f
-	}
-
-	mode := standardMode
-	if m := r.Tags[modeTag]; m != "" {
-		mode = m
-	}
-
 	updateTime := r.UpdatedAt
 	if updateTime == "" {
 		updateTime = r.CreatedAt
@@ -229,8 +205,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(format),
-		Mode:        mode,
+		Format:      repoFormat(cmp.Or(r.Tags[crdriver.GCPFormatTag], dockerFormat)),
+		Mode:        cmp.Or(r.Tags[modeTag], standardMode),
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],

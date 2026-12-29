@@ -122,3 +122,18 @@ func OCIRuleID(direction string, r *SecurityRule) string {
 
 	return hex.EncodeToString(sum[:])[:ociRuleIDLen]
 }
+
+// OCIVCNUpdates change a VCN after it was created, and move networking resources
+// between compartments.
+type OCIVCNUpdates interface {
+	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
+	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
+	ChangeCompartment(ctx context.Context, id, compartmentID string) error
+}
+
+// OCIRuleReplacer replaces a whole rule list, as the updates of a route table and
+// a security list do.
+type OCIRuleReplacer interface {
+	ReplaceRoutes(ctx context.Context, routeTableID string, routes []Route) error
+	ReplaceNetworkACLRules(ctx context.Context, aclID string, rules []NetworkACLRule) error
+}

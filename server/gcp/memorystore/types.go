@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -92,24 +91,6 @@ func resolveLocation(fallback string, tags map[string]string) string {
 	}
 
 	return fallback
-}
-
-// instanceInScope reports whether an instance addressed by a project- and
-// location-qualified name actually lives in that project and location. Real
-// Memorystore names are unique per (project, location); the shared cache store is
-// keyed on the bare instance id, so a Get/Patch/Delete for the right id but the
-// wrong location or project must not resolve. An instance created through the
-// Go API has no tag or scope and is treated as in-scope.
-func instanceInScope(info *cachedriver.CacheInfo, project, location string) bool {
-	if loc := info.Tags[locationTag]; loc != "" && loc != location {
-		return false
-	}
-
-	if p := info.Scope.Project; p != "" && p != project {
-		return false
-	}
-
-	return true
 }
 
 // shortInstanceID recovers the driver's map key (the short instance id) from a
@@ -523,15 +504,9 @@ func stateOrReady(status string) string {
 	return status
 }
 
-// lookup fetches the addressed instance, answering a miss in this project and
-// location with the full resource name.
+// lookup fetches the addressed instance.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
-		writeInstanceNotFound(w, *rt)
-		return nil, false
-	}
-
+	info, err := h.cache.GetCache(r.Context(), rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return nil, false

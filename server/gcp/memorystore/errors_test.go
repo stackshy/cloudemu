@@ -54,7 +54,10 @@ func TestErrorsGolden(t *testing.T) {
 	pair("gcprest.WriteError 500 internalError", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, servetest.ErrorGoldenMessage))
 	})
-	pair("writeInstanceNotFound", func(w http.ResponseWriter, r *http.Request) { writeInstanceNotFound(w, route{}) })
+	// The provider's answer for an instance of another project or location.
+	pair("writeInstanceNotFound", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, cerrors.Newf(cerrors.NotFound, "instance %s not found", (&route{}).fullName()))
+	})
 	pair("writeUnsupported", func(w http.ResponseWriter, r *http.Request) { writeUnsupported(w) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
