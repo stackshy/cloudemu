@@ -507,7 +507,12 @@ func TestSDKListPagination(t *testing.T) {
 		t.Errorf("ListSteps page: %d, marker %v", len(page.Steps), page.Marker)
 	}
 
-	_, err := c.ListSteps(ctx, &emr.ListStepsInput{ClusterId: &id, StepIds: make([]string, 11)})
+	stepIDs := make([]string, 11)
+	for i := range stepIDs {
+		stepIDs[i] = *page.Steps[i].Id
+	}
+
+	_, err := c.ListSteps(ctx, &emr.ListStepsInput{ClusterId: &id, StepIds: stepIDs})
 	wantCode(t, "11 step ids", err, "ValidationException")
 }
 

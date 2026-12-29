@@ -21,6 +21,8 @@ const (
 	maxActiveSteps = 256
 	// maxCancelSteps is how many step ids one CancelSteps call accepts.
 	maxCancelSteps = 256
+	// maxListStepIDs is how many step ids ListSteps accepts as a filter.
+	maxListStepIDs = 10
 )
 
 // newStep builds a PENDING step and records its event.
@@ -184,8 +186,12 @@ func (s *Mock) cancelStep(ctx context.Context, c *driver.Cluster, id string, now
 }
 
 // ListSteps returns the steps of a cluster newest-first, filtered by state and
-// id.
+// by at most 10 ids.
 func (s *Mock) ListSteps(ctx context.Context, clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
+	if len(f.IDs) > maxListStepIDs {
+		return nil, validationErrorf("ListSteps accepts at most %d step ids.", maxListStepIDs)
+	}
+
 	_, _, done := s.begin(ctx)
 	defer done()
 

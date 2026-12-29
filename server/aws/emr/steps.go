@@ -8,9 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
-// maxListStepIDs is how many step ids ListSteps accepts as a filter.
-const maxListStepIDs = 10
-
 // addJobFlowSteps handles AddJobFlowSteps.
 func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addJobFlowStepsInput) (any, error) {
@@ -30,11 +27,6 @@ func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 // listSteps handles ListSteps with StepStates/StepIds filters.
 func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listStepsInput) (any, error) {
-		if len(in.StepIDs) > maxListStepIDs {
-			return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation,
-				"ListSteps accepts at most %d step ids.", maxListStepIDs)
-		}
-
 		f := stepFilter{States: stateSet(in.StepStates), IDs: stateSet(in.StepIDs)}
 
 		items, marker, err := h.stepsPage(ctx, deref(in.ClusterID), f, deref(in.Marker))
