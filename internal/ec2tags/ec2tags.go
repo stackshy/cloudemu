@@ -20,8 +20,19 @@ const (
 // toward the limit.
 const ReservedPrefix = "aws:"
 
+// refusal marks the errors of this package.
+type refusal struct{}
+
+// Refused reports whether err is a refusal of the tags and not of the resource.
+func Refused(err error) bool {
+	_, ok := errors.DetailOf[refusal](err)
+
+	return ok
+}
+
 func errLimit() error {
-	return errors.NewReason(errors.ResourceExhausted, "TagLimitExceeded", "The maximum number of tags per resource is 50")
+	return errors.NewReason(errors.ResourceExhausted, "TagLimitExceeded",
+		"The maximum number of tags per resource is 50").WithDetails(refusal{})
 }
 
 // Check checks the tags of one request. A value may start with "aws:".
@@ -33,15 +44,15 @@ func Check(tags map[string]string) error {
 	for k, v := range tags {
 		if strings.HasPrefix(k, ReservedPrefix) {
 			return errors.NewReason(errors.InvalidArgument, "InvalidTagKey.Malformed",
-				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:")
+				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:").WithDetails(refusal{})
 		}
 
 		if utf8.RuneCountInString(k) > maxKeyLen {
-			return errors.Newf(errors.InvalidArgument, "Tag key exceeds the maximum length of %d characters", maxKeyLen)
+			return errors.Newf(errors.InvalidArgument, "Tag key exceeds the maximum length of %d characters", maxKeyLen).WithDetails(refusal{})
 		}
 
 		if utf8.RuneCountInString(v) > maxValueLen {
-			return errors.Newf(errors.InvalidArgument, "Tag value exceeds the maximum length of %d characters", maxValueLen)
+			return errors.Newf(errors.InvalidArgument, "Tag value exceeds the maximum length of %d characters", maxValueLen).WithDetails(refusal{})
 		}
 	}
 

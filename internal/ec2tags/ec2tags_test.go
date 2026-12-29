@@ -37,3 +37,12 @@ func TestCheckCount(t *testing.T) {
 	assert.NoError(t, CheckCount(map[string]string{"aws:x": "v"}, full))
 	assert.Equal(t, "TagLimitExceeded", errors.ReasonOf(CheckCount(full, map[string]string{"new": "v"})))
 }
+
+func TestRefused(t *testing.T) {
+	assert.True(t, Refused(Check(map[string]string{"aws:x": "v"})))
+	assert.True(t, Refused(Check(map[string]string{strings.Repeat("k", maxKeyLen+1): "v"})))
+	assert.True(t, Refused(Check(map[string]string{"k": strings.Repeat("v", maxValueLen+1)})))
+	assert.True(t, Refused(CheckCount(tagMap(MaxPerResource), map[string]string{"new": "v"})))
+	assert.False(t, Refused(nil))
+	assert.False(t, Refused(errors.New(errors.NotFound, "no such resource")))
+}
