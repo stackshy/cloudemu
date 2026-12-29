@@ -13,19 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// entryPublisher is the AWS-specific PutEvents surface that reports each
-// entry's outcome by index, asserted against the provider (the portable
-// EventBus driver only returns counts).
-type entryPublisher interface {
-	PutEventEntries(ctx context.Context, events []ebdriver.Event) ([]ebdriver.PutEventsEntryResult, error)
-}
-
-// endpointPublisher is the AWS-specific PutEvents surface for a request sent
-// through a global endpoint (EndpointId set).
-type endpointPublisher interface {
-	PutEndpointEventEntries(ctx context.Context, endpointID string, events []ebdriver.Event) ([]ebdriver.PutEventsEntryResult, error)
-}
-
 // --- event buses ---
 
 func (h *Handler) createEventBus(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +44,7 @@ func (h *Handler) describeEventBus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.bus.GetEventBus(r.Context(), busNameOrDefault(req.Name))
+	info, err := h.bus.GetEventBus(r.Context(), busName(req.Name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -127,7 +114,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 
 	rule, err := h.bus.PutRule(r.Context(), &ebdriver.RuleConfig{
 		Name:               req.Name,
-		EventBus:           busNameOrDefault(req.EventBusName),
+		EventBus:           busName(req.EventBusName),
 		Description:        req.Description,
 		EventPattern:       req.EventPattern,
 		ScheduleExpression: req.ScheduleExpression,
@@ -149,7 +136,7 @@ func (h *Handler) describeRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rule, err := h.bus.GetRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name)
+	rule, err := h.bus.GetRule(r.Context(), busName(req.EventBusName), req.Name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -173,7 +160,7 @@ func (h *Handler) listRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, err := h.bus.ListRules(r.Context(), busNameOrDefault(req.EventBusName))
+	rules, err := h.bus.ListRules(r.Context(), busName(req.EventBusName))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -209,7 +196,7 @@ func (h *Handler) deleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DeleteRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DeleteRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -223,7 +210,7 @@ func (h *Handler) enableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.EnableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.EnableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -237,7 +224,7 @@ func (h *Handler) disableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DisableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DisableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -258,7 +245,7 @@ func (h *Handler) putTargets(w http.ResponseWriter, r *http.Request) {
 		targets = append(targets, fromTargetJSON(&req.Targets[i]))
 	}
 
-	err := h.bus.PutTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, targets)
+	err := h.bus.PutTargets(r.Context(), busName(req.EventBusName), req.Rule, targets)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -273,7 +260,7 @@ func (h *Handler) removeTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.bus.RemoveTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, req.Ids)
+	err := h.bus.RemoveTargets(r.Context(), busName(req.EventBusName), req.Rule, req.Ids)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -288,7 +275,7 @@ func (h *Handler) listTargetsByRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := h.bus.ListTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule)
+	targets, err := h.bus.ListTargets(r.Context(), busName(req.EventBusName), req.Rule)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -307,7 +294,7 @@ func (h *Handler) listTargetsByRule(w http.ResponseWriter, r *http.Request) {
 // --- events ---
 
 func (h *Handler) putEvents(w http.ResponseWriter, r *http.Request) {
-	publisher, ok := h.bus.(entryPublisher)
+	publisher, ok := h.bus.(ebdriver.EventEntryPublisher)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "PutEvents not supported"))
 		return
@@ -345,7 +332,7 @@ func writeEntryResults(w http.ResponseWriter, results []ebdriver.PutEventsEntryR
 // endpoint the entries keep their EventBusName as sent, since the endpoint
 // decides where an entry without one goes.
 func (h *Handler) publishEntries(
-	ctx context.Context, publisher entryPublisher, req *putEventsRequest,
+	ctx context.Context, publisher ebdriver.EventEntryPublisher, req *putEventsRequest,
 ) ([]ebdriver.PutEventsEntryResult, error) {
 	viaEndpoint := req.EndpointID != ""
 	events := make([]ebdriver.Event, len(req.Entries))
@@ -355,7 +342,7 @@ func (h *Handler) publishEntries(
 
 		bus := e.EventBusName
 		if !viaEndpoint {
-			bus = busNameOrDefault(bus)
+			bus = busName(bus)
 		}
 
 		events[i] = ebdriver.Event{
@@ -368,7 +355,7 @@ func (h *Handler) publishEntries(
 		return publisher.PutEventEntries(ctx, events)
 	}
 
-	ep, ok := h.bus.(endpointPublisher)
+	ep, ok := h.bus.(ebdriver.EndpointEventPublisher)
 	if !ok {
 		return nil, cerrors.New(cerrors.Unimplemented, "global endpoints not supported")
 	}

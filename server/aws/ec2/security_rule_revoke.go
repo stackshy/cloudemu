@@ -29,6 +29,23 @@ func (h *Handler) revokeRules(w http.ResponseWriter, r *http.Request, spec *rule
 		return
 	}
 
+	h.writeRevokeResponse(w, spec, unknown)
+}
+
+// revokeRulesByID revokes the rules of the SecurityGroupRuleId.N form.
+func (h *Handler) revokeRulesByID(
+	w http.ResponseWriter, r *http.Request, modifier netdriver.SecurityGroupRuleModifier, spec *ruleApply, groupID string, ids []string,
+) {
+	unknown, err := modifier.RevokeSecurityGroupRulesByID(r.Context(), groupID, spec.egress, ids)
+	if err != nil {
+		writeSGRuleErr(w, err)
+		return
+	}
+
+	h.writeRevokeResponse(w, spec, unknown)
+}
+
+func (h *Handler) writeRevokeResponse(w http.ResponseWriter, spec *ruleApply, unknown []netdriver.SecurityRule) {
 	awsquery.WriteXMLResponse(w, revokeSecurityGroupResponseXML{
 		XMLName:              xml.Name{Local: spec.responseName},
 		Xmlns:                awsquery.Namespace,

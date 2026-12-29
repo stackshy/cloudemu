@@ -76,7 +76,7 @@ func toReplayJSON(rp *ebdriver.Replay, full bool) replayJSON {
 	return out
 }
 
-func startReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func startReplay(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req startReplayRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -100,7 +100,7 @@ func startReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func describeReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func describeReplay(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req replayNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -115,7 +115,7 @@ func describeReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) 
 	wire.WriteJSON(w, toReplayJSON(rp, true))
 }
 
-func cancelReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func cancelReplay(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req replayNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -130,7 +130,7 @@ func cancelReplay(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, replayStateResponse{ReplayArn: rp.ARN, State: rp.State, StateReason: rp.StateReason})
 }
 
-func fetchReplays(ctx context.Context, mgr archiveManager, req *listFilterRequest) ([]ebdriver.Replay, error) {
+func fetchReplays(ctx context.Context, mgr ebdriver.Archives, req *listFilterRequest) ([]ebdriver.Replay, error) {
 	return mgr.ListReplays(ctx, ebdriver.ReplayFilter{
 		NamePrefix: req.NamePrefix, EventSourceARN: req.EventSourceArn, State: req.State,
 	})

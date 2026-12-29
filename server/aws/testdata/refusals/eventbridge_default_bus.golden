@@ -1,0 +1,88 @@
+== setup a bus
+200
+== setup a rule
+200
+== setup another rule
+200
+== setup a rule without the target
+200
+== setup a rule of the bus
+200
+== setup a target of b-rule
+200
+== setup a target of a-rule
+200
+== setup a target of d-rule
+200
+== rules of no target
+400 application/x-amz-json-1.0
+{"Message":"Parameter TargetArn must be specified.","__type":"ValidationException"}
+== rules of no target of a missing bus
+400 application/x-amz-json-1.0
+{"Message":"Parameter TargetArn must be specified.","__type":"ValidationException"}
+== rules of a target of a missing bus
+400 application/x-amz-json-1.0
+{"Message":"event bus \"none\" not found","__type":"ResourceNotFoundException"}
+== rules of a target
+200 application/x-amz-json-1.0
+{"RuleNames":["a-rule","b-rule"]}
+== rules of a target of the default bus
+200 application/x-amz-json-1.0
+{"RuleNames":["a-rule","b-rule"]}
+== rules of a target of a bus
+200 application/x-amz-json-1.0
+{"RuleNames":["d-rule"]}
+== rules of a target of a bus by ARN
+200 application/x-amz-json-1.0
+{"RuleNames":["d-rule"]}
+== rules of an unused target
+200 application/x-amz-json-1.0
+{"RuleNames":[]}
+== rules of one rule of a target
+200 application/x-amz-json-1.0
+{"RuleNames":["a-rule"],"NextToken":"a-rule"}
+== rules of the rest of a target
+200 application/x-amz-json-1.0
+{"RuleNames":["b-rule"]}
+== DescribeEventBus {}
+200 application/x-amz-json-1.0
+{"Arn":"arn:aws:events:us-east-1:123456789012:event-bus/default","Name":"default","CreationTime":1767323045}
+== DescribeRule {"Name" "a-rule"}
+200 application/x-amz-json-1.0
+{"Arn":"arn:aws:events:us-east-1:123456789012:rule/a-rule","Name":"a-rule","EventBusName":"default","ScheduleExpression":"rate(5 minutes)","State":"ENABLED"}
+== DescribeRule {"Name" "none"}
+400 application/x-amz-json-1.0
+{"Message":"rule \"none\" not found on event bus \"default\"","__type":"ResourceNotFoundException"}
+== ListRules {}
+200 application/x-amz-json-1.0
+{"Rules":[{"Arn":"arn:aws:events:us-east-1:123456789012:rule/a-rule","Name":"a-rule","EventBusName":"default","ScheduleExpression":"rate(5 minutes)","State":"ENABLED"},{"Arn":"arn:aws:events:us-east-1:123456789012:rule/b-rule","Name":"b-rule","EventBusName":"default","ScheduleExpression":"rate(5 minutes)","State":"ENABLED"},{"Arn":"arn:aws:events:us-east-1:123456789012:rule/c-rule","Name":"c-rule","EventBusName":"default","ScheduleExpression":"rate(5 minutes)","State":"ENABLED"}]}
+== ListTargetsByRule {"Rule" "a-rule"}
+200 application/x-amz-json-1.0
+{"Targets":[{"Id":"1","Arn":"arn:aws:sqs:us-east-1:123456789012:q"},{"Id":"2","Arn":"arn:aws:sqs:us-east-1:123456789012:q"}]}
+== ListTargetsByRule {"Rule" "none"}
+400 application/x-amz-json-1.0
+{"Message":"rule \"none\" not found on event bus \"default\"","__type":"ResourceNotFoundException"}
+== DisableRule {"Name" "a-rule"}
+200 application/x-amz-json-1.0
+{}
+== EnableRule {"Name" "none"}
+400 application/x-amz-json-1.0
+{"Message":"rule \"none\" not found on event bus \"default\"","__type":"ResourceNotFoundException"}
+== RemoveTargets {"Rule" "a-rule","Ids" ["1"]}
+200 application/x-amz-json-1.0
+{"FailedEntryCount":0,"FailedEntries":[]}
+== PutRule {"Name" "e-rule","ScheduleExpression" "rate(5 minutes)"}
+200 application/x-amz-json-1.0
+{"RuleArn":"arn:aws:events:us-east-1:123456789012:rule/e-rule"}
+== DeleteRule {"Name" "c-rule"}
+200 application/x-amz-json-1.0
+{}
+== PutPermission {"StatementId" "s","Action" "events PutEvents","Principal" "*"}
+200 application/x-amz-json-1.0
+{}
+== DescribeEventBus {"Name" "arn aws events us-east-1 123456789012 event-bus/orders"}
+200 application/x-amz-json-1.0
+{"Arn":"arn:aws:events:us-east-1:123456789012:event-bus/orders","Name":"orders","CreationTime":1767323045}
+== DescribeRule {"Name" "d-rule","EventBusName" "arn aws events us-east-1 123456789012 event-bus/orders"}
+200 application/x-amz-json-1.0
+{"Arn":"arn:aws:events:us-east-1:123456789012:rule/orders/d-rule","Name":"d-rule","EventBusName":"orders","EventPattern":"{\"source\":[\"x\"]}","State":"ENABLED"}

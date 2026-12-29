@@ -89,7 +89,7 @@ type functionURLInvokeResponse struct {
 // payload-format-2.0 invoke event and funneling it through the same
 // h.fn.Invoke choke point the control-plane /invocations path uses.
 func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request) {
-	resolver, ok := h.fn.(functionURLResolver)
+	resolver, ok := h.fn.(sdrv.LambdaFunctionURLResolver)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "function urls not supported"))
 		return

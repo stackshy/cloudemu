@@ -1,0 +1,60 @@
+# setup a storage account
+PUT rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# a setting of a missing resource with a missing destination
+PUT rg:Microsoft.Storage/storageAccounts/ghost/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"workspaceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost"}}
+
+# a setting with a missing workspace
+PUT rg:Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"workspaceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost"}}
+
+# a setting with a missing storage account
+PUT rg:Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"storageAccountId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/ghost"}}
+
+# a setting without a destination
+PUT rg:Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"logs":[]}}
+
+# a setting
+PUT rg:Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"storageAccountId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first","metrics":[{"category":"Transaction","enabled":true}]}}
+
+# a solution of a missing workspace
+PUT rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"location":"eastus","plan":{"name":"ContainerInsights(w)","publisher":"Microsoft","product":"OMSGallery/ContainerInsights","promotionCode":""},"properties":{"workspaceResourceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost"}}
+
+# a solution without a workspace
+PUT rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"location":"eastus","plan":{"name":"ContainerInsights(w)","publisher":"Microsoft","product":"OMSGallery/ContainerInsights","promotionCode":""},"properties":{}}
+
+# metrics of a resource with a region
+GET rg:Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/metrics?metricnames=Transactions&timespan=2026-01-01T00:00:00Z/2026-01-01T01:00:00Z&interval=PT1H&api-version=2018-01-01
+
+# metrics of a missing resource
+GET rg:Microsoft.Storage/storageAccounts/ghost/providers/microsoft.insights/metrics?metricnames=Transactions&timespan=2026-01-01T00:00:00Z/2026-01-01T01:00:00Z&interval=PT1H&api-version=2018-01-01
+
+# setup create a workspace
+PUT rg:Microsoft.OperationalInsights/workspaces/w?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# setup create a solution
+PUT rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"location":"eastus","plan":{"name":"ContainerInsights(w)","publisher":"Microsoft","product":"OMSGallery/ContainerInsights","promotionCode":""},"properties":{"workspaceResourceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/w"}}
+
+# change the tags of the solution
+PATCH rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"tags":{"a":"b"}}
+
+# move the solution to a missing workspace
+PATCH rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"properties":{"workspaceResourceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost"}}
+
+# setup delete the workspace
+DELETE rg:Microsoft.OperationalInsights/workspaces/w?api-version=2023-09-01
+
+# change the tags of a solution whose workspace is gone
+PATCH rg:Microsoft.OperationsManagement/solutions/ContainerInsights(w)?api-version=2015-11-01-preview
+{"tags":{"a":"c"}}

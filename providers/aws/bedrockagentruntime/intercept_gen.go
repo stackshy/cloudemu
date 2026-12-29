@@ -498,6 +498,23 @@ func (a *API) TagResource(ctx context.Context, resourceARN string, tags map[stri
 		func(ctx context.Context) error { return a.Mock.TagResource(ctx, resourceARN, tags) })
 }
 
+func (a *API) TransformQuery(ctx context.Context, mode string, text string, knowledgeBaseARN string) ([]driver.GeneratedQuery, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.TransformQuery(ctx, mode, text, knowledgeBaseARN)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bedrockagentruntime", Native: a.native, Operation: "GenerateQuery", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"mode": mode, "text": text, "knowledgeBaseARN": knowledgeBaseARN}
+		},
+		func(ctx context.Context) ([]driver.GeneratedQuery, error) {
+			return a.Mock.TransformQuery(ctx, mode, text, knowledgeBaseARN)
+		})
+}
+
 func (a *API) UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

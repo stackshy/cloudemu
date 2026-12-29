@@ -644,3 +644,49 @@ func TestInfoNeverCarriesMaterial(t *testing.T) {
 	require.Len(t, kv.Material, 32)
 	assert.NotContains(t, string(info), base64.StdEncoding.EncodeToString(kv.Material))
 }
+
+// A vault's own crypto endpoint serves its keys only, and says so before any
+// other check.
+func TestCryptoEndpointOfAnotherVault(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	aes, ecdsa := newKeyOf(t, m, aesShape), newKeyOf(t, m, driver.OCIKeyShape{Algorithm: AlgorithmECDSA, Length: 32, CurveID: "NIST_P256"})
+	own := driver.OCICryptoEndpoint{EndpointLabel: EndpointLabel(aes.VaultID)}
+
+	_, err := m.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: aes.ID, Plaintext: []byte("x"), OCICryptoEndpoint: own})
+	require.NoError(t, err)
+
+	other := driver.OCICryptoEndpoint{EndpointLabel: "othervault"}
+	calls := map[string]func(at driver.OCICryptoEndpoint, key string) error{
+		"encrypt": func(at driver.OCICryptoEndpoint, key string) error {
+			_, err := m.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: key, OCICryptoEndpoint: at})
+			return err
+		},
+		"decrypt": func(at driver.OCICryptoEndpoint, key string) error {
+			_, err := m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: key, OCICryptoEndpoint: at})
+			return err
+		},
+		"generate": func(at driver.OCICryptoEndpoint, key string) error {
+			_, err := m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{KeyID: key, OCICryptoEndpoint: at})
+			return err
+		},
+		"sign": func(at driver.OCICryptoEndpoint, key string) error {
+			_, err := m.Sign(ctx, &driver.OCISignInput{KeyID: key, OCICryptoEndpoint: at})
+			return err
+		},
+		"verify": func(at driver.OCICryptoEndpoint, key string) error {
+			_, err := m.Verify(ctx, &driver.OCISignInput{KeyID: key, OCICryptoEndpoint: at}, nil)
+			return err
+		},
+	}
+
+	for name, call := range calls {
+		key := aes.ID
+		if name == "sign" || name == "verify" {
+			key = ecdsa.ID
+		}
+
+		assert.Equal(t, "key "+key+" not found in the vault this endpoint serves", cerrors.Message(call(other, key)), name)
+		assert.NotContains(t, cerrors.Message(call(other, "none")), "this endpoint serves", name)
+	}
+}

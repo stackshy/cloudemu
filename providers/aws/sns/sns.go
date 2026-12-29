@@ -24,8 +24,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.Notification.
-var _ driver.Notification = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Notification = (*Mock)(nil)
+	_ driver.SNSTagger    = (*Mock)(nil)
+	_ driver.SNSTopics    = (*Mock)(nil)
+)
 
 // Subscription lifecycle states.
 const (
