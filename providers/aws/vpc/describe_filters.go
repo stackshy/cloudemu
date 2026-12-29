@@ -23,6 +23,12 @@ const (
 	filterPrefixListID     = "prefix-list-id"
 	filterPrefixListName   = "prefix-list-name"
 	filterTagKey           = "tag-key"
+	filterCIDR             = "cidr"
+	filterCIDRBlock        = "cidr-block"
+	filterDHCPOptionsID    = "dhcp-options-id"
+	filterDefault          = "default"
+	filterValue            = "value"
+	filterStatus           = "status"
 	filterTagPrefix        = "tag:"
 	filterAttachmentPrefix = "attachment."
 )
@@ -134,11 +140,11 @@ func matchVPC(v *driver.VPCInfo, f driver.DescribeFilter) (matched, known bool) 
 	switch f.Name {
 	case filterVPCID:
 		return ec2filter.Match(f.Values, v.ID), true
-	case "cidr", "cidr-block", "cidr-block-association.cidr-block":
+	case filterCIDR, filterCIDRBlock, "cidr-block-association.cidr-block":
 		return ec2filter.Match(f.Values, v.CIDRBlock), true
 	case filterState:
 		return ec2filter.Match(f.Values, v.State), true
-	case "dhcp-options-id":
+	case filterDHCPOptionsID:
 		return ec2filter.Match(f.Values, orDefaultStr(v.DhcpOptionsID, dhcpOptionsDefault)), true
 	case "isDefault", "is-default":
 		return ec2filter.Match(f.Values, strconv.FormatBool(v.IsDefault)), true
@@ -153,7 +159,7 @@ func matchSubnet(s *driver.SubnetInfo, f driver.DescribeFilter) (matched, known 
 		return ec2filter.Match(f.Values, s.ID), true
 	case filterVPCID:
 		return ec2filter.Match(f.Values, s.VPCID), true
-	case "cidr", "cidr-block", "cidrBlock":
+	case filterCIDR, filterCIDRBlock, "cidrBlock":
 		return ec2filter.Match(f.Values, s.CIDRBlock), true
 	case "availability-zone", "availabilityZone":
 		return ec2filter.Match(f.Values, s.AvailabilityZone), true
@@ -211,7 +217,7 @@ func matchNetworkACL(a *driver.NetworkACL, f driver.DescribeFilter) (matched, kn
 		return ec2filter.Match(f.Values, a.ID), true
 	case filterVPCID:
 		return ec2filter.Match(f.Values, a.VPCID), true
-	case "default":
+	case filterDefault:
 		return ec2filter.Match(f.Values, strconv.FormatBool(a.IsDefault)), true
 	case filterAssocSubnetID:
 		for i := range a.Associations {
@@ -294,7 +300,7 @@ func matchAddress(e *driver.ElasticIP, f driver.DescribeFilter) (matched, known 
 // such as key=domain-name-servers.
 func matchDHCPOptions(d *driver.DHCPOptions, f driver.DescribeFilter) (matched, known bool) {
 	switch f.Name {
-	case "dhcp-options-id":
+	case filterDHCPOptionsID:
 		return ec2filter.Match(f.Values, d.ID), true
 	case "key":
 		for k := range d.Configuration {
@@ -304,7 +310,7 @@ func matchDHCPOptions(d *driver.DHCPOptions, f driver.DescribeFilter) (matched, 
 		}
 
 		return false, true
-	case "value":
+	case filterValue:
 		for _, vals := range d.Configuration {
 			for _, v := range vals {
 				if ec2filter.Match(f.Values, v) {
@@ -341,7 +347,7 @@ func networkInterfaceField(eni *driver.NetworkInterface, name string) (value str
 		return eni.VPCID, true
 	case filterSubnetID:
 		return eni.SubnetID, true
-	case "status":
+	case filterStatus:
 		return eni.Status, true
 	case "network-interface-id":
 		return eni.ID, true
@@ -367,7 +373,7 @@ func networkInterfaceAttachmentField(eni *driver.NetworkInterface, name string) 
 		return strconv.Itoa(eni.DeviceIndex), true
 	case "attachment-id":
 		return eni.AttachmentID, true
-	case "status":
+	case filterStatus:
 		// Attaching takes no time here, so there is no state on the way.
 		if eni.InstanceID == "" {
 			return "", true
@@ -443,19 +449,9 @@ var _ driver.SecurityGroupRuleDescriber = (*Mock)(nil)
 func (m *Mock) DescribeSecurityGroupRules(
 	ctx context.Context, ruleIDs []string, filters []driver.DescribeFilter,
 ) ([]driver.SecurityGroupRuleInfo, error) {
-	var groupIDs []string
-
-	ids := append([]string(nil), ruleIDs...)
-
-	for _, f := range filters {
-		switch _, isTag := matchTags(f, nil); {
-		case f.Name == filterGroupID:
-			groupIDs = append(groupIDs, f.Values...)
-		case f.Name == "security-group-rule-id":
-			ids = append(ids, f.Values...)
-		case !isTag:
-			return nil, errInvalidFilter(f.Name)
-		}
+	groupIDs, ids, err := ruleFilterIDs(ruleIDs, filters)
+	if err != nil {
+		return nil, err
 	}
 
 	groups, err := m.DescribeSecurityGroups(ctx, nil)
@@ -481,6 +477,25 @@ func (m *Mock) DescribeSecurityGroupRules(
 	}
 
 	return out, nil
+}
+
+// ruleFilterIDs collects the group and rule ids that the filters name, and
+// refuses a filter that rules do not have.
+func ruleFilterIDs(ruleIDs []string, filters []driver.DescribeFilter) (groupIDs, ids []string, err error) {
+	ids = append(ids, ruleIDs...)
+
+	for _, f := range filters {
+		switch _, isTag := matchTags(f, nil); {
+		case f.Name == filterGroupID:
+			groupIDs = append(groupIDs, f.Values...)
+		case f.Name == "security-group-rule-id":
+			ids = append(ids, f.Values...)
+		case !isTag:
+			return nil, nil, errInvalidFilter(f.Name)
+		}
+	}
+
+	return groupIDs, ids, nil
 }
 
 // matchesTagFilters reports whether tags satisfy the tag filters among filters.

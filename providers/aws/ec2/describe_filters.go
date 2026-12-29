@@ -11,12 +11,16 @@ import (
 
 // The filter names several resource types share.
 const (
-	filterSnapshotID  = "snapshot-id"
-	filterVolumeID    = "volume-id"
-	filterStatus      = "status"
-	filterOwnerID     = "owner-id"
-	filterEncrypted   = "encrypted"
-	filterDescription = "description"
+	filterSnapshotID   = "snapshot-id"
+	filterVolumeID     = "volume-id"
+	filterStatus       = "status"
+	filterOwnerID      = "owner-id"
+	filterEncrypted    = "encrypted"
+	filterDescription  = "description"
+	filterZone         = "availability-zone"
+	filterImageID      = "image-id"
+	filterName         = "name"
+	filterArchitecture = "architecture"
 )
 
 var _ driver.DescribeFilterer = (*Mock)(nil)
@@ -74,7 +78,7 @@ func matchVolume(v *driver.VolumeInfo, f driver.DescribeFilter) (matched, known 
 		return ec2filter.Match(f.Values, v.ID), true
 	case filterStatus:
 		return ec2filter.Match(f.Values, v.State), true
-	case "availability-zone":
+	case filterZone:
 		return ec2filter.Match(f.Values, v.AvailabilityZone), true
 	case "volume-type":
 		return ec2filter.Match(f.Values, v.VolumeType), true
@@ -129,18 +133,17 @@ func matchSnapshot(s *driver.SnapshotInfo, f driver.DescribeFilter) (matched, kn
 	}
 }
 
-//nolint:gocyclo // flat filter dispatch; one case per DescribeImages filter
 func matchImage(img *driver.ImageInfo, f driver.DescribeFilter) (matched, known bool) {
 	switch f.Name {
-	case "image-id":
+	case filterImageID:
 		return ec2filter.Match(f.Values, img.ID), true
-	case "name":
+	case filterName:
 		return ec2filter.Match(f.Values, img.Name), true
 	case "state":
 		return ec2filter.Match(f.Values, img.State), true
 	case filterOwnerID:
 		return ec2filter.Match(f.Values, img.OwnerID), true
-	case "architecture":
+	case filterArchitecture:
 		return ec2filter.Match(f.Values, img.Architecture), true
 	case "root-device-type":
 		return ec2filter.Match(f.Values, img.RootDeviceType), true

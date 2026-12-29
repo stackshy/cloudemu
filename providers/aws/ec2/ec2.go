@@ -1388,13 +1388,13 @@ func instanceFilterField(inst *instanceData, name string, now time.Time) (field 
 		"instance-state-name": inst.settle.Observe(now, inst.State),
 		"vpc-id":              inst.VPCID,
 		"subnet-id":           inst.SubnetID,
-		"image-id":            inst.ImageID,
+		filterImageID:         inst.ImageID,
 		"private-ip-address":  inst.PrivateIP,
 		"private-dns-name":    privateDNSNameFor(inst.PrivateIP),
 		"key-name":            inst.keyName,
 		"reservation-id":      inst.reservationID,
-		"availability-zone":   instanceZone,
-		"architecture":        instanceArchitecture,
+		filterZone:            instanceZone,
+		filterArchitecture:    instanceArchitecture,
 		"instance-lifecycle":  "",
 	}
 
@@ -2868,4 +2868,32 @@ func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
 	}
 
 	return ref, nil
+}
+
+// CheckInstanceCounts implements driver.LaunchChecker.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (*Mock) CheckInstanceCounts(_ context.Context, minCount, maxCount int) error {
+	if minCount < 1 {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value '%d' for parameter minCount is invalid. minCount must be greater than 0", minCount)
+	}
+
+	if maxCount < minCount {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value '%d' for parameter maxCount is invalid. maxCount must be greater than or equal to minCount %d", maxCount, minCount)
+	}
+
+	return nil
+}
+
+// CheckInstanceExists implements driver.InstanceChecker.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (m *Mock) CheckInstanceExists(ctx context.Context, instanceID string) error {
+	if _, err := m.DescribeInstances(ctx, []string{instanceID}, nil); err != nil {
+		return cerrors.NewReason(cerrors.NotFound, "InvalidInstanceID.NotFound", "instance "+instanceID+" not found")
+	}
+
+	return nil
 }

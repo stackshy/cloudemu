@@ -82,6 +82,7 @@ type deleteNetworkInterfaceResponseXML struct {
 // describeNetworkInterfaces answers by id and by filters.
 func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkInterfaceId")
+
 	keep, err := h.networkFilter(r, &netdriver.NetworkInterface{})
 	if err != nil {
 		writeENIErr(w, err)
