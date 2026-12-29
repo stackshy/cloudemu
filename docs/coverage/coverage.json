@@ -2349,6 +2349,9 @@
         "name": "GetDatastore"
       },
       {
+        "name": "GetDeletedAccount"
+      },
+      {
         "name": "GetDeployment"
       },
       {
@@ -2430,6 +2433,9 @@
         "name": "ListDatastores"
       },
       {
+        "name": "ListDeletedAccounts"
+      },
+      {
         "name": "ListDeployments"
       },
       {
@@ -2470,6 +2476,9 @@
       },
       {
         "name": "ListRegistries"
+      },
+      {
+        "name": "PurgeDeletedAccount"
       },
       {
         "name": "PutPrivateEndpointConnection",
@@ -2567,6 +2576,9 @@
             "name": "GetCommitmentPlan"
           },
           {
+            "name": "GetDeletedAccount"
+          },
+          {
             "name": "GetDeployment"
           },
           {
@@ -2606,6 +2618,9 @@
             "name": "ListCommitmentPlans"
           },
           {
+            "name": "ListDeletedAccounts"
+          },
+          {
             "name": "ListDeployments"
           },
           {
@@ -2622,6 +2637,9 @@
           },
           {
             "name": "ListRaiPolicies"
+          },
+          {
+            "name": "PurgeDeletedAccount"
           },
           {
             "name": "PutPrivateEndpointConnection",

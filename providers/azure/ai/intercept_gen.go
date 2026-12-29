@@ -803,6 +803,23 @@ func (a *API) GetDatastore(ctx context.Context, resourceGroup string, workspace 
 		})
 }
 
+func (a *API) GetDeletedAccount(ctx context.Context, location string, resourceGroup string, name string) (*driver.DeletedAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDeletedAccount(ctx, location, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetDeletedAccount", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"location": location, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) (*driver.DeletedAccount, error) {
+			return a.Mock.GetDeletedAccount(ctx, location, resourceGroup, name)
+		})
+}
+
 func (a *API) GetDeployment(ctx context.Context, resourceGroup string, account string, name string) (*driver.Deployment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1224,6 +1241,19 @@ func (a *API) ListDatastores(ctx context.Context, resourceGroup string, workspac
 		})
 }
 
+func (a *API) ListDeletedAccounts(ctx context.Context) ([]driver.DeletedAccount, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDeletedAccounts(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListDeletedAccounts", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.DeletedAccount, error) { return a.Mock.ListDeletedAccounts(ctx) })
+}
+
 func (a *API) ListDeployments(ctx context.Context, resourceGroup string, account string) ([]driver.Deployment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1432,6 +1462,21 @@ func (a *API) ListRegistries(ctx context.Context, resourceGroup string) ([]drive
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListRegistries", CanFail: true},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup} },
 		func(ctx context.Context) ([]driver.Registry, error) { return a.Mock.ListRegistries(ctx, resourceGroup) })
+}
+
+func (a *API) PurgeDeletedAccount(ctx context.Context, location string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PurgeDeletedAccount(ctx, location, resourceGroup, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "PurgeDeletedAccount", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"location": location, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.PurgeDeletedAccount(ctx, location, resourceGroup, name) })
 }
 
 func (a *API) PutPrivateEndpointConnection(ctx context.Context, resourceGroup string, account string, name string, status string) (*driver.PrivateEndpointConnection, error) {

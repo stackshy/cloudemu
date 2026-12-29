@@ -42,7 +42,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 		return nil
 	}
 
-	purgeGroupKeys(m.accounts, in.ResourceGroup)
+	m.purgeAccountsInGroup(in.ResourceGroup)
+
 	purgeGroupKeys(m.accountKeys, in.ResourceGroup)
 	purgeGroupKeys(m.deployments, in.ResourceGroup)
 	purgeGroupKeys(m.projects, in.ResourceGroup)
@@ -63,6 +64,19 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	purgeGroupKeys(m.registries, in.ResourceGroup)
 
 	return nil
+}
+
+func (m *Mock) purgeAccountsInGroup(resourceGroup string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	purgeGroupKeys(m.accounts, resourceGroup)
+
+	for _, k := range m.deletedAccounts.Keys() {
+		if d, ok := m.deletedAccounts.Get(k); ok && strings.EqualFold(d.Account.ResourceGroup, resourceGroup) {
+			m.deletedAccounts.Delete(k)
+		}
+	}
 }
 
 // purgeGroupKeys deletes every entry whose "{rg}/..." key starts with the

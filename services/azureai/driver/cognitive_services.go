@@ -19,6 +19,8 @@ type AccountConfig struct {
 	// Identity is the managed identity; nil on a PUT of an existing account
 	// keeps the stored one.
 	Identity *azureidentity.Identity
+	// Restore recovers a soft-deleted account instead of creating a new one.
+	Restore bool
 }
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
@@ -180,6 +182,13 @@ type Usage struct {
 	Unit         string
 }
 
+// DeletedAccount is a soft-deleted Microsoft.CognitiveServices/accounts resource.
+type DeletedAccount struct {
+	Account            Account
+	DeletionDate       string
+	ScheduledPurgeDate string
+}
+
 // CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 type CognitiveServices interface {
 	// Accounts.
@@ -189,6 +198,9 @@ type CognitiveServices interface {
 	UpdateAccount(ctx context.Context, resourceGroup, name string, upd AccountUpdate) (*Account, error)
 	ListAccountsByResourceGroup(ctx context.Context, resourceGroup string) ([]Account, error)
 	ListAccounts(ctx context.Context) ([]Account, error)
+	GetDeletedAccount(ctx context.Context, location, resourceGroup, name string) (*DeletedAccount, error)
+	ListDeletedAccounts(ctx context.Context) ([]DeletedAccount, error)
+	PurgeDeletedAccount(ctx context.Context, location, resourceGroup, name string) error
 	ListAccountKeys(ctx context.Context, resourceGroup, name string) (*AccountKeys, error)
 	RegenerateAccountKey(ctx context.Context, resourceGroup, name, keyName string) (*AccountKeys, error)
 	ListAccountUsages(ctx context.Context, resourceGroup, name string) ([]Usage, error)
