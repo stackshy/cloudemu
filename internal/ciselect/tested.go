@@ -335,7 +335,8 @@ func (h *history) byHand(ctx context.Context, p *place) reuse {
 }
 
 // landing is the outputs of a push that runs the plan and the jobs that save a
-// cache of development. A later line counts over one before it.
+// cache of development. The guards run on each one, a page alone included. A later
+// line counts over one before it.
 func (p *plan) landing() []string {
 	legs := p.Terraform
 	if !slices.Contains(legs, gcp) {
@@ -343,10 +344,10 @@ func (p *plan) landing() []string {
 	}
 
 	// Build only makes the binary of the legs and compiles what has to run again.
-	build := len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0 || len(p.Tests) > 1
+	build := len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0 || p.Code && len(p.Tests) > 1
 
 	return []string{
-		strings.TrimSpace(p.outputs()), "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
+		strings.TrimSpace(p.outputs()), "root=true", "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
 		"terraform_legs=" + asJSON(legs), "skip_fixtures=", fmt.Sprintf("binary=%t", build),
 	}
 }

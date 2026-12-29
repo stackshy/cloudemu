@@ -37,9 +37,7 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 
 	p.Small = of
 	p.Tests = s.testsOf(p.Tests, of, dirs, graphs)
-	// The contrib modules name the drivers. What else they use of one service is
-	// left to the full run.
-	p.Compile = p.Compile && slices.ContainsFunc(dirs, func(d string) bool { return under(d, "services") })
+	p.Compile = p.Compile && slices.ContainsFunc(dirs, s.named)
 	p.Clouds = nil
 
 	for _, name := range of {
@@ -62,6 +60,10 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 		p.Tests = sorted(p.Tests)
 	}
 }
+
+// named reports whether a contrib module can name a symbol of a package. Every
+// service is somewhere below what the modules import, so that alone says nothing.
+func (s *services) named(dir string) bool { return under(dir, "services") || s.contrib[dir] }
 
 // touched returns the services of a small change and the packages it changes,
 // or why it is shared.

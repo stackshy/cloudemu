@@ -139,12 +139,17 @@ func TestRowsOfAService(t *testing.T) {
 }
 
 // TestCompileOfAService: the contrib modules compile again when a small change
-// touches a driver they may implement, and the CLI for every platform always.
+// touches what they can name, a driver, an import or the field of a provider, and
+// the CLI for every platform always.
 func TestCompileOfAService(t *testing.T) {
 	graphs, contrib := repoGraphs(t)
 	s := repoServices(t, graphs[len(graphs)-1])
 
-	for file, want := range map[string]bool{"providers/aws/sns/sns.go": false, "services/containerregistry/driver/driver.go": true} {
+	for file, want := range map[string]bool{
+		"providers/aws/sns/sns.go": false, "services/containerregistry/driver/driver.go": true, "providers/azure/blobstorage/blobstorage.go": true,
+		// contrib/realengine/redis calls cloud.ElastiCache.ReconcileEngines without an import of the package.
+		"providers/aws/elasticache/elasticache.go": true,
+	} {
 		changes := []change{{file: file, edited: true}}
 
 		p := choose(changes, graphs, contrib)

@@ -302,3 +302,23 @@ func TestFullJobs(t *testing.T) {
 		t.Errorf("ci.yml has no step %q", releaseStep)
 	}
 }
+
+// TestLandingOfAPage: the push of a pull request that changed only a page runs the
+// guards, and no Build.
+func TestLandingOfAPage(t *testing.T) {
+	p, ok := chooseByName([]change{{file: "docs/features.md", edited: true}})
+	if !ok {
+		t.Fatal("a page needs no graph")
+	}
+
+	got := map[string]string{}
+
+	for line := range strings.Lines(strings.Join(p.landing(), "\n")) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		got[k] = v
+	}
+
+	if got["root"] != "true" || got["binary"] != "false" || !slices.Contains(strings.Fields(got["tests"]), "./"+guards) {
+		t.Errorf("root=%s, binary=%s and tests=%s, want the guards without Build", got["root"], got["binary"], got["tests"])
+	}
+}

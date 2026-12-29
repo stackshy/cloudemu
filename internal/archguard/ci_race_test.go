@@ -98,6 +98,8 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("without the fixed subset the Race step must race-test exactly the changed packages, ran %v", r.calls))
 	}
 
+	out = append(out, checkPushRace(t, st, dir, ids[0])...)
+
 	if want := "${{ needs.changes.outputs.race_subset }}"; st.Env["SUBSET"] != want {
 		out = append(out, fmt.Sprintf("the Race step may leave its fixed subset out only when the selection says so: SUBSET must be %s, got %q", want, st.Env["SUBSET"]))
 	}
@@ -138,6 +140,37 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		if want := treePackages(); r.code != 0 || !slices.Equal(raced, want) || !allNightlyRuns(r.calls) {
 			out = append(out, fmt.Sprintf("on %s the Race step must run %q with every package in exactly one shard, ran %v", event,
 				nightlyRaceRun, r.calls))
+		}
+	}
+
+	return out
+}
+
+// checkPushRace wants a push to race what it changes since the commit before it,
+// and a run that asks for changed packages without a base to be red.
+func checkPushRace(t *testing.T, st ciStep, dir, base string) []string {
+	t.Helper()
+
+	var out []string
+
+	if want := queueBase + "github.event.pull_request.base.sha || github.event.before }}"; st.Env["BASE_SHA"] != want {
+		out = append(out, fmt.Sprintf("the Race step must know the commit before a push: BASE_SHA must be %s, got %q", want, st.Env["BASE_SHA"]))
+	}
+
+	run := func(event, base, subset string) result {
+		return runRaceShards(t, []string{"1"}, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": event}, dir: dir,
+			env: map[string]string{"BASE_SHA": base, "CLOUDEMU_SERVE": "guards", "SUBSET": subset}, tools: map[string]string{"go": fakeGoList}})
+	}
+
+	if r := run("push", base, "false"); r.code != 0 || !slices.Contains(racedPackages(r.calls), "example.com/m/b") {
+		out = append(out, fmt.Sprintf("on a push the Race step must race-test the changed packages, ran %v", r.calls))
+	}
+
+	for _, event := range []string{"push", "pull_request", queueEvent} {
+		for _, subset := range []string{"false", "true", ""} {
+			if r := run(event, "", subset); r.code == 0 {
+				out = append(out, fmt.Sprintf("on %s with race_subset=%q the Race step is green without a base commit", event, subset))
+			}
 		}
 	}
 
@@ -235,6 +268,10 @@ func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, o
 		if got := shardList(classify(t, st, smallDir, event, small[0], small[1])["race_shards"]); !slices.Equal(got, want) {
 			out = append(out, fmt.Sprintf("the classifier gives the Race shards %v on %s, want %v", got, event, want))
 		}
+	}
+
+	if got := shardList(classify(t, st, wideDir, "push", large[0], large[1])["race_shards"]); !slices.Equal(got, many) {
+		out = append(out, fmt.Sprintf("the classifier gives the Race shards %v on a push of %d packages, want %v", got, raceManyDirs, many))
 	}
 
 	st.Env = map[string]string{"AFTERNOON": "true"}
@@ -411,8 +448,9 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"contrib-included": {`awk '!/^contrib\// && !/\/testdata\//'`, "cat", "which the pull request did not change"},
 		"changed-filtered": {"go test -race -count=1 -timeout 40m $pkgs", "go test -race -count=1 -short -run TestConcurrent $pkgs",
 			"filters the tests of the changed packages"},
-		"untested-dropped": {`$i in u`, `$i in none`, "whose tests import a changed package without tests"},
-		"no-race":          {"go test -race -count=1 -timeout 40m $pkgs", "go test -count=1 -timeout 40m $pkgs", "does not race-test"},
+		"untested-dropped":     {`$i in u`, `$i in none`, "whose tests import a changed package without tests"},
+		"no-race":              {"go test -race -count=1 -timeout 40m $pkgs", "go test -count=1 -timeout 40m $pkgs", "does not race-test"},
+		"green-without-a-base": {"so the changed packages are not known\"\n  exit 1", "so the changed packages are not known\"", "green without a base commit"},
 		"contrib-dropped": {`go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs`, "true",
 			"does not race-test changed contrib package contrib/x"},
 		"contrib-no-race":          {`go -C "contrib/$m" test -race -count=1`, `go -C "contrib/$m" test -count=1`, "without -race or -count=1"},
@@ -481,7 +519,7 @@ func TestRaceShardsCatches(t *testing.T) {
 		"every-change-all-shards": {classifier(`-gt 40 ]`, `-ge 0 ]`), "4 Race shards for one changed package"},
 		"wide-change-few-shards":  {classifier(`-gt 40 ]`, `-gt 4000 ]`), "10 for 60"},
 		"nightly-few-shards":      {classifier(`schedule*|workflow_dispatch*) race_shards "$many"`, `schedule*|workflow_dispatch*) race_shards "$few"`), "on schedule"},
-		"no-answer-on-push":       {classifier(`*) race_shards "$few" ;;`, `*) ;;`), "on push"},
+		"no-answer-on-push":       {classifier(`then race_shards_of "$files"; else`, `then :; else`), "on push"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

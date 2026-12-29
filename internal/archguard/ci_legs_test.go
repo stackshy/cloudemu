@@ -552,8 +552,10 @@ func checkEnginesImageCI(wf ciWorkflow) []string {
 
 	// A list of files here would go stale: each change runs the root jobs, and
 	// internal/ciselect finds the pages and modules whose commands need the image.
-	for _, m := range regexp.MustCompile(`\bemit (\w+ \w+) [^\n]*`).FindAllStringSubmatch(runs(wf.Jobs[jobByName(wf, changesJobName)]), -1) {
-		if m[1] != "true true" {
+	classify := regexp.MustCompile(`#[^\n]*`).ReplaceAllString(runs(wf.Jobs[jobByName(wf, changesJobName)]), "")
+
+	for _, m := range regexp.MustCompile(`\bemit[ \t]+([^\n;]*)`).FindAllStringSubmatch(classify, -1) {
+		if !strings.HasPrefix(m[1], "true true ") {
 			out = append(out, fmt.Sprintf("%q must count every file as root, contrib/server and each Markdown file too, got %q", changesJobName, m[0]))
 		}
 	}
@@ -1487,6 +1489,14 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"classifier-list": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, classifierStep, func(st *ciStep) { leaveOut(st, "^contrib/server/|\\.md$") })
+			})
+		}, "must count every file as root"},
+		"classifier-variable": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, classifierStep, func(st *ciStep) {
+					leaveOut(st, "^contrib/server/")
+					st.Run = strings.Replace(st.Run, "emit false true testcontainers", `r=false; emit "$r" true`, 1)
+				})
 			})
 		}, "must count every file as root"},
 		"lint-unpinned": {func(wf *ciWorkflow) {

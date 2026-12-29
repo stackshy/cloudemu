@@ -13,7 +13,7 @@ name: CI
 #     packages it changes. The guards run on every PR. Terraform, the images and
 #     Compat matrix run only for a change of exactly these: a fixture, a
 #     Dockerfile, the compat tests. A contrib module runs when it changed, and is
-#     only compiled when the shared code below it did. The CLI is type-checked for
+#     only compiled when code that it can name did. The CLI is type-checked for
 #     every platform.
 #     go.mod, a Dockerfile and this file run everything (internal/ciselect/plan.go).
 #   * The merge queue (merge_group) tests the commit that will land. It asks for
@@ -145,7 +145,7 @@ jobs:
       - id: classify
         env:
           BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           AFTERNOON: ${{ github.event.schedule == '0 15 * * *' }}
         run: |
@@ -182,7 +182,8 @@ jobs:
             case "${{ github.event_name }}${AFTERNOON:-}" in
               scheduletrue) race_shards "$few" ;;
               pull_request*|schedule*|workflow_dispatch*) race_shards "$many" ;;
-              *) race_shards "$few" ;;
+              # A push races what it changes. Without a base the Race job is red.
+              *) if files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"; then race_shards_of "$files"; else race_shards "$few"; fi ;;
             esac
             echo "${{ github.event_name }} ${BASE_REF:-} → run full pipeline"
             # shellcheck disable=SC2086
@@ -1717,7 +1718,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           CLOUDEMU_SERVE: guards
-          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha || github.event.before }}
           CLOUDS: ${{ needs.changes.outputs.clouds }}
           SUBSET: ${{ needs.changes.outputs.race_subset }}
           AFTERNOON: ${{ github.event.schedule == '0 15 * * *' }}
@@ -1750,6 +1751,10 @@ jobs:
           # turn is true for one shard in turn: each command below runs in one shard.
           n=0
           turn() { n=$((n + 1)); [ $(((n - 1) % total + 1)) = "$shard" ]; }
+          if [ -z "${BASE_SHA:-}" ] && [ "${{ github.event_name }}" != schedule ]; then
+            echo "::error::no base commit, so the changed packages are not known"
+            exit 1
+          fi
           if [ -n "${BASE_SHA:-}" ]; then
             # The root-module directories with a changed .go file, kept when
             # they still hold a package with tests.
