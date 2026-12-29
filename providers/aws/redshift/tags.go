@@ -118,8 +118,13 @@ var unstoredTagResourceTypes = map[string]struct{}{
 }
 
 // DescribeTaggedResources lists tags across resources, sorted by ARN and key.
-// It can name one resource or one resource type, but not both.
+// It can name one resource or one resource type, but not both. A nil filter
+// lists every tag.
 func (m *Mock) DescribeTaggedResources(_ context.Context, f *rdbdriver.RedshiftTagFilter) ([]rdbdriver.RedshiftTaggedResource, error) {
+	if f == nil {
+		f = &rdbdriver.RedshiftTagFilter{}
+	}
+
 	wantType := strings.ToLower(f.ResourceType)
 	if err := validateTagFilter(f, wantType); err != nil {
 		return nil, err

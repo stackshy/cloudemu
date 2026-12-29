@@ -37,8 +37,12 @@ func (m *Mock) SetBucketLookup(b BucketLookup) {
 }
 
 // EnableLogging turns on audit logging for a cluster, replacing any earlier
-// configuration. The destination defaults to S3.
+// configuration. The destination defaults to S3. A nil input is an empty one.
 func (m *Mock) EnableLogging(_ context.Context, id string, in *rdbdriver.RedshiftLoggingStatus) (*rdbdriver.RedshiftLoggingStatus, error) {
+	if in == nil {
+		in = &rdbdriver.RedshiftLoggingStatus{}
+	}
+
 	status := *in
 	status.DestinationType = orDefault(in.DestinationType, logDestinationS3)
 

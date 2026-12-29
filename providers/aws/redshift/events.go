@@ -332,8 +332,12 @@ func notificationBody(ev *rdbdriver.RedshiftEvent) string {
 
 // DescribeEvents returns the matching events, oldest first. The window is the
 // past hour unless a duration or start time is given, and never reaches back
-// more than 14 days.
+// more than 14 days. A nil input is no filter.
 func (m *Mock) DescribeEvents(_ context.Context, in *rdbdriver.RedshiftEventsInput) ([]rdbdriver.RedshiftEvent, error) {
+	if in == nil {
+		in = &rdbdriver.RedshiftEventsInput{}
+	}
+
 	if err := validateEventQuery(in); err != nil {
 		return nil, err
 	}
