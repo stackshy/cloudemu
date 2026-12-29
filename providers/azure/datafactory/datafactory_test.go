@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
@@ -214,9 +215,9 @@ func TestGlobalParametersRoundTrip(t *testing.T) {
 
 func TestListDeterministicAndScoped(t *testing.T) {
 	m := newMock()
-	mustCreate(t, m, driver.FactoryConfig{Name: "z", ResourceGroup: "rg1", Location: "eastus"})
-	mustCreate(t, m, driver.FactoryConfig{Name: "a", ResourceGroup: "rg1", Location: "eastus"})
-	mustCreate(t, m, driver.FactoryConfig{Name: "m", ResourceGroup: "rg2", Location: "eastus"})
+	mustCreate(t, m, driver.FactoryConfig{Name: "adf-z", ResourceGroup: "rg1", Location: "eastus"})
+	mustCreate(t, m, driver.FactoryConfig{Name: "adf-a", ResourceGroup: "rg1", Location: "eastus"})
+	mustCreate(t, m, driver.FactoryConfig{Name: "adf-m", ResourceGroup: "rg2", Location: "eastus"})
 
 	all, err := m.ListFactories(context.Background())
 	if err != nil {
@@ -270,6 +271,39 @@ func TestCreateValidation(t *testing.T) {
 
 	if _, _, err := m.CreateOrUpdateFactory(context.Background(), driver.FactoryConfig{Name: "adf1"}); err == nil {
 		t.Error("expected error for missing resource group")
+	}
+
+	for _, badName := range []string{"ab", "-adf1", "adf1-", "adf--1", "adf_1"} {
+		_, _, err := m.CreateOrUpdateFactory(context.Background(), driver.FactoryConfig{
+			Name: badName, ResourceGroup: "rg1", Location: "eastus",
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Errorf("bad name %q: got err %v, want InvalidArgument", badName, err)
+		}
+	}
+
+	if _, _, err := m.CreateOrUpdateFactory(context.Background(), driver.FactoryConfig{
+		Name: "adf1", ResourceGroup: "rg1", Location: "eastus", PublicNetworkAccess: "Maybe",
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("bad publicNetworkAccess: got err %v, want InvalidArgument", err)
+	}
+
+	if _, _, err := m.CreateOrUpdateFactory(context.Background(), driver.FactoryConfig{
+		Name: "adf1", ResourceGroup: "rg1", Location: "eastus", Identity: &driver.ManagedIdentity{Type: "Bogus"},
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("bad identity type: got err %v, want InvalidArgument", err)
+	}
+
+	mustCreate(t, m, driver.FactoryConfig{Name: "adf1", ResourceGroup: "rg1", Location: "eastus"})
+
+	if _, _, err := m.CreateOrUpdateFactory(context.Background(), driver.FactoryConfig{
+		Name: "adf1", ResourceGroup: "rg1", Location: "westus",
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("location change: got err %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.UpdateFactory(context.Background(), "rg1", "adf1", nil, &driver.ManagedIdentity{Type: "Bogus"}); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("PATCH bad identity type: got err %v, want InvalidArgument", err)
 	}
 }
 
