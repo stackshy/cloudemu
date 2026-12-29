@@ -1,15 +1,18 @@
 package vpc
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"hash/fnv"
 	"net"
+	"slices"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -141,10 +144,15 @@ func (m *Mock) ListGCPAddresses(ctx context.Context, project, addrScope string) 
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name string) error {
+	key := addressKey(project, addrScope, name)
+
+	// Compute Engine is asked before the lock is taken.
+	if err := m.checkAddressFree(ctx, key); err != nil {
+		return err
+	}
+
 	m.addrMu.Lock()
 	defer m.addrMu.Unlock()
-
-	key := addressKey(project, addrScope, name)
 
 	a, ok := m.addresses.Get(key)
 	if !ok {
@@ -162,6 +170,44 @@ func (m *Mock) DeleteGCPAddress(ctx context.Context, project, addrScope, name st
 
 	if !m.addresses.Delete(key) {
 		return addressNotFound(name)
+	}
+
+	return nil
+}
+
+// checkAddressFree refuses to give up an address an instance has as external IP.
+func (m *Mock) checkAddressFree(ctx context.Context, key string) error {
+	a, ok := m.addresses.Get(key)
+	if !ok || m.instances == nil {
+		return nil
+	}
+
+	obj, err := addressObject(a.Body)
+	if err != nil || str(obj, fieldAddress) == "" {
+		return nil //nolint:nilerr // a body without an IP is no address in use
+	}
+
+	instances, err := m.instances.DescribeInstances(scope.WithProject(ctx, a.Project), nil, nil)
+	if err != nil {
+		return err
+	}
+
+	path := addressPath(a)
+	if a.Scope == driver.GCPScopeGlobal {
+		path = "projects/" + a.Project + "/global/addresses/" + a.Name
+	}
+
+	for i := range instances {
+		tags := instances[i].Tags
+		uses := func(ac computedriver.GCPAccessConfig) bool { return ac.NatIP == str(obj, fieldAddress) }
+
+		if slices.ContainsFunc(computedriver.GCPAccessConfigsOf(tags), uses) {
+			return driver.GCPInUse{
+				Kind: "address", Resource: path,
+				User: "projects/" + a.Project + "/zones/" + tags[computedriver.GCPZoneTag] +
+					"/instances/" + cmp.Or(tags[computedriver.GCPNameTag], instances[i].ID),
+			}.Refusal("")
+		}
 	}
 
 	return nil

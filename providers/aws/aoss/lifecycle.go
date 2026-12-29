@@ -324,6 +324,28 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, policyType, name string)
 	return m.deletePolicy(m.lifecyclePolicies, policyType, name)
 }
 
+var _ driver.TypedLifecyclePolicies = (*Mock)(nil)
+
+// EffectiveLifecyclePolicies implements driver.TypedLifecyclePolicies. Retention
+// is the only type there is.
+//
+//cloudemu:name BatchGetEffectiveLifecyclePolicy
+func (m *Mock) EffectiveLifecyclePolicies(
+	ctx context.Context, resources []driver.LifecycleResource,
+) (details []driver.EffectiveLifecyclePolicy, errs []driver.EffectiveLifecyclePolicyError, err error) {
+	names := make([]string, 0, len(resources))
+
+	for _, r := range resources {
+		if r.Type != driver.LifecyclePolicyRetention {
+			return nil, nil, validation("invalid policy type: %q", r.Type)
+		}
+
+		names = append(names, r.Resource)
+	}
+
+	return m.BatchGetEffectiveLifecyclePolicy(ctx, names)
+}
+
 // BatchGetEffectiveLifecyclePolicy resolves the retention that applies to each
 // index resource: across all policies, the rule whose resource pattern is the
 // most specific (most literal characters) match wins.

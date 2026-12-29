@@ -34,11 +34,11 @@ const (
 // Compile-time checks that the OCI Identity mock carries the five optional
 // capabilities the handler discovers by type assertion.
 var (
-	_ identity.Compartments      = (*ociidentity.Mock)(nil)
-	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
-	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
-	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
-	_ iamdriver.OCIAPIKeys       = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCICompartments      = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIDynamicGroups     = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIIdentity          = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIStatementPolicies = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIAPIKeys           = (*ociidentity.Mock)(nil)
 )
 
 func newHandler(mock *ociidentity.Mock) *identity.Handler {

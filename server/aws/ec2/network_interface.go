@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 	"slices"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -78,17 +78,9 @@ type deleteNetworkInterfaceResponseXML struct {
 	Return    bool     `xml:"return"`
 }
 
-// describeNetworkInterfaces answers by id and by the filters listed in
-// eniFilterField. Filters it does not implement are rejected rather than
-// ignored; see validateENIFilters.
+// describeNetworkInterfaces answers by id and by filters.
 func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkInterfaceId")
-	filters := awsquery.Filters(r.Form)
-
-	if err := validateENIFilters(filters); err != nil {
-		writeENIErr(w, err)
-		return
-	}
 
 	store, ok := h.networkInterfaces()
 	if !ok {
@@ -96,13 +88,11 @@ func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	enis, err := store.DescribeNetworkInterfaces(r.Context(), ids)
+	enis, err := describeNetwork(h, r, ids, store.DescribeNetworkInterfaces, netdriver.FilteredDescriber.DescribeNetworkInterfacesFiltered)
 	if err != nil {
 		writeENIErr(w, err)
 		return
 	}
-
-	enis = slices.DeleteFunc(enis, func(e netdriver.NetworkInterface) bool { return !eniMatchesFilters(&e, filters) })
 
 	var groups []string
 	for i := range enis {
@@ -127,102 +117,6 @@ func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// eniFilterField maps a supported filter name to the field it selects on.
-// The second result reports whether the filter is recognized at all.
-func eniFilterField(eni *netdriver.NetworkInterface, name string) (string, bool) {
-	switch name {
-	case filterVPCID:
-		return eni.VPCID, true
-	case "subnet-id":
-		return eni.SubnetID, true
-	case "status":
-		return eni.Status, true
-	case "network-interface-id":
-		return eni.ID, true
-	case filterDescription:
-		return eni.Description, true
-	case "source-dest-check":
-		return boolFilterValue(eni.SourceDestCheck), true
-	default:
-		if strings.HasPrefix(name, "attachment.") {
-			return eniAttachmentFilterField(eni, name)
-		}
-
-		return "", false
-	}
-}
-
-// eniAttachmentFilterField answers the attachment.* filters, which all read
-// off the interface's attachment record.
-func eniAttachmentFilterField(eni *netdriver.NetworkInterface, name string) (string, bool) {
-	switch name {
-	case "attachment.instance-id":
-		return eni.InstanceID, true
-	case "attachment.device-index":
-		return strconv.Itoa(eni.DeviceIndex), true
-	case "attachment.attachment-id":
-		return eni.AttachmentID, true
-	case "attachment.status":
-		// CloudEmu attaches synchronously, so an interface with an instance
-		// attachment is always "attached". There is no transient
-		// attaching/detaching window to report.
-		if eni.InstanceID == "" {
-			return "", true
-		}
-
-		return "attached", true
-	default:
-		return "", false
-	}
-}
-
-// validateENIFilters rejects filter names this emulator does not implement.
-//
-// Real EC2 answers InvalidParameterValue for an unrecognized filter, and that
-// is the safe behavior to copy: silently returning nothing would tell a
-// caller draining a VPC that there is nothing left to drain, so it would
-// proceed to a VPC delete that then fails with DependencyViolation. Matching
-// everything instead is equally bad: it hands back interfaces the caller
-// never asked for and may delete. An explicit error is the only answer that
-// cannot be mistaken for a result.
-func validateENIFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if f.Name == groupIDFilter {
-			continue
-		}
-
-		if _, ok := eniFilterField(&netdriver.NetworkInterface{}, f.Name); !ok {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"The filter '%s' is invalid", f.Name)
-		}
-	}
-
-	return nil
-}
-
-func eniMatchesFilters(eni *netdriver.NetworkInterface, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if f.Name == groupIDFilter {
-			if !slices.ContainsFunc(eni.SecurityGroups, func(id string) bool { return ec2filter.Match(f.Values, id) }) {
-				return false
-			}
-
-			continue
-		}
-
-		field, ok := eniFilterField(eni, f.Name)
-		if !ok {
-			return false
-		}
-
-		if !ec2filter.Match(f.Values, field) {
-			return false
-		}
-	}
-
-	return true
-}
-
 func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request) {
 	creator, ok := h.vpc.(netdriver.NetworkInterfaceCreator)
 	if !ok {
@@ -230,13 +124,7 @@ func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	subnetID := r.Form.Get("SubnetId")
-	if subnetID == "" {
-		writeENIErr(w, cerrors.New(cerrors.InvalidArgument, "SubnetId is required"))
-		return
-	}
-
-	eni, err := creator.CreateNetworkInterface(r.Context(), subnetID, r.Form.Get("Description"),
+	eni, err := creator.CreateNetworkInterface(r.Context(), r.Form.Get("SubnetId"), r.Form.Get("Description"),
 		awsquery.ListStrings(r.Form, "SecurityGroupId"),
 		mergeTagSpecs(awsquery.TagSpecs(r.Form), "network-interface"))
 	if err != nil {
@@ -263,13 +151,9 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	}
 
 	instanceID := r.Form.Get("InstanceId")
-	if h.compute != nil {
-		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
-		if err != nil || len(insts) == 0 {
-			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found"))
-
-			return
-		}
+	if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	deviceIndex, _ := strconv.Atoi(r.Form.Get("DeviceIndex"))
@@ -286,6 +170,20 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 		RequestID:    awsquery.RequestID,
 		AttachmentID: attachmentID,
 	})
+}
+
+// checkInstanceExists refuses an unknown instance. The networking provider does
+// not model instances and takes any id.
+func (h *Handler) checkInstanceExists(ctx context.Context, instanceID string) error {
+	if h.compute == nil {
+		return nil
+	}
+
+	if insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
+		return cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found")
+	}
+
+	return nil
 }
 
 // writeENIAttachErr maps an already-attached interface to InvalidNetworkInterface.InUse

@@ -35,50 +35,11 @@ const (
 //     (AlreadyExists for a second id);
 //   - the role definition exists and one of its assignable scopes covers the
 //     assignment's scope (InvalidArgument).
-func (m *Mock) PutRoleAssignment(_ context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
-	if err := m.CheckRoleAssignment(cfg); err != nil {
+func (m *Mock) PutRoleAssignment(_ context.Context, in *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
+	if err := m.CheckRoleAssignment(in); err != nil {
 		return nil, false, err
 	}
 
-	return m.putRoleAssignment(cfg, true)
-}
-
-// CheckRoleAssignment implements driver.AzureRoleAssignments.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no Azure operation
-func (*Mock) CheckRoleAssignment(cfg *driver.RoleAssignmentConfig) error {
-	if !driver.IsGUID(cfg.ID) {
-		return cerrors.NewReasonf(cerrors.InvalidArgument, "InvalidRoleAssignmentId",
-			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
-	}
-
-	_, err := normalizeRoleAssignmentConfig(cfg)
-
-	return err
-}
-
-// CreateRoleAssignment stores a new role assignment and fails with
-// AlreadyExists when the id is taken or the (principal, role definition,
-// scope) triple is already bound. Unlike PutRoleAssignment it never updates
-// and accepts any non-empty id, as it always has for library callers.
-//
-// Deprecated: use PutRoleAssignment, which follows Azure's create-or-update
-// semantics and GUID naming rule.
-//
-//nolint:gocritic // the signature stays as library callers know it.
-func (m *Mock) CreateRoleAssignment(_ context.Context, cfg driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, error) {
-	if cfg.ID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "role assignment id is required")
-	}
-
-	info, _, err := m.putRoleAssignment(&cfg, false)
-
-	return info, err
-}
-
-// putRoleAssignment is PutRoleAssignment without the GUID name check. With
-// allowUpdate false an existing id is AlreadyExists instead of an update.
-func (m *Mock) putRoleAssignment(in *driver.RoleAssignmentConfig, allowUpdate bool) (*driver.RoleAssignmentInfo, bool, error) {
 	cfg, err := normalizeRoleAssignmentConfig(in)
 	if err != nil {
 		return nil, false, err
@@ -94,10 +55,6 @@ func (m *Mock) putRoleAssignment(in *driver.RoleAssignmentConfig, allowUpdate bo
 	now := m.opts.Clock.Now().UTC().Format(timeFormat)
 
 	if existing, ok := m.roleAssignments[cfg.ID]; ok {
-		if !allowUpdate {
-			return nil, false, cerrors.Newf(cerrors.AlreadyExists, "a role assignment with id %q already exists", cfg.ID)
-		}
-
 		if !sameBinding(existing, cfg) {
 			return nil, false, cerrors.New(cerrors.FailedPrecondition,
 				"Tenant ID, application ID, principal ID, and scope are not allowed to be updated.")
@@ -140,6 +97,20 @@ func (m *Mock) putRoleAssignment(in *driver.RoleAssignmentConfig, allowUpdate bo
 	out := *info
 
 	return &out, true, nil
+}
+
+// CheckRoleAssignment implements driver.AzureRoleAssignments.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no Azure operation
+func (*Mock) CheckRoleAssignment(cfg *driver.RoleAssignmentConfig) error {
+	if !driver.IsGUID(cfg.ID) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, "InvalidRoleAssignmentId",
+			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	}
+
+	_, err := normalizeRoleAssignmentConfig(cfg)
+
+	return err
 }
 
 // normalizeRoleAssignmentConfig checks the required fields and returns a copy

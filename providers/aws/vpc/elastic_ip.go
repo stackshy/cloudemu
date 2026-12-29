@@ -112,6 +112,11 @@ func (m *Mock) DescribeAddresses(
 func (m *Mock) AssociateAddress(
 	_ context.Context, allocationID string, in driver.AssociateAddressInput,
 ) (string, error) {
+	if in.InstanceID != "" && in.NetworkInterfaceID != "" {
+		return "", errors.NewReason(errors.InvalidArgument, "InvalidParameterCombination",
+			"You may specify an instance ID or a network interface ID, but not both")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

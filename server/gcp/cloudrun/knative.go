@@ -98,7 +98,17 @@ func (k *knRequest) path(location string) *crPath {
 	return &crPath{project: k.project, location: location}
 }
 
-// visible reports whether a resource in location is served by this endpoint.
+// named is how a resource is named to the driver: a regional endpoint asks for
+// the one of its region, the global one for any.
+func (k *knRequest) named(kind, name string) string {
+	if k.region == "" {
+		return name
+	}
+
+	return "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + name
+}
+
+// visible reports whether a list of this endpoint shows a resource in location.
 func (k *knRequest) visible(location string) bool {
 	return k.region == "" || location == "" || location == k.region
 }

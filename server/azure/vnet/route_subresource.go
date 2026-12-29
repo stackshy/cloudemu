@@ -67,14 +67,13 @@ func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 	rtID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeRouteTable, rp.ResourceName)
 
-	for _, rt := range h.storedRoutes(r.Context(), info.ID) {
-		if rt.Name == rp.SubResourceName {
-			azurearm.WriteJSON(w, http.StatusOK, fromAzureRoutes(rtID, []netdriver.AzureRoute{rt})[0])
-			return
-		}
+	rt, err := findChild(r.Context(), h.net, info.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureRoute)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "route "+rp.SubResourceName+" not found"))
+	azurearm.WriteJSON(w, http.StatusOK, fromAzureRoutes(rtID, []netdriver.AzureRoute{*rt})[0])
 }
 
 //nolint:gocritic // rp is a request-scoped value

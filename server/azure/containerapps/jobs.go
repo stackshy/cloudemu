@@ -1,7 +1,6 @@
 package containerapps
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -28,27 +27,6 @@ const (
 	childNameDepth = 3
 	childDepth     = 2
 )
-
-// JobStore is the jobs part of the Container Apps backend.
-type JobStore interface {
-	CreateOrUpdateJob(ctx context.Context, sub, rg, name string, in *driver.JobInput) (driver.Job, bool, error)
-	UpdateJob(
-		ctx context.Context, sub, rg, name string, change func(driver.Job) (*driver.JobInput, error),
-	) (driver.Job, error)
-	GetJob(ctx context.Context, sub, rg, name string) (driver.Job, error)
-	DeleteJob(ctx context.Context, sub, rg, name string) (bool, error)
-	ListJobsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Job, error)
-	ListJobsBySubscription(ctx context.Context, sub string) ([]driver.Job, error)
-	ListJobSecrets(ctx context.Context, sub, rg, name string) ([]driver.AppSecret, error)
-
-	StartJob(
-		ctx context.Context, sub, rg, name string, override *driver.JobTemplate,
-	) (driver.JobExecution, error)
-	StopJob(ctx context.Context, sub, rg, name string) ([]driver.JobExecution, error)
-	StopJobExecution(ctx context.Context, sub, rg, name, execution string) error
-	ListJobExecutions(ctx context.Context, sub, rg, name string) ([]driver.JobExecution, error)
-	GetJobExecution(ctx context.Context, sub, rg, name, execution string) (driver.JobExecution, error)
-}
 
 type jobProps struct {
 	ProvisioningState   string                   `json:"provisioningState,omitempty"`

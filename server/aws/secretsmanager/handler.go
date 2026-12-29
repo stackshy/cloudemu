@@ -8,7 +8,6 @@
 package secretsmanager
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -19,62 +18,6 @@ import (
 )
 
 const targetPrefix = "secretsmanager."
-
-// secretMutator is the AWS-specific UpdateSecret + tagging surface. These are
-// not part of the portable Secrets driver (Azure Key Vault and GCP Secret
-// Manager also implement it), so the handler type-asserts for them rather than
-// widening the shared interface.
-type secretMutator interface {
-	UpdateSecret(ctx context.Context, name, description string, value []byte) (*secretsdriver.SecretInfo, string, error)
-	TagSecret(ctx context.Context, name string, tags map[string]string) error
-	UntagSecret(ctx context.Context, name string, keys []string) error
-}
-
-// secretStager is the AWS-specific staging/rotation/soft-delete surface the
-// handler type-asserts for (implemented by the AWS provider), keeping the
-// portable Secrets driver minimal so Azure/GCP are unaffected.
-type secretStager interface {
-	MarkVersionBinary(ctx context.Context, name, versionID string) error
-	GetSecretValueStage(ctx context.Context, name, versionID, stage string) (*secretsdriver.SecretVersion, error)
-	SecretVersionStages(ctx context.Context, name string) (map[string][]string, error)
-	SecretDeletionDate(ctx context.Context, name string) (string, bool)
-	SecretMetadata(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-	SecretRotationDetails(ctx context.Context, name string) (*secretsdriver.SecretRotationInfo, error)
-	DeleteSecretWithOptions(
-		ctx context.Context, name string, recoveryWindow *int64, force bool,
-	) (*secretsdriver.SecretInfo, string, error)
-	RestoreSecret(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-	RotateSecret(
-		ctx context.Context, name, rotationLambdaARN string, rules secretsdriver.SecretRotationRules, rotateImmediately bool,
-	) (*secretsdriver.SecretVersion, error)
-	CancelRotateSecret(ctx context.Context, name string) (*secretsdriver.SecretInfo, string, error)
-	PutSecretValueStaged(
-		ctx context.Context, name string, value []byte, clientRequestToken string, versionStages []string,
-	) (*secretsdriver.SecretVersion, error)
-	UpdateSecretVersionStage(
-		ctx context.Context, name, versionStage, removeFrom, moveTo string,
-	) (*secretsdriver.SecretInfo, error)
-}
-
-// secretPolicyManager is the AWS-specific resource-based-policy surface the
-// handler type-asserts for (implemented by the AWS provider), keeping the
-// portable Secrets driver minimal so Azure/GCP are unaffected.
-type secretPolicyManager interface {
-	PutResourcePolicy(ctx context.Context, name, policy string) (*secretsdriver.SecretInfo, error)
-	GetResourcePolicy(ctx context.Context, name string) (*secretsdriver.SecretInfo, string, error)
-	DeleteResourcePolicy(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-}
-
-// secretReplicator is the AWS-specific multi-Region
-// replication surface the handler type-asserts for (implemented by the
-// AWS provider), keeping the portable Secrets driver minimal.
-type secretReplicator interface {
-	ReplicateSecretToRegions(
-		ctx context.Context, name string, regions []secretsdriver.SecretReplicaRegion, forceOverwrite bool,
-	) (*secretsdriver.SecretInfo, error)
-	RemoveRegionsFromReplication(ctx context.Context, name string, regions []string) (*secretsdriver.SecretInfo, error)
-	StopReplicationToReplica(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-}
 
 // Handler serves Secrets Manager JSON-RPC requests against a Secrets driver.
 type Handler struct {
@@ -136,7 +79,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // errNotSupported is returned when the backing driver doesn't implement the
-// AWS-specific secretMutator surface. Real deployments always do.
+// SecretUpdater surface. Real deployments always do.
 var errNotSupported = cerrors.New(cerrors.Unimplemented, "operation not supported by this backend")
 
 // Real Secrets Manager's fixed messages for KMS seal/unseal failures.

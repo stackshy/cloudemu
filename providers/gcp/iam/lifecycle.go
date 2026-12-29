@@ -382,8 +382,22 @@ func (m *Mock) DeletedRoles(ctx context.Context) []driver.RoleInfo {
 	return out
 }
 
+// anyRevision undeletes a role whatever revision it was deleted at.
+const anyRevision = -1
+
 // UndeleteRole restores a custom role deleted in the last 7 days.
 func (m *Mock) UndeleteRole(ctx context.Context, name string) (*driver.RoleInfo, error) {
+	return m.undeleteRole(ctx, name, anyRevision)
+}
+
+// UndeleteRoleAt restores a custom role if it was deleted at revision rev.
+//
+//cloudemu:name UndeleteRole
+func (m *Mock) UndeleteRoleAt(ctx context.Context, name string, rev int) (*driver.RoleInfo, error) {
+	return m.undeleteRole(ctx, name, rev)
+}
+
+func (m *Mock) undeleteRole(ctx context.Context, name string, rev int) (*driver.RoleInfo, error) {
 	m.life.Lock()
 	defer m.life.Unlock()
 
@@ -398,6 +412,10 @@ func (m *Mock) UndeleteRole(ctx context.Context, name string) (*driver.RoleInfo,
 		}
 
 		return nil, cerrors.Newf(cerrors.NotFound, "role %q not found", name)
+	}
+
+	if rev >= 0 && roleRevision(t.Role.AssumeRolePolicyDoc) != rev {
+		return nil, driver.StaleRevision(name)
 	}
 
 	if m.opts.Clock.Now().Sub(t.DeletedAt) >= roleUndeleteWindow {

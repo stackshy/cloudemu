@@ -386,9 +386,8 @@ func TestGen2SourceUpload(t *testing.T) {
 	_, err = m.CreateGen2Function(ctx, testName, in)
 	requireNoError(t, err)
 
-	code, err := m.TakeUpload(ctx, token)
-	requireNoError(t, err)
-	assertEqual(t, 0, len(code))
+	_, err = m.TakeUpload(ctx, token)
+	assertCode(t, cerrors.InvalidArgument, err)
 }
 
 func TestGen1Metadata(t *testing.T) {

@@ -1189,14 +1189,16 @@ func (m *Mock) editSecurityGroup(groupID string, edit func(*sgData) error) error
 // the duration; the new map is built fresh and swapped in atomically so
 // concurrent readers iterating the old map are unaffected.
 func (m *Mock) UpdateVPCTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
-		v.Tags = mergeTagMap(v.Tags, tags)
-		return v
-	}) {
-		return errors.Newf(errors.NotFound, "VPC %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.vpcs.Update(id, func(v *vpcData) *vpcData {
+			v.Tags = merge(v.Tags)
+			return v
+		}) {
+			return errors.Newf(errors.NotFound, "VPC %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveVPCTags removes the given tag keys from a VPC. Unknown keys are ignored.
@@ -1213,14 +1215,16 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 
 // UpdateSubnetTags merges tags into the subnet's tag map.
 func (m *Mock) UpdateSubnetTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
-		s.Tags = mergeTagMap(s.Tags, tags)
-		return s
-	}) {
-		return errors.Newf(errors.NotFound, "subnet %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.subnets.Update(id, func(s *subnetData) *subnetData {
+			s.Tags = merge(s.Tags)
+			return s
+		}) {
+			return errors.Newf(errors.NotFound, "subnet %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveSubnetTags removes the given tag keys from a subnet.
@@ -1237,14 +1241,16 @@ func (m *Mock) RemoveSubnetTags(_ context.Context, id string, keys []string) err
 
 // UpdateSecurityGroupTags merges tags into the security group's tag map.
 func (m *Mock) UpdateSecurityGroupTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
-		sg.Tags = mergeTagMap(sg.Tags, tags)
-		return sg
-	}) {
-		return errors.Newf(errors.NotFound, "security group %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.securityGroups.Update(id, func(sg *sgData) *sgData {
+			sg.Tags = merge(sg.Tags)
+			return sg
+		}) {
+			return errors.Newf(errors.NotFound, "security group %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // RemoveSecurityGroupTags removes the given tag keys from a security group.
