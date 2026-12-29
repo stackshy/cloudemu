@@ -3,8 +3,8 @@ package objectstorage
 import (
 	"net/http"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // serveLifecycle routes the object lifecycle policy at /l.
@@ -28,7 +28,7 @@ func (h *Handler) putLifecycle(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	rules := make([]osprovider.LifecycleRule, 0, len(req.Items))
+	rules := make([]driver.OCILifecycleRule, 0, len(req.Items))
 	for i := range req.Items {
 		rules = append(rules, toLifecycleRule(&req.Items[i]))
 	}
@@ -61,8 +61,8 @@ func (h *Handler) deleteLifecycle(w http.ResponseWriter, r *http.Request, bucket
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func toLifecycleRule(item *lifecycleRuleBody) osprovider.LifecycleRule {
-	rule := osprovider.LifecycleRule{
+func toLifecycleRule(item *lifecycleRuleBody) driver.OCILifecycleRule {
+	rule := driver.OCILifecycleRule{
 		Name:       item.Name,
 		Action:     item.Action,
 		TimeAmount: item.TimeAmount,
@@ -80,7 +80,7 @@ func toLifecycleRule(item *lifecycleRuleBody) osprovider.LifecycleRule {
 	return rule
 }
 
-func toLifecycleBody(policy *osprovider.LifecyclePolicy) lifecycleBody {
+func toLifecycleBody(policy *driver.OCILifecyclePolicy) lifecycleBody {
 	out := lifecycleBody{TimeCreated: policy.TimeCreated, Items: make([]lifecycleRuleBody, 0, len(policy.Rules))}
 
 	for i := range policy.Rules {

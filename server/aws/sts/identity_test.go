@@ -5,11 +5,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -20,15 +19,7 @@ import (
 func stsClientWithCreds(t *testing.T, url, akid, secret string) *awssts.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(testRegion),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider(akid, secret, ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", testRegion, akid, secret, "")
 
 	return awssts.NewFromConfig(cfg, func(o *awssts.Options) {
 		o.BaseEndpoint = aws.String(url)
@@ -54,7 +45,7 @@ func TestGetCallerIdentityReflectsIAMUser(t *testing.T) {
 	}
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		IAM:       cloud.IAM,
 		AccountID: testAccountID,
 		Region:    testRegion,
@@ -87,7 +78,7 @@ func TestGetCallerIdentityReflectsAssumedRole(t *testing.T) {
 	ctx := context.Background()
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -104,15 +95,7 @@ func TestGetCallerIdentityReflectsAssumedRole(t *testing.T) {
 
 	creds := assumed.Credentials
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion(testRegion),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			aws.ToString(creds.AccessKeyId), aws.ToString(creds.SecretAccessKey), aws.ToString(creds.SessionToken),
-		)),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", testRegion, aws.ToString(creds.AccessKeyId), aws.ToString(creds.SecretAccessKey), aws.ToString(creds.SessionToken))
 
 	assumedClient := awssts.NewFromConfig(cfg, func(o *awssts.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
@@ -151,7 +134,7 @@ func TestGetCallerIdentityDistinctForDistinctKeys(t *testing.T) {
 	}
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		IAM:       cloud.IAM,
 		AccountID: testAccountID,
 		Region:    testRegion,

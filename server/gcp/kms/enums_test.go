@@ -3,6 +3,8 @@ package kms
 import (
 	"encoding/json"
 	"testing"
+
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
 func TestRawEnumNormalizeAcceptsStringAndInt(t *testing.T) {
@@ -14,17 +16,17 @@ func TestRawEnumNormalizeAcceptsStringAndInt(t *testing.T) {
 		wantOK  bool
 		present bool
 	}{
-		{"purpose string", `"ENCRYPT_DECRYPT"`, purposeNames, "ENCRYPT_DECRYPT", true, true},
-		{"purpose int 1", `1`, purposeNames, "ENCRYPT_DECRYPT", true, true},
-		{"purpose int 5 asym-sign", `5`, purposeNames, "ASYMMETRIC_SIGN", true, true},
-		{"purpose lowercase string", `"encrypt_decrypt"`, purposeNames, "ENCRYPT_DECRYPT", true, true},
-		{"state int 1 enabled", `1`, stateNames, "ENABLED", true, true},
-		{"state int 5 pending-gen", `5`, stateNames, "PENDING_GENERATION", true, true},
-		{"protection int 2 hsm", `2`, protectionLevelNames, "HSM", true, true},
-		{"algorithm int 1", `1`, algorithmNames, "GOOGLE_SYMMETRIC_ENCRYPTION", true, true},
-		{"unknown int", `999`, purposeNames, "", false, true},
-		{"unknown string", `"NOPE"`, purposeNames, "", false, true},
-		{"absent", `null`, purposeNames, "", false, false},
+		{"purpose string", `"ENCRYPT_DECRYPT"`, kmsdriver.GCPPurposes, "ENCRYPT_DECRYPT", true, true},
+		{"purpose int 1", `1`, kmsdriver.GCPPurposes, "ENCRYPT_DECRYPT", true, true},
+		{"purpose int 5 asym-sign", `5`, kmsdriver.GCPPurposes, "ASYMMETRIC_SIGN", true, true},
+		{"purpose lowercase string", `"encrypt_decrypt"`, kmsdriver.GCPPurposes, "ENCRYPT_DECRYPT", true, true},
+		{"state int 1 enabled", `1`, kmsdriver.GCPVersionStates, "ENABLED", true, true},
+		{"state int 5 pending-gen", `5`, kmsdriver.GCPVersionStates, "PENDING_GENERATION", true, true},
+		{"protection int 2 hsm", `2`, kmsdriver.GCPProtectionLevels, "HSM", true, true},
+		{"algorithm int 1", `1`, kmsdriver.GCPAlgorithms, "GOOGLE_SYMMETRIC_ENCRYPTION", true, true},
+		{"unknown int", `999`, kmsdriver.GCPPurposes, "", false, true},
+		{"unknown string", `"NOPE"`, kmsdriver.GCPPurposes, "", false, true},
+		{"absent", `null`, kmsdriver.GCPPurposes, "", false, false},
 	}
 
 	for _, tc := range cases {

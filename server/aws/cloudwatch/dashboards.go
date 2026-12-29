@@ -8,12 +8,12 @@ package cloudwatch
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -28,14 +28,8 @@ type dashboardStore interface {
 // errInvalidParameterInput is the query code of DashboardInvalidInputError.
 const errInvalidParameterInput = "InvalidParameterInput"
 
-// putDashboardCore stores a dashboard after checking that its body is a JSON
-// object, which is what PutDashboard rejects with InvalidParameterInput.
+// putDashboardCore stores a dashboard, for both protocols.
 func putDashboardCore(ctx context.Context, store dashboardStore, name, body string) error {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(body), &doc); err != nil || doc == nil {
-		return newWireError(errInvalidParameterInput, "The field DashboardBody must be a valid JSON object")
-	}
-
 	return store.PutDashboard(ctx, name, body)
 }
 
@@ -58,13 +52,13 @@ type putDashboardOutput struct {
 func (h *Handler) putDashboard(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(dashboardStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "dashboards not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
 	var in putDashboardInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -89,13 +83,13 @@ type getDashboardOutput struct {
 func (h *Handler) getDashboard(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(dashboardStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "dashboards not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
 	var in getDashboardInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -135,13 +129,13 @@ const dashboardPageSize = 1000
 func (h *Handler) listDashboards(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(dashboardStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "dashboards not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
 	var in listDashboardsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -185,13 +179,13 @@ type deleteDashboardsInput struct {
 func (h *Handler) deleteDashboards(w http.ResponseWriter, r *http.Request, body []byte) {
 	store, ok := h.monitoring.(dashboardStore)
 	if !ok {
-		writeCBORError(w, http.StatusBadRequest, "UnknownOperationException", "dashboards not supported")
+		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
 	}
 
 	var in deleteDashboardsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

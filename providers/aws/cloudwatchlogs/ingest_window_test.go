@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -184,7 +186,7 @@ func TestPutLogEventsSequenceToken(t *testing.T) {
 	assert.NotEqual(t, first.NextSequenceToken, second.NextSequenceToken)
 
 	// The upload count survives a snapshot, so tokens keep moving forward.
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored := newTestMock()

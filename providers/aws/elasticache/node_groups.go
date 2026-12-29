@@ -36,12 +36,12 @@ type shardPlan struct {
 	replicaAZs []string
 }
 
-func invalidCombination(format string, args ...any) *Fault {
-	return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination, format, args...)
+func invalidCombination(format string, args ...any) *cerrors.Error {
+	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination, format, args...)
 }
 
-func invalidValue(format string, args ...any) *Fault {
-	return newFault(cerrors.InvalidArgument, FaultInvalidParameterValue, format, args...)
+func invalidValue(format string, args ...any) *cerrors.Error {
+	return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterValue, format, args...)
 }
 
 // resolveClusterMode decides whether a create asks for a cluster-mode-enabled
@@ -78,7 +78,7 @@ func planShards(cfg *cachedriver.ReplicationGroupConfig, mode string) ([]shardPl
 	}
 
 	if count > maxNodeGroups {
-		return nil, newFault(cerrors.InvalidArgument, FaultNodeGroupsQuotaExceeded,
+		return nil, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeGroupsQuotaExceeded,
 			"the requested number of node groups (%d) exceeds the limit of %d", count, maxNodeGroups)
 	}
 
@@ -142,7 +142,7 @@ func validateShardCombination(cfg *cachedriver.ReplicationGroupConfig) error {
 // validateShardCounts checks the numeric shard parameters against their limits.
 func validateShardCounts(cfg *cachedriver.ReplicationGroupConfig) error {
 	if cfg.NumNodeGroups < 0 || cfg.NumNodeGroups > maxNodeGroups {
-		return newFault(cerrors.InvalidArgument, FaultNodeGroupsQuotaExceeded,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultNodeGroupsQuotaExceeded,
 			"NumNodeGroups must be between 1 and %d", maxNodeGroups)
 	}
 
@@ -380,17 +380,6 @@ func flattenMembers(groups []cachedriver.NodeGroup) []string {
 func syncShape(rg *cachedriver.ReplicationGroup) {
 	rg.MemberClusters = flattenMembers(rg.NodeGroups)
 	rg.NumCacheNodes = len(rg.MemberClusters)
-}
-
-func cloneNodeGroups(in []cachedriver.NodeGroup) []cachedriver.NodeGroup {
-	out := make([]cachedriver.NodeGroup, len(in))
-
-	for i := range in {
-		out[i] = in[i]
-		out[i].Members = slices.Clone(in[i].Members)
-	}
-
-	return out
 }
 
 func findNodeGroup(rg *cachedriver.ReplicationGroup, id string) int {

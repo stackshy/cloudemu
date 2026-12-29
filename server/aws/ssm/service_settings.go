@@ -33,8 +33,7 @@ type serviceSettingResponse struct {
 func (h *Handler) serviceSettings(w http.ResponseWriter) (ssmdriver.ServiceSettings, bool) {
 	s, ok := h.store.(ssmdriver.ServiceSettings)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnsupportedOperationException", "this driver does not support service settings")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "UnsupportedOperationException", "this driver does not support service settings"))
 	}
 
 	return s, ok
@@ -102,7 +101,7 @@ func (h *Handler) resetServiceSetting(w http.ResponseWriter, r *http.Request) {
 // writeSettingErr maps an unknown setting id to ServiceSettingNotFound.
 func writeSettingErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, ssmdriver.ErrServiceSettingNotFound) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ServiceSettingNotFound", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, "ServiceSettingNotFound"))
 		return
 	}
 
@@ -124,13 +123,13 @@ func toServiceSettingJSON(s *ssmdriver.ServiceSetting) serviceSettingJSON {
 func policyErrorCode(err error) (string, bool) {
 	switch {
 	case errors.Is(err, ssmdriver.ErrInvalidPolicyType):
-		return "InvalidPolicyTypeException", true
+		return excInvalidPolicyType, true
 	case errors.Is(err, ssmdriver.ErrInvalidPolicyAttribute):
-		return "InvalidPolicyAttributeException", true
+		return excInvalidPolicyAttribute, true
 	case errors.Is(err, ssmdriver.ErrIncompatiblePolicy):
-		return "IncompatiblePolicyException", true
+		return excIncompatiblePolicy, true
 	case errors.Is(err, ssmdriver.ErrPoliciesLimitExceeded):
-		return "PoliciesLimitExceededException", true
+		return excPoliciesLimitExceeded, true
 	default:
 		return "", false
 	}

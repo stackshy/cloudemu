@@ -5,21 +5,19 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"net/http"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // Blob service error codes shared by several operations.
 const (
-	codeInvalidHeaderValue = "InvalidHeaderValue"
-	codeInvalidBlobType    = "InvalidBlobType"
-	msgInvalidBlobType     = "The blob type is invalid for this operation."
+	msgInvalidBlobType = "The blob type is invalid for this operation."
 )
 
 const (
@@ -52,23 +50,34 @@ var _ driver.AzureBlobExtensions = (*Mock)(nil)
 
 // StageBlock buffers an uncommitted block for a blob under blockID.
 func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, data []byte) error {
+	if blockID == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "missing blockid")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	stg, ok := ctr.staging.Get(blob)
-	if !ok {
-		stg = &blockStaging{blocks: make(map[string][]byte)}
-		ctr.staging.Set(blob, stg)
-	}
-
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
-	stg.mu.Lock()
-	stg.blocks[blockID] = dataCopy
-	stg.mu.Unlock()
+	now := m.opts.Clock.Now()
+
+	// The block goes in while Update holds the staging record. A commit that
+	// deletes the record in between starts a new one, so no block is lost.
+	for !ctr.staging.Update(blob, func(stg *blockStaging) *blockStaging {
+		if stg.expired(now) {
+			stg.blocks = memstore.New[[]byte]()
+		}
+
+		stg.blocks.Set(blockID, dataCopy)
+		stg.stagedAt = now
+
+		return stg
+	}) {
+		ctr.staging.SetIfAbsent(blob, &blockStaging{blocks: memstore.New[[]byte](), stagedAt: now})
+	}
 
 	return nil
 }
@@ -81,6 +90,10 @@ func (m *Mock) CommitBlockList(
 	ctx context.Context, container, blob string, blocks []driver.BlockListEntry,
 	contentType string, props *driver.BlobProperties, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
+	if len(blocks) == 0 {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBlockList", "InvalidArgument: block list is empty")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -93,7 +106,7 @@ func (m *Mock) CommitBlockList(
 
 	existing, _ := ctr.objects.Get(blob)
 
-	data, blockInfos, committedData, err := assembleBlocks(ctr, blob, blocks, existing)
+	data, blockInfos, committedData, err := assembleBlocks(stagedBlocks(ctr, blob, m.opts.Clock.Now()), blob, blocks, existing)
 	if err != nil {
 		return nil, err
 	}
@@ -118,22 +131,15 @@ func (m *Mock) CommitBlockList(
 
 	obj.ETag = fmt.Sprintf("%x", sha256.Sum256(data))
 
-	if m.opts.StorageEngine != nil {
-		if err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: container, Key: blob, Data: data, ContentType: contentType, Metadata: obj.Metadata,
-		}); err != nil {
-			return nil, err
-		}
-	} else {
-		obj.Data = data
+	obj.Data, err = m.newBody(ctx, container, blob, data, contentType, obj.Metadata)
+	if err != nil {
+		return nil, err
 	}
 
-	m.carryOverLease(ctr, blob, obj)
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.storeBlob(ctx, ctr, obj)
 	ctr.staging.Delete(blob)
 
-	m.emitMetric(container, map[string]float64{"Transactions": 1, "Ingress": float64(len(data))})
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
 	m.emitBlobCreatedAPI(ctx, obj, container, blobEventAPIPutBlockList)
 	m.dispatchFunctionTrigger(ctx, obj, container)
 
@@ -147,10 +153,8 @@ func (m *Mock) CommitBlockList(
 // id/size list for Get Block List, and the retained per-block bytes so a later
 // commit can re-reference these now-committed blocks.
 func assembleBlocks(
-	ctr *containerMeta, blob string, entries []driver.BlockListEntry, existing *blobObject,
+	staged map[string][]byte, blob string, entries []driver.BlockListEntry, existing *blobObject,
 ) (data []byte, blocks []driver.BlockInfo, committedData map[string][]byte, err error) {
-	staged := snapshotStagedBlocks(ctr, blob)
-
 	var committed map[string][]byte
 	if existing != nil {
 		committed = existing.committedBlockData
@@ -162,10 +166,8 @@ func assembleBlocks(
 	for _, e := range entries {
 		block, ok := resolveBlock(e, staged, committed)
 		if !ok {
-			return nil, nil, nil, &driver.BlobOpError{
-				Status: http.StatusBadRequest, Code: "InvalidBlockList",
-				Message: fmt.Sprintf("The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob),
-			}
+			return nil, nil, nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList,
+				"The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob)
 		}
 
 		data = append(data, block...)
@@ -199,45 +201,36 @@ func resolveBlock(e driver.BlockListEntry, staged, committed map[string][]byte) 
 	}
 }
 
-// snapshotStagedBlocks copies a blob's staged blocks under the staging lock so
-// block resolution runs without holding it.
-func snapshotStagedBlocks(ctr *containerMeta, blob string) map[string][]byte {
+// stagedBlocks returns a blob's staged blocks by id, nil when it has none or
+// they expired. The bytes of a staged block never change, so block resolution
+// reads them without a copy.
+func stagedBlocks(ctr *containerMeta, blob string, now time.Time) map[string][]byte {
 	stg, ok := ctr.staging.Get(blob)
-	if !ok {
+	if !ok || stg.expired(now) {
 		return nil
 	}
 
-	stg.mu.Lock()
-	defer stg.mu.Unlock()
-
-	staged := make(map[string][]byte, len(stg.blocks))
-
-	for id, block := range stg.blocks {
-		cp := make([]byte, len(block))
-		copy(cp, block)
-		staged[id] = cp
-	}
-
-	return staged
+	return stg.blocks.All()
 }
 
 // SetBlobMetadata replaces only a blob's metadata, preserving its content.
 func (m *Mock) SetBlobMetadata(_ context.Context, container, blob string, metadata map[string]string) (*driver.ObjectInfo, error) {
-	ctr, obj, err := m.getContainerBlob(container, blob)
+	var info driver.ObjectInfo
+
+	err := m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
+		obj.Metadata = maps.Clone(metadata)
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		m.recordVersion(ctr, obj)
+
+		info = objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	obj.Metadata = maps.Clone(metadata)
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	m.recordVersion(ctr, obj)
-
-	info := objectInfo(obj)
 
 	return &info, nil
 }
@@ -247,23 +240,24 @@ func (m *Mock) SetBlobMetadata(_ context.Context, container, blob string, metada
 // NOT mint a new version (only Put Blob / Put Block List / Copy Blob / Set Blob
 // Metadata do).
 func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, props *driver.BlobProperties) (*driver.ObjectInfo, error) {
-	obj, err := m.getBlobObject(container, blob)
+	var info driver.ObjectInfo
+
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		obj.ContentType = props.ContentType
+		obj.ContentEncoding = props.ContentEncoding
+		obj.ContentLanguage = props.ContentLanguage
+		obj.ContentDisposition = props.ContentDisposition
+		obj.CacheControl = props.CacheControl
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		info = objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	obj.ContentType = props.ContentType
-	obj.ContentEncoding = props.ContentEncoding
-	obj.ContentLanguage = props.ContentLanguage
-	obj.ContentDisposition = props.ContentDisposition
-	obj.CacheControl = props.CacheControl
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	info := objectInfo(obj)
 
 	return &info, nil
 }
@@ -274,24 +268,28 @@ func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, prop
 // rather than 200, matching real Azure's status-code table.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 func (m *Mock) SetBlobTier(_ context.Context, container, blob, tier string) (int, error) {
+	if tier == "" {
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, "MissingRequiredHeader", "x-ms-access-tier is required")
+	}
+
 	if !validAccessTier(tier) {
 		return 0, invalidTierError(tier)
 	}
 
-	obj, err := m.getBlobObject(container, blob)
+	status := driver.BlobTierChanged
+
+	err := m.mutateBlob(container, blob, func(_ *containerMeta, obj *blobObject) error {
+		if obj.AccessTier == accessTierArchive && tier != accessTierArchive {
+			status = driver.BlobTierRehydrating
+		}
+
+		obj.AccessTier = tier
+
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	status := http.StatusOK
-	if obj.AccessTier == accessTierArchive && tier != accessTierArchive {
-		status = http.StatusAccepted
-	}
-
-	obj.AccessTier = tier
 
 	return status, nil
 }
@@ -312,10 +310,8 @@ func validAccessTier(tier string) bool {
 // invalidTierError is the 400 InvalidHeaderValue real Azure returns for an
 // x-ms-access-tier value it does not know.
 func invalidTierError(tier string) error {
-	return &driver.BlobOpError{
-		Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-		Message: fmt.Sprintf("invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.BlobReasonInvalidHeaderValue,
+		"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier)
 }
 
 // CreateBlobSnapshot captures an immutable snapshot of a blob. Snapshots are
@@ -326,29 +322,36 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 		return "", nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
+	// Under recordMu an overwrite cannot drop the bytes the snapshot is about to use.
+	m.recordMu.Lock()
+	defer m.recordMu.Unlock()
+
 	obj, ok := ctr.objects.Get(blob)
 	if !ok {
 		return "", nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
-	ctr.mu.Lock()
-	ctr.snapshotSeq++
-	seq := ctr.snapshotSeq
-	ctr.mu.Unlock()
+	var seq int
 
-	now := m.opts.Clock.Now().UTC()
+	if err := m.mutateContainer(container, func(c *containerMeta) {
+		c.snapshotSeq++
+		seq = c.snapshotSeq
+	}); err != nil {
+		return "", nil, err
+	}
+
 	snapshotID := now.Format(snapshotFormat) + fmt.Sprintf("%07dZ", seq)
 
-	obj.mu.Lock()
 	snap := &blobObject{
-		Key: obj.Key, Data: append([]byte(nil), obj.Data...), Size: obj.Size,
+		Key: obj.Key, Data: obj.Data, Size: obj.Size,
 		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
-		Metadata: maps.Clone(obj.Metadata), BlobType: obj.BlobType, AccessTier: obj.AccessTier,
+		Metadata: maps.Clone(obj.Metadata), BlobType: blobTypeOf(obj), AccessTier: obj.AccessTier,
 		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
 		ContentDisposition: obj.ContentDisposition, CacheControl: obj.CacheControl,
 	}
 	info := objectInfo(obj)
-	obj.mu.Unlock()
 
 	ctr.snapshots.Set(snapshotKey(blob, snapshotID), snap)
 
@@ -356,7 +359,7 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 }
 
 // GetBlobSnapshot reads a previously captured snapshot.
-func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot string) (*driver.Object, error) {
+func (m *Mock) GetBlobSnapshot(ctx context.Context, container, blob, snapshot string) (*driver.Object, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -367,7 +370,12 @@ func (m *Mock) GetBlobSnapshot(_ context.Context, container, blob, snapshot stri
 		return nil, cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
 	}
 
-	return &driver.Object{Info: objectInfo(snap), Data: append([]byte(nil), snap.Data...)}, nil
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, snap.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: objectInfo(snap), Data: data}, nil
 }
 
 // snapshotKey namespaces a snapshot by its blob so distinct blobs don't collide.
@@ -377,7 +385,7 @@ func snapshotKey(blob, snapshot string) string {
 
 // CreateAppendBlob creates an empty append blob.
 func (m *Mock) CreateAppendBlob(
-	_ context.Context, container, blob, contentType string, metadata map[string]string,
+	ctx context.Context, container, blob, contentType string, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
@@ -395,14 +403,16 @@ func (m *Mock) CreateAppendBlob(
 	}
 
 	obj := &blobObject{
-		Key: blob, Data: []byte{}, Size: 0, ContentType: contentType,
+		Key: blob, ContentType: contentType,
 		LastModified: m.opts.Clock.Now().UTC().Format(blobTimeFormat),
 		Metadata:     maps.Clone(metadata), BlobType: blobTypeAppend,
 	}
 	obj.ETag = computeBlobETag(obj)
 
-	m.recordVersion(ctr, obj)
-	ctr.objects.Set(blob, obj)
+	m.editBlob(ctx, ctr, blob, func() {
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(blob, obj)
+	})
 
 	info := objectInfo(obj)
 
@@ -417,65 +427,60 @@ func (m *Mock) AppendBlock(
 }
 
 // AppendBlockWithConditions appends a block after checking the Append Block
-// size and position preconditions under the blob lock. See
+// size and position preconditions in the same edit as the append. See
 // https://learn.microsoft.com/en-us/rest/api/storageservices/append-block.
 func (m *Mock) AppendBlockWithConditions(
-	_ context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
+	ctx context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
 ) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
-	ctr, obj, err := m.getContainerBlob(container, blob)
+	var out driver.ObjectInfo
+
+	err = m.mutateBlob(container, blob, func(ctr *containerMeta, obj *blobObject) error {
+		if obj.BlobType != blobTypeAppend {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType, msgInvalidBlobType)
+		}
+
+		// Immutable storage (WORM): appending to a protected append blob is blocked.
+		if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
+			return berr
+		}
+
+		if cerr := checkAppendConditions(obj.Size, int64(len(data)), cond); cerr != nil {
+			return cerr
+		}
+
+		offset = obj.Size
+		obj.Data = obj.Data.Append(data)
+		obj.Size = obj.Data.Len()
+		obj.appendBlocks++
+		obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
+		obj.ETag = computeBlobETag(obj)
+
+		m.recordVersion(ctr, obj)
+
+		committedBlocks, out = obj.appendBlocks, objectInfo(obj)
+
+		return nil
+	})
 	if err != nil {
 		return 0, 0, nil, err
 	}
 
-	if obj.BlobType != blobTypeAppend {
-		return 0, 0, nil, &driver.BlobOpError{
-			Status: http.StatusConflict, Code: codeInvalidBlobType, Message: msgInvalidBlobType,
-		}
-	}
+	m.emitMetric(ctx, container, map[string]float64{metricTransactions: 1, metricIngress: float64(len(data))})
 
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	// Immutable storage (WORM): appending to a protected append blob is blocked.
-	if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
-		return 0, 0, nil, berr
-	}
-
-	if cerr := checkAppendConditions(obj.Size, int64(len(data)), cond); cerr != nil {
-		return 0, 0, nil, cerr
-	}
-
-	offset = obj.Size
-	obj.Data = append(obj.Data, data...)
-	obj.Size = int64(len(obj.Data))
-	obj.appendBlocks++
-	obj.LastModified = m.opts.Clock.Now().UTC().Format(blobTimeFormat)
-	obj.ETag = computeBlobETag(obj)
-
-	m.recordVersion(ctr, obj)
-
-	m.emitMetric(container, map[string]float64{"Transactions": 1, "Ingress": float64(len(data))})
-
-	out := objectInfo(obj)
-
-	return offset, obj.appendBlocks, &out, nil
+	return offset, committedBlocks, &out, nil
 }
 
 // checkAppendConditions applies x-ms-blob-condition-maxsize and
 // x-ms-blob-condition-appendpos to an append of n bytes onto a blob of size.
 func checkAppendConditions(size, n int64, cond driver.AppendBlockConditions) error {
 	if cond.MaxSize != nil && size+n > *cond.MaxSize {
-		return &driver.BlobOpError{
-			Status: http.StatusPreconditionFailed, Code: "MaxBlobSizeConditionNotMet",
-			Message: "The max blob size condition specified was not met.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonMaxBlobSizeConditionNotMet,
+			"The max blob size condition specified was not met.")
 	}
 
 	if cond.AppendPosition != nil && size != *cond.AppendPosition {
-		return &driver.BlobOpError{
-			Status: http.StatusPreconditionFailed, Code: "AppendPositionConditionNotMet",
-			Message: "The append position condition specified was not met.",
-		}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonAppendPositionConditionNotMet,
+			"The append position condition specified was not met.")
 	}
 
 	return nil
@@ -483,14 +488,7 @@ func checkAppendConditions(size, n int64, cond driver.AppendBlockConditions) err
 
 // SetContainerMetadata replaces a container's metadata.
 func (m *Mock) SetContainerMetadata(_ context.Context, container string, metadata map[string]string) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	ctr.metadata = maps.Clone(metadata)
-
-	return nil
+	return m.mutateContainer(container, func(c *containerMeta) { c.metadata = maps.Clone(metadata) })
 }
 
 // ContainerMetadata returns a container's metadata.
@@ -521,10 +519,19 @@ func (m *Mock) getBlobObject(container, blob string) (*blobObject, error) {
 
 // computeBlobETag derives an ETag from a blob's content and mutable system
 // state, so a metadata/property/append update yields a changed ETag (as real
-// Azure does) while a pure content write stays sha256(content)-derived.
+// Azure does). The content goes in as its chunk digests, which are kept, so a
+// page write to a large blob hashes the pages' chunk and not the whole blob.
 func computeBlobETag(obj *blobObject) string {
 	h := sha256.New()
-	h.Write(obj.Data)
+
+	if ref, ok := obj.Data.Stored(); ok {
+		h.Write([]byte(ref.Version))
+	}
+
+	for _, c := range obj.Data.Chunks() {
+		h.Write([]byte(c.Digest()))
+	}
+
 	fmt.Fprintf(h, "\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s",
 		obj.BlobType, obj.ContentType, obj.ContentEncoding,
 		obj.ContentLanguage, obj.ContentDisposition, obj.CacheControl)
@@ -552,9 +559,9 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 	}
 
 	obj, objOk := ctr.objects.Get(blob)
-	stg, stgOk := ctr.staging.Get(blob)
+	staged := stagedBlocks(ctr, blob, m.opts.Clock.Now())
 
-	if !objOk && !stgOk {
+	if !objOk && staged == nil {
 		return nil, nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
 	}
 
@@ -562,16 +569,12 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 		committed = append(committed, obj.CommittedBlocks...)
 	}
 
-	if stgOk {
-		stg.mu.Lock()
-		for id, data := range stg.blocks {
-			uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
-		}
-		stg.mu.Unlock()
-
-		// Real Azure returns the uncommitted list in alphabetical order.
-		sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
+	for id, data := range staged {
+		uncommitted = append(uncommitted, driver.BlockInfo{Name: id, Size: int64(len(data))})
 	}
+
+	// Real Azure returns the uncommitted list in alphabetical order.
+	sort.Slice(uncommitted, func(i, j int) bool { return uncommitted[i].Name < uncommitted[j].Name })
 
 	return committed, uncommitted, nil
 }
@@ -579,7 +582,7 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 // DeleteBlobSnapshots applies the Azure delete-snapshots directive ahead of a
 // Delete Blob. See
 // https://learn.microsoft.com/en-us/rest/api/storageservices/delete-blob.
-func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode string) (bool, error) {
+func (m *Mock) DeleteBlobSnapshots(ctx context.Context, container, blob, mode string) (bool, error) {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return false, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -598,23 +601,17 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 	switch mode {
 	case "":
 		if len(snapKeys) > 0 {
-			return false, &driver.BlobOpError{
-				Status: http.StatusConflict, Code: "SnapshotsPresent",
-				Message: "the specified blob has snapshots and no x-ms-delete-snapshots header was specified",
-			}
+			return false, cerrors.NewReason(cerrors.FailedPrecondition, driver.BlobReasonSnapshotsPresent,
+				"the specified blob has snapshots and no x-ms-delete-snapshots header was specified")
 		}
 
 		return true, nil
 	case "only":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return false, nil
 	case "include":
-		for _, k := range snapKeys {
-			ctr.snapshots.Delete(k)
-		}
+		m.dropSnapshots(ctx, ctr, blob, snapKeys)
 
 		return true, nil
 	default:
@@ -622,24 +619,50 @@ func (m *Mock) DeleteBlobSnapshots(_ context.Context, container, blob, mode stri
 	}
 }
 
-// SetContainerAccessPolicy sets a container's public access level and stored
-// access policies.
-func (m *Mock) SetContainerAccessPolicy(
-	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
-) error {
+// DeleteBlobSnapshot removes one snapshot of a blob.
+func (m *Mock) DeleteBlobSnapshot(ctx context.Context, container, blob, snapshot, mode string) error {
+	if mode != "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidOperation,
+			"x-ms-delete-snapshots is not allowed on a request for a blob snapshot")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
+	key := snapshotKey(blob, snapshot)
+	found := false
 
-	ctr.publicAccess = publicAccess
+	m.editBlob(ctx, ctr, blob, func() {
+		if found = ctr.snapshots.Has(key); found {
+			ctr.snapshots.Delete(key)
+		}
+	})
 
-	ctr.accessPolicies = append([]driver.SignedIdentifier(nil), policies...)
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found for blob %q", snapshot, blob)
+	}
 
 	return nil
+}
+
+func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob string, keys []string) {
+	m.editBlob(ctx, ctr, blob, func() {
+		for _, k := range keys {
+			ctr.snapshots.Delete(k)
+		}
+	})
+}
+
+// SetContainerAccessPolicy sets a container's public access level and stored
+// access policies.
+func (m *Mock) SetContainerAccessPolicy(
+	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
+) error {
+	return m.mutateContainer(container, func(c *containerMeta) {
+		c.publicAccess, c.accessPolicies = publicAccess, append([]driver.SignedIdentifier(nil), policies...)
+	})
 }
 
 // ContainerAccessPolicy returns a container's public access level and stored
@@ -650,8 +673,68 @@ func (m *Mock) ContainerAccessPolicy(_ context.Context, container string) (strin
 		return "", nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
 	}
 
-	ctr.mu.Lock()
-	defer ctr.mu.Unlock()
-
 	return ctr.publicAccess, append([]driver.SignedIdentifier(nil), ctr.accessPolicies...), nil
+}
+
+// CheckWriteConditions judges the conditional headers of a write. The ETag
+// conditions come before those on time.
+//
+//cloudemu:nointercept a check before every conditional write; no Azure operation
+func (*Mock) CheckWriteConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo, isCreate bool) error {
+	if blob == nil {
+		if cond.IfMatch != "" {
+			return errConditionNotMet()
+		}
+
+		return nil
+	}
+
+	switch {
+	case cond.IfNoneMatch == "*" && isCreate:
+		return cerrors.NewReason(cerrors.AlreadyExists, "BlobAlreadyExists", "the specified blob already exists")
+	case cond.IfNoneMatch == "*",
+		cond.IfMatch != "" && !sameETag(cond.IfMatch, blob.ETag),
+		cond.IfNoneMatch != "" && sameETag(cond.IfNoneMatch, blob.ETag),
+		cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince),
+		cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince):
+		return errConditionNotMet()
+	}
+
+	return nil
+}
+
+// CheckReadConditions judges the conditional headers of a read. If-Match comes
+// before If-Unmodified-Since, and If-None-Match before If-Modified-Since.
+//
+//cloudemu:nointercept a check before every conditional read; no Azure operation
+func (*Mock) CheckReadConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo) (notModified bool, err error) {
+	matches := func(header string) bool { return strings.TrimSpace(header) == "*" || sameETag(header, blob.ETag) }
+
+	switch {
+	case cond.IfMatch != "" && !matches(cond.IfMatch),
+		cond.IfMatch == "" && cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince):
+		return false, errConditionNotMet()
+	case cond.IfNoneMatch != "":
+		return matches(cond.IfNoneMatch), nil
+	default:
+		return cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince), nil
+	}
+}
+
+// errConditionNotMet is a request whose condition the blob does not meet.
+func errConditionNotMet() error {
+	return cerrors.New(cerrors.Aborted, "the condition specified using HTTP conditional header(s) is not met")
+}
+
+// sameETag compares the ETag of a header, which may be quoted, with a stored one.
+func sameETag(header, stored string) bool {
+	return strings.Trim(header, `"`) == strings.Trim(stored, `"`)
+}
+
+// modifiedSince reports whether the blob changed after since. It is false when
+// either time is unknown.
+func modifiedSince(blob *driver.ObjectInfo, since *time.Time) bool {
+	modified, err := time.Parse(time.RFC3339, blob.LastModified)
+
+	return err == nil && !since.IsZero() && modified.After(*since)
 }

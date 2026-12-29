@@ -7,13 +7,16 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
 
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func raw(kv map[string]string) map[string]json.RawMessage {
@@ -181,7 +184,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create repo: %v", err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -197,19 +200,6 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if _, err := restored.GetRepository(ctx, "p", "us-central1", "repo"); err != nil {
 		t.Fatalf("GetRepository after restore: %v", err)
-	}
-}
-
-func TestGetOperationSyntheticDone(t *testing.T) {
-	m := newMock(t)
-
-	op, err := m.GetOperation(context.Background(), "projects/p/locations/us-central1/operations/unknown")
-	if err != nil {
-		t.Fatalf("GetOperation: %v", err)
-	}
-
-	if !op.Done {
-		t.Fatalf("unknown operation should report done")
 	}
 }
 

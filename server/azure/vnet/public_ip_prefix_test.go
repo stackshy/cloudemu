@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPublicIPPrefixRoundTrip drives the real armnetwork PublicIPPrefixesClient
@@ -21,7 +23,7 @@ func TestSDKPublicIPPrefixRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	client, err := armnetwork.NewPublicIPPrefixesClient("sub-1", fakeCred{}, opts)
+	client, err := armnetwork.NewPublicIPPrefixesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +128,7 @@ func TestSDKPublicIPPrefixPublicIPBackReference(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	prefixes, err := armnetwork.NewPublicIPPrefixesClient("sub-1", fakeCred{}, opts)
+	prefixes, err := armnetwork.NewPublicIPPrefixesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +146,7 @@ func TestSDKPublicIPPrefixPublicIPBackReference(t *testing.T) {
 
 	prefixID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPPrefixes/pfx-ref"
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

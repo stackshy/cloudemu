@@ -271,7 +271,7 @@ func replicationFromJSON(rep *replicationJSON) *secretsdriver.GCPReplication {
 		return out
 	}
 
-	return nil
+	return &secretsdriver.GCPReplication{}
 }
 
 // replicationStatusFor renders a version's replicationStatus mirroring the

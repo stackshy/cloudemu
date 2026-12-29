@@ -15,11 +15,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	cip "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	ciptypes "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -52,7 +52,7 @@ func newAuthEnv(t *testing.T) *authEnv {
 
 	return &authEnv{
 		url:    ts.URL,
-		admin:  client(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		admin:  client(sdkconfig.AWS("", "", "test", "test", "").Credentials),
 		public: client(aws.AnonymousCredentials{}),
 		cloud:  cloud,
 	}

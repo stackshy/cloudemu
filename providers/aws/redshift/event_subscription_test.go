@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const testTopicARN = "arn:aws:sns:us-east-1:123456789012:events"
@@ -13,7 +16,7 @@ func TestEventSubscriptionSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	sub, err := src.CreateEventSubscription(ctx, EventSubscriptionConfig{
+	sub, err := src.CreateEventSubscription(ctx, rdbdriver.RedshiftEventSubscriptionConfig{
 		Name: "sub-1", SnsTopicARN: testTopicARN, EventCategories: []string{"management"},
 		Severity: "ERROR", Tags: map[string]string{"env": "dev"},
 	})
@@ -21,7 +24,7 @@ func TestEventSubscriptionSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -48,16 +51,16 @@ func TestEventSubscriptionValidation(t *testing.T) {
 
 	cases := []struct {
 		name string
-		cfg  EventSubscriptionConfig
+		cfg  rdbdriver.RedshiftEventSubscriptionConfig
 		code cerrors.Code
 	}{
-		{"bad name", EventSubscriptionConfig{Name: "1bad", SnsTopicARN: testTopicARN}, cerrors.InvalidArgument},
-		{"double hyphen", EventSubscriptionConfig{Name: "a--b", SnsTopicARN: testTopicARN}, cerrors.InvalidArgument},
-		{"bad topic", EventSubscriptionConfig{Name: "a", SnsTopicARN: "not-an-arn"}, cerrors.InvalidArgument},
-		{"bad severity", EventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, Severity: "WARN"}, cerrors.NotFound},
-		{"bad category", EventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, EventCategories: []string{"x"}}, cerrors.NotFound},
-		{"ids without type", EventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, SourceIDs: []string{"c"}}, cerrors.InvalidArgument},
-		{"missing cluster", EventSubscriptionConfig{
+		{"bad name", rdbdriver.RedshiftEventSubscriptionConfig{Name: "1bad", SnsTopicARN: testTopicARN}, cerrors.InvalidArgument},
+		{"double hyphen", rdbdriver.RedshiftEventSubscriptionConfig{Name: "a--b", SnsTopicARN: testTopicARN}, cerrors.InvalidArgument},
+		{"bad topic", rdbdriver.RedshiftEventSubscriptionConfig{Name: "a", SnsTopicARN: "not-an-arn"}, cerrors.InvalidArgument},
+		{"bad severity", rdbdriver.RedshiftEventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, Severity: "WARN"}, cerrors.NotFound},
+		{"bad category", rdbdriver.RedshiftEventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, EventCategories: []string{"x"}}, cerrors.NotFound},
+		{"ids without type", rdbdriver.RedshiftEventSubscriptionConfig{Name: "a", SnsTopicARN: testTopicARN, SourceIDs: []string{"c"}}, cerrors.InvalidArgument},
+		{"missing cluster", rdbdriver.RedshiftEventSubscriptionConfig{
 			Name: "a", SnsTopicARN: testTopicARN, SourceType: "cluster", SourceIDs: []string{"nope"},
 		}, cerrors.NotFound},
 	}

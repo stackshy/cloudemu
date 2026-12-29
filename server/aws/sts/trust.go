@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -88,7 +88,25 @@ func (h *Handler) boundaryAllows(r *http.Request, ev *awsauthz.Evaluation, actio
 		Principal: ev.Principal.UserName, Action: action, Resource: resource, ResourceKnown: true, Context: ev.CondCtx,
 	})
 
-	return d == iamdriver.DecisionAllowed
+	return d == iamdriver.DecisionAllowed && h.sessionAllows(r, ev, action, resource)
+}
+
+// sessionAllows reports whether the caller's own session policies allow action
+// on the role. A trust policy that names the role ARN does not grant past them.
+func (h *Handler) sessionAllows(r *http.Request, ev *awsauthz.Evaluation, action, resource string) bool {
+	p := &ev.Principal
+	if p.SessionPolicy == "" && p.SessionPolicyARNs == "" {
+		return true
+	}
+
+	if h.sessionPolicies == nil {
+		return false
+	}
+
+	return h.sessionPolicies.EvaluateSessionPolicy(r.Context(), &iamdriver.SessionPolicyRequest{
+		Policy: p.SessionPolicy, PolicyARNs: p.SessionPolicyARNs,
+		EvalRequest: iamdriver.EvalRequest{Action: action, Resource: resource, ResourceKnown: true, Context: ev.CondCtx},
+	}) == iamdriver.DecisionAllowed
 }
 
 // requestedRole returns the role RoleArn names. It must be a role of this
@@ -122,11 +140,9 @@ func (h *Handler) trustCallers(ctx context.Context, p *authctx.Principal) (arns 
 		return []string{"arn:aws:iam::" + account + ":root"}, account
 	}
 
-	if h.sessions != nil {
-		if sess, ok := h.sessions.Lookup(p.AccessKeyID); ok && sess.Owner.Kind == KindRole && h.roles != nil {
-			if role, err := h.roles.GetRole(ctx, sess.Owner.PolicyEntity); err == nil && role != nil {
-				return []string{role.ARN, p.ARN}, account
-			}
+	if owner, ok := h.sessions.SessionOwner(ctx, p.AccessKeyID); ok && owner.Kind == iamdriver.SessionRole && h.roles != nil {
+		if role, err := h.roles.GetRole(ctx, owner.PolicyEntity); err == nil && role != nil {
+			return []string{role.ARN, p.ARN}, account
 		}
 	}
 
@@ -258,8 +274,7 @@ func refusedUnderEnforceAuth(w http.ResponseWriter, r *http.Request, action, unt
 		return false
 	}
 
-	awsquery.WriteXMLError(w, http.StatusForbidden, "AccessDenied",
-		action+" is not available under --enforce-auth until "+until)
+	writeErr(w, cerrors.New(cerrors.PermissionDenied, action+" is not available under --enforce-auth until "+until))
 
 	return true
 }

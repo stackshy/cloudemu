@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 func zipWith(t *testing.T, name string, size int) []byte {
@@ -67,5 +69,37 @@ func TestUnzipWritesEntry(t *testing.T) {
 
 	if len(got) != 10 {
 		t.Fatalf("want 10 bytes, got %d", len(got))
+	}
+}
+
+// TestResetEngineRemovesDeployments checks that ResetEngine removes every
+// deployment and its directory, and that the engine deploys again after.
+func TestResetEngineRemovesDeployments(t *testing.T) {
+	s := New()
+	t.Cleanup(func() { _ = s.Close() })
+
+	ctx := t.Context()
+	fn := config.FunctionDeployment{Name: "f", Runtime: "python3.12", Handler: "main.handler", Code: zipWith(t, "main.py", 1)}
+
+	if err := s.Deploy(ctx, fn); err != nil {
+		t.Fatalf("Deploy: %v", err)
+	}
+
+	dir := s.funcs["f"].dir
+
+	if err := s.ResetEngine(ctx); err != nil {
+		t.Fatalf("ResetEngine: %v", err)
+	}
+
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("deployment dir after ResetEngine: %v, want it removed", err)
+	}
+
+	if _, err := s.Invoke(ctx, "f", nil); !errors.Is(err, errNotDeployed) {
+		t.Fatalf("Invoke after ResetEngine = %v, want errNotDeployed", err)
+	}
+
+	if err := s.Deploy(ctx, fn); err != nil {
+		t.Fatalf("Deploy after ResetEngine: %v", err)
 	}
 }

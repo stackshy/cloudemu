@@ -1,4 +1,4 @@
-package resourcediscovery
+package resourcediscovery_test
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 func TestWalkComputeSnapshot(t *testing.T) {
@@ -24,7 +25,7 @@ func TestWalkComputeSnapshot(t *testing.T) {
 		t.Fatalf("create snapshot: %v", err)
 	}
 
-	eng := New(ProviderAWS, "123456789012", "us-east-1", &Drivers{Compute: c})
+	eng := resourcediscovery.New(resourcediscovery.ProviderAWS, "123456789012", "us-east-1", &resourcediscovery.Drivers{Compute: c})
 
 	res, err := eng.ListAll(ctx)
 	if err != nil {
@@ -33,7 +34,7 @@ func TestWalkComputeSnapshot(t *testing.T) {
 
 	var found int
 	for i := range res {
-		if res[i].Service == ServiceCompute && res[i].Type == TypeSnapshot {
+		if res[i].Service == resourcediscovery.ServiceCompute && res[i].Type == resourcediscovery.TypeSnapshot {
 			found++
 		}
 	}

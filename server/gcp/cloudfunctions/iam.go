@@ -76,25 +76,16 @@ func (h *Handler) serveTestIamPermissions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, testIamPermissionsResponse(body))
 }
 
-// gen2Exists reports whether a gen2 function is stored under key.
-func (h *Handler) gen2Exists(key string) bool {
-	h.mu.RLock()
-	ok := h.loadGen2(key) != nil
-	h.mu.RUnlock()
-
-	return ok
-}
-
 // serveV2IamPolicy handles :getIamPolicy / :setIamPolicy on a gen2 function,
 // sharing the same verbatim-policy store as v1 (CloudEmu does not enforce IAM;
 // the policy round-trips so terraform google_cloudfunctions2_function_iam_member
 // works).
 func (h *Handler) serveV2IamPolicy(w http.ResponseWriter, r *http.Request, p v2Path) {
-	key := p.fullName()
-	if !h.gen2Exists(key) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if h.findV2(w, r, p) == nil {
 		return
 	}
+
+	key := p.fullName()
 
 	switch p.action {
 	case actionGetIamPolicy:
@@ -123,8 +114,7 @@ func (h *Handler) serveV2TestIamPermissions(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if !h.gen2Exists(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if h.findV2(w, r, p) == nil {
 		return
 	}
 

@@ -8,7 +8,9 @@ const (
 	statusNotFound           = "NOT_FOUND"
 	statusAlreadyExists      = "ALREADY_EXISTS"
 	statusFailedPrecondition = "FAILED_PRECONDITION"
+	statusAborted            = "ABORTED"
 	statusInternal           = "INTERNAL"
+	statusUnimplemented      = "UNIMPLEMENTED"
 )
 
 //nolint:gochecknoglobals // static lookup table
@@ -17,7 +19,7 @@ var rpcCodes = map[string]int{
 	statusNotFound:           5,
 	statusAlreadyExists:      6,
 	statusFailedPrecondition: 9,
-	"ABORTED":                10,
+	statusAborted:            10,
 	statusInternal:           13,
 }
 

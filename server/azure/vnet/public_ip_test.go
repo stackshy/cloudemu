@@ -8,6 +8,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPublicIPDelete guards the fix for publicIPAddresses having no DELETE
@@ -17,7 +19,7 @@ func TestSDKPublicIPDelete(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +54,7 @@ func TestSDKPublicIPDeleteBlockedWhileAttached(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func TestSDKPublicIPDeleteBlockedWhileAttached(t *testing.T) {
 
 	pipID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip-attached"
 
-	nics, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +112,7 @@ func TestSDKPublicIPResourceGroupIsolation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +173,7 @@ func TestSDKPublicIPFieldsRoundTrip(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +227,7 @@ func TestSDKPublicIPSKUTierAndVersionRoundTrip(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +302,7 @@ func TestSDKPublicIPIPConfigurationBackref(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +328,7 @@ func TestSDKPublicIPIPConfigurationBackref(t *testing.T) {
 
 	pipID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip-backref"
 
-	nics, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +376,7 @@ func TestSDKPublicIPRePUTUpdatesInPlace(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

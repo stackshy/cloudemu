@@ -2,14 +2,10 @@ package bastion
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
 )
-
-// bastionSubnetName is the only subnet name ARM accepts for a Bastion host.
-const bastionSubnetName = "AzureBastionSubnet"
 
 // createOrUpdateBastionHost handles PUT .../bastionHosts/{name}. The whole host
 // arrives in one body and fully REPLACES the stored state, matching ARM's
@@ -23,16 +19,6 @@ func (h *Handler) createOrUpdateBastionHost(w http.ResponseWriter, r *http.Reque
 	}
 
 	host := buildBastionHost(&body)
-
-	for i := range host.IPConfigurations {
-		subnet := host.IPConfigurations[i].SubnetID
-		if subnet != "" && subnet[strings.LastIndex(subnet, "/")+1:] != bastionSubnetName {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
-				"Subnet "+subnet+" used by Bastion host must be named "+bastionSubnetName+".")
-
-			return
-		}
-	}
 
 	stored, created, err := h.hosts.CreateOrUpdateBastionHost(r.Context(), rp.ResourceGroup, rp.ResourceName, host)
 	if err != nil {
@@ -226,7 +212,7 @@ func assembleBastionProps(hostID string, host *bastiondriver.BastionHost) map[st
 	}
 
 	props[dnsNameKey] = host.DNSName
-	props[scaleUnitsKey] = scaleUnitsOrDefault(host.ScaleUnits)
+	props[scaleUnitsKey] = host.ScaleUnits
 
 	props[disableCopyPasteKey] = boolOrFalse(host.DisableCopyPaste)
 	props[enableTunnelingKey] = boolOrFalse(host.EnableTunneling)
@@ -242,17 +228,6 @@ func assembleBastionProps(hostID string, host *bastiondriver.BastionHost) map[st
 	props[provisioningStateKey] = provisioningStateSucceeded
 
 	return props
-}
-
-// scaleUnitsOrDefault guards against a zero count leaking from a direct driver
-// call or a legacy snapshot; the store defaults it, but a response must never
-// report 0.
-func scaleUnitsOrDefault(units int) int {
-	if units == 0 {
-		return defaultScaleUnits
-	}
-
-	return units
 }
 
 // ipConfigsJSON stamps each ipConfiguration's ARM id/etag and injects the

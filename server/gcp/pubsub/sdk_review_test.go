@@ -108,7 +108,7 @@ func TestSDKPubSubDeadLetterForwardedOnFailure(t *testing.T) {
 
 				select {
 				case <-pushed:
-				default:
+				case <-time.After(5 * time.Second):
 					t.Fatal("dead letter was not pushed on the final nack")
 				}
 			} else {
@@ -309,7 +309,7 @@ func TestSDKPubSubAvroLargeValidBinary(t *testing.T) {
 // The serve scheduler's Tick forwards a lapsed last attempt with no pull.
 func TestSDKPubSubDeadLetterTick(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 
@@ -337,13 +337,19 @@ func TestSDKPubSubDeadLetterTick(t *testing.T) {
 
 	wantData(t, svc, retSub, "poison")
 
-	if cloud.PubSub.Tick(clock.Now()) {
+	if cloud.PubSub.Tick(context.Background(), clock.Now()) {
 		t.Fatal("tick reported a change before the deadline")
 	}
 
 	clock.Advance(11 * time.Second)
 
-	if !cloud.PubSub.Tick(clock.Now()) || len(pushed) != 1 {
+	if !cloud.PubSub.Tick(context.Background(), clock.Now()) {
 		t.Fatal("tick did not forward the lapsed message")
+	}
+
+	select {
+	case <-pushed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forwarded message was not pushed")
 	}
 }

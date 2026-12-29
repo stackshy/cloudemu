@@ -16,7 +16,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -72,11 +71,14 @@ const (
 // uploadSessionTTL after startedAt, and ends with its repository.
 type uploadSession struct {
 	repository string
-	// repo is the repository instance that opened the session. A completed
-	// upload is stored only while it is still the live repository of that
-	// name, so a delete and re-create in between cannot receive it.
-	repo      *repoData
-	buf       []byte
+	// blobs is the blob store of the repository instance that opened the
+	// session. A completed upload is stored only while it is still the blob
+	// store of the live repository of that name, so a delete and re-create in
+	// between cannot receive it. Clones of the repository share it.
+	blobs *memstore.Store[memstore.Body] //clonegen:share
+	// buf only grows by append under the uploads store's lock, so clones may
+	// share it: a holder of an older clone never reads past its own length.
+	buf       []byte //clonegen:share
 	startedAt time.Time
 }
 
@@ -124,27 +126,35 @@ func (m *Mock) StatBlob(_ context.Context, repository, digest string) (int64, er
 	return int64(len(data)), nil
 }
 
-// GetBlob returns the bytes of a layer stored in repository. The returned
-// slice is shared with the store and must not be modified.
+// GetBlob returns a copy of the bytes of a layer stored in repository.
 func (m *Mock) GetBlob(_ context.Context, repository, digest string) ([]byte, error) {
 	return m.blob(repository, digest)
 }
 
 func (m *Mock) blob(repository, digest string) ([]byte, error) {
+	body, err := m.blobBody(repository, digest)
+	if err != nil {
+		return nil, err
+	}
+
+	return body.Bytes(), nil
+}
+
+func (m *Mock) blobBody(repository, digest string) (memstore.Body, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rd, err := m.repoLocked(repository)
 	if err != nil {
-		return nil, err
+		return memstore.Body{}, err
 	}
 
-	data, ok := rd.blobs.Get(digest)
+	body, ok := rd.blobs.Get(digest)
 	if !ok {
-		return nil, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, repository)
+		return memstore.Body{}, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, repository)
 	}
 
-	return data, nil
+	return body, nil
 }
 
 // MissingBlobs returns the digests, in order, that repository does not hold. A
@@ -187,14 +197,14 @@ func (m *Mock) MountBlob(_ context.Context, repository, from, digest string) (in
 		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
 	}
 
-	data, ok := src.blobs.Get(digest)
+	body, ok := src.blobs.Get(digest)
 	if !ok {
 		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
 	}
 
-	rd.blobs.Set(digest, data)
+	rd.blobs.Set(digest, body)
 
-	return int64(len(data)), nil
+	return body.Len(), nil
 }
 
 // PutBlob stores data as a layer of repository in one step (a monolithic
@@ -212,7 +222,7 @@ func (m *Mock) PutBlob(_ context.Context, repository, digest string, data []byte
 		return 0, err
 	}
 
-	rd.blobs.Set(digest, data)
+	rd.blobs.Set(digest, memstore.NewBody(data))
 
 	return int64(len(data)), nil
 }
@@ -234,7 +244,7 @@ func (m *Mock) StartLayerUpload(_ context.Context, repository string) (string, e
 	}
 
 	id := idgen.UUID()
-	m.uploads.Set(id, &uploadSession{repository: repository, repo: rd, startedAt: m.opts.Clock.Now()})
+	m.uploads.Set(id, &uploadSession{repository: repository, blobs: rd.blobs, startedAt: m.opts.Clock.Now()})
 
 	return id, nil
 }
@@ -317,11 +327,11 @@ func (m *Mock) CompleteLayerUpload(_ context.Context, repository, uploadID, dige
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if rd, live := m.repos.Get(repository); !live || rd != s.repo {
+	if rd, live := m.repos.Get(repository); !live || rd.blobs != s.blobs {
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
-	s.repo.blobs.Set(digest, full)
+	s.blobs.Set(digest, memstore.NewBody(full))
 
 	return int64(len(full)), nil
 }
@@ -360,8 +370,8 @@ func (s *uploadSession) expired(now time.Time) bool {
 func (m *Mock) purgeExpiredUploads() {
 	now := m.opts.Clock.Now()
 
-	for id, s := range m.uploads.Filter(func(_ string, s *uploadSession) bool { return s.expired(now) }) {
-		m.uploads.UpdateOrDelete(id, func(cur *uploadSession) (*uploadSession, bool) { return cur, cur != s })
+	for id := range m.uploads.Filter(func(_ string, s *uploadSession) bool { return s.expired(now) }) {
+		m.uploads.UpdateOrDelete(id, func(cur *uploadSession) (*uploadSession, bool) { return cur, !cur.expired(now) })
 	}
 }
 
@@ -450,8 +460,8 @@ func uploadNotFound(uploadID, repository string) error {
 }
 
 // newBlobStore returns an empty per-repository layer store.
-func newBlobStore() *memstore.Store[[]byte] {
-	return memstore.New[[]byte]()
+func newBlobStore() *memstore.Store[memstore.Body] {
+	return memstore.New[memstore.Body]()
 }
 
 // newPresignKey generates a random HMAC key for signing layer download URLs.
@@ -528,7 +538,7 @@ func (m *Mock) PresignBlobDownload(
 		return "", nil, err
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	if region == "" {
 		region = defaultPresignRegion
 	}

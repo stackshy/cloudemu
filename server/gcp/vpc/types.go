@@ -1,6 +1,10 @@
 package vpc
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+)
 
 // GCP Compute Engine networking REST shapes.
 
@@ -52,10 +56,7 @@ type networkListResponse struct {
 
 // secondaryRange is one alias IP range on a subnetwork (secondaryIpRanges[]),
 // the shape GKE VPC-native pods/services and Terraform secondary_ip_range use.
-type secondaryRange struct {
-	RangeName   string `json:"rangeName,omitempty"`
-	IPCIDRRange string `json:"ipCidrRange,omitempty"`
-}
+type secondaryRange = netdriver.GCPSecondaryRange
 
 type subnetworkRequest struct {
 	Name                  string           `json:"name"`

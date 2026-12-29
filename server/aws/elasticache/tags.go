@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 // resourceTagger is the AWS-specific ElastiCache tagging surface. It is not part
@@ -24,10 +24,10 @@ type resourceTagger interface {
 
 // parameterGroupManager is the AWS-specific cache-parameter-group surface.
 type parameterGroupManager interface {
-	CreateCacheParameterGroup(ctx context.Context, name, family, description string) (*ecprovider.ParameterGroup, error)
-	DescribeCacheParameterGroups(ctx context.Context, names []string) ([]ecprovider.ParameterGroup, error)
-	DescribeCacheParameters(ctx context.Context, name, source string) ([]ecprovider.Parameter, error)
-	ModifyCacheParameterGroup(ctx context.Context, name string, updates []ecprovider.ParameterUpdate) error
+	CreateCacheParameterGroup(ctx context.Context, name, family, description string) (*cachedriver.ElastiCacheParameterGroup, error)
+	DescribeCacheParameterGroups(ctx context.Context, names []string) ([]cachedriver.ElastiCacheParameterGroup, error)
+	DescribeCacheParameters(ctx context.Context, name, source string) ([]cachedriver.ElastiCacheParameter, error)
+	ModifyCacheParameterGroup(ctx context.Context, name string, updates []cachedriver.ElastiCacheParameterUpdate) error
 	ResetCacheParameterGroup(ctx context.Context, name string, resetAll bool, names []string) error
 	DeleteCacheParameterGroup(ctx context.Context, name string) error
 }
@@ -371,7 +371,7 @@ func (h *Handler) describeCacheParameters(w http.ResponseWriter, r *http.Request
 // parseParameterNameValues parses the ParameterNameValues.ParameterNameValue.N
 // list (each with a ParameterName and optional ParameterValue) shared by
 // ModifyCacheParameterGroup and ResetCacheParameterGroup.
-func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
+func parseParameterNameValues(form url.Values) []cachedriver.ElastiCacheParameterUpdate {
 	const prefix = "ParameterNameValues.ParameterNameValue"
 
 	indices := awsquery.CollectIndices(form, prefix)
@@ -379,7 +379,7 @@ func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
 		return nil
 	}
 
-	out := make([]ecprovider.ParameterUpdate, 0, len(indices))
+	out := make([]cachedriver.ElastiCacheParameterUpdate, 0, len(indices))
 
 	for _, idx := range indices {
 		base := prefix + "." + strconv.Itoa(idx)
@@ -389,7 +389,7 @@ func parseParameterNameValues(form url.Values) []ecprovider.ParameterUpdate {
 			continue
 		}
 
-		out = append(out, ecprovider.ParameterUpdate{Name: name, Value: form.Get(base + ".ParameterValue")})
+		out = append(out, cachedriver.ElastiCacheParameterUpdate{Name: name, Value: form.Get(base + ".ParameterValue")})
 	}
 
 	return out

@@ -2,8 +2,6 @@ package ecs
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -44,17 +42,16 @@ func (m *Mock) ListServicesByNamespace(
 		}
 	}
 
-	slices.SortFunc(arns, strings.Compare)
-
 	size := maxResults
 	if size == 0 {
 		size = defaultNamespaceListResults
 	}
 
-	page, perr := pagination.Paginate(arns, nextToken, size)
+	page, next, perr := pagination.SortedPage(arns, func(arn string) []string { return []string{arn} },
+		pagination.Ascending, nextToken, size)
 	if perr != nil {
 		return nil, "", apiErrf(errors.InvalidArgument, excInvalidParameter, "invalid nextToken: %v", perr)
 	}
 
-	return page.Items, page.NextPageToken, nil
+	return page, next, nil
 }

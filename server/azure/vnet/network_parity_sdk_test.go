@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -21,7 +22,7 @@ func newParityServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	p := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: p.VNet, LB: p.LB}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: p.VNet, LB: p.LB, PrivateDNS: p.PrivateDNS}))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
@@ -44,8 +45,8 @@ func errCode(t *testing.T, err error) string {
 func TestSDKSubnetValidationCodes(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
 
@@ -96,7 +97,7 @@ func parityVNetWithSubnet(t *testing.T, ts *httptest.Server) {
 	t.Helper()
 
 	ctx := context.Background()
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	vp, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", "vn", armnetwork.VirtualNetwork{
 		Location: to.Ptr("eastus"),
@@ -119,8 +120,8 @@ func parityVNetWithSubnet(t *testing.T, ts *httptest.Server) {
 func TestSDKNICIPConfigurationsListAndGet(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, clientOpts(ts))
-	cfgs, _ := armnetwork.NewInterfaceIPConfigurationsClient("sub-1", fakeCred{}, clientOpts(ts))
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	cfgs, _ := armnetwork.NewInterfaceIPConfigurationsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	parityVNetWithSubnet(t, ts)
 
@@ -158,8 +159,8 @@ func TestSDKNICIPConfigurationsListAndGet(t *testing.T) {
 func TestSDKDeleteLoadBalancerInUseByNIC(t *testing.T) {
 	ts := newParityServer(t)
 	ctx := context.Background()
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, clientOpts(ts))
-	lbs, _ := armnetwork.NewLoadBalancersClient("sub-1", fakeCred{}, clientOpts(ts))
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	lbs, _ := armnetwork.NewLoadBalancersClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	parityVNetWithSubnet(t, ts)
 

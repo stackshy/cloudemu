@@ -43,13 +43,19 @@ const webserverHostBytes = 6
 type Mock struct {
 	envs *memstore.Store[driver.Environment]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new MWAA mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		envs: memstore.New[driver.Environment](),
-		opts: opts,
+		writes: writes,
+		envs:   memstore.New[driver.Environment](counted),
+		opts:   opts,
 	}
 }
 

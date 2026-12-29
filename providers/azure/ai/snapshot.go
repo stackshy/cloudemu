@@ -40,9 +40,9 @@ type aiSnapshot struct {
 	Seq              int64           `json:"seq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Azure AI holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap aiSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.Seq = m.seq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *aiSnapshot) error {
@@ -95,9 +95,9 @@ func (m *Mock) snapshotStores(snap *aiSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every
 // account/deployment/workspace id is preserved so cross-references resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap aiSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ai: parse snapshot: %w", err)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -28,9 +29,9 @@ type alloydbSnapshot struct {
 	InitialPasswords map[string]string        `json:"initialPasswords,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // AlloyDB holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap alloydbSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -44,7 +45,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.InitialPasswords = m.initialPasswords
 	m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *alloydbSnapshot) error {
@@ -74,9 +75,9 @@ func (m *Mock) snapshotStores(snap *alloydbSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: cluster,
 // instance, and backup ids are preserved so member/child cross-references still
 // resolve after a restore.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap alloydbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("alloydb: parse snapshot: %w", err)
 	}
 
@@ -130,6 +131,52 @@ func (m *Mock) restoreStores(snap *alloydbSnapshot) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("alloydb: restore store: %w", err)
 		}
+	}
+
+	return nil
+}
+
+// ReconcileEngines gives every instance an empty real database with its
+// cluster's initial user.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(key string) error {
+		return m.reconcileInstance(ctx, key)
+	})
+}
+
+func (m *Mock) reconcileInstance(ctx context.Context, key string) error {
+	inst, ok := m.instances.Get(key)
+	if !ok {
+		return nil
+	}
+
+	release := m.engineOps.HoldKeys(ctx, inst.ClusterID)
+	defer release()
+
+	// It may have been deleted while this waited for the key.
+	if !m.instances.Has(key) {
+		return nil
+	}
+
+	host, err := m.provisionInstanceEngine(ctx, inst.ClusterID, inst.ID)
+	if err != nil || host == "" {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cur, ok := m.instances.Get(key); ok {
+		cur.Endpoint = host
+		m.instances.Set(key, cur)
+
+		extra := m.instanceExtra[key]
+		extra.IPAddress = host
+		m.instanceExtra[key] = extra
 	}
 
 	return nil

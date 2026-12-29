@@ -4,9 +4,9 @@
 // same way they hit management.azure.com.
 //
 // This is distinct from the Cosmos DB core service
-// (Microsoft.DocumentDB/databaseAccounts) served by the cosmosdb handler: the two
-// share the Microsoft.DocumentDB namespace but claim different resource types, so
-// registration order is unconstrained.
+// (Microsoft.DocumentDB/databaseAccounts) served by the cosmosdb handler: the
+// two share the Microsoft.DocumentDB namespace but claim different resource
+// types.
 //
 // Real Azure runs cluster CreateOrUpdate/Delete as long-running operations; the
 // emulator completes them synchronously (sync-200/201) with
@@ -14,12 +14,13 @@
 package mongocluster
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 const (
@@ -30,41 +31,21 @@ const (
 	actionListConnectionStrings = "listConnectionStrings"
 )
 
-// Store is the minimal mongo-cluster backend the handler needs.
-// *mongocluster.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateCluster(
-		ctx context.Context, sub, rg, name, location string, in *mongocluster.ClusterInput,
-	) (mongocluster.Cluster, bool, error)
-	GetCluster(ctx context.Context, sub, rg, name string) (mongocluster.Cluster, error)
-	DeleteCluster(ctx context.Context, sub, rg, name string) (bool, error)
-	ListClustersByResourceGroup(ctx context.Context, sub, rg string) ([]mongocluster.Cluster, error)
-	ListClustersBySubscription(ctx context.Context, sub string) ([]mongocluster.Cluster, error)
-	ListConnectionStrings(ctx context.Context, sub, rg, name string) ([]mongocluster.ConnectionStringEntry, error)
-	CreateOrUpdateFirewallRule(
-		ctx context.Context, sub, rg, cluster string, rule *mongocluster.FirewallRule,
-	) (mongocluster.FirewallRule, bool, error)
-	GetFirewallRule(ctx context.Context, sub, rg, cluster, name string) (mongocluster.FirewallRule, error)
-	ListFirewallRules(ctx context.Context, sub, rg, cluster string) ([]mongocluster.FirewallRule, error)
-	DeleteFirewallRule(ctx context.Context, sub, rg, cluster, name string) (bool, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.DocumentDB/mongoClusters ARM requests.
 type Handler struct {
-	store Store
+	store driver.MongoClusters
 }
 
 // New returns a mongo-cluster handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.MongoClusters) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a mongoClusters ARM URL. The provider and type
+// claims reports whether r targets a mongoClusters ARM URL. The provider and type
 // are matched case-insensitively; matching the mongoClusters resource type (not the
 // shared Microsoft.DocumentDB namespace) keeps this distinct from the Cosmos DB
 // core (Microsoft.DocumentDB/databaseAccounts) handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -74,10 +55,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, clusterType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, clusterType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -94,18 +80,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown sub-resource "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown sub-resource "+rp.SubResource))
 
 		return
 	}
 
 	h.serveCluster(w, r, &rp)
-}
-
-// PurgeResourceGroup deletes every mongo cluster under sub/rg so a resource-group
-// delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveCluster routes the top-level cluster surface.
@@ -125,13 +105,13 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, rp *azure
 	case http.MethodDelete:
 		h.deleteCluster(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -208,12 +188,12 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rp *azur
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []mongocluster.Cluster
+		items []driver.Cluster
 		err   error
 	)
 
@@ -240,7 +220,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rp *azure
 // cluster's stable connection strings.
 func (h *Handler) listConnectionStrings(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

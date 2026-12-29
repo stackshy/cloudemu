@@ -417,3 +417,17 @@ func TestSameNameGroupsIsolatedAcrossResourceGroups(t *testing.T) {
 		t.Fatalf("rg2 group should still exist after rg1 delete: %v", err)
 	}
 }
+
+func TestCreateWithoutLocation(t *testing.T) {
+	cfg := sampleConfig()
+	cfg.Location = ""
+
+	group, err := New(config.NewOptions()).CreateContainerGroup(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if group.Location != "eastus" {
+		t.Errorf("location = %q, want eastus", group.Location)
+	}
+}

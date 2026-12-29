@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -80,9 +81,9 @@ func (*Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Reques
 func matchServicePrefixListFilter(pl *netdriver.ServicePrefixList, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterPrefixListID:
-		return containsString(f.Values, pl.ID), true
+		return ec2filter.Match(f.Values, pl.ID), true
 	case filterPrefixListName:
-		return containsString(f.Values, pl.Name), true
+		return ec2filter.Match(f.Values, pl.Name), true
 	default:
 		return false, false
 	}
@@ -91,11 +92,11 @@ func matchServicePrefixListFilter(pl *netdriver.ServicePrefixList, f awsquery.Fi
 func (h *Handler) matchManagedPrefixListFilter(pl *netdriver.PrefixList, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterPrefixListID:
-		return containsString(f.Values, pl.ID), true
+		return ec2filter.Match(f.Values, pl.ID), true
 	case filterPrefixListName:
-		return containsString(f.Values, pl.Name), true
+		return ec2filter.Match(f.Values, pl.Name), true
 	case filterOwnerID:
-		return containsString(f.Values, nonEmpty(pl.OwnerID, h.accountID)), true
+		return ec2filter.Match(f.Values, nonEmpty(pl.OwnerID, h.accountID)), true
 	default:
 		if matched, isTag := matchStorageTagFilter(pl.Tags, f); isTag {
 			return matched, true

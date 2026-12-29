@@ -3,25 +3,25 @@
 // handler and GetCallerIdentity / AssumeRole / GetSessionToken work against
 // cloudemu's configured identity.
 //
-// STS has no backing driver: identity is derived from the AccountID and Region
-// the AWS server was configured with. This exists so SDK code paths that call
-// sts:GetCallerIdentity or sts:AssumeRole on init succeed against cloudemu.
+// The sessions live in the iamdriver.Sessions driver; identity is derived from
+// the AccountID and Region the AWS server was configured with. This exists so SDK
+// code paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed
+// against cloudemu.
 //
 // STS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and the
 // other query-protocol handlers (POST + form-encoded body, XML response). To
-// keep dispatch unambiguous, this handler's Matches predicate parses the form
-// body once and only claims requests whose Action is one of the known STS
-// operations. The EC2 handler is the catch-all for all other query-protocol
-// actions, so this handler MUST register before EC2. Its action set (see
-// stsActions) is disjoint from RDS, Redshift, IAM, ELBv2, ElastiCache, SNS,
-// and EC2, so no shadowing occurs.
+// keep dispatch unambiguous, this handler's route parses the form body once and
+// only claims requests whose Action is one of the known STS operations. Its
+// action set (see stsActions) is disjoint from RDS, Redshift, IAM, ELBv2,
+// ElastiCache, SNS, and EC2, so no shadowing occurs.
 package sts
 
 import (
 	"context"
 	"net/http"
-	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -30,12 +30,7 @@ import (
 // Namespace is the XML namespace for AWS STS responses.
 const Namespace = "https://sts.amazonaws.com/doc/2011-06-15/"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
-// stsActions is the set of Action values this handler recognizes. Matches uses
+// stsActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var stsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"GetCallerIdentity":          {},
@@ -58,9 +53,9 @@ type roleTrustEvaluator interface {
 }
 
 // Handler serves STS query-protocol requests. It carries the account and region
-// the AWS server was configured with. It has no backing driver of its own, but
-// when an IAM driver that can evaluate trust policies is wired, AssumeRole
-// enforces the target role's trust policy and existence.
+// the AWS server was configured with. When an IAM driver that can evaluate trust
+// policies is wired, AssumeRole enforces the target role's trust policy and
+// existence.
 type Handler struct {
 	accountID string
 	region    string
@@ -71,35 +66,25 @@ type Handler struct {
 	// boundaries evaluates a caller role's permissions boundary on its own,
 	// for a trust policy that names the role's ARN.
 	boundaries iamdriver.RoleBoundaryEvaluator
+	// sessionPolicies evaluates the session policies of a caller that signs
+	// with a session.
+	sessionPolicies iamdriver.SessionPolicyEvaluator
 	// roles resolves the role an AssumeRole-family call will assume, so its
 	// stored ARN is the resource the gate authorizes. Nil without IAM.
 	roles roleGetter
-	// sessions, when set, records the temporary credentials this handler mints
-	// so the SigV4 authentication gate can verify signatures made with them. It
-	// is wired only when EnforceAuth is on; left nil the handler returns the
-	// fixed synthetic credentials it always has (auth-off byte-for-byte).
-	sessions *SessionStore
-
-	// identities resolves the caller and remembers the identity behind each
-	// temporary access key this handler mints, so a later GetCallerIdentity
-	// made with that key reflects the call that minted it. With EnforceAuth
-	// off every mint shares one fixed access key id (see synthCredentials),
-	// so only the latest mint is remembered. That is a known limitation of
-	// the unauthenticated default.
+	// sessions issues the temporary credentials and knows who they act as.
+	sessions iamdriver.Sessions
+	// identities resolves the caller, also one that signs with a session of
+	// this STS.
 	identities *awsidentity.Resolver
 }
-
-// SetSessions wires the temporary-credential store. When set, AssumeRole /
-// GetSessionToken / GetFederationToken (and the other credential-minting
-// operations) issue unique, verifiable credentials recorded in the store.
-func (h *Handler) SetSessions(s *SessionStore) { h.sessions = s }
 
 // New returns an STS handler that reports the given accountID and region. Empty
 // values fall back to sensible defaults so a well-formed identity is always
 // returned. When iam is non-nil and can evaluate trust policies, AssumeRole
 // checks the target role's trust policy (and existence); otherwise AssumeRole
-// stays permissive.
-func New(accountID, region string, iam iamdriver.IAM) *Handler {
+// stays permissive. sessions issues the credentials.
+func New(accountID, region string, iam iamdriver.IAM, sessions iamdriver.Sessions) *Handler {
 	if accountID == "" {
 		accountID = defaultAccountID
 	}
@@ -108,7 +93,9 @@ func New(accountID, region string, iam iamdriver.IAM) *Handler {
 		region = defaultRegion
 	}
 
-	h := &Handler{accountID: accountID, region: region, identities: awsidentity.New(accountID, iam)}
+	h := &Handler{
+		accountID: accountID, region: region, sessions: sessions, identities: awsidentity.New(accountID, iam, sessions),
+	}
 	if te, ok := iam.(roleTrustEvaluator); ok {
 		h.trust = te
 	}
@@ -121,6 +108,10 @@ func New(accountID, region string, iam iamdriver.IAM) *Handler {
 		h.boundaries = be
 	}
 
+	if se, ok := iam.(iamdriver.SessionPolicyEvaluator); ok {
+		h.sessionPolicies = se
+	}
+
 	if iam != nil {
 		h.roles = iam
 	}
@@ -128,8 +119,8 @@ func New(accountID, region string, iam iamdriver.IAM) *Handler {
 	return h
 }
 
-// SetIdentities replaces the handler's identity resolver with a shared one,
-// so other handlers resolve the sessions this handler mints.
+// SetIdentities replaces the handler's identity resolver with the one the
+// other handlers use.
 func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 
 const (
@@ -137,34 +128,25 @@ const (
 	defaultRegion    = "us-east-1"
 )
 
-// Matches returns true if the request looks like an AWS STS query-protocol call
-// (POST + form-encoded body whose Action is one of the known STS operations).
-// Calling ParseForm here caches the parsed form on the request so ServeHTTP can
-// use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "sts"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
+// Routes declares STS's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: "2011-06-15"}, claimsAction)
 
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), routes)
+}
 
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	_, ok := stsActions[r.Form.Get("Action")]
+// claimsAction reports whether a query call that names no service, only
+// action, is STS's.
+func claimsAction(action string) bool {
+	_, ok := stsActions[action]
 
 	return ok
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Form.Get("Action") {
 	case "GetCallerIdentity":
@@ -184,11 +166,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DecodeAuthorizationMessage":
 		h.decodeAuthorizationMessage(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown STS action: "+r.Form.Get("Action"))
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown STS action: "+r.Form.Get("Action")))
 	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "sts" }
+func (*Handler) IAMService() string { return signingName }

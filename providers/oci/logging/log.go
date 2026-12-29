@@ -4,10 +4,14 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // CreateLog creates a log inside a log group.
-func (m *Mock) CreateLog(_ context.Context, groupID string, spec LogSpec) (*Log, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateLog(_ context.Context, groupID string, spec driver.OCILogSpec) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -15,13 +19,13 @@ func (m *Mock) CreateLog(_ context.Context, groupID string, spec LogSpec) (*Log,
 }
 
 // createLog is CreateLog with mu already held.
-func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
+func (m *Mock) createLog(groupID string, spec driver.OCILogSpec) (*driver.OCILog, error) {
 	g, ok := m.groups.Get(groupID)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", groupID)
 	}
 
-	if err := requireName(spec.DisplayName, "log displayName"); err != nil {
+	if err := ocierr.Required("log displayName", spec.DisplayName); err != nil {
 		return nil, err
 	}
 
@@ -48,7 +52,7 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 	}
 
 	now := m.now()
-	l := Log{
+	l := &driver.OCILog{
 		ID:                m.newOCID(typeLog),
 		TenancyID:         m.opts.TenancyOCID,
 		LogGroupID:        groupID,
@@ -64,11 +68,9 @@ func (m *Mock) createLog(groupID string, spec LogSpec) (*Log, error) {
 		FreeformTags:      copyTags(spec.FreeformTags),
 	}
 
-	m.logs.Set(l.ID, &logRecord{Log: l})
+	m.logs.Set(l.ID, &logRecord{Log: *l})
 
-	out := l.clone()
-
-	return &out, nil
+	return l.Clone(), nil
 }
 
 // normalizeLogType defaults an unset log type to CUSTOM and rejects anything
@@ -88,7 +90,7 @@ func normalizeLogType(logType string) (string, error) {
 // normalizeConfiguration validates a log's source against its type. A SERVICE
 // log must name the service and resource feeding it; a CUSTOM log takes its
 // entries from PutLogs and names no source.
-func normalizeConfiguration(logType string, cfg *LogConfiguration, compartmentID string) (*LogConfiguration, error) {
+func normalizeConfiguration(logType string, cfg *driver.OCILogConfiguration, compartmentID string) (*driver.OCILogConfiguration, error) {
 	if logType == LogTypeService {
 		if cfg == nil || cfg.Source.Service == "" || cfg.Source.Resource == "" {
 			return nil, cerrors.New(cerrors.InvalidArgument,
@@ -117,7 +119,7 @@ func normalizeConfiguration(logType string, cfg *LogConfiguration, compartmentID
 }
 
 // GetLog returns a log by OCID within its group.
-func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
+func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*driver.OCILog, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -126,16 +128,14 @@ func (m *Mock) GetLog(_ context.Context, groupID, logID string) (*Log, error) {
 		return nil, err
 	}
 
-	out := rec.Log.clone()
-
-	return &out, nil
+	return rec.Log.Clone(), nil
 }
 
 // ListLogs returns the logs in a group. OCI takes no compartmentId here — the
 // group determines the compartment — so the group OCID is what is required.
 //
 //nolint:gocritic // hugeParam: LogFilter mirrors the query parameters and reads better by value.
-func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, error) {
+func (m *Mock) ListLogs(_ context.Context, groupID string, f driver.OCILogFilter) ([]driver.OCILog, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -144,11 +144,11 @@ func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, 
 	}
 
 	recs := m.logsIn(groupID)
-	out := make([]Log, 0, len(recs))
+	out := make([]driver.OCILog, 0, len(recs))
 
 	for _, rec := range recs {
 		if matchesLogFilter(&rec.Log, f) {
-			out = append(out, rec.Log.clone())
+			out = append(out, *rec.Log.Clone())
 		}
 	}
 
@@ -158,7 +158,7 @@ func (m *Mock) ListLogs(_ context.Context, groupID string, f LogFilter) ([]Log, 
 // matchesLogFilter reports whether a log passes every named filter.
 //
 //nolint:gocritic // hugeParam: LogFilter reads better by value alongside ListLogs.
-func matchesLogFilter(l *Log, f LogFilter) bool {
+func matchesLogFilter(l *driver.OCILog, f driver.OCILogFilter) bool {
 	if !matchesAll(l.DisplayName, f.DisplayName, l.LogType, f.LogType, l.LifecycleState, f.LifecycleState) {
 		return false
 	}
@@ -184,7 +184,9 @@ func matchesAll(pairs ...string) bool {
 }
 
 // UpdateLog replaces the mutable fields of a log.
-func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) (*Log, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u driver.OCILogUpdate) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -200,39 +202,51 @@ func (m *Mock) UpdateLog(_ context.Context, groupID, logID string, u LogUpdate) 
 		return nil, err
 	}
 
-	if rename {
-		rec.Log.DisplayName = *u.DisplayName
-	}
+	return m.changeLog(logID, func(l *driver.OCILog) {
+		if rename {
+			l.DisplayName = *u.DisplayName
+		}
 
-	if u.IsEnabled != nil {
-		rec.Log.IsEnabled = *u.IsEnabled
-	}
+		if u.IsEnabled != nil {
+			l.IsEnabled = *u.IsEnabled
+		}
 
-	if u.RetentionDuration != nil {
-		rec.Log.RetentionDuration = *u.RetentionDuration
-	}
+		if u.RetentionDuration != nil {
+			l.RetentionDuration = *u.RetentionDuration
+		}
 
-	if cfg != nil {
-		rec.Log.Configuration = cfg
-	}
+		if cfg != nil {
+			l.Configuration = cfg
+		}
 
-	if u.FreeformTags != nil {
-		rec.Log.FreeformTags = copyTags(u.FreeformTags)
-	}
+		if u.FreeformTags != nil {
+			l.FreeformTags = copyTags(u.FreeformTags)
+		}
+	}), nil
+}
 
-	rec.Log.TimeLastModified = m.now()
+// changeLog edits the log stored under id, stamps it as modified and returns
+// it. The caller holds mu and has found the log.
+func (m *Mock) changeLog(id string, fn func(*driver.OCILog)) *driver.OCILog {
+	var out *driver.OCILog
 
-	out := rec.Log.clone()
+	m.logs.Update(id, func(rec *logRecord) *logRecord {
+		fn(&rec.Log)
+		rec.Log.TimeLastModified = m.now()
+		out = rec.Log.Clone()
 
-	return &out, nil
+		return rec
+	})
+
+	return out
 }
 
 // validateLogUpdate checks an update against the log it applies to, reporting
 // whether it renames the log and the normalized configuration it sets, if any.
 // The caller holds mu.
 func (m *Mock) validateLogUpdate(
-	rec *logRecord, groupID string, u *LogUpdate,
-) (rename bool, cfg *LogConfiguration, err error) {
+	rec *logRecord, groupID string, u *driver.OCILogUpdate,
+) (rename bool, cfg *driver.OCILogConfiguration, err error) {
 	rename = u.DisplayName != nil && *u.DisplayName != rec.Log.DisplayName
 	if rename {
 		if _, taken := m.logByName(groupID, *u.DisplayName); taken {
@@ -259,58 +273,65 @@ func (m *Mock) validateLogUpdate(
 
 // MoveLog moves a log, with its entries, into another log group. The log takes
 // the target group's compartment.
-func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) error {
+//
+//cloudemu:operation workrequest
+func (m *Mock) MoveLog(_ context.Context, groupID, logID, targetGroupID string) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := requireName(targetGroupID, "targetLogGroupId"); err != nil {
-		return err
+	if err := ocierr.Required("targetLogGroupId", targetGroupID); err != nil {
+		return nil, err
 	}
 
 	rec, err := m.findLog(groupID, logID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	target, ok := m.groups.Get(targetGroupID)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "log group %q not found", targetGroupID)
+		return nil, cerrors.Newf(cerrors.NotFound, "log group %q not found", targetGroupID)
 	}
 
 	if targetGroupID == groupID {
-		return nil
+		out := rec.Log.Clone()
+
+		return out, nil
 	}
 
 	if _, taken := m.logByName(targetGroupID, rec.Log.DisplayName); taken {
-		return cerrors.Newf(cerrors.AlreadyExists,
+		return nil, cerrors.Newf(cerrors.AlreadyExists,
 			"log %q already exists in log group %q", rec.Log.DisplayName, targetGroupID)
 	}
 
-	rec.Log.LogGroupID = targetGroupID
-	rec.Log.CompartmentID = target.CompartmentID
-	rec.Log.TimeLastModified = m.now()
+	m.changeLog(logID, func(l *driver.OCILog) {
+		l.LogGroupID = targetGroupID
+		moveLogTo(l, target.CompartmentID)
+	})
 
-	if rec.Log.Configuration != nil {
-		cfg := *rec.Log.Configuration
-		cfg.CompartmentID = target.CompartmentID
-		rec.Log.Configuration = &cfg
-	}
+	out := rec.Log.Clone()
 
-	return nil
+	return out, nil
 }
 
-// DeleteLog deletes a log and the entries ingested into it.
-func (m *Mock) DeleteLog(_ context.Context, groupID, logID string) error {
+// DeleteLog deletes a log and the entries ingested into it, and
+// returns the log.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteLog(_ context.Context, groupID, logID string) (*driver.OCILog, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err := m.findLog(groupID, logID); err != nil {
-		return err
+	rec, err := m.findLog(groupID, logID)
+	if err != nil {
+		return nil, err
 	}
 
 	m.logs.Delete(logID)
 
-	return nil
+	out := rec.Log.Clone()
+
+	return out, nil
 }
 
 // findLog resolves a log by OCID and checks it belongs to the named group.

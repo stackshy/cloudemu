@@ -38,13 +38,14 @@ type listEventBusesRequest struct {
 }
 
 type putRuleRequest struct {
-	Name               string `json:"Name"`
-	EventBusName       string `json:"EventBusName"`
-	Description        string `json:"Description"`
-	EventPattern       string `json:"EventPattern"`
-	ScheduleExpression string `json:"ScheduleExpression"`
-	RoleArn            string `json:"RoleArn"`
-	State              string `json:"State"`
+	Name               string    `json:"Name"`
+	EventBusName       string    `json:"EventBusName"`
+	Description        string    `json:"Description"`
+	EventPattern       string    `json:"EventPattern"`
+	ScheduleExpression string    `json:"ScheduleExpression"`
+	RoleArn            string    `json:"RoleArn"`
+	State              string    `json:"State"`
+	Tags               []tagJSON `json:"Tags"`
 }
 
 type ruleRefRequest struct {

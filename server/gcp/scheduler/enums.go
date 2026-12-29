@@ -2,8 +2,7 @@ package scheduler
 
 import "encoding/json"
 
-// HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod). POST is the
-// documented default for HTTP_METHOD_UNSPECIFIED.
+// HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod).
 const (
 	methodPost    = "POST"
 	methodGet     = "GET"
@@ -24,14 +23,6 @@ var httpMethodNames = []string{"", methodPost, methodGet, methodHead, methodPut,
 //
 //nolint:gochecknoglobals // immutable ordinal enum table
 var stateNames = []string{"STATE_UNSPECIFIED", "ENABLED", "PAUSED", "DISABLED", "UPDATE_FAILED"}
-
-// validMethods is the set of accepted HttpMethod names, for request validation.
-//
-//nolint:gochecknoglobals // immutable lookup set
-var validMethods = map[string]bool{
-	methodPost: true, methodGet: true, methodHead: true, methodPut: true,
-	methodDelete: true, methodPatch: true, methodOptions: true,
-}
 
 // normalizeEnumNumbers rewrites integer enum values (httpMethod, state) to their
 // canonical names before the body is decoded, so a GAPIC client that marshals

@@ -26,6 +26,9 @@ type SecretConfig struct {
 	// encrypted with (AWS Secrets Manager). Empty means the default
 	// aws/secretsmanager key. Ignored by Azure/GCP.
 	KMSKeyID string
+	// OwningService names the AWS service that manages the secret, such as
+	// EventBridge. Its secrets may have a name a caller cannot choose.
+	OwningService string
 	// ClientRequestToken pins the initial version's id (AWS Secrets Manager uses
 	// the token as the VersionId, a UUID). Empty means the provider generates
 	// one. Ignored by Azure/GCP.
@@ -200,6 +203,8 @@ type SecretRotationInfo struct {
 }
 
 // Secrets is the interface that secret management provider implementations must satisfy.
+//
+//cloudemu:primary
 type Secrets interface {
 	CreateSecret(ctx context.Context, config SecretConfig, value []byte) (*SecretInfo, error)
 	DeleteSecret(ctx context.Context, name string) error
@@ -261,23 +266,11 @@ type GCPSecretPatch struct {
 	Etag string
 }
 
-// GCPSecretPreconditionError signals a caller-supplied etag precondition (on a
-// version lifecycle verb, secrets.patch or secrets.delete) that did not match
-// the currently stored resource's etag. Secret Manager answers
-// FAILED_PRECONDITION with HTTP 400, while the shared gcprest mapping sends
-// that code as 409, so providers return this typed error and the handler
-// matches it with errors.As.
-type GCPSecretPreconditionError struct {
-	Message string
-}
-
-func (e *GCPSecretPreconditionError) Error() string {
-	if e.Message == "" {
-		return "etag mismatch"
-	}
-
-	return e.Message
-}
+// GCPReasonEtagMismatch is a FailedPrecondition for a caller-supplied etag (on a
+// version lifecycle verb, secrets.patch or secrets.delete) that does not match
+// the currently stored resource's etag. Secret Manager answers 400, not the 409
+// of a stale etag elsewhere: https://cloud.google.com/secret-manager/docs/etags
+const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
 type GCPIAMBinding struct {
@@ -312,26 +305,30 @@ type GCPSecrets interface {
 	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
 	// ListSecretLocations returns the locations of the request project.
 	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
+	GetSecretLocation(ctx context.Context, id string) (*GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
 	// must match the version's currently stored etag or the call fails with a
-	// *GCPSecretPreconditionError; an empty etag always succeeds.
+	// GCPReasonEtagMismatch; an empty etag always succeeds.
 	EnableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DisableSecretVersion moves a version to DISABLED. It fails on a DESTROYED
 	// version. A non-empty etag must match the version's currently stored etag
-	// or the call fails with a *GCPSecretPreconditionError; an empty etag
+	// or the call fails with GCPReasonEtagMismatch; an empty etag
 	// always succeeds.
 	DisableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DestroySecretVersion moves a version to DESTROYED, wipes its payload, and
 	// stamps its destroyTime. With a versionDestroyTtl on the secret it instead
 	// disables the version and schedules the destruction. It fails on an already-DESTROYED version. A
 	// non-empty etag must match the version's currently stored etag or the call
-	// fails with a *GCPSecretPreconditionError; an empty etag always succeeds.
+	// fails with GCPReasonEtagMismatch; an empty etag always succeeds.
 	DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
+	// CheckSecretMask checks an update mask of a secret: it is required and names
+	// only fields that can change.
+	CheckSecretMask(ctx context.Context, mask string) error
 	// PatchSecret applies a partial update (labels, annotations, topics, version
 	// aliases, rotation, expiry) to a secret's metadata, honoring the update
 	// mask. A non-empty patch.Etag must match the secret's currently stored
-	// etag or the call fails with a *GCPSecretPreconditionError.
+	// etag or the call fails with GCPReasonEtagMismatch.
 	PatchSecret(ctx context.Context, name string, patch GCPSecretPatch) (*SecretInfo, error)
 	// GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
 	// versioned policy when none has been set).

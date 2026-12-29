@@ -15,19 +15,6 @@ const (
 	advertiseCANamesOff = "off"
 )
 
-// lockForMutualAuth takes the trust store lock when a listener change touches
-// mutual authentication, so a trust store cannot be deleted between the check
-// that it exists and the listener being stored. The returned func unlocks.
-func (m *Mock) lockForMutualAuth(ma *driver.MutualAuth) func() {
-	if ma == nil {
-		return func() {}
-	}
-
-	m.tsMu.Lock()
-
-	return m.tsMu.Unlock
-}
-
 // checkMutualAuthListener reports whether a listener can use a mutual TLS mode
 // other than off. CreateListener documents MutualAuthentication for "[HTTPS and
 // TLS listeners]" and MutualAuthenticationAttributes lists off, passthrough and

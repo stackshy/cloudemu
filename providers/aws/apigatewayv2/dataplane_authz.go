@@ -1,7 +1,6 @@
 package apigatewayv2
 
 import (
-	"net/http"
 	"net/url"
 	"strings"
 
@@ -34,13 +33,13 @@ func (m *Mock) authorize(in *driver.InvokeInput, t *target) (*jwtContext, *drive
 	case authTypeJWT:
 		return m.authorizeJWT(in, t)
 	default:
-		return nil, messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		return nil, messageResponse(driver.StatusInternalError, "Internal Server Error")
 	}
 }
 
 func (m *Mock) authorizeJWT(in *driver.InvokeInput, t *target) (*jwtContext, *driver.InvokeOutput) {
 	if t.authorizer == nil || t.authorizer.JWTConfiguration == nil {
-		return nil, messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		return nil, messageResponse(driver.StatusInternalError, "Internal Server Error")
 	}
 
 	token, ok := identityToken(t.authorizer.IdentitySource, in)
@@ -54,14 +53,14 @@ func (m *Mock) authorizeJWT(in *driver.InvokeInput, t *target) (*jwtContext, *dr
 	}
 
 	if want := t.route.AuthorizationScopes; len(want) > 0 && !apigwcommon.HasScope(claims, want) {
-		return nil, messageResponse(http.StatusForbidden, "Forbidden")
+		return nil, messageResponse(driver.StatusForbidden, "Forbidden")
 	}
 
 	return &jwtContext{Claims: apigwcommon.ClaimStrings(claims), Scopes: apigwcommon.TokenScopes(claims)}, nil
 }
 
 func unauthorized(detail string) *driver.InvokeOutput {
-	out := messageResponse(http.StatusUnauthorized, "Unauthorized")
+	out := messageResponse(driver.StatusUnauthorized, "Unauthorized")
 
 	challenge := "Bearer"
 	if detail != "" {

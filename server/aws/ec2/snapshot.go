@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -119,7 +120,7 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request) {
 		// A snapshot referenced by a registered AMI cannot be deleted until the
 		// AMI is deregistered; real EC2 answers InvalidSnapshot.InUse.
 		if cerrors.IsFailedPrecondition(err) {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSnapshot.InUse", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSnapshot.InUse", cerrors.Message(err)))
 			return
 		}
 
@@ -202,17 +203,17 @@ func snapshotMatchesFilter(s *computedriver.SnapshotInfo, f awsquery.Filter) boo
 
 	switch f.Name {
 	case filterSnapshotID:
-		return containsString(f.Values, s.ID)
+		return ec2filter.Match(f.Values, s.ID)
 	case filterVolumeID:
-		return containsString(f.Values, s.VolumeID)
+		return ec2filter.Match(f.Values, s.VolumeID)
 	case filterStatus:
-		return containsString(f.Values, nonEmpty(s.State, "completed"))
+		return ec2filter.Match(f.Values, nonEmpty(s.State, "completed"))
 	case filterOwnerID:
-		return containsString(f.Values, s.OwnerID)
+		return ec2filter.Match(f.Values, s.OwnerID)
 	case filterEncrypted:
-		return containsString(f.Values, boolFilterValue(s.Encrypted))
+		return ec2filter.Match(f.Values, boolFilterValue(s.Encrypted))
 	case filterDescription:
-		return containsString(f.Values, s.Description)
+		return ec2filter.Match(f.Values, s.Description)
 	default:
 		return false
 	}

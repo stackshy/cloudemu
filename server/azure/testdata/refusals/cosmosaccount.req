@@ -1,0 +1,67 @@
+# read a missing account
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+
+# failover of a missing account
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/failoverPriorityChange?api-version=2023-04-15
+{"failoverPolicies":[{"locationName":"westus","failoverPriority":0}]}
+
+# setup an account without defaults
+PUT rg:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+{"properties":{"databaseAccountOfferType":"Standard"}}
+
+# the account
+GET rg:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+
+# list the accounts
+GET rg:Microsoft.DocumentDB/databaseAccounts?api-version=2023-04-15
+
+# setup an account with a consistency level only
+PUT rg:Microsoft.DocumentDB/databaseAccounts/bounded?api-version=2023-04-15
+{"location":"westus","kind":"MongoDB","properties":{"consistencyPolicy":{"defaultConsistencyLevel":"BoundedStaleness"},"publicNetworkAccess":"Disabled"}}
+
+# the bounded account
+GET rg:Microsoft.DocumentDB/databaseAccounts/bounded?api-version=2023-04-15
+
+# setup an account with two regions and no location
+PUT rg:Microsoft.DocumentDB/databaseAccounts/multi?api-version=2023-04-15
+{"properties":{"locations":[{"locationName":"westus","failoverPriority":0},{"locationName":"eastus2","failoverPriority":1}],"consistencyPolicy":{"maxIntervalInSeconds":300,"maxStalenessPrefix":100000}}}
+
+# the account with two regions
+GET rg:Microsoft.DocumentDB/databaseAccounts/multi?api-version=2023-04-15
+
+# the name in another resource group
+PUT rg2:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+{"location":"westus"}
+
+# read it through another resource group
+GET rg2:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+
+# update it through another resource group
+PATCH rg2:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+{"tags":{"a":"b"}}
+
+# delete it through another resource group
+DELETE rg2:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+
+# update the tags
+PATCH rg:Microsoft.DocumentDB/databaseAccounts/acct?api-version=2023-04-15
+{"tags":{"a":"b"}}
+
+# regenerate an unknown key
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/regenerateKey?api-version=2023-04-15
+{"keyKind":"third"}
+
+# regenerate without a key
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/regenerateKey?api-version=2023-04-15
+{}
+
+# regenerate a key
+POST rg:Microsoft.DocumentDB/databaseAccounts/acct/regenerateKey?api-version=2023-04-15
+{"keyKind":"PrimaryReadonly"}
+
+# failover to another region
+POST rg:Microsoft.DocumentDB/databaseAccounts/multi/failoverPriorityChange?api-version=2023-04-15
+{"failoverPolicies":[{"locationName":"eastus2","failoverPriority":0},{"locationName":"westus","failoverPriority":1}]}
+
+# the account after the failover
+GET rg:Microsoft.DocumentDB/databaseAccounts/multi?api-version=2023-04-15
