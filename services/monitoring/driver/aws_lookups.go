@@ -25,6 +25,9 @@ type AnomalyDetectorFilter struct {
 	Types                 []string
 	Namespace, MetricName string
 	Dimensions            map[string]string
+	// MaxResults is the page size the caller asked for, nil for the default. It
+	// is checked here; the caller cuts the pages.
+	MaxResults *int
 }
 
 // MetricAlarmFinder is an OPTIONAL capability, discovered by type assertion:

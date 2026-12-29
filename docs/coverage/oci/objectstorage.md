@@ -51,11 +51,48 @@ BucketUsage is an optional capability: how many bytes a bucket stores, for
 
 - `StoredBytes`: StoredBytes returns the bytes the cloud bills for storage in bucket, per
 
+### OCIBucketLifecycle
+
+OCIBucketLifecycle is the lifecycle policy of a bucket.
+
+- `DeleteLifecyclePolicy`
+- `GetLifecyclePolicy`
+- `PutLifecyclePolicy`
+
+### OCIBuckets
+
+OCIBuckets are buckets with a compartment and the settings of OCI.
+
+- `AllowAnonymousRead`
+- `BucketDetails`
+- `CreateBucketWith`
+- `DeleteBucketIf`
+- `ListBucketsIn`
+- `Metadata`
+- `Namespace`: Namespace returns the Object Storage namespace of the tenancy.
+- `Scope`
+- `UpdateBucket`
+
 ### OCINamespaceChecker
 
 OCINamespaceChecker knows the Object Storage namespace of the tenancy.
 
 - `CheckNamespace`: CheckNamespace answers a NotFound error for any other namespace.
+
+### OCIObjects
+
+OCIObjects are objects with the headers, tiers and preconditions of OCI.
+
+- `CopyObjectWith`
+- `CreateMultipartUploadWith`
+- `DeleteObjectIf`
+- `GetObjectIf`: GetObjectIf and HeadObjectIf read the version versionID, or the current one
+- `HeadObjectIf`
+- `ListObjectDetails`
+- `ObjectDetailsOf`
+- `PutObjectWith`
+- `RenameObject`
+- `UpdateObjectStorageTier`
 
 ### OCIPartUploader
 
@@ -63,6 +100,28 @@ OCIPartUploader stores the parts of a multipart upload as UploadPart of the
 
 - `CommitOCIUpload`: CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the
 - `UploadOCIPart`
+
+### OCIPreauthenticatedRequests
+
+OCIPreauthenticatedRequests are links that give access without credentials.
+
+- `CreatePAR`
+- `DeletePAR`
+- `GetPAR`
+- `ListPARs`
+- `PARAllows`
+- `PARAllowsListing`
+- `ResolvePAR`
+
+### OCIRetentionRules
+
+OCIRetentionRules keep the objects of a bucket from being changed.
+
+- `CreateRetentionRule`
+- `DeleteRetentionRule`
+- `GetRetentionRule`
+- `ListRetentionRules`
+- `UpdateRetentionRule`
 
 ### VersionedBucket
 

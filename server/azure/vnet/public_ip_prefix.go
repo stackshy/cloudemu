@@ -155,11 +155,8 @@ func (h *Handler) patchPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
 	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindPublicIPPrefixes,
-		func() (netdriver.AzurePublicIPPrefix, bool) {
-			return svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-		},
-		func() {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "public IP prefix "+rp.ResourceName+" not found"))
+		func() (netdriver.AzurePublicIPPrefix, error) {
+			return svc.FindAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		azurearm.WriteJSON(w, http.StatusOK, h.publicIPPrefixResponse(r.Context(), stored, rp))
@@ -170,10 +167,9 @@ func (h *Handler) patchPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp
 func (h *Handler) getPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
-	prefix, ok := svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "public IP prefix "+rp.ResourceName+" not found"))
-
+	prefix, err := svc.FindAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

@@ -7,21 +7,11 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // permissionsBoundaryType is the only value AWS reports for a boundary's type.
 const permissionsBoundaryType = "PermissionsBoundaryPolicy"
-
-// permissionsBoundaryManager is the AWS-specific permissions-boundary surface.
-// It's not part of the portable IAM driver, so the handler type-asserts for it.
-type permissionsBoundaryManager interface {
-	PutRolePermissionsBoundary(ctx context.Context, roleName, boundaryARN string) error
-	DeleteRolePermissionsBoundary(ctx context.Context, roleName string) error
-	RolePermissionsBoundary(ctx context.Context, roleName string) (string, error)
-	PutUserPermissionsBoundary(ctx context.Context, userName, boundaryARN string) error
-	DeleteUserPermissionsBoundary(ctx context.Context, userName string) error
-	UserPermissionsBoundary(ctx context.Context, userName string) (string, error)
-}
 
 type permissionsBoundaryXML struct {
 	PermissionsBoundaryType string `xml:"PermissionsBoundaryType"`
@@ -54,8 +44,8 @@ type deleteUserPermissionsBoundaryResponse struct {
 
 // boundaryManager returns the driver's permissions-boundary surface, or nil
 // when the backend does not support boundaries.
-func (h *Handler) boundaryManager() permissionsBoundaryManager {
-	mgr, ok := h.iam.(permissionsBoundaryManager)
+func (h *Handler) boundaryManager() iamdriver.PermissionsBoundaries {
+	mgr, ok := h.iam.(iamdriver.PermissionsBoundaries)
 	if !ok {
 		return nil
 	}

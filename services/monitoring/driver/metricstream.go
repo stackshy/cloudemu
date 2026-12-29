@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // MetricStreamFilter names a metric namespace to include in, or exclude from,
 // a metric stream, optionally narrowed to specific metric names within it. An
@@ -68,4 +71,23 @@ type MetricStreamEntry struct {
 	State          string
 	CreationDate   time.Time
 	LastUpdateDate time.Time
+}
+
+// MetricStreams is an OPTIONAL capability, discovered by type assertion: AWS
+// CloudWatch keeps metric streams.
+type MetricStreams interface {
+	PutMetricStream(ctx context.Context, cfg MetricStreamConfig) (string, error)
+	GetMetricStream(ctx context.Context, name string) (*MetricStreamInfo, error)
+	ListMetricStreams(ctx context.Context) ([]MetricStreamEntry, error)
+	DeleteMetricStream(ctx context.Context, name string) error
+	StartMetricStreams(ctx context.Context, names []string) error
+	StopMetricStreams(ctx context.Context, names []string) error
+}
+
+// MetricStreamTagger is an OPTIONAL capability, discovered by type assertion:
+// it keeps the tags of a metric stream.
+type MetricStreamTagger interface {
+	AddMetricStreamTags(ctx context.Context, name string, tags map[string]string) error
+	RemoveMetricStreamTags(ctx context.Context, name string, keys []string) error
+	MetricStreamTags(ctx context.Context, name string) (map[string]string, error)
 }

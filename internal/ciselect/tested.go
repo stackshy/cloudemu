@@ -1,0 +1,478 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A run that is still open gets a few minutes: the queue lands a commit when its
+// required checks are green, a moment before the run itself ends.
+const (
+	testedPoll = 30 * time.Second
+	testedEnds = 5 * time.Minute
+	testedCall = 30 * time.Second
+)
+
+// The names in ci.yml that this file looks for. releaseStep runs only on a pull
+// request to master whose merge has exactly the files of its head.
+const (
+	changesJob  = "Detect changes"
+	releaseStep = "a release that tests the files of its head"
+	queueBranch = "gh-readonly-queue/development/"
+	development = "development"
+
+	realUserGate  = "Real-user (Docker)"
+	terraformGate = "Contrib (terraform)"
+)
+
+const (
+	pushEvent  = "push"
+	pullEvent  = "pull_request"
+	queueEvent = "merge_group"
+	completed  = "completed"
+	success    = "success"
+	skipped    = "skipped"
+
+	// treeShards is how many Race shards the whole tree takes in ci.yml.
+	treeShards = 10
+)
+
+// fullJobs are the jobs of a run that left nothing out. It also has shards of Race
+// and platforms of Release builds (someOf), whose number is that of ci.yml.
+// TestFullJobs keeps them equal to the jobs of ci.yml.
+func fullJobs() []string {
+	out := []string{
+		changesJob, buildJob, "Docker image", "Engines image", "Checks", compatJob, "Format", "Lint",
+		"Contrib (dockerengine)", "Contrib (realengine)", "Contrib (server)", "Contrib (testcontainers)",
+	}
+
+	for _, leg := range realUserLegs() {
+		out = append(out, "Real-user ("+leg+")", "Real-user image ("+leg+")")
+	}
+
+	for _, leg := range terraformLegs() {
+		out = append(out, "Terraform ("+leg+")")
+	}
+
+	for i := range maxShards {
+		out = append(out, fmt.Sprintf("%s (%d/%d)", testJob, i+1, maxShards))
+	}
+
+	return append(out, releaseGates()...)
+}
+
+// someOf are the matrix jobs a full run has some of.
+func someOf() []string { return []string{raceJob, "Release builds"} }
+
+func releaseGates() []string { return []string{testJob, realUserGate, terraformGate} }
+
+// notInFull are the jobs a full run may skip: they save caches, repeat rows at
+// night or explain a red run.
+func notInFull() []string {
+	return []string{"Go cache", "Real-user nightly", "Missed by the selection"}
+}
+
+// ciRun is a run of ci.yml.
+type ciRun struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"run_number"`
+	SHA        string `json:"head_sha"`
+	Branch     string `json:"head_branch"`
+	Event      string `json:"event"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Repo       *struct {
+		Name string `json:"full_name"`
+	} `json:"head_repository"`
+}
+
+type ciJob struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Steps      []struct {
+		Name       string `json:"name"`
+		Conclusion string `json:"conclusion"`
+	} `json:"steps"`
+}
+
+// history asks GitHub what already ran on a commit of this repository. Whatever
+// is not a clear yes is a no, and then everything runs.
+type history struct {
+	get    api // paths below repos/<owner>/<name>/actions/
+	repo   string
+	sleep  func(time.Duration)
+	waited time.Duration
+}
+
+var (
+	errOtherFiles = errors.New("the files are not those of its head")
+	errStillRuns  = fmt.Errorf("it did not end in %s", testedEnds)
+)
+
+// place is where this run stands.
+type place struct {
+	event, ref, base string
+	head             string                           // the head of the pull request, the commit of a push
+	rev              func(rev string) (string, error) // git rev-parse
+}
+
+// reuse is the answer: outputs that leave jobs out, none to run everything.
+type reuse struct {
+	outputs []string
+	same    bool // a release whose merge has the files of its head
+	why     string
+}
+
+// reportTested answers what a push or a release need not repeat, because a run
+// that left nothing out was green on the same files.
+func reportTested(ctx context.Context, out io.Writer, head string) error {
+	repo := os.Getenv("GITHUB_REPOSITORY")
+	if repo == "" {
+		return errRepo
+	}
+
+	get := ghAPI("repos/" + repo + "/actions/")
+	h := history{repo: repo, sleep: time.Sleep, get: func(ctx context.Context, path string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(ctx, testedCall)
+		defer cancel()
+
+		return get(ctx, path)
+	}}
+
+	r := h.answer(ctx, place{
+		event: os.Getenv("GITHUB_EVENT_NAME"), ref: os.Getenv("GITHUB_REF"), base: os.Getenv("GITHUB_BASE_REF"), head: head,
+		rev: func(rev string) (string, error) {
+			out, err := git(ctx, ".", "rev-parse", "--verify", "--quiet", rev)
+
+			return strings.TrimSpace(out), err
+		},
+	})
+
+	text := "Everything runs here: " + r.why + "."
+	if len(r.outputs) > 0 {
+		text = "Left out here what is already proven: " + r.why + "."
+	}
+
+	fmt.Fprintln(out, text)
+
+	if err := appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), "### Already tested\n\n"+text+"\n"); err != nil {
+		return err
+	}
+
+	lines := append([]string{fmt.Sprintf("same=%t", r.same)}, r.outputs...)
+
+	return appendTo(os.Getenv("GITHUB_OUTPUT"), strings.Join(lines, "\n")+"\n")
+}
+
+// leaveOut is the outputs that skip every job that skips on one, but those of on.
+func leaveOut(on ...string) []string {
+	names := []string{"root", "program", "binary", "release", "compat", "realuser", "image", "image_build", "lint"}
+	out := make([]string, 0, len(names)+len(contribModules()))
+
+	add := func(n string) { out = append(out, fmt.Sprintf("%s=%t", n, slices.Contains(on, n))) }
+
+	for _, n := range names {
+		add(n)
+	}
+
+	for _, m := range contribModules() {
+		add("contrib_" + m)
+	}
+
+	return out
+}
+
+func (h *history) answer(ctx context.Context, p place) reuse {
+	switch {
+	case p.event == pushEvent && p.ref == "refs/heads/"+development:
+		return h.landed(ctx, p.head)
+	case p.event == pullEvent && p.base == "master":
+		return h.release(ctx, p)
+	case p.event == pushEvent && p.ref == "refs/heads/master":
+		return h.released(ctx, p)
+	}
+
+	return reuse{why: "this is no push and no release"}
+}
+
+// landed is a push to development. After a green run of the queue only the jobs
+// that save a cache of development run: Lint, the image builds, one Terraform leg
+// and the module with the embedded Postgres.
+func (h *history) landed(ctx context.Context, commit string) reuse {
+	if ok, why := h.full(ctx, commit, queueEvent); !ok {
+		return reuse{why: why}
+	}
+
+	return reuse{
+		outputs: append(leaveOut("lint", "image_build", "contrib_server", "contrib_terraform"), `terraform_legs=["gcp"]`),
+		why:     "the merge queue ran everything on this commit",
+	}
+}
+
+// release is a pull request to master: the race detector over the whole tree is
+// the one thing no run before it did.
+func (h *history) release(ctx context.Context, p place) reuse {
+	if err := sameTree(p, "HEAD", p.head); err != nil {
+		return reuse{why: err.Error()}
+	}
+
+	if ok, why := h.full(ctx, p.head, queueEvent, pushEvent); !ok {
+		return reuse{same: true, why: why}
+	}
+
+	return reuse{same: true, outputs: leaveOut("program", "lint"), why: "a run of its head left nothing out and was green"}
+}
+
+// released is the merge of a release into master.
+func (h *history) released(ctx context.Context, p place) reuse {
+	commit, err := p.rev(p.head + "^2")
+	if err != nil {
+		return reuse{why: "the commit is no merge of a pull request"}
+	}
+
+	if err := sameTree(p, p.head, commit); err != nil {
+		return reuse{why: err.Error()}
+	}
+
+	if ok, why := h.full(ctx, commit, queueEvent, pushEvent); !ok {
+		return reuse{why: why}
+	}
+
+	if ok, why := h.raced(ctx, commit); !ok {
+		return reuse{why: why}
+	}
+
+	return reuse{outputs: leaveOut("lint"), why: "its head ran everything, and its pull request the whole tree with -race"}
+}
+
+// sameTree is an error unless both commits hold the same files.
+func sameTree(p place, a, b string) error {
+	ta, err := p.rev(a + "^{tree}")
+	if err != nil {
+		return err
+	}
+
+	tb, err := p.rev(b + "^{tree}")
+	if err != nil {
+		return err
+	}
+
+	if ta == "" || ta != tb {
+		return errOtherFiles
+	}
+
+	return nil
+}
+
+// full reports whether a run of one of the events left nothing out on the commit
+// and was green. The newest run of each event counts.
+func (h *history) full(ctx context.Context, commit string, events ...string) (ok bool, why string) {
+	why = "no run of the merge queue on this commit"
+
+	for _, event := range events {
+		id, err := h.newest(ctx, commit, event)
+		if err != nil {
+			return false, fmt.Sprintf("the API does not answer: %v", err)
+		}
+
+		if id == 0 {
+			continue
+		}
+
+		jobs, no := h.green(ctx, id)
+		if no == "" {
+			no = notFull(jobs)
+		}
+
+		if no == "" {
+			return true, ""
+		}
+
+		why = fmt.Sprintf("run %d: %s", id, no)
+	}
+
+	return false, why
+}
+
+// raced reports whether the pull request of a release raced the whole tree on
+// exactly the files of its head.
+func (h *history) raced(ctx context.Context, commit string) (ok bool, why string) {
+	id, err := h.newest(ctx, commit, pullEvent)
+	if err != nil {
+		return false, fmt.Sprintf("the API does not answer: %v", err)
+	}
+
+	if id == 0 {
+		return false, "no run of the pull request of the release"
+	}
+
+	jobs, no := h.green(ctx, id)
+	if no != "" {
+		return false, fmt.Sprintf("run %d: %s", id, no)
+	}
+
+	want := releaseGates()
+	for i := range treeShards {
+		want = append(want, fmt.Sprintf("%s (%d/%d)", raceJob, i+1, treeShards))
+	}
+
+	for _, name := range want {
+		if !passed(jobs, name) {
+			return false, fmt.Sprintf("run %d: %s did not pass", id, name)
+		}
+	}
+
+	if !slices.ContainsFunc(jobs, func(j ciJob) bool { return j.Name == changesJob && j.testsTheHead() }) {
+		return false, fmt.Sprintf("run %d is no release, or tested other files than those of its head", id)
+	}
+
+	return true, ""
+}
+
+// newest returns the newest run of ci.yml for the commit and the event, 0 for
+// none. A run of a fork or of another branch does not count.
+func (h *history) newest(ctx context.Context, commit, event string) (int64, error) {
+	var list struct {
+		Runs []ciRun `json:"workflow_runs"`
+	}
+
+	if err := h.read(ctx, "workflows/ci.yml/runs?per_page=100&event="+event+"&head_sha="+commit, &list); err != nil {
+		return 0, err
+	}
+
+	var newest ciRun
+
+	for _, r := range list.Runs {
+		branch := r.Branch == development
+		if event == queueEvent {
+			branch = strings.HasPrefix(r.Branch, queueBranch)
+		}
+
+		if branch && r.SHA == commit && r.Event == event && r.Repo != nil && r.Repo.Name == h.repo && r.Number > newest.Number {
+			newest = r
+		}
+	}
+
+	return newest.ID, nil
+}
+
+// green returns the jobs of a run that ended green, or why it is not one.
+func (h *history) green(ctx context.Context, id int64) (jobs []ciJob, no string) {
+	conclusion, err := h.ended(ctx, id)
+	if err != nil {
+		return nil, err.Error()
+	}
+
+	if conclusion != success {
+		return nil, "it ended with " + conclusion
+	}
+
+	jobs, err = h.jobs(ctx, id)
+	if err != nil {
+		return nil, fmt.Sprintf("the API does not answer: %v", err)
+	}
+
+	for i := range jobs {
+		if j := &jobs[i]; j.Status != completed || j.Conclusion != success && j.Conclusion != skipped {
+			return nil, fmt.Sprintf("%s ended with %q", j.Name, j.Conclusion)
+		}
+	}
+
+	return jobs, ""
+}
+
+// ended waits for the end of a run and returns its conclusion.
+func (h *history) ended(ctx context.Context, id int64) (string, error) {
+	for {
+		var r ciRun
+		if err := h.read(ctx, fmt.Sprintf("runs/%d", id), &r); err != nil {
+			return "", fmt.Errorf("the API does not answer: %w", err)
+		}
+
+		if r.Status == completed {
+			return r.Conclusion, nil
+		}
+
+		if h.waited >= testedEnds {
+			return "", errStillRuns
+		}
+
+		h.sleep(testedPoll)
+		h.waited += testedPoll
+	}
+}
+
+func (h *history) jobs(ctx context.Context, id int64) ([]ciJob, error) {
+	var out []ciJob
+
+	for page := 1; ; page++ {
+		var list struct {
+			Jobs []ciJob `json:"jobs"`
+		}
+
+		if err := h.read(ctx, fmt.Sprintf("runs/%d/jobs?per_page=%d&page=%d", id, jobsPage, page), &list); err != nil {
+			return nil, err
+		}
+
+		out = append(out, list.Jobs...)
+
+		if len(list.Jobs) < jobsPage {
+			return out, nil
+		}
+	}
+}
+
+// notFull says what a green run left out, "" for nothing.
+func notFull(jobs []ciJob) string {
+	for i := range jobs {
+		base, _, _ := strings.Cut(jobs[i].Name, " (")
+		if jobs[i].Conclusion == skipped && !slices.Contains(notInFull(), base) {
+			return jobs[i].Name + " was left out"
+		}
+	}
+
+	for _, name := range fullJobs() {
+		if !passed(jobs, name) {
+			return name + " did not run"
+		}
+	}
+
+	for _, name := range someOf() {
+		if !slices.ContainsFunc(jobs, func(j ciJob) bool { return strings.HasPrefix(j.Name, name+" (") && j.Conclusion == success }) {
+			return name + " did not run"
+		}
+	}
+
+	return ""
+}
+
+func passed(jobs []ciJob, name string) bool {
+	return slices.ContainsFunc(jobs, func(j ciJob) bool { return j.Name == name && j.Conclusion == success })
+}
+
+func (j *ciJob) testsTheHead() bool {
+	for _, st := range j.Steps {
+		if st.Name == releaseStep {
+			return st.Conclusion == success
+		}
+	}
+
+	return false
+}
+
+func (h *history) read(ctx context.Context, path string, v any) error {
+	b, err := h.get(ctx, path)
+	if err != nil {
+		return err
+	}
+
+	return json.Unmarshal(b, v)
+}

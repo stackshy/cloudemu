@@ -312,6 +312,8 @@ func parGrantsWrite(accessType string) bool {
 // (driver.PARAccessRead or driver.PARAccessWrite) to object.
 // An object-scoped PAR names one object; on the AnyObject types objectName is a
 // prefix, as OCI treats it.
+//
+//cloudemu:nointercept a check on a request ResolvePAR returned
 func (*Mock) PARAllows(par *driver.OCIPreauthenticatedRequest, access, object string) bool {
 	if parScopedToObject(par.AccessType) {
 		if par.ObjectName != object {
@@ -333,6 +335,8 @@ func (*Mock) PARAllows(par *driver.OCIPreauthenticatedRequest, access, object st
 
 // PARAllowsListing reports whether a resolved request lists its bucket: an
 // AnyObject read type created with bucketListingAction ListObjects.
+//
+//cloudemu:nointercept a check on a request ResolvePAR returned
 func (*Mock) PARAllowsListing(par *driver.OCIPreauthenticatedRequest) bool {
 	return !parScopedToObject(par.AccessType) && parGrantsRead(par.AccessType) &&
 		par.BucketListingAction == PARListingListObjects

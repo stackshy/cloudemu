@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 const (
@@ -41,6 +42,15 @@ func tfBinary(t *testing.T) string {
 	return servetest.RequireTool(t, "tofu")
 }
 
+// onTFHalf skips a row of the other half when CLOUDEMU_TF_LEG names half a leg.
+func onTFHalf(t *testing.T, row string) {
+	t.Helper()
+
+	if _, half := rowset.CutHalf(os.Getenv(envTFLeg)); !rowset.InHalf(half, row) {
+		servetest.SkipOtherLeg(t, "the other half with "+row, envTFLeg+"="+os.Getenv(envTFLeg))
+	}
+}
+
 // onTFLeg skips a test of another Terraform leg when CLOUDEMU_TF_LEG names
 // one. Unset runs every leg.
 func onTFLeg(t *testing.T, leg string) {
@@ -61,21 +71,24 @@ func onTFBackend(t *testing.T, b backend) {
 }
 
 // tfLegEnv reads CLOUDEMU_TF_LEG: a leg (aws), or a leg and one backend
-// (aws-serve) when CI splits a leg's rows by backend to keep each job short.
+// (aws-serve), or a half of that (aws-serve-1), when CI splits a leg's rows to
+// keep each job short.
 func tfLegEnv(t *testing.T) (string, backend) {
 	t.Helper()
 
 	leg, b, ok := splitTFLeg(os.Getenv(envTFLeg))
 	if !ok {
-		t.Fatalf("%s=%q: want <leg> or <leg>-<backend> with a backend of %v", envTFLeg, os.Getenv(envTFLeg), allBackends())
+		t.Fatalf("%s=%q: want <leg>, <leg>-<backend> or <leg>-<backend>-<half> with a backend of %v", envTFLeg, os.Getenv(envTFLeg), allBackends())
 	}
 
 	return leg, b
 }
 
-// splitTFLeg splits a CLOUDEMU_TF_LEG value; the backend is empty when the
-// value names only a leg.
+// splitTFLeg splits a CLOUDEMU_TF_LEG value without its half; the backend is
+// empty when the value names only a leg.
 func splitTFLeg(v string) (string, backend, bool) {
+	v, _ = rowset.CutHalf(v)
+
 	leg, b, cut := strings.Cut(v, "-")
 	if !cut {
 		return leg, "", true

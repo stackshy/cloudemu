@@ -29,6 +29,11 @@ var (
 	_ driver.MessageQueue           = (*Mock)(nil)
 	_ driver.QueueURLGetter         = (*Mock)(nil)
 	_ driver.BatchVisibilityChanger = (*Mock)(nil)
+	_ driver.SQSTagger              = (*Mock)(nil)
+	_ driver.SQSAttributeSetter     = (*Mock)(nil)
+	_ driver.DeadLetterSourceLister = (*Mock)(nil)
+	_ driver.SQSPermissions         = (*Mock)(nil)
+	_ driver.MessageMover           = (*Mock)(nil)
 )
 
 const (

@@ -173,6 +173,9 @@ type SinkUpdate struct {
 	SetExclusions      bool
 	UsePartitioned     bool
 	SetUsePartitioned  bool
+	// Unmasked is an update without an updateMask. It sets the destination, the
+	// filter and includeChildren, whatever their Set flags say.
+	Unmasked bool
 	// WriterIdentity, when non-empty, requests a new writer identity:
 	// UniqueWriterIdentity or a custom service account. Empty leaves the stored
 	// identity unchanged.
@@ -305,6 +308,7 @@ type GCPLogging interface {
 	CreateView(ctx context.Context, project, location, bucket string, view *LogView) (*LogView, error)
 	GetView(ctx context.Context, project, location, bucket, name string) (*LogView, error)
 	ListViews(ctx context.Context, project, location, bucket string) ([]LogView, error)
+	// UpdateView changes the fields in mask, or every field when it is empty.
 	UpdateView(ctx context.Context, project, location, bucket, name string, view *LogView, mask []string) (*LogView, error)
 	DeleteView(ctx context.Context, project, location, bucket, name string) error
 }

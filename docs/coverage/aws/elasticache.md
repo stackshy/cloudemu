@@ -41,17 +41,66 @@ AccessControl is an OPTIONAL AWS-only capability, discovered by type assertion, 
 - `ModifyUser`
 - `ModifyUserGroup`
 
+### CacheModifier
+
+CacheModifier is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `ModifyCache`
+
+### CacheRebooter
+
+CacheRebooter is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `RebootCache`
+
+### ElastiCacheParameterGroups
+
+ElastiCacheParameterGroups is an OPTIONAL capability, discovered by type
+
+- `CreateCacheParameterGroup`
+- `DeleteCacheParameterGroup`
+- `DescribeCacheParameterGroups`
+- `DescribeCacheParameters`
+- `ModifyCacheParameterGroup`
+- `ResetCacheParameterGroup`
+
+### ElastiCacheTagger
+
+ElastiCacheTagger is an OPTIONAL capability, discovered by type assertion:
+
+- `AddTags`
+- `ListTags`
+- `RemoveTags`
+
 ### EventLog
 
 EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.
 
 - `DescribeEvents`
 
+### ReplicationGroupDescriptionModifier
+
+ReplicationGroupDescriptionModifier is an OPTIONAL capability, discovered by
+
+- `ModifyReplicationGroupDescription`
+
+### ReplicationGroupParameterGroupModifier
+
+ReplicationGroupParameterGroupModifier is an OPTIONAL capability, discovered
+
+- `ModifyReplicationGroupParameterGroup`
+
 ### ReplicationGroupSettingsChecker
 
 ReplicationGroupSettingsChecker checks a settings change of a replication
 
 - `CheckReplicationGroupSettings`
+
+### ReplicationGroupSettingsModifier
+
+ReplicationGroupSettingsModifier is an OPTIONAL capability, discovered by
+
+- `ModifyReplicationGroupSettings`
 
 ### ReplicationGroups
 

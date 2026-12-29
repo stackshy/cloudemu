@@ -71,8 +71,7 @@ func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp az
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getVNetPeering(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	meta, ok := h.azureMeta()
-	if !ok {
+	if _, ok := h.azureMeta(); !ok {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "virtual network peerings are not supported by this networking driver"))
 
 		return
@@ -84,14 +83,13 @@ func (h *Handler) getVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	p, found := meta.GetAzureVNetPeering(r.Context(), vnet.ID, rp.SubResourceName)
-	if !found {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "virtual network peering "+rp.SubResourceName+" not found"))
-
+	p, err := findChild(r.Context(), h.net, vnet.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureVNetPeering)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toVNetPeeringResponse(p, rp))
+	azurearm.WriteJSON(w, http.StatusOK, toVNetPeeringResponse(*p, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value

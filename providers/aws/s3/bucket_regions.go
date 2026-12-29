@@ -63,3 +63,23 @@ func (m *Mock) checkLocationConstraint(ctx context.Context, constraint string) e
 	return cerrors.NewReasonf(cerrors.InvalidArgument, "IllegalLocationConstraintException",
 		"The %s location constraint is incompatible for the region specific endpoint this request was sent to.", constraint)
 }
+
+var _ driver.BucketHeader = (*Mock)(nil)
+
+// HeadBucket implements driver.BucketHeader. A bucket without a recorded region
+// is in us-east-1, as an empty LocationConstraint is.
+//
+//cloudemu:name ListBuckets
+func (m *Mock) HeadBucket(_ context.Context, bucket string) (*driver.BucketInfo, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.NewReason(cerrors.NotFound, "NoSuchBucket", "The specified bucket does not exist")
+	}
+
+	info := &driver.BucketInfo{Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt}
+	if info.Region == "" {
+		info.Region = globalEndpointRegion
+	}
+
+	return info, nil
+}

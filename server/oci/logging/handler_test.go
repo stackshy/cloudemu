@@ -23,7 +23,7 @@ import (
 )
 
 // The mock must satisfy the handler's OCI-only capability interface.
-var _ ocilogging.Extras = (*logprovider.Mock)(nil)
+var _ logdriver.OCILogging = (*logprovider.Mock)(nil)
 
 const (
 	compartmentA = "ocid1.compartment.oc1..aaaaaaaacompa"

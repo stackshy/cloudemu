@@ -16,6 +16,10 @@ type Repository struct {
 	UpdatedAt  string
 	Tags       map[string]string
 	ImageCount int
+	// Format and Mode are the format and mode of a GCP Artifact Registry
+	// repository, with their defaults; empty on other clouds.
+	Format string
+	Mode   string
 	// Arn is the provider-native resource identifier (AWS ECR ARN). Optional
 	// for providers that do not model ARNs.
 	Arn string
@@ -93,6 +97,11 @@ type ImageManifest struct {
 	// Manifest is the raw manifest document as submitted (AWS ECR PutImage
 	// imageManifest). Preserved so it can be returned by BatchGetImage.
 	Manifest string
+	// RegistryPush is true for a manifest pushed over the registry v2 protocol of
+	// AWS ECR. PutImage then reads the layers and the size from Manifest, takes
+	// MediaType as the Content-Type the client sent, and refuses a manifest that
+	// is malformed or names content the repository doesn't hold.
+	RegistryPush bool
 }
 
 // LayerInfo describes a layer in an image.

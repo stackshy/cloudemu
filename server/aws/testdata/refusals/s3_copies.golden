@@ -1,0 +1,221 @@
+== setup a bucket
+200
+== setup an object
+200
+== setup a versioned bucket
+200
+== setup versioning
+200
+== setup a versioned object
+200
+== head a bucket
+200 -
+
+== head a missing bucket
+404 -
+
+== the location of a bucket
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>
+== the location of a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>
+== the ACL of a bucket
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<AccessControlPolicy xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Owner><ID>cloudemu00000000000000000000000000000000000000000000000000000000</ID><DisplayName>cloudemu</DisplayName></Owner><AccessControlList><Grant><Grantee><ID>cloudemu00000000000000000000000000000000000000000000000000000000</ID><DisplayName>cloudemu</DisplayName></Grantee><Permission>FULL_CONTROL</Permission></Grant></AccessControlList></AccessControlPolicy>
+== the ACL of a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>
+== set the ACL of a bucket
+200 -
+
+== set the ACL of a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>
+== create the bucket again
+200 -
+
+== setup a bucket in another region
+200
+== the location of the bucket in another region
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">eu-west-1</LocationConstraint>
+== head the bucket in another region
+301 -
+
+== create the bucket in another region again
+409 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BucketAlreadyOwnedByYou</Code><Message>bucket &#34;bucket-eu&#34; already exists</Message></Error>
+== complete a missing upload of a missing bucket without parts
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MalformedXML</Code><Message>the CompleteMultipartUpload request must contain at least one part</Message></Error>
+== part 0 with a wrong digest
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== copy an object onto itself
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>This copy request is illegal because it is trying to copy an object to itself without changing the object&#39;s metadata, storage class, website redirect location or encryption attributes.</Message></Error>
+== copy an object onto itself with broken tags
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>This copy request is illegal because it is trying to copy an object to itself without changing the object&#39;s metadata, storage class, website redirect location or encryption attributes.</Message></Error>
+== copy a missing object onto itself
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>This copy request is illegal because it is trying to copy an object to itself without changing the object&#39;s metadata, storage class, website redirect location or encryption attributes.</Message></Error>
+== copy an object of a missing bucket onto itself
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>This copy request is illegal because it is trying to copy an object to itself without changing the object&#39;s metadata, storage class, website redirect location or encryption attributes.</Message></Error>
+== copy an object onto itself with a failed condition
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidRequest</Code><Message>This copy request is illegal because it is trying to copy an object to itself without changing the object&#39;s metadata, storage class, website redirect location or encryption attributes.</Message></Error>
+== copy a missing object onto itself with a storage class
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>source object &#34;none&#34; not found</Message></Error>
+== copy an object onto itself with a new redirect and a missing version
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>source version &#34;none&#34; of &#34;src&#34; not found</Message></Error>
+== copy without a key
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>invalid copy source</Message></Error>
+== copy with broken tags
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The header &#39;x-amz-tagging&#39; shall be encoded as UTF-8 then URLEncoded URL query parameters without tag name duplicates.</Message></Error>
+== copy part 0
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== copy part 10001 from nowhere
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== copy an unreadable part number
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>Part number must be an integer between 1 and 10000, inclusive</Message></Error>
+== copy a part from nowhere
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>invalid copy source</Message></Error>
+== copy a part of a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket &#34;ghost&#34; not found</Message></Error>
+== copy a part of a missing object
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>object &#34;none&#34; not found in bucket &#34;bucket-one&#34;</Message></Error>
+== copy a part of a missing object with a broken range
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>object &#34;none&#34; not found in bucket &#34;bucket-one&#34;</Message></Error>
+== copy a part of a missing version
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>version &#34;none&#34; of &#34;k&#34; not found</Message></Error>
+== copy a part of a missing version of a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchBucket</Code><Message>bucket &#34;ghost&#34; not found</Message></Error>
+== copy a part to a missing upload
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part to a missing bucket
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>bucket &#34;ghost&#34; not found</Message></Error>
+== copy a part, if-match fails
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, if-match fails, with a broken range
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, if-match holds
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part, if-none-match fails
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, any if-none-match fails
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, if-unmodified-since fails
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, if-unmodified-since fails, if-match holds
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part, if-modified-since fails
+412 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>PreconditionFailed</Code><Message>At least one of the preconditions you specified did not hold.</Message></Error>
+== copy a part, an unreadable if-modified-since
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part, range bytes=0-4
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part, range bytes=0-10
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchUpload</Code><Message>upload &#34;none&#34; not found</Message></Error>
+== copy a part, range bytes=0-11
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range bytes=5-1
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range bytes=-5
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range bytes=3-
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range 0-4
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range bytes=a-b
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== copy a part, range bytes=0
+400 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidArgument</Code><Message>The x-amz-copy-source-range value must be of the form bytes=first-last</Message></Error>
+== setup delete the versioned object
+204
+== copy a part of a deleted object
+404 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>the specified version is a delete marker</Message></Error>

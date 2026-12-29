@@ -26,7 +26,7 @@ const (
 // Everyone can read them and nobody lists them as their own.
 // https://cloud.google.com/compute/docs/images/os-details
 func imageProjects() []string {
-	return []string{"debian-cloud", "ubuntu-os-cloud", "cos-cloud", "windows-cloud", "rhel-cloud"}
+	return []string{"debian-cloud", "ubuntu-os-cloud", "cos-cloud", "windows-cloud", "rhel-cloud", "rocky-linux-cloud", "centos-cloud"}
 }
 
 func imageProject(idOrNumber string) *driver.Project {

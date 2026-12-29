@@ -28,7 +28,7 @@ const (
 
 // Compile-time check that the OCI Notifications mock carries the capabilities
 // the handler discovers by type assertion.
-var _ ocinotif.Extras = (*notifprovider.Mock)(nil)
+var _ notifdriver.OCINotifications = (*notifprovider.Mock)(nil)
 
 type fixture struct {
 	t       *testing.T

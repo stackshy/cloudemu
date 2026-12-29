@@ -331,7 +331,7 @@ func TestTriggerSubscriptionRetriesThenDeadLetters(t *testing.T) {
 	h.DeleteManagedSubscription(ctx, sub)
 	h.DeleteManagedTopic(ctx, topic)
 
-	if h.TopicExists(ctx, topic) {
+	if h.CheckTopic(ctx, topic) == nil {
 		t.Fatal("managed topic still exists")
 	}
 }

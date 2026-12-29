@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	driver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -451,9 +452,9 @@ func configOp(f func(*Handler, http.ResponseWriter, *http.Request, string, strin
 // notificationOp runs a ?notification operation on a driver that supports
 // bucket notifications, and answers 501 otherwise. A nil f is the 405 for a
 // method the sub-resource does not serve.
-func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string, bucketNotifier)) opHandler {
+func notificationOp(f func(*Handler, http.ResponseWriter, *http.Request, string, driver.BucketNotifications)) opHandler {
 	return func(h *Handler, w http.ResponseWriter, r *http.Request, a *opArgs) {
-		notifier, ok := h.bucket.(bucketNotifier)
+		notifier, ok := h.bucket.(driver.BucketNotifications)
 		if !ok {
 			writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
 			return
