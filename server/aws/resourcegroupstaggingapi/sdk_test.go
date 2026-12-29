@@ -449,3 +449,51 @@ func tagsToMap(tags []rgtatypes.Tag) map[string]string {
 	}
 	return out
 }
+
+// TestSDKTagResourcesRefusedTags: a tag that EC2 refuses fails the resource with
+// the message about the tag, not one about the ARN.
+func TestSDKTagResourcesRefusedTags(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewAWS()
+
+	vpc, err := cloud.VPC.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+
+	insts, err := cloud.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t3.micro"}, 1)
+	require.NoError(t, err)
+
+	full := map[string]string{}
+	for i := range 50 {
+		full["k"+strconv.Itoa(i)] = "v"
+	}
+
+	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	client := newRGTAClient(t, ts.URL)
+
+	for _, arn := range []string{
+		"arn:aws:ec2:us-east-1:123456789012:instance/" + insts[0].ID,
+		"arn:aws:ec2:us-east-1:123456789012:vpc/" + vpc.ID,
+	} {
+		out, err := client.TagResources(ctx, &rgta.TagResourcesInput{ResourceARNList: []string{arn}, Tags: full})
+		require.NoError(t, err)
+		require.Empty(t, out.FailedResourcesMap)
+
+		for _, tc := range []struct{ key, value, want string }{
+			{"aws:x", "v", "The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:"},
+			{strings.Repeat("k", 129), "v", "Tag key exceeds the maximum length of 128 characters"},
+			{"k", strings.Repeat("v", 257), "Tag value exceeds the maximum length of 256 characters"},
+			{"one-more", "v", "The maximum number of tags per resource is 50"},
+		} {
+			out, err := client.TagResources(ctx, &rgta.TagResourcesInput{
+				ResourceARNList: []string{arn}, Tags: map[string]string{tc.key: tc.value},
+			})
+			require.NoError(t, err)
+
+			failed := out.FailedResourcesMap[arn]
+			assert.Equal(t, rgtatypes.ErrorCodeInvalidParameterException, failed.ErrorCode, tc.want)
+			assert.Equal(t, tc.want, aws.ToString(failed.ErrorMessage))
+		}
+	}
+}

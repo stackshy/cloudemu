@@ -367,18 +367,10 @@ func customerGatewayConfiguration(v *netdriver.VPNConnection) string {
 		b.WriteString(`<transit_gateway_id>` + v.TransitGatewayID + `</transit_gateway_id>`)
 	}
 
-	b.WriteString(`<vpn_connection_type>` + orDefault(v.Type, "ipsec.1") + `</vpn_connection_type>`)
+	b.WriteString(`<vpn_connection_type>` + v.Type + `</vpn_connection_type>`)
 	b.WriteString(`</vpn_connection>`)
 
 	return b.String()
-}
-
-func orDefault(v, def string) string {
-	if v == "" {
-		return def
-	}
-
-	return v
 }
 
 func writeVPNErr(w http.ResponseWriter, err error) {

@@ -116,7 +116,19 @@ func (m *Mock) PutUpload(_ context.Context, token string, code []byte) error {
 
 // TakeUpload implements driver.SourceUploads.
 func (m *Mock) TakeUpload(_ context.Context, token string) ([]byte, error) {
-	code := m.uploads.take(token)
+	code := m.uploads.take(token).Bytes()
+	if len(code) == 0 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "unknown or already-consumed sourceUploadUrl")
+	}
 
-	return code.Bytes(), nil
+	return code, nil
+}
+
+// checkArchive refuses a deploy from an empty sourceArchiveUrl object.
+func checkArchive(cfg *driver.FunctionConfig) error {
+	if cfg.SourceArchiveURL == "" || len(cfg.Code) > 0 {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "sourceArchiveUrl %q resolves to an empty object", cfg.SourceArchiveURL)
 }

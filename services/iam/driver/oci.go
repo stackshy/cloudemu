@@ -203,3 +203,59 @@ type OCIAccessRequest struct {
 	// CompartmentID is the compartment the target resource lives in.
 	CompartmentID string
 }
+
+// OCICompartmentReader reads one compartment. The server asks it for the
+// compartment a create or a move names.
+type OCICompartmentReader interface {
+	GetCompartment(ctx context.Context, id string) (*OCICompartmentInfo, error)
+}
+
+// OCICompartments is the compartment tree, the resource container of OCI.
+type OCICompartments interface {
+	OCICompartmentReader
+	OCICompartmentFinder
+	CreateCompartment(ctx context.Context, spec OCICompartmentSpec) (*OCICompartmentInfo, error)
+	UpdateCompartment(ctx context.Context, id string, upd OCIUpdate) (*OCICompartmentInfo, error)
+	DeleteCompartment(ctx context.Context, id string) (*OCICompartmentInfo, error)
+}
+
+// OCIIdentity is the users and groups of OCI, which have OCIDs and a compartment.
+// A group membership is a resource of its own.
+type OCIIdentity interface {
+	CreateOCIUser(ctx context.Context, spec OCIPrincipalSpec) (*OCIPrincipalInfo, error)
+	GetOCIUser(ctx context.Context, id string) (*OCIPrincipalInfo, error)
+	ListOCIUsers(ctx context.Context, compartmentID string) ([]OCIPrincipalInfo, error)
+	UpdateOCIUser(ctx context.Context, id string, upd OCIUpdate) (*OCIPrincipalInfo, error)
+	DeleteOCIUser(ctx context.Context, id string) error
+	CreateOCIGroup(ctx context.Context, spec OCIPrincipalSpec) (*OCIPrincipalInfo, error)
+	GetOCIGroup(ctx context.Context, id string) (*OCIPrincipalInfo, error)
+	ListOCIGroups(ctx context.Context, compartmentID string) ([]OCIPrincipalInfo, error)
+	UpdateOCIGroup(ctx context.Context, id string, upd OCIUpdate) (*OCIPrincipalInfo, error)
+	DeleteOCIGroup(ctx context.Context, id string) error
+	CreateOCIGroupMembership(ctx context.Context, userID, groupID string) (*OCIMembershipInfo, error)
+	GetOCIGroupMembership(ctx context.Context, id string) (*OCIMembershipInfo, error)
+	// ListOCIGroupMemberships filters by compartment, and further by userID or
+	// groupID when either is non-empty.
+	ListOCIGroupMemberships(ctx context.Context, compartmentID, userID, groupID string) ([]OCIMembershipInfo, error)
+	DeleteOCIGroupMembership(ctx context.Context, id string) error
+}
+
+// OCIDynamicGroups are groups whose members a matching rule selects. The rule is
+// stored as given and never evaluated.
+type OCIDynamicGroups interface {
+	CreateOCIDynamicGroup(ctx context.Context, spec OCIDynamicGroupSpec) (*OCIDynamicGroupInfo, error)
+	GetOCIDynamicGroup(ctx context.Context, id string) (*OCIDynamicGroupInfo, error)
+	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]OCIDynamicGroupInfo, error)
+	UpdateOCIDynamicGroup(ctx context.Context, id string, upd OCIDynamicGroupUpdate) (*OCIDynamicGroupInfo, error)
+	DeleteOCIDynamicGroup(ctx context.Context, id string) error
+}
+
+// OCIStatementPolicies are policies written as statements for a compartment
+// subtree, not as the JSON documents of the portable policy operations.
+type OCIStatementPolicies interface {
+	CreateStatementPolicy(ctx context.Context, spec *OCIPolicySpec) (*OCIStatementPolicyInfo, error)
+	GetStatementPolicy(ctx context.Context, id string) (*OCIStatementPolicyInfo, error)
+	ListStatementPolicies(ctx context.Context, compartmentID string) ([]OCIStatementPolicyInfo, error)
+	UpdateStatementPolicy(ctx context.Context, id string, upd OCIPolicyUpdate) (*OCIStatementPolicyInfo, error)
+	DeleteStatementPolicy(ctx context.Context, id string) error
+}

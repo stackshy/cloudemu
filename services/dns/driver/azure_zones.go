@@ -18,6 +18,11 @@ type AzureZones interface {
 	// CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which
 	// live as long as the zone.
 	CheckRecordSetDelete(name, recordType string) error
+	// UpsertRecordAtomic creates or updates a record set in one step. An
+	// ifNoneMatch of "*" only creates, and an ifMatch only updates the record set
+	// whose ETag it is; both refuse with Aborted. Created tells a new record set.
+	UpsertRecordAtomic(ctx context.Context, cfg RecordConfig, ifMatch, ifNoneMatch string) (
+		info *RecordInfo, created bool, err error)
 	// DeleteRecordAtomic deletes a record set whose ETag is ifMatch.
 	DeleteRecordAtomic(ctx context.Context, zoneID, name, recordType, ifMatch string) error
 }

@@ -37,6 +37,62 @@ FinalSnapshotClusters is FinalSnapshotInstances for clusters.
 
 - `DeleteClusterWithSnapshot`
 
+### RedshiftCredentials
+
+RedshiftCredentials is an OPTIONAL capability, discovered by type assertion:
+
+- `GetClusterCredentials`
+
+### RedshiftEventSubscriptions
+
+RedshiftEventSubscriptions is an OPTIONAL capability, discovered by type
+
+- `CreateEventSubscription`
+- `DeleteEventSubscription`
+- `DescribeEventSubscriptions`
+- `ModifyEventSubscription`
+
+### RedshiftGroups
+
+RedshiftGroups is an OPTIONAL capability, discovered by type assertion: the
+
+- `CreateClusterParameterGroup`
+- `CreateClusterSubnetGroup`
+- `DeleteClusterParameterGroup`
+- `DeleteClusterSubnetGroup`
+- `DescribeClusterParameterGroups`
+- `DescribeClusterParameters`
+- `DescribeClusterSubnetGroups`
+- `ModifyClusterParameterGroup`
+- `ResetClusterParameterGroup`
+
+### RedshiftIAMRoles
+
+RedshiftIAMRoles is an OPTIONAL capability, discovered by type assertion: it
+
+- `ModifyClusterIamRoles`
+
+### RedshiftPauser
+
+RedshiftPauser is an OPTIONAL capability, discovered by type assertion: it
+
+- `PauseCluster`
+- `ResumeCluster`
+
+### RedshiftSnapshotModifier
+
+RedshiftSnapshotModifier is an OPTIONAL capability, discovered by type
+
+- `ModifyClusterSnapshot`
+
+### RedshiftTagger
+
+RedshiftTagger is an OPTIONAL capability, discovered by type assertion: the
+
+- `CreateTags`
+- `DeleteTags`
+- `DescribeTags`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

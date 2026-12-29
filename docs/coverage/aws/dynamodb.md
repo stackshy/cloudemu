@@ -34,6 +34,12 @@ This page lists what CloudEmu can do for DynamoDB on AWS. In Go, it is the inter
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### AttributeDefinitionSyncer
+
+AttributeDefinitionSyncer is an OPTIONAL capability, discovered by type
+
+- `SyncAttributeDefinitions`
+
 ### Backuper
 
 Backuper is an OPTIONAL capability, discovered by type assertion (like the
@@ -44,6 +50,15 @@ Backuper is an OPTIONAL capability, discovered by type assertion (like the
 - `ListBackups`: ListBackups returns every backup, or only those of tableName when it is
 - `RestoreTableFromBackup`: RestoreTableFromBackup creates targetTable from the backup's schema and
 - `RestoreTableToPointInTime`: RestoreTableToPointInTime creates targetTable from sourceTable. The
+
+### ConditionalWriter
+
+ConditionalWriter is an OPTIONAL capability, discovered by type assertion:
+
+- `DeleteItemConditional`
+- `PutItemConditional`
+- `TransactWrite`
+- `UpdateItemConditional`
 
 ### ContributorInsighter
 
@@ -71,11 +86,44 @@ KinesisStreamer is an OPTIONAL capability, discovered by type assertion (like
 - `EnableKinesisStreamingDestination`: EnableKinesisStreamingDestination attaches streamArn to the table (or
 - `UpdateKinesisStreamingDestination`: UpdateKinesisStreamingDestination changes the precision of the table's
 
+### PITRController
+
+PITRController is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `GetPITR`
+- `SetPITR`
+
+### PITRWindower
+
+PITRWindower is an OPTIONAL capability, discovered by type assertion: the
+
+- `PITRWindow`
+
+### ShardPositioner
+
+ShardPositioner is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `FindShardPosition`
+
 ### StreamFinder
 
 StreamFinder is an OPTIONAL capability, discovered by type assertion: AWS
 
 - `FindStream`: FindStream returns the table whose enabled stream has the ARN.
+
+### TableBatcher
+
+TableBatcher is an OPTIONAL capability, discovered by type assertion: the
+
+- `BatchGetTables`: BatchGetTables returns the items found in each table.
+- `BatchWriteTables`: BatchWriteTables applies the entries of each table. Every entry is checked
+- `TransactGet`: TransactGet returns one item per read, in order: nil when the read is nil
+
+### TableSettingsUpdater
+
+TableSettingsUpdater is an OPTIONAL capability, discovered by type assertion:
+
+- `UpdateTableSettings`
 
 ### TableValidator
 
@@ -83,6 +131,12 @@ TableValidator is an OPTIONAL capability, discovered by type assertion: the
 
 - `ValidateTable`: ValidateTable checks a CreateTable request.
 - `ValidateTableUpdate`: ValidateTableUpdate checks an UpdateTable request against the table.
+
+### ThroughputUpdater
+
+ThroughputUpdater is an OPTIONAL capability, discovered by type assertion:
+
+- `UpdateThroughput`
 
 ## Not in scope
 

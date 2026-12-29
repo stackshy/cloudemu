@@ -216,6 +216,21 @@ func (a *API) DeleteVpcEndpoint(ctx context.Context, id string) (*driver.VpcEndp
 		func(ctx context.Context) (*driver.VpcEndpoint, error) { return a.Mock.DeleteVpcEndpoint(ctx, id) })
 }
 
+func (a *API) EffectiveLifecyclePolicies(ctx context.Context, resources []driver.LifecycleResource) ([]driver.EffectiveLifecyclePolicy, []driver.EffectiveLifecyclePolicyError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.EffectiveLifecyclePolicies(ctx, resources)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "aoss", Native: a.native, Operation: "BatchGetEffectiveLifecyclePolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"resources": resources} },
+		func(ctx context.Context) ([]driver.EffectiveLifecyclePolicy, []driver.EffectiveLifecyclePolicyError, error) {
+			return a.Mock.EffectiveLifecyclePolicies(ctx, resources)
+		})
+}
+
 func (a *API) GetAccessPolicy(ctx context.Context, policyType string, name string) (*driver.Policy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

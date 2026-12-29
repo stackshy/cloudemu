@@ -39,6 +39,21 @@ func (a *API) BatchGetItems(ctx context.Context, table string, keys []map[string
 		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.BatchGetItems(ctx, table, keys) })
 }
 
+func (a *API) BatchGetTables(ctx context.Context, tables map[string]driver.BatchGet) (map[string][]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BatchGetTables(ctx, tables)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchGetItems", CanFail: true},
+		func() map[string]any { return map[string]any{"tables": tables} },
+		func(ctx context.Context) (map[string][]map[string]any, error) {
+			return a.Mock.BatchGetTables(ctx, tables)
+		})
+}
+
 func (a *API) BatchPutItems(ctx context.Context, table string, items []map[string]any) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -50,6 +65,19 @@ func (a *API) BatchPutItems(ctx context.Context, table string, items []map[strin
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchPutItems", CanFail: true},
 		func() map[string]any { return map[string]any{"table": table, "items": items} },
 		func(ctx context.Context) error { return a.Mock.BatchPutItems(ctx, table, items) })
+}
+
+func (a *API) BatchWriteTables(ctx context.Context, tables map[string][]driver.BatchWrite) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BatchWriteTables(ctx, tables)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchWriteTables", CanFail: true},
+		func() map[string]any { return map[string]any{"tables": tables} },
+		func(ctx context.Context) error { return a.Mock.BatchWriteTables(ctx, tables) })
 }
 
 func (a *API) CreateBackup(ctx context.Context, table string, backupName string) (driver.BackupInfo, error) {
@@ -304,6 +332,19 @@ func (a *API) EnableKinesisStreamingDestination(ctx context.Context, table strin
 		func(ctx context.Context) (driver.KinesisDestination, error) {
 			return a.Mock.EnableKinesisStreamingDestination(ctx, table, streamArn, precision)
 		})
+}
+
+func (a *API) FindShardPosition(ctx context.Context, req *driver.ShardIteratorRequest) (driver.ShardPosition, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindShardPosition(ctx, req)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FindStream", CanFail: true},
+		func() map[string]any { return map[string]any{"req": req} },
+		func(ctx context.Context) (driver.ShardPosition, error) { return a.Mock.FindShardPosition(ctx, req) })
 }
 
 func (a *API) FindStream(ctx context.Context, streamArn string) (*driver.TableConfig, error) {
@@ -576,6 +617,19 @@ func (a *API) TagResource(ctx context.Context, table string, tags map[string]str
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "TagResource", CanFail: true},
 		func() map[string]any { return map[string]any{"table": table, "tags": tags} },
 		func(ctx context.Context) error { return a.Mock.TagResource(ctx, table, tags) })
+}
+
+func (a *API) TransactGet(ctx context.Context, reads []*driver.TransactGet) ([]map[string]any, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.TransactGet(ctx, reads)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetItem", CanFail: true},
+		func() map[string]any { return map[string]any{"reads": reads} },
+		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.TransactGet(ctx, reads) })
 }
 
 func (a *API) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {

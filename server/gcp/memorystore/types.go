@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -13,10 +12,7 @@ import (
 const (
 	defaultRedisPort    = 6379
 	defaultRedisVersion = "REDIS_6_X"
-	defaultTier         = "BASIC"
 	tierStandardHA      = "STANDARD_HA"
-	defaultConnectMode  = "DIRECT_PEERING"
-	defaultNetwork      = "default"
 	defaultZoneSuffix   = "-a"
 	defaultMemorySizeGb = 1
 	// readReplicasEnabled is the readReplicasMode that makes Memorystore expose a
@@ -94,24 +90,6 @@ func resolveLocation(fallback string, tags map[string]string) string {
 	return fallback
 }
 
-// instanceInScope reports whether an instance addressed by a project- and
-// location-qualified name actually lives in that project and location. Real
-// Memorystore names are unique per (project, location); the shared cache store is
-// keyed on the bare instance id, so a Get/Patch/Delete for the right id but the
-// wrong location or project must not resolve. An instance created through the
-// Go API has no tag or scope and is treated as in-scope.
-func instanceInScope(info *cachedriver.CacheInfo, project, location string) bool {
-	if loc := info.Tags[locationTag]; loc != "" && loc != location {
-		return false
-	}
-
-	if p := info.Scope.Project; p != "" && p != project {
-		return false
-	}
-
-	return true
-}
-
 // shortInstanceID recovers the driver's map key (the short instance id) from a
 // CacheInfo.Name. The Memorystore driver stamps info.Name as
 // "projects/{p}/instances/{id}" (its own resource id, without a location
@@ -152,23 +130,18 @@ func hostAndPort(endpoint string) (string, int64) {
 func toInstanceJSON(project, location, instanceID string, info *cachedriver.CacheInfo) instanceJSON {
 	host, port := hostAndPort(info.Endpoint)
 
-	tier := defaultTier
-	if info.NodeType != "" {
-		tier = info.NodeType
-	}
-
 	// The instance's true location is authoritative for the resource name and zone
 	// (the request path may be a wildcard, or a scoping check that has already
 	// passed). An instance without the tag falls back to the request location.
 	location = resolveLocation(location, info.Tags)
 	zone := zoneForLocation(location, info.Tags[locationIDTag])
-	standby := alternativeZone(location, zone, tier, info.Tags)
+	standby := alternativeZone(location, zone, info.NodeType, info.Tags)
 	spec := storedSpec(info)
 
 	inst := instanceJSON{
 		Name:               instanceResourceName(project, location, instanceID),
 		DisplayName:        info.Tags[displayNameTag],
-		Tier:               tier,
+		Tier:               info.NodeType,
 		MemorySizeGb:       int64(spec.MemorySizeGB),
 		RedisVersion:       redisVersion(info),
 		State:              stateOrReady(info.Status),
@@ -180,8 +153,8 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		AlternativeZone:    standby,
 		CurrentLocationID:  currentZone(zone, standby, info),
 		ReservedIPRng:      info.Tags[reservedIPTag],
-		AuthorizedNetwork:  authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
-		ConnectMode:        connectModeOrDefault(info.Tags[connectModeTag]),
+		AuthorizedNetwork:  networkName(project, info.AuthorizedNetwork),
+		ConnectMode:        info.ConnectMode,
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
@@ -236,29 +209,14 @@ func currentZone(zone, standby string, info *cachedriver.CacheInfo) string {
 	return zone
 }
 
-// authorizedNetworkOrDefault normalizes the instance's authorized VPC network to
-// the full projects/{p}/global/networks/{n} form real Memorystore returns,
-// defaulting to the "default" network when unspecified.
-func authorizedNetworkOrDefault(project, network string) string {
-	if network == "" {
-		network = defaultNetwork
-	}
-
+// networkName normalizes the instance's authorized VPC network to the full
+// projects/{p}/global/networks/{n} form real Memorystore returns.
+func networkName(project, network string) string {
 	if strings.Contains(network, "/") {
 		return network
 	}
 
 	return "projects/" + project + "/global/networks/" + network
-}
-
-// connectModeOrDefault defaults the connect mode to DIRECT_PEERING, as real
-// Memorystore does when the field is omitted at create time.
-func connectModeOrDefault(mode string) string {
-	if mode == "" {
-		return defaultConnectMode
-	}
-
-	return mode
 }
 
 // persistenceIAMIdentity returns the output-only service-account identity
@@ -289,8 +247,8 @@ func readReplicaHost(host string) string {
 const (
 	displayNameTag        = "cloudemu:gcpDisplayName"
 	reservedIPTag         = "cloudemu:gcpReservedIpRange"
-	authorizedNetworkTag  = "cloudemu:gcpAuthorizedNetwork"
-	connectModeTag        = "cloudemu:gcpConnectMode"
+	authorizedNetworkTag  = cachedriver.RedisNetworkTag
+	connectModeTag        = cachedriver.RedisConnectModeTag
 	locationIDTag         = "cloudemu:gcpLocationId"
 	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
 	transitEncryptionTag  = "cloudemu:gcpTransitEncryptionMode"
@@ -523,15 +481,9 @@ func stateOrReady(status string) string {
 	return status
 }
 
-// lookup fetches the addressed instance, answering a miss in this project and
-// location with the full resource name.
+// lookup fetches the addressed instance.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
-		writeInstanceNotFound(w, *rt)
-		return nil, false
-	}
-
+	info, err := h.cache.GetCache(r.Context(), rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return nil, false

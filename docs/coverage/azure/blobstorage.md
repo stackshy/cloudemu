@@ -60,6 +60,14 @@ AccountServiceSettings is an OPTIONAL Azure-specific capability, discovered
 - `DeleteAccountSetting`: DeleteAccountSetting removes the document and reports whether it existed.
 - `SetAccountSetting`: SetAccountSetting replaces the account's kind document and stamps its
 
+### AzureAccountAttributes
+
+AzureAccountAttributes keeps the settings of the storage accounts. Only the
+
+- `BucketAttributes`
+- `SetBucketAttributes`: SetBucketAttributes replaces the attributes of an account.
+- `UpdateBucketAttributes`: UpdateBucketAttributes applies fn to the stored attributes in one step, so
+
 ### AzureAppendConditions
 
 AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered

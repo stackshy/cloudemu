@@ -44,6 +44,17 @@ func (m *Mock) GetAzureApplicationSecurityGroup(
 	return cloneASG(asg), true
 }
 
+// FindAzureApplicationSecurityGroup returns the security group identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureApplicationSecurityGroup
+func (m *Mock) FindAzureApplicationSecurityGroup(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureApplicationSecurityGroup, error) {
+	v, ok := m.GetAzureApplicationSecurityGroup(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "application security group", name)
+}
+
 // DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it existed.
 //
 //cloudemu:operation arm

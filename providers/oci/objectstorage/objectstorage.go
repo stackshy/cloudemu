@@ -226,6 +226,8 @@ func namespaceFor(tenancyOCID string) string {
 }
 
 // Namespace returns the tenancy's Object Storage namespace.
+//
+//cloudemu:nointercept the server compares it with the path of every request
 func (m *Mock) Namespace() string { return m.namespace }
 
 // CheckNamespace implements driver.OCINamespaceChecker. OCI answers a foreign
@@ -244,6 +246,8 @@ func (m *Mock) Region() string { return m.opts.OCIRegion() }
 // Scope returns the compartment a bucket was created in. It is an OPTIONAL
 // capability, discovered by type assertion: the portable Bucket driver has no
 // compartment parameter, so OCI scoping is exposed alongside it.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Scope(bucket string) scope.Scope {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

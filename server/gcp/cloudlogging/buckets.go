@@ -271,13 +271,13 @@ func serveViews(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		patch: func() {
 			var body logViewJSON
 			if gcprest.DecodeJSON(w, r, &body) {
-				mask := r.URL.Query().Get("updateMask")
-				if mask == "" {
-					mask = "filter,description"
+				var mask []string
+				if raw := r.URL.Query().Get("updateMask"); raw != "" {
+					mask = strings.Split(raw, ",")
 				}
 
 				v, err := gcp.UpdateView(r.Context(), rt.parent, rt.location, bucket, id,
-					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, strings.Split(mask, ","))
+					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, mask)
 				respond(w, v, err, convert)
 			}
 		},

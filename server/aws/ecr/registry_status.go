@@ -1,25 +1,11 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// registryStatusManager is the AWS-specific read-only status surface:
-// replication status, batched scanning configuration and pull-through rule
-// validation.
-type registryStatusManager interface {
-	DescribeImageReplicationStatus(
-		ctx context.Context, repository, reference string,
-	) (statuses []crdriver.ImageReplicationStatus, digest string, err error)
-	BatchGetRepositoryScanningConfiguration(
-		ctx context.Context, names []string,
-	) ([]crdriver.RepositoryScanningConfiguration, []crdriver.RepositoryScanningConfigurationFailure, error)
-	ValidatePullThroughCacheRule(ctx context.Context, prefix string) (crdriver.PullThroughCacheRuleValidation, error)
-}
 
 func (h *Handler) routeRegistryStatus(w http.ResponseWriter, r *http.Request, op string) bool {
 	switch op {
@@ -37,7 +23,7 @@ func (h *Handler) routeRegistryStatus(w http.ResponseWriter, r *http.Request, op
 }
 
 func (h *Handler) describeImageReplicationStatus(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryStatusManager](h, w, "image replication status not supported")
+	mgr, ok := assertMgr[crdriver.RegistryStatus](h, w, "image replication status not supported")
 	if !ok {
 		return
 	}
@@ -70,7 +56,7 @@ func (h *Handler) describeImageReplicationStatus(w http.ResponseWriter, r *http.
 }
 
 func (h *Handler) batchGetRepositoryScanningConfiguration(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryStatusManager](h, w, "repository scanning configuration not supported")
+	mgr, ok := assertMgr[crdriver.RegistryStatus](h, w, "repository scanning configuration not supported")
 	if !ok {
 		return
 	}
@@ -116,7 +102,7 @@ func (h *Handler) batchGetRepositoryScanningConfiguration(w http.ResponseWriter,
 }
 
 func (h *Handler) validatePullThroughCacheRule(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryStatusManager](h, w, "pull through cache rule validation not supported")
+	mgr, ok := assertMgr[crdriver.RegistryStatus](h, w, "pull through cache rule validation not supported")
 	if !ok {
 		return
 	}

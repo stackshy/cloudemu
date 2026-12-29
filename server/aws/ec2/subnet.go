@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -93,14 +92,8 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "SubnetId")
 
-	subnets, err := h.vpc.DescribeSubnets(r.Context(), ids)
+	subnets, err := describeNetwork(h, r, ids, h.vpc.DescribeSubnets, netdriver.FilteredDescriber.DescribeSubnetsFiltered)
 	if err != nil {
-		writeSubnetErr(w, err)
-		return
-	}
-
-	filters := awsquery.Filters(r.Form)
-	if err := validateSubnetFilters(filters); err != nil {
 		writeSubnetErr(w, err)
 		return
 	}
@@ -109,7 +102,7 @@ func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 	toXML := func(s *netdriver.SubnetInfo) subnetXML { return h.toSubnetXML(s, region) }
 
 	page, next := pageNetworkingXML(
-		filterXML(subnets, filters, subnetMatchesFilters, toXML), r,
+		mapXML(subnets, toXML), r,
 		func(s subnetXML) string { return s.SubnetID })
 
 	awsquery.WriteXMLResponse(w, describeSubnetsResponseXML{
@@ -148,19 +141,14 @@ func (h *Handler) modifySubnetAttribute(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) toSubnetXML(s *netdriver.SubnetInfo, region string) subnetXML {
-	state := s.State
-	if state == "" {
-		state = stateAvailable
-	}
-
 	x := subnetXML{
 		SubnetID:            s.ID,
-		State:               state,
+		State:               s.State,
 		VpcID:               s.VPCID,
 		CidrBlock:           s.CIDRBlock,
 		AvailableIPCount:    s.AvailableIPAddressCount,
 		AvailabilityZone:    s.AvailabilityZone,
-		AvailabilityZoneID:  zoneIDFor(s.AvailabilityZone),
+		AvailabilityZoneID:  idgen.AWSZoneID(s.AvailabilityZone),
 		DefaultForAz:        s.IsDefault,
 		MapPublicIPOnLaunch: s.MapPublicIPOnLaunch,
 		OwnerID:             h.accountID,
@@ -172,71 +160,6 @@ func (h *Handler) toSubnetXML(s *netdriver.SubnetInfo, region string) subnetXML 
 	}
 
 	return x
-}
-
-// zoneIDFor maps an availability-zone name to its zone id (us-east-1a ->
-// us-east-1-az1), matching DescribeAvailabilityZones. Returns "" for an unset
-// or unrecognized zone rather than inventing an id.
-func zoneIDFor(zone string) string {
-	if zone == "" {
-		return ""
-	}
-
-	last := zone[len(zone)-1]
-	if last < 'a' || last > 'z' {
-		return ""
-	}
-
-	return zone[:len(zone)-1] + "-az" + string(rune('1'+(last-'a')))
-}
-
-// validateSubnetFilters rejects filter names DescribeSubnets does not model, so
-// a data-source lookup is never silently told a subnet is absent.
-func validateSubnetFilters(filters []awsquery.Filter) error {
-	var probe netdriver.SubnetInfo
-
-	for _, f := range filters {
-		if _, known := subnetFilterMatch(&probe, f); !known {
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func subnetMatchesFilters(s *netdriver.SubnetInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if matched, _ := subnetFilterMatch(s, f); !matched {
-			return false
-		}
-	}
-
-	return true
-}
-
-// subnetFilterMatch reports whether s satisfies filter f and whether f is a
-// filter DescribeSubnets recognizes.
-func subnetFilterMatch(s *netdriver.SubnetInfo, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case filterSubnetID:
-		return ec2filter.Match(f.Values, s.ID), true
-	case filterVPCID:
-		return ec2filter.Match(f.Values, s.VPCID), true
-	case filterCIDR, filterCIDRBlock, "cidrBlock":
-		return ec2filter.Match(f.Values, s.CIDRBlock), true
-	case "availability-zone", "availabilityZone":
-		return ec2filter.Match(f.Values, s.AvailabilityZone), true
-	case "availability-zone-id":
-		return ec2filter.Match(f.Values, zoneIDFor(s.AvailabilityZone)), true
-	case filterState:
-		return ec2filter.Match(f.Values, nonEmpty(s.State, stateAvailable)), true
-	case "default-for-az", "defaultForAz":
-		return ec2filter.Match(f.Values, boolFilterValue(s.IsDefault)), true
-	case "map-public-ip-on-launch":
-		return ec2filter.Match(f.Values, boolFilterValue(s.MapPublicIPOnLaunch)), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, s.Tags)
-	}
 }
 
 func writeSubnetErr(w http.ResponseWriter, err error) {

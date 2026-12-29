@@ -365,26 +365,26 @@ func TestSearchCappedAt500(t *testing.T) {
 	}
 }
 
-type listCounter struct {
-	*cwprovider.Mock
-	lists int
-}
+// listCounter is a metric source of another namespace: a listing of all metrics
+// reads it once, and reading a metric of W/App does not.
+type listCounter struct{ lists int }
 
-func (l *listCounter) ListMetricsActive(ctx context.Context, within time.Duration) ([]mondriver.MetricIdentifier, error) {
+func (l *listCounter) Metrics(context.Context) []cwprovider.SourceMetric {
 	l.lists++
 
-	return l.Mock.ListMetricsActive(ctx, within)
+	return nil
 }
 
 // TestSearchListsMetricsOncePerRequest checks that several SEARCH expressions
 // in one request share one metric listing.
 func TestSearchListsMetricsOncePerRequest(t *testing.T) {
-	lc := &listCounter{Mock: cwprovider.New(config.NewOptions())}
-	_ = lc.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	m, lc := cwprovider.New(config.NewOptions()), &listCounter{}
+	_ = m.PutMetricData(context.Background(), []mondriver.MetricDatum{
 		{Namespace: "W/App", MetricName: "Load", Value: 1, Dimensions: map[string]string{"Host": "a"}, Timestamp: time.Now()},
 	})
+	m.SetMetricSource("W/Other", lc)
 
-	ts := httptest.NewServer(cwserver.New(lc))
+	ts := httptest.NewServer(cwserver.New(m))
 	t.Cleanup(ts.Close)
 
 	widget := `{"metrics":[[{"expression":"SEARCH('{W/App,Host}', 'Average', 60)"}],` +

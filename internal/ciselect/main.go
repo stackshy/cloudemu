@@ -3,6 +3,7 @@
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
 //	go run ./internal/ciselect -missed <run>
+//	go run ./internal/ciselect -tested <commit>
 //
 // It works on the import graph go list reports, tests and embedded files
 // included, of both commits, so a deleted file or import counts too. In doubt
@@ -30,13 +31,13 @@ import (
 // a full run.
 const (
 	shardPackages = 60
-	maxShards     = 6
+	maxShards     = 8
 	outputMode    = 0o600
 )
 
 var (
 	errEmpty = errors.New("the change selects no test package: the selection is broken")
-	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, or -missed <run>")
+	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit>")
 )
 
 func main() {
@@ -50,14 +51,19 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("ciselect", flag.ContinueOnError)
 	base := fs.String("base", "", "the commit the pull request starts from")
 	head := fs.String("head", "", "the head of the pull request, checked out here")
+	tested := fs.String("tested", "", "the commit of a push or the head of a release: leave out what a green run already did")
 	missed := fs.String("missed", "", "a red run of development: name what the merged pull requests had left out")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if fs.NArg() > 0 || (*missed == "") == (*base == "" || *head == "") {
+	if fs.NArg() > 0 || !oneOf(*missed != "", *tested != "", *base != "" && *head != "") {
 		return errUsage
+	}
+
+	if *tested != "" {
+		return reportTested(ctx, out, *tested)
 	}
 
 	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
@@ -95,6 +101,19 @@ func (p *plan) print(out io.Writer, total int) error {
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
 }
 
+// oneOf reports whether exactly one is true.
+func oneOf(modes ...bool) bool {
+	n := 0
+
+	for _, m := range modes {
+		if m {
+			n++
+		}
+	}
+
+	return n == 1
+}
+
 // planFor returns the plan of base...head and how many packages have tests.
 func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 	start, err := git(ctx, root, "merge-base", base, head)
@@ -125,7 +144,38 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 		return all(err.Error()), 0, nil //nolint:nilerr // code that does not list runs everything, and Build shows why
 	}
 
-	return choose(changes, graphs, contrib), len(graphs[1].tests), nil
+	p := choose(changes, graphs, contrib)
+	p.SkipTests = skipMutations(changes)
+
+	s, err := readServices(root, graphs[1])
+	if err != nil {
+		// Without them the plan is that of a shared change, which is more.
+		fmt.Fprintln(os.Stderr, "ciselect:", err)
+
+		return p, len(graphs[1].tests), nil
+	}
+
+	p.narrow(changes, graphs, s)
+
+	return p, len(graphs[1].tests), nil
+}
+
+// mutationTests are the packages of the root module with tests that prove a
+// guard on broken copies of what it guards.
+func mutationTests() []string { return []string{serveDir, guards} }
+
+// skipMutations is the -skip pattern of those tests, for a change of neither
+// the guards nor the CI: they take longer than the guards, and only such a
+// change can break them.
+func skipMutations(changes []change) string {
+	if slices.ContainsFunc(changes, func(c change) bool {
+		return everything(c.file) || under(c.file, ".github") ||
+			slices.ContainsFunc(append(mutationTests(), harness), func(dir string) bool { return under(c.file, dir) })
+	}) {
+		return ""
+	}
+
+	return "Catches$"
 }
 
 // checkout puts a commit into a directory of its own.
@@ -300,9 +350,19 @@ func (p *plan) outputs() string {
 	}
 
 	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers))
+
+	small := len(p.Small) > 0
+	if small {
+		fmt.Fprint(&b, "race_shards=[1]\n")
+	}
+
+	fmt.Fprintf(&b, "race_subset=%t\n", !small)
 	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", !p.Text, p.binary())
+	fmt.Fprintf(&b, "release=%t\ncompat=%t\n", !p.Text && !small, !p.Text && p.Compat)
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
+	fmt.Fprintf(&b, "image=%t\nimage_legs=%s\n", len(p.ImageLegs) > 0, asJSON(orEmpty(p.ImageLegs)))
 	fmt.Fprintf(&b, "terraform_legs=%s\n", asJSON(orEmpty(p.Terraform)))
+	fmt.Fprintf(&b, "skip_tests=%s\nskip_rows=%s\nskip_fixtures=%s\n", p.SkipTests, p.SkipRows, p.SkipFixtures)
 
 	for _, m := range contribModules() {
 		fmt.Fprintf(&b, "contrib_%s=%t\n", m, slices.Contains(p.Contrib, m))

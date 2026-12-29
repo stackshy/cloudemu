@@ -1,7 +1,6 @@
 package s3
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 
@@ -9,14 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-// bucketNotifier is the AWS-specific bucket-notification surface. It's not part
-// of the portable Bucket driver (Azure Blob / GCS notify differently), so the
-// handler type-asserts for it.
-type bucketNotifier interface {
-	PutBucketNotification(ctx context.Context, bucket string, configs []driver.BucketNotification) error
-	GetBucketNotification(ctx context.Context, bucket string) ([]driver.BucketNotification, error)
-}
 
 // filterRuleXML is one S3Key name-filter rule (<Name>prefix|suffix</Name>).
 type filterRuleXML struct {
@@ -68,7 +59,7 @@ type notificationConfigurationXML struct {
 	LambdaConfigurations []lambdaConfigurationXML `xml:"CloudFunctionConfiguration"`
 }
 
-func (*Handler) putBucketNotification(w http.ResponseWriter, r *http.Request, bucket string, notifier bucketNotifier) {
+func (*Handler) putBucketNotification(w http.ResponseWriter, r *http.Request, bucket string, notifier driver.BucketNotifications) {
 	var body notificationConfigurationXML
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
@@ -104,7 +95,7 @@ func (*Handler) putBucketNotification(w http.ResponseWriter, r *http.Request, bu
 	w.WriteHeader(http.StatusOK)
 }
 
-func (*Handler) getBucketNotification(w http.ResponseWriter, r *http.Request, bucket string, notifier bucketNotifier) {
+func (*Handler) getBucketNotification(w http.ResponseWriter, r *http.Request, bucket string, notifier driver.BucketNotifications) {
 	configs, err := notifier.GetBucketNotification(r.Context(), bucket)
 	if err != nil {
 		writeErr(w, err)

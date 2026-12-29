@@ -87,6 +87,17 @@ func (m *Mock) GetAzurePublicIPPrefix(
 	return clonePrefix(prefix), true
 }
 
+// FindAzurePublicIPPrefix returns the prefix identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzurePublicIPPrefix
+func (m *Mock) FindAzurePublicIPPrefix(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzurePublicIPPrefix, error) {
+	v, ok := m.GetAzurePublicIPPrefix(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "public IP prefix", name)
+}
+
 // DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed.
 //
 //cloudemu:operation arm

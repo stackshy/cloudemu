@@ -108,15 +108,21 @@ import (
 	webpubsubsrv "github.com/stackshy/cloudemu/v2/server/azure/webpubsub"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
+	apimanagementdriver "github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 	appconfigdriver "github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
+	arodriver "github.com/stackshy/cloudemu/v2/services/aro/driver"
 	azureaidriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 	batchdriver "github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 	azuresearchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
+	chaosstudiodriver "github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
+	communicationdriver "github.com/stackshy/cloudemu/v2/services/communication/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	containerappsdriver "github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 	acidriver "github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
@@ -205,7 +211,7 @@ type Drivers struct {
 	SQL              rdbdriver.RelationalDB
 	PostgresFlex     rdbdriver.RelationalDB
 	MySQLFlex        rdbdriver.RelationalDB
-	AKS              aksserver.Backend
+	AKS              aksdriver.AKS
 	// ManagedIdentity serves Microsoft.ManagedIdentity/userAssignedIdentities.
 	ManagedIdentity midriver.ManagedIdentities
 	// LoadTesting serves Microsoft.LoadTestService/loadTests.
@@ -215,7 +221,7 @@ type Drivers struct {
 	// WebPubSub serves Microsoft.SignalRService/webPubSub.
 	WebPubSub wpsdriver.WebPubSubService
 	// Communication serves Microsoft.Communication/communicationServices.
-	Communication communicationsrv.Store
+	Communication communicationdriver.CommunicationServices
 	// DigitalTwins serves Microsoft.DigitalTwins/digitalTwinsInstances.
 	DigitalTwins dtdriver.DigitalTwins
 	// ManagedGrafana serves Microsoft.Dashboard/grafana.
@@ -248,7 +254,7 @@ type Drivers struct {
 	// Purview serves Microsoft.Purview/accounts.
 	Purview purviewdriver.Purview
 	// ChaosStudio serves Microsoft.Chaos/experiments.
-	ChaosStudio chaosstudiosrv.Store
+	ChaosStudio chaosstudiodriver.ChaosStudio
 	// ElasticSan serves Microsoft.ElasticSan/elasticSans.
 	ElasticSan esandriver.ElasticSans
 	// ManagedLustre serves Microsoft.StorageCache/amlFilesystems.
@@ -281,7 +287,7 @@ type Drivers struct {
 	// APIManagement serves Microsoft.ApiManagement: the service control plane,
 	// its soft-deleted services, checkNameAvailability and the child resources
 	// around a service's create, refresh and destroy.
-	APIManagement apimanagementsrv.Store
+	APIManagement apimanagementdriver.APIManagement
 	// Logic serves Microsoft.Logic/workflows (Consumption Logic Apps) plus the
 	// enable / disable actions.
 	Logic logicdriver.Workflows
@@ -289,10 +295,10 @@ type Drivers struct {
 	// the SQL-management overlay on a compute VM.
 	SQLVirtualMachine sqlvmdriver.SQLVirtualMachines
 	// ContainerApps serves Microsoft.App managedEnvironments, containerApps and jobs.
-	ContainerApps containerappssrv.Store
+	ContainerApps containerappsdriver.ContainerApps
 	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
 	// OpenShift) on the shared Kubernetes data plane.
-	ARO aroserver.Backend
+	ARO arodriver.ARO
 	IAM iamdriver.IAM
 	ACR crdriver.ContainerRegistry
 	// ContainerInstances serves the Azure Container Instances
