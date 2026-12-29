@@ -341,7 +341,7 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	allowed := r.URL.Query().Get("mostDisruptiveAllowedAction")
 	running := gcpStatusFor(inst.State) != statusTerminated
 
-	if err := computedriver.CheckGCPRestartAllowed(change.restart, running, allowed); err != nil {
+	if err = computedriver.CheckGCPRestartAllowed(change.restart, running, allowed); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

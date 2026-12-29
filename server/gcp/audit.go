@@ -22,9 +22,9 @@ const (
 type auditor struct {
 	logs           logdriver.GCPAuditSink
 	defaultProject string
-	// buckets resolves the project of a Cloud Storage bucket; nil when the
+	// bucketProject resolves the project of a Cloud Storage bucket; nil when the
 	// storage backend cannot.
-	buckets storagedriver.GCSBucketOwner
+	bucketProject func(ctx context.Context, bucket string) (string, error)
 }
 
 // newAuditor returns the audit stage over d's Cloud Logging, or one that
@@ -32,7 +32,10 @@ type auditor struct {
 func newAuditor(d *Drivers) *auditor {
 	a := &auditor{defaultProject: d.ProjectID}
 	a.logs, _ = d.CloudLogging.(logdriver.GCPAuditSink)
-	a.buckets, _ = d.Storage.(storagedriver.GCSBucketOwner)
+
+	if buckets, ok := d.Storage.(storagedriver.GCSBucketOwner); ok {
+		a.bucketProject = buckets.BucketProject
+	}
 
 	return a
 }
