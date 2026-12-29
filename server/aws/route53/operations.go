@@ -1,7 +1,6 @@
 package route53
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"sort"
@@ -140,14 +139,6 @@ func (h *Handler) getHostedZone(w http.ResponseWriter, r *http.Request, id strin
 	})
 }
 
-// zoneCommentUpdater is the AWS-only extension a Route 53 backend implements to
-// update a hosted zone's Comment by id (UpdateHostedZoneComment). Backends
-// without it report the operation as unsupported, the same fallback pattern
-// deleteRecordSet uses for the SetIdentifier-addressed DeleteRecordSet.
-type zoneCommentUpdater interface {
-	UpdateZoneComment(ctx context.Context, id, comment string) (*dnsdriver.ZoneInfo, error)
-}
-
 // updateHostedZoneComment answers UpdateHostedZoneComment, real Route 53's
 // POST /hostedzone/{id} operation that edits only the zone's Comment.
 func (h *Handler) updateHostedZoneComment(w http.ResponseWriter, r *http.Request, id string) {
@@ -156,7 +147,7 @@ func (h *Handler) updateHostedZoneComment(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	updater, ok := h.dns.(zoneCommentUpdater)
+	updater, ok := h.dns.(dnsdriver.ZoneCommentUpdater)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Internal, "UpdateHostedZoneComment is not supported by this backend"))
 		return

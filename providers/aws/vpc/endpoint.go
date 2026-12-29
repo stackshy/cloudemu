@@ -64,7 +64,7 @@ func (m *Mock) CreateVPCEndpoint(
 		ID:               id,
 		VPCID:            cfg.VPCID,
 		ServiceName:      cfg.ServiceName,
-		EndpointType:     cfg.EndpointType,
+		EndpointType:     orDefaultStr(cfg.EndpointType, vpcEndpointTypeGateway),
 		State:            "available",
 		SubnetIDs:        copyStringSlice(cfg.SubnetIDs),
 		SecurityGroupIDs: copyStringSlice(cfg.SecurityGroupIDs),
@@ -214,5 +214,8 @@ func (m *Mock) ModifyVPCEndpoint(
 }
 
 func toEndpointInfo(ep *driver.VPCEndpoint) driver.VPCEndpoint {
-	return *ep.Clone()
+	info := *ep.Clone()
+	info.EndpointType = orDefaultStr(info.EndpointType, vpcEndpointTypeGateway)
+
+	return info
 }

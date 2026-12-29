@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -210,34 +211,37 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 // from the NIC rather than echoing the whole NIC.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (*Handler) getNICIPConfigs(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+func (h *Handler) getNICIPConfigs(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkInterfaces,
 ) {
+	if rp.SubResourceName != "" {
+		h.getNICIPConfig(w, r, rp)
+		return
+	}
+
 	nic, err := svc.GetNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	cfgs := toNICResponse(nic, rp).Properties.IPConfigurations
+	azurearm.WriteJSON(w, http.StatusOK, struct {
+		Value []nicIPConfigResponse `json:"value"`
+	}{Value: toNICResponse(nic, rp).Properties.IPConfigurations})
+}
 
-	if rp.SubResourceName == "" {
-		azurearm.WriteJSON(w, http.StatusOK, struct {
-			Value []nicIPConfigResponse `json:"value"`
-		}{Value: cfgs})
-
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) getNICIPConfig(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	nic, err := findChild(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName,
+		func(l netdriver.AzureNetworkChildLookup, ctx context.Context, group, name string) (*netdriver.AzureNIC, error) {
+			return l.FindAzureNICIPConfig(ctx, group, name, rp.SubResourceName)
+		})
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	for i := range cfgs {
-		if strings.EqualFold(cfgs[i].Name, rp.SubResourceName) {
-			azurearm.WriteJSON(w, http.StatusOK, cfgs[i])
-			return
-		}
-	}
-
-	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound,
-		"ipConfiguration '"+rp.SubResourceName+"' of network interface '"+rp.ResourceName+"' not found"))
+	azurearm.WriteJSON(w, http.StatusOK, toNICResponse(nic, rp).Properties.IPConfigurations[0])
 }
 
 //nolint:gocritic // rp is a request-scoped value

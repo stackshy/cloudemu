@@ -25,11 +25,46 @@ This page lists what CloudEmu can do for ECR on AWS. In Go, it is the interface 
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### ImageScanFindingsReader
+
+ImageScanFindingsReader is an OPTIONAL capability, discovered by type
+
+- `ImageScanFindings`
+
 ### ImageSelector
 
 ImageSelector is an OPTIONAL capability, discovered by type assertion: AWS
 
 - `SelectImages`: SelectImages returns the images ids name, or every image with the tag
+
+### LayerAPI
+
+LayerAPI is an OPTIONAL capability, discovered by type assertion: what the
+
+- `CancelLayerUpload`
+- `CheckLayers`: CheckLayers reports each digest in the order asked for.
+- `CompleteLayerUpload`
+- `FinishLayerUpload`: FinishLayerUpload stores the upload as a layer and returns its digest.
+- `LayerUploadStatus`
+- `StartLayerUpload`
+- `UploadLayerPart`: UploadLayerPart appends data at start and returns the size so far.
+
+### LayerBlobs
+
+LayerBlobs is an OPTIONAL capability, discovered by type assertion: the blobs
+
+- `GetBlob`
+- `GetSignedBlob`: GetSignedBlob returns the blob a signed link names, if its signature holds.
+- `MountBlob`
+- `PresignBlobDownload`
+- `PutBlob`
+- `StatBlob`
+
+### LayerDownloadPresigner
+
+LayerDownloadPresigner is an OPTIONAL capability, discovered by type
+
+- `PresignLayerDownload`
 
 ### LayerPusher
 
@@ -38,12 +73,152 @@ LayerPusher is an OPTIONAL capability, discovered by type assertion: AWS ECR
 - `CheckLayers`: CheckLayers reports each digest in the order asked for.
 - `FinishLayerUpload`: FinishLayerUpload stores the upload as a layer and returns its digest.
 
+### LayerUploads
+
+LayerUploads is an OPTIONAL capability, discovered by type assertion: AWS ECR
+
+- `CancelLayerUpload`
+- `CompleteLayerUpload`
+- `LayerUploadStatus`
+- `StartLayerUpload`
+- `UploadLayerPart`: UploadLayerPart appends data at start and returns the size so far.
+
+### LifecyclePolicyPreviewer
+
+LifecyclePolicyPreviewer is an OPTIONAL capability, discovered by type
+
+- `GetLifecyclePolicyPreview`
+- `StartLifecyclePolicyPreview`
+
+### PullThroughCacheRules
+
+PullThroughCacheRules is an OPTIONAL capability, discovered by type
+
+- `CreatePullThroughCacheRule`
+- `DeletePullThroughCacheRule`
+- `DescribePullThroughCacheRules`
+- `UpdatePullThroughCacheRule`
+
+### RegistryAccountSettings
+
+RegistryAccountSettings is an OPTIONAL capability, discovered by type
+
+- `GetAccountSetting`
+- `PutAccountSetting`
+
 ### RegistryCredentials
 
 RegistryCredentials issues and checks the credentials of an ECR registry. It
 
 - `AuthenticateToken`: AuthenticateToken returns who a password acts as. A password the registry
 - `GetAuthorizationToken`: GetAuthorizationToken returns a token that acts as holder for 12 hours.
+
+### RegistryDataPlane
+
+RegistryDataPlane is an OPTIONAL capability, discovered by type assertion: what
+
+- `CancelLayerUpload`
+- `CompleteLayerUpload`
+- `CreateRepository`: Repository management
+- `DeleteImage`
+- `DeleteLifecyclePolicy`: DeleteLifecyclePolicy removes the repository's lifecycle policy and returns
+- `DeleteRepository`
+- `EvaluateLifecyclePolicy`
+- `GetAccountSetting`
+- `GetBlob`
+- `GetImage`
+- `GetImageScanResults`
+- `GetLifecyclePolicy`
+- `GetRepository`
+- `GetSignedBlob`: GetSignedBlob returns the blob a signed link names, if its signature holds.
+- `LayerUploadStatus`
+- `ListImages`
+- `ListRepositories`
+- `LookupImage`: LookupImage returns an image without counting a pull.
+- `MountBlob`
+- `PresignBlobDownload`
+- `PutAccountSetting`
+- `PutBlob`
+- `PutImage`: Image management
+- `PutLifecyclePolicy`: Lifecycle policies
+- `StartImageScan`: Image scanning
+- `StartLayerUpload`
+- `StatBlob`
+- `TagImage`
+- `UploadLayerPart`: UploadLayerPart appends data at start and returns the size so far.
+
+### RegistryPolicies
+
+RegistryPolicies is an OPTIONAL capability, discovered by type assertion: the
+
+- `DeleteRegistryPolicy`
+- `GetRegistryPolicy`
+- `PutRegistryPolicy`
+
+### RegistryReplication
+
+RegistryReplication is an OPTIONAL capability, discovered by type assertion:
+
+- `DescribeRegistry`
+- `PutReplicationConfiguration`
+
+### RegistryScanning
+
+RegistryScanning is an OPTIONAL capability, discovered by type assertion: the
+
+- `GetRegistryScanningConfiguration`
+- `PutRegistryScanningConfiguration`
+
+### RegistryStatus
+
+RegistryStatus is an OPTIONAL capability, discovered by type assertion: what
+
+- `BatchGetRepositoryScanningConfiguration`
+- `DescribeImageReplicationStatus`
+- `ValidatePullThroughCacheRule`
+
+### RepositoryCreationTemplates
+
+RepositoryCreationTemplates is an OPTIONAL capability, discovered by type
+
+- `CreateRepositoryCreationTemplate`
+- `DeleteRepositoryCreationTemplate`
+- `DescribeRepositoryCreationTemplates`
+- `UpdateRepositoryCreationTemplate`
+
+### RepositoryPolicies
+
+RepositoryPolicies is an OPTIONAL capability, discovered by type assertion:
+
+- `DeleteRepositoryPolicy`
+- `GetRepositoryPolicy`
+- `SetRepositoryPolicy`
+
+### RepositoryTagger
+
+RepositoryTagger is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListRepositoryTags`
+- `TagRepository`
+- `UntagRepository`
+
+### ScanOnPushSetter
+
+ScanOnPushSetter is an OPTIONAL capability, discovered by type assertion: it
+
+- `PutImageScanningConfiguration`
+
+### TagMutabilitySetter
+
+TagMutabilitySetter is an OPTIONAL capability, discovered by type assertion:
+
+- `PutImageTagMutability`
+
+### TemplateRepositoryCreator
+
+TemplateRepositoryCreator is an OPTIONAL capability, discovered by type
+
+- `CreateRepositoryFromTemplate`
 
 ## Not in scope
 

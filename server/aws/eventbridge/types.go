@@ -208,16 +208,12 @@ type testEventPatternResponse struct {
 // ID from the bus name, e.g. "arn:aws:events:us-east-1:123456789012:event-bus/my-bus".
 const eventBusARNInfix = ":event-bus/"
 
-// busNameOrDefault resolves an optional EventBusName to the driver-facing bus
-// name, mirroring the driver's default-bus behavior. Real EventBridge accepts
+// busName resolves an EventBusName to the driver-facing bus name. An empty one
+// stays empty: the driver takes the default bus. Real EventBridge accepts
 // either the bus name or its ARN in every EventBusName-shaped parameter (see
 // e.g. the DescribeEventBus API's Name parameter: "The name or ARN of the
 // event bus..."), so an ARN is resolved to the bus name it references.
-func busNameOrDefault(name string) string {
-	if name == "" {
-		return defaultBusName
-	}
-
+func busName(name string) string {
 	if idx := strings.LastIndex(name, eventBusARNInfix); idx != -1 {
 		return name[idx+len(eventBusARNInfix):]
 	}

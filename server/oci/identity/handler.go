@@ -43,7 +43,6 @@
 package identity
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -86,80 +85,6 @@ const (
 	kindCompartment  = "compartment"
 )
 
-// Compartments is the compartment tree, OCI's resource container. No other
-// cloud in this repo has an equivalent, so the portable IAM interface does not
-// model it. *providers/oci/identity.Mock satisfies it; a driver that does not
-// is served 501 on the compartment paths.
-type Compartments interface {
-	CreateCompartment(ctx context.Context, spec iamdriver.OCICompartmentSpec) (
-		*iamdriver.OCICompartmentInfo, error)
-	GetCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
-	iamdriver.OCICompartmentFinder
-	UpdateCompartment(ctx context.Context, id string, upd iamdriver.OCIUpdate) (
-		*iamdriver.OCICompartmentInfo, error)
-	DeleteCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
-}
-
-// OCIIdentity is the OCI-shaped user and group surface. The portable interface
-// keys users and groups by name and lists them unscoped; OCI addresses them by
-// OCID, scopes them to a compartment, and makes group membership a resource in
-// its own right.
-type OCIIdentity interface {
-	CreateOCIUser(ctx context.Context, spec iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
-	GetOCIUser(ctx context.Context, id string) (*iamdriver.OCIPrincipalInfo, error)
-	ListOCIUsers(ctx context.Context, compartmentID string) ([]iamdriver.OCIPrincipalInfo, error)
-	UpdateOCIUser(ctx context.Context, id string, upd iamdriver.OCIUpdate) (*iamdriver.OCIPrincipalInfo, error)
-	DeleteOCIUser(ctx context.Context, id string) error
-
-	CreateOCIGroup(ctx context.Context, spec iamdriver.OCIPrincipalSpec) (*iamdriver.OCIPrincipalInfo, error)
-	GetOCIGroup(ctx context.Context, id string) (*iamdriver.OCIPrincipalInfo, error)
-	ListOCIGroups(ctx context.Context, compartmentID string) ([]iamdriver.OCIPrincipalInfo, error)
-	UpdateOCIGroup(ctx context.Context, id string, upd iamdriver.OCIUpdate) (*iamdriver.OCIPrincipalInfo, error)
-	DeleteOCIGroup(ctx context.Context, id string) error
-
-	CreateOCIGroupMembership(ctx context.Context, userID, groupID string) (*iamdriver.OCIMembershipInfo, error)
-	GetOCIGroupMembership(ctx context.Context, id string) (*iamdriver.OCIMembershipInfo, error)
-	// ListOCIGroupMemberships filters by compartment, and further by userID or
-	// groupID when either is non-empty.
-	ListOCIGroupMemberships(ctx context.Context, compartmentID, userID, groupID string) (
-		[]iamdriver.OCIMembershipInfo, error)
-	DeleteOCIGroupMembership(ctx context.Context, id string) error
-}
-
-// DynamicGroups is OCI's dynamic group surface: groups whose members are the
-// instances, functions and other resources a matching rule selects, rather
-// than users added one by one. The portable interface reaches the same records
-// as roles, keyed by name; OCI addresses them by OCID within a compartment.
-// The matching rule is stored as given and never evaluated.
-type DynamicGroups interface {
-	CreateOCIDynamicGroup(ctx context.Context, spec iamdriver.OCIDynamicGroupSpec) (
-		*iamdriver.OCIDynamicGroupInfo, error)
-	GetOCIDynamicGroup(ctx context.Context, id string) (*iamdriver.OCIDynamicGroupInfo, error)
-	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]iamdriver.OCIDynamicGroupInfo, error)
-	UpdateOCIDynamicGroup(ctx context.Context, id string, upd iamdriver.OCIDynamicGroupUpdate) (
-		*iamdriver.OCIDynamicGroupInfo, error)
-	DeleteOCIDynamicGroup(ctx context.Context, id string) error
-}
-
-// StatementPolicies is OCI's policy surface: English-like statement strings
-// evaluated against a compartment subtree, not the JSON documents the portable
-// policy operations assume, so neither the document model nor policy
-// attachment applies.
-type StatementPolicies interface {
-	CreateStatementPolicy(ctx context.Context, spec *iamdriver.OCIPolicySpec) (
-		*iamdriver.OCIStatementPolicyInfo, error)
-	GetStatementPolicy(ctx context.Context, id string) (*iamdriver.OCIStatementPolicyInfo, error)
-	ListStatementPolicies(ctx context.Context, compartmentID string) ([]iamdriver.OCIStatementPolicyInfo, error)
-	UpdateStatementPolicy(ctx context.Context, id string, upd iamdriver.OCIPolicyUpdate) (
-		*iamdriver.OCIStatementPolicyInfo, error)
-	DeleteStatementPolicy(ctx context.Context, id string) error
-	// Evaluate reports whether any statement grants the request. OCI policies
-	// are allow-only, so there is nothing for a deny to override. A statement
-	// the implementation cannot resolve returns Unimplemented rather than a
-	// grant, so a restriction is never silently dropped.
-	Evaluate(ctx context.Context, req *iamdriver.OCIAccessRequest) (bool, error)
-}
-
 // Handler serves OCI Identity requests against the IAM driver.
 //
 // The portable IAM interface keys resources by name, lists them unscoped and
@@ -167,10 +92,10 @@ type StatementPolicies interface {
 // the OCI capabilities the driver may implement; a driver that implements none
 // answers 501 rather than a wrong shape.
 type Handler struct {
-	identity      OCIIdentity
-	dynamicGroups DynamicGroups
-	compartments  Compartments
-	policies      StatementPolicies
+	identity      iamdriver.OCIIdentity
+	dynamicGroups iamdriver.OCIDynamicGroups
+	compartments  iamdriver.OCICompartments
+	policies      iamdriver.OCIStatementPolicies
 	apiKeys       iamdriver.OCIAPIKeys
 }
 
@@ -178,10 +103,10 @@ type Handler struct {
 // capabilities by type assertion.
 func New(drv iamdriver.IAM) *Handler {
 	h := &Handler{}
-	h.identity, _ = drv.(OCIIdentity)
-	h.dynamicGroups, _ = drv.(DynamicGroups)
-	h.compartments, _ = drv.(Compartments)
-	h.policies, _ = drv.(StatementPolicies)
+	h.identity, _ = drv.(iamdriver.OCIIdentity)
+	h.dynamicGroups, _ = drv.(iamdriver.OCIDynamicGroups)
+	h.compartments, _ = drv.(iamdriver.OCICompartments)
+	h.policies, _ = drv.(iamdriver.OCIStatementPolicies)
 	h.apiKeys, _ = drv.(iamdriver.OCIAPIKeys)
 
 	return h

@@ -8,9 +8,7 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
-	"net/url"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -21,11 +19,6 @@ import (
 )
 
 const targetPrefix = "AmazonEC2ContainerRegistry_V20150921."
-
-// blobPresigner is the AWS-specific GetDownloadUrlForLayer surface.
-type blobPresigner interface {
-	PresignLayerDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
-}
 
 // Handler serves ECR JSON-RPC requests against a ContainerRegistry driver.
 type Handler struct {

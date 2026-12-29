@@ -29,6 +29,11 @@ type CacheInfo struct {
 	Tags      map[string]string
 	Scope     scope.Scope
 
+	// AuthorizedNetwork and ConnectMode are the VPC network and the connect mode
+	// of a GCP Memorystore instance, with their defaults; empty on other clouds.
+	AuthorizedNetwork string
+	ConnectMode       string
+
 	// Location is the geo-region the cache was created in (Azure Redis
 	// `location`, e.g. "westus2"). Empty for providers with no per-resource
 	// region concept.

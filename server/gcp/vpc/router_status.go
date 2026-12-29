@@ -110,7 +110,7 @@ func (h *Handler) routerStatusOf(ctx context.Context, rp gcprest.ResourcePath, b
 		for _, link := range n.NatIPs {
 			ns.UserAllocatedNatIPResources = append(ns.UserAllocatedNatIPResources, link)
 
-			if ab, found := h.addresses.get(ctx, rp.Project, rp.ScopeName, lastSegment(link)); found {
+			if ab, err := h.addresses.get(ctx, rp.Project, rp.ScopeName, lastSegment(link)); err == nil {
 				ns.UserAllocatedNatIPs = append(ns.UserAllocatedNatIPs, addressIP(ab))
 			}
 		}

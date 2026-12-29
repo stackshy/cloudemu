@@ -34,6 +34,15 @@ func wantUpload(t *testing.T, m *Mock, token, want string) {
 	t.Helper()
 
 	got, err := m.TakeUpload(context.Background(), token)
+	if want == "" {
+		// Nothing to deploy: the slot is unknown, used or empty.
+		if len(got) != 0 || !cerrors.IsInvalidArgument(err) {
+			t.Errorf("TakeUpload = %q, %v, want InvalidArgument", got, err)
+		}
+
+		return
+	}
+
 	if err != nil || string(got) != want {
 		t.Errorf("TakeUpload = %q, %v, want %q", got, err, want)
 	}

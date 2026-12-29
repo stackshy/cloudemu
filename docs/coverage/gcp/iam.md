@@ -83,6 +83,7 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 - `SetAccessKeyDisabled`
 - `SetUserDisabled`
 - `UndeleteRole`
+- `UndeleteRoleAt`: UndeleteRoleAt is UndeleteRole of a role deleted at revision rev. A role
 - `UndeleteUser`
 - `UpdateRole`
 - `UpdateUser`

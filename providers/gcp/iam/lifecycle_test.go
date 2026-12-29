@@ -225,3 +225,21 @@ func TestUniqueIDAfterRestore(t *testing.T) {
 		t.Fatalf("undelete by unique id: %+v, %v", u, err)
 	}
 }
+
+// The resource name of a service account names one of its own project.
+func TestGetUserByResourceName(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	createLifeAccount(t, m)
+
+	for _, project := range []string{"p", "-"} {
+		if _, err := m.GetUser(ctx, "projects/"+project+"/serviceAccounts/"+lifeEmail); err != nil {
+			t.Errorf("project %s: %v", project, err)
+		}
+	}
+
+	_, err := m.GetUser(ctx, "projects/other/serviceAccounts/"+lifeEmail)
+	if cerrors.ReasonOf(err) != driver.ReasonForeignAccount || !cerrors.IsNotFound(err) {
+		t.Errorf("foreign project: %v", err)
+	}
+}

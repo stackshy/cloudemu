@@ -4,9 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 type deleteIndexOutput struct {
@@ -85,11 +83,6 @@ func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.Arn == "" || len(req.Arn) > maxViewArnLen {
-		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, "Arn must be 1 to 1011 characters"))
 		return
 	}
 

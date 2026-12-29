@@ -3,26 +3,16 @@ package ec2
 import (
 	"context"
 	"encoding/xml"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// computeTagger is the AWS-specific compute-resource tagging surface
-// (instances/volumes/snapshots/images). It's not part of the portable Compute
-// driver (Azure/GCP also implement it), so the handler type-asserts for it.
-type computeTagger interface {
-	TagResource(ctx context.Context, id string, tags map[string]string) error
-	UntagResource(ctx context.Context, id string, keys []string) error
-}
 
 type tagsResponseXML struct {
 	XMLName   xml.Name `xml:"CreateTagsResponse"`
@@ -293,24 +283,15 @@ func tagMatchesFilter(rec tagRecord, f awsquery.Filter) bool {
 	return ec2filter.MatchTag(f.Values, field)
 }
 
-// tagReader is the optional read side of the EC2 taggers: the current tags of
-// one resource, NotFound when it does not exist. The AWS compute and VPC
-// providers implement it; the handler uses it to check a whole CreateTags /
-// DeleteTags batch before writing any of it.
-type tagReader interface {
-	ResourceTags(ctx context.Context, id string) (map[string]string, error)
-}
-
 // currentTags returns the tags on id from the provider that owns it. A provider
 // that cannot report tags yields a nil map after an existence probe (a no-op
 // CreateTags), so the batch is still checked for unknown ids.
 func (h *Handler) currentTags(ctx context.Context, id string) (map[string]string, error) {
-	var owner any = h.compute
 	if networkOwnedTagID(id) {
-		owner = h.vpc
-	}
-
-	if rd, ok := owner.(tagReader); ok {
+		if rd, ok := h.vpc.(netdriver.ResourceTagReader); ok {
+			return rd.ResourceTags(ctx, id)
+		}
+	} else if rd, ok := h.compute.(computedriver.ResourceTagReader); ok {
 		return rd.ResourceTags(ctx, id)
 	}
 
@@ -332,9 +313,12 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "ResourceId")
 	tags := awsquery.FlatTags(r.Form, "Tag")
 
-	if code, msg, ok := validateUserTags(tags); !ok {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, code, msg))
-		return
+	limits, limited := h.compute.(computedriver.TagLimiter)
+	if limited {
+		if err := limits.CheckUserTags(r.Context(), tags); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	for _, id := range ids {
@@ -344,9 +328,11 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if userTagCountAfter(existing, tags) > maxUserTagsPerResource {
-			writeErr(w, cerrors.NewReason(cerrors.ResourceExhausted, codeTagLimitExceeded, msgTagLimitExceeded))
-			return
+		if limited {
+			if err := limits.CheckTagCount(r.Context(), existing, tags); err != nil {
+				writeErr(w, err)
+				return
+			}
 		}
 	}
 
@@ -360,70 +346,13 @@ func (h *Handler) createTags(w http.ResponseWriter, r *http.Request) {
 	awsquery.WriteXMLResponse(w, tagsResponseXML{Return: true, RequestID: "cloudemu"})
 }
 
-// The CreateTags limits from the EC2 tag restrictions: at most 50 user tags per
-// resource, keys up to 128 and values up to 256 Unicode characters, and the
-// "aws:" key namespace reserved for AWS-generated tags (which do not count
-// toward the 50).
-const (
-	maxUserTagsPerResource = 50
-	maxTagKeyLen           = 128
-	maxTagValueLen         = 256
-	reservedTagPrefix      = "aws:"
+// reservedTagPrefix starts the key of an AWS-generated tag.
+const reservedTagPrefix = "aws:"
 
-	codeTagLimitExceeded          = "TagLimitExceeded"
-	codeTagLengthExceeded         = "InvalidParameterValue"
+const (
 	codeInvalidVpcEndpointID      = "InvalidVpcEndpointId.NotFound"
 	codeInvalidNetworkInterfaceID = "InvalidNetworkInterfaceID.NotFound"
-	msgTagLimitExceeded           = "The maximum number of tags per resource is 50"
 )
-
-// userTagCountAfter is how many user (non-"aws:") tags a resource holds once
-// tags are merged onto existing: a key already present is overwritten, not
-// added.
-func userTagCountAfter(existing, tags map[string]string) int {
-	n := 0
-
-	for k := range existing {
-		if _, overwritten := tags[k]; !overwritten && !strings.HasPrefix(k, reservedTagPrefix) {
-			n++
-		}
-	}
-
-	return n + len(tags)
-}
-
-// validateUserTags enforces the per-request CreateTags restrictions real EC2
-// applies before any tag is written: no more than 50 tags in the request
-// (TagLimitExceeded), no key in the reserved "aws:" namespace
-// (InvalidTagKey.Malformed), keys of at most 128 and values of at most 256
-// characters (InvalidParameterValue). A value that starts with "aws:" is
-// permitted. The per-resource limit, which also counts the tags a resource
-// already has, is checked by createTags. It returns the wire error code and
-// message plus ok=false when a rule is violated.
-func validateUserTags(tags map[string]string) (code, msg string, ok bool) {
-	if len(tags) > maxUserTagsPerResource {
-		return codeTagLimitExceeded, msgTagLimitExceeded, false
-	}
-
-	for k, v := range tags {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			return codeTagKeyMalformed,
-				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:", false
-		}
-
-		if utf8.RuneCountInString(k) > maxTagKeyLen {
-			return codeTagLengthExceeded,
-				fmt.Sprintf("Tag key exceeds the maximum length of %d characters", maxTagKeyLen), false
-		}
-
-		if utf8.RuneCountInString(v) > maxTagValueLen {
-			return codeTagLengthExceeded,
-				fmt.Sprintf("Tag value exceeds the maximum length of %d characters", maxTagValueLen), false
-		}
-	}
-
-	return "", "", true
-}
 
 // deleteTagSpec is one Tag.N entry of a DeleteTags request. hasValue is false
 // when the request sent no Tag.N.Value at all, which deletes the key whatever
@@ -598,7 +527,7 @@ func (h *Handler) tagResource(ctx context.Context, id string, tags map[string]st
 
 		return nil
 	default:
-		if tagger, ok := h.compute.(computeTagger); ok {
+		if tagger, ok := h.compute.(computedriver.ResourceTagger); ok {
 			return tagger.TagResource(ctx, id, tags)
 		}
 
@@ -621,7 +550,7 @@ func (h *Handler) untagResource(ctx context.Context, id string, keys []string) e
 
 		return nil
 	default:
-		if tagger, ok := h.compute.(computeTagger); ok {
+		if tagger, ok := h.compute.(computedriver.ResourceTagger); ok {
 			return tagger.UntagResource(ctx, id, keys)
 		}
 

@@ -12,7 +12,7 @@ import (
 )
 
 // fakeGoList prints the import path of every package argument of go list,
-// as if each held tests, nine packages for ./..., and logs nothing else. The
+// as if each held tests, twelve packages for ./..., more than there are shards, and logs nothing else. The
 // changed package without tests is drv, and only the tests of user import it. With -C <dir> the paths are
 // under example.com/m/<dir>. For the load rows it also prints the variables
 // that decide whether they start a serve and build it with -race.
@@ -24,7 +24,7 @@ case "$1 $*" in
   "list "*.TestImports*) echo "$mod/user fmt $mod/drv"; echo "$mod/other fmt"; exit ;;
 esac
 if [ "$1" = list ]; then
-  for a in "$@"; do case "$a" in ./...) for i in 1 2 3 4 5 6 7 8 9; do echo "$mod/p$i"; done ;; ./*) echo "$mod/${a#./}" ;; esac; done
+  for a in "$@"; do case "$a" in ./...) for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "$mod/p$i"; done ;; ./*) echo "$mod/${a#./}" ;; esac; done
 fi`
 
 // contribRaceSkip is how the Race step leaves the tofu lifecycle rows out of
@@ -33,7 +33,7 @@ const contribRaceSkip = "-skip ^TestTerraformLifecycle$"
 
 // raceShardMatrix is the shard list of the Race matrix: the classifier's
 // answer, and every shard when it gave none.
-const raceShardMatrix = "${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}"
+const raceShardMatrix = "${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}"
 
 // raceManyDirs is a number of changed package directories that needs every
 // Race shard.
@@ -47,8 +47,9 @@ const raceManyDirs = 60
 // packages of the contrib module in its own directory, without the tofu
 // lifecycle rows, and leave testdata out. It must also run the load rows on a
 // race-built serve. Nightly and on manual dispatch it must race-test the whole
-// tree. The step runs once per shard, for the 4 shards the classifier picks
-// for a small change and the 8 for the whole tree or a change across many
+// tree, and on a pull request to master the load rows too, so a release races all
+// a push does. The step runs once per shard, for the 4 shards the classifier picks
+// for a small change and the 10 for the whole tree or a change across many
 // directories, and no package or command may be in no shard or in two.
 func TestGuardRaceOnChangedPackages(t *testing.T) {
 	t.Parallel()
@@ -88,6 +89,19 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, checkPullRequestRace(r)...)
 	}
 
+	// A change of single services: its changed packages, all of them in the one
+	// shard it gets, and the fixed subset only in the merge queue.
+	r := runRaceShards(t, []string{"1"}, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "pull_request"}, dir: dir,
+		env: map[string]string{"BASE_SHA": ids[0], "CLOUDEMU_SERVE": "guards", "SUBSET": "false"}, tools: map[string]string{"go": fakeGoList}})
+	if raced := racedPackages(r.calls); r.code != 0 || !slices.Contains(raced, "example.com/m/b") || !slices.Contains(raced, "example.com/m/.") ||
+		slices.ContainsFunc(r.calls, func(c string) bool { return strings.Contains(c, "TestServeLoad") }) {
+		out = append(out, fmt.Sprintf("without the fixed subset the Race step must race-test exactly the changed packages, ran %v", r.calls))
+	}
+
+	if want := "${{ needs.changes.outputs.race_subset }}"; st.Env["SUBSET"] != want {
+		out = append(out, fmt.Sprintf("the Race step may leave its fixed subset out only when the selection says so: SUBSET must be %s, got %q", want, st.Env["SUBSET"]))
+	}
+
 	if st.Env["BASE_REF"] != "${{ github.base_ref }}" {
 		out = append(out, fmt.Sprintf("the Race step must know the branch it merges into, got BASE_REF=%q", st.Env["BASE_REF"]))
 	}
@@ -100,6 +114,15 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		raced := racedPackages(r.calls)
 		slices.Sort(raced)
 
+		if base == "master" {
+			loads := loadRuns(r.calls)
+			if len(checkLoadRace(r)) > 0 || len(loads) != 1 {
+				out = append(out, "a pull request to master must run the load rows on a race-built serve once, like a push")
+			}
+
+			r.calls = slices.DeleteFunc(r.calls, func(c string) bool { return slices.Contains(loads, c) })
+		}
+
 		if want := treePackages(); r.code != 0 || !slices.Equal(raced, want) || !allNightlyRuns(r.calls) {
 			out = append(out, fmt.Sprintf("on %s the Race step must run %q with every package in exactly one shard, ran %v", event,
 				nightlyRaceRun, r.calls))
@@ -107,6 +130,11 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	return out
+}
+
+// loadRuns are the calls that run the load rows.
+func loadRuns(calls []string) []string {
+	return slices.DeleteFunc(slices.Clone(calls), func(c string) bool { return !strings.Contains(c, "TestServeLoad") })
 }
 
 // checkPullRequestRace checks what every shard of the Race step together ran
@@ -173,7 +201,7 @@ func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, o
 		return nil, nil, []string{fmt.Sprintf("the Race matrix must take its shards from the classifier, %s, got %s", raceShardMatrix, got)}
 	}
 
-	_, st := runStepOf(t, wf, changesJobName, "docker_doc")
+	_, st := runStepOf(t, wf, changesJobName, classifierStep)
 	wide := map[string]string{}
 
 	for i := range raceManyDirs {
@@ -186,8 +214,8 @@ func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, o
 	few = shardList(classify(t, st, smallDir, "pull_request", small[0], small[1])["race_shards"])
 	many = shardList(classify(t, st, wideDir, "pull_request", large[0], large[1])["race_shards"])
 
-	if len(few) != 4 || len(many) != 8 {
-		out = append(out, fmt.Sprintf("the classifier must give 4 Race shards for one changed package and 8 for %d, got %v and %v",
+	if len(few) != 4 || len(many) != 10 {
+		out = append(out, fmt.Sprintf("the classifier must give 4 Race shards for one changed package and 10 for %d, got %v and %v",
 			raceManyDirs, few, many))
 	}
 
@@ -240,9 +268,11 @@ func runRaceShards(t *testing.T, shards []string, st stepRun) result {
 func treePackages() []string {
 	var out []string
 
-	for i := range 9 {
+	for i := range 12 {
 		out = append(out, "example.com/m/p"+strconv.Itoa(i+1))
 	}
+
+	slices.Sort(out)
 
 	return out
 }
@@ -377,6 +407,10 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"every-shard-all-packages": {"print $1 }' | mine)", "print $1 }')", "in more than one shard"},
 		"every-shard-whole-tree":   {"go list ./... | mine", "go list ./...", "every package in exactly one shard"},
 		"a-shard-left-out":         {"% total + 1)) = ", "% total + 2)) = ", "race-built serve"},
+		"subset-left-out":          {`[ "${SUBSET:-}" = false ]`, "true", "race-built serve"},
+		"changed-left-out":         {`if [ -n "$pkgs" ]; then`, `if [ -n "$pkgs" ] && [ -z "${SUBSET:-}" ]; then`, "exactly the changed packages"},
+		"release-without-load":     {`= "$total" ]; then load_rows; fi`, `= 0 ]; then load_rows; fi`, "to master must run the load rows"},
+		"release-load-everywhere":  {` && [ "$shard" = "$total" ]; then load_rows`, `; then load_rows`, "to master must run the load rows"},
 		"load-rows-no-race":        {"CLOUDEMU_SERVE_RACE=1 ", "", "race-built serve"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -409,7 +443,7 @@ func TestRaceShardsCatches(t *testing.T) {
 	classifier := func(from, to string) func(wf *ciWorkflow) {
 		return func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "docker_doc", func(st *ciStep) {
+				editRunSteps(j, classifierStep, func(st *ciStep) {
 					if !strings.Contains(st.Run, from) {
 						t.Fatalf("the classifier has no %q", from)
 					}
@@ -428,7 +462,7 @@ func TestRaceShardsCatches(t *testing.T) {
 			editJob(wf, raceJobName, func(j *ciJob) { j.Strategy.Matrix["shard"] = []any{1, 2, 3, 4} })
 		}, "from the classifier"},
 		"every-change-all-shards": {classifier(`-gt 40 ]`, `-ge 0 ]`), "4 Race shards for one changed package"},
-		"wide-change-few-shards":  {classifier(`-gt 40 ]`, `-gt 4000 ]`), "8 for 60"},
+		"wide-change-few-shards":  {classifier(`-gt 40 ]`, `-gt 4000 ]`), "10 for 60"},
 		"nightly-few-shards":      {classifier(`schedule|workflow_dispatch) race_shards "$many"`, `schedule|workflow_dispatch) race_shards "$few"`), "on schedule"},
 		"no-answer-on-push":       {classifier(`*) race_shards "$few" ;;`, `*) ;;`), "on push"},
 	} {

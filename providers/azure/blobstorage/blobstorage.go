@@ -248,7 +248,7 @@ type Mock struct {
 // Compile-time check that Mock satisfies the optional BucketAttributes
 // discovery capability, so a signature typo fails the build rather than
 // silently failing the runtime type assertion in walkStorage.
-var _ driver.BucketAttributes = (*Mock)(nil)
+var _ driver.AzureAccountAttributes = (*Mock)(nil)
 
 // Compile-time check that Mock satisfies the optional BlobServiceConfig
 // capability the ARM storage-account handler reaches by type assertion.
@@ -312,6 +312,8 @@ func New(opts *config.Options) *Mock {
 
 // SetBucketAttributes seeds the Azure storage-account attributes (SKU/kind/
 // access tier) for a container, so tests and the ARM layer can vary them.
+//
+//cloudemu:nointercept part of CreateStorageAccount, which is the operation
 func (m *Mock) SetBucketAttributes(name string, attrs driver.AccountAttributes) {
 	m.bucketAttrs.Set(name, attrs)
 }

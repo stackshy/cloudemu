@@ -38,62 +38,13 @@ const (
 	actionRestart    = "restart"
 )
 
-// Store is the minimal Container Apps backend the handler needs.
-// *containerapps.Mock satisfies it.
-type Store interface {
-	CreateOrUpdateEnvironment(
-		ctx context.Context, sub, rg, name string, in driver.EnvironmentInput,
-	) (driver.Environment, bool, error)
-	UpdateEnvironment(
-		ctx context.Context, sub, rg, name string,
-		change func(driver.Environment) (driver.EnvironmentInput, error),
-	) (driver.Environment, error)
-	GetEnvironment(ctx context.Context, sub, rg, name string) (driver.Environment, error)
-	DeleteEnvironment(ctx context.Context, sub, rg, name string) (bool, error)
-	ListEnvironmentsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Environment, error)
-	ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]driver.Environment, error)
-
-	CreateOrUpdateApp(
-		ctx context.Context, sub, rg, name string, in *driver.AppInput,
-	) (driver.ContainerApp, bool, error)
-	UpdateApp(
-		ctx context.Context, sub, rg, name string,
-		change func(driver.ContainerApp) (*driver.AppInput, error),
-	) (driver.ContainerApp, error)
-	GetApp(ctx context.Context, sub, rg, name string) (driver.ContainerApp, error)
-	DeleteApp(ctx context.Context, sub, rg, name string) (bool, error)
-	ListAppsByResourceGroup(ctx context.Context, sub, rg string) ([]driver.ContainerApp, error)
-	ListAppsBySubscription(ctx context.Context, sub string) ([]driver.ContainerApp, error)
-	ListAppSecrets(ctx context.Context, sub, rg, name string) ([]driver.AppSecret, error)
-
-	ListRevisions(ctx context.Context, sub, rg, app string) ([]driver.Revision, error)
-	GetRevision(ctx context.Context, sub, rg, app, rev string) (driver.Revision, error)
-	ActivateRevision(ctx context.Context, sub, rg, app, rev string) error
-	DeactivateRevision(ctx context.Context, sub, rg, app, rev string) error
-	RestartRevision(ctx context.Context, sub, rg, app, rev string) error
-
-	PutDaprComponent(
-		ctx context.Context, sub, rg, env string, c *driver.DaprComponent,
-	) (driver.DaprComponent, error)
-	GetDaprComponent(ctx context.Context, sub, rg, env, name string) (driver.DaprComponent, error)
-	DeleteDaprComponent(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListDaprComponents(ctx context.Context, sub, rg, env string) ([]driver.DaprComponent, error)
-
-	PutEnvStorage(ctx context.Context, sub, rg, env string, s *driver.EnvStorage) (driver.EnvStorage, error)
-	GetEnvStorage(ctx context.Context, sub, rg, env, name string) (driver.EnvStorage, error)
-	DeleteEnvStorage(ctx context.Context, sub, rg, env, name string) (bool, error)
-	ListEnvStorages(ctx context.Context, sub, rg, env string) ([]driver.EnvStorage, error)
-
-	JobStore
-}
-
 // Handler serves Microsoft.App ARM requests.
 type Handler struct {
-	store Store
+	store driver.ContainerApps
 }
 
 // New returns a Container Apps handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ContainerApps) *Handler {
 	return &Handler{store: store}
 }
 

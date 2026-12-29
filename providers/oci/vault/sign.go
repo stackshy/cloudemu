@@ -49,7 +49,7 @@ var signingAlgorithms = map[string]signingAlgorithm{
 // Sign signs a message with the private key of an RSA or ECDSA key version. An
 // ECDSA signature is ASN.1 DER.
 func (m *Mock) Sign(_ context.Context, in *driver.OCISignInput) (*driver.OCISignedData, error) {
-	if err := checkSignInput(in); err != nil {
+	if err := m.checkSignInput(in); err != nil {
 		return nil, err
 	}
 
@@ -70,7 +70,7 @@ func (m *Mock) Sign(_ context.Context, in *driver.OCISignInput) (*driver.OCISign
 
 // Verify reports whether signature is one the key version made for the message.
 func (m *Mock) Verify(_ context.Context, in *driver.OCISignInput, signature []byte) (bool, error) {
-	if err := checkSignInput(in); err != nil {
+	if err := m.checkSignInput(in); err != nil {
 		return false, err
 	}
 
@@ -190,8 +190,8 @@ func pssOptions() *rsa.PSSOptions {
 }
 
 // checkSignInput checks the fields Sign and Verify share.
-func checkSignInput(in *driver.OCISignInput) error {
-	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+func (m *Mock) checkSignInput(in *driver.OCISignInput) error {
+	if err := m.checkKeyNamed(in.KeyID, in.OCICryptoEndpoint); err != nil {
 		return err
 	}
 

@@ -16,7 +16,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: errInvalidParameter},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: errInvalidParameter},
 		cerrors.Throttled:          {Status: http.StatusBadRequest, Type: "ThrottledException"},
-		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: "InternalServiceException"},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: errInternalService},
 	}, Reasons: awsjson.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			"ValidationException",

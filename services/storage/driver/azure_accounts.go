@@ -83,6 +83,20 @@ type ContainerEncryptionScope struct {
 	DenyEncryptionScopeOverride bool
 }
 
+// AzureAccountAttributes keeps the settings of the storage accounts. Only the
+// Azure blob mock implements it.
+type AzureAccountAttributes interface {
+	BucketAttributes
+
+	// SetBucketAttributes replaces the attributes of an account.
+	SetBucketAttributes(name string, attrs AccountAttributes)
+	// UpdateBucketAttributes applies fn to the stored attributes in one step, so
+	// two concurrent updates both count.
+	UpdateBucketAttributes(
+		ctx context.Context, bucket string, fn func(AccountAttributes) AccountAttributes,
+	) (AccountAttributes, error)
+}
+
 // AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
 // type assertion, backing the ARM moveResources action. Account names are
 // global, so a move only re-records the owning subscription and resource

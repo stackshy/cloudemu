@@ -25,7 +25,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
@@ -471,7 +470,7 @@ func (h *Handler) exportResourceEntry(r *resourcediscovery.Resource) map[string]
 
 	// Drop the internal "cloudemu:" ARM-bookkeeping tags so the exported template
 	// carries only real user tags, matching what Resource Graph renders.
-	if tags := resourcegraph.StripInternalTags(r.Tags); len(tags) > 0 {
+	if tags := resourcediscovery.StripInternalTags(r.Tags); len(tags) > 0 {
 		entry["tags"] = tags
 	}
 
