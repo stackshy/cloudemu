@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/cloudasset/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+	redisapi "google.golang.org/api/redis/v1"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
@@ -604,4 +605,39 @@ func assertNoCodePrefix(t *testing.T, msg string) {
 			t.Errorf("wire error message %q leaks internal code prefix %q", msg, prefix)
 		}
 	}
+}
+
+// The providers keep some defaults of a resource in tags of their own. Those
+// are no labels, in an answer or in a search.
+func TestSDKCloudAssetHidesInternalLabels(t *testing.T) {
+	ctx := context.Background()
+
+	const projectID = "my-test-project"
+
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(projectID))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudP))
+	t.Cleanup(ts.Close)
+
+	opts := []option.ClientOption{option.WithEndpoint(ts.URL), option.WithoutAuthentication()}
+
+	redis, err := redisapi.NewService(ctx, opts...)
+	require.NoError(t, err)
+
+	parent := "projects/" + projectID + "/locations/us-central1"
+	_, err = redis.Projects.Locations.Instances.Create(parent, &redisapi.Instance{
+		Tier: "BASIC", MemorySizeGb: 1, Labels: map[string]string{"env": "prod"},
+	}).InstanceId("cache1").Do()
+	require.NoError(t, err)
+
+	client, err := cloudasset.NewService(ctx, opts...)
+	require.NoError(t, err)
+
+	out, err := client.V1.SearchAllResources("projects/" + projectID).Query("cache1").Do()
+	require.NoError(t, err)
+	require.Len(t, out.Results, 1)
+	assert.Equal(t, map[string]string{"env": "prod"}, out.Results[0].Labels)
+
+	out, err = client.V1.SearchAllResources("projects/" + projectID).Query("DIRECT_PEERING").Do()
+	require.NoError(t, err)
+	assert.Empty(t, out.Results)
 }
