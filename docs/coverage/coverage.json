@@ -6727,6 +6727,32 @@
         ]
       },
       {
+        "name": "GCPCatalog",
+        "doc": "GCPCatalog is what Google Cloud offers, which no caller can change. A name it",
+        "operations": [
+          {
+            "name": "GetMachineTypeGCP"
+          },
+          {
+            "name": "GetPublicImageGCP",
+            "doc": "GetPublicImageGCP returns an image of a public image project."
+          },
+          {
+            "name": "GetRegionGCP"
+          },
+          {
+            "name": "GetZoneGCP"
+          },
+          {
+            "name": "ListDiskTypesGCP",
+            "doc": "ListDiskTypesGCP returns the disk types of a zone or, for the scope"
+          },
+          {
+            "name": "PublicImageFromFamilyGCP"
+          }
+        ]
+      },
+      {
         "name": "GCPDisks",
         "doc": "GCPDisks grows disks and attaches them with their auto-delete flag.",
         "operations": [
@@ -6813,6 +6839,10 @@
           {
             "name": "RenameInstanceGCP",
             "doc": "RenameInstanceGCP renames a stopped instance whose name is current."
+          },
+          {
+            "name": "ReplaceInstanceGCP",
+            "doc": "ReplaceInstanceGCP makes an instance what in says. A change that needs a"
           },
           {
             "name": "SetMachineTypeGCP"
@@ -11622,6 +11652,10 @@
           {
             "name": "EventarcProviders",
             "doc": "EventarcProviders lists the event providers, ordered by id."
+          },
+          {
+            "name": "GetEventarcProvider",
+            "doc": "GetEventarcProvider returns the provider ref names; its Kind is unused."
           },
           {
             "name": "GetEventarcResource",
@@ -19552,6 +19586,19 @@
         ]
       },
       {
+        "name": "GCPSystemRoutes",
+        "doc": "GCPSystemRoutes serves the routes Google Cloud makes itself: the internet route",
+        "operations": [
+          {
+            "name": "DeleteSystemRouteGCP",
+            "doc": "DeleteSystemRouteGCP deletes the internet route of a network. A local route"
+          },
+          {
+            "name": "SystemRoutesGCP"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
@@ -25272,7 +25319,7 @@
           },
           {
             "name": "KeyVaultID",
-            "doc": "KeyVaultID returns the vault that holds a key. The wire layer uses it to"
+            "doc": "KeyVaultID returns the vault that holds a key."
           },
           {
             "name": "ListKeyVersions"
@@ -25841,7 +25888,7 @@
           },
           {
             "name": "TakeUpload",
-            "doc": "TakeUpload returns the uploaded source and closes the slot."
+            "doc": "TakeUpload returns the uploaded source and closes the slot. A token"
           }
         ]
       }
@@ -27719,6 +27766,13 @@
           },
           {
             "name": "DeleteObjectIf"
+          },
+          {
+            "name": "GetObjectIf",
+            "doc": "GetObjectIf and HeadObjectIf read the version versionID, or the current one"
+          },
+          {
+            "name": "HeadObjectIf"
           },
           {
             "name": "ListObjectDetails"

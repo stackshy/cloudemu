@@ -86,6 +86,8 @@ OCIObjects are objects with the headers, tiers and preconditions of OCI.
 - `CopyObjectWith`
 - `CreateMultipartUploadWith`
 - `DeleteObjectIf`
+- `GetObjectIf`: GetObjectIf and HeadObjectIf read the version versionID, or the current one
+- `HeadObjectIf`
 - `ListObjectDetails`
 - `ObjectDetailsOf`
 - `PutObjectWith`

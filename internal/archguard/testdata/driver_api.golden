@@ -1386,6 +1386,12 @@ services/compute/driver.Compute.StopInstances(context.Context, []string) error
 services/compute/driver.Compute.TerminateInstances(context.Context, []string) error
 services/compute/driver.Compute.UpdateAutoScalingGroup(context.Context, string, int, int, int) error
 services/compute/driver.ConsoleReader.GetConsoleOutput(context.Context, string) ([]byte, error)
+services/compute/driver.GCPCatalog.GetMachineTypeGCP(context.Context, string) (*GCPMachineType, error)
+services/compute/driver.GCPCatalog.GetPublicImageGCP(context.Context, string, string) (*GCPPublicImage, error)
+services/compute/driver.GCPCatalog.GetRegionGCP(context.Context, string) (*GCPRegion, error)
+services/compute/driver.GCPCatalog.GetZoneGCP(context.Context, string) (*GCPZone, error)
+services/compute/driver.GCPCatalog.ListDiskTypesGCP(context.Context, string, string) ([]GCPDiskType, error)
+services/compute/driver.GCPCatalog.PublicImageFromFamilyGCP(context.Context, string, string) (*GCPPublicImage, error)
 services/compute/driver.GCPDisks.AttachDiskGCP(context.Context, string, string, string, bool) error
 services/compute/driver.GCPDisks.ResizeVolumeGCP(context.Context, string, int) error
 services/compute/driver.GCPDisks.SetDiskAutoDeleteGCP(context.Context, string, string, bool) error
@@ -1403,6 +1409,7 @@ services/compute/driver.GCPInstanceSettings.DeleteAccessConfigGCP(context.Contex
 services/compute/driver.GCPInstanceSettings.DetachDeviceGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.DiskOfDeviceGCP(context.Context, string, string) (string, error)
 services/compute/driver.GCPInstanceSettings.RenameInstanceGCP(context.Context, string, string, string) error
+services/compute/driver.GCPInstanceSettings.ReplaceInstanceGCP(context.Context, string, *GCPInstanceReplacement) error
 services/compute/driver.GCPInstanceSettings.SetMachineTypeGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.SetSchedulingGCP(context.Context, string, json.RawMessage) error
 services/compute/driver.GCPInstanceSettings.UpdateAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
@@ -2428,6 +2435,7 @@ services/eventbus/driver.EventGridTopicTypes.ListTopicTypes(context.Context) ([]
 services/eventbus/driver.EventarcResources.CreateEventarcResource(context.Context, EventarcRef, map[string]any, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.DeleteEventarcResource(context.Context, EventarcRef, string, bool) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.EventarcProviders(context.Context) []EventarcProvider
+services/eventbus/driver.EventarcResources.GetEventarcProvider(context.Context, EventarcRef) (*EventarcProvider, error)
 services/eventbus/driver.EventarcResources.GetEventarcResource(context.Context, EventarcRef) (*EventarcResource, error)
 services/eventbus/driver.EventarcResources.ListEventarcResources(context.Context, EventarcRef) ([]EventarcResource, error)
 services/eventbus/driver.EventarcResources.UpdateEventarcResource(context.Context, EventarcRef, map[string]any, []string, bool) (*EventarcResource, error)
@@ -3956,6 +3964,8 @@ services/networking/driver.GCPPeerings.ListGCPPeerings(context.Context, string, 
 services/networking/driver.GCPPeerings.RemoveGCPPeering(context.Context, string, string, string) error
 services/networking/driver.GCPPeerings.UpdateGCPPeering(context.Context, string, string, *GCPNetworkPeering) error
 services/networking/driver.GCPSubnetPatcher.PatchGCPSubnet(context.Context, string, GCPSubnetPatch) error
+services/networking/driver.GCPSystemRoutes.DeleteSystemRouteGCP(context.Context, string, string) error
+services/networking/driver.GCPSystemRoutes.SystemRoutesGCP(context.Context, string) ([]GCPSystemRoute, error)
 services/networking/driver.IPAM.AllocateIpamPoolCidr(context.Context, AllocateIpamPoolCidrConfig) (*IpamPoolAllocation, error)
 services/networking/driver.IPAM.CreateIpam(context.Context, IpamConfig) (*Ipam, error)
 services/networking/driver.IPAM.CreateIpamPool(context.Context, IpamPoolConfig) (*IpamPool, error)
@@ -5502,6 +5512,8 @@ services/storage/driver.OCINamespaceChecker.CheckNamespace(context.Context, stri
 services/storage/driver.OCIObjects.CopyObjectWith(context.Context, OCICopySpec) error
 services/storage/driver.OCIObjects.CreateMultipartUploadWith(context.Context, string, OCIMultipartUploadSpec) (*MultipartUpload, error)
 services/storage/driver.OCIObjects.DeleteObjectIf(context.Context, string, string, string, string) (string, bool, error)
+services/storage/driver.OCIObjects.GetObjectIf(context.Context, string, string, string, OCIReadConditions) (*OCIObjectRead, error)
+services/storage/driver.OCIObjects.HeadObjectIf(context.Context, string, string, string, OCIReadConditions) (*OCIObjectRead, error)
 services/storage/driver.OCIObjects.ListObjectDetails(context.Context, string, ListOptions) ([]OCIObjectDetails, []string, string, error)
 services/storage/driver.OCIObjects.ObjectDetailsOf(context.Context, string, string) (*OCIObjectDetails, error)
 services/storage/driver.OCIObjects.PutObjectWith(context.Context, string, string, []byte, OCIPutOptions) (*OCIObjectDetails, error)
