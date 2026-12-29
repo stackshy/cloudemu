@@ -71,7 +71,7 @@ func checkRemovedFields(oldSchema []driver.Field, newByName map[string]driver.Fi
 	return nil
 }
 
-func validateModeAndNested(oldField, newField driver.Field) error {
+func validateModeAndNested(oldField, newField *driver.Field) error {
 	oldMode := canonicalFieldMode(oldField.Mode)
 	newMode := canonicalFieldMode(newField.Mode)
 
@@ -366,7 +366,7 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
 		}
 
-		if err := validateModeAndNested(oldField, newField); err != nil {
+		if err := validateModeAndNested(&oldField, &newField); err != nil {
 			return err
 		}
 	}
