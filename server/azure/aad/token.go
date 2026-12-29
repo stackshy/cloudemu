@@ -51,6 +51,17 @@ func (h *TokenHandler) Routes() []server.Route {
 	})
 }
 
+// supportedGrantTypes lists the OAuth2 grant types the emulator accepts on
+// the token endpoint; an omitted grant_type stays accepted for compatibility.
+var supportedGrantTypes = map[string]bool{
+	"client_credentials": true,
+	"authorization_code": true,
+	"refresh_token":      true,
+	"password":           true,
+	"urn:ietf:params:oauth:grant-type:jwt-bearer":  true,
+	"urn:ietf:params:oauth:grant-type:device_code": true,
+}
+
 // ServeHTTP issues the bearer-token response.
 func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	grant := iamdriver.AzureTokenGrant{Tenant: h.tenantForRequest(r), Audience: baseURL(r) + "/"}
@@ -61,6 +72,12 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if err := r.ParseForm(); err != nil {
 		oauth2.WriteError(w, oauth2.InvalidRequest, "The request body is malformed or too large.")
+
+		return
+	}
+
+	if gt := r.PostFormValue("grant_type"); gt != "" && !supportedGrantTypes[gt] {
+		oauth2.WriteError(w, oauth2.UnsupportedGrantType, "The provided grant_type is not supported.")
 
 		return
 	}
