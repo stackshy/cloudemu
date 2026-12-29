@@ -3,7 +3,6 @@ package aws_test
 import (
 	"bytes"
 	"cmp"
-	"flag"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -17,8 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
-
-var updateRefusals = flag.Bool("update-refusals", false, "rewrite testdata/refusals/*.golden from today's answers")
 
 // rawCall is one request of a testdata/refusals/*.req file: a "# name" line, a
 // "METHOD url" line, header lines, then the body. Blank lines separate calls.
