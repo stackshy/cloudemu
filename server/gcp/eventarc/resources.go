@@ -2,7 +2,6 @@ package eventarc
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -340,13 +339,13 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 	all := h.resources.EventarcProviders(r.Context())
 
 	if rt.id != "" {
-		i := slices.IndexFunc(all, func(p ebdriver.EventarcProvider) bool { return p.ID == rt.id })
-		if i < 0 {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "Resource '"+base+rt.id+"' was not found"))
+		p, err := ebdriver.FindEventarcProvider(all, rt.id, base+rt.id)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toProviderJSON(base, &all[i]))
+		gcprest.WriteJSON(w, http.StatusOK, toProviderJSON(base, p))
 
 		return
 	}

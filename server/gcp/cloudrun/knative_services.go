@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -42,8 +43,8 @@ func (h *Handler) knService(r *http.Request, k *knRequest) (*driver.Service, err
 		return nil, err
 	}
 
-	if !k.visible(s.Location) {
-		return nil, notFoundInRegion("service", k)
+	if err := driver.CheckRegion("service", k.name, s.Location, k.region); err != nil {
+		return nil, err
 	}
 
 	return s, nil
@@ -183,8 +184,13 @@ func (h *Handler) knGetRevision(w http.ResponseWriter, r *http.Request, k *knReq
 	}
 
 	svc, err := h.cr.GetService(r.Context(), rev.Service)
-	if err != nil || !k.visible(svc.Location) {
-		writeErr(w, notFoundInRegion("revision", k))
+	if err != nil {
+		writeErr(w, cerrors.Newf(cerrors.NotFound, "revision %q not found", k.name))
+		return
+	}
+
+	if err := driver.CheckRegion("revision", k.name, svc.Location, k.region); err != nil {
+		writeErr(w, err)
 		return
 	}
 

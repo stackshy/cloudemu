@@ -9,10 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
-func notFoundInRegion(kind string, k *knRequest) error {
-	return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, k.name)
-}
-
 func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 	labels := maps.Clone(body.Metadata.Labels)
 	location := labels[labelLocation]
@@ -146,8 +142,8 @@ func (h *Handler) knJob(r *http.Request, k *knRequest, name string) (*driver.Job
 		return nil, err
 	}
 
-	if !k.visible(j.Location) {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
+	if err := driver.CheckRegion("job", name, j.Location, k.region); err != nil {
+		return nil, err
 	}
 
 	return j, nil

@@ -350,8 +350,8 @@ func (h *Handler) consumeArchive(ctx context.Context, archiveURL string, cfg *sd
 		return err
 	}
 
-	if len(obj.Data) == 0 {
-		return cerrors.Newf(cerrors.InvalidArgument, "sourceArchiveUrl %q resolves to an empty object", archiveURL)
+	if err := sdrv.CheckGCPSourceArchive(archiveURL, obj.Data); err != nil {
+		return err
 	}
 
 	cfg.Code = obj.Data

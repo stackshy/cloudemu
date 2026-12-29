@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -94,8 +93,8 @@ func (h *Handler) consumeUpload(ctx context.Context, uploadURL string, cfg *sdrv
 		return err
 	}
 
-	if len(code) == 0 {
-		return cerrors.New(cerrors.InvalidArgument, "unknown or already-consumed sourceUploadUrl")
+	if err := sdrv.CheckGCPUploadedSource(code); err != nil {
+		return err
 	}
 
 	cfg.Code = code
