@@ -1,11 +1,11 @@
 package eventbridge
 
 import (
-	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 type ebTag struct {
