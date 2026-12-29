@@ -150,7 +150,7 @@ func (c *checkSet) requestTags(tags map[string]string) {
 // codeSigningConfigTags sets the aws:ResourceTag/ condition keys from a code
 // signing config's tags.
 func (c *checkSet) codeSigningConfigTags(arn string) {
-	tagger, ok := c.h.fn.(codeSigningTagger)
+	tagger, ok := c.h.fn.(sdrv.LambdaCodeSigningTagger)
 	if !ok {
 		return
 	}
@@ -167,7 +167,7 @@ func (c *checkSet) codeSigningConfigTags(arn string) {
 
 // resourceTags sets aws:ResourceTag/* from the tags of the function name.
 func (c *checkSet) resourceTags(name string) {
-	tagger, ok := c.h.fn.(functionTagger)
+	tagger, ok := c.h.fn.(sdrv.LambdaTagger)
 	if !ok {
 		return
 	}
@@ -619,7 +619,7 @@ func urlConfigStoredChecks(c *checkSet, op opID) bool {
 	onTarget(c, op)
 	c.set(condFunctionARN, c.target())
 
-	if mgr, ok := c.h.fn.(functionURLManager); ok {
+	if mgr, ok := c.h.fn.(sdrv.LambdaFunctionURLs); ok {
 		if cfg, err := mgr.GetFunctionURLConfig(c.r.Context(), c.args.name, c.args.qualifier); err == nil {
 			c.set(condFunctionURLAuth, cfg.AuthType)
 		}

@@ -18,8 +18,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// Compile-time check that Mock implements driver.Secrets.
-var _ driver.Secrets = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Secrets          = (*Mock)(nil)
+	_ driver.SecretUpdater    = (*Mock)(nil)
+	_ driver.SecretVersions   = (*Mock)(nil)
+	_ driver.SecretPolicies   = (*Mock)(nil)
+	_ driver.SecretReplicator = (*Mock)(nil)
+	_ driver.SecretPageLister = (*Mock)(nil)
+)
 
 type secretData struct {
 	info     driver.SecretInfo

@@ -101,3 +101,24 @@ func TestCheckGen1Name(t *testing.T) {
 		t.Errorf("a name no 2nd gen function has: %v", err)
 	}
 }
+
+// A deploy from an archive object that is empty is refused before anything is
+// stored.
+func TestEmptySourceArchiveRefused(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+
+	cfg := engineFuncConfig()
+	cfg.Code, cfg.SourceArchiveURL = nil, "gs://b/empty.zip"
+
+	_, err := m.CreateFunction(ctx, cfg)
+	assertCode(t, cerrors.InvalidArgument, err)
+
+	cfg.Code = []byte("zip")
+	_, err = m.CreateFunction(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.Code = nil
+	_, err = m.UpdateFunction(ctx, cfg.Name, cfg)
+	assertCode(t, cerrors.InvalidArgument, err)
+}

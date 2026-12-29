@@ -664,6 +664,22 @@ func (a *API) DeleteSubnet(ctx context.Context, id string) error {
 		func(ctx context.Context) (opdriver.Start, bool) { return a.Mock.deleteSubnetOperation(ctx, id) })
 }
 
+func (a *API) DeleteSystemRouteGCP(ctx context.Context, project string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteSystemRouteGCP(ctx, project, name)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DeleteSystemRouteGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"project": project, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteSystemRouteGCP(ctx, project, name) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.deleteSystemRouteGCPOperation(ctx, project, name)
+		})
+}
+
 func (a *API) DeleteVPC(ctx context.Context, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1547,6 +1563,21 @@ func (a *API) SwitchToCustomModeGCP(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.SwitchToCustomModeGCP(ctx, name) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.switchToCustomModeGCPOperation(ctx, name)
+		})
+}
+
+func (a *API) SystemRoutesGCP(ctx context.Context, project string) ([]driver.GCPSystemRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SystemRoutesGCP(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SystemRoutesGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) ([]driver.GCPSystemRoute, error) {
+			return a.Mock.SystemRoutesGCP(ctx, project)
 		})
 }
 

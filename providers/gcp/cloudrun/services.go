@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -51,14 +52,15 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 	}
 
 	now := m.opts.Clock.Now()
+	region := cmp.Or(cfg.Location, regionOfName(cfg.Name))
 	svc := &driver.Service{
 		Name:       name,
 		UID:        newID(uidBytes),
 		Generation: 1,
 		CreateTime: now,
-		Location:   regionOrDefault(cfg.Location),
+		Location:   regionOrDefault(region),
 
-		LocationDefaulted: cfg.Location == "",
+		LocationDefaulted: region == "",
 		Project:           cfg.Project,
 	}
 	applyServiceConfig(svc, cfg)
@@ -94,7 +96,7 @@ func (m *Mock) GetService(_ context.Context, name string) (*driver.Service, erro
 	defer m.mu.Unlock()
 
 	svc, ok := m.services.Get(lastSegment(name))
-	if !ok {
+	if !ok || !inRegion(name, svc.Location) {
 		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", lastSegment(name))
 	}
 
@@ -131,7 +133,7 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	defer m.mu.Unlock()
 
 	svc, ok := m.services.Get(name)
-	if !ok {
+	if !ok || !inRegion(cfg.Name, svc.Location) {
 		if cfg.AllowMissing {
 			if err := validateServiceID(name, cfg.Annotations); err != nil {
 				return nil, err
@@ -330,7 +332,7 @@ func (m *Mock) DeleteServiceWithOptions(
 	m.mu.Lock()
 
 	svc, ok := m.services.Get(id)
-	if !ok {
+	if !ok || !inRegion(name, svc.Location) {
 		m.mu.Unlock()
 
 		return nil, notFound("service", id)
@@ -388,11 +390,19 @@ func (m *Mock) GetRevision(_ context.Context, name string) (*driver.Revision, er
 	defer m.mu.Unlock()
 
 	rev, ok := m.revisions.Get(lastSegment(name))
-	if !ok {
+	if !ok || !m.revisionInRegion(name, rev) {
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", lastSegment(name))
 	}
 
 	return rev.Clone(), nil
+}
+
+// revisionInRegion is inRegion for a revision, which is where its service is. The
+// caller holds mu.
+func (m *Mock) revisionInRegion(name string, rev *driver.Revision) bool {
+	svc, ok := m.services.Get(rev.Service)
+
+	return !ok || inRegion(name, svc.Location)
 }
 
 // DeleteRevision removes a single revision of a service. Real Cloud Run
@@ -420,7 +430,7 @@ func (m *Mock) DeleteRevisionWithOptions(
 	defer m.mu.Unlock()
 
 	rev, ok := m.revisions.Get(id)
-	if !ok {
+	if !ok || !m.revisionInRegion(name, rev) {
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
 	}
 

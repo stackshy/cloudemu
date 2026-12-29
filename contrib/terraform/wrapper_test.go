@@ -29,6 +29,7 @@ import (
 // reaches CloudEmu and round-trips.
 func TestCloudemuTfWrapperIsIdempotent(t *testing.T) {
 	onTFLeg(t, legAWS)
+	onTFHalf(t, t.Name())
 
 	bin := tfBinary(t)
 	wrapper := wrapperPath(t)

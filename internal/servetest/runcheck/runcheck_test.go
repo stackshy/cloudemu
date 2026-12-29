@@ -261,15 +261,15 @@ func TestTerraformFloorsCountLifecycleSteps(t *testing.T) {
 
 		var out, errOut bytes.Buffer
 
-		listed := rowsOf(t, full, countedTests()[step])
+		want := wanted{name: key, key: key, minimum: floor, rows: rowsOf(t, full, countedTests()[step])}
 
-		if code := checkFile(full, key, floor, listed, &out, &errOut); code != exitOK {
+		if code := checkFile(full, want, &out, &errOut); code != exitOK {
 			t.Errorf("%s: every lifecycle step passed, exit %d: %s%s", key, code, out.String(), errOut.String())
 		}
 
 		out.Reset()
 
-		if code := checkFile(cut, key, floor, listed, &out, &errOut); code != exitProblems ||
+		if code := checkFile(cut, want, &out, &errOut); code != exitProblems ||
 			!strings.Contains(out.String(), "rows of TestTerraformLifecycle passed, want at least") {
 			t.Errorf("%s: a fixture cut to init exits %d, want %d with a minimum problem: %s", key, code, exitProblems, out.String())
 		}

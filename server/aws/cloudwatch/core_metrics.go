@@ -32,28 +32,6 @@ type listMetricsInput struct {
 	RecentlyActive string               `cbor:"RecentlyActive,omitempty"`
 }
 
-// ListMetrics visibility windows from API_ListMetrics. A metric that has not
-// had data for two weeks is not listed. RecentlyActive=PT3H, its only valid
-// value, narrows that to three hours.
-const (
-	recentlyActivePT3H = "PT3H"
-	recentlyActiveSpan = 3 * time.Hour
-	listMetricsSpan    = 14 * 24 * time.Hour
-)
-
-// listMetricsWindow is how far back a series must have had data to be
-// listed.
-func listMetricsWindow(recentlyActive string) (time.Duration, error) {
-	switch recentlyActive {
-	case "":
-		return listMetricsSpan, nil
-	case recentlyActivePT3H:
-		return recentlyActiveSpan, nil
-	default:
-		return 0, newWireError(errInvalidParameterValue, "The parameter RecentlyActive must be a value in the set [PT3H].")
-	}
-}
-
 type listMetricsResult struct {
 	Metrics   []mondriver.MetricIdentifier
 	NextToken string
@@ -66,12 +44,12 @@ func (h *Handler) listMetricsCore(ctx context.Context, in listMetricsInput) (lis
 		return listMetricsResult{}, err
 	}
 
-	within, err := listMetricsWindow(in.RecentlyActive)
-	if err != nil {
-		return listMetricsResult{}, err
+	lister, ok := h.monitoring.(mondriver.RecentMetricLister)
+	if !ok {
+		return listMetricsResult{}, cerrors.New(cerrors.Unimplemented, "ListMetrics is not supported")
 	}
 
-	rows, err := h.allMetricRows(ctx, within)
+	rows, err := lister.ListRecentMetrics(ctx, in.RecentlyActive)
 	if err != nil {
 		return listMetricsResult{}, err
 	}
@@ -141,44 +119,6 @@ func rowMatchesDimensionFilters(have map[string]string, filters []dimensionFilte
 	}
 
 	return true
-}
-
-// detailedMetricLister is the AWS-local capability that enumerates every metric
-// with its namespace, backing a namespace-less ListMetrics. The shared
-// Monitoring interface only lists names within a single namespace.
-type detailedMetricLister interface {
-	ListMetricsDetailed(ctx context.Context) ([]mondriver.MetricIdentifier, error)
-}
-
-// activeMetricLister is the AWS-local capability that lists only the metrics
-// that had data put within a recent span.
-type activeMetricLister interface {
-	ListMetricsActive(ctx context.Context, within time.Duration) ([]mondriver.MetricIdentifier, error)
-}
-
-// allMetricRows lists the metrics that had data within the span. It falls
-// back to every metric when the provider keeps no receipt times, and to the
-// names-only driver list when it cannot enumerate dimensions.
-func (h *Handler) allMetricRows(ctx context.Context, within time.Duration) ([]mondriver.MetricIdentifier, error) {
-	if al, ok := h.monitoring.(activeMetricLister); ok {
-		return al.ListMetricsActive(ctx, within)
-	}
-
-	if dl, ok := h.monitoring.(detailedMetricLister); ok {
-		return dl.ListMetricsDetailed(ctx)
-	}
-
-	names, err := h.monitoring.ListMetrics(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]mondriver.MetricIdentifier, 0, len(names))
-	for _, name := range names {
-		out = append(out, mondriver.MetricIdentifier{MetricName: name})
-	}
-
-	return out, nil
 }
 
 // getMetricStatisticsInput is the shared GetMetricStatistics request. The

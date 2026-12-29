@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // DashboardInfo is a stored CloudWatch dashboard returned by GetDashboard: its
 // name, the JSON DashboardBody, its ARN, last-modified time, and the body size
@@ -91,4 +94,13 @@ type AlarmQuery struct {
 type AlarmQueryResult struct {
 	MetricAlarms    []AlarmInfo
 	CompositeAlarms []CompositeAlarmInfo
+}
+
+// Dashboards is an OPTIONAL capability, discovered by type assertion: AWS
+// CloudWatch keeps dashboards.
+type Dashboards interface {
+	PutDashboard(ctx context.Context, name, body string) error
+	GetDashboard(ctx context.Context, name string) (*DashboardInfo, error)
+	ListDashboards(ctx context.Context, prefix string) ([]DashboardEntry, error)
+	DeleteDashboards(ctx context.Context, names []string) error
 }

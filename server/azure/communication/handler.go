@@ -9,7 +9,6 @@
 package communication
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -25,23 +24,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal communicationServices backend the handler needs.
-// *communication.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *driver.Input) (driver.Communication, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.Communication, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Communication, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.Communication, error)
-}
-
 // Handler serves Microsoft.Communication/communicationServices ARM requests.
 type Handler struct {
-	store Store
+	store driver.CommunicationServices
 }
 
 // New returns a communicationServices handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.CommunicationServices) *Handler {
 	return &Handler{store: store}
 }
 

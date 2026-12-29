@@ -64,7 +64,7 @@ GCPLogging is an optional interface implemented by the GCP logging backend for
 - `UpdateExclusion`
 - `UpdateLogMetric`
 - `UpdateSink`
-- `UpdateView`
+- `UpdateView`: UpdateView changes the fields in mask, or every field when it is empty.
 - `WriteEntries`
 
 ## Not in scope

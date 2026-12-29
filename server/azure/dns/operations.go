@@ -212,7 +212,7 @@ func (h *Handler) createOrUpdateRecordSet(w http.ResponseWriter, r *http.Request
 func (h *Handler) upsertRecord(
 	r *http.Request, cfg *dnsdriver.RecordConfig, ifMatch, ifNoneMatch string,
 ) (*dnsdriver.RecordInfo, bool, error) {
-	if au, ok := h.dns.(atomicRecordUpserter); ok {
+	if au, ok := h.dns.(dnsdriver.AzureZones); ok {
 		return au.UpsertRecordAtomic(r.Context(), *cfg, ifMatch, ifNoneMatch)
 	}
 

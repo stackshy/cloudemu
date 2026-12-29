@@ -87,3 +87,17 @@ type OCIAlarm struct {
 	TimeUpdated    time.Time
 	TimeTriggered  time.Time
 }
+
+// OCIMonitoring is OCI Monitoring where the portable driver cannot express it: every
+// metric and alarm has a compartment, and an alarm has an OCID and a query.
+type OCIMonitoring interface {
+	OCIMetricWriter
+	ListOCIMetrics(ctx context.Context, compartmentID string, filter OCIMetricFilter) ([]OCIMetric, error)
+	SummarizeOCIMetrics(ctx context.Context, compartmentID string, query OCIMetricQuery) ([]OCIMetric, error)
+	CreateOCIAlarm(ctx context.Context, spec OCIAlarmSpec) (*OCIAlarm, error)
+	GetOCIAlarm(ctx context.Context, id string) (*OCIAlarm, error)
+	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*OCIAlarm, error)
+	UpdateOCIAlarm(ctx context.Context, id string, spec OCIAlarmSpec) (*OCIAlarm, error)
+	DeleteOCIAlarm(ctx context.Context, id string) error
+	OCIAlarmHistory(ctx context.Context, id string, limit int) ([]AlarmHistoryEntry, error)
+}

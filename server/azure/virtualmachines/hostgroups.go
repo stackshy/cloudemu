@@ -442,20 +442,9 @@ func serveHostAction(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 	}
 }
 
-// hostRedeployer is the redeploy action of the compute provider.
-type hostRedeployer interface {
-	RedeployDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func redeployHost(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.AzureDedicatedHosts, name string) {
-	redeployer, ok := store.(hostRedeployer)
-	if !ok {
-		writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		return
-	}
-
-	if err := redeployer.RedeployDedicatedHost(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, name); err != nil {
+	if err := store.RedeployDedicatedHost(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, name); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}

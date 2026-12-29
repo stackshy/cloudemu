@@ -151,73 +151,6 @@ const (
 	defaultEphemeralStorageMB = 512
 )
 
-// policyManager is the AWS-specific resource-policy surface (AddPermission /
-// GetPolicy / RemovePermission). It's not part of the portable Serverless
-// driver (resource policies are a Lambda concept), so the handler type-asserts
-// for it rather than requiring every cloud's function provider to implement it.
-type policyManager interface {
-	AddPermission(ctx context.Context, functionName, qualifier string, stmt sdrv.PermissionStatement) error
-	RemovePermission(ctx context.Context, functionName, qualifier, statementID string) error
-	GetPolicy(ctx context.Context, functionName, qualifier string) (string, error)
-}
-
-// layerPolicyManager is the AWS-specific layer-version resource-policy surface
-// (AddLayerVersionPermission / GetLayerVersionPolicy /
-// RemoveLayerVersionPermission). Like policyManager, it's not part of the
-// portable Serverless driver (layer version permissions are a Lambda concept),
-// so the handler type-asserts for it rather than requiring every cloud's
-// function provider to implement it.
-type layerPolicyManager interface {
-	AddLayerVersionPermission(
-		ctx context.Context, name string, version int, stmt sdrv.LayerPermissionStatement, revisionID string,
-	) (statementJSON, newRevisionID string, err error)
-	RemoveLayerVersionPermission(ctx context.Context, name string, version int, statementID, revisionID string) error
-	GetLayerVersionPolicy(ctx context.Context, name string, version int) (policy, revisionID string, err error)
-}
-
-// functionTagger is the AWS-specific Lambda tagging surface (not part of the
-// portable Serverless driver), asserted the same way as policyManager.
-type functionTagger interface {
-	TagFunction(ctx context.Context, name string, tags map[string]string) error
-	UntagFunction(ctx context.Context, name string, keys []string) error
-	ListFunctionTags(ctx context.Context, name string) (map[string]string, error)
-}
-
-// awsConfigManager is the AWS-specific surface for the Lambda VpcConfig,
-// DeadLetterConfig and TracingConfig settings. These have no Azure Functions or
-// GCP Cloud Functions equivalent, so they are kept off the portable Serverless
-// interface and asserted the same way as policyManager / functionURLManager.
-type awsConfigManager interface {
-	SetFunctionAWSConfig(ctx context.Context, name string, cfg sdrv.AWSFunctionConfig, create bool) error
-	GetFunctionAWSConfig(ctx context.Context, name string) (sdrv.AWSFunctionConfig, error)
-}
-
-// versionDeleter is the AWS-specific version-scoped delete surface backing a
-// DeleteFunction that carries a Qualifier. Deleting a single published version
-// (leaving $LATEST and other versions/aliases intact) is a Lambda concept with no
-// Azure Functions / GCP Cloud Functions equivalent, so it is kept off the portable
-// Serverless driver and type-asserted the same way as policyManager /
-// functionTagger. An unqualified DeleteFunction still removes the whole function
-// via the driver's DeleteFunction.
-type versionDeleter interface {
-	DeleteVersion(ctx context.Context, name, qualifier string) error
-}
-
-// versionAWSConfigReader is the AWS-only surface returning the AWS-only settings
-// a published version froze when it was cut, so a version keeps reporting its
-// own VpcConfig/Layers/Architectures/... after $LATEST changes.
-type versionAWSConfigReader interface {
-	GetVersionAWSConfig(ctx context.Context, name, version string) (sdrv.AWSFunctionConfig, error)
-}
-
-// writePublisher is the AWS-only surface backing Publish=true on
-// CreateFunction/UpdateFunctionCode: AWS publishes atomically with that write,
-// so the publish is not rejected by the Pending/InProgress state the write
-// itself just started.
-type writePublisher interface {
-	PublishVersionOnWrite(ctx context.Context, functionName, description string) (*sdrv.FunctionVersion, error)
-}
-
 // ObjectStore is the slice of the in-process S3 backend the handler needs to
 // fetch an S3-sourced deployment package (Code.S3Bucket/S3Key).
 type ObjectStore interface {
@@ -457,7 +390,7 @@ func (h *Handler) serveSubresource(w http.ResponseWriter, r *http.Request, op op
 // serveTags handles the Lambda tagging API at /2017-03-31/tags/{arn}:
 // POST=TagResource, DELETE=UntagResource (?tagKeys=...), GET=ListTags.
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, name string) {
-	tagger, ok := h.fn.(functionTagger)
+	tagger, ok := h.fn.(sdrv.LambdaTagger)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return
@@ -596,7 +529,7 @@ func setQualifier(r *http.Request, qualifier string) {
 // servePolicy handles POST (AddPermission) and GET (GetPolicy) on
 // .../{name}/policy.
 func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, op opID, name string) {
-	pm, ok := h.fn.(policyManager)
+	pm, ok := h.fn.(sdrv.LambdaPermissions)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "resource policies not supported"))
 		return
@@ -653,7 +586,7 @@ func (h *Handler) serveRemovePermission(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	pm, ok := h.fn.(policyManager)
+	pm, ok := h.fn.(sdrv.LambdaPermissions)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "resource policies not supported"))
 		return
@@ -1112,7 +1045,7 @@ func (h *Handler) attachCreateCodeSigningConfig(w http.ResponseWriter, r *http.R
 		return true
 	}
 
-	csm, ok := h.fn.(codeSigningManager)
+	csm, ok := h.fn.(sdrv.LambdaCodeSigning)
 	if !ok {
 		return true
 	}
@@ -1154,7 +1087,7 @@ func (h *Handler) publishConfiguration(
 	info *sdrv.FunctionInfo, awsCfg *sdrv.AWSFunctionConfig,
 ) (functionConfiguration, error) {
 	publish := h.fn.PublishVersion
-	if wp, ok := h.fn.(writePublisher); ok {
+	if wp, ok := h.fn.(sdrv.LambdaWritePublisher); ok {
 		publish = wp.PublishVersionOnWrite
 	}
 
@@ -1172,7 +1105,7 @@ func (h *Handler) publishConfiguration(
 func (h *Handler) versionAWSConfig(
 	ctx context.Context, name, version string, fallback *sdrv.AWSFunctionConfig,
 ) *sdrv.AWSFunctionConfig {
-	r, ok := h.fn.(versionAWSConfigReader)
+	r, ok := h.fn.(sdrv.LambdaVersionConfigurations)
 	if !ok {
 		return fallback
 	}
@@ -1319,7 +1252,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, name string) {
 	// $LATEST and the other versions/aliases intact. Without a qualifier the whole
 	// function (all versions and aliases) is deleted.
 	if qualifier := r.URL.Query().Get("Qualifier"); qualifier != "" {
-		vd, ok := h.fn.(versionDeleter)
+		vd, ok := h.fn.(sdrv.LambdaVersionDeleter)
 		if !ok {
 			writeErr(w, cerrors.New(cerrors.InvalidArgument, "version-scoped delete is not supported by this provider"))
 
@@ -1644,7 +1577,7 @@ func (h *Handler) reservedConcurrency(ctx context.Context, name string) *concurr
 // interface so these AWS-specific settings stay off the provider-agnostic
 // Serverless surface.
 func (h *Handler) awsFnConfig(ctx context.Context, name string) *sdrv.AWSFunctionConfig {
-	mgr, ok := h.fn.(awsConfigManager)
+	mgr, ok := h.fn.(sdrv.LambdaConfigurations)
 	if !ok {
 		return nil
 	}
@@ -1666,7 +1599,7 @@ func (h *Handler) awsFnConfig(ctx context.Context, name string) *sdrv.AWSFunctio
 func (h *Handler) applyAWSConfig(
 	ctx context.Context, name string, cfg sdrv.AWSFunctionConfig, create bool,
 ) *sdrv.AWSFunctionConfig {
-	mgr, ok := h.fn.(awsConfigManager)
+	mgr, ok := h.fn.(sdrv.LambdaConfigurations)
 	if !ok {
 		return nil
 	}

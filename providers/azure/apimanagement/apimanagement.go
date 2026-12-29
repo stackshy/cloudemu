@@ -67,6 +67,8 @@ const (
 	wildcardETag = "*"
 )
 
+var _ driver.APIManagement = (*Mock)(nil)
+
 // Mock is the in-memory backend for API Management services.
 type Mock struct {
 	containers.Reporter

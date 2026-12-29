@@ -22,12 +22,12 @@ const (
 )
 
 // exactCommands are the steps each small job of ci.yml must have, by job name
-// and word for word. Lint, Ratchets, Test, Race, Tidy, Generate, Format and
-// the compat drift check have checks of their own.
+// and word for word. Lint, Test, Race, Format, the compat drift check and the
+// other steps of Checks have checks of their own.
 func exactCommands() map[string][]string {
 	return map[string][]string{
 		buildJobName:  {"go build ./...", `go build -o "$RUNNER_TEMP/cloudemu" ./cmd/cloudemu`},
-		"Structure":   {"go test -count=1 -run TestGuardStructure ./internal/archguard"},
+		checksJobName: {"go test -count=1 -run TestGuardStructure ./internal/archguard"},
 		compatJobName: {"go run ./internal/compatgen"},
 	}
 }
@@ -43,13 +43,14 @@ func testFilters() map[string][]string {
 			"TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|" +
 				"TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse",
 		},
+		testLegName:      {"$SKIP"}, // checkSkip and the shard guard say what SKIP is
+		terraformLegName: {"$SKIP"},
 		realUserLegName: {
-			"TestRDSEmbeddedPostgresRoundTrip", "^(TestKubectl.*|TestOpenShift_OcLoginE2E)$",
+			"$SKIP", "TestRDSEmbeddedPostgresRoundTrip", "^(TestKubectl.*|TestOpenShift_OcLoginE2E)$",
 		},
 		realUserImageName:                       {`TestTerraformLifecycle/^(${fixture})\$/serve/`},
 		"Real-user nightly (${{ matrix.leg }})": {"^TestServeLoad$"},
-		"Structure":                             {"TestGuardStructure"},
-		ratchetJobName:                          {strings.Trim(shellWords(ratchetRun())[4], "'")},
+		checksJobName:                           {"TestGuardStructure", strings.Trim(shellWords(ratchetRun())[4], "'")},
 	}
 }
 
@@ -77,9 +78,10 @@ func checkCommands(t *testing.T, wf ciWorkflow) []string {
 
 	for _, job := range slices.Sorted(maps.Keys(exactCommands())) {
 		for _, cmd := range exactCommands()[job] {
-			if !hasPlainStep(wf.Jobs[jobByName(wf, job)], cmd, "") {
+			j := wf.Jobs[jobByName(wf, job)]
+			if !hasPlainStep(j, cmd, "") && !hasPlainStep(j, cmd, gateIf) {
 				out = append(out, fmt.Sprintf("the %s job must have a step that runs exactly %q in the root of the repository, "+
-					"without a condition", job, cmd))
+					"without a condition but "+gateIf, job, cmd))
 			}
 		}
 	}
@@ -232,15 +234,15 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 		want   string
 	}{
 		"build-one-command":  {replace(buildJobName, "go build ./...", "go build ./cmd/..."), "the Build job"},
-		"structure-other":    {replace("Structure", "TestGuardStructure", "TestStructure"), "the Structure job"},
+		"structure-other":    {replace(checksJobName, "TestGuardStructure", "TestStructure"), "the Checks job"},
 		"format-one-tree":    {replace(formatJobName, "gofmt -l .", "gofmt -l server"), "must run gofmt -l ."},
 		"format-report-only": {replace(formatJobName, `test -z "$unformatted"`, "true"), "exits 0 when gofmt lists"},
 		"compat-stat":        {replace(compatJobName, "exit 1", "true"), `with "modify" it failed: false`},
 		"compat-tracked": {replace(compatJobName, "git status --porcelain -- docs/compat/", "git diff --name-only docs/compat/"),
 			`with "add" it failed: false`},
 		"test-short":        {replace(testLegName, "go test -count=1", "go test -count=1 -short"), "go test -short"},
-		"test-skip":         {replace(testLegName, "go test -count=1", "go test -count=1 -skip 'TestFlaky|TestSlow'"), "filters its tests with"},
-		"structure-filter":  {replace("Structure", "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
+		"test-skip":         {replace(testLegName, `-skip "$SKIP"`, "-skip 'TestFlaky|TestSlow'"), "filters its tests with"},
+		"structure-filter":  {replace(checksJobName, "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
 		"base-change-unrun": {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list edited"},
 		"engines-off": {func(wf *ciWorkflow) {
 			editJob(wf, realUserImageName, func(j *ciJob) { editRunSteps(j, smokeEngines, func(st *ciStep) { st.If = "false" }) })
@@ -351,7 +353,7 @@ func TestRequiredCheckNamesCatches(t *testing.T) {
 // TestGuardOnlyDevelopmentSavesCaches keeps the Actions cache quota for caches
 // pull requests can read, the ones of the base branch: in every workflow a
 // step saves a cache only on development, and actions/cache, setup-go's own
-// cache and a docker cache-to, which save on every branch, are not used. Only
+// cache and a docker cache-to, which save on every branch, run on no other. Only
 // the Go cache job saves the Go build and module caches: with one per job they
 // push each other out of the quota and every job compiles from nothing.
 func TestGuardOnlyDevelopmentSavesCaches(t *testing.T) {
@@ -375,7 +377,7 @@ func checkCacheSaves(wf ciWorkflow) []string {
 			to, _ := st.With["cache-to"].(string)
 
 			switch {
-			case action == "actions/cache":
+			case action == "actions/cache" && st.If != "${{ "+saveCondition+" }}":
 				out = append(out, fmt.Sprintf("%s: step %q uses actions/cache, which saves on every branch: use actions/cache/restore", id, st.Name))
 			case action == "actions/cache/save" && !strings.Contains(st.If, saveCondition):
 				out = append(out, fmt.Sprintf("%s: step %q saves a cache without the condition %s", id, st.Name, saveCondition))
@@ -390,6 +392,142 @@ func checkCacheSaves(wf ciWorkflow) []string {
 	}
 
 	return out
+}
+
+// TestGuardCachesReplaced keeps one generation of the caches with a key per
+// commit: more of them fill the quota. Only the job that fills them, which runs
+// on development alone, may write to the caches of the repository. And the cache
+// of the image has to be saved after cache-dance took it out of buildkit.
+func TestGuardCachesReplaced(t *testing.T) {
+	t.Parallel()
+
+	for _, p := range checkCachesReplaced(t, readCI(t, filepath.Join(repo(t).root, ciFile))) {
+		t.Error(p)
+	}
+
+	for file, wf := range allWorkflows(t) {
+		for _, p := range checkCacheWriters(wf) {
+			t.Errorf("%s: %s", file, p)
+		}
+	}
+}
+
+// checkCacheWriters wants actions: write in no job but the Go cache one.
+func checkCacheWriters(wf ciWorkflow) []string {
+	var out []string
+
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		j := wf.Jobs[id]
+		if own := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"; j.Permissions["actions"] == "write" && !own {
+			out = append(out, fmt.Sprintf("%s: only %q, on development, may have actions: write", id, goCacheJobName))
+		}
+	}
+
+	return out
+}
+
+func checkCachesReplaced(t *testing.T, wf ciWorkflow) []string {
+	t.Helper()
+
+	j, st := runStepOf(t, wf, goCacheJobName, "DELETE")
+
+	var out []string
+
+	if n := len(j.Steps); j.Steps[n-1].Name != st.Name || st.If != "" {
+		out = append(out, "the caches are deleted after the new ones are saved: as the last step")
+	}
+
+	var replaced []string
+
+	include, _ := j.Strategy.Matrix["include"].([]any)
+	for _, leg := range include {
+		row, _ := leg.(map[string]any)
+		replaced = append(replaced, strings.Fields(fmt.Sprint(row["replaces"]))...)
+	}
+
+	for _, name := range []string{"gobuild", "gorace", "lint", "image-go"} {
+		if !slices.Contains(replaced, name) {
+			out = append(out, fmt.Sprintf("no leg replaces the %s caches", name))
+		}
+	}
+
+	// gh applies the filter: this one hands out what it leaves.
+	run := stepRun{script: st.Run, dir: t.TempDir(), env: map[string]string{"REPLACES": "gobuild lint", "RUNNER_OS": "Linux", "GITHUB_REPOSITORY": "o/r"},
+		tools: map[string]string{"gh": `case "$*" in *DELETE*/12) exit 1 ;; *key=gobuild-*) printf '11\n12\n' ;; *key=lint-*) exit 1 ;; esac`}}
+	r := run.run(t)
+
+	list := func(name string) string {
+		return "gh api repos/o/r/actions/caches?ref=refs/heads/development&key=" + name +
+			"-Linux-&sort=created_at&direction=desc&per_page=100 --jq .actions_caches[1:][].id"
+	}
+	want := []string{list("gobuild"), "gh api -X DELETE repos/o/r/actions/caches/11", "gh api -X DELETE repos/o/r/actions/caches/12", list("lint")}
+
+	if r.code != 0 || !slices.Equal(r.calls, want) {
+		out = append(out, fmt.Sprintf("the step must delete all but the newest cache of development and never fail: exit %d, calls %q, want %q",
+			r.code, r.calls, want))
+	}
+
+	return append(out, checkImageCache(wf)...)
+}
+
+// checkImageCache wants actions/cache before cache-dance: the ends of steps run
+// in the opposite order, so it saves what cache-dance took out.
+func checkImageCache(wf ciWorkflow) []string {
+	step := func(uses string) int {
+		return slices.IndexFunc(wf.Jobs[jobByName(wf, imageJobName)].Steps, func(st ciStep) bool { return strings.HasPrefix(st.Uses, uses) })
+	}
+
+	if save, dance := step("actions/cache@"), step("reproducible-containers/buildkit-cache-dance@"); save < 0 || dance < save {
+		return []string{"the Docker image job must save its Go cache with actions/cache in a step before cache-dance"}
+	}
+
+	return nil
+}
+
+func TestCachesReplacedCatches(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(repo(t).root, ciFile)
+
+	edit := func(from, to string) func(j *ciJob) {
+		return func(j *ciJob) {
+			editRunSteps(j, "DELETE", func(st *ciStep) { st.Run = strings.Replace(st.Run, from, to, 1) })
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		job    string
+		mutate func(j *ciJob)
+		want   string
+	}{
+		"deletes-the-newest": {goCacheJobName, edit("[1:]", "[0:]"), "all but the newest"},
+		"oldest-first":       {goCacheJobName, edit("direction=desc", "direction=asc"), "all but the newest"},
+		"any-branch":         {goCacheJobName, edit("ref=refs/heads/development&", ""), "all but the newest"},
+		"fails-the-job":      {goCacheJobName, edit(`if gh api -X DELETE "$caches/$id" > /dev/null; then`, `gh api -X DELETE "$caches/$id"; if true; then`), "never fail"},
+		"before-the-save": {goCacheJobName, func(j *ciJob) {
+			n := len(j.Steps)
+			j.Steps[n-1], j.Steps[n-2] = j.Steps[n-2], j.Steps[n-1]
+		}, "as the last step"},
+		"keeps-lint": {goCacheJobName, func(j *ciJob) {
+			for _, leg := range j.Strategy.Matrix["include"].([]any) {
+				leg.(map[string]any)["replaces"] = "gobuild gorace image-go"
+			}
+		}, "replaces the lint caches"},
+		"image-saved-early": {imageJobName, func(j *ciJob) { slices.Reverse(j.Steps) }, "before cache-dance"},
+		"other-writer":      {lintJobName, func(j *ciJob) { j.Permissions = map[string]string{"actions": "write"} }, "may have actions: write"},
+		"on-pull-requests":  {goCacheJobName, func(j *ciJob) { j.If = "" }, "may have actions: write"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			wf := readCI(t, path)
+			editJob(&wf, tc.job, tc.mutate)
+
+			if p := append(checkCachesReplaced(t, wf), checkCacheWriters(wf)...); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
+	}
 }
 
 // savesGoCache reports whether a step saves the Go build or module cache.

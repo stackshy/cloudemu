@@ -213,3 +213,16 @@ func TestUniqueWriterIdentityUsesProjectNumber(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "serviceAccount:service-4242@gcp-sa-logging.iam.gserviceaccount.com", s.WriterIdentity)
 }
+
+func TestUpdateViewWithoutMask(t *testing.T) {
+	m, ctx := newTestMock(), context.Background()
+
+	_, err := m.CreateView(ctx, testProject, "global", "_Default",
+		&driver.LogView{Name: "v", Description: "old", Filter: `resource.type="gce_instance"`})
+	require.NoError(t, err)
+
+	v, err := m.UpdateView(ctx, testProject, "global", "_Default", "v", &driver.LogView{Description: "new"}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "new", v.Description)
+	assert.Empty(t, v.Filter)
+}

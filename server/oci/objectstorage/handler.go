@@ -40,14 +40,12 @@
 package objectstorage
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -86,68 +84,18 @@ const (
 	codeIfMatchFailed = "IfMatchFailed"
 )
 
-// Extras is the OCI-only surface the portable storage driver cannot express:
-// the tenancy namespace, compartments, OCI's bucket settings, object rename
-// and storage tiers, retention rules and pre-authenticated requests.
-// *providers/oci/objectstorage.Mock satisfies it; any driver that does not is
-// served 501 for every path this handler claims.
+// Extras is everything OCI Object Storage does that the portable storage driver
+// cannot express: the optional OCI capabilities of the storage driver.
+// providers/oci/objectstorage implements them; a driver that does not is served
+// 501 for every path this handler claims.
 type Extras interface {
 	driver.OCINamespaceChecker
 	driver.OCIPartUploader
-
-	Namespace() string
-	Region() string
-	Metadata(ctx context.Context) driver.OCINamespaceMetadata
-	Scope(bucket string) scope.Scope
-
-	CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error)
-	BucketDetails(ctx context.Context, name string) (*driver.OCIBucket, error)
-	UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error)
-	ListBucketsIn(ctx context.Context, compartmentID string) ([]driver.OCIBucket, error)
-
-	PutObjectWith(
-		ctx context.Context, bucket, key string, data []byte, opts driver.OCIPutOptions,
-	) (*driver.OCIObjectDetails, error)
-	ObjectDetailsOf(ctx context.Context, bucket, key string) (*driver.OCIObjectDetails, error)
-	ListObjectDetails(
-		ctx context.Context, bucket string, opts driver.ListOptions,
-	) ([]driver.OCIObjectDetails, []string, string, error)
-	RenameObject(ctx context.Context, bucket, sourceName, newName string) (*driver.OCIObjectDetails, error)
-	UpdateObjectStorageTier(ctx context.Context, bucket, key, tier string) error
-
-	CreateMultipartUploadWith(
-		ctx context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
-	) (*driver.MultipartUpload, error)
-
-	CreateRetentionRule(
-		ctx context.Context, bucket string, spec driver.OCIRetentionRuleSpec,
-	) (*driver.OCIRetentionRule, error)
-	GetRetentionRule(ctx context.Context, bucket, ruleID string) (*driver.OCIRetentionRule, error)
-	ListRetentionRules(ctx context.Context, bucket string) ([]driver.OCIRetentionRule, error)
-	UpdateRetentionRule(
-		ctx context.Context, bucket, ruleID string, spec driver.OCIRetentionRuleSpec,
-	) (*driver.OCIRetentionRule, error)
-	DeleteRetentionRule(ctx context.Context, bucket, ruleID string) error
-
-	CreatePAR(ctx context.Context, bucket string, spec driver.OCIPARSpec) (*driver.OCIPreauthenticatedRequest, error)
-	GetPAR(ctx context.Context, bucket, parID string) (*driver.OCIPreauthenticatedRequest, error)
-	ListPARs(ctx context.Context, bucket, objectNamePrefix string) ([]driver.OCIPreauthenticatedRequest, error)
-	DeletePAR(ctx context.Context, bucket, parID string) error
-	ResolvePAR(ctx context.Context, token string) (*driver.OCIPreauthenticatedRequest, error)
-	PARAllows(par *driver.OCIPreauthenticatedRequest, access, object string) bool
-	PARAllowsListing(par *driver.OCIPreauthenticatedRequest) bool
-
-	PutLifecyclePolicy(
-		ctx context.Context, bucket string, rules []driver.OCILifecycleRule,
-	) (*driver.OCILifecyclePolicy, error)
-	GetLifecyclePolicy(ctx context.Context, bucket string) (*driver.OCILifecyclePolicy, error)
-	DeleteLifecyclePolicy(ctx context.Context, bucket string) error
-
-	DeleteBucketIf(ctx context.Context, name, ifMatch string) error
-	CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error
-	DeleteObjectIf(ctx context.Context, bucket, key, versionID, ifMatch string) (string, bool, error)
-
-	AllowAnonymousRead(ctx context.Context, bucket string, list bool) error
+	driver.OCIBuckets
+	driver.OCIBucketLifecycle
+	driver.OCIObjects
+	driver.OCIRetentionRules
+	driver.OCIPreauthenticatedRequests
 }
 
 // Handler serves OCI Object Storage against a storage driver.

@@ -180,17 +180,50 @@ func (m *Mock) beginTransition(cd *cacheData, state string) {
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 }
 
-// instanceCache returns a cache that can take an instance verb. The caller
-// holds mu. The transient states under AsyncSettle do not block it: the
+// splitName reads the id and the parent from the full name of an instance,
+// projects/{p}/locations/{l}/instances/{id}. Any other name is an id.
+func splitName(name string) (id, parent string) {
+	parent, id, ok := strings.Cut(name, "/instances/")
+	if !ok || !strings.HasPrefix(parent, "projects/") || !strings.Contains(parent, "/locations/") {
+		return name, ""
+	}
+
+	return id, parent
+}
+
+// inParent reports whether an instance is in the project and location of parent.
+// One made through the Go API may have neither and is in all of them.
+func inParent(info *driver.CacheInfo, parent string) bool {
+	project, location, _ := strings.Cut(strings.TrimPrefix(parent, "projects/"), "/locations/")
+	owner, home := info.Scope.Project, info.Tags[driver.RedisLocationTag]
+
+	return (owner == "" || owner == project) && (home == "" || home == location)
+}
+
+// instanceCache returns the cache an operation names, by id or by full name.
+// Instances are stored by id, so a full name of another project or location
+// names none. The transient states under AsyncSettle do not block it: the
 // operation that started them was already reported done, so a client is
-// entitled to act on the instance.
+// entitled to act on the instance. The caller holds mu.
 func (m *Mock) instanceCache(name string) (*cacheData, error) {
-	cd, ok := m.caches.Get(name)
-	if !ok {
+	id, parent := splitName(name)
+
+	cd, ok := m.caches.Get(id)
+	if parent == "" && !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
+	if parent != "" && (!ok || !inParent(&cd.info, parent)) {
+		return nil, errors.Newf(errors.NotFound, "instance %s not found", name)
+	}
+
 	return cd, nil
+}
+
+// store puts back the changed cache an operation names. The caller holds mu.
+func (m *Mock) store(name string, cd *cacheData) {
+	id, _ := splitName(name)
+	m.caches.Set(id, cd)
 }
 
 // UpgradeRedisVersion moves an instance to a newer Redis version.
@@ -218,7 +251,7 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 
 	cd = cd.Clone()
 	cd.info.EngineVersion = version
-	m.caches.Set(name, cd)
+	m.store(name, cd)
 	m.beginTransition(cd, stateUpdating)
 
 	return m.view(cd), nil
@@ -248,7 +281,7 @@ func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string)
 
 	cd = cd.Clone()
 	cd.info.FailedOver = !cd.info.FailedOver
-	m.caches.Set(name, cd)
+	m.store(name, cd)
 	m.beginTransition(cd, stateFailingOver)
 
 	return m.view(cd), nil
@@ -270,11 +303,13 @@ func (m *Mock) RescheduleMaintenance(_ context.Context, name, rescheduleType, sc
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.caches.Has(name) {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
+	if _, err := m.instanceCache(name); err != nil {
+		return nil, err
 	}
 
-	return nil, errors.Newf(errors.FailedPrecondition, "instance %q has no scheduled maintenance", name)
+	id, _ := splitName(name)
+
+	return nil, errors.Newf(errors.FailedPrecondition, "instance %q has no scheduled maintenance", id)
 }
 
 // AuthString returns the instance's AUTH string, empty when AUTH is disabled.
@@ -282,9 +317,9 @@ func (m *Mock) AuthString(_ context.Context, name string) (string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, ok := m.caches.Get(name)
-	if !ok {
-		return "", errors.Newf(errors.NotFound, "cache %q not found", name)
+	cd, err := m.instanceCache(name)
+	if err != nil {
+		return "", err
 	}
 
 	return cd.info.PrimaryKey, nil

@@ -343,6 +343,9 @@ type FunctionConfig struct {
 	// Functions; "http" is the functions-framework request/response contract
 	// used by GCP Cloud Functions gen1.
 	Framework string
+	// SourceArchiveURL is the gs:// object the Code came from (GCP gen1 only). A
+	// create or an update with an empty one is refused.
+	SourceArchiveURL string
 }
 
 // FunctionInfo describes a serverless function.

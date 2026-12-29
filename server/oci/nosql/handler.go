@@ -29,7 +29,6 @@
 package nosql
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,49 +60,15 @@ const (
 // maxPathSegments is /{version}/tables/{id}/{sub}/{name}.
 const maxPathSegments = 5
 
-// Extras is the OCI-only surface the portable database driver cannot express:
-// tables are created from a DDL statement rather than a key list, carry an
-// OCID, a compartment and capacity limits, and rows are addressed by typed
-// primary key columns. Every table-addressing method takes the compartment
-// alongside the name-or-OCID, as OCI's own request models do: a table name is
-// unique within a compartment only. *providers/oci/nosql.Mock satisfies it; any driver
-// that does not is served 501 for every path this handler claims.
-type Extras interface {
-	CreateOCITable(ctx context.Context, spec dbdriver.OCITableSpec) (*dbdriver.OCITable, error)
-	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*dbdriver.OCITable, error)
-	dbdriver.OCITableFinder
-	UpdateOCITable(
-		ctx context.Context, compartmentID, nameOrID string, upd dbdriver.OCITableUpdate,
-	) (*dbdriver.OCITable, error)
-	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string, ifExists bool) (*dbdriver.OCITable, error)
-	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) (*dbdriver.OCITable, error)
-
-	CreateOCIIndex(
-		ctx context.Context, compartmentID, nameOrID string, spec dbdriver.OCIIndexSpec, ifNotExists bool,
-	) (*dbdriver.OCIIndex, error)
-	GetOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string) (*dbdriver.OCIIndex, error)
-	ListOCIIndexes(ctx context.Context, compartmentID, nameOrID, indexName string) ([]dbdriver.OCIIndex, error)
-	DeleteOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string, ifExists bool) error
-
-	GetOCIRow(
-		ctx context.Context, compartmentID, nameOrID string, key map[string]string,
-	) (*dbdriver.OCIRow, error)
-	PutOCIRow(
-		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts dbdriver.OCIWriteOptions,
-	) (*dbdriver.OCIPutRowResult, error)
-	DeleteOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error)
-	QueryOCI(ctx context.Context, compartmentID, statement, token string, limit int) (rows []map[string]any, next string, err error)
-}
-
 // Handler serves OCI NoSQL Database against a database driver.
 type Handler struct {
-	extras Extras
+	extras dbdriver.OCINoSQL
 }
 
 // New returns a NoSQL handler. work records the asynchronous table and index
 // mutations; a nil store leaves those paths unserved.
 func New(db dbdriver.Database) *Handler {
-	extras, _ := db.(Extras)
+	extras, _ := db.(dbdriver.OCINoSQL)
 
 	return &Handler{extras: extras}
 }

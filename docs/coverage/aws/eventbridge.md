@@ -22,6 +22,98 @@ This page lists what CloudEmu can do for EventBridge on AWS. In Go, it is the in
 - `RemoveTargets`
 - `UpdateEventBus`: UpdateEventBus replaces the mutable fields (tags) of an existing
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### Archives
+
+Archives is an OPTIONAL capability, discovered by type assertion: the
+
+- `CancelReplay`
+- `CreateArchive`
+- `DeleteArchive`
+- `DescribeArchive`
+- `DescribeReplay`
+- `ListArchives`
+- `ListReplays`
+- `StartReplay`
+- `UpdateArchive`
+
+### BusPermissions
+
+BusPermissions is an OPTIONAL capability, discovered by type assertion: the
+
+- `PutPermission`
+- `RemovePermission`
+
+### Connections
+
+Connections is an OPTIONAL capability, discovered by type assertion: the
+
+- `CreateAPIDestination`
+- `CreateConnection`
+- `DeauthorizeConnection`
+- `DeleteAPIDestination`
+- `DeleteConnection`
+- `DescribeAPIDestination`
+- `DescribeConnection`
+- `ListAPIDestinations`
+- `ListConnections`
+- `UpdateAPIDestination`
+- `UpdateConnection`
+
+### EndpointEventPublisher
+
+EndpointEventPublisher is an OPTIONAL capability, discovered by type
+
+- `PutEndpointEventEntries`
+
+### EventBridgeTagger
+
+EventBridgeTagger is an OPTIONAL capability, discovered by type assertion:
+
+- `ListResourceTags`
+- `TagResource`
+- `UntagResource`
+
+### EventEntryPublisher
+
+EventEntryPublisher is an OPTIONAL capability, discovered by type assertion:
+
+- `PutEventEntries`
+
+### GlobalEndpoints
+
+GlobalEndpoints is an OPTIONAL capability, discovered by type assertion: the
+
+- `CreateEndpoint`
+- `DeleteEndpoint`
+- `DescribeEndpoint`
+- `ListEndpoints`
+- `UpdateEndpoint`
+
+### PartnerEventSources
+
+PartnerEventSources is an OPTIONAL capability, discovered by type assertion:
+
+- `ActivateEventSource`
+- `CreatePartnerEventSource`
+- `DeactivateEventSource`
+- `DeletePartnerEventSource`
+- `DescribeEventSource`
+- `DescribePartnerEventSource`
+- `ListEventSources`
+- `ListPartnerEventSourceAccounts`
+- `ListPartnerEventSources`
+- `PutPartnerEventEntries`
+
+### TargetRuleFinder
+
+TargetRuleFinder is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `ListRuleNamesByTarget`: ListRuleNamesByTarget returns the names, sorted, of the rules on a bus ("" is
+
 ## Not in scope
 
 - AWS: API destination targets are called in the background after `PutEvents` returns, at most 64 deliveries at a time per emulator. A failed call is retried 2 times by default (AWS retries up to 185 times over 24 hours); an explicit `RetryPolicy.MaximumRetryAttempts` is honored. A `Retry-After` from the endpoint delays the next attempt by at most 5 seconds, and one delivery stops retrying after 30 seconds, whatever `MaximumEventAgeInSeconds` says. Then the event goes to the target's dead-letter queue.

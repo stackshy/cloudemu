@@ -37,7 +37,6 @@
 package aks
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -49,42 +48,13 @@ import (
 
 const providerName = "Microsoft.ContainerService"
 
-// Backend is the minimal AKS surface the handler needs. *aks.Mock satisfies
-// it; tests can swap a fake by satisfying the same methods.
-type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.ManagedCluster, error)
-	GetCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*driver.ManagedCluster, error)
-	DeleteCluster(ctx context.Context, rg, name string) error
-	ListClustersByResourceGroup(ctx context.Context, rg string) ([]driver.ManagedCluster, error)
-	ListClusters(ctx context.Context) ([]driver.ManagedCluster, error)
-	RotateClusterCertificates(ctx context.Context, rg, name string) error
-
-	StartCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-	StopCluster(ctx context.Context, rg, name string) (*driver.ManagedCluster, error)
-
-	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in driver.AgentPoolInput) (*driver.AgentPool, error)
-	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*driver.AgentPool, error)
-	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
-	ListAgentPools(ctx context.Context, rg, cluster string) ([]driver.AgentPool, error)
-
-	CreateOrUpdateMaintenanceConfig(
-		ctx context.Context, rg, cluster, name string, props map[string]any,
-	) (*driver.MaintenanceConfig, error)
-	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*driver.MaintenanceConfig, error)
-	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
-	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]driver.MaintenanceConfig, error)
-
-	ListClusterCredentials(ctx context.Context, rg, name string, role driver.CredentialRole, format string) ([]byte, error)
-}
-
 // Handler serves Microsoft.ContainerService ARM requests against an AKS Backend.
 type Handler struct {
-	be Backend
+	be driver.AKS
 }
 
 // New returns an AKS handler backed by be.
-func New(be Backend) *Handler {
+func New(be driver.AKS) *Handler {
 	return &Handler{be: be}
 }
 

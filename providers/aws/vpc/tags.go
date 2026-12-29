@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -19,18 +20,39 @@ import (
 // for vpce-svc-, InvalidSecurityGroupRuleId.NotFound for sgr-), and to the
 // generic InvalidID.NotFound for the rest.
 func (m *Mock) UpdateResourceTags(_ context.Context, id string, tags map[string]string) error {
-	if !m.mutateResourceTags(id, func(existing map[string]string) map[string]string {
-		return mergeTagMap(existing, tags)
-	}) {
-		return errors.Newf(errors.NotFound, "resource %q not found", id)
-	}
+	return addUserTags(tags, func(merge tagEdit) error {
+		if !m.mutateResourceTags(id, merge) {
+			return errors.Newf(errors.NotFound, "resource %q not found", id)
+		}
 
-	return nil
+		return nil
+	})
 }
 
-// reservedTagPrefix is the namespace of AWS-generated tags, which EC2 DeleteTags
-// never removes.
-const reservedTagPrefix = "aws:"
+// tagEdit returns the new tags of a resource. It runs under the lock of its store.
+type tagEdit = func(existing map[string]string) map[string]string
+
+// addUserTags has edit merge tags into a resource, within the restrictions of
+// EC2. The resource keeps its tags when it would get too many.
+func addUserTags(tags map[string]string, edit func(merge tagEdit) error) error {
+	if err := ec2tags.Check(tags); err != nil {
+		return err
+	}
+
+	var tooMany error
+
+	if err := edit(func(existing map[string]string) map[string]string {
+		if tooMany = ec2tags.CheckCount(existing, tags); tooMany != nil {
+			return existing
+		}
+
+		return mergeTagMap(existing, tags)
+	}); err != nil {
+		return err
+	}
+
+	return tooMany
+}
 
 // RemoveResourceTags drops the given tag keys from a VPC-family resource, the
 // DeleteTags counterpart to UpdateResourceTags. An empty key list deletes every
@@ -90,7 +112,7 @@ func keepReservedTags(existing map[string]string) map[string]string {
 	out := make(map[string]string)
 
 	for k, v := range existing {
-		if strings.HasPrefix(k, reservedTagPrefix) {
+		if strings.HasPrefix(k, ec2tags.ReservedPrefix) {
 			out[k] = v
 		}
 	}

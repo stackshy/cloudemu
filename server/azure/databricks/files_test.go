@@ -124,6 +124,7 @@ func TestSDKWorkspaceUpload(t *testing.T) {
 	got, err := w.Workspace.Export(ctx, workspace.ExportRequest{Path: "/settings.txt"})
 	require.NoError(t, err)
 	require.Equal(t, base64.StdEncoding.EncodeToString([]byte("env=dev")), got.Content)
+	require.Equal(t, "SOURCE", got.FileType)
 
 	require.Error(t, w.Workspace.Upload(ctx, "/settings.txt", strings.NewReader("x"), workspace.UploadFormat(workspace.ImportFormatAuto)))
 	require.NoError(t, w.Workspace.Upload(ctx, "/settings.txt", strings.NewReader("x"),

@@ -134,6 +134,8 @@ func TestDetectorRules(t *testing.T) {
 
 	drivertest.RunRefusals(t, []drivertest.Refusal{
 		row("namespace", reasonMissingParameter, "The parameter Namespace is required.", driver.AnomalyDetector{}),
+		row("no queries", reasonMissingParameter, "The parameter MetricDataQueries is required.",
+			driver.AnomalyDetector{Metrics: []driver.MetricDataQuery{}}),
 		row("statistic", reasonParameterValue, "The value Median for parameter Stat is not valid.",
 			driver.AnomalyDetector{Namespace: "n", MetricName: "m", Stat: "Median"}),
 		row("dimensions", reasonParameterValue, "A detector can have at most 30 dimensions.", many),

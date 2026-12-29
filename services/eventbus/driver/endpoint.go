@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // EndpointRouting is an EventBridge global endpoint's failover configuration:
 // the Route 53 health check that decides when to fail over, and the secondary
@@ -63,4 +66,14 @@ type EndpointFilter struct {
 	HomeRegion string
 	MaxResults int
 	NextToken  string
+}
+
+// GlobalEndpoints is an OPTIONAL capability, discovered by type assertion: the
+// global endpoints of AWS EventBridge.
+type GlobalEndpoints interface {
+	CreateEndpoint(ctx context.Context, cfg *EndpointConfig) (*Endpoint, error)
+	DescribeEndpoint(ctx context.Context, name, homeRegion string) (*Endpoint, error)
+	UpdateEndpoint(ctx context.Context, upd *EndpointUpdate) (*Endpoint, error)
+	DeleteEndpoint(ctx context.Context, name string) error
+	ListEndpoints(ctx context.Context, filter EndpointFilter) ([]Endpoint, string, error)
 }

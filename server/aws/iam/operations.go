@@ -434,17 +434,10 @@ func (h *Handler) policyMetaFor(ctx context.Context, policyARN string) policyMet
 	return meta
 }
 
-// policyAttachmentCounter is the AWS-specific surface for the live count of
-// principals a managed policy is attached to. It's not part of the portable
-// driver, so the handler type-asserts for it.
-type policyAttachmentCounter interface {
-	PolicyAttachmentCount(ctx context.Context, policyARN string) (int, error)
-}
-
 // attachmentCount returns the live attachment count, or 0 when the driver does
 // not expose the counter.
 func (h *Handler) attachmentCount(ctx context.Context, policyARN string) int {
-	counter, ok := h.iam.(policyAttachmentCounter)
+	counter, ok := h.iam.(iamdriver.PolicyAttachmentCounter)
 	if !ok {
 		return 0
 	}
@@ -705,12 +698,6 @@ func (h *Handler) getGroup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// groupMemberLister is the AWS-specific surface for a group's membership. It's
-// not part of the portable driver, so the handler type-asserts for it.
-type groupMemberLister interface {
-	ListGroupMembers(ctx context.Context, groupName string) ([]iamdriver.UserInfo, error)
-}
-
 // groupMembersXML returns a page of the users in a group as the wire shape
 // GetGroup expects, along with the next Marker and truncation flag. It returns
 // an empty list when the driver does not track membership. Real IAM paginates a
@@ -718,7 +705,7 @@ type groupMemberLister interface {
 func (h *Handler) groupMembersXML(
 	ctx context.Context, groupName string, form url.Values,
 ) (users usersListXML, nextMarker string, truncated bool) {
-	lister, ok := h.iam.(groupMemberLister)
+	lister, ok := h.iam.(iamdriver.GroupMemberLister)
 	if !ok {
 		return usersListXML{}, "", false
 	}
