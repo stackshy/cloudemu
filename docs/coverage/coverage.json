@@ -132,6 +132,17 @@
         "name": "UpdateCertificateOptions"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "DomainEmailResender",
+        "doc": "DomainEmailResender is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "ResendValidationEmailFor"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "ACM"
     }
@@ -298,6 +309,17 @@
       },
       {
         "name": "UpdateVpcEndpoint"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "TypedLifecyclePolicies",
+        "doc": "TypedLifecyclePolicies is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "EffectiveLifecyclePolicies"
+          }
+        ]
       }
     ],
     "providers": {
@@ -3938,6 +3960,15 @@
         ]
       },
       {
+        "name": "DocumentContentReader",
+        "doc": "DocumentContentReader is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ReadDocumentContent"
+          }
+        ]
+      },
+      {
         "name": "DocumentReader",
         "doc": "DocumentReader locates the content of ingested knowledge-base documents.",
         "operations": [
@@ -4018,6 +4049,15 @@
         "operations": [
           {
             "name": "GenerateQuery"
+          }
+        ]
+      },
+      {
+        "name": "QueryTransformer",
+        "doc": "QueryTransformer is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "TransformQuery"
           }
         ]
       },
@@ -6718,11 +6758,35 @@
         ]
       },
       {
+        "name": "ConsoleOutputReader",
+        "doc": "ConsoleOutputReader reads the console output of an AWS EC2 instance.",
+        "operations": [
+          {
+            "name": "ConsoleOutput"
+          }
+        ]
+      },
+      {
         "name": "ConsoleReader",
         "doc": "ConsoleReader is an optional capability a Compute implementation may provide",
         "operations": [
           {
             "name": "GetConsoleOutput"
+          }
+        ]
+      },
+      {
+        "name": "FilteredDescriber",
+        "doc": "FilteredDescriber is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DescribeImagesFiltered"
+          },
+          {
+            "name": "DescribeSnapshotsFiltered"
+          },
+          {
+            "name": "DescribeVolumesFiltered"
           }
         ]
       },
@@ -7009,6 +7073,15 @@
         ]
       },
       {
+        "name": "ImageOptionsCreator",
+        "doc": "ImageOptionsCreator is CreateImage with what only AWS EC2 has: NoReboot and",
+        "operations": [
+          {
+            "name": "CreateImageWithOptions"
+          }
+        ]
+      },
+      {
         "name": "ImageRegistrar",
         "doc": "ImageRegistrar is an optional AWS-only capability for EC2 RegisterImage",
         "operations": [
@@ -7023,6 +7096,21 @@
         "operations": [
           {
             "name": "UpdateImageTags"
+          }
+        ]
+      },
+      {
+        "name": "InstanceAttributer",
+        "doc": "InstanceAttributer reads and writes the attributes of an AWS EC2 instance,",
+        "operations": [
+          {
+            "name": "GetInstanceAttribute"
+          },
+          {
+            "name": "SetInstanceAttribute"
+          },
+          {
+            "name": "SetInstanceSecurityGroups"
           }
         ]
       },
@@ -7046,6 +7134,16 @@
         ]
       },
       {
+        "name": "InstanceTypeDescriber",
+        "doc": "InstanceTypeDescriber is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DescribeInstanceTypes",
+            "doc": "DescribeInstanceTypes returns the named types in the order of names, or"
+          }
+        ]
+      },
+      {
         "name": "KeyPairGenerator",
         "doc": "KeyPairGenerator is an optional Azure-only capability for the ARM",
         "operations": [
@@ -7064,6 +7162,16 @@
         ]
       },
       {
+        "name": "LaunchChecker",
+        "doc": "LaunchChecker is an OPTIONAL capability, discovered by type assertion. AWS EC2",
+        "operations": [
+          {
+            "name": "CheckInstanceCounts",
+            "doc": "CheckInstanceCounts checks the MinCount and MaxCount of RunInstances."
+          }
+        ]
+      },
+      {
         "name": "LaunchTemplateFinder",
         "doc": "LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch",
         "operations": [
@@ -7078,6 +7186,15 @@
         "operations": [
           {
             "name": "ModifyLaunchTemplate"
+          }
+        ]
+      },
+      {
+        "name": "LaunchTemplateResolver",
+        "doc": "LaunchTemplateResolver returns what a launch inherits from a launch template,",
+        "operations": [
+          {
+            "name": "LaunchTemplateInstanceConfig"
           }
         ]
       },
@@ -7173,6 +7290,27 @@
         ]
       },
       {
+        "name": "ResourceTagReader",
+        "doc": "ResourceTagReader returns the tags of one resource, NotFound when it does not",
+        "operations": [
+          {
+            "name": "ResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "ResourceTagger",
+        "doc": "ResourceTagger tags instances, volumes, snapshots and images by their id.",
+        "operations": [
+          {
+            "name": "TagResource"
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      },
+      {
         "name": "ScaleSets",
         "doc": "ScaleSets is an optional capability: Azure Virtual Machine Scale Sets and",
         "operations": [
@@ -7236,6 +7374,20 @@
         "operations": [
           {
             "name": "CopySnapshot"
+          }
+        ]
+      },
+      {
+        "name": "TagLimiter",
+        "doc": "TagLimiter is an OPTIONAL capability, discovered by type assertion: the tag",
+        "operations": [
+          {
+            "name": "CheckTagCount",
+            "doc": "CheckTagCount refuses tags that would give a resource holding existing"
+          },
+          {
+            "name": "CheckUserTags",
+            "doc": "CheckUserTags checks the tags of one request."
           }
         ]
       },
@@ -8286,6 +8438,15 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AttributeDefinitionSyncer",
+        "doc": "AttributeDefinitionSyncer is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "SyncAttributeDefinitions"
+          }
+        ]
+      },
+      {
         "name": "Backuper",
         "doc": "Backuper is an OPTIONAL capability, discovered by type assertion (like the",
         "operations": [
@@ -8312,6 +8473,24 @@
           {
             "name": "RestoreTableToPointInTime",
             "doc": "RestoreTableToPointInTime creates targetTable from sourceTable. The"
+          }
+        ]
+      },
+      {
+        "name": "ConditionalWriter",
+        "doc": "ConditionalWriter is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DeleteItemConditional"
+          },
+          {
+            "name": "PutItemConditional"
+          },
+          {
+            "name": "TransactWrite"
+          },
+          {
+            "name": "UpdateItemConditional"
           }
         ]
       },
@@ -8689,6 +8868,36 @@
         ]
       },
       {
+        "name": "PITRController",
+        "doc": "PITRController is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "GetPITR"
+          },
+          {
+            "name": "SetPITR"
+          }
+        ]
+      },
+      {
+        "name": "PITRWindower",
+        "doc": "PITRWindower is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "PITRWindow"
+          }
+        ]
+      },
+      {
+        "name": "ShardPositioner",
+        "doc": "ShardPositioner is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "FindShardPosition"
+          }
+        ]
+      },
+      {
         "name": "StreamFinder",
         "doc": "StreamFinder is an OPTIONAL capability, discovered by type assertion: AWS",
         "operations": [
@@ -8708,6 +8917,33 @@
         ]
       },
       {
+        "name": "TableBatcher",
+        "doc": "TableBatcher is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "BatchGetTables",
+            "doc": "BatchGetTables returns the items found in each table."
+          },
+          {
+            "name": "BatchWriteTables",
+            "doc": "BatchWriteTables applies the entries of each table. Every entry is checked"
+          },
+          {
+            "name": "TransactGet",
+            "doc": "TransactGet returns one item per read, in order: nil when the read is nil"
+          }
+        ]
+      },
+      {
+        "name": "TableSettingsUpdater",
+        "doc": "TableSettingsUpdater is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "UpdateTableSettings"
+          }
+        ]
+      },
+      {
         "name": "TableValidator",
         "doc": "TableValidator is an OPTIONAL capability, discovered by type assertion: the",
         "operations": [
@@ -8718,6 +8954,15 @@
           {
             "name": "ValidateTableUpdate",
             "doc": "ValidateTableUpdate checks an UpdateTable request against the table."
+          }
+        ]
+      },
+      {
+        "name": "ThroughputUpdater",
+        "doc": "ThroughputUpdater is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "UpdateThroughput"
           }
         ]
       }
@@ -16495,6 +16740,21 @@
             "name": "Updates"
           }
         ]
+      },
+      {
+        "name": "LogGroupTagger",
+        "doc": "LogGroupTagger is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "ListLogGroupTags"
+          },
+          {
+            "name": "TagLogGroup"
+          },
+          {
+            "name": "UntagLogGroup"
+          }
+        ]
       }
     ],
     "providers": {
@@ -17698,11 +17958,107 @@
         ]
       },
       {
+        "name": "AlarmActionsToggler",
+        "doc": "AlarmActionsToggler turns the actions of alarms on or off.",
+        "operations": [
+          {
+            "name": "SetAlarmActionsEnabled"
+          }
+        ]
+      },
+      {
+        "name": "AlarmBatchDeleter",
+        "doc": "AlarmBatchDeleter deletes metric and composite alarms in one checked call, so",
+        "operations": [
+          {
+            "name": "DeleteAlarms"
+          }
+        ]
+      },
+      {
+        "name": "AlarmQuerier",
+        "doc": "AlarmQuerier answers DescribeAlarms with every filter applied.",
+        "operations": [
+          {
+            "name": "QueryAlarms"
+          }
+        ]
+      },
+      {
+        "name": "AlarmStateDataSetter",
+        "doc": "AlarmStateDataSetter stores StateReasonData with the new state of an alarm.",
+        "operations": [
+          {
+            "name": "SetAlarmStateWithData"
+          }
+        ]
+      },
+      {
+        "name": "AlarmTagger",
+        "doc": "AlarmTagger keeps the tags of an alarm.",
+        "operations": [
+          {
+            "name": "AddAlarmTags"
+          },
+          {
+            "name": "AlarmTags"
+          },
+          {
+            "name": "RemoveAlarmTags"
+          }
+        ]
+      },
+      {
         "name": "AnomalyDetectorFinder",
         "doc": "AnomalyDetectorFinder is an OPTIONAL capability, discovered by type",
         "operations": [
           {
             "name": "DescribeAnomalyDetectors"
+          }
+        ]
+      },
+      {
+        "name": "AnomalyDetectors",
+        "doc": "AnomalyDetectors manages anomaly detectors.",
+        "operations": [
+          {
+            "name": "DeleteAnomalyDetector"
+          },
+          {
+            "name": "DescribeAnomalyDetectors"
+          },
+          {
+            "name": "PutAnomalyDetector"
+          }
+        ]
+      },
+      {
+        "name": "CompositeAlarms",
+        "doc": "CompositeAlarms manages alarms that watch other alarms.",
+        "operations": [
+          {
+            "name": "DeleteCompositeAlarms"
+          },
+          {
+            "name": "PutCompositeAlarm"
+          }
+        ]
+      },
+      {
+        "name": "Dashboards",
+        "doc": "Dashboards is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "DeleteDashboards"
+          },
+          {
+            "name": "GetDashboard"
+          },
+          {
+            "name": "ListDashboards"
+          },
+          {
+            "name": "PutDashboard"
           }
         ]
       },
@@ -17750,6 +18106,15 @@
         ]
       },
       {
+        "name": "MetricDataQuerier",
+        "doc": "MetricDataQuerier is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "QueryMetricData"
+          }
+        ]
+      },
+      {
         "name": "MetricDefinitionLister",
         "doc": "MetricDefinitionLister is an OPTIONAL capability, discovered by type",
         "operations": [
@@ -17770,12 +18135,71 @@
         ]
       },
       {
+        "name": "MetricStreamTagger",
+        "doc": "MetricStreamTagger is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "AddMetricStreamTags"
+          },
+          {
+            "name": "MetricStreamTags"
+          },
+          {
+            "name": "RemoveMetricStreamTags"
+          }
+        ]
+      },
+      {
+        "name": "MetricStreams",
+        "doc": "MetricStreams is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "DeleteMetricStream"
+          },
+          {
+            "name": "GetMetricStream"
+          },
+          {
+            "name": "ListMetricStreams"
+          },
+          {
+            "name": "PutMetricStream"
+          },
+          {
+            "name": "StartMetricStreams"
+          },
+          {
+            "name": "StopMetricStreams"
+          }
+        ]
+      },
+      {
+        "name": "MetricWidgetRenderer",
+        "doc": "MetricWidgetRenderer is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "MetricWidgetImage",
+            "doc": "MetricWidgetImage returns the widget as a PNG."
+          }
+        ]
+      },
+      {
         "name": "OCIMetricWriter",
         "doc": "OCIMetricWriter takes the metric data of a request that names its",
         "operations": [
           {
             "name": "PostOCIMetricData",
             "doc": "PostOCIMetricData records the entries in order. It stops at the first one"
+          }
+        ]
+      },
+      {
+        "name": "RecentMetricLister",
+        "doc": "RecentMetricLister is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "ListRecentMetrics",
+            "doc": "ListRecentMetrics lists the metrics that got data in the last two weeks,"
           }
         ]
       }
@@ -18792,6 +19216,55 @@
         ]
       },
       {
+        "name": "FilteredDescriber",
+        "doc": "FilteredDescriber is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DescribeAddressesFiltered"
+          },
+          {
+            "name": "DescribeDHCPOptionsFiltered"
+          },
+          {
+            "name": "DescribeInternetGatewaysFiltered"
+          },
+          {
+            "name": "DescribeNATGatewaysFiltered"
+          },
+          {
+            "name": "DescribeNetworkACLsFiltered"
+          },
+          {
+            "name": "DescribeNetworkInterfacesFiltered"
+          },
+          {
+            "name": "DescribePeeringConnectionsFiltered"
+          },
+          {
+            "name": "DescribePrefixListsFiltered"
+          },
+          {
+            "name": "DescribeRouteTablesFiltered"
+          },
+          {
+            "name": "DescribeSecurityGroupsFiltered"
+          },
+          {
+            "name": "DescribeSubnetsFiltered"
+          },
+          {
+            "name": "DescribeVPCEndpointsFiltered"
+          },
+          {
+            "name": "DescribeVPCsFiltered"
+          },
+          {
+            "name": "DescribeVisiblePrefixListsFiltered",
+            "doc": "DescribeVisiblePrefixListsFiltered narrows PrefixListVersions.DescribeVisiblePrefixLists."
+          }
+        ]
+      },
+      {
         "name": "GCPAddressStore",
         "doc": "GCPAddressStore is the GCP-only reserved-address surface.",
         "operations": [
@@ -19510,6 +19983,20 @@
         ]
       },
       {
+        "name": "PrefixListVersions",
+        "doc": "PrefixListVersions is an OPTIONAL capability, discovered by type assertion: how",
+        "operations": [
+          {
+            "name": "DescribeVisiblePrefixLists",
+            "doc": "DescribeVisiblePrefixLists returns the lists of the account and the"
+          },
+          {
+            "name": "ModifyPrefixListVersion",
+            "doc": "ModifyPrefixListVersion is ModifyManagedPrefixList for a change that was"
+          }
+        ]
+      },
+      {
         "name": "PrefixLists",
         "doc": "PrefixLists is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
@@ -19527,6 +20014,62 @@
           },
           {
             "name": "ModifyManagedPrefixList"
+          }
+        ]
+      },
+      {
+        "name": "ResourceTagReader",
+        "doc": "ResourceTagReader is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "RouteReplacer",
+        "doc": "RouteReplacer is an OPTIONAL capability, discovered by type assertion: AWS EC2",
+        "operations": [
+          {
+            "name": "ReplaceRoute"
+          }
+        ]
+      },
+      {
+        "name": "SecurityGroupRuleDescriber",
+        "doc": "SecurityGroupRuleDescriber is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DescribeSecurityGroupRules",
+            "doc": "DescribeSecurityGroupRules returns the rules that satisfy every filter and,"
+          }
+        ]
+      },
+      {
+        "name": "SecurityGroupRuleModifier",
+        "doc": "SecurityGroupRuleModifier is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "AuthorizeSecurityGroupRules",
+            "doc": "AuthorizeSecurityGroupRules adds rules to one side of a group, all of them or"
+          },
+          {
+            "name": "CheckSecurityGroupRuleIDs",
+            "doc": "CheckSecurityGroupRuleIDs refuses an id that no rule of the group has. A"
+          },
+          {
+            "name": "ModifySecurityGroupRule"
+          },
+          {
+            "name": "RevokeSecurityGroupRulesByID",
+            "doc": "RevokeSecurityGroupRulesByID is SecurityGroupRuleRevoker for rules by id."
+          },
+          {
+            "name": "SetMatchingRuleDescriptions",
+            "doc": "SetMatchingRuleDescriptions gives each stored rule with the protocol, ports"
+          },
+          {
+            "name": "SetSecurityGroupRuleDescription"
           }
         ]
       },

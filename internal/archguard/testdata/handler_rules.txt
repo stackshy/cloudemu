@@ -1,16 +1,14 @@
-server/aws/aoss	debt	G1	G1-def-server-rules
 server/aws/apigateway	debt	G1	G1-def-server-rules	3
 server/aws/backup	debt	G1	G1-def-server-rules
 server/aws/batch	debt	G1	G1-def-server-rules	3
 server/aws/bedrock	debt	G1	G1-def-server-rules	2
 server/aws/bedrockagent	debt	G1	G1-def-server-rules
-server/aws/bedrockagentruntime	debt	G1	G1-def-server-rules
 server/aws/cloudfront	debt	G1	G1-def-server-rules	2
-server/aws/cloudwatch	debt	G1	G1-def-server-rules	25
+server/aws/cloudwatch	debt	G1	G1-def-server-rules	10
 server/aws/cloudwatchlogs	debt	G1	G1-def-server-rules	8
 server/aws/configservice	debt	G1	G1-def-server-rules	5
-server/aws/dynamodb	debt	G1	G1-def-server-rules	8
-server/aws/ec2	debt	G1	G1-def-server-rules	67
+server/aws/dynamodb	debt	G1	G1-def-server-rules	2
+server/aws/ec2	debt	G1	G1-def-server-rules	18
 server/aws/ecr	debt	G1	G1-def-server-rules	18
 server/aws/eks	debt	G1	G1-def-server-rules
 server/aws/elasticache	debt	G1	G1-def-server-rules	14
