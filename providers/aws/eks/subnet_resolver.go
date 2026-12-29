@@ -22,22 +22,34 @@ func (m *Mock) SetSubnetResolver(r SubnetResolver) {
 }
 
 // resolveVpcID returns the VPC that the given subnets belong to, or "" when no
-// resolver is wired or none of the subnets resolve. Caller holds m.mu.
+// resolver is wired or none of the subnets resolve. Callers do not hold m.mu:
+// the networking mock is another service.
 func (m *Mock) resolveVpcID(ctx context.Context, subnetIDs []string) string {
-	if m.subnetResolver == nil || len(subnetIDs) == 0 {
-		return ""
-	}
-
-	subnets, err := m.subnetResolver.DescribeSubnets(ctx, subnetIDs)
-	if err != nil {
-		return ""
-	}
-
-	for _, s := range subnets {
-		if s.VPCID != "" {
-			return s.VPCID
+	infos := m.describeSubnets(ctx, subnetIDs)
+	for i := range infos {
+		if infos[i].VPCID != "" {
+			return infos[i].VPCID
 		}
 	}
 
 	return ""
+}
+
+// describeSubnets returns the subnets the networking mock knows, nil when none
+// is wired. Callers do not hold m.mu.
+func (m *Mock) describeSubnets(ctx context.Context, subnetIDs []string) []netdriver.SubnetInfo {
+	m.mu.RLock()
+	r := m.subnetResolver
+	m.mu.RUnlock()
+
+	if r == nil || len(subnetIDs) == 0 {
+		return nil
+	}
+
+	subnets, err := r.DescribeSubnets(ctx, subnetIDs)
+	if err != nil {
+		return nil
+	}
+
+	return subnets
 }

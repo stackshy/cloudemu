@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // Condition keys this handler sets (Service Authorization Reference, AWS
@@ -196,7 +197,7 @@ func (c *checkSet) layers(arns []string) {
 // layerVersionARN rebuilds a layer version ARN in this account, or "" (an
 // unknown resource) when arn is not one.
 func (c *checkSet) layerVersionARN(arn string) string {
-	name, version, ok := parseLayerARN(arn)
+	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
 		return ""
 	}
@@ -245,7 +246,8 @@ func onAny(c *checkSet, op opID) bool {
 }
 
 // iamRules maps every operation the handler runs to its checks. Operations
-// absent here are the error paths, reported as unknown.
+// absent here are the error paths, reported as unknown, and the layer download,
+// which the gate never checks (see PublicRequest).
 //
 // The resource is always the one dispatch acts on. Operations that read or
 // act on the version or alias the request names (GetFunction, Invoke,

@@ -532,41 +532,6 @@ func mergeClusterPendingModifiedValues(
 	return &p
 }
 
-func clonePendingModifiedValues(p *rdsdriver.PendingModifiedValues) *rdsdriver.PendingModifiedValues {
-	if p == nil {
-		return nil
-	}
-
-	cp := *p
-
-	if p.MultiAZ != nil {
-		v := *p.MultiAZ
-		cp.MultiAZ = &v
-	}
-
-	if p.BackupRetentionPeriod != nil {
-		v := *p.BackupRetentionPeriod
-		cp.BackupRetentionPeriod = &v
-	}
-
-	return &cp
-}
-
-func cloneClusterPendingModifiedValues(p *rdsdriver.ClusterPendingModifiedValues) *rdsdriver.ClusterPendingModifiedValues {
-	if p == nil {
-		return nil
-	}
-
-	cp := *p
-
-	if p.IAMDatabaseAuthenticationEnabled != nil {
-		v := *p.IAMDatabaseAuthenticationEnabled
-		cp.IAMDatabaseAuthenticationEnabled = &v
-	}
-
-	return &cp
-}
-
 func (m *Mock) schedulePendingModLocked(
 	arn, id, kind, window string, windowChanged bool,
 ) {
@@ -675,24 +640,17 @@ func (m *Mock) applyPendingClusterLocked(cluster *rdsdriver.Cluster) {
 
 // applyDueMaintenance applies all pending modifications and scheduled
 // maintenance actions whose scheduled apply time is at or before now.
-func (m *Mock) applyDueMaintenance(now time.Time) bool {
-	ctx := context.Background()
-
+func (m *Mock) applyDueMaintenance(ctx context.Context, now time.Time) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if len(m.pendingModSchedule) == 0 && len(m.pendingMaint) == 0 {
-		m.mu.Unlock()
 		return false
 	}
 
 	applied := m.applyDueModScheduleLocked(ctx, now)
 	if m.applyDueMaintActionsLocked(ctx, now) {
 		applied = true
-	}
-
-	m.mu.Unlock()
-
-	if applied {
-		m.flushEvents(ctx)
 	}
 
 	return applied
@@ -1025,8 +983,6 @@ func (m *Mock) ApplyPendingMaintenanceAction(
 	if !validOptInType(input.OptInType) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid OptInType %q", input.OptInType)
 	}
-
-	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

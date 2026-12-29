@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -65,12 +64,17 @@ func (h *Handler) updateTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateGSIUpdates(req.GlobalSecondaryIndexUpdates, req.AttributeDefinitions); err != nil {
-		writeErr(w, err)
-		return
+	update := &dbdriver.TableUpdate{BillingMode: req.BillingMode, Indexes: indexUpdates(req.GlobalSecondaryIndexUpdates)}
+
+	for _, d := range req.AttributeDefinitions {
+		update.Attributes = append(update.Attributes, dbdriver.AttributeDef{Name: d.AttributeName, Type: d.AttributeType})
 	}
 
-	if err := h.validateGSICreateThroughputs(r.Context(), req.TableName, req.BillingMode, req.GlobalSecondaryIndexUpdates); err != nil {
+	if pt := req.ProvisionedThroughput; pt != nil {
+		update.Throughput = &dbdriver.Throughput{Read: pt.ReadCapacityUnits, Write: pt.WriteCapacityUnits}
+	}
+
+	if err := tableChecks(h.db).ValidateTableUpdate(r.Context(), req.TableName, update); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -189,10 +193,6 @@ func (h *Handler) applyThroughput(ctx context.Context, table, billingMode string
 		rcu, wcu = pt.ReadCapacityUnits, pt.WriteCapacityUnits
 	}
 
-	if err := h.validateThroughputChange(ctx, table, billingMode, rcu, wcu); err != nil {
-		return err
-	}
-
 	return updater.UpdateThroughput(ctx, table, billingMode, rcu, wcu)
 }
 
@@ -214,93 +214,21 @@ func (h *Handler) applyTableSettings(ctx context.Context, table, tableClass stri
 	return updater.UpdateTableSettings(ctx, table, tableClass, deletionProtection)
 }
 
-// validateThroughputChange resolves the billing mode and capacity an
-// UpdateTable request would leave a table in (merging any field the request
-// omits with the table's current stored value) and enforces AWS's
-// PROVISIONED/PAY_PER_REQUEST throughput rule against the result. A field the
-// request explicitly supplies always overrides; an omitted one falls back to
-// the stored value so re-affirming an unrelated field (e.g. adding a GSI)
-// never manufactures a spurious minimum-capacity error on an already-valid
-// table. Switching to PAY_PER_REQUEST is instead checked against the caller's
-// raw values, since a merged fallback would hide a genuine conflict
-// (throughput given alongside a switch to PAY_PER_REQUEST).
-func (h *Handler) validateThroughputChange(ctx context.Context, table, billingMode string, rcu, wcu int64) error {
-	current, err := h.db.DescribeTable(ctx, table)
-	if err != nil {
-		return err
-	}
-
-	effectiveMode := billingMode
-	if effectiveMode == "" {
-		effectiveMode = current.BillingMode
-		if effectiveMode == "" {
-			effectiveMode = billingProvisioned
-		}
-	}
-
-	if effectiveMode == billingPayPerRequest {
-		return validateProvisionedThroughput(effectiveMode, rcu, wcu)
-	}
-
-	effRCU, effWCU := rcu, wcu
-	if effRCU == 0 {
-		effRCU = current.ReadCapacityUnits
-	}
-
-	if effWCU == 0 {
-		effWCU = current.WriteCapacityUnits
-	}
-
-	return validateProvisionedThroughput(effectiveMode, effRCU, effWCU)
-}
-
-// validateGSICreateThroughputs enforces the per-GSI PROVISIONED/PAY_PER_REQUEST
-// throughput rule (validateGSIThroughput) against every GSI Create in an
-// UpdateTable request. The effective billing mode is the request's own
-// BillingMode when it changes it, otherwise the table's current stored mode
-// (the same resolution validateThroughputChange uses), so adding a GSI without
-// touching billing is checked against the table as it stands today. A request
-// with no GSI creates skips the DescribeTable lookup entirely.
-func (h *Handler) validateGSICreateThroughputs(
-	ctx context.Context, table, billingMode string, updates []gsiUpdateJSON,
-) error {
-	hasCreate := false
+func indexUpdates(updates []gsiUpdateJSON) []dbdriver.IndexUpdate {
+	out := make([]dbdriver.IndexUpdate, 0, len(updates))
 
 	for i := range updates {
-		if updates[i].Create != nil {
-			hasCreate = true
-			break
+		update := dbdriver.IndexUpdate{Delete: indexDeleteName(updates[i].Delete)}
+
+		if create := updates[i].Create; create != nil {
+			index := create.config()
+			update.Create, update.Throughput = &index, create.throughput()
 		}
+
+		out = append(out, update)
 	}
 
-	if !hasCreate {
-		return nil
-	}
-
-	effectiveMode := billingMode
-	if effectiveMode == "" {
-		current, err := h.db.DescribeTable(ctx, table)
-		if err != nil {
-			return err
-		}
-
-		effectiveMode = current.BillingMode
-		if effectiveMode == "" {
-			effectiveMode = billingProvisioned
-		}
-	}
-
-	for i := range updates {
-		if updates[i].Create == nil {
-			continue
-		}
-
-		if err := validateGSIThroughput(effectiveMode, updates[i].Create); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return out
 }
 
 // attrDefJSON is one AttributeDefinitions entry on an UpdateTable request.
@@ -317,56 +245,10 @@ type gsiUpdateJSON struct {
 	} `json:"Delete,omitempty"`
 }
 
-// validateGSIUpdates checks every GSI Create in an UpdateTable request against
-// the request's AttributeDefinitions, matching the AWS rule that a new index's
-// key attributes must be declared there.
-func validateGSIUpdates(updates []gsiUpdateJSON, defs []attrDefJSON) error {
-	defined := make(map[string]struct{}, len(defs))
-	for _, ad := range defs {
-		defined[ad.AttributeName] = struct{}{}
-	}
-
-	for i := range updates {
-		if err := validateGSICreateAttrs(updates[i].Create, defined); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// validateGSICreateAttrs enforces that a GSI added via UpdateTable declares its
-// key attributes in the request's AttributeDefinitions. AWS rejects a missing
-// definition with a ValidationException carrying the wording matched here.
-func validateGSICreateAttrs(create *secondaryIndexJSON, defined map[string]struct{}) error {
-	if create == nil {
-		return nil
-	}
-
-	pk, sk := indexKeys(*create)
-	for _, name := range []string{pk, sk} {
-		if name == "" {
-			continue
-		}
-
-		if _, ok := defined[name]; !ok {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"One or more parameter values were invalid: "+
-					"Some index key attributes are not defined in AttributeDefinitions. Missing attributes: %s", name)
-		}
-	}
-
-	return nil
-}
-
 // applyGSIUpdate creates or deletes one GSI as part of an UpdateTable request.
 func (h *Handler) applyGSIUpdate(ctx context.Context, table string, create *secondaryIndexJSON, deleteName string) error {
 	if create != nil {
-		pk, sk := indexKeys(*create)
-		_, err := h.db.CreateIndex(ctx, table, dbdriver.GSIConfig{
-			Name: create.IndexName, PartitionKey: pk, SortKey: sk,
-			Projection: create.Projection.ProjectionType, NonKeyAttributes: create.Projection.NonKeyAttributes,
-		})
+		_, err := h.db.CreateIndex(ctx, table, create.config())
 
 		return err
 	}

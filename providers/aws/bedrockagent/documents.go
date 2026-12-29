@@ -55,9 +55,6 @@ func (m *Mock) IngestKnowledgeBaseDocuments(ctx context.Context, kbID, dsID stri
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	sourceType, err := m.documentSourceType(kbID, dsID)
 	if err != nil {
 		return nil, err
@@ -74,18 +71,32 @@ func (m *Mock) IngestKnowledgeBaseDocuments(ctx context.Context, kbID, dsID stri
 		ids = append(ids, id)
 	}
 
+	// S3 is another service, so its objects are read before the lock is taken.
+	stored := make([]*storedDocument, len(docs))
+	for i, d := range docs {
+		stored[i] = &storedDocument{
+			Content: copyRaw(d.Content), Metadata: m.resolveS3Metadata(ctx, copyRaw(d.Metadata)),
+			Text: m.s3DocumentText(ctx, ids[i]),
+		}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.findDataSource(kbID, dsID) == nil {
+		return nil, errors.Newf(errors.NotFound, "data source %q not found", dsID)
+	}
+
 	now := m.now()
 	out := make([]driver.DocumentDetail, 0, len(docs))
 
-	for i, d := range docs {
+	for i := range stored {
 		detail := driver.DocumentDetail{
 			KnowledgeBaseID: kbID, DataSourceID: dsID, Identifier: ids[i],
 			Status: driver.DocumentIndexed, UpdatedAt: now,
 		}
-		m.documents.Set(documentKey(kbID, dsID, ids[i]), &storedDocument{
-			Detail: detail, Content: copyRaw(d.Content), Metadata: m.resolveS3Metadata(ctx, copyRaw(d.Metadata)),
-			Text: m.s3DocumentText(ctx, ids[i]),
-		})
+		stored[i].Detail = detail
+		m.documents.Set(documentKey(kbID, dsID, ids[i]), stored[i])
 
 		out = append(out, detail)
 	}
@@ -127,9 +138,8 @@ func (m *Mock) ListKnowledgeBaseDocuments(_ context.Context, kbID, dsID string, 
 		return nil, "", errors.Newf(errors.NotFound, "data source %q not found", dsID)
 	}
 
-	items := childrenOf(m.documents, versionKey(kbID, dsID), func(d *storedDocument) driver.DocumentDetail { return d.Detail })
-
-	return paginate(items, page)
+	return listStore(m.documents, versionKey(kbID, dsID)+"/", page, nil,
+		func(d *storedDocument) driver.DocumentDetail { return d.Detail })
 }
 
 // DeleteKnowledgeBaseDocuments deletes the named documents; each held one is

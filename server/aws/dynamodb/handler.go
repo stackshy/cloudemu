@@ -6,15 +6,15 @@ package dynamodb
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -26,20 +26,14 @@ const targetPrefix = "DynamoDB_20120810."
 const listTablesMaxPageSize = 100
 
 const (
-	keyTypeHash          = "HASH"
-	keyTypeRange         = "RANGE"
-	projectionAll        = "ALL"
-	projectionInclude    = "INCLUDE"
-	statusEnabled        = "ENABLED"
-	statusDisabled       = "DISABLED"
-	billingProvisioned   = "PROVISIONED"
-	billingPayPerRequest = "PAY_PER_REQUEST"
-	tableClassStandard   = "STANDARD"
+	keyTypeHash        = "HASH"
+	keyTypeRange       = "RANGE"
+	projectionInclude  = "INCLUDE"
+	statusEnabled      = "ENABLED"
+	statusDisabled     = "DISABLED"
+	billingProvisioned = "PROVISIONED"
+	fieldBillingMode   = "BillingMode"
 )
-
-// minProvisionedCapacity is the lowest ReadCapacityUnits/WriteCapacityUnits AWS
-// accepts on a PROVISIONED table or index.
-const minProvisionedCapacity = 1
 
 // Default WarmThroughput units real DynamoDB reports on a table (and each GSI)
 // created without an explicit warm-throughput setting. DescribeTable always
@@ -61,85 +55,8 @@ func warmThroughput() map[string]any {
 	}
 }
 
-// validateProvisionedThroughput enforces AWS's cross-field rule between an
-// already-defaulted BillingMode and the ProvisionedThroughput that would result
-// from applying a request: PROVISIONED requires both RCU and WCU to be at
-// least 1, and PAY_PER_REQUEST forbids either being set. AWS rejects a
-// violation with a ValidationException carrying the wording matched here.
-func validateProvisionedThroughput(billingMode string, rcu, wcu int64) error {
-	if billingMode == billingPayPerRequest {
-		if rcu != 0 || wcu != 0 {
-			return cerrors.New(cerrors.InvalidArgument,
-				"One or more parameter values were invalid: "+
-					"Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST")
-		}
-
-		return nil
-	}
-
-	if rcu == 0 && wcu == 0 {
-		return cerrors.New(cerrors.InvalidArgument,
-			"One or more parameter values were invalid: "+
-				"ProvisionedThroughput must be specified when BillingMode is not PAY_PER_REQUEST")
-	}
-
-	if rcu < minProvisionedCapacity {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"1 validation error detected: Value '%d' at 'provisionedThroughput.readCapacityUnits' "+
-				"failed to satisfy constraint: Member must have value greater than or equal to 1", rcu)
-	}
-
-	if wcu < minProvisionedCapacity {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"1 validation error detected: Value '%d' at 'provisionedThroughput.writeCapacityUnits' "+
-				"failed to satisfy constraint: Member must have value greater than or equal to 1", wcu)
-	}
-
-	return nil
-}
-
-// Query/Scan Select modes controlling which attributes (or only the counts) the
-// result carries.
-const (
-	selectAllAttributes      = "ALL_ATTRIBUTES"
-	selectAllProjected       = "ALL_PROJECTED_ATTRIBUTES"
-	selectSpecificAttributes = "SPECIFIC_ATTRIBUTES"
-	selectCount              = "COUNT"
-)
-
-// validateSelect enforces the DynamoDB rules relating a Query/Scan Select mode
-// to ProjectionExpression and index use. An empty Select is always valid.
-//   - SPECIFIC_ATTRIBUTES requires a ProjectionExpression.
-//   - ALL_PROJECTED_ATTRIBUTES is only valid on an index query/scan.
-//   - A ProjectionExpression may only accompany SPECIFIC_ATTRIBUTES (so
-//     ALL_ATTRIBUTES/COUNT/ALL_PROJECTED_ATTRIBUTES with one is invalid).
-func validateSelect(sel, projectionExpr, indexName string) error {
-	up := strings.ToUpper(sel)
-	hasProj := projectionExpr != ""
-
-	switch up {
-	case "", selectCount, selectAllAttributes, selectSpecificAttributes, selectAllProjected:
-	default:
-		return cerrors.Newf(cerrors.InvalidArgument, "Unknown value for Select: %s", sel)
-	}
-
-	if up == selectSpecificAttributes && !hasProj {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Select type SPECIFIC_ATTRIBUTES requires a ProjectionExpression to be specified")
-	}
-
-	if up == selectAllProjected && indexName == "" {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Select type ALL_PROJECTED_ATTRIBUTES is only valid when querying or scanning an index")
-	}
-
-	if hasProj && up != "" && up != selectSpecificAttributes {
-		return cerrors.New(cerrors.InvalidArgument,
-			"Cannot specify both ProjectionExpression and Select, unless Select is SPECIFIC_ATTRIBUTES")
-	}
-
-	return nil
-}
+// selectCount is the Select mode that returns only the counts.
+const selectCount = "COUNT"
 
 // selectItems resolves the Items array a Query/Scan response carries for the
 // given Select mode: Select=COUNT returns only the counts, so the Items array is
@@ -156,10 +73,6 @@ func selectItems(sel string, items []map[string]any) []map[string]any {
 // INCLUDE projection also carries the NonKeyAttributes it copied so the
 // declared index round-trips exactly.
 func projectionBlock(projType string, nonKey []string) map[string]any {
-	if projType == "" {
-		projType = projectionAll
-	}
-
 	block := map[string]any{"ProjectionType": projType}
 	if projType == projectionInclude && len(nonKey) > 0 {
 		block["NonKeyAttributes"] = nonKey
@@ -175,8 +88,8 @@ func projectionBlock(projType string, nonKey []string) map[string]any {
 // ConditionExpression(s) and applies the mutation under a single hold of the
 // table lock, closing the check-then-act TOCTOU window a handler-level
 // pre-check would leave open. A failed condition surfaces as a
-// *dbdriver.ConditionalCheckFailed (single write) or *dbdriver.TransactionCanceled
-// (transaction).
+// dbdriver.ReasonConditionalCheckFailed (single write) or
+// dbdriver.ReasonTransactionCanceled (transaction).
 type conditionalWriter interface {
 	PutItemConditional(ctx context.Context, table string, item map[string]any, cond dbdriver.Condition) (map[string]any, error)
 	DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond dbdriver.Condition) (map[string]any, error)
@@ -204,6 +117,17 @@ func (h *Handler) writer() conditionalWriter {
 	return w
 }
 
+// tableChecks returns the checks of the table API, which the AWS mock always
+// has.
+func tableChecks(db dbdriver.Database) dbdriver.TableValidator {
+	v, ok := db.(dbdriver.TableValidator)
+	if !ok {
+		panic("dynamodb: driver does not implement TableValidator")
+	}
+
+	return v
+}
+
 // writeConditionalCheckFailed emits the ConditionalCheckFailedException. When the
 // request asked for ReturnValuesOnConditionCheckFailure=ALL_OLD and a conflicting
 // item exists, it is echoed in the exception's Item member.
@@ -213,22 +137,20 @@ func writeConditionalCheckFailed(w http.ResponseWriter, conflict map[string]any,
 		extra = map[string]any{"Item": toWireItem(conflict)}
 	}
 
-	wire.WriteJSONErrorFields(w, http.StatusBadRequest,
-		"ConditionalCheckFailedException", "The conditional request failed", extra)
+	awsjson.WriteErrorFields(w, errorTable().Reasons[codeConditionalCheckFailed], "The conditional request failed", extra)
 }
 
 // handleConditionalError writes the response for an error returned by a
 // conditional write, returning true when it handled one. A
-// *dbdriver.ConditionalCheckFailed becomes a ConditionalCheckFailedException;
+// dbdriver.ReturnedItem detail becomes a ConditionalCheckFailedException;
 // anything else is mapped by writeErr.
 func handleConditionalError(w http.ResponseWriter, err error, returnValuesOnCondFail string) bool {
 	if err == nil {
 		return false
 	}
 
-	var ccf *dbdriver.ConditionalCheckFailed
-	if errors.As(err, &ccf) {
-		writeConditionalCheckFailed(w, ccf.Item, returnValuesOnCondFail)
+	if found, ok := cerrors.DetailOf[dbdriver.ReturnedItem](err); ok {
+		writeConditionalCheckFailed(w, found.Item, returnValuesOnCondFail)
 		return true
 	}
 
@@ -242,10 +164,11 @@ func New(db dbdriver.Database) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true for DynamoDB-shaped requests, identified by an
-// X-Amz-Target header of "DynamoDB_20120810.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamServicePrefix, Match: server.Match{TargetPrefix: targetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches DynamoDB operations based on X-Amz-Target.
@@ -264,8 +187,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 }
 
 func (h *Handler) routeTables(w http.ResponseWriter, r *http.Request, op string) bool {
@@ -367,35 +289,14 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	// CreateTable accepts the table ARN in place of the name; keep only the name.
 	req.TableName = tableNameFromARN(req.TableName)
 
-	if err := validateTableName(req.TableName); err != nil {
+	table := tableRequest(&req)
+
+	if err := tableChecks(h.db).ValidateTable(r.Context(), table); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := validateCreateTableSchema(&req); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	effectiveBilling := req.BillingMode
-	if effectiveBilling == "" {
-		effectiveBilling = billingProvisioned
-	}
-
-	if err := validateProvisionedThroughput(effectiveBilling,
-		req.ProvisionedThroughput.ReadCapacityUnits, req.ProvisionedThroughput.WriteCapacityUnits); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	for i := range req.GlobalSecondaryIndexes {
-		if err := validateGSIThroughput(effectiveBilling, &req.GlobalSecondaryIndexes[i]); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
-	if err := h.db.CreateTable(r.Context(), buildCreateConfig(&req)); err != nil {
+	if err := h.db.CreateTable(r.Context(), table.Table); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -414,6 +315,28 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, map[string]any{"TableDescription": h.describeTableShape(full)})
 }
 
+// tableRequest maps a decoded CreateTable request onto the request the provider
+// checks.
+func tableRequest(req *createTableRequest) *dbdriver.TableRequest {
+	out := &dbdriver.TableRequest{Table: buildCreateConfig(req)}
+
+	for _, ks := range req.KeySchema {
+		out.KeyAttributes = append(out.KeyAttributes, ks.AttributeName)
+	}
+
+	for _, idx := range slices.Concat(req.GlobalSecondaryIndexes, req.LocalSecondaryIndexes) {
+		for _, ks := range idx.KeySchema {
+			out.KeyAttributes = append(out.KeyAttributes, ks.AttributeName)
+		}
+	}
+
+	for i := range req.GlobalSecondaryIndexes {
+		out.IndexThroughput = append(out.IndexThroughput, req.GlobalSecondaryIndexes[i].throughput())
+	}
+
+	return out
+}
+
 // buildCreateConfig maps a decoded CreateTable request onto a driver
 // TableConfig (keys, attributes, secondary indexes and the stream spec).
 func buildCreateConfig(req *createTableRequest) dbdriver.TableConfig {
@@ -426,12 +349,8 @@ func buildCreateConfig(req *createTableRequest) dbdriver.TableConfig {
 		TableClass:                req.TableClass,
 	}
 
-	for _, gsi := range req.GlobalSecondaryIndexes {
-		pk, sk := indexKeys(gsi)
-		cfg.GSIs = append(cfg.GSIs, dbdriver.GSIConfig{
-			Name: gsi.IndexName, PartitionKey: pk, SortKey: sk,
-			Projection: gsi.Projection.ProjectionType, NonKeyAttributes: gsi.Projection.NonKeyAttributes,
-		})
+	for i := range req.GlobalSecondaryIndexes {
+		cfg.GSIs = append(cfg.GSIs, req.GlobalSecondaryIndexes[i].config())
 	}
 
 	for _, lsi := range req.LocalSecondaryIndexes {
@@ -457,14 +376,6 @@ func buildCreateConfig(req *createTableRequest) dbdriver.TableConfig {
 	return cfg
 }
 
-// Real DynamoDB allows table names of 3 to 255 characters from [a-zA-Z0-9_.-].
-const (
-	minTableNameLength = 3
-	maxTableNameLength = 255
-)
-
-var tableNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
-
 // tableNameFromARN returns the table name of a DynamoDB table ARN
 // (arn:aws:dynamodb:<region>:<account>:table/<name>); any other value comes
 // back unchanged.
@@ -478,76 +389,6 @@ func tableNameFromARN(name string) string {
 	}
 
 	return name
-}
-
-// validateTableName rejects a CreateTable name DynamoDB would, with the wording
-// of its ValidationException.
-func validateTableName(name string) error {
-	switch {
-	case len(name) < minTableNameLength:
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
-				"Member must have length greater than or equal to %d", name, minTableNameLength)
-	case len(name) > maxTableNameLength:
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
-				"Member must have length less than or equal to %d", name, maxTableNameLength)
-	case !tableNamePattern.MatchString(name):
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
-				"Member must satisfy regular expression pattern: [a-zA-Z0-9_.-]+", name)
-	}
-
-	return nil
-}
-
-// validateCreateTableSchema enforces the DynamoDB cross-check between KeySchema
-// and AttributeDefinitions: every attribute named in the table key schema or any
-// secondary-index key schema must be defined in AttributeDefinitions, and every
-// AttributeDefinition must be used by some key. AWS rejects a violation with a
-// ValidationException carrying the exact wording matched here.
-func validateCreateTableSchema(req *createTableRequest) error {
-	keyAttrs := map[string]struct{}{}
-
-	for _, ks := range req.KeySchema {
-		keyAttrs[ks.AttributeName] = struct{}{}
-	}
-
-	for _, idx := range append(append([]secondaryIndexJSON{}, req.GlobalSecondaryIndexes...), req.LocalSecondaryIndexes...) {
-		for _, ks := range idx.KeySchema {
-			keyAttrs[ks.AttributeName] = struct{}{}
-		}
-	}
-
-	defined := map[string]struct{}{}
-	for _, ad := range req.AttributeDefinitions {
-		defined[ad.AttributeName] = struct{}{}
-	}
-
-	if missing := firstMissing(keyAttrs, defined); missing != "" {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"One or more parameter values were invalid: "+
-				"Some index key attributes are not defined in AttributeDefinitions. Missing attributes: %s", missing)
-	}
-
-	if unused := firstMissing(defined, keyAttrs); unused != "" {
-		return cerrors.New(cerrors.InvalidArgument,
-			"One or more parameter values were invalid: "+
-				"Number of attributes in KeySchema does not exactly match number of attributes defined in AttributeDefinitions")
-	}
-
-	return nil
-}
-
-// firstMissing returns one name present in want but absent from have, or "".
-func firstMissing(want, have map[string]struct{}) string {
-	for name := range want {
-		if _, ok := have[name]; !ok {
-			return name
-		}
-	}
-
-	return ""
 }
 
 // keySchemaKeys resolves the table's partition and sort key from the request
@@ -568,8 +409,7 @@ func keySchemaKeys(req *createTableRequest) (partitionKey, sortKey string) {
 
 // secondaryIndexJSON is the shared wire shape of a GSI or LSI on CreateTable.
 // ProvisionedThroughput is only meaningful for a GSI (an LSI always shares the
-// base table's throughput and never carries its own). validateGSIThroughput
-// is the only reader of this field.
+// base table's throughput and never carries its own).
 type secondaryIndexJSON struct {
 	IndexName string `json:"IndexName"`
 	KeySchema []struct {
@@ -586,14 +426,20 @@ type secondaryIndexJSON struct {
 	} `json:"ProvisionedThroughput"`
 }
 
-// validateGSIThroughput enforces the same PROVISIONED/PAY_PER_REQUEST
-// throughput rule as validateProvisionedThroughput, but per GSI: on a
-// PROVISIONED table each GSI must declare its own valid (>=1) RCU/WCU, and on
-// a PAY_PER_REQUEST table no GSI may declare any. LSIs are never checked, so
-// callers must not pass one here.
-func validateGSIThroughput(billingMode string, gsi *secondaryIndexJSON) error {
-	return validateProvisionedThroughput(billingMode,
-		gsi.ProvisionedThroughput.ReadCapacityUnits, gsi.ProvisionedThroughput.WriteCapacityUnits)
+// config is the driver form of a GSI.
+func (idx *secondaryIndexJSON) config() dbdriver.GSIConfig {
+	pk, sk := indexKeys(*idx)
+
+	return dbdriver.GSIConfig{
+		Name: idx.IndexName, PartitionKey: pk, SortKey: sk,
+		Projection: idx.Projection.ProjectionType, NonKeyAttributes: idx.Projection.NonKeyAttributes,
+	}
+}
+
+func (idx *secondaryIndexJSON) throughput() dbdriver.Throughput {
+	return dbdriver.Throughput{
+		Read: idx.ProvisionedThroughput.ReadCapacityUnits, Write: idx.ProvisionedThroughput.WriteCapacityUnits,
+	}
 }
 
 // indexKeys extracts the HASH/RANGE attribute names from an index key schema.
@@ -667,16 +513,6 @@ func (h *Handler) describeTableShape(cfg *dbdriver.TableConfig) map[string]any {
 	return td
 }
 
-// tableClass resolves the stored table class to the value DescribeTable
-// reports, defaulting an unset class to STANDARD as real DynamoDB does.
-func tableClass(stored string) string {
-	if stored == "" {
-		return tableClassStandard
-	}
-
-	return stored
-}
-
 // tableDescription builds the DynamoDB TableDescription wire shape that both
 // CreateTable and DescribeTable return, including the fields an IaC client reads
 // back (ARN, creation time, attribute definitions, billing mode). It reports
@@ -693,11 +529,6 @@ func tableDescription(cfg *dbdriver.TableConfig) map[string]any {
 		attrs = append(attrs, map[string]string{"AttributeName": a.Name, "AttributeType": a.Type})
 	}
 
-	billing := cfg.BillingMode
-	if billing == "" {
-		billing = billingProvisioned
-	}
-
 	td := map[string]any{
 		"TableName":            cfg.Name,
 		"TableStatus":          "ACTIVE",
@@ -708,12 +539,12 @@ func tableDescription(cfg *dbdriver.TableConfig) map[string]any {
 		"AttributeDefinitions": attrs,
 		"ItemCount":            0,
 		"TableSizeBytes":       0,
-		"BillingModeSummary":   map[string]any{"BillingMode": billing},
+		"BillingModeSummary":   map[string]any{fieldBillingMode: cfg.BillingMode},
 		// Real DescribeTable always reports these two. Omitting them makes the
 		// Terraform provider read the default and, when the config sets a
 		// non-default value, produce a perpetual diff that never converges.
 		"DeletionProtectionEnabled": cfg.DeletionProtectionEnabled,
-		"TableClassSummary":         map[string]any{"TableClass": tableClass(cfg.TableClass)},
+		"TableClassSummary":         map[string]any{"TableClass": cfg.TableClass},
 		// Real DescribeTable always reports a WarmThroughput block with a terminal
 		// Status. Provider 6.x's waitTableActive gates on it, so omitting it makes
 		// the create waiter poll DescribeTable forever even though TableStatus is
@@ -721,7 +552,7 @@ func tableDescription(cfg *dbdriver.TableConfig) map[string]any {
 		"WarmThroughput": warmThroughput(),
 	}
 
-	if billing == billingProvisioned {
+	if cfg.BillingMode == billingProvisioned {
 		td["ProvisionedThroughput"] = map[string]any{
 			"ReadCapacityUnits":      cfg.ReadCapacityUnits,
 			"WriteCapacityUnits":     cfg.WriteCapacityUnits,
@@ -729,7 +560,7 @@ func tableDescription(cfg *dbdriver.TableConfig) map[string]any {
 		}
 	}
 
-	if gsis := gsiDescriptions(cfg, billing); len(gsis) > 0 {
+	if gsis := gsiDescriptions(cfg); len(gsis) > 0 {
 		td["GlobalSecondaryIndexes"] = gsis
 	}
 
@@ -777,7 +608,7 @@ func lsiDescriptions(cfg *dbdriver.TableConfig) []map[string]any {
 // gsiDescriptions builds the GlobalSecondaryIndexes wire block echoed by
 // CreateTable/DescribeTable so an IaC-declared index round-trips (and Query can
 // target it via IndexName).
-func gsiDescriptions(cfg *dbdriver.TableConfig, billing string) []map[string]any {
+func gsiDescriptions(cfg *dbdriver.TableConfig) []map[string]any {
 	out := make([]map[string]any, 0, len(cfg.GSIs))
 
 	for _, gsi := range cfg.GSIs {
@@ -800,7 +631,7 @@ func gsiDescriptions(cfg *dbdriver.TableConfig, billing string) []map[string]any
 		// PAY_PER_REQUEST table where the capacities read back as zero. Omitting it
 		// there makes the Terraform provider blank the whole index element (name
 		// included), producing a perpetual add/remove diff, so emit zeros.
-		if billing == billingProvisioned {
+		if cfg.BillingMode == billingProvisioned {
 			desc["ProvisionedThroughput"] = map[string]any{
 				"ReadCapacityUnits":      cfg.ReadCapacityUnits,
 				"WriteCapacityUnits":     cfg.WriteCapacityUnits,
@@ -937,15 +768,13 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	if req.Limit != nil {
 		switch {
 		case *req.Limit < 1:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-					"Member must have value greater than or equal to 1", *req.Limit))
+			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 1", *req.Limit))
 
 			return
 		case *req.Limit > listTablesMaxPageSize:
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-				fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-					"Member must have value less than or equal to 100", *req.Limit))
+			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+				"Member must have value less than or equal to 100", *req.Limit))
 
 			return
 		default:
@@ -985,20 +814,14 @@ type writeItemRequest struct {
 
 // condition builds the driver Condition carried down for atomic evaluation, from
 // either ConditionExpression or the legacy Expected map.
-func (req *writeItemRequest) condition() (dbdriver.Condition, error) {
-	if err := checkParameterMix(false, req.Expected != nil, false, req.ConditionExpression != ""); err != nil {
-		return dbdriver.Condition{}, err
-	}
-
-	if req.Expected != nil {
-		return req.legacyExpected.condition()
-	}
-
+func (req *writeItemRequest) condition() dbdriver.Condition {
 	return dbdriver.Condition{
 		Expression: req.ConditionExpression,
 		Names:      req.ExpressionAttributeNames,
 		Values:     fromWireItem(req.ExpressionAttributeValues),
-	}, nil
+
+		Expected: req.toDriver(), ConditionalOperator: req.ConditionalOperator,
+	}
 }
 
 // writeConditionalResult writes the response shared by PutItem and DeleteItem: it
@@ -1028,13 +851,7 @@ func (h *Handler) putItem(w http.ResponseWriter, r *http.Request) {
 	// The condition is evaluated and the write applied atomically inside the
 	// provider (single lock hold), so two concurrent conditional puts on one key
 	// cannot both succeed.
-	cond, err := req.condition()
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), cond)
+	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), req.condition())
 	writeConditionalResult(w, &req, old, err)
 }
 
@@ -1115,96 +932,8 @@ func (h *Handler) deleteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Condition eval + delete are atomic inside the provider (single lock hold).
-	cond, err := req.condition()
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), cond)
+	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), req.condition())
 	writeConditionalResult(w, &req, old, err)
-}
-
-func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		TableName                 string            `json:"TableName"`
-		KeyConditionExpression    string            `json:"KeyConditionExpression"`
-		FilterExpression          string            `json:"FilterExpression"`
-		ProjectionExpression      string            `json:"ProjectionExpression"`
-		ExpressionAttributeValues map[string]any    `json:"ExpressionAttributeValues"`
-		ExpressionAttributeNames  map[string]string `json:"ExpressionAttributeNames"`
-		Limit                     int               `json:"Limit"`
-		ScanIndexForward          *bool             `json:"ScanIndexForward"`
-		IndexName                 string            `json:"IndexName"`
-		ExclusiveStartKey         map[string]any    `json:"ExclusiveStartKey"`
-		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
-		Select                    string            `json:"Select"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if serr := validateSelect(req.Select, req.ProjectionExpression, req.IndexName); serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
-	vals := fromWireItem(req.ExpressionAttributeValues)
-
-	kc, err := parseKeyCondition(req.KeyConditionExpression, vals, req.ExpressionAttributeNames)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	forward := true
-	if req.ScanIndexForward != nil {
-		forward = *req.ScanIndexForward
-	}
-
-	// Flow the raw FilterExpression (post key-condition) to the driver, which
-	// parses and evaluates it with full grammar fidelity. The KeyCondition
-	// path is unchanged.
-	result, err := h.db.Query(r.Context(), dbdriver.QueryInput{
-		Table:               req.TableName,
-		IndexName:           req.IndexName,
-		KeyCondition:        kc,
-		FilterExpression:    req.FilterExpression,
-		ExprNames:           req.ExpressionAttributeNames,
-		ExprValues:          vals,
-		Limit:               req.Limit,
-		SortDescending:      !forward,
-		ExclusiveStartKey:   fromWireItem(req.ExclusiveStartKey),
-		ProjectionRequested: req.ProjectionExpression != "",
-	})
-	if err != nil {
-		h.writeIndexedReadErr(r.Context(), w, err, req.TableName, req.IndexName)
-		return
-	}
-
-	paths, perr := expr.ParseProjection(req.ProjectionExpression, req.ExpressionAttributeNames)
-	if perr != nil {
-		writeErr(w, perr)
-		return
-	}
-
-	items := make([]map[string]any, 0, len(result.Items))
-	for _, item := range result.Items {
-		items = append(items, toWireItem(expr.Project(item, paths)))
-	}
-
-	resp := map[string]any{
-		"Items":        selectItems(req.Select, items),
-		"Count":        len(items),
-		"ScannedCount": result.ScannedCount,
-	}
-	if result.LastEvaluatedKey != nil {
-		resp["LastEvaluatedKey"] = toWireItem(result.LastEvaluatedKey)
-	}
-
-	addConsumedCapacity(resp, req.ReturnConsumedCapacity, req.TableName)
-	wire.WriteJSON(w, resp)
 }
 
 // Sort-key operators emitted for the function/keyword forms of a
@@ -1235,22 +964,6 @@ func parseKeyCondition(
 	}, nil
 }
 
-// writeErr maps CloudEmu errors to DynamoDB HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := errMessage(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
-}
-
 // writeIndexedReadErr maps a Query/Scan error. The portable driver contract
 // reports an unknown IndexName as NotFound, but real DynamoDB answers it as a
 // ValidationException (the request is malformed, not the resource missing); a
@@ -1258,8 +971,7 @@ func writeErr(w http.ResponseWriter, err error) {
 func (h *Handler) writeIndexedReadErr(ctx context.Context, w http.ResponseWriter, err error, table, index string) {
 	if index != "" && cerrors.IsNotFound(err) {
 		if cfg, derr := h.db.DescribeTable(ctx, table); derr == nil && !hasIndex(cfg, index) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-				"The table does not have the specified index: "+index)
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "The table does not have the specified index: "+index))
 
 			return
 		}
@@ -1283,18 +995,6 @@ func hasIndex(cfg *dbdriver.TableConfig, index string) bool {
 	}
 
 	return false
-}
-
-// errMessage returns the human-readable message for a cloudemu error without
-// the internal "Code: " prefix that Error() prepends. Real DynamoDB error
-// messages carry no such prefix, so surfacing it would leak an internal detail.
-func errMessage(err error) string {
-	var e *cerrors.Error
-	if errors.As(err, &e) {
-		return e.Message
-	}
-
-	return err.Error()
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

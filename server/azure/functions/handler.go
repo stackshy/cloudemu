@@ -24,10 +24,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -57,61 +56,6 @@ const (
 	handlerAppSettingKey = "_CLOUDEMU_HANDLER"
 )
 
-// appServicePlanStore is the App Service plan surface the handler needs on top
-// of the serverless driver. The Azure provider Mock (*azfunctions.Mock)
-// satisfies it; backends that don't model plans fall through to 501.
-type appServicePlanStore interface {
-	CreateAppServicePlan(ctx context.Context, p azfunctions.AppServicePlan) (*azfunctions.AppServicePlan, error)
-	GetAppServicePlan(ctx context.Context, subscription, resourceGroup, name string) (*azfunctions.AppServicePlan, error)
-	DeleteAppServicePlan(ctx context.Context, subscription, resourceGroup, name string) error
-	ListAppServicePlans(ctx context.Context, subscription, resourceGroup string) ([]azfunctions.AppServicePlan, error)
-}
-
-// azureFunctionApps is the Azure-only site surface the handler layers on top of
-// the portable serverless driver: region/plan metadata, app settings, host and
-// function keys, and deployed functions. Only the Azure provider Mock
-// (*azfunctions.Mock) satisfies it; other backends fall through to the generic
-// portable behavior (or 501 for Azure-only sub-routes).
-type azureFunctionApps interface {
-	UpsertSiteMeta(ctx context.Context, in azfunctions.SiteMeta) (*azfunctions.SiteMeta, error)
-	SiteNameOwnedElsewhere(ctx context.Context, subscription, resourceGroup, name string) bool
-	PatchSiteMeta(
-		ctx context.Context, subscription, resourceGroup, name string, patch azfunctions.SiteMetaPatch,
-	) (*azfunctions.SiteMeta, error)
-	SetSiteState(ctx context.Context, subscription, resourceGroup, name, state string) (*azfunctions.SiteMeta, error)
-	GetSiteMeta(ctx context.Context, subscription, resourceGroup, name string) (*azfunctions.SiteMeta, error)
-	DeleteSiteMeta(ctx context.Context, subscription, resourceGroup, name string) error
-	ListSiteMeta(ctx context.Context, subscription, resourceGroup string) ([]azfunctions.SiteMeta, error)
-	CreateSiteFunction(ctx context.Context, site string, fn azfunctions.SiteFunction) (*azfunctions.SiteFunction, bool, error)
-	GetSiteFunction(ctx context.Context, site, name string) (*azfunctions.SiteFunction, error)
-	ListSiteFunctions(ctx context.Context, site string) ([]azfunctions.SiteFunction, error)
-	DeleteSiteFunction(ctx context.Context, site, name string) error
-	FunctionKeys(ctx context.Context, site, name string) (map[string]string, error)
-	UpdateAppSettings(
-		ctx context.Context, subscription, resourceGroup, name string, settings map[string]string,
-	) (*azfunctions.SiteMeta, error)
-	SetSiteConfigBlob(
-		ctx context.Context, subscription, resourceGroup, name, kind string, raw json.RawMessage,
-	) (*azfunctions.SiteMeta, error)
-	SetPublishingPolicy(
-		ctx context.Context, subscription, resourceGroup, name, kind string, allow bool,
-	) (*azfunctions.SiteMeta, error)
-	IsSiteNameTaken(ctx context.Context, name string) bool
-}
-
-// azureScopedSites optionally scopes a site's get/delete to the (subscription,
-// resourceGroup) it was created under. The underlying portable function record
-// (sdrv.Serverless) is keyed by name alone across every resource group,
-// matching real Azure's globally-unique Web App names, so without this, an
-// ARM GET/DELETE against the wrong resourceGroups segment would return or
-// remove another resource group's site. Only the Azure provider Mock
-// (*azfunctions.Mock) satisfies it; other backends fall back to the unscoped
-// sdrv.Serverless calls.
-type azureScopedSites interface {
-	GetFunctionScoped(ctx context.Context, subscription, resourceGroup, name string) (*sdrv.FunctionInfo, error)
-	DeleteFunctionScoped(ctx context.Context, subscription, resourceGroup, name string) error
-}
-
 // Handler serves ARM JSON requests for Microsoft.Web/sites and direct invoke
 // requests at /api/{name}.
 type Handler struct {
@@ -123,22 +67,16 @@ func New(fn sdrv.Serverless) *Handler {
 	return &Handler{fn: fn}
 }
 
-// PurgeResourceGroup deletes every site and App Service plan in the resource
-// group, backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.fn, subscription, resourceGroup)
-}
-
 // siteStore returns the Azure site surface when the backend provides it.
-func (h *Handler) siteStore() (azureFunctionApps, bool) {
-	s, ok := h.fn.(azureFunctionApps)
+func (h *Handler) siteStore() (sdrv.FunctionApps, bool) {
+	s, ok := h.fn.(sdrv.FunctionApps)
 
 	return s, ok
 }
 
-// Matches accepts ARM Microsoft.Web/sites paths plus the non-ARM /api/{name}
+// claims accepts ARM Microsoft.Web/sites paths plus the non-ARM /api/{name}
 // invoke shape.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if isInvokeRequest(r) {
 		return true
 	}
@@ -156,6 +94,13 @@ func (*Handler) Matches(r *http.Request) bool {
 		isCheckNameRequest(rp)
 }
 
+// Routes declares the ARM resource types the handler serves and the function
+// invocation path.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, h.claims, resourceType, serverFarmsType, checkNameType),
+		server.Route{Service: providerName, Match: server.Match{Template: invokePathPrefix + "{function}/**"}, Owns: h.claims}))
+}
+
 // isInvokeRequest reports whether r addresses the Functions HTTP-invoke surface
 // at /api/{functionName} (real Azure: POST <app>.azurewebsites.net/api/<name>).
 //
@@ -163,9 +108,8 @@ func (*Handler) Matches(r *http.Request) bool {
 // version token: Azure function-app names must start with a letter, whereas
 // other Azure data planes served under /api/ version themselves numerically
 // (e.g. Databricks /api/2.1/clusters/create, /api/2.0/jobs/...). Excluding a
-// numeric-version first segment keeps this matcher from swallowing those data
-// planes, which, being registered after Functions, lose the first-match race
-// and become unreachable through `cloudemu serve`.
+// numeric-version first segment keeps this route from claiming the requests of
+// those data planes.
 func isInvokeRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, invokePathPrefix) {
 		return false
@@ -213,7 +157,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -246,7 +190,7 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, rp azure
 		if r.Method == http.MethodPut {
 			h.zipDeploy(w, r, rp)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "zipdeploy requires PUT")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "zipdeploy requires PUT"))
 		}
 
 		return
@@ -270,14 +214,14 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, rp azure
 	case http.MethodDelete:
 		h.delete(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value; copying is cheap.
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -287,7 +231,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -295,14 +239,14 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
 	var req createSiteRequest
 	if len(body) > 0 {
 		if uerr := json.Unmarshal(body, &req); uerr != nil {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", uerr.Error())
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, uerr.Error()))
 			return
 		}
 	}
@@ -324,10 +268,10 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// group or subscription owns is a 409, never a rewrite of that site.
 	if store, ok := h.siteStore(); ok &&
 		store.SiteNameOwnedElsewhere(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"Website with given name "+rp.ResourceName+" already exists.")
-
-		return
+		if ownerErr := store.CheckSiteOwner(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); ownerErr != nil {
+			azurearm.WriteCErr(w, ownerErr)
+			return
+		}
 	}
 
 	info, err := upsertFunction(r, h.fn, cfg)
@@ -349,22 +293,17 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 func (h *Handler) upsertSiteMeta(
 	r *http.Request, rp azurearm.ResourcePath, req createSiteRequest, settings []nameValue,
 	siteConfig json.RawMessage,
-) *azfunctions.SiteMeta {
+) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
-	meta, err := store.UpsertSiteMeta(r.Context(), azfunctions.SiteMeta{
+	meta, err := store.UpsertSiteMeta(r.Context(), sdrv.SiteMeta{
 		Name:           rp.ResourceName,
 		Subscription:   rp.Subscription,
 		ResourceGroup:  rp.ResourceGroup,
-		Location:       location,
+		Location:       req.Location,
 		Kind:           req.Kind,
 		ServerFarmID:   req.Properties.ServerFarmID,
 		HTTPSOnly:      req.Properties.HTTPSOnly,
@@ -392,7 +331,7 @@ func (h *Handler) upsertSiteMeta(
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -408,7 +347,7 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp azurearm.Reso
 
 	var req patchSiteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
@@ -468,13 +407,13 @@ func patchFunctionConfig(
 //nolint:gocritic // rp/req travel the dispatch chain once per request.
 func (h *Handler) patchSiteMeta(
 	r *http.Request, rp azurearm.ResourcePath, req patchSiteRequest, settings []nameValue, hasSettings bool,
-) *azfunctions.SiteMeta {
+) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
 	}
 
-	patch := azfunctions.SiteMetaPatch{Location: req.Location, Kind: req.Kind}
+	patch := sdrv.SiteMetaPatch{Location: req.Location, Kind: req.Kind}
 
 	if req.Identity != nil {
 		patch.Identity = toSiteMetaIdentity(req.Identity)
@@ -518,13 +457,13 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 }
 
 // getFunction resolves the function for rp, scoped to its (subscription,
-// resourceGroup) when the backend supports it (see azureScopedSites) so a
+// resourceGroup) when the backend supports it (see sdrv.ScopedFunctionApps) so a
 // site created in one resource group is never returned through another.
 // Backends without site-scope support fall back to the unscoped lookup.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) getFunction(ctx context.Context, rp azurearm.ResourcePath) (*sdrv.FunctionInfo, error) {
-	if scoped, ok := h.fn.(azureScopedSites); ok {
+	if scoped, ok := h.fn.(sdrv.ScopedFunctionApps); ok {
 		return scoped.GetFunctionScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	}
 
@@ -535,7 +474,7 @@ func (h *Handler) getFunction(ctx context.Context, rp azurearm.ResourcePath) (*s
 // (subscription, resourceGroup), or nil when absent or out of scope.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func (h *Handler) siteMeta(r *http.Request, rp azurearm.ResourcePath) *azfunctions.SiteMeta {
+func (h *Handler) siteMeta(r *http.Request, rp azurearm.ResourcePath) *sdrv.SiteMeta {
 	store, ok := h.siteStore()
 	if !ok {
 		return nil
@@ -580,7 +519,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) listFromMeta(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	metas, err := store.ListSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup)
 	if err != nil {
@@ -609,7 +548,7 @@ func (h *Handler) listFromMeta(
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	if scoped, ok := h.fn.(azureScopedSites); ok {
+	if scoped, ok := h.fn.(sdrv.ScopedFunctionApps); ok {
 		// DeleteFunctionScoped atomically checks the site's (subscription,
 		// resourceGroup) and removes both the function and its site metadata,
 		// so a DELETE against the wrong resourceGroups segment 404s instead
@@ -649,12 +588,12 @@ func (h *Handler) zipDeploy(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	code, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return
 	}
 
 	if len(code) == 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", "empty deployment package")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, "empty deployment package"))
 		return
 	}
 
@@ -679,10 +618,9 @@ const servePlanSitesSubResource = "sites"
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	store, ok := h.fn.(appServicePlanStore)
+	store, ok := h.fn.(sdrv.AppServicePlans)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"app service plans not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "app service plans not supported by this backend"))
 		return
 	}
 
@@ -690,7 +628,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 		if r.Method == http.MethodGet {
 			listPlans(w, r, rp, store)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -700,7 +638,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 		if r.Method == http.MethodGet {
 			h.listPlanWebApps(w, r, rp, store)
 		} else {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -718,7 +656,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 	case http.MethodDelete:
 		deletePlan(w, r, rp, store)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -728,7 +666,7 @@ func (h *Handler) servePlan(w http.ResponseWriter, r *http.Request, rp azurearm.
 // subscription-wide list never emits an empty resourceGroups segment.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listPlans(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store appServicePlanStore) {
+func listPlans(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	plans, err := store.ListAppServicePlans(r.Context(), rp.Subscription, rp.ResourceGroup)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -748,9 +686,9 @@ func listPlans(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store appServicePlanStore) {
+func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -758,11 +696,11 @@ func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 
 	var req createServerFarmRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
-	plan, err := store.CreateAppServicePlan(r.Context(), azfunctions.AppServicePlan{
+	plan, err := store.CreateAppServicePlan(r.Context(), sdrv.AppServicePlan{
 		Name:          rp.ResourceName,
 		Subscription:  rp.Subscription,
 		ResourceGroup: rp.ResourceGroup,
@@ -786,7 +724,7 @@ func createPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 // site DELETE above.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func deletePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store appServicePlanStore) {
+func deletePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	if err := store.DeleteAppServicePlan(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -801,7 +739,7 @@ func deletePlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath
 // plan, so the plan and its apps can never drift out of sync.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func (h *Handler) listPlanWebApps(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store appServicePlanStore) {
+func (h *Handler) listPlanWebApps(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	if _, err := store.GetAppServicePlan(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -846,7 +784,7 @@ func (h *Handler) listPlanWebApps(w http.ResponseWriter, r *http.Request, rp azu
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func getPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store appServicePlanStore) {
+func getPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.AppServicePlans) {
 	plan, err := store.GetAppServicePlan(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -857,12 +795,7 @@ func getPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 }
 
 //nolint:gocritic // rp is request-scoped.
-func toServerFarmResource(rp azurearm.ResourcePath, plan *azfunctions.AppServicePlan) serverFarmResource {
-	location := plan.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
+func toServerFarmResource(rp azurearm.ResourcePath, plan *sdrv.AppServicePlan) serverFarmResource {
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup,
 		providerName, serverFarmsType, rp.ResourceName)
 
@@ -871,7 +804,7 @@ func toServerFarmResource(rp azurearm.ResourcePath, plan *azfunctions.AppService
 		Name:     plan.Name,
 		Type:     providerName + "/" + serverFarmsType,
 		Kind:     plan.Kind,
-		Location: location,
+		Location: plan.Location,
 		Tags:     plan.Tags,
 		SKU: &serverFarmSKU{
 			Name:     plan.SKUName,
@@ -887,13 +820,13 @@ func toServerFarmResource(rp azurearm.ResourcePath, plan *azfunctions.AppService
 
 func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "invoke requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "invoke requires POST"))
 		return
 	}
 
 	name := strings.TrimPrefix(r.URL.Path, invokePathPrefix)
 	if name == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing function name")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing function name"))
 		return
 	}
 
@@ -901,7 +834,7 @@ func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return
 	}
 
@@ -917,8 +850,11 @@ func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request) {
 
 	if out.Error != "" {
 		// Real Azure Functions return 500 + plain-text error body when the
-		// handler throws.
-		w.WriteHeader(http.StatusInternalServerError)
+		// handler throws. The text can repeat the request, so it is named as
+		// text and never sniffed as HTML.
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(azurearm.Errors().Codes[cerrors.Internal].Status)
 		_, _ = w.Write([]byte(out.Error))
 
 		return
@@ -954,7 +890,7 @@ func upsertFunction(r *http.Request, fn sdrv.Serverless, cfg sdrv.FunctionConfig
 // secrets.
 //
 //nolint:gocritic // rp is request-scoped.
-func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *azfunctions.SiteMeta) siteResource {
+func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *sdrv.SiteMeta) siteResource {
 	location := defaultLocation
 	provisioningState := "Succeeded"
 	kind := functionAppKind
@@ -980,14 +916,8 @@ func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *azf
 		ftpsState = meta.FtpsState
 		minTLSVersion = meta.MinTLSVersion
 		identity = fromSiteMetaIdentity(meta.Identity)
-
-		if meta.Kind != "" {
-			kind = meta.Kind
-		}
-
-		if meta.State != "" {
-			state = meta.State
-		}
+		kind = meta.Kind
+		state = meta.State
 	}
 
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup,
@@ -1021,7 +951,7 @@ func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *azf
 			ServerFarmID:        serverFarmID,
 			HTTPSOnly:           httpsOnly,
 			Reserved:            reserved,
-			LastModifiedTimeUtc: time.Now().UTC().Format(time.RFC3339),
+			LastModifiedTimeUtc: info.LastModified,
 		},
 	}
 }
@@ -1052,17 +982,17 @@ func extractHandlerSetting(settings []nameValue) (handler string, remaining []na
 // Only Type and the UserAssignedIdentities keys (the identity resource IDs to
 // attach) are meaningful on input; principalId/tenantId/clientId are read-only
 // and discarded. Returns nil when the request omitted the identity block.
-func toSiteMetaIdentity(in *siteIdentity) *azfunctions.SiteIdentity {
+func toSiteMetaIdentity(in *siteIdentity) *sdrv.SiteIdentity {
 	if in == nil {
 		return nil
 	}
 
-	out := &azfunctions.SiteIdentity{Type: in.Type}
+	out := &sdrv.SiteIdentity{Type: in.Type}
 
 	if len(in.UserAssignedIdentities) > 0 {
-		out.UserAssigned = make(map[string]azfunctions.UserAssignedIdentity, len(in.UserAssignedIdentities))
+		out.UserAssigned = make(map[string]sdrv.UserAssignedIdentity, len(in.UserAssignedIdentities))
 		for id := range in.UserAssignedIdentities {
-			out.UserAssigned[id] = azfunctions.UserAssignedIdentity{}
+			out.UserAssigned[id] = sdrv.UserAssignedIdentity{}
 		}
 	}
 
@@ -1073,7 +1003,7 @@ func toSiteMetaIdentity(in *siteIdentity) *azfunctions.SiteIdentity {
 // provider shape, echoing each user-assigned identity's synthesized
 // principalId/clientId. Returns nil when the site has no identity attached, so
 // the response omits the field entirely (matching real Azure).
-func fromSiteMetaIdentity(in *azfunctions.SiteIdentity) *siteIdentity {
+func fromSiteMetaIdentity(in *sdrv.SiteIdentity) *siteIdentity {
 	if in == nil {
 		return nil
 	}

@@ -22,17 +22,6 @@ const (
 	ExUnsupportedUserState = "UnsupportedUserStateException"
 )
 
-// APIError tags a canonical cloudemu error with the Cognito exception name it
-// concerns, so the server can emit the right __type while GetCode still resolves
-// the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }
-
 // Exception names for groups, sign-up and sign-in.
 const (
 	ExGroupExists           = "GroupExistsException"

@@ -2,6 +2,7 @@ package aoss
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -24,13 +25,8 @@ type lifecyclePolicyDetailResponse struct {
 
 func (h *Handler) createLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *createPolicyRequest) (any, error) {
-		doc, err := parsePolicyDocument(req.Policy)
-		if err != nil {
-			return nil, err
-		}
-
 		p, err := h.aoss.CreateLifecyclePolicy(ctx, &driver.CreatePolicyInput{
-			Type: req.Type, Name: req.Name, Description: req.Description, Policy: doc,
+			Type: req.Type, Name: req.Name, Description: req.Description, Policy: json.RawMessage(req.Policy),
 		})
 		if err != nil {
 			return nil, err
@@ -114,12 +110,7 @@ func (h *Handler) updateLifecyclePolicy(w http.ResponseWriter, r *http.Request) 
 		}
 
 		if req.Policy != nil {
-			doc, err := parsePolicyDocument(*req.Policy)
-			if err != nil {
-				return nil, err
-			}
-
-			in.Policy = doc
+			in.Policy = json.RawMessage(*req.Policy)
 		}
 
 		p, err := h.aoss.UpdateLifecyclePolicy(ctx, in)
@@ -170,9 +161,7 @@ func (h *Handler) batchGetEffectiveLifecyclePolicy(w http.ResponseWriter, r *htt
 
 		for _, id := range req.ResourceIdentifiers {
 			if id.Type != driver.LifecyclePolicyRetention {
-				return nil, &driver.APIError{
-					Exception: driver.ExValidation, Err: cerrors.Newf(cerrors.InvalidArgument, "invalid policy type: %q", id.Type),
-				}
+				return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, "invalid policy type: %q", id.Type)
 			}
 
 			resources = append(resources, id.Resource)

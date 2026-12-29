@@ -5,13 +5,15 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // eventInvokeConfigPrefix is the Lambda asynchronous-invocation-config API
 // version prefix (PutFunctionEventInvokeConfig et al), a function sub-resource
 // (.../{name}/event-invoke-config) versioned under 2019-09-25. It has its own prefix,
-// so it needs a Matches clause.
+// so it needs a route.
 const eventInvokeConfigPrefix = "/2019-09-25/functions"
 
 // eventInvokeConfigSuffix / listSuffix are the sub-resource path segments the
@@ -134,7 +136,7 @@ func epochSeconds(rfc3339 string) float64 {
 func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
 	mgr, ok := h.fn.(eventInvokeConfigManager)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "event invoke config not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "event invoke config not supported"))
 		return
 	}
 
@@ -146,7 +148,7 @@ func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request,
 	)
 
 	if a.name == "" {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 		return
 	}
 
@@ -154,7 +156,7 @@ func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request,
 
 	if len(parts) == listParts && parts[2] == eventInvokeListSegment {
 		if op != opListEventInvokeConfigs {
-			writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -164,7 +166,7 @@ func (h *Handler) serveEventInvokeConfig(w http.ResponseWriter, r *http.Request,
 	}
 
 	if len(parts) != itemParts {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 		return
 	}
 
@@ -197,7 +199,7 @@ func serveEventInvokeConfigItem(
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 

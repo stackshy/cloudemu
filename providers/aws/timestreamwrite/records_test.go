@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/timestreamwrite"
 	"github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
@@ -54,26 +57,26 @@ func write(m *timestreamwrite.Mock, common *driver.Record, recs ...driver.Record
 func rejections(t *testing.T, err error) []driver.RejectedRecord {
 	t.Helper()
 
-	var re *driver.RejectedRecordsError
-	if !errors.As(err, &re) {
-		t.Fatalf("expected *RejectedRecordsError, got %T: %v", err, err)
+	recs, ok := cerrors.DetailOf[[]driver.RejectedRecord](err)
+	if !ok {
+		t.Fatalf("expected the rejected records as details, got %T: %v", err, err)
 	}
 
-	return re.Records
+	return recs
 }
 
 // stored returns the records kept for db/tbl, read back through a snapshot.
 func stored(t *testing.T, m *timestreamwrite.Mock) []timestreamwrite.StoredRecord {
 	t.Helper()
 
-	raw, err := m.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	requireNoError(t, err)
 
 	var snap struct {
 		Records map[string]map[string]timestreamwrite.StoredRecord `json:"records"`
 	}
 
-	requireNoError(t, json.Unmarshal(raw, &snap))
+	requireNoError(t, json.Unmarshal(raw.State, &snap))
 
 	var out []timestreamwrite.StoredRecord
 	for _, r := range snap.Records["tsdb/tbl"] {
@@ -389,9 +392,8 @@ func TestWriteRecordsRejectedErrorShape(t *testing.T) {
 	_, err := write(m, nil, scalar("time", "1", testBase))
 	requireError(t, err)
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		t.Fatalf("a rejection must not be an APIError; got %v", apiErr)
+	if got := cerrors.ReasonOf(err); got != driver.ExRejectedRecords {
+		t.Fatalf("reason = %q, want %q", got, driver.ExRejectedRecords)
 	}
 }
 
@@ -415,7 +417,7 @@ func TestSnapshotRestoreKeepsRecords(t *testing.T) {
 	_, err := write(m, nil, scalar("cpu", "1", testBase))
 	requireNoError(t, err)
 
-	raw, err := m.Snapshot(context.Background(), false)
+	raw, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2, _ := newClockMock()
@@ -445,7 +447,7 @@ func TestWriteRecordsConcurrentWithDeleteTable(t *testing.T) {
 				r := scalar("cpu"+strconv.Itoa(i), "1", testBase.Add(time.Duration(j)*time.Millisecond))
 				_, err := write(m, nil, r)
 
-				var apiErr *driver.APIError
+				var apiErr *cerrors.Error
 				if err != nil && !errors.As(err, &apiErr) {
 					t.Errorf("unexpected error: %v", err)
 				}

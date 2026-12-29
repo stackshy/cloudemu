@@ -3,10 +3,15 @@ package appconfiguration_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
+	"github.com/stackshy/cloudemu/v2/services/appconfiguration/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *appconfiguration.Mock {
@@ -15,12 +20,12 @@ func newMock() *appconfiguration.Mock {
 
 func boolPtr(b bool) *bool { return &b }
 
-func standardInput() *appconfiguration.Input {
-	return &appconfiguration.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Location:            "East US",
 		Tags:                map[string]string{"env": "dev"},
-		Sku:                 &appconfiguration.Sku{Name: "standard"},
-		Identity:            &appconfiguration.Identity{Type: "SystemAssigned"},
+		Sku:                 &driver.Sku{Name: "standard"},
+		Identity:            &driver.Identity{Type: "SystemAssigned"},
 		DisableLocalAuth:    boolPtr(false),
 		PublicNetworkAccess: "Enabled",
 	}
@@ -118,7 +123,7 @@ func TestUpdatePreservesComputedFields(t *testing.T) {
 	}
 
 	in := standardInput()
-	in.Sku = &appconfiguration.Sku{Name: "premium"}
+	in.Sku = &driver.Sku{Name: "premium"}
 	in.Tags = map[string]string{"env": "prod"}
 
 	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", in)
@@ -164,7 +169,7 @@ func TestIdentityNoneResolvesNil(t *testing.T) {
 	m := newMock()
 
 	in := standardInput()
-	in.Identity = &appconfiguration.Identity{Type: "None"}
+	in.Identity = &driver.Identity{Type: "None"}
 
 	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", in)
 	if err != nil {
@@ -180,7 +185,7 @@ func TestValidateRejectsMissingFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", &appconfiguration.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing location: err = %v, want InvalidArgument", err)
 	}
 }
@@ -237,7 +242,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -256,7 +261,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -288,5 +293,43 @@ func TestDiscoverConfigurationStores(t *testing.T) {
 	items, err := m.DiscoverConfigurationStores(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestCreationDateUsesClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	m := appconfiguration.New(config.NewOptions(config.WithClock(fc)))
+
+	for range 2 { // the second call is an update and keeps the date
+		s, _, err := m.CreateOrUpdate(context.Background(), "sub", "rg", "store", standardInput())
+		if err != nil {
+			t.Fatalf("CreateOrUpdate: %v", err)
+		}
+
+		if s.CreationDate != "2023-03-04T05:06:07Z" {
+			t.Fatalf("CreationDate = %q, want 2023-03-04T05:06:07Z", s.CreationDate)
+		}
+
+		fc.Advance(time.Hour)
+	}
+}
+
+func TestRegenerateKeyNamesAKeyOfTheStore(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", standardInput())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, key, err := m.RegenerateKey(ctx, "sub", "rg", "store1", s.Keys[1].Name)
+	if err != nil || key != s.Keys[1] {
+		t.Errorf("key = %+v %v, want %+v", key, err, s.Keys[1])
+	}
+
+	_, _, err = m.RegenerateKey(ctx, "sub", "rg", "store1", "Tertiary")
+	if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != "KeyNotFound" || cerrors.Message(err) != "access key Tertiary not found" {
+		t.Errorf("unknown key: err = %v, want KeyNotFound", err)
 	}
 }

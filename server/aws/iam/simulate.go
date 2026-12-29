@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -67,16 +68,11 @@ func toEvaluationResults(results []iamdriver.SimulationResult) evaluationResults
 func (h *Handler) simulatePrincipalPolicy(w http.ResponseWriter, r *http.Request) {
 	sim, ok := h.iam.(policySimulator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "policy simulation not supported"))
 		return
 	}
 
 	actions := awsquery.ListStrings(r.Form, "ActionNames.member")
-	if len(actions) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", "ActionNames is required")
-		return
-	}
-
 	resources := awsquery.ListStrings(r.Form, "ResourceArns.member")
 	extra := awsquery.ListStrings(r.Form, "PolicyInputList.member")
 	condCtx := parseContextEntries(r)
@@ -126,17 +122,12 @@ func parseContextEntries(r *http.Request) map[string]string {
 func (h *Handler) simulateCustomPolicy(w http.ResponseWriter, r *http.Request) {
 	sim, ok := h.iam.(policySimulator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "policy simulation not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "policy simulation not supported"))
 		return
 	}
 
 	actions := awsquery.ListStrings(r.Form, "ActionNames.member")
 	docs := awsquery.ListStrings(r.Form, "PolicyInputList.member")
-
-	if len(actions) == 0 || len(docs) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidInput", "ActionNames and PolicyInputList are required")
-		return
-	}
 
 	resources := awsquery.ListStrings(r.Form, "ResourceArns.member")
 	condCtx := parseContextEntries(r)

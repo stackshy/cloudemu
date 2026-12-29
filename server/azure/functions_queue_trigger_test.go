@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -24,7 +25,8 @@ import (
 func newFullAzureServerWithProvider(t *testing.T) (*httptest.Server, *azureprovider.Provider) {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(
+		"sub-qt", "sub-bt", "sub-sbt", sbSubID, "s1", pollerSub))
 	ts := httptest.NewServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 

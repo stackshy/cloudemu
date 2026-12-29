@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -63,6 +62,12 @@ const (
 	// rootDeviceDefault is the root device name used when an AMI reports none.
 	rootDeviceDefault = "/dev/sda1"
 )
+
+// resourceInstance is the resource type of an instance in tag calls.
+const resourceInstance = "instance"
+
+// resourceVolume is the resource type of a volume in tag calls.
+const resourceVolume = "volume"
 
 // runInstances handles Action=RunInstances.
 func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +150,11 @@ func (h *Handler) launchTemplateBaseConfig(ctx context.Context, form url.Values)
 			"launch template version %q not found", version)
 	}
 
-	return versions[0].InstanceConfig, nil
+	cfg := versions[0].InstanceConfig
+	cfg.LaunchTemplateID = versions[0].LaunchTemplateID
+	cfg.LaunchTemplateVersion = strconv.Itoa(versions[0].VersionNumber)
+
+	return cfg, nil
 }
 
 // applyRunInstancesForm overlays the explicit RunInstances request parameters
@@ -186,8 +195,22 @@ func applyRunInstancesForm(cfg *computedriver.InstanceConfig, form url.Values) {
 		cfg.IamInstanceProfileName = v
 	}
 
-	if tags := mergeTagSpecs(awsquery.TagSpecs(form), "instance"); len(tags) > 0 {
+	if v := form.Get("DisableApiTermination"); v != "" {
+		cfg.DisableAPITermination = v == formTrue
+	}
+
+	applyRunTagSpecs(cfg, awsquery.TagSpecs(form))
+}
+
+// applyRunTagSpecs sets the tags of a launch: for each type of resource, the
+// ones of the request replace the ones of the template.
+func applyRunTagSpecs(cfg *computedriver.InstanceConfig, specs []awsquery.TagSpec) {
+	if tags := mergeTagSpecs(specs, resourceInstance); len(tags) > 0 {
 		cfg.Tags = tags
+	}
+
+	if tags := mergeTagSpecs(specs, resourceVolume); len(tags) > 0 {
+		cfg.TagSpecifications = []computedriver.TagSpecification{{ResourceType: resourceVolume, Tags: tags}}
 	}
 }
 
@@ -460,7 +483,7 @@ func (h *Handler) terminateInstances(w http.ResponseWriter, r *http.Request) {
 		// Termination protection surfaces as OperationNotPermitted, not the
 		// generic instance-state error.
 		if cerrors.IsPermissionDenied(err) {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "OperationNotPermitted", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "OperationNotPermitted", cerrors.Message(err)))
 			return
 		}
 
@@ -653,19 +676,24 @@ func attrForm(name string) string {
 	}
 }
 
+// consoleOutputReader is the AWS-local capability behind GetConsoleOutput.
+type consoleOutputReader interface {
+	ConsoleOutput(ctx context.Context, instanceID string) (*computedriver.ConsoleOutput, error)
+}
+
 // getConsoleOutput handles Action=GetConsoleOutput. The console output is read
 // from the real ComputeEngine backing the instance (empty for an instance with
 // no engine wired). Real EC2 returns the output base64-encoded in <output>.
 func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("InstanceId")
 
-	reader, ok := h.compute.(computedriver.ConsoleReader)
+	reader, ok := h.compute.(consoleOutputReader)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "console output is not supported"))
 		return
 	}
 
-	out, err := reader.GetConsoleOutput(r.Context(), id)
+	out, err := reader.ConsoleOutput(r.Context(), id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -675,8 +703,8 @@ func (h *Handler) getConsoleOutput(w http.ResponseWriter, r *http.Request) {
 		Xmlns:      awsquery.Namespace,
 		RequestID:  awsquery.RequestID,
 		InstanceID: id,
-		Timestamp:  formatTime(time.Now().UTC()),
-		Output:     base64.StdEncoding.EncodeToString(out),
+		Timestamp:  formatTime(out.Timestamp),
+		Output:     base64.StdEncoding.EncodeToString(out.Output),
 	})
 }
 

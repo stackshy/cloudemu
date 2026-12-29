@@ -387,6 +387,18 @@ func TestRoundTripPlanGroupsByLegAndFlags(t *testing.T) {
 		t.Fatalf("a DefaultTLS row must get its own instance: %d groups", len(groups))
 	}
 
+	auth := fakeCase(srv, "aws/sts/session")
+	auth.EnforceAuth = true
+
+	groups, _ = fakeRunner(t, srv, []Case{a, auth}, []Mode{ModeAdminRestore}, "").plan(ModeAdminRestore)
+	if len(groups) != 2 || groups[0].enforceAuth || !groups[1].enforceAuth {
+		t.Fatalf("an EnforceAuth row must get its own instance: %d groups", len(groups))
+	}
+
+	if shared, _ := sharedRows([]Case{a, auth}); len(shared) != 1 || shared[0].Name != a.Name {
+		t.Fatalf("shared rows = %d, want only %s", len(shared), a.Name)
+	}
+
 	t.Setenv(envLeg, string(LegOther))
 
 	groups, otherLeg = r.plan(ModeCrash)
@@ -406,14 +418,16 @@ func TestRoundTripFlagValue(t *testing.T) {
 }
 
 func TestRoundTripSnapshotSegments(t *testing.T) {
-	before := `{"schemaVersion":3,"meta":{"name":"a"},"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
-		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":4},` +
-		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
-		`"gcp":{"services":{"gcs":{}}}}}`
-	after := `{"schemaVersion":3,"meta":{"name":"b"},"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
-		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":9},` +
-		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
-		`"gcp":{"services":{"gcs":{"buckets":["b"]}}}}}`
+	before := `{"format":"cloudemu-snapshot","formatVersion":6,"meta":{"name":"a"},"idCounter":4,` +
+		`"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
+		`"aws":{"iam":{"state":{"roles":[]}}},` +
+		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
+		`"gcp":{"gcs":{"state":{}}}},"end":{"sha256":"a"}}`
+	after := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"b"},"idCounter":9,` +
+		`"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
+		`"aws":{"iam":{"state":{"roles":[]}}},` +
+		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
+		`"gcp":{"gcs":{"state":{"buckets":["b"]},"bodies":["c"]}}},"end":{"sha256":"b"}}`
 
 	was, err := snapshotSegments([]byte(before))
 	if err != nil {

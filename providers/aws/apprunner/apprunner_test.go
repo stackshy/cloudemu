@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/apprunner"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 )
@@ -352,7 +355,7 @@ func TestValidationErrors(t *testing.T) {
 	assertException(t, err, driver.ExInvalidRequest)
 }
 
-// assertException asserts err is a driver.APIError with the given exception name.
+// assertException asserts err is an error with an exception name with the given exception name.
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
@@ -360,13 +363,13 @@ func assertException(t *testing.T, err error, want string) {
 		t.Fatalf("expected error with exception %s, got nil", want)
 	}
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("error %v is not a driver.APIError", err)
+		t.Fatalf("error %v is not an error with an exception name", err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 
 	_ = strings.TrimSpace(apiErr.Error())
@@ -375,8 +378,8 @@ func assertException(t *testing.T, err error, want string) {
 func requireInvalidRequest(t *testing.T, err error) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidRequest {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidRequest {
 		t.Fatalf("expected InvalidRequestException, got %v", err)
 	}
 }
@@ -611,7 +614,7 @@ func TestDefaultAutoScalingSurvivesSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
 	mustService(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

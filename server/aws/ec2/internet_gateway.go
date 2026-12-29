@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -180,11 +181,11 @@ func igwMatchesFilters(igw *netdriver.InternetGateway, filters []awsquery.Filter
 func igwFilterMatch(igw *netdriver.InternetGateway, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case "internet-gateway-id":
-		return containsString(f.Values, igw.ID), true
+		return ec2filter.Match(f.Values, igw.ID), true
 	case "attachment.vpc-id":
-		return igw.VpcID != "" && containsString(f.Values, igw.VpcID), true
+		return igw.VpcID != "" && ec2filter.Match(f.Values, igw.VpcID), true
 	case "attachment.state":
-		return igw.VpcID != "" && containsString(f.Values, igwAttachmentState(igw)), true
+		return igw.VpcID != "" && ec2filter.Match(f.Values, igwAttachmentState(igw)), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, igw.Tags)
 	}
@@ -218,7 +219,7 @@ func (h *Handler) toInternetGatewayXML(igw *netdriver.InternetGateway) internetG
 }
 
 func writeIGWErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidInternetGatewayID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeInternetGatewayNotFound, "DependencyViolation")
 }
 
 // writeAttachIGWErr maps AttachInternetGateway errors. A gateway that is already
@@ -227,7 +228,7 @@ func writeIGWErr(w http.ResponseWriter, err error) {
 // not the generic ResourceAlreadyExists.
 func writeAttachIGWErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Resource.AlreadyAssociated", cerrors.Message(err)))
 		return
 	}
 
@@ -239,5 +240,5 @@ func writeAttachIGWErr(w http.ResponseWriter, err error) {
 // code (Gateway.NotAttached), not the DependencyViolation used for delete-while-
 // attached. Both are 400 client errors.
 func writeDetachIGWErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidInternetGatewayID.NotFound", "Gateway.NotAttached")
+	writeErrWithNotFound(w, err, codeInternetGatewayNotFound, "Gateway.NotAttached")
 }

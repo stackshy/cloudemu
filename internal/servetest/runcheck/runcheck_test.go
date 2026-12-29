@@ -107,6 +107,10 @@ func TestRun(t *testing.T) {
 		t.Errorf("no -rows exits %d, want 2", code)
 	}
 
+	if code := run([]string{"-rows", "terraform/oci", "-update", t.TempDir()}, &out, &errOut); code != 2 {
+		t.Errorf("-rows with -update exits %d, want 2", code)
+	}
+
 	floors, err := parseRows(rowsFile)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +172,7 @@ func TestCountedTests(t *testing.T) {
 // of TestTerraformLifecycle on backend b with every step, the first one cut
 // to init when cut is set, and the leg's guard and unit tests (22 to 24 in
 // each leg of CI run 51803638312), which pass whatever the fixtures do.
-func lifecycleRun(fixtures int, b string, cut bool) string {
+func lifecycleRun(fixtures, noImport int, b string, cut bool) string {
 	steps := []string{"init", "apply", "plan", "update", "plan-after-update", "import", "snapshot-restore", "persist-restart",
 		"destroy", "import-missing"}
 	if b == "inprocess" {
@@ -189,6 +193,10 @@ func lifecycleRun(fixtures int, b string, cut bool) string {
 				break
 			}
 
+			if s == "import" && f >= fixtures-noImport {
+				continue
+			}
+
 			lines = append(lines, [3]string{"pass", row + "/" + s, ""})
 		}
 
@@ -198,6 +206,13 @@ func lifecycleRun(fixtures int, b string, cut bool) string {
 	lines = append(lines, [3]string{"pass", "TestTerraformLifecycle", ""}, [3]string{"pass", "", ""})
 
 	return jsonRun(lines...)
+}
+
+// fixturesWithoutImport counts, by floor, the fixtures whose Steps leave out
+// the import in contrib/terraform/lifecycle_test.go (aws-lambda-layer,
+// gcp-cloudasset, azure-disk).
+func fixturesWithoutImport() map[string]int {
+	return map[string]int{"terraform/aws-inprocess": 1, "terraform/aws-serve": 1, "terraform/gcp": 1, "terraform/azure": 1}
 }
 
 // TestTerraformFloorsCountLifecycleSteps runs every Terraform floor of
@@ -225,32 +240,36 @@ func TestTerraformFloorsCountLifecycleSteps(t *testing.T) {
 			b, perFixture = "inprocess", 8
 		}
 
-		if floor%perFixture != 0 {
-			t.Errorf("%s: minimum %d is not a number of fixtures times their %d steps", key, floor, perFixture)
+		noImport := fixturesWithoutImport()[key]
+		if (floor+noImport)%perFixture != 0 {
+			t.Errorf("%s: minimum %d is not a number of fixtures times their %d steps, less %d imports", key, floor, perFixture, noImport)
 
 			continue
 		}
 
+		fixtures := (floor + noImport) / perFixture
 		dir := t.TempDir()
 		full, cut := filepath.Join(dir, "full.json"), filepath.Join(dir, "cut.json")
 
-		if err := os.WriteFile(full, []byte(lifecycleRun(floor/perFixture, b, false)), 0o600); err != nil {
+		if err := os.WriteFile(full, []byte(lifecycleRun(fixtures, noImport, b, false)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(cut, []byte(lifecycleRun(floor/perFixture, b, true)), 0o600); err != nil {
+		if err := os.WriteFile(cut, []byte(lifecycleRun(fixtures, noImport, b, true)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
 		var out, errOut bytes.Buffer
 
-		if code := run([]string{"-rows", key, full}, &out, &errOut); code != exitOK {
+		listed := rowsOf(t, full, countedTests()[step])
+
+		if code := checkFile(full, key, floor, listed, &out, &errOut); code != exitOK {
 			t.Errorf("%s: every lifecycle step passed, exit %d: %s%s", key, code, out.String(), errOut.String())
 		}
 
 		out.Reset()
 
-		if code := run([]string{"-rows", key, cut}, &out, &errOut); code != exitProblems ||
+		if code := checkFile(cut, key, floor, listed, &out, &errOut); code != exitProblems ||
 			!strings.Contains(out.String(), "rows of TestTerraformLifecycle passed, want at least") {
 			t.Errorf("%s: a fixture cut to init exits %d, want %d with a minimum problem: %s", key, code, exitProblems, out.String())
 		}

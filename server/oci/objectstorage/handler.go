@@ -4,7 +4,7 @@
 // objectstorage.<region>.oraclecloud.com.
 //
 // Object Storage carries no API-version prefix; every path is rooted at the
-// tenancy namespace, so Matches claims /n and the pre-authenticated request
+// tenancy namespace, so its routes claim /n and the pre-authenticated request
 // redemption prefix and nothing else:
 //
 //	GET                  /n                                        — get namespace
@@ -45,8 +45,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -84,16 +83,8 @@ const (
 
 // Error codes the handler raises itself.
 const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeNotAuthorized    = "NotAuthenticated"
-	codeInvalidRange     = "InvalidRange"
+	codeIfMatchFailed = "IfMatchFailed"
 )
-
-// operationCopy is the work request a copyObject records.
-const operationCopy = "COPY_OBJECT"
 
 // Extras is the OCI-only surface the portable storage driver cannot express:
 // the tenancy namespace, compartments, OCI's bucket settings, object rename
@@ -101,54 +92,59 @@ const operationCopy = "COPY_OBJECT"
 // *providers/oci/objectstorage.Mock satisfies it; any driver that does not is
 // served 501 for every path this handler claims.
 type Extras interface {
+	driver.OCINamespaceChecker
+	driver.OCIPartUploader
+
 	Namespace() string
 	Region() string
-	Metadata(ctx context.Context) osprovider.NamespaceMetadata
+	Metadata(ctx context.Context) driver.OCINamespaceMetadata
 	Scope(bucket string) scope.Scope
 
-	CreateBucketWith(ctx context.Context, spec osprovider.BucketSpec) (*osprovider.Bucket, error)
-	BucketDetails(ctx context.Context, name string) (*osprovider.Bucket, error)
-	UpdateBucket(ctx context.Context, name string, upd osprovider.BucketUpdate) (*osprovider.Bucket, error)
-	ListBucketsIn(ctx context.Context, compartmentID string) ([]osprovider.Bucket, error)
+	CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error)
+	BucketDetails(ctx context.Context, name string) (*driver.OCIBucket, error)
+	UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error)
+	ListBucketsIn(ctx context.Context, compartmentID string) ([]driver.OCIBucket, error)
 
 	PutObjectWith(
-		ctx context.Context, bucket, key string, data []byte, opts osprovider.PutOptions,
-	) (*osprovider.ObjectDetails, error)
-	ObjectDetailsOf(ctx context.Context, bucket, key string) (*osprovider.ObjectDetails, error)
+		ctx context.Context, bucket, key string, data []byte, opts driver.OCIPutOptions,
+	) (*driver.OCIObjectDetails, error)
+	ObjectDetailsOf(ctx context.Context, bucket, key string) (*driver.OCIObjectDetails, error)
 	ListObjectDetails(
 		ctx context.Context, bucket string, opts driver.ListOptions,
-	) ([]osprovider.ObjectDetails, []string, string, error)
-	RenameObject(ctx context.Context, bucket, sourceName, newName string) (*osprovider.ObjectDetails, error)
+	) ([]driver.OCIObjectDetails, []string, string, error)
+	RenameObject(ctx context.Context, bucket, sourceName, newName string) (*driver.OCIObjectDetails, error)
 	UpdateObjectStorageTier(ctx context.Context, bucket, key, tier string) error
 
 	CreateMultipartUploadWith(
-		ctx context.Context, bucket string, spec osprovider.MultipartUploadSpec,
+		ctx context.Context, bucket string, spec driver.OCIMultipartUploadSpec,
 	) (*driver.MultipartUpload, error)
 
 	CreateRetentionRule(
-		ctx context.Context, bucket string, spec osprovider.RetentionRuleSpec,
-	) (*osprovider.RetentionRule, error)
-	GetRetentionRule(ctx context.Context, bucket, ruleID string) (*osprovider.RetentionRule, error)
-	ListRetentionRules(ctx context.Context, bucket string) ([]osprovider.RetentionRule, error)
+		ctx context.Context, bucket string, spec driver.OCIRetentionRuleSpec,
+	) (*driver.OCIRetentionRule, error)
+	GetRetentionRule(ctx context.Context, bucket, ruleID string) (*driver.OCIRetentionRule, error)
+	ListRetentionRules(ctx context.Context, bucket string) ([]driver.OCIRetentionRule, error)
 	UpdateRetentionRule(
-		ctx context.Context, bucket, ruleID string, spec osprovider.RetentionRuleSpec,
-	) (*osprovider.RetentionRule, error)
+		ctx context.Context, bucket, ruleID string, spec driver.OCIRetentionRuleSpec,
+	) (*driver.OCIRetentionRule, error)
 	DeleteRetentionRule(ctx context.Context, bucket, ruleID string) error
 
-	CreatePAR(ctx context.Context, bucket string, spec osprovider.PARSpec) (*osprovider.PreauthenticatedRequest, error)
-	GetPAR(ctx context.Context, bucket, parID string) (*osprovider.PreauthenticatedRequest, error)
-	ListPARs(ctx context.Context, bucket, objectNamePrefix string) ([]osprovider.PreauthenticatedRequest, error)
+	CreatePAR(ctx context.Context, bucket string, spec driver.OCIPARSpec) (*driver.OCIPreauthenticatedRequest, error)
+	GetPAR(ctx context.Context, bucket, parID string) (*driver.OCIPreauthenticatedRequest, error)
+	ListPARs(ctx context.Context, bucket, objectNamePrefix string) ([]driver.OCIPreauthenticatedRequest, error)
 	DeletePAR(ctx context.Context, bucket, parID string) error
-	ResolvePAR(ctx context.Context, token string) (*osprovider.PreauthenticatedRequest, error)
+	ResolvePAR(ctx context.Context, token string) (*driver.OCIPreauthenticatedRequest, error)
+	PARAllows(par *driver.OCIPreauthenticatedRequest, access, object string) bool
+	PARAllowsListing(par *driver.OCIPreauthenticatedRequest) bool
 
 	PutLifecyclePolicy(
-		ctx context.Context, bucket string, rules []osprovider.LifecycleRule,
-	) (*osprovider.LifecyclePolicy, error)
-	GetLifecyclePolicy(ctx context.Context, bucket string) (*osprovider.LifecyclePolicy, error)
+		ctx context.Context, bucket string, rules []driver.OCILifecycleRule,
+	) (*driver.OCILifecyclePolicy, error)
+	GetLifecyclePolicy(ctx context.Context, bucket string) (*driver.OCILifecyclePolicy, error)
 	DeleteLifecyclePolicy(ctx context.Context, bucket string) error
 
 	DeleteBucketIf(ctx context.Context, name, ifMatch string) error
-	CopyObjectWith(ctx context.Context, spec osprovider.CopySpec) error
+	CopyObjectWith(ctx context.Context, spec driver.OCICopySpec) error
 	DeleteObjectIf(ctx context.Context, bucket, key, versionID, ifMatch string) (string, bool, error)
 
 	AllowAnonymousRead(ctx context.Context, bucket string, list bool) error
@@ -159,40 +155,15 @@ type Handler struct {
 	store     driver.Bucket
 	extras    Extras
 	versioned driver.VersionedBucket
-	work      *workrequest.Store
-
-	// compartmentExists reports whether a compartment OCID exists. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
 }
 
 // New returns an Object Storage handler. work records the asynchronous copy;
 // a nil store leaves that path unserved.
-func New(b driver.Bucket, work *workrequest.Store) *Handler {
+func New(b driver.Bucket) *Handler {
 	extras, _ := b.(Extras)
 	versioned, _ := b.(driver.VersionedBucket)
 
-	return &Handler{store: b, extras: extras, versioned: versioned, work: work}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a bucket created
-// in, or moved to, a compartment that does not exist is rejected with
-// 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
-// skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return &Handler{store: b, extras: extras, versioned: versioned}
 }
 
 // route is a parsed Object Storage path.
@@ -213,13 +184,28 @@ type route struct {
 	HasBucketSeg bool
 }
 
-// Matches claims the namespace-rooted Object Storage paths and the PAR
-// redemption prefix, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, ok := parsePath(r.URL.Path)
+// Routes declares the namespace root, each namespace with its buckets and
+// private endpoints, and the same under a /p/{token} PAR redemption.
+func (*Handler) Routes() []server.Route {
+	roots := []string{"", "/" + segPAR + "/{token}"}
 
-	return ok
+	routes := make([]server.Route, 0, 1+3*len(roots))
+	routes = append(routes, server.Route{Service: routeService, Match: server.Match{Template: "/" + segNamespace}})
+
+	for _, root := range roots {
+		ns := root + "/" + segNamespace + "/{namespace}"
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{Template: ns}},
+			server.Route{Service: routeService, Match: server.Match{Template: ns + "/" + segBuckets + "/**"}},
+			server.Route{Service: routeService, Match: server.Match{Template: ns + "/" + segPrivateEndpoints + "/**"}},
+		)
+	}
+
+	return server.WithCodec(ocirest.OCI, routes)
 }
+
+// routeService is the OCI service the Object Storage routes belong to.
+const routeService = "objectstorage"
 
 // parsePath splits an Object Storage path. It accepts the namespace root and
 // everything under it, plus a /p/{token}/n/… PAR redemption.
@@ -293,13 +279,13 @@ func parseNamespaced(rt route, rem string) (route, bool) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed Object Storage path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed Object Storage path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired storage driver does not implement OCI namespaces and compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired storage driver does not implement OCI namespaces and compartments"))
 
 		return
 	}
@@ -333,13 +319,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // namespaceOK rejects a namespace that is not this tenancy's. Real OCI reports
 // the same 404 it reports for a missing bucket.
 func (h *Handler) namespaceOK(w http.ResponseWriter, r *http.Request, namespace string) bool {
-	if namespace == h.extras.Namespace() {
-		return true
+	if err := h.extras.CheckNamespace(r.Context(), namespace); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return false
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "namespace "+namespace+" not found")
-
-	return false
+	return true
 }
 
 // serveBucketCollection serves /n/{ns} and /n/{ns}/b.
@@ -392,7 +377,7 @@ func (h *Handler) serveBucket(w http.ResponseWriter, r *http.Request, rt *route)
 	case subReplicationPolicies, subReplicationSources:
 		notEmulated(w, r, "replication is not emulated; CloudEmu runs a single region")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Sub))
 	}
 }
 
@@ -424,17 +409,17 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 	case actionMakeWritable:
 		notEmulated(w, r, "makeBucketWritable is not emulated; replication never makes a bucket read-only here")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Rest)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Rest))
 	}
 }
 
 func notEmulated(w http.ResponseWriter, r *http.Request, msg string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, msg)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, msg))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed,
-		r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }
 
 // errVersioningUnsupported reports a driver that keeps no version history.

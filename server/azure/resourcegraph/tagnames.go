@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -72,7 +73,13 @@ func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Predefined names and values are listed even while nothing carries them.
-	for _, n := range h.predefinedTags().List(sub) {
+	predefined, err := h.predefinedNames(r, sub)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	for _, n := range predefined {
 		t := tally.entry(n.Name)
 		for _, v := range n.Values {
 			t.values[v] += 0
@@ -80,6 +87,14 @@ func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request,
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, tagsListResult{Value: renderTagDetails(sub, tally)})
+}
+
+func (h *ResourcesHandler) predefinedNames(r *http.Request, sub string) ([]driver.Name, error) {
+	if h.tags == nil {
+		return nil, nil
+	}
+
+	return h.tags.ListTagNames(r.Context(), sub)
 }
 
 // tagTallies counts tag names and values by lower-cased name.

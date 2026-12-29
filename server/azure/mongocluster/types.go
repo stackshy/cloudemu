@@ -1,7 +1,7 @@
 package mongocluster
 
 import (
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 // clusterRequest is the ARM mongo-cluster PUT/PATCH body. mongoClusters is a
@@ -110,8 +110,8 @@ type listConnectionStringsResponse struct {
 // body. Pointer fields are carried through so an absent field falls back to the
 // stored (or default) value in the driver, which makes a PATCH body merge on its
 // own.
-func clusterInputFromRequest(req *clusterRequest) mongocluster.ClusterInput {
-	in := mongocluster.ClusterInput{Tags: req.Tags}
+func clusterInputFromRequest(req *clusterRequest) driver.ClusterInput {
+	in := driver.ClusterInput{Tags: req.Tags}
 
 	p := req.Properties
 	if p == nil {
@@ -129,19 +129,19 @@ func clusterInputFromRequest(req *clusterRequest) mongocluster.ClusterInput {
 	}
 
 	if p.Compute != nil {
-		in.Compute = &mongocluster.Compute{Tier: p.Compute.Tier}
+		in.Compute = &driver.Compute{Tier: p.Compute.Tier}
 	}
 
 	if p.Storage != nil {
-		in.Storage = &mongocluster.Storage{SizeGb: p.Storage.SizeGb}
+		in.Storage = &driver.Storage{SizeGb: p.Storage.SizeGb}
 	}
 
 	if p.Sharding != nil {
-		in.Sharding = &mongocluster.Sharding{ShardCount: p.Sharding.ShardCount}
+		in.Sharding = &driver.Sharding{ShardCount: p.Sharding.ShardCount}
 	}
 
 	if p.HighAvailability != nil {
-		in.HighAvailability = &mongocluster.HighAvailability{TargetMode: p.HighAvailability.TargetMode}
+		in.HighAvailability = &driver.HighAvailability{TargetMode: p.HighAvailability.TargetMode}
 	}
 
 	return in
@@ -149,7 +149,7 @@ func clusterInputFromRequest(req *clusterRequest) mongocluster.ClusterInput {
 
 // toClusterResponse projects a stored cluster onto its ARM wire representation. The
 // administrator password is never included: only the userName round-trips.
-func toClusterResponse(c *mongocluster.Cluster) clusterResponse {
+func toClusterResponse(c *driver.Cluster) clusterResponse {
 	out := clusterResponse{
 		ID:       c.ARMID(),
 		Name:     c.Name,
@@ -192,7 +192,7 @@ func toClusterResponse(c *mongocluster.Cluster) clusterResponse {
 
 // toConnectionStringsResponse projects a cluster's connection strings onto the
 // listConnectionStrings action body.
-func toConnectionStringsResponse(items []mongocluster.ConnectionStringEntry) listConnectionStringsResponse {
+func toConnectionStringsResponse(items []driver.ConnectionStringEntry) listConnectionStringsResponse {
 	out := listConnectionStringsResponse{ConnectionStrings: make([]connectionStringWire, 0, len(items))}
 	for i := range items {
 		out.ConnectionStrings = append(out.ConnectionStrings, connectionStringWire{

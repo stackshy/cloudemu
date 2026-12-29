@@ -13,6 +13,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
@@ -44,7 +46,13 @@ var _ cpgdriver.CosmosPostgreSQL = (*Mock)(nil)
 // Mock is the in-memory Cosmos DB for PostgreSQL implementation. All stores are
 // keyed by full resource path segments (rg[/cluster[/child]]).
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while its real database is created or removed,
+	// so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	clusters      *memstore.Store[cpgdriver.Cluster]                   // key = "rg/name"
 	firewallRules *memstore.Store[cpgdriver.FirewallRule]              // key = "rg/cluster/name"
@@ -58,6 +66,11 @@ type Mock struct {
 	// Guarded by mu.
 	coordinatorHosts map[string]string
 
+	// adminPasswords holds the administrator password of each cluster with a
+	// real database, by clusterKey, to make that again after a restore. No
+	// operation returns it.
+	adminPasswords *memstore.Store[string]
+
 	opts *config.Options
 }
 
@@ -70,6 +83,7 @@ func New(opts *config.Options) *Mock {
 		privateEPs:       memstore.New[cpgdriver.PrivateEndpointConnection](),
 		serverConfigs:    memstore.New[cpgdriver.ServerConfiguration](),
 		coordinatorHosts: map[string]string{},
+		adminPasswords:   memstore.New[string](),
 		opts:             opts,
 	}
 }
@@ -77,6 +91,21 @@ func New(opts *config.Options) *Mock {
 func clusterKey(rg, name string) string { return rg + "/" + name }
 
 func childKey(rg, cluster, name string) string { return rg + "/" + cluster + "/" + name }
+
+func deleteChild[T any](m *Mock, items *memstore.Store[T], what, rg, cluster, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.requireClusterLocked(rg, cluster); err != nil {
+		return err
+	}
+
+	if !items.Delete(childKey(rg, cluster, name)) {
+		return cerrors.Newf(cerrors.NotFound, "%s %q not found", what, name)
+	}
+
+	return nil
+}
 
 // requireClusterLocked returns NotFound if the parent cluster doesn't exist.
 // Real Azure returns 404 for a missing parent on every child operation. The
@@ -148,15 +177,6 @@ func cloneMaintenanceWindow(in *cpgdriver.MaintenanceWindow) *cpgdriver.Maintena
 	return &out
 }
 
-func cloneCluster(in *cpgdriver.Cluster) cpgdriver.Cluster {
-	c := *in
-	c.Tags = copyTags(c.Tags)
-	c.ReadReplicas = cloneStrings(c.ReadReplicas)
-	c.MaintenanceWindow = cloneMaintenanceWindow(c.MaintenanceWindow)
-
-	return c
-}
-
 // clusterResourceID builds the ARM resource ID of a cluster in this mock's
 // subscription (AccountID).
 func (m *Mock) clusterResourceID(rg, name string) string {
@@ -180,6 +200,9 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 		return nil, false, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, clusterKey(cfg.ResourceGroup, cfg.Name))
+	defer release()
+
 	c, created, err := m.storeCluster(&cfg)
 	if err != nil {
 		return nil, false, err
@@ -189,7 +212,7 @@ func (m *Mock) CreateOrUpdateCluster(ctx context.Context, cfg cpgdriver.CreateCl
 		return nil, false, err
 	}
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, created, nil
 }
@@ -274,27 +297,30 @@ func (m *Mock) backClusterWithEngine(ctx context.Context, cfg *cpgdriver.CreateC
 		return nil
 	}
 
-	// Cosmos DB for PostgreSQL is Citus Postgres: the coordinator node serves the
-	// Postgres wire protocol as the fixed "citus" superuser. Reuse the shared
-	// Postgres engine through a throwaway relational instance.
-	inst := rdsdriver.Instance{ID: cfg.Name, Engine: enginePostgres}
-	provCfg := rdsdriver.InstanceConfig{
-		ID:                 cfg.Name,
-		Engine:             enginePostgres,
-		DBName:             citusRole,
-		MasterUsername:     citusRole,
-		MasterUserPassword: cfg.AdministratorLoginPassword,
-	}
-
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &provCfg); err != nil {
-		_ = m.DeleteCluster(ctx, cfg.ResourceGroup, cfg.Name)
+	host, err := m.provisionCoordinator(ctx, cfg.Name, cfg.AdministratorLoginPassword)
+	if err != nil {
+		m.removeCluster(cfg.ResourceGroup, cfg.Name)
 
 		return err
 	}
 
-	m.setCoordinatorHost(clusterKey(cfg.ResourceGroup, cfg.Name), inst.Endpoint)
+	key := clusterKey(cfg.ResourceGroup, cfg.Name)
+	m.setCoordinatorHost(key, host)
+	m.adminPasswords.Set(key, cfg.AdministratorLoginPassword)
 
 	return nil
+}
+
+// provisionCoordinator makes the real database of a cluster and returns its
+// host. Cosmos DB for PostgreSQL is Citus Postgres: the coordinator node serves
+// the Postgres wire protocol as the fixed "citus" superuser.
+func (m *Mock) provisionCoordinator(ctx context.Context, cluster, password string) (string, error) {
+	inst := rdsdriver.Instance{ID: cluster, Engine: enginePostgres, DBName: citusRole, MasterUsername: citusRole}
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return "", err
+	}
+
+	return inst.Endpoint, nil
 }
 
 // setCoordinatorHost records the reachable coordinator host for a cluster.
@@ -405,7 +431,7 @@ func (m *Mock) GetCluster(_ context.Context, rg, name string) (*cpgdriver.Cluste
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, nil
 }
@@ -433,7 +459,7 @@ func (m *Mock) filterClusters(keep func(*cpgdriver.Cluster) bool) []cpgdriver.Cl
 
 	for i := range all {
 		if keep(&all[i]) {
-			out = append(out, cloneCluster(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -449,18 +475,19 @@ func (m *Mock) UpdateCluster(_ context.Context, rg, name string, patch cpgdriver
 
 	key := clusterKey(rg, name)
 
-	c, ok := m.clusters.Get(key)
+	stored, ok := m.clusters.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
+	c := stored.Clone()
 	if err := applyClusterPatch(&c, &patch); err != nil {
 		return nil, err
 	}
 
 	m.clusters.Set(key, c)
 
-	out := cloneCluster(&c)
+	out := c.Clone()
 
 	return &out, nil
 }
@@ -549,39 +576,35 @@ func setInt(dst, v *int) {
 
 // DeleteCluster removes a cluster and cascade-deletes its children, tearing down
 // the real Postgres database backing it when a DatabaseEngine is wired in.
-func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) error {
-	key := clusterKey(rg, name)
+func (m *Mock) DeleteCluster(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2", name)
 
-	m.mu.Lock()
-	if _, ok := m.clusters.Get(key); !ok {
-		m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, clusterKey(rg, name))
+	defer release()
 
+	if !m.removeCluster(rg, name) {
 		return cerrors.Newf(cerrors.NotFound, "cosmos postgresql cluster %q not found", name)
 	}
 
-	// No engine wired: keep the original single-lock flow.
-	if m.opts.DatabaseEngine == nil {
-		defer m.mu.Unlock()
-		m.deleteClusterLocked(rg, name)
-
-		return nil
-	}
-	m.mu.Unlock()
-
-	// Engine wired: tear down the real coordinator database WITHOUT holding the
-	// provider lock (it is a real container/process teardown), then remove the
-	// row under a re-acquired lock, mirroring the create path and the RDS
-	// reserve→provision→finalize pattern so a delete never stalls concurrent reads.
 	inst := rdsdriver.Instance{ID: name, Engine: enginePostgres}
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.deleteClusterLocked(rg, name)
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
+}
+
+// removeCluster deletes the record of a cluster with its children, and reports
+// whether there was one.
+func (m *Mock) removeCluster(rg, name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.clusters.Has(clusterKey(rg, name)) {
+		return false
+	}
+
+	m.deleteClusterLocked(rg, name)
+
+	return true
 }
 
 // deleteClusterLocked removes the cluster row + its children and fixes replica
@@ -596,6 +619,7 @@ func (m *Mock) deleteClusterLocked(rg, name string) {
 	}
 
 	delete(m.coordinatorHosts, key)
+	m.adminPasswords.Delete(key)
 
 	// Keep replica links consistent: if this is a replica, drop it from its
 	// source's list; if it's a source, orphan its replicas (clear their link).
@@ -660,16 +684,22 @@ func listChildren[T any](store *memstore.Store[T], rg, cluster string, keyOf fun
 }
 
 // RestartCluster restarts a running cluster (must be Ready).
+//
+//cloudemu:operation arm
 func (m *Mock) RestartCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Ready", "Ready")
 }
 
 // StartCluster starts a stopped cluster (must be Stopped → Ready).
+//
+//cloudemu:operation arm
 func (m *Mock) StartCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Stopped", "Ready")
 }
 
 // StopCluster stops a running cluster (must be Ready → Stopped).
+//
+//cloudemu:operation arm
 func (m *Mock) StopCluster(_ context.Context, rg, name string) error {
 	return m.transitionState(rg, name, "Ready", "Stopped")
 }
@@ -699,6 +729,8 @@ func (m *Mock) transitionState(rg, name, want, next string) error {
 
 // PromoteReadReplica detaches a replica from its source, making it an
 // independent cluster.
+//
+//cloudemu:operation arm
 func (m *Mock) PromoteReadReplica(_ context.Context, rg, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

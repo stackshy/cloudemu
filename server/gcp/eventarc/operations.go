@@ -2,39 +2,28 @@ package eventarc
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	eaprov "github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Trigger request limits.
-const (
-	maxEventFilters = 32
-	maxLabels       = 64
-)
-
-const defaultContentType = "application/json"
-
-// triggerBusName is the backing event bus of a project's location. Triggers
-// persisted before buses were per project live on the location-only name.
+// busFor is the backing event bus of a project's location.
 func (h *Handler) busFor(ctx context.Context, project, location string) string {
-	legacy := "eventarc-" + location
+	name, legacy := ebdriver.EventarcBusNames(project, location)
 	if info, err := h.bus.GetEventBus(ctx, legacy); err == nil && info.Scope.Project == project {
 		return legacy
 	}
 
-	return legacy + "." + project
+	return name
 }
 
 // rule returns the stored trigger, reporting a missing one under its own name.
@@ -51,7 +40,7 @@ func (h *Handler) rule(ctx context.Context, rt *route) (*ebdriver.Rule, error) {
 func (h *Handler) createTrigger(w http.ResponseWriter, r *http.Request, rt *route) {
 	triggerID := r.URL.Query().Get("triggerId")
 	if triggerID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "triggerId is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "triggerId is required"))
 		return
 	}
 
@@ -68,25 +57,30 @@ func (h *Handler) createTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 // allowMissing.
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body *triggerJSON) {
 	ctx := r.Context()
-	name := triggerResourceName(rt.project, rt.location, rt.id)
 
-	target, err := h.admit(ctx, rt, body)
+	if h.rules == nil {
+		gcprest.WriteCErr(w, errNoTriggers())
+		return
+	}
+
+	spec := body.spec()
+	if err := h.rules.NewEventarcTrigger(ctx, rt.ref(), spec); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	if err := h.validateDestination(ctx, spec.Destination); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	target, err := destinationTarget(spec.Destination)
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	// The existence check and the store are one step, so of two concurrent
-	// creates of one id only the first succeeds.
-	h.createMu.Lock()
-	defer h.createMu.Unlock()
-
-	if _, getErr := h.rule(ctx, rt); getErr == nil {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", name))
-		return
-	}
-
-	meta, err := h.newMeta(ctx, rt, body)
+	meta, err := h.newMeta(ctx, rt, spec)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -94,50 +88,81 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 
 	rule := &ebdriver.Rule{
 		Name:         rt.id,
-		EventPattern: encodeEventPattern(body.EventFilters),
+		EventBus:     h.busFor(ctx, rt.project, rt.location),
+		EventPattern: encodeEventPattern(spec.EventFilters),
 		Description:  encodeTriggerMeta(&meta),
 		Targets:      []ebdriver.Target{target},
 		CreatedAt:    meta.UpdateTime,
 	}
 
-	if !isTrue(r, "validateOnly") {
-		rule, err = h.store(ctx, rt, rule, &meta)
-		if err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	rule, err = h.store(ctx, rt, rule, &meta, isTrue(r, "validateOnly"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "create",
-		typedResponse(triggerTypeURL, toTriggerJSON(rt.project, rt.location, rule))))
+	writeTriggerOp(w, r, rt, rule)
 }
 
-// store persists a new trigger and creates its transport, undoing the rule if
-// any step fails so a failed Create leaves nothing behind.
-func (h *Handler) store(ctx context.Context, rt *route, rule *ebdriver.Rule, meta *triggerMeta) (*ebdriver.Rule, error) {
-	bus := h.busFor(ctx, rt.project, rt.location)
-	if err := h.ensureBus(ctx, rt.project, bus); err != nil {
+func triggerExists(name string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", name)
+}
+
+// store persists a new trigger. The provider creates its transport once the
+// name is taken and removes the trigger when that fails, so a failed Create
+// leaves nothing behind.
+func (h *Handler) store(
+	ctx context.Context, rt *route, rule *ebdriver.Rule, meta *triggerMeta, validateOnly bool,
+) (*ebdriver.Rule, error) {
+	if h.triggers == nil {
+		return nil, errNoTriggers()
+	}
+
+	if validateOnly {
+		return h.triggers.PutEventarcTrigger(ctx, ebdriver.EventarcTriggerWrite{
+			Ref: rt.ref(), Verb: "create", Rule: *rule, ValidateOnly: true,
+		})
+	}
+
+	if err := h.ensureBus(ctx, rt.project, rule.EventBus); err != nil {
 		return nil, err
 	}
 
-	if _, err := h.bus.PutRule(ctx, &ebdriver.RuleConfig{
-		Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description,
-	}); err != nil {
+	var transportErr error
+
+	// The boundary is set here, so the transport is there, or has failed, when
+	// done returns.
+	scoped, done := lifecycle.Boundary(ctx)
+	stored, err := h.triggers.CreateEventarcTrigger(scoped, &ebdriver.EventarcTriggerConfig{
+		Ref: rt.ref(),
+		Rule: ebdriver.RuleConfig{
+			Name: rt.id, EventBus: rule.EventBus, EventPattern: rule.EventPattern, Description: rule.Description,
+		},
+		Targets: rule.Targets,
+		Transport: func(ctx context.Context) error {
+			transportErr = h.createTransport(ctx, rt, meta)
+
+			return transportErr
+		},
+	})
+
+	done()
+
+	switch {
+	case cerrors.IsAlreadyExists(err):
+		return nil, triggerExists(triggerResourceName(rt.project, rt.location, rt.id))
+	case err != nil:
 		return nil, err
+	case transportErr != nil:
+		return nil, transportErr
 	}
 
-	err := h.bus.PutTargets(ctx, bus, rt.id, rule.Targets)
-	if err == nil {
-		err = h.createTransport(ctx, rt, meta)
-	}
+	return stored, err
+}
 
-	if err != nil {
-		_ = h.bus.DeleteRule(ctx, bus, rt.id)
-
-		return nil, err
-	}
-
-	return h.rule(ctx, rt)
+// errNoTriggers is the answer of a backend that cannot store triggers.
+func errNoTriggers() error {
+	return cerrors.New(cerrors.Unimplemented, "the event bus backend has no Eventarc triggers")
 }
 
 func (h *Handler) createTransport(ctx context.Context, rt *route, meta *triggerMeta) error {
@@ -162,112 +187,33 @@ func (h *Handler) createTransport(ctx context.Context, rt *route, meta *triggerM
 
 // newMeta builds the stored fields of a new trigger, including the names of
 // its Pub/Sub transport.
-func (h *Handler) newMeta(ctx context.Context, rt *route, body *triggerJSON) (triggerMeta, error) {
+func (h *Handler) newMeta(ctx context.Context, rt *route, t *ebdriver.EventarcTriggerSpec) (triggerMeta, error) {
 	meta := triggerMeta{
-		ServiceAccount:       body.ServiceAccount,
-		Labels:               body.Labels,
+		ServiceAccount:       t.ServiceAccount,
+		Labels:               t.Labels,
 		UID:                  idgen.UUID(),
-		Channel:              body.Channel,
-		EventDataContentType: body.EventDataContentType,
-		RetryPolicy:          body.RetryPolicy,
+		Channel:              t.Channel,
+		EventDataContentType: t.EventDataContentType,
+		RetryPolicy:          t.RetryPolicy,
 		UpdateTime:           h.clock.Now().UTC().Format(time.RFC3339Nano),
 	}
 
-	if meta.EventDataContentType == "" {
-		meta.EventDataContentType = defaultContentType
-	}
-
 	base := "projects/" + rt.project
-	meta.Subscription = base + "/subscriptions/" + eaprov.TransportName(rt.location+"-"+rt.id+"-sub", meta.UID)
+	meta.Subscription = base + "/subscriptions/" + ebdriver.EventarcTransportName(rt.location+"-"+rt.id+"-sub", meta.UID)
 
-	if body.Transport == nil || body.Transport.Pubsub == nil || body.Transport.Pubsub.Topic == "" {
-		meta.Topic = base + "/topics/" + eaprov.TransportName(rt.location+"-"+rt.id, meta.UID)
+	if t.Topic == "" {
+		meta.Topic = base + "/topics/" + ebdriver.EventarcTransportName(rt.location+"-"+rt.id, meta.UID)
 		meta.OwnsTopic = true
 
 		return meta, nil
 	}
 
-	meta.Topic = body.Transport.Pubsub.Topic
-	if typ, _ := filterValue(body.EventFilters, filterAttrType); typ != eventTypePubsubPublished {
-		return meta, cerrors.Newf(cerrors.InvalidArgument,
-			"transport.pubsub.topic can only be set for %s triggers", eventTypePubsubPublished)
-	}
-
+	meta.Topic = t.Topic
 	if h.transport != nil && !h.transport.TopicExists(ctx, meta.Topic) {
 		return meta, cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", meta.Topic)
 	}
 
 	return meta, nil
-}
-
-// admit checks a new trigger the way Eventarc does before storing it, and
-// returns the driver target its destination folds into. A trigger must route
-// somewhere.
-func (h *Handler) admit(ctx context.Context, rt *route, body *triggerJSON) (ebdriver.Target, error) {
-	var none ebdriver.Target
-
-	if !eaprov.ValidResourceID(rt.id) {
-		return none, cerrors.Newf(cerrors.InvalidArgument, "invalid resource id %q", rt.id)
-	}
-
-	if msg := validateTrigger(body); msg != "" {
-		return none, cerrors.New(cerrors.InvalidArgument, msg)
-	}
-
-	if len(body.EventFilters) > maxEventFilters || len(body.Labels) > maxLabels {
-		return none, cerrors.New(cerrors.InvalidArgument, "too many eventFilters or labels")
-	}
-
-	target, ok := destinationTarget(body.Destination)
-	if !ok {
-		return none, cerrors.New(cerrors.InvalidArgument, "destination is required")
-	}
-
-	if err := h.validateDestination(ctx, body.Destination); err != nil {
-		return none, err
-	}
-
-	if body.Channel != "" && h.resources != nil {
-		return target, h.checkChannel(ctx, body.Channel)
-	}
-
-	return target, nil
-}
-
-func (h *Handler) checkChannel(ctx context.Context, name string) error {
-	// projects/{p}/locations/{l}/channels/{id}
-	parts := strings.Split(name, "/")
-	if len(parts) != resourceParts || parts[4] != ebdriver.EventarcChannel {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid channel %q", name)
-	}
-
-	_, err := h.resources.GetEventarcResource(ctx, ebdriver.EventarcRef{
-		Project: parts[1], Location: parts[3], Kind: parts[4], ID: parts[5],
-	})
-
-	return err
-}
-
-// triggerTypeURL is the protobuf Any type URL a GAPIC eventarc client expects
-// in a done LRO's response so CreateTriggerOperation.Wait() can decode it.
-const triggerTypeURL = "type.googleapis.com/google.cloud.eventarc.v1.Trigger"
-
-// typedResponse renders v as a google.protobuf.Any JSON object (resource fields
-// + "@type"); a GAPIC .Wait() can't unmarshal the response without @type.
-func typedResponse(typeURL string, v any) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	m := map[string]any{}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil
-	}
-
-	m["@type"] = typeURL
-
-	return m
 }
 
 func (h *Handler) getTrigger(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -288,11 +234,11 @@ func (h *Handler) listTriggers(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	page, perr := pagination.PaginateSorted(rules,
-		func(a, b ebdriver.Rule) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(rules,
+		func(v ebdriver.Rule) []string { return []string{v.Name} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r, maxTriggerPageSize))
 	if perr != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -329,8 +275,7 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 
 	existing, err := h.rule(r.Context(), rt)
 	if cerrors.IsNotFound(err) && isTrue(r, "allowMissing") {
-		gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "delete",
-			typedResponse(triggerTypeURL, triggerJSON{Name: name})))
+		gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(triggerJSON{Name: name}, triggerTypeURL), operationMetadata)
 
 		return
 	}
@@ -340,33 +285,43 @@ func (h *Handler) deleteTrigger(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	deleted := toTriggerJSON(rt.project, rt.location, existing)
-
-	if etag := r.URL.Query().Get("etag"); etag != "" && etag != deleted.Etag {
-		writeCErr(w, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for '%s'", name))
+	if etag := r.URL.Query().Get("etag"); etag != "" && etag != toTriggerJSON(rt.project, rt.location, existing).Etag {
+		writeCErr(w, cerrors.Newf(cerrors.Aborted, "etag mismatch for '%s'", name))
 		return
 	}
 
-	if !isTrue(r, "validateOnly") {
-		if err := h.remove(r.Context(), rt, existing); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	deleted, err := h.remove(r.Context(), rt, existing.EventBus, isTrue(r, "validateOnly"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "delete", typedResponse(triggerTypeURL, deleted)))
+	writeTriggerOp(w, r, rt, deleted)
 }
 
-func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) error {
-	if err := h.bus.DeleteRule(ctx, h.busFor(ctx, rt.project, rt.location), rt.id); err != nil {
-		return err
+func (h *Handler) remove(ctx context.Context, rt *route, bus string, validateOnly bool) (*ebdriver.Rule, error) {
+	if h.triggers == nil {
+		return nil, errNoTriggers()
 	}
 
-	h.iam.Delete(triggerResourceName(rt.project, rt.location, rt.id))
+	rule, err := h.triggers.DeleteEventarcTrigger(ctx, ebdriver.EventarcTriggerDelete{
+		Ref: rt.ref(), EventBus: bus, ValidateOnly: validateOnly,
+	})
+	if err != nil || validateOnly {
+		return rule, err
+	}
+
+	gcpiam.DeletePolicies(ctx, h.iam, triggerResourceName(rt.project, rt.location, rt.id))
 
 	meta := decodeTriggerMeta(rule.Description)
+	h.deleteTransport(ctx, &meta)
+
+	return rule, nil
+}
+
+func (h *Handler) deleteTransport(ctx context.Context, meta *triggerMeta) {
 	if h.transport == nil || meta.Subscription == "" {
-		return nil
+		return
 	}
 
 	h.transport.DeleteManagedSubscription(ctx, meta.Subscription)
@@ -374,8 +329,6 @@ func (h *Handler) remove(ctx context.Context, rt *route, rule *ebdriver.Rule) er
 	if meta.OwnsTopic {
 		h.transport.DeleteManagedTopic(ctx, meta.Topic)
 	}
-
-	return nil
 }
 
 // patchTrigger applies an updateTrigger call. Only the paths named in
@@ -402,7 +355,7 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 	cur := toTriggerJSON(rt.project, rt.location, existing)
 
 	if body.Etag != "" && body.Etag != cur.Etag {
-		writeCErr(w, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for '%s'", name))
+		writeCErr(w, cerrors.Newf(cerrors.Aborted, "etag mismatch for '%s'", name))
 		return
 	}
 
@@ -412,46 +365,45 @@ func (h *Handler) patchTrigger(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	if !isTrue(r, "validateOnly") {
-		if rule, err = h.replace(r.Context(), rt, rule); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	if h.triggers == nil {
+		gcprest.WriteCErr(w, errNoTriggers())
+		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, name, "update",
-		typedResponse(triggerTypeURL, toTriggerJSON(rt.project, rt.location, rule))))
+	rule, err = h.triggers.PutEventarcTrigger(r.Context(), ebdriver.EventarcTriggerWrite{
+		Ref: rt.ref(), Verb: "update", Rule: *rule, ValidateOnly: isTrue(r, "validateOnly"),
+	})
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeTriggerOp(w, r, rt, rule)
 }
 
 // patched returns the rule that results from applying the masked fields of body
-// to the current trigger, validating the ones Eventarc validates.
+// to the current trigger.
 func (h *Handler) patched(
 	ctx context.Context, existing *ebdriver.Rule, cur, body *triggerJSON, mask []string,
 ) (*ebdriver.Rule, error) {
-	next, err := applyTriggerMask(cur, body, mask)
+	if h.rules == nil {
+		return nil, errNoTriggers()
+	}
+
+	next, err := h.rules.PatchEventarcTrigger(ctx, cur.spec(), body.spec(), mask)
 	if err != nil {
 		return nil, err
 	}
 
-	// Only the fields the patch changes are checked, so a trigger stored before
-	// a rule existed can still be patched elsewhere.
-	if msg := validatePatched(next, mask); msg != "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, msg)
-	}
-
-	if len(next.EventFilters) > maxEventFilters || len(next.Labels) > maxLabels {
-		return nil, cerrors.New(cerrors.InvalidArgument, "too many eventFilters or labels")
-	}
-
-	target, ok := destinationTarget(next.Destination)
-	if !ok {
-		return nil, cerrors.New(cerrors.InvalidArgument, "destination is required")
-	}
-
-	if touches(mask, "destination") {
+	if ebdriver.EventarcMaskTouches(mask, "destination") {
 		if err := h.validateDestination(ctx, next.Destination); err != nil {
 			return nil, err
 		}
+	}
+
+	target, err := destinationTarget(next.Destination)
+	if err != nil {
+		return nil, err
 	}
 
 	meta := decodeTriggerMeta(existing.Description)
@@ -466,23 +418,6 @@ func (h *Handler) patched(
 	rule.Targets = []ebdriver.Target{target}
 
 	return &rule, nil
-}
-
-// replace persists a patched rule and its destination.
-func (h *Handler) replace(ctx context.Context, rt *route, rule *ebdriver.Rule) (*ebdriver.Rule, error) {
-	bus := h.busFor(ctx, rt.project, rt.location)
-
-	if _, err := h.bus.PutRule(ctx, &ebdriver.RuleConfig{
-		Name: rt.id, EventBus: bus, EventPattern: rule.EventPattern, Description: rule.Description, State: rule.State,
-	}); err != nil {
-		return nil, err
-	}
-
-	if err := h.bus.PutTargets(ctx, bus, rt.id, rule.Targets); err != nil {
-		return nil, err
-	}
-
-	return h.rule(ctx, rt)
 }
 
 // ensureBus creates the backing event bus if it does not already exist,
@@ -500,36 +435,7 @@ func (h *Handler) ensureBus(ctx context.Context, project, bus string) error {
 	return nil
 }
 
-// opMetaTypeURL is the Any type URL of Eventarc's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.eventarc.v1.OperationMetadata"
-
-// doneOperation builds a completed long-running operation envelope for a verb
-// on the named resource, with an OperationMetadata Any, and records it with the
-// shared LRO poller so a client polling the returned name resolves the same
-// done operation (with its typed response) in the full server. Each call mints
-// a fresh operation id.
-func (h *Handler) doneOperation(rt *route, target, verb string, response any) operationJSON {
-	now := h.clock.Now()
-	name := "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + opmeta.NewID(now)
-	meta := opmeta.Metadata(opMetaTypeURL, now, target, verb)
-
-	h.ops.RegisterWithMetadata(name, response, meta)
-
-	return operationJSON{
-		Name:     name,
-		Done:     true,
-		Metadata: meta,
-		Response: response,
-	}
-}
-
-// writeCErr is gcprest.WriteCErr with a failed precondition, which Eventarc
-// raises only for a stale etag, reported as the 409 ABORTED of AIP-154.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusConflict, "aborted", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

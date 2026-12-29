@@ -2,7 +2,7 @@ package cloudformation
 
 import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // Actions a ClientRequestToken is recorded under.
@@ -27,24 +27,21 @@ func (sd *stackData) checkToken(token, action string) (retry bool, err error) {
 		return false, nil
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	used, ok := sd.tokens[token]
 	if !ok {
 		return false, nil
 	}
 
 	if used != action {
-		return false, cfn.NewException(cfn.ExceptionTokenAlreadyExists,
-			cerrors.Newf(cerrors.FailedPrecondition, msgTokenExists, token, sd.stack.Name))
+		return false, cerrors.NewReasonf(cerrors.FailedPrecondition, cfndriver.ExceptionTokenAlreadyExists,
+			msgTokenExists, token, sd.stack.Name)
 	}
 
 	return true, nil
 }
 
 // recordToken records the token of an operation that starts. The events it
-// records carry the token. The caller holds sd.mu.
+// records carry the token. It runs inside an edit.
 func (sd *stackData) recordToken(token, action string) {
 	sd.opToken = token
 

@@ -10,6 +10,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -20,6 +21,7 @@ func newDataDiskTestServer(t *testing.T) (*armcompute.VirtualMachinesClient, *ar
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines,
 		Disks:           cloudP.VirtualMachines,
@@ -32,7 +34,7 @@ func newDataDiskTestServer(t *testing.T) (*armcompute.VirtualMachinesClient, *ar
 
 	vmClient := newSDKClient(t, ts)
 
-	diskClient, err := armcompute.NewDisksClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	diskClient, err := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

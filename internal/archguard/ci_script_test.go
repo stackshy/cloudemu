@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -79,7 +80,7 @@ func (r stepRun) run(t *testing.T) result {
 
 	for name, body := range r.tools {
 		sh := "#!/bin/sh\nprintf '%s %s\\n' " + shellQuote(name) + ` "$*" >> "$FAKE_LOG"` + "\n" + body + "\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(sh), 0o755); err != nil { //nolint:gosec // an executable fake command
+		if err := writeProgram(filepath.Join(bin, name), sh); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -93,6 +94,10 @@ func (r stepRun) run(t *testing.T) result {
 	cmd.Dir = r.dir
 
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_LOG="+logFile)
+	// The Race job runs these tests with its own CLOUDS and BASE_REF set, which
+	// would decide what the step under test runs.
+	cmd.Env = append(cmd.Env, "CLOUDS=", "BASE_REF=")
+
 	for k, v := range r.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -112,6 +117,38 @@ func (r stepRun) run(t *testing.T) result {
 	}
 
 	return res
+}
+
+// writeProgram writes a script that is started right after. It holds off every
+// fork of this process meanwhile: a child of a parallel test would inherit the
+// file while it is open for writing, and Linux does not run a program that
+// anyone has open for writing (ETXTBSY, which bash turns into exit code 126).
+func writeProgram(path, script string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	return os.WriteFile(path, []byte(script), 0o755) //nolint:gosec // an executable fake command
+}
+
+// TestFakeCommandsStartInParallel runs steps side by side, each with a fake
+// command written just before: every one of them must start.
+func TestFakeCommandsStartInParallel(t *testing.T) {
+	t.Parallel()
+
+	const workers, steps = 16, 25
+
+	for range workers {
+		t.Run("steps", func(t *testing.T) {
+			t.Parallel()
+
+			for range steps {
+				r := stepRun{script: "fake", dir: t.TempDir(), tools: map[string]string{"fake": "exit 0"}}.run(t)
+				if r.code != 0 {
+					t.Fatalf("the fake command exited %d: %s", r.code, r.output)
+				}
+			}
+		})
+	}
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -187,4 +224,21 @@ func gitRepo(t *testing.T, commits ...map[string]string) (string, []string) {
 	}
 
 	return dir, ids
+}
+
+// TestStepRunIgnoresTheJobsValues: CLOUDS and BASE_REF of the job that runs the
+// tests do not reach the step under test, and those of the test do.
+func TestStepRunIgnoresTheJobsValues(t *testing.T) {
+	t.Setenv("CLOUDS", "none")
+	t.Setenv("BASE_REF", "master")
+
+	st := stepRun{script: `echo "clouds=[$CLOUDS] base=[$BASE_REF]"`, dir: t.TempDir()}
+	if out := st.run(t).output; !strings.Contains(out, "clouds=[] base=[]") {
+		t.Fatalf("the step got the values of the job: %s", out)
+	}
+
+	st.env = map[string]string{"CLOUDS": "aws", "BASE_REF": "development"}
+	if out := st.run(t).output; !strings.Contains(out, "clouds=[aws] base=[development]") {
+		t.Fatalf("the step did not get the values of the test: %s", out)
+	}
 }

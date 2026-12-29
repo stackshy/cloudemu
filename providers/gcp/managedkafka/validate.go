@@ -1,6 +1,7 @@
 package managedkafka
 
 import (
+	"maps"
 	"math"
 	"regexp"
 	"strings"
@@ -244,9 +245,9 @@ var clusterMaskAppliers = map[string]func(dst, src *mkdriver.Cluster){
 	"gcpConfig.accessConfig.networkConfigs": copySubnets,
 	pathRebalance:                           func(dst, src *mkdriver.Cluster) { dst.RebalanceMode = src.RebalanceMode },
 	"rebalanceConfig.mode":                  func(dst, src *mkdriver.Cluster) { dst.RebalanceMode = src.RebalanceMode },
-	pathLabels:                              func(dst, src *mkdriver.Cluster) { dst.Labels = cloneStringMap(src.Labels) },
+	pathLabels:                              func(dst, src *mkdriver.Cluster) { dst.Labels = maps.Clone(src.Labels) },
 	pathVersion:                             func(dst, src *mkdriver.Cluster) { dst.KafkaVersion = src.KafkaVersion },
-	pathTLS:                                 func(dst, src *mkdriver.Cluster) { dst.TLS = cloneTLS(src.TLS) },
+	pathTLS:                                 func(dst, src *mkdriver.Cluster) { dst.TLS = src.TLS.Clone() },
 	"tlsConfig.sslPrincipalMappingRules":    copyPrincipalRules,
 	"tlsConfig.trustConfig":                 copyCAPools,
 	"tlsConfig.trustConfig.casConfigs":      copyCAPools,
@@ -364,11 +365,11 @@ func applyTopicMask(dst, src *mkdriver.Topic, mask []string) error {
 			}
 
 			dst.PartitionCount = src.PartitionCount
-			dst.Configs = cloneStringMap(src.Configs)
+			dst.Configs = maps.Clone(src.Configs)
 		case "partitionCount":
 			dst.PartitionCount = src.PartitionCount
 		case "configs":
-			dst.Configs = cloneStringMap(src.Configs)
+			dst.Configs = maps.Clone(src.Configs)
 		case "replicationFactor", pathName:
 			return cerrors.Newf(cerrors.InvalidArgument, "field %q in update_mask is immutable", raw)
 		default:

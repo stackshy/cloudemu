@@ -53,7 +53,7 @@ func (m *Mock) CreateIpam(_ context.Context, cfg driver.IpamConfig) (*driver.Ipa
 
 	m.ipams.Set(id, ipam)
 
-	out := cloneIpam(ipam)
+	out := *ipam.Clone()
 
 	return &out, nil
 }
@@ -87,14 +87,16 @@ func (m *Mock) ModifyIpam(_ context.Context, id, description string) (*driver.Ip
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ipam, ok := m.ipams.Get(id)
-	if !ok {
+	var out driver.Ipam
+
+	if found, _ := m.ipams.Mutate(id, func(p **driver.Ipam) error {
+		(*p).Description = description
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam %q not found", id)
 	}
-
-	ipam.Description = description
-
-	out := cloneIpam(ipam)
 
 	return &out, nil
 }
@@ -142,12 +144,10 @@ func (m *Mock) DeleteIpam(_ context.Context, id string) (*driver.Ipam, error) {
 	}
 
 	m.ipamDiscoveries.Delete(ipam.DefaultResourceDiscoveryID)
-
-	ipam.State = ipamStateDeleteComplete
-
 	m.ipams.Delete(id)
 
-	out := cloneIpam(ipam)
+	out := *ipam.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -174,10 +174,9 @@ func (m *Mock) CreateIpamScope(_ context.Context, cfg driver.IpamScopeConfig) (*
 		Tags:        copyTags(cfg.Tags),
 	}
 	m.ipamScopes.Set(id, scope)
+	m.adjustIpamScopeCount(cfg.IpamID, 1)
 
-	ipam.ScopeCount++
-
-	out := cloneIpamScope(scope)
+	out := *scope.Clone()
 
 	return &out, nil
 }
@@ -195,14 +194,16 @@ func (m *Mock) ModifyIpamScope(_ context.Context, id, description string) (*driv
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	scope, ok := m.ipamScopes.Get(id)
-	if !ok {
+	var out driver.IpamScope
+
+	if found, _ := m.ipamScopes.Mutate(id, func(p **driver.IpamScope) error {
+		(*p).Description = description
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam scope %q not found", id)
 	}
-
-	scope.Description = description
-
-	out := cloneIpamScope(scope)
 
 	return &out, nil
 }
@@ -227,15 +228,14 @@ func (m *Mock) DeleteIpamScope(_ context.Context, id string) (*driver.IpamScope,
 		}
 	}
 
-	scope.State = ipamStateDeleteComplete
-
 	m.ipamScopes.Delete(id)
 
 	if ipam := m.ipamByARN(scope.IpamARN); ipam != nil {
-		ipam.ScopeCount--
+		m.adjustIpamScopeCount(ipam.ID, -1)
 	}
 
-	out := cloneIpamScope(scope)
+	out := *scope.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -269,10 +269,9 @@ func (m *Mock) CreateIpamPool(_ context.Context, cfg driver.IpamPoolConfig) (*dr
 		Tags:                           copyTags(cfg.Tags),
 	}
 	m.ipamPools.Set(id, pool)
+	m.adjustScopePoolCount(cfg.IpamScopeID, 1)
 
-	scope.PoolCount++
-
-	out := cloneIpamPool(pool)
+	out := *pool.Clone()
 
 	return &out, nil
 }
@@ -290,14 +289,16 @@ func (m *Mock) ModifyIpamPool(_ context.Context, id, description string) (*drive
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pool, ok := m.ipamPools.Get(id)
-	if !ok {
+	var out driver.IpamPool
+
+	if found, _ := m.ipamPools.Mutate(id, func(p **driver.IpamPool) error {
+		(*p).Description = description
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "ipam pool %q not found", id)
 	}
-
-	pool.Description = description
-
-	out := cloneIpamPool(pool)
 
 	return &out, nil
 }
@@ -325,15 +326,14 @@ func (m *Mock) DeleteIpamPool(_ context.Context, id string) (*driver.IpamPool, e
 		}
 	}
 
-	pool.State = ipamStateDeleteComplete
-
 	m.ipamPools.Delete(id)
 
 	if scope := m.scopeByARN(pool.IpamScopeARN); scope != nil {
-		scope.PoolCount--
+		m.adjustScopePoolCount(scope.ID, -1)
 	}
 
-	out := cloneIpamPool(pool)
+	out := *pool.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -393,12 +393,11 @@ func (m *Mock) DeprovisionIpamPoolCidr(_ context.Context, poolID, cidr string) (
 			continue
 		}
 
-		c.State = ipamStateDeprovisioned
-
 		m.ipamPoolCidrs.Delete(c.ID)
 		delete(m.ipamPoolByCidr, c.ID)
 
 		out := *c
+		out.State = ipamStateDeprovisioned
 
 		return &out, nil
 	}
@@ -464,7 +463,7 @@ func (m *Mock) AllocateIpamPoolCidr(_ context.Context, cfg driver.AllocateIpamPo
 	m.ipamAllocations.Set(id, alloc)
 	m.ipamPoolByAllocation[id] = cfg.IpamPoolID
 
-	out := cloneIpamAllocation(alloc)
+	out := *alloc.Clone()
 
 	return &out, nil
 }
@@ -497,7 +496,7 @@ func (m *Mock) GetIpamPoolAllocations(_ context.Context, poolID string) ([]drive
 
 	for _, a := range m.ipamAllocations.SortedValues() {
 		if m.ipamPoolByAllocation[a.ID] == poolID {
-			out = append(out, cloneIpamAllocation(a))
+			out = append(out, *a.Clone())
 		}
 	}
 
@@ -509,19 +508,39 @@ func (m *Mock) ModifyIpamPoolAllocation(_ context.Context, allocationID, descrip
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	alloc, ok := m.ipamAllocations.Get(allocationID)
-	if !ok {
+	var out driver.IpamPoolAllocation
+
+	if found, _ := m.ipamAllocations.Mutate(allocationID, func(p **driver.IpamPoolAllocation) error {
+		(*p).Description = description
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "allocation %q not found", allocationID)
 	}
-
-	alloc.Description = description
-
-	out := cloneIpamAllocation(alloc)
 
 	return &out, nil
 }
 
 // ---- internal lookups (caller holds mu) ----
+
+// adjustIpamScopeCount moves the stored scope count of an IPAM by delta.
+func (m *Mock) adjustIpamScopeCount(ipamID string, delta int) {
+	_, _ = m.ipams.Mutate(ipamID, func(p **driver.Ipam) error {
+		(*p).ScopeCount += delta
+
+		return nil
+	})
+}
+
+// adjustScopePoolCount moves the stored pool count of an IPAM scope by delta.
+func (m *Mock) adjustScopePoolCount(scopeID string, delta int) {
+	_, _ = m.ipamScopes.Mutate(scopeID, func(p **driver.IpamScope) error {
+		(*p).PoolCount += delta
+
+		return nil
+	})
+}
 
 func (m *Mock) ipamByARN(arn string) *driver.Ipam {
 	for _, i := range m.ipams.SortedValues() {
@@ -563,31 +582,8 @@ func (m *Mock) poolsInScopes(ipamARN string) bool {
 
 // ---- clones ----
 
-func cloneIpam(i *driver.Ipam) driver.Ipam {
-	out := *i
-	out.OperatingRegions = append([]string(nil), i.OperatingRegions...)
-	out.Tags = copyTags(i.Tags)
+func cloneIpam(x *driver.Ipam) driver.Ipam { return *x.Clone() }
 
-	return out
-}
+func cloneIpamPool(x *driver.IpamPool) driver.IpamPool { return *x.Clone() }
 
-func cloneIpamScope(s *driver.IpamScope) driver.IpamScope {
-	out := *s
-	out.Tags = copyTags(s.Tags)
-
-	return out
-}
-
-func cloneIpamPool(p *driver.IpamPool) driver.IpamPool {
-	out := *p
-	out.Tags = copyTags(p.Tags)
-
-	return out
-}
-
-func cloneIpamAllocation(a *driver.IpamPoolAllocation) driver.IpamPoolAllocation {
-	out := *a
-	out.Tags = copyTags(a.Tags)
-
-	return out
-}
+func cloneIpamScope(x *driver.IpamScope) driver.IpamScope { return *x.Clone() }

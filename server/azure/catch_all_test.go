@@ -14,7 +14,7 @@ import (
 // the listener answers it not-implemented. servetest.CatchAllFile lists
 // today's catch-alls.
 func TestGuardNoCatchAllAzure(t *testing.T) {
-	srv, _ := goldenAssemble(t)
+	_, _, hs := goldenAssemble(t)
 
 	get := func(host, target string) func() *http.Request {
 		return func() *http.Request {
@@ -29,11 +29,11 @@ func TestGuardNoCatchAllAzure(t *testing.T) {
 
 	const ns = "/providers/Microsoft.CloudEmuNoSuch"
 
-	servetest.CheckNoCatchAll(t, "azure", srv.Handlers(), map[string]func() *http.Request{
+	servetest.CheckNoCatchAll(t, "azure", hs, map[string]func() *http.Request{
 		"arm-group-namespace":  get("", goldenSub+"/resourceGroups/rg"+ns+"/things/x?api-version=2099-01-01"),
 		"arm-sub-namespace":    get("", goldenSub+ns+"/things?api-version=2099-01-01"),
 		"arm-tenant-namespace": get("", ns+"/operations?api-version=2099-01-01"),
 		"root-path":            get("", "/cloudemu-no-such-route/x"),
 		"unknown-host":         get("cloudemu-no-such.example.test", "/cloudemu-no-such-route/x"),
-	})
+	}, "root-path", "unknown-host")
 }

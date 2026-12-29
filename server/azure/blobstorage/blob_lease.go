@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -56,7 +58,7 @@ func (h *Handler) leaseBlob(w http.ResponseWriter, r *http.Request, ext blobExt,
 	case leaseActionBreak:
 		h.breakLease(w, r, ext, container, blob)
 	default:
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "missing or invalid x-ms-lease-action")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, "missing or invalid x-ms-lease-action"))
 	}
 }
 
@@ -135,7 +137,7 @@ func writeLeaseResult(w http.ResponseWriter, result *storagedriver.BlobLeaseResu
 		}
 
 		if result.LastModified != "" {
-			w.Header().Set("Last-Modified", httpDate(result.LastModified))
+			setIfNonEmpty(w, "Last-Modified", httpDate(result.LastModified))
 		}
 	}
 
@@ -167,7 +169,7 @@ func (*Handler) getBlockList(w http.ResponseWriter, r *http.Request, ext blobExt
 func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, container string) {
 	ext, ok := h.bucket.(blobExt)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "container ACL not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "container ACL not supported"))
 		return
 	}
 
@@ -181,7 +183,7 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 	if len(bytes.TrimSpace(body)) > 0 {
 		var wrapper signedIdentifiersXML
 		if err := xml.Unmarshal(body, &wrapper); err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidXmlDocument", "could not parse SignedIdentifiers body")
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument, "could not parse SignedIdentifiers body"))
 			return
 		}
 
@@ -193,12 +195,17 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 	}
 
 	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
-	if !validPublicAccess(publicAccess) {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "x-ms-blob-public-access must be container or blob")
+	if err := ext.CheckAccessLevel(publicAccess); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	if h.checkContainerLease(w, r, container, false) {
+		return
+	}
+
+	if err := h.checkPublicAccess(r, container, publicAccess); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -209,7 +216,7 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -218,7 +225,7 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 func (h *Handler) getContainerACL(w http.ResponseWriter, r *http.Request, container string) {
 	ext, ok := h.bucket.(blobExt)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "container ACL not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "container ACL not supported"))
 		return
 	}
 
@@ -234,7 +241,7 @@ func (h *Handler) getContainerACL(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
 	out := signedIdentifiersXML{}
 	for _, id := range identifiers {

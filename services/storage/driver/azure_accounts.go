@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"strings"
@@ -14,33 +15,63 @@ import (
 const AzureDefaultStorageAccount = "cloudemu"
 
 // StorageAccountRef is an Azure storage account as its own resource, separate
-// from the blob containers it holds. Subscription is empty for accounts
-// migrated from an older snapshot, which recorded none; an empty subscription
-// matches any caller. Legacy marks a migrated account whose data still lives in
-// the default-namespace container of the same name (the older model), so
-// deleting the account deletes that container too.
+// from the blob containers it holds. Subscription is empty only when a Go
+// library caller created the account without one; an empty subscription
+// matches any caller.
 type StorageAccountRef struct {
 	Name          string
 	Subscription  string
 	ResourceGroup string
 	CreatedAt     string
-	Legacy        bool
 }
 
-// AccountExistsError reports that a storage account name is already owned.
-// It carries the owner's subscription and resource group so the ARM layer can
-// pick the real error code. It unwraps to a cerrors AlreadyExists error.
-type AccountExistsError struct {
-	Name          string
+// AzureReasonAccountExists is an AlreadyExists for a storage account name
+// another resource group or subscription owns.
+const AzureReasonAccountExists = "AccountExists"
+
+// AzureReasonPublicAccess is a FailedPrecondition for public access to a
+// container of an account that does not allow it.
+const AzureReasonPublicAccess = "PublicAccessNotPermitted"
+
+// AzureAccountOf returns the name of the account that owns the container with
+// this store key.
+func AzureAccountOf(containerKey string) string {
+	account, _ := SplitAzureContainerKey(containerKey)
+
+	return cmp.Or(account, AzureDefaultStorageAccount)
+}
+
+// CheckPublicAccess refuses a public access level for an account that was set
+// to allow none.
+func (a *AccountAttributes) CheckPublicAccess(level string) error {
+	if level == "" || a.AllowBlobPublicAccess == nil || *a.AllowBlobPublicAccess {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, AzureReasonPublicAccess,
+		"Public access is not permitted on this storage account.")
+}
+
+// AzureAccountOwner is the detail of an AzureReasonAccountExists error: the
+// resource group and subscription that own the name. Both are empty for the
+// reserved default account.
+type AzureAccountOwner struct {
 	Subscription  string
 	ResourceGroup string
 }
 
-func (e *AccountExistsError) Error() string { return e.Unwrap().Error() }
+// Refusal is the answer to a create of account name from subscription, when o
+// owns the name. An owner without a resource group is the reserved default
+// account, which no caller owns.
+func (o AzureAccountOwner) Refusal(name, subscription string) error {
+	if o.ResourceGroup == "" ||
+		(o.Subscription != "" && subscription != "" && !strings.EqualFold(o.Subscription, subscription)) {
+		return cerrors.NewReason(cerrors.AlreadyExists, "StorageAccountAlreadyTaken",
+			"The storage account named "+name+" is already taken.")
+	}
 
-// Unwrap returns the canonical AlreadyExists error.
-func (e *AccountExistsError) Unwrap() error {
-	return cerrors.Newf(cerrors.AlreadyExists, "storage account %q already exists", e.Name)
+	return cerrors.NewReason(cerrors.FailedPrecondition, "StorageAccountInAnotherResourceGroup",
+		"The account "+name+" is already in another resource group in this subscription.")
 }
 
 // ContainerEncryptionScope is the per-container encryption scope setting of
@@ -70,15 +101,13 @@ type AzureStorageAccountMover interface {
 type AzureStorageAccounts interface {
 	// CreateStorageAccount registers the account. It reports created=false and
 	// no error when the account already exists in the same resource group and a
-	// compatible subscription. Any other owner yields *AccountExistsError.
+	// compatible subscription. Any other owner yields AzureReasonAccountExists.
 	CreateStorageAccount(ctx context.Context, a StorageAccountRef) (created bool, err error)
 	GetStorageAccount(ctx context.Context, name string) (StorageAccountRef, error)
 	ListStorageAccounts(ctx context.Context) ([]StorageAccountRef, error)
 	// DeleteStorageAccount removes the account and all of its data: containers
 	// (with their blobs), keys and account-level settings.
 	DeleteStorageAccount(ctx context.Context, name string) error
-	// PurgeResourceGroup deletes every account recorded under sub/rg.
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 	// ListAccountContainers lists the containers of one account by bare name.
 	ListAccountContainers(ctx context.Context, account string) ([]BucketInfo, error)
 	// ForceDeleteContainer deletes a container together with its blobs, the
@@ -86,7 +115,44 @@ type AzureStorageAccounts interface {
 	ForceDeleteContainer(ctx context.Context, container string) error
 	SetContainerEncryptionScope(ctx context.Context, container string, scope ContainerEncryptionScope) error
 	ContainerEncryptionScope(ctx context.Context, container string) (ContainerEncryptionScope, error)
+
+	// StorageAccountInScope returns the account of that name, or NotFound when
+	// it lives in another subscription or resource group than ref names.
+	StorageAccountInScope(ref *StorageAccountRef) (StorageAccountRef, error)
+	// CheckStorageAccountName refuses a name no storage account can have.
+	CheckStorageAccountName(name string) error
+	// CheckStorageAccountSKU refuses a missing or unknown SKU name.
+	CheckStorageAccountSKU(sku string) error
+	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
+	// signature that misses a parameter.
+	CheckAccountSAS(req *AzureSASRequest) error
+	CheckServiceSAS(req *AzureSASRequest) error
+	// SASKey returns the value of the key a signature is made with: the one
+	// named keyToSign, or key1.
+	SASKey(keys []AccountKey, keyToSign string) (string, error)
+	// CheckContainerResource, CheckQueueResource and CheckTableResource refuse the
+	// name of a container, queue or table that is created through ARM.
+	CheckContainerResource(name string) error
+	CheckQueueResource(name string) error
+	CheckTableResource(name string) error
+	// CheckManagementPolicy returns NotFound for an account without a
+	// management policy.
+	CheckManagementPolicy(account string) error
+	// CheckManagementPolicyName returns NotFound for any policy but "default".
+	CheckManagementPolicyName(account, name string) error
 }
+
+// AzureSASRequest holds the parameters that ListAccountSas and ListServiceSas
+// may require.
+type AzureSASRequest struct {
+	Services, ResourceTypes, Permission, Expiry string
+	// CanonicalizedResource and Identifier belong to a service SAS.
+	CanonicalizedResource, Identifier string
+}
+
+// AzureManagementPolicyKind is the AccountServiceSettings kind of an account's
+// management policy.
+const AzureManagementPolicyKind = "managementPolicies"
 
 // AzureTableACLKind is the AccountServiceSettings kind that holds a table's
 // stored access policies (a JSON []SignedIdentifier). The ARM table resource
@@ -116,6 +182,14 @@ func SplitAzureContainerKey(key string) (account, name string) {
 	}
 
 	return "", key
+}
+
+// AzureOwner is SplitAzureContainerKey with the name of the default account for a
+// bare key.
+func AzureOwner(key string) (account, name string) {
+	account, name = SplitAzureContainerKey(key)
+
+	return cmp.Or(account, AzureDefaultStorageAccount), name
 }
 
 const (

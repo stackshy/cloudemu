@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -31,7 +32,7 @@ func TestSDKVNetResourceGUID(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func TestSDKNSGResourceGUID(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgClient, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgClient, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestSDKPublicIPResourceGUID(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pipClient, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pipClient, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

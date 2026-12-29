@@ -18,7 +18,7 @@ func featureGroupJSON(g *driver.FeatureGroup) map[string]any {
 
 //nolint:dupl // REST shim; the decode/dispatch shape recurs across collections.
 func (h *Handler) serveFeatureGroups(w http.ResponseWriter, r *http.Request, p *vPath) {
-	if p.subRes == "features" {
+	if p.subRes == featuresColl {
 		h.serveFeatures(w, r, p)
 
 		return
@@ -207,7 +207,7 @@ func onlineStoreJSON(s *driver.FeatureOnlineStore) map[string]any {
 
 //nolint:dupl // REST shim; the decode/dispatch shape recurs across collections.
 func (h *Handler) serveFeatureOnlineStores(w http.ResponseWriter, r *http.Request, p *vPath) {
-	if p.subRes == "featureViews" {
+	if p.subRes == featureViewsColl {
 		h.serveFeatureViews(w, r, p)
 
 		return

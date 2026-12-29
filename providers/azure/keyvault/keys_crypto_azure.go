@@ -47,9 +47,6 @@ func (m *Mock) opKey(vault, name, version, op string) (*keyVersion, error) {
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	v := findKeyVersion(kd, version)
 	if v == nil {
 		return nil, errors.Newf(errors.NotFound, "version %q not found for key %q", version, name)

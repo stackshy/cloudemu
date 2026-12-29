@@ -79,6 +79,10 @@ func (c DockerCommand) ImageKinds() []string {
 	return []string{ImagePlain, ImageEngines}
 }
 
+// ServeArgs returns the arguments of a DockerCommand that runs serve with flags,
+// on both images.
+func ServeArgs(flags ...string) []string { return append([]string{serveVerb}, flags...) }
+
 // OneShot reports whether c replaces the image's entrypoint
 // (--entrypoint): a command that runs and exits, such as the documented chown
 // of a volume an older image wrote, not a server whose listeners answer.

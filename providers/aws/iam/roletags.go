@@ -11,10 +11,12 @@ func (m *Mock) TagRole(_ context.Context, roleName string, tags map[string]strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
+
+	rd := stored.Clone()
 
 	if rd.Tags == nil {
 		rd.Tags = make(map[string]string, len(tags))
@@ -24,6 +26,8 @@ func (m *Mock) TagRole(_ context.Context, roleName string, tags map[string]strin
 		rd.Tags[k] = v
 	}
 
+	m.roles.Set(roleName, rd)
+
 	return nil
 }
 
@@ -32,14 +36,18 @@ func (m *Mock) UntagRole(_ context.Context, roleName string, keys []string) erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
 
+	rd := stored.Clone()
+
 	for _, k := range keys {
 		delete(rd.Tags, k)
 	}
+
+	m.roles.Set(roleName, rd)
 
 	return nil
 }

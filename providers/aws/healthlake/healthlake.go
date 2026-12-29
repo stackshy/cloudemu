@@ -41,12 +41,18 @@ type Mock struct {
 	// second one. The HealthLake API reference documents no token lifetime, so
 	// it uses idempotency.DefaultTTL.
 	createTokens *idempotency.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new HealthLake mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		datastores:   memstore.New[driver.Datastore](),
+		writes:       writes,
+		datastores:   memstore.New[driver.Datastore](counted),
 		opts:         opts,
 		createTokens: idempotency.New(idempotency.DefaultTTL),
 	}

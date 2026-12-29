@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/signalr"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/signalr/driver"
 )
 
 // signalRDiscovery projects Azure SignalR Service resources
@@ -22,7 +23,7 @@ func (d signalRDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *signalr.SignalR) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.SignalR) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceSignalR,
 			Type:    resourcediscovery.TypeSignalR,
@@ -38,7 +39,7 @@ func (d signalRDiscovery) DiscoverResources(
 // signalRProps projects a signalR resource's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func signalRProps(s *signalr.SignalR) map[string]any {
+func signalRProps(s *driver.SignalR) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

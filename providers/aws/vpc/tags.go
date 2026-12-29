@@ -11,8 +11,8 @@ import (
 // UpdateResourceTags merges tags onto a VPC-family resource that has no
 // dedicated Update*Tags method: route tables, internet gateways, NAT
 // gateways, network ACLs, DHCP option sets, peering connections, managed
-// prefix lists, egress-only internet gateways, security-group rules, Elastic IP
-// allocations, VPC endpoints and VPC endpoint services. An unknown or missing id
+// prefix lists, egress-only internet gateways, security-group rules, network
+// interfaces, Elastic IP allocations, VPC endpoints and VPC endpoint services. An unknown or missing id
 // is NotFound; the wire layer maps it to the resource-specific code real EC2
 // defines for it (InvalidAllocationID.NotFound for eipalloc-,
 // InvalidVpcEndpointId.NotFound for vpce-, InvalidVpcEndpointServiceId.NotFound
@@ -131,7 +131,7 @@ func (m *Mock) mutateResourceTags(id string, transform func(map[string]string) m
 }
 
 // mutateAddressingTags is the mutateResourceTags continuation for Elastic IP
-// allocations (eipalloc-), VPC endpoint services (vpce-svc-) and VPC endpoints
+// allocations (eipalloc-), network interfaces (eni-), VPC endpoint services (vpce-svc-) and VPC endpoints
 // (vpce-). These are the same records AllocateAddress / CreateVpcEndpoint
 // TagSpecifications write, so tags added after creation show up on the
 // Describe calls. vpce-svc- is checked before vpce- because it shares the prefix.
@@ -144,6 +144,8 @@ func (m *Mock) mutateAddressingTags(id string, transform func(map[string]string)
 	switch {
 	case strings.HasPrefix(id, "eipalloc-"):
 		return m.eips.Update(id, func(v *eipData) *eipData { v.Tags = transform(v.Tags); return v })
+	case strings.HasPrefix(id, "eni-"):
+		return m.enis.Update(id, func(v *eniData) *eniData { v.Tags = transform(v.Tags); return v })
 	case strings.HasPrefix(id, "vpce-svc-"):
 		return m.endpointServices.Update(id, func(v *driver.EndpointService) *driver.EndpointService {
 			v.Tags = transform(v.Tags)

@@ -10,6 +10,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // crypto posts to a crypto operation and returns the decoded 200 body.
@@ -238,10 +241,10 @@ func TestResponsesNeverCarryKeyMaterial(t *testing.T) {
 
 	record(http.MethodGet, "/20180608/keys?compartmentId="+compartment+"&vaultId="+vault, nil)
 
-	snap, err := f.mock.Snapshot(t.Context(), false)
+	snap, err := snapshottest.Take(t.Context(), f.mock, snapshot.Options{})
 	require.NoError(t, err)
 
-	found := regexp.MustCompile(`"Material":"([^"]+)"`).FindAllStringSubmatch(string(snap), -1)
+	found := regexp.MustCompile(`"Material":"([^"]+)"`).FindAllStringSubmatch(string(snap.State), -1)
 	require.Len(t, found, 6)
 
 	for _, body := range bodies {

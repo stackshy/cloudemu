@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -111,7 +112,7 @@ func (h *Handler) releaseAddress(w http.ResponseWriter, r *http.Request) {
 		// released; real EC2 answers InvalidIPAddress.InUse. An unknown allocation
 		// id is InvalidAllocationID.NotFound, not the VPC code the generic mapper
 		// would emit.
-		writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "InvalidIPAddress.InUse")
+		writeErrWithNotFound(w, err, codeAllocationNotFound, "InvalidIPAddress.InUse")
 
 		return
 	}
@@ -208,15 +209,15 @@ func (h *Handler) describeAddressesAttribute(w http.ResponseWriter, r *http.Requ
 func addressFilterMatch(e *netdriver.ElasticIP, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case "allocation-id":
-		return containsString(f.Values, e.AllocationID), true
+		return ec2filter.Match(f.Values, e.AllocationID), true
 	case "public-ip":
-		return containsString(f.Values, e.PublicIP), true
+		return ec2filter.Match(f.Values, e.PublicIP), true
 	case "association-id":
-		return containsString(f.Values, e.AssociationID), true
+		return ec2filter.Match(f.Values, e.AssociationID), true
 	case "instance-id":
-		return containsString(f.Values, e.InstanceID), true
+		return ec2filter.Match(f.Values, e.InstanceID), true
 	case "domain":
-		return containsString(f.Values, domainVPC), true
+		return ec2filter.Match(f.Values, domainVPC), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, e.Tags)
 	}
@@ -278,8 +279,8 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	networkInterfaceID := r.Form.Get("NetworkInterfaceId")
 
 	if instanceID != "" && networkInterfaceID != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-			"You may specify an instance ID or a network interface ID, but not both")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination",
+			"You may specify an instance ID or a network interface ID, but not both"))
 
 		return
 	}
@@ -289,8 +290,7 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	if instanceID != "" && h.compute != nil {
 		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
 		if err != nil || len(insts) == 0 {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidInstanceID,
-				"instance "+instanceID+" not found")
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found"))
 
 			return
 		}
@@ -319,16 +319,16 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 // unknown allocation -> InvalidAllocationID.NotFound.
 func writeAssociateAddressErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "network interface") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkInterfaceID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidNetworkInterfaceID, cerrors.Message(err)))
 		return
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Resource.AlreadyAssociated", cerrors.Message(err)))
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeAllocationNotFound, "DependencyViolation")
 }
 
 // parseOptionalBool returns nil when the query field is absent and otherwise the

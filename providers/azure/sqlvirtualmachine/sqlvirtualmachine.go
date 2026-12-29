@@ -17,7 +17,6 @@ package sqlvirtualmachine
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"sort"
 	"strings"
@@ -25,15 +24,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-)
-
-// providerNamespace and resourceType are the canonical ARM provider namespace
-// and type segment, used when composing a record's fully-qualified id with the
-// casing real Azure emits.
-const (
-	providerNamespace = "Microsoft.SqlVirtualMachine"
-	resourceType      = "sqlVirtualMachines"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 )
 
 // Terminal provisioning state and documented property defaults. Real Azure
@@ -47,76 +41,30 @@ const (
 	defaultSQLManagement       = "Full"
 )
 
-// Properties holds the SQL-virtual-machine properties block. The scalar fields
-// real callers set (and read back) are modeled explicitly; the nested
-// configuration objects (storage, patching, backup, server configuration,
-// assessment, identity) round-trip verbatim as raw JSON so the full request
-// shape survives without hand-modeling every setting.
-type Properties struct {
-	VirtualMachineResourceID string `json:"virtualMachineResourceId,omitempty"`
-	SQLServerLicenseType     string `json:"sqlServerLicenseType,omitempty"`
-	SQLManagement            string `json:"sqlManagement,omitempty"`
-	SQLImageSku              string `json:"sqlImageSku,omitempty"`
-	SQLImageOffer            string `json:"sqlImageOffer,omitempty"`
-	OSType                   string `json:"osType,omitempty"`
-	LeastPrivilegeMode       string `json:"leastPrivilegeMode,omitempty"`
-	EnableAutomaticUpgrade   *bool  `json:"enableAutomaticUpgrade,omitempty"`
-	ProvisioningState        string `json:"provisioningState,omitempty"`
-
-	AutoBackupSettings                     json.RawMessage `json:"autoBackupSettings,omitempty"`
-	AutoPatchingSettings                   json.RawMessage `json:"autoPatchingSettings,omitempty"`
-	KeyVaultCredentialSettings             json.RawMessage `json:"keyVaultCredentialSettings,omitempty"`
-	StorageConfigurationSettings           json.RawMessage `json:"storageConfigurationSettings,omitempty"`
-	ServerConfigurationsManagementSettings json.RawMessage `json:"serverConfigurationsManagementSettings,omitempty"`
-	AssessmentSettings                     json.RawMessage `json:"assessmentSettings,omitempty"`
-	VirtualMachineIdentitySettings         json.RawMessage `json:"virtualMachineIdentitySettings,omitempty"`
-}
-
-// Record is a stored SQL virtual machine. Subscription, ResourceGroup and Name
-// preserve the caller's original casing for the response id.
-type Record struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Properties    Properties        `json:"properties"`
-}
-
-// ARMID returns the fully-qualified ARM resource id for the record.
-func (r *Record) ARMID() string {
-	return "/subscriptions/" + r.Subscription +
-		"/resourceGroups/" + r.ResourceGroup +
-		"/providers/" + providerNamespace +
-		"/" + resourceType +
-		"/" + r.Name
-}
-
-// Input carries the mutable fields of a create-or-update request. A PUT is a
-// full replace: every field on the stored record is taken from Input.
-type Input struct {
-	Location   string
-	Tags       map[string]string
-	Properties Properties
-}
-
 // Mock is the in-memory backend for SQL virtual machines.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
-	store *memstore.Store[Record]
+	store *memstore.Store[driver.Record]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty SQL-virtual-machine mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{store: memstore.New[Record]()}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, store: memstore.New[driver.Record](counted)}
 }
 
 // key is the case-insensitive store key for a record.
 func key(sub, rg, name string) string {
 	return strings.ToLower("/subscriptions/" + sub +
 		"/resourceGroups/" + rg +
-		"/providers/" + providerNamespace +
-		"/" + resourceType +
+		"/providers/" + driver.ProviderNamespace +
+		"/" + driver.ResourceType +
 		"/" + name)
 }
 
@@ -125,9 +73,11 @@ func key(sub, rg, name string) string {
 // provisioning state settles to Succeeded immediately, and the two documented
 // defaults are filled in when the caller omits them. It returns the stored
 // record and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input) (Record, bool, error) {
+//
+//cloudemu:operation arm
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Record, bool, error) {
 	if strings.TrimSpace(in.Properties.VirtualMachineResourceID) == "" {
-		return Record{}, false, cerrors.New(cerrors.InvalidArgument,
+		return driver.Record{}, false, cerrors.New(cerrors.InvalidArgument,
 			"sqlVirtualMachine requires properties.virtualMachineResourceId")
 	}
 
@@ -148,7 +98,7 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 
 	props.ProvisioningState = provisioningStateSucceeded
 
-	rec := Record{
+	rec := driver.Record{
 		Subscription:  sub,
 		ResourceGroup: rg,
 		Name:          name,
@@ -163,13 +113,13 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 }
 
 // Get returns the SQL virtual machine, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Record, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Record, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	rec, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Record{}, cerrors.Newf(cerrors.NotFound, "sqlVirtualMachine %q not found", name)
+		return driver.Record{}, cerrors.Newf(cerrors.NotFound, "sqlVirtualMachine %q not found", name)
 	}
 
 	return rec, nil
@@ -178,7 +128,9 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (Record, error) {
 // UpdateTags replaces the record's tag set wholesale (ARM PATCH UpdateTags is a
 // full replace, not a merge; a nil/empty map clears every tag) and leaves the
 // properties untouched. Updating a missing record is a NotFound error.
-func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[string]string) (Record, error) {
+//
+//cloudemu:operation arm
+func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[string]string) (driver.Record, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -186,7 +138,7 @@ func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[stri
 
 	rec, ok := m.store.Get(k)
 	if !ok {
-		return Record{}, cerrors.Newf(cerrors.NotFound, "sqlVirtualMachine %q not found", name)
+		return driver.Record{}, cerrors.Newf(cerrors.NotFound, "sqlVirtualMachine %q not found", name)
 	}
 
 	rec.Tags = maps.Clone(tags)
@@ -197,7 +149,11 @@ func (m *Mock) UpdateTags(_ context.Context, sub, rg, name string, tags map[stri
 
 // Delete removes the SQL virtual machine, reporting whether it existed. The
 // paired compute VM is a separate resource and is left untouched.
-func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
+//
+//cloudemu:operation arm
+func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.SqlVirtualMachine/sqlVirtualMachines", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -206,35 +162,35 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 
 // ListByResourceGroup returns every SQL virtual machine in the resource group,
 // sorted by name.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Record, error) {
-	return m.filter(func(r Record) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Record, error) {
+	return m.filter(func(r driver.Record) bool {
 		return strings.EqualFold(r.Subscription, sub) && strings.EqualFold(r.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every SQL virtual machine in the subscription,
 // sorted by name.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Record, error) {
-	return m.filter(func(r Record) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Record, error) {
+	return m.filter(func(r driver.Record) bool {
 		return strings.EqualFold(r.Subscription, sub)
 	}), nil
 }
 
 // DiscoverSQLVirtualMachines returns every stored record, for the inventory walk.
-func (m *Mock) DiscoverSQLVirtualMachines(_ context.Context) ([]Record, error) {
-	return m.filter(func(Record) bool { return true }), nil
+func (m *Mock) DiscoverSQLVirtualMachines(_ context.Context) ([]driver.Record, error) {
+	return m.filter(func(driver.Record) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every record under sub/rg, so a resource-group
+// Purge deletes every record under sub/rg, so a resource-group
 // delete cascades into its SQL virtual machines.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	all := m.store.All()
 	for k := range all {
 		rec := all[k]
-		if strings.EqualFold(rec.Subscription, sub) && strings.EqualFold(rec.ResourceGroup, rg) {
+		if strings.EqualFold(rec.Subscription, in.Subscription) && strings.EqualFold(rec.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}
@@ -243,11 +199,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the records matching pred, sorted by name for a stable order.
-func (m *Mock) filter(pred func(Record) bool) []Record {
+func (m *Mock) filter(pred func(driver.Record) bool) []driver.Record {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Record
+	var out []driver.Record
 
 	all := m.store.All()
 	for k := range all {

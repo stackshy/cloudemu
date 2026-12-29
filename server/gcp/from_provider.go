@@ -70,7 +70,10 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		CloudAsset:        p.CloudAsset,
 		Filestore:         p.Filestore,
 		CloudBilling:      p.CloudBilling,
+		OAuth:             p.OAuth,
 		ServiceNetworking: p.ServiceNetworking,
+		ServiceUsage:      p.ServiceUsage,
+		Operations:        p.Operations,
 		ResourceIAM:       p.ResourceIAM,
 		ResourceManager:   p.ResourceManager,
 		ProjectID:         p.ProjectID,
@@ -82,16 +85,4 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 // NewFromProvider builds a GCP server from a fully-constructed provider.
 func NewFromProvider(p *gcpprovider.Provider) *server.Server {
 	return New(DriversFrom(p))
-}
-
-// DriversFromWithAlloyDB is like DriversFrom but leaves GKE out, so every
-// clusters path is AlloyDB's.
-//
-// Deprecated: DriversFrom mounts AlloyDB beside GKE.
-func DriversFromWithAlloyDB(p *gcpprovider.Provider) Drivers {
-	d := DriversFrom(p)
-	d.AlloyDB = p.AlloyDB
-	d.GKE = nil
-
-	return d
 }

@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -157,7 +158,10 @@ func (m *Mock) ListFirewallRules(_ context.Context, server string) ([]rdsdriver.
 }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, server, name string) error {
+func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/firewallRules", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -235,7 +239,10 @@ func (m *Mock) ListVNetRules(_ context.Context, server string) ([]rdsdriver.VNet
 }
 
 // DeleteVNetRule removes a virtual-network rule.
-func (m *Mock) DeleteVNetRule(_ context.Context, server, name string) error {
+func (m *Mock) DeleteVNetRule(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/virtualNetworkRules", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -251,7 +258,7 @@ func (m *Mock) DeleteVNetRule(_ context.Context, server, name string) error {
 // CreateElasticPool creates or replaces an elastic pool.
 //
 //nolint:gocritic // cfg matches the ElasticPools capability interface signature.
-func (m *Mock) CreateElasticPool(_ context.Context, cfg rdsdriver.ElasticPoolConfig) (*rdsdriver.ElasticPool, error) {
+func (m *Mock) CreateElasticPool(ctx context.Context, cfg rdsdriver.ElasticPoolConfig) (*rdsdriver.ElasticPool, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "elastic pool name is required")
 	}
@@ -284,7 +291,7 @@ func (m *Mock) CreateElasticPool(_ context.Context, cfg rdsdriver.ElasticPoolCon
 
 	m.elasticPools.Set(subKey(cfg.Server, cfg.Name), pool)
 
-	m.emitElasticPoolMetrics(cfg.Server, cfg.Name)
+	m.emitElasticPoolMetrics(ctx, cfg.Server, cfg.Name)
 
 	out := pool
 
@@ -294,7 +301,7 @@ func (m *Mock) CreateElasticPool(_ context.Context, cfg rdsdriver.ElasticPoolCon
 // emitElasticPoolMetrics pushes a representative datapoint set on the
 // Microsoft.Sql/servers/elasticpools namespace, matching the pool-scoped
 // metrics real Azure Monitor surfaces.
-func (m *Mock) emitElasticPoolMetrics(server, name string) {
+func (m *Mock) emitElasticPoolMetrics(ctx context.Context, server, name string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -304,11 +311,13 @@ func (m *Mock) emitElasticPoolMetrics(server, name string) {
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"resourceId": m.childARN(server, "elasticPools", name)}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: ns, MetricName: "cpu_percent", Value: 25, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "storage_percent", Value: 25, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "workers_percent", Value: 10, Unit: "Percent", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // GetElasticPool returns a single elastic pool.
@@ -357,7 +366,10 @@ func (m *Mock) ListElasticPools(_ context.Context, server string) ([]rdsdriver.E
 // the legacy Instance store (the RDS-shaped portable API), so a pool created
 // and populated purely over the wire is protected the same as one populated
 // via the portable API.
-func (m *Mock) DeleteElasticPool(_ context.Context, server, name string) error {
+func (m *Mock) DeleteElasticPool(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/elasticPools", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -522,7 +534,10 @@ func (m *Mock) ListFailoverGroups(_ context.Context, server string) ([]rdsdriver
 }
 
 // DeleteFailoverGroup removes a failover group.
-func (m *Mock) DeleteFailoverGroup(_ context.Context, server, name string) error {
+func (m *Mock) DeleteFailoverGroup(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/failoverGroups", server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -678,7 +693,11 @@ func (m *Mock) ListAADAdmins(_ context.Context, server string) ([]rdsdriver.AADA
 }
 
 // DeleteAADAdmin removes the server's Azure AD administrator.
-func (m *Mock) DeleteAADAdmin(_ context.Context, server, _ string) error {
+func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/administrators",
+		server, "ActiveDirectory")
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -687,4 +706,14 @@ func (m *Mock) DeleteAADAdmin(_ context.Context, server, _ string) error {
 	}
 
 	return nil
+}
+
+// GetVulnerabilityAssessment returns the setting of a server. It is Disabled:
+// turning it on is not modeled.
+func (m *Mock) GetVulnerabilityAssessment(_ context.Context, server string) (*rdsdriver.VulnerabilityAssessment, error) {
+	if !m.clusters.Has(server) {
+		return nil, cerrors.New(cerrors.NotFound, "server "+server+" not found")
+	}
+
+	return &rdsdriver.VulnerabilityAssessment{Server: server, State: "Disabled"}, nil
 }

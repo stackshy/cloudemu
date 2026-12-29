@@ -6,6 +6,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
@@ -19,7 +20,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 
 	as, ok := h.db.(ksdriver.AutoScaling)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "auto scaling not supported")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "auto scaling not supported"))
 		return true
 	}
 

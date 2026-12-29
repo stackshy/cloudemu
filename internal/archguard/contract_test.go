@@ -17,18 +17,23 @@ var (
 	guardMention = regexp.MustCompile(`TestGuard[A-Za-z0-9]+`)
 )
 
-// rulesSection is the heading of the list of rules this pull request
-// enforces, each with the guards that enforce it.
-const rulesSection = "## Rules this PR enforces"
+// rulesSection is the heading of the list of rules, each with the guards that
+// enforce it.
+const rulesSection = "## The rules"
+
+// architectureDoc explains the architecture. It leads a reader to
+// servetest.RulesDoc.
+const architectureDoc = "docs/architecture.md"
 
 // TestGuardDocsNameEveryGuard keeps the "Rules and guards" table of
-// docs/architecture.md equal to the guards in the code: every TestGuard<Name>
-// of the root module and contrib/terraform has one row naming its file, every
-// row has a guard, and the rows are sorted. Every guard the "Rules this PR
-// enforces" list names exists. AGENTS.md must link the document, and every
-// allow line of a ratchet file must give its reason.
+// internal/archguard/RULES.md equal to the guards in the code: every
+// TestGuard<Name> of the root module and contrib/terraform has one row naming
+// its file, every row has a guard, and the rows are sorted. Every guard the
+// list of rules names exists. AGENTS.md must link docs/architecture.md, which
+// must link the rules, and every allow line of a ratchet file must give its
+// reason.
 func TestGuardDocsNameEveryGuard(t *testing.T) {
-	rows, err := servetest.ArchitectureTable("Rules and guards", "Guard", "Rule", "File", "Added by")
+	rows, err := servetest.RulesTable("Rules and guards", "Guard", "Rule", "File", "Added by")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +61,7 @@ func TestGuardDocsNameEveryGuard(t *testing.T) {
 	for name, file := range inCode {
 		switch docFile, ok := inDocs[name]; {
 		case !ok:
-			t.Errorf("%s (%s) has no row in the guard table of %s", name, file, servetest.ArchitectureDoc)
+			t.Errorf("%s (%s) has no row in the guard table of %s", name, file, servetest.RulesDoc)
 		case docFile != file:
 			t.Errorf("guard table says %s lives in %s; it is in %s", name, docFile, file)
 		}
@@ -68,30 +73,32 @@ func TestGuardDocsNameEveryGuard(t *testing.T) {
 		}
 	}
 
-	doc, err := os.ReadFile(filepath.Join(repo(t).root, servetest.ArchitectureDoc))
+	doc, err := os.ReadFile(filepath.Join(repo(t).root, servetest.RulesDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	rules, ok := markdownSection(string(doc), rulesSection)
 	if !ok {
-		t.Fatalf("%s has no %q section", servetest.ArchitectureDoc, rulesSection)
+		t.Fatalf("%s has no %q section", servetest.RulesDoc, rulesSection)
 	}
 
 	for _, name := range guardMention.FindAllString(rules, -1) {
 		if _, ok := inCode[name]; !ok {
-			t.Errorf("%s: %q names %s, but no test has that name: a rule is enforced only by a guard that exists "+
-				"(move it to Planned guards until it lands)", servetest.ArchitectureDoc, rulesSection, name)
+			t.Errorf("%s: %q names %s, but no test has that name: a rule is enforced only by a guard that exists",
+				servetest.RulesDoc, rulesSection, name)
 		}
 	}
 
-	agents, err := os.ReadFile(filepath.Join(repo(t).root, "AGENTS.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	for file, link := range map[string]string{"AGENTS.md": architectureDoc, architectureDoc: "../" + servetest.RulesDoc} {
+		text, err := os.ReadFile(filepath.Join(repo(t).root, file))
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if !strings.Contains(string(agents), "]("+servetest.ArchitectureDoc) {
-		t.Errorf("AGENTS.md must link %s", servetest.ArchitectureDoc)
+		if !strings.Contains(string(text), "]("+link) {
+			t.Errorf("%s must link %s", file, link)
+		}
 	}
 
 	for _, file := range ratchetFiles(t) {

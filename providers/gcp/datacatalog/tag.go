@@ -2,6 +2,7 @@ package datacatalog
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -37,9 +38,9 @@ func (m *Mock) CreateTag(_ context.Context, cfg *dcdriver.TagConfig) (*dcdriver.
 		ID:       newTagID(),
 		Template: cfg.Template,
 		Column:   cfg.Column,
-		Fields:   cloneTagFields(cfg.Fields),
+		Fields:   maps.Clone(cfg.Fields),
 	}
-	m.tags.Set(tagName(tag.Project, tag.Location, tag.EntryGroup, tag.Entry, tag.ID), tag)
+	m.tags.Set(tagName(tag.Project, tag.Location, tag.EntryGroup, tag.Entry, tag.ID), tag.Clone())
 
 	out := resolveTag(&tag, &tt)
 
@@ -92,10 +93,10 @@ func (m *Mock) PatchTag(_ context.Context, cfg *dcdriver.TagConfig, mask []strin
 			return nil, err
 		}
 
-		tag.Fields = cloneTagFields(cfg.Fields)
+		tag.Fields = maps.Clone(cfg.Fields)
 	}
 
-	m.tags.Set(key, tag)
+	m.tags.Set(key, tag.Clone())
 
 	out := resolveTag(&tag, &tt)
 
@@ -228,7 +229,7 @@ func checkEnumValue(name string, v *dcdriver.TagFieldValue, def *dcdriver.TagTem
 // resolveTag returns a clone of t with output-only fields (templateDisplayName
 // and each field's displayName/order) populated from the template tt.
 func resolveTag(t *dcdriver.Tag, tt *dcdriver.TagTemplate) dcdriver.Tag {
-	out := cloneTag(t)
+	out := t.Clone()
 	out.TemplateDisplayName = tt.DisplayName
 
 	for name, v := range out.Fields {

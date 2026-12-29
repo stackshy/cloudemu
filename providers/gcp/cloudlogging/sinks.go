@@ -421,7 +421,7 @@ func (m *Mock) sinkAccepts(s *driver.LogSink, r *record) bool {
 }
 
 // matches evaluates a stored filter, parsing each text once. An unparseable
-// one (restored from an old snapshot) matches nothing.
+// one matches nothing.
 func (m *Mock) matches(filter string, r *record) bool {
 	cached, ok := m.filters.Load(filter)
 	if !ok {

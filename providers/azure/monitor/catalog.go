@@ -1,14 +1,13 @@
 package monitor
 
-import "strings"
+import (
+	"context"
+	"strings"
 
-// MetricDefinition is one platform metric Azure Monitor defines for a resource
-// type, as Metric Definitions - List reports it whether or not data exists.
-type MetricDefinition struct {
-	Name               string
-	Unit               string
-	PrimaryAggregation string
-}
+	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+)
+
+var _ driver.MetricDefinitionLister = (*Mock)(nil)
 
 // Units and aggregations used by the catalog.
 const (
@@ -25,60 +24,60 @@ const (
 	metricAvailability = "Availability"
 )
 
-func metricCatalog() map[string][]MetricDefinition {
-	return map[string][]MetricDefinition{
+func metricCatalog() map[string][]driver.MetricDefinition {
+	return map[string][]driver.MetricDefinition{
 		"microsoft.compute/virtualmachines": {
-			{"Percentage CPU", unitPercent, aggAverage},
-			{"Network In Total", unitBytes, aggTotal},
-			{"Network Out Total", unitBytes, aggTotal},
-			{"Disk Read Bytes", unitBytes, aggTotal},
-			{"Disk Write Bytes", unitBytes, aggTotal},
-			{"Disk Read Operations/Sec", unitCountPerSecond, aggAverage},
-			{"Disk Write Operations/Sec", unitCountPerSecond, aggAverage},
-			{"Available Memory Bytes", unitBytes, aggAverage},
-			{"Available Memory Percentage", unitPercent, aggAverage},
+			{Name: "Percentage CPU", Unit: unitPercent, PrimaryAggregation: aggAverage},
+			{Name: "Network In Total", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "Network Out Total", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "Disk Read Bytes", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "Disk Write Bytes", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "Disk Read Operations/Sec", Unit: unitCountPerSecond, PrimaryAggregation: aggAverage},
+			{Name: "Disk Write Operations/Sec", Unit: unitCountPerSecond, PrimaryAggregation: aggAverage},
+			{Name: "Available Memory Bytes", Unit: unitBytes, PrimaryAggregation: aggAverage},
+			{Name: "Available Memory Percentage", Unit: unitPercent, PrimaryAggregation: aggAverage},
 		},
 		"microsoft.cache/redis": {
-			{"connectedclients", unitCount, aggMaximum},
-			{"totalcommandsprocessed", unitCount, aggTotal},
-			{"cachehits", unitCount, aggTotal},
-			{"cachemisses", unitCount, aggTotal},
-			{"getcommands", unitCount, aggTotal},
-			{"setcommands", unitCount, aggTotal},
-			{"evictedkeys", unitCount, aggTotal},
-			{"expiredkeys", unitCount, aggTotal},
-			{"totalkeys", unitCount, aggMaximum},
-			{"usedmemory", unitBytes, aggMaximum},
-			{"usedmemorypercentage", unitPercent, aggMaximum},
-			{"usedmemoryRss", unitBytes, aggMaximum},
-			{"serverLoad", unitPercent, aggMaximum},
-			{"percentProcessorTime", unitPercent, aggMaximum},
-			{"cacheRead", unitBytesPerSecond, aggMaximum},
-			{"cacheWrite", unitBytesPerSecond, aggMaximum},
-			{"errors", unitCount, aggMaximum},
+			{Name: "connectedclients", Unit: unitCount, PrimaryAggregation: aggMaximum},
+			{Name: "totalcommandsprocessed", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "cachehits", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "cachemisses", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "getcommands", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "setcommands", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "evictedkeys", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "expiredkeys", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "totalkeys", Unit: unitCount, PrimaryAggregation: aggMaximum},
+			{Name: "usedmemory", Unit: unitBytes, PrimaryAggregation: aggMaximum},
+			{Name: "usedmemorypercentage", Unit: unitPercent, PrimaryAggregation: aggMaximum},
+			{Name: "usedmemoryRss", Unit: unitBytes, PrimaryAggregation: aggMaximum},
+			{Name: "serverLoad", Unit: unitPercent, PrimaryAggregation: aggMaximum},
+			{Name: "percentProcessorTime", Unit: unitPercent, PrimaryAggregation: aggMaximum},
+			{Name: "cacheRead", Unit: unitBytesPerSecond, PrimaryAggregation: aggMaximum},
+			{Name: "cacheWrite", Unit: unitBytesPerSecond, PrimaryAggregation: aggMaximum},
+			{Name: "errors", Unit: unitCount, PrimaryAggregation: aggMaximum},
 		},
 		"microsoft.storage/storageaccounts": {
-			{"UsedCapacity", unitBytes, aggAverage},
-			{"Transactions", unitCount, aggTotal},
-			{"Ingress", unitBytes, aggTotal},
-			{"Egress", unitBytes, aggTotal},
-			{"SuccessServerLatency", unitMilliSeconds, aggAverage},
-			{"SuccessE2ELatency", unitMilliSeconds, aggAverage},
-			{metricAvailability, unitPercent, aggAverage},
+			{Name: "UsedCapacity", Unit: unitBytes, PrimaryAggregation: aggAverage},
+			{Name: "Transactions", Unit: unitCount, PrimaryAggregation: aggTotal},
+			{Name: "Ingress", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "Egress", Unit: unitBytes, PrimaryAggregation: aggTotal},
+			{Name: "SuccessServerLatency", Unit: unitMilliSeconds, PrimaryAggregation: aggAverage},
+			{Name: "SuccessE2ELatency", Unit: unitMilliSeconds, PrimaryAggregation: aggAverage},
+			{Name: metricAvailability, Unit: unitPercent, PrimaryAggregation: aggAverage},
 		},
 		"microsoft.keyvault/vaults": {
-			{"ServiceApiHit", unitCount, aggCount},
-			{"ServiceApiLatency", unitMilliSeconds, aggAverage},
-			{"ServiceApiResult", unitCount, aggCount},
-			{metricAvailability, unitPercent, aggAverage},
-			{"SaturationShoebox", unitPercent, aggAverage},
+			{Name: "ServiceApiHit", Unit: unitCount, PrimaryAggregation: aggCount},
+			{Name: "ServiceApiLatency", Unit: unitMilliSeconds, PrimaryAggregation: aggAverage},
+			{Name: "ServiceApiResult", Unit: unitCount, PrimaryAggregation: aggCount},
+			{Name: metricAvailability, Unit: unitPercent, PrimaryAggregation: aggAverage},
+			{Name: "SaturationShoebox", Unit: unitPercent, PrimaryAggregation: aggAverage},
 		},
 	}
 }
 
-// MetricCatalog returns the platform metrics defined for a metric namespace
-// (a resource type such as Microsoft.Cache/redis), or nil for one it does not
-// catalog.
-func MetricCatalog(namespace string) []MetricDefinition {
-	return metricCatalog()[strings.ToLower(namespace)]
+// ListMetricDefinitions returns the platform metrics defined for a metric
+// namespace (a resource type such as Microsoft.Cache/redis), or none for one the
+// catalog does not have.
+func (*Mock) ListMetricDefinitions(_ context.Context, namespace string) ([]driver.MetricDefinition, error) {
+	return metricCatalog()[strings.ToLower(namespace)], nil
 }

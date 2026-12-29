@@ -11,7 +11,7 @@
 // example POST /v1/domain?domain=my-domain (CreateDomain),
 // GET /v1/repository?domain=d&repository=r (DescribeRepository),
 // POST /v1/repositories (ListRepositories). There is no X-Amz-Target header.
-// Matches claims exactly the paths in the route table, and the shared /v1/tag,
+// The route claims exactly the paths in the route table, and the shared /v1/tag,
 // /v1/tags and /v1/untag paths only when their ?resourceArn= query names a
 // CodeArtifact (:codeartifact:) ARN, so it runs before the S3 catch-all and never
 // shadows a sibling service's tag operations. (CodeArtifact's /v1/tags carries no
@@ -24,9 +24,13 @@
 package codeartifact
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
@@ -80,9 +84,20 @@ func New(d driver.CodeArtifact) *Handler {
 	return h
 }
 
-// Matches claims the CodeArtifact route table. The shared tag paths are claimed
-// only when ?resourceArn= names a CodeArtifact ARN; anything else falls through.
-func (h *Handler) Matches(r *http.Request) bool {
+// Routes declares the CodeArtifact REST API, one route per operation path.
+func (h *Handler) Routes() []server.Route {
+	paths := slices.Sorted(maps.Keys(h.paths))
+	routes := make([]server.Route, 0, len(paths))
+
+	for _, p := range paths {
+		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: p}, Owns: h.claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) || !h.paths[r.URL.Path] {
 		return false
 	}
@@ -147,4 +162,4 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "codeartifact" }
+func (*Handler) IAMService() string { return SigningName }
