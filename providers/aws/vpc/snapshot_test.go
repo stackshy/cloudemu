@@ -109,6 +109,32 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+// TestRestoreFillsEndpointType: older versions stored an endpoint without a type.
+func TestRestoreFillsEndpointType(t *testing.T) {
+	src := newTestMock()
+
+	ep, err := src.CreateVPCEndpoint(t.Context(), driver.VPCEndpointConfig{
+		VPCID: createTestVPC(src).ID, ServiceName: "com.amazonaws.us-east-1.s3",
+	})
+	requireNoError(t, err)
+
+	seg, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
+	requireNoError(t, err)
+
+	old := bytes.Replace(seg.State, []byte(`"EndpointType":"Gateway"`), []byte(`"EndpointType":""`), 1)
+	if bytes.Equal(old, seg.State) {
+		t.Fatal("the snapshot holds no endpoint type to clear")
+	}
+
+	seg.State = old
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(t.Context(), seg))
+
+	got, err := dst.DescribeVPCEndpoints(t.Context(), []string{ep.ID})
+	requireNoError(t, err)
+	assertEqual(t, "Gateway", got[0].EndpointType)
+}
+
 // TestSnapshotEmpty confirms a fresh mock snapshots and restores without error
 // (all stores empty), the degenerate round-trip persist relies on.
 func TestSnapshotEmpty(t *testing.T) {

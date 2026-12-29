@@ -268,9 +268,22 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		return err
 	}
 
+	m.fillEndpointTypes()
 	m.restoreScalarState(&snap)
 
 	return nil
+}
+
+// fillEndpointTypes gives an endpoint the default type when its snapshot, made by
+// an older version, has none.
+func (m *Mock) fillEndpointTypes() {
+	for _, id := range m.endpoints.Keys() {
+		m.endpoints.Update(id, func(ep *driver.VPCEndpoint) *driver.VPCEndpoint {
+			ep.EndpointType = orDefaultStr(ep.EndpointType, vpcEndpointTypeGateway)
+
+			return ep
+		})
+	}
 }
 
 // clearDefaultVPCSeed empties exactly the stores seedDefaultVPC populates on a

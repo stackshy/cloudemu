@@ -26,6 +26,8 @@ func TestRefusalOrder(t *testing.T) {
 		{"DescribeAnomalyDetectors", `{"AnomalyDetectorTypes":["x"],"MaxResults":0,"NextToken":"!"}`, `{"__type":"InvalidParameterValueException","message":"The value x for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH."}`},
 		{"DescribeAnomalyDetectors", `{"MaxResults":0,"NextToken":"!"}`, `{"__type":"InvalidParameterValueException","message":"The value 0 for parameter MaxResults is not valid. It must be between 1 and 100."}`},
 		{"DescribeAnomalyDetectors", `{"MaxResults":101}`, `{"__type":"InvalidParameterValueException","message":"The value 101 for parameter MaxResults is not valid. It must be between 1 and 100."}`},
+		{"PutAnomalyDetector", `{"MetricMathAnomalyDetector":{"MetricDataQueries":[]},"Configuration":{"MetricTimezone":"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"}}`, `{"__type":"MissingRequiredParameterException","message":"The parameter MetricDataQueries is required."}`},
+		{"DeleteAnomalyDetector", `{"MetricMathAnomalyDetector":{}}`, `{"__type":"MissingRequiredParameterException","message":"The parameter MetricDataQueries is required."}`},
 		{"GetMetricWidgetImage", `{"OutputFormat":"gif"}`, `{"__type":"MissingRequiredParameterException","message":"The parameter MetricWidget is required."}`},
 		{"GetMetricWidgetImage", `{"MetricWidget":"{","OutputFormat":"image/png"}`, `{"__type":"InvalidParameterValueException","message":"Invalid OutputFormat 'image/png'. Only PNG images are supported."}`},
 		{"GetMetricWidgetImage", `{"MetricWidget":"{\"metrics\":[[\"N\"]],\"width\":0,\"start\":\"x\",\"period\":7}"}`, `{"__type":"InvalidParameterValueException","message":"The width 0 is not valid. Valid values are 1-2000."}`},

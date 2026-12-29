@@ -185,10 +185,8 @@ func resolveDetector(in *anomalyDetectorInput) (mondriver.AnomalyDetector, error
 		return mondriver.AnomalyDetector{}, newWireError(errMissingParameter,
 			"You must specify either SingleMetricAnomalyDetector or MetricMathAnomalyDetector.")
 	case in.MetricMathAnomalyDetector != nil:
-		queries := toDriverQueries(in.MetricMathAnomalyDetector.MetricDataQueries)
-		if len(queries) == 0 {
-			return mondriver.AnomalyDetector{}, newWireError(errMissingParameter, "The parameter MetricDataQueries is required.")
-		}
+		// Never nil, so the provider sees the math form without its queries.
+		queries := append([]mondriver.MetricDataQuery{}, toDriverQueries(in.MetricMathAnomalyDetector.MetricDataQueries)...)
 
 		return mondriver.AnomalyDetector{Metrics: queries}, nil
 	}
