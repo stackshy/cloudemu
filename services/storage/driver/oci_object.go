@@ -5,6 +5,10 @@ import "context"
 // OCIObjects are objects with the headers, tiers and preconditions of OCI.
 type OCIObjects interface {
 	PutObjectWith(ctx context.Context, bucket, key string, data []byte, opts OCIPutOptions) (*OCIObjectDetails, error)
+	// GetObjectIf and HeadObjectIf read the version versionID, or the current one
+	// when it is empty.
+	GetObjectIf(ctx context.Context, bucket, key, versionID string, cond OCIReadConditions) (*OCIObjectRead, error)
+	HeadObjectIf(ctx context.Context, bucket, key, versionID string, cond OCIReadConditions) (*OCIObjectRead, error)
 	ObjectDetailsOf(ctx context.Context, bucket, key string) (*OCIObjectDetails, error)
 	ListObjectDetails(
 		ctx context.Context, bucket string, opts ListOptions,

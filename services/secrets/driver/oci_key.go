@@ -1,10 +1,6 @@
 package driver
 
-import (
-	"context"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
+import "context"
 
 // OCIKeyShape is the algorithm and size of an OCI master encryption key.
 type OCIKeyShape struct {
@@ -74,8 +70,7 @@ type OCIKeys interface {
 	ScheduleKeyDeletion(ctx context.Context, id, at, ifMatch string) (*OCIKeyInfo, error)
 	CancelKeyDeletion(ctx context.Context, id, ifMatch string) (*OCIKeyInfo, error)
 	ChangeKeyCompartment(ctx context.Context, id, compartmentID, ifMatch string) (etag string, err error)
-	// KeyVaultID returns the vault that holds a key. The wire layer uses it to
-	// check that a request came in on that vault's own host.
+	// KeyVaultID returns the vault that holds a key.
 	KeyVaultID(ctx context.Context, id string) (vaultID string, found bool)
 
 	// CreateKeyVersion rotates a key: the new version becomes its current one.
@@ -84,14 +79,4 @@ type OCIKeys interface {
 	ListKeyVersions(ctx context.Context, keyID string) ([]OCIKeyVersionInfo, error)
 	ScheduleKeyVersionDeletion(ctx context.Context, keyID, versionID, at, ifMatch string) (*OCIKeyVersionInfo, error)
 	CancelKeyVersionDeletion(ctx context.Context, keyID, versionID, ifMatch string) (*OCIKeyVersionInfo, error)
-}
-
-// CheckOCIKeyVault refuses a key of keyVault on the crypto endpoint of
-// endpointVault, which is empty for an endpoint that belongs to no vault.
-func CheckOCIKeyVault(keyID, keyVault, endpointVault string) error {
-	if endpointVault == "" || endpointVault != keyVault {
-		return cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID)
-	}
-
-	return nil
 }
