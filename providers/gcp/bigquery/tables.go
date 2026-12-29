@@ -61,6 +61,35 @@ func defaultModes(fields []driver.Field) {
 	}
 }
 
+func checkRemovedFields(oldSchema []driver.Field, newByName map[string]driver.Field) error {
+	for _, oldField := range oldSchema {
+		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "removing column %q is not allowed", oldField.Name)
+		}
+	}
+
+	return nil
+}
+
+func validateModeAndNested(oldField, newField driver.Field) error {
+	oldMode := canonicalFieldMode(oldField.Mode)
+	newMode := canonicalFieldMode(newField.Mode)
+
+	if oldMode != newMode && !(oldMode == fieldModeRequired && newMode == fieldModeNullable) {
+		return cerrors.Newf(
+			cerrors.InvalidArgument,
+			"changing the mode of column %q from %q to %q is not allowed",
+			newField.Name, oldMode, newMode,
+		)
+	}
+
+	if len(oldField.Fields) > 0 || len(newField.Fields) > 0 {
+		return validateSchemaChange(oldField.Fields, newField.Fields)
+	}
+
+	return nil
+}
+
 // GetTable returns the table, or NotFound.
 func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (*driver.Table, error) {
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
@@ -314,10 +343,8 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 		newByName[strings.ToLower(field.Name)] = field
 	}
 
-	for _, oldField := range oldSchema {
-		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
-			return cerrors.Newf(cerrors.InvalidArgument, "removing column %q is not allowed", oldField.Name)
-		}
+	if err := checkRemovedFields(oldSchema, newByName); err != nil {
+		return err
 	}
 
 	oldByName := make(map[string]driver.Field, len(oldSchema))
@@ -339,16 +366,8 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
 		}
 
-		oldMode := canonicalFieldMode(oldField.Mode)
-		newMode := canonicalFieldMode(newField.Mode)
-		if oldMode != newMode && !(oldMode == fieldModeRequired && newMode == fieldModeNullable) {
-			return cerrors.Newf(cerrors.InvalidArgument, "changing the mode of column %q from %q to %q is not allowed", newField.Name, oldMode, newMode)
-		}
-
-		if len(oldField.Fields) > 0 || len(newField.Fields) > 0 {
-			if err := validateSchemaChange(oldField.Fields, newField.Fields); err != nil {
-				return err
-			}
+		if err := validateModeAndNested(oldField, newField); err != nil {
+			return err
 		}
 	}
 
