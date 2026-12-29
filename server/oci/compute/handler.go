@@ -47,7 +47,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -101,13 +100,13 @@ const maxPathSegments = 5
 // configurations and pools. *providers/oci/compute.Mock satisfies it; any
 // driver that does not is served 501 for every path this handler claims.
 type Extras interface {
+	computedriver.OCICompute
+
 	Scope(id string) scope.Scope
-	ChangeCompartment(ctx context.Context, id, compartmentID string) error
 	Created(id string) string
 	SetTags(id string, tags map[string]string) error
 
 	InstanceDetails(id string) (computedriver.OCIInstanceDetails, bool)
-	SetInstanceDetails(id string, d computedriver.OCIInstanceDetails) error
 	SoftStopInstance(ctx context.Context, id string) error
 	SoftResetInstance(ctx context.Context, id string) error
 	TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error
@@ -175,9 +174,6 @@ type Extras interface {
 	) (*computedriver.OCIVNICAttachment, error)
 	DetachVNIC(ctx context.Context, attachmentID string) error
 
-	CreateInstanceConfiguration(
-		ctx context.Context, displayName string, launch computedriver.OCILaunchSpec, tags map[string]string,
-	) (*computedriver.OCIInstanceConfiguration, error)
 	GetInstanceConfiguration(ctx context.Context, id string) (*computedriver.OCIInstanceConfiguration, error)
 	ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]computedriver.OCIInstanceConfiguration, error)
 	UpdateInstanceConfiguration(
@@ -394,19 +390,9 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, coll
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
+	resourceType := strings.ToLower(strings.TrimSuffix(collection, "s"))
 
-	// The OCID must name a resource of the collection in the path, so a
-	// volume cannot be moved through /instances.
-	if h.extras.Created(id) == "" || idgen.OCIDType(id) != strings.ToLower(strings.TrimSuffix(collection, "s")) {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "resource "+id+" not found"))
-		return
-	}
-
-	if err := h.extras.ChangeCompartment(r.Context(), id, req.CompartmentID); err != nil {
+	if err := h.extras.MoveOCIResource(r.Context(), resourceType, id, req.CompartmentID); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}

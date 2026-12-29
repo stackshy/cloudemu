@@ -59,6 +59,12 @@ OCIAPIKeys is an optional capability: the API signing keys of OCI users.
 - `SigningKey`: SigningKey returns the public key of the active API key keyID names.
 - `UploadAPIKey`: UploadAPIKey adds the PEM public key keyPEM to user userID.
 
+### OCICompartmentFinder
+
+OCICompartmentFinder lists compartments the way ListCompartments of the OCI
+
+- `FindCompartments`: FindCompartments returns the compartments filter selects. An unknown
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

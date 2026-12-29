@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -30,6 +31,10 @@ type lpgData struct {
 func (m *Mock) CreateLocalPeeringGateway(
 	ctx context.Context, vcnID string, tags map[string]string,
 ) (*driver.OCILocalPeeringGateway, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -96,6 +101,10 @@ func (m *Mock) DescribeLocalPeeringGateways(_ context.Context, ids []string) ([]
 // action does. Both ends move to PEERED and the connection between their VCNs
 // becomes the portable projection of the pair.
 func (m *Mock) ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error {
+	if err := ocierr.Required("peerId", peerID); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

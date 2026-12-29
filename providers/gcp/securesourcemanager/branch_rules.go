@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
@@ -108,7 +109,7 @@ func (m *Mock) CreateBranchRule(_ context.Context, cfg *ssmdriver.Config) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "branchRuleId is required")
+		return nil, nil, gcperr.MissingID(branchRulesColl)
 	}
 
 	fields := maps.Clone(cfg.Fields)

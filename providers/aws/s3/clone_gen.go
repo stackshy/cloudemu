@@ -51,6 +51,7 @@ func (x *s3Version) Clone() *s3Version {
 
 	c := *x
 	c.metadata = maps.Clone(c.metadata)
+	c.tags = maps.Clone(c.tags)
 
 	return &c
 }

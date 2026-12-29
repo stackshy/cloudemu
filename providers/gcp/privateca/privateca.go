@@ -16,6 +16,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -125,7 +126,7 @@ func (m *Mock) create(
 	seed func(r *pcadriver.Resource) error,
 ) (*pcadriver.Resource, *pcadriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {

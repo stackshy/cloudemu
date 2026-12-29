@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -100,6 +101,14 @@ func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
 //
 //nolint:gocritic // BucketSpec is a request shape, passed by value like the driver's own config structs.
 func (m *Mock) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	return m.createBucket(ctx, &spec)
+}
+
+func (m *Mock) createBucket(ctx context.Context, spec *driver.OCIBucketSpec) (*driver.OCIBucket, error) {
 	if err := validateBucketName(spec.Name); err != nil {
 		return nil, err
 	}
@@ -148,8 +157,7 @@ func (m *Mock) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) 
 	return projectBucket(bkt), nil
 }
 
-//nolint:gocritic // mirrors CreateBucketWith's by-value spec.
-func validateSpec(spec driver.OCIBucketSpec) error {
+func validateSpec(spec *driver.OCIBucketSpec) error {
 	if spec.PublicAccessType != "" && !validPublicAccess(spec.PublicAccessType) {
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported publicAccessType %q", spec.PublicAccessType)
 	}
@@ -186,6 +194,11 @@ func (m *Mock) BucketDetails(_ context.Context, name string) (*driver.OCIBucket,
 //
 //nolint:gocritic // BucketUpdate is a request shape, passed by value like BucketSpec.
 func (m *Mock) UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error) {
+	if upd.Namespace != "" && upd.Namespace != m.namespace {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			"moving a bucket to another namespace is not emulated; namespace must be "+m.namespace)
+	}
+
 	if err := validateUpdate(upd); err != nil {
 		return nil, err
 	}

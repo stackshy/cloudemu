@@ -10,6 +10,12 @@ import (
 // which PatchServiceAccount bumps and the service account etag derives from.
 const GCPRevisionTag = "cloudemu.rev"
 
+// The service account tags that hold its displayName and description.
+const (
+	GCPDisplayNameTag = "displayName"
+	GCPDescriptionTag = "description"
+)
+
 // GCPSigningKeys is the lookup the auth gate makes before a request runs: the
 // keys that may have signed a service account's JWT. It is no call of the
 // user, so it is not intercepted.

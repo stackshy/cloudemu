@@ -1,9 +1,7 @@
 package loadbalancer
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -121,10 +119,6 @@ func (h *Handler) insertServiceAttachment(w http.ResponseWriter, r *http.Request
 	}
 
 	name, _ := body["name"].(string)
-	if err := validateRFC1035Name(name); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
 
 	for _, k := range serviceAttachmentOutputOnly {
 		delete(body, k)
@@ -170,54 +164,4 @@ func (h *Handler) patchServiceAttachment(w http.ResponseWriter, r *http.Request,
 	}
 
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
-}
-
-// attachmentRef splits a ".../regions/{r}/serviceAttachments/{n}" target into
-// its region and name.
-func attachmentRef(ref string) (region, name string, ok bool) {
-	i := strings.Index(ref, pscServiceAttachmentsSegment)
-	if i < 0 {
-		return "", "", false
-	}
-
-	name = ref[i+len(pscServiceAttachmentsSegment):]
-
-	const regionsMarker = "regions/"
-
-	j := strings.LastIndex(ref[:i], regionsMarker)
-	if j < 0 || name == "" || strings.Contains(name, "/") {
-		return "", "", false
-	}
-
-	return ref[j+len(regionsMarker) : i], name, true
-}
-
-// validateAttachmentTarget checks a PSC consumer rule's service-attachment
-// target: the rule must be regional, in the attachment's region, and the
-// attachment must exist — GCP refuses an endpoint for an attachment it cannot
-// find.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateAttachmentTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
-	store, ok := h.serviceAttachmentStore()
-	if !ok || !strings.Contains(target, pscServiceAttachmentsSegment) {
-		return nil
-	}
-
-	region, name, parsed := attachmentRef(target)
-	if !parsed || rp.Scope != gcprest.ScopeRegions || region != rp.ScopeName {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.target': '%s'. A service attachment target must be in the forwarding rule's region.",
-			target)
-	}
-
-	if _, err := store.GetGCPServiceAttachment(attachmentCtx(ctx, target), region, name); err != nil {
-		if cerrors.IsNotFound(err) {
-			return invalidRefErr("target", target, "serviceAttachment")
-		}
-
-		return err
-	}
-
-	return nil
 }

@@ -49,6 +49,12 @@ type GCPFunctions interface {
 	// ValidateGen1Function applies the rules of a 1st gen create to the runtime
 	// and the trigger, before any source is staged or fetched.
 	ValidateGen1Function(runtime string, trigger Gen1Trigger) error
+	// CheckGen1Name refuses the full name of a 2nd gen function, which the v1 API
+	// does not know.
+	CheckGen1Name(ctx context.Context, name string) error
+	// NewGen1Function fills in the memory and the timeout of a new 1st gen
+	// function. One made from uploaded source has to name its entry point.
+	NewGen1Function(ctx context.Context, cfg *FunctionConfig, fromSource bool) error
 	// ListRuntimes lists the language runtimes of both generations.
 	ListRuntimes(ctx context.Context) ([]GCPRuntime, error)
 }

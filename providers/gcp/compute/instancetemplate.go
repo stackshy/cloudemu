@@ -26,8 +26,8 @@ func templateScopeLabel(region, name string) string {
 //cloudemu:operation compute
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
 func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t driver.GCPInstanceTemplate) error {
-	if t.Name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "instance template name is required")
+	if t.Name == "" || !hasProperties(t.Spec) {
+		return cerrors.New(cerrors.InvalidArgument, "instance template name and properties are required")
 	}
 
 	if t.CreatedAt == "" {
@@ -44,17 +44,36 @@ func (m *Mock) CreateInstanceTemplateGCP(_ context.Context, t driver.GCPInstance
 	return nil
 }
 
-// GetInstanceTemplateGCP returns a template of project by name; an empty region
-// is the global scope. An empty project is the default project.
-func (m *Mock) GetInstanceTemplateGCP(_ context.Context, project, region, name string) (*driver.GCPInstanceTemplate, error) {
-	t, ok := m.instTemplates.Get(scope.Key(m.orDefault(project), driver.GCPTemplateRef(region, name)))
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templateScopeLabel(region, name))
+// hasProperties reports whether a template body has properties. A caller of the
+// Go API can leave the whole body out.
+func hasProperties(spec json.RawMessage) bool {
+	if len(spec) == 0 {
+		return true
 	}
 
-	t.Spec = slices.Clone(t.Spec)
+	var body struct {
+		Properties json.RawMessage `json:"properties"`
+	}
 
-	return &t, nil
+	return json.Unmarshal(spec, &body) == nil && len(body.Properties) > 0
+}
+
+// GetInstanceTemplateGCP returns a template of project by its name or its
+// numeric id, as the API takes either; an empty region is the global scope. An
+// empty project is the default project.
+func (m *Mock) GetInstanceTemplateGCP(_ context.Context, project, region, name string) (*driver.GCPInstanceTemplate, error) {
+	if t, ok := m.instTemplates.Get(scope.Key(m.orDefault(project), driver.GCPTemplateRef(region, name))); ok {
+		t.Spec = slices.Clone(t.Spec)
+		return &t, nil
+	}
+
+	for _, t := range m.templatesOf(project, func(t *driver.GCPInstanceTemplate) bool { return t.Region == region }) {
+		if driver.GCPInstanceTemplateID(region, t.Name) == name {
+			return &t, nil
+		}
+	}
+
+	return nil, notFoundAt("projects/" + m.orDefault(project) + "/" + templateScopeLabel(region, name))
 }
 
 // ListInstanceTemplatesGCP returns the templates of project in one scope (an

@@ -42,6 +42,19 @@ func (a *API) AuthString(ctx context.Context, name string) (string, error) {
 		func(ctx context.Context) (string, error) { return a.Mock.AuthString(ctx, name) })
 }
 
+func (a *API) CheckInstanceMask(ctx context.Context, fields []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckInstanceMask(ctx, fields)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "CheckInstanceMask", CanFail: true},
+		func() map[string]any { return map[string]any{"fields": fields} },
+		func(ctx context.Context) error { return a.Mock.CheckInstanceMask(ctx, fields) })
+}
+
 func (a *API) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -62,30 +62,32 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	if !h.data.databaseExists(p.project, p.database) {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
-		return
-	}
-
 	var req transferRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
 	run := h.exportDocuments
-	if verb == verbImport {
-		run = h.importDocuments
+	t := dbdriver.FirestoreTransfer{
+		Project: p.project, Database: p.database, URI: req.OutputURIPrefix, CollectionIDs: req.CollectionIDs,
 	}
 
-	uri, err := run(r.Context(), p, &req)
+	if verb == verbImport {
+		run = h.importDocuments
+		t.Import, t.URI = true, req.InputURIPrefix
+	}
+
+	bucket, prefix, err := h.admin().StartFirestoreTransfer(r.Context(), t)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	t := dbdriver.FirestoreTransfer{
-		Project: p.project, Database: p.database, Import: verb == verbImport, URI: uri, CollectionIDs: req.CollectionIDs,
+	if t.URI, err = run(r.Context(), p, &req, bucket, prefix); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
+
 	if err := h.admin().FinishFirestoreTransfer(r.Context(), t); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -95,27 +97,10 @@ func (h *AdminHandler) serveTransfer(w http.ResponseWriter, r *http.Request, p *
 	writeOperation(w, r, response, typeURL)
 }
 
-// splitGCSPrefix splits gs://bucket/path into its bucket and object prefix.
-func splitGCSPrefix(uri, field string) (bucket, prefix string, err error) {
-	rest, ok := strings.CutPrefix(uri, gcsScheme)
-	bucket, prefix, _ = strings.Cut(rest, "/")
-
-	if !ok || bucket == "" {
-		return "", "", cerrors.Newf(cerrors.InvalidArgument, "%s must be of the form gs://BUCKET_NAME[/PATH]", field)
-	}
-
-	return bucket, strings.TrimSuffix(prefix, "/"), nil
-}
-
 // exportDocuments writes the documents to Cloud Storage and returns where.
 func (h *AdminHandler) exportDocuments(
-	ctx context.Context, p *adminPath, req *transferRequest,
+	ctx context.Context, p *adminPath, req *transferRequest, bucket, prefix string,
 ) (string, error) {
-	bucket, prefix, err := splitGCSPrefix(req.OutputURIPrefix, keyOutputURI)
-	if err != nil {
-		return "", err
-	}
-
 	if prefix == "" {
 		prefix = h.data.docs.ReadTime().Format(exportTimeLayout)
 	}
@@ -147,13 +132,8 @@ func (h *AdminHandler) exportDocuments(
 
 // importDocuments reads an export back and returns where it was.
 func (h *AdminHandler) importDocuments(
-	ctx context.Context, p *adminPath, req *transferRequest,
+	ctx context.Context, p *adminPath, req *transferRequest, bucket, prefix string,
 ) (string, error) {
-	bucket, prefix, err := splitGCSPrefix(req.InputURIPrefix, "inputUriPrefix")
-	if err != nil {
-		return "", err
-	}
-
 	obj, err := h.objects.GetObject(ctx, bucket, prefix+exportOutputObject)
 	if err != nil {
 		return "", cerrors.Newf(cerrors.NotFound, "no export found at %s", req.InputURIPrefix)

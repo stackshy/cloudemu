@@ -424,7 +424,6 @@ func waitForEndpoints(path string, timeout time.Duration, exited <-chan struct{}
 }
 
 func printEndpoints(eps map[string]string) {
-	fmt.Println("cloudemu: running")
 	fmt.Println("─────────────────")
 
 	for _, k := range endpointOrder() {
@@ -504,6 +503,7 @@ func runStart(args []string) error {
 		return err
 	}
 
+	fmt.Println("cloudemu: running")
 	printEndpoints(eps)
 
 	return nil

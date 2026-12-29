@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -136,13 +137,13 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 
 	if insts, err := h.compute.DescribeInstances(ctx, nil, nil); err == nil {
 		for i := range insts {
-			recs = appendTagRecords(recs, insts[i].ID, "instance", insts[i].Tags)
+			recs = appendTagRecords(recs, insts[i].ID, resourceInstance, insts[i].Tags)
 		}
 	}
 
 	if vols, err := h.compute.DescribeVolumes(ctx, nil); err == nil {
 		for i := range vols {
-			recs = appendTagRecords(recs, vols[i].ID, "volume", vols[i].Tags)
+			recs = appendTagRecords(recs, vols[i].ID, resourceVolume, vols[i].Tags)
 		}
 	}
 
@@ -156,6 +157,19 @@ func (h *Handler) collectComputeTags(ctx context.Context, recs []tagRecord) []ta
 		for _, im := range imgs {
 			recs = appendTagRecords(recs, im.ID, "image", im.Tags)
 		}
+	}
+
+	return h.collectLaunchTemplateTags(ctx, recs)
+}
+
+func (h *Handler) collectLaunchTemplateTags(ctx context.Context, recs []tagRecord) []tagRecord {
+	templates, err := h.compute.ListLaunchTemplates(ctx)
+	if err != nil {
+		return recs
+	}
+
+	for i := range templates {
+		recs = appendTagRecords(recs, templates[i].ID, "launch-template", templates[i].Tags)
 	}
 
 	return recs
@@ -191,8 +205,8 @@ func (h *Handler) collectNetworkTags(ctx context.Context, recs []tagRecord) []ta
 	return recs
 }
 
-// collectAddressingTags appends tag records for Elastic IP allocations, VPC
-// endpoints and VPC endpoint services, using the resource-type names real EC2
+// collectAddressingTags appends tag records for Elastic IP allocations, network
+// interfaces, VPC endpoints and VPC endpoint services, using the resource-type names real EC2
 // DescribeTags reports for them.
 func (h *Handler) collectAddressingTags(ctx context.Context, recs []tagRecord) []tagRecord {
 	if h.vpc == nil {
@@ -202,6 +216,14 @@ func (h *Handler) collectAddressingTags(ctx context.Context, recs []tagRecord) [
 	if eips, err := h.vpc.DescribeAddresses(ctx, nil); err == nil {
 		for i := range eips {
 			recs = appendTagRecords(recs, eips[i].AllocationID, "elastic-ip", eips[i].Tags)
+		}
+	}
+
+	if store, ok := h.networkInterfaces(); ok {
+		if enis, err := store.DescribeNetworkInterfaces(ctx, nil); err == nil {
+			for i := range enis {
+				recs = appendTagRecords(recs, enis[i].ID, "network-interface", enis[i].Tags)
+			}
 		}
 	}
 
@@ -268,13 +290,7 @@ func tagMatchesFilter(rec tagRecord, f awsquery.Filter) bool {
 		return true
 	}
 
-	for _, v := range f.Values {
-		if v == field {
-			return true
-		}
-	}
-
-	return false
+	return ec2filter.MatchTag(f.Values, field)
 }
 
 // tagReader is the optional read side of the EC2 taggers: the current tags of
@@ -354,10 +370,11 @@ const (
 	maxTagValueLen         = 256
 	reservedTagPrefix      = "aws:"
 
-	codeTagLimitExceeded     = "TagLimitExceeded"
-	codeTagLengthExceeded    = "InvalidParameterValue"
-	codeInvalidVpcEndpointID = "InvalidVpcEndpointId.NotFound"
-	msgTagLimitExceeded      = "The maximum number of tags per resource is 50"
+	codeTagLimitExceeded          = "TagLimitExceeded"
+	codeTagLengthExceeded         = "InvalidParameterValue"
+	codeInvalidVpcEndpointID      = "InvalidVpcEndpointId.NotFound"
+	codeInvalidNetworkInterfaceID = "InvalidNetworkInterfaceID.NotFound"
+	msgTagLimitExceeded           = "The maximum number of tags per resource is 50"
 )
 
 // userTagCountAfter is how many user (non-"aws:") tags a resource holds once
@@ -530,10 +547,14 @@ func tagNotFoundCode(id string) string {
 		return "InvalidSecurityGroupRuleId.NotFound"
 	case strings.HasPrefix(id, "eipalloc-"):
 		return "InvalidAllocationID.NotFound"
+	case strings.HasPrefix(id, "eni-"):
+		return codeInvalidNetworkInterfaceID
 	case strings.HasPrefix(id, "vpce-svc-"):
 		return "InvalidVpcEndpointServiceId.NotFound"
 	case strings.HasPrefix(id, "vpce-"):
 		return codeInvalidVpcEndpointID
+	case strings.HasPrefix(id, "lt-"):
+		return codeInvalidLaunchTemplateID
 	default:
 		return "InvalidID.NotFound"
 	}
@@ -547,7 +568,7 @@ func tagNotFoundCode(id string) string {
 //nolint:gochecknoglobals // static id-prefix routing table
 var networkResourceTagPrefixes = []string{
 	"rtb-", "igw-", "nat-", "acl-", "dopt-", "pcx-", "pl-", "eigw-", "sgr-",
-	"eipalloc-", "vpce-", // vpce- also covers vpce-svc- endpoint services
+	"eipalloc-", "eni-", "vpce-", // vpce- also covers vpce-svc- endpoint services
 }
 
 // networkTaggableID reports whether id belongs to a resource tagged via the

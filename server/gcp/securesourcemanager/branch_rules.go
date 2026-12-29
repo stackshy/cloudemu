@@ -98,11 +98,6 @@ func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "branchRuleId is required"))
-		return
-	}
-
 	res, op, err := h.db.CreateBranchRule(r.Context(), &ssmdriver.Config{
 		Project: rt.project, Location: rt.location, Repository: rt.repo, ID: id, Fields: fields,
 	})

@@ -120,16 +120,9 @@ func (a *authorizer) evaluateChecks(
 	decisions = map[awsauthz.Check]awsauthz.Decision{}
 
 	for _, c := range checks {
-		d := awsauthz.Allowed
-		if !shortcut {
-			d = a.evaluate(r, p, c, cctx)
-		}
-
-		switch {
-		case d == awsauthz.ExplicitDeny:
-			return nil, denyMessage(p, c.Action, messageResource(c), true)
-		case d == awsauthz.ImplicitDeny && c.Mode == awsauthz.Required:
-			return nil, denyMessage(p, c.Action, messageResource(c), false)
+		d, msg := a.decideCheck(r, p, c, cctx, shortcut)
+		if d == awsauthz.ExplicitDeny || d == awsauthz.ImplicitDeny && c.Mode == awsauthz.Required {
+			return nil, msg
 		}
 
 		if c.Mode == awsauthz.ResourcePolicy {
@@ -138,6 +131,47 @@ func (a *authorizer) evaluateChecks(
 	}
 
 	return decisions, ""
+}
+
+// decideCheck returns the decision of the identity and the session policies for
+// one check, with the message of a denial. Both have to allow it, and an
+// explicit deny in either wins. shortcut leaves the identity policies out.
+func (a *authorizer) decideCheck(
+	r *http.Request, p *authctx.Principal, c awsauthz.Check, cctx map[string]string, shortcut bool,
+) (d awsauthz.Decision, denied string) {
+	d = awsauthz.Allowed
+	if !shortcut {
+		d = a.evaluate(r, p, c, cctx)
+	}
+
+	if d == awsauthz.ExplicitDeny {
+		return d, denyMessage(p, c.Action, messageResource(c), true)
+	}
+
+	s := a.evaluateSession(r.Context(), p, &iamdriver.SessionPolicyRequest{EvalRequest: evalRequestOf(p, c, cctx)})
+	if s == awsauthz.ExplicitDeny || d == awsauthz.Allowed && s != awsauthz.Allowed {
+		return s, sessionDenyMessage(p, c.Action, messageResource(c), s == awsauthz.ExplicitDeny)
+	}
+
+	return d, denyMessage(p, c.Action, messageResource(c), false)
+}
+
+// evaluateSession returns the decision of the session policies of p. A caller
+// without them is allowed. With an IAM driver that cannot evaluate them the
+// session is denied, never left with all permissions of its role.
+func (a *authorizer) evaluateSession(ctx context.Context, p *authctx.Principal, req *iamdriver.SessionPolicyRequest) awsauthz.Decision {
+	if p.SessionPolicy == "" && p.SessionPolicyARNs == "" {
+		return awsauthz.Allowed
+	}
+
+	ev, ok := a.iam.(iamdriver.SessionPolicyEvaluator)
+	if !ok {
+		return awsauthz.ImplicitDeny
+	}
+
+	req.Policy, req.PolicyARNs = p.SessionPolicy, p.SessionPolicyARNs
+
+	return awsauthz.Decision(ev.EvaluateSessionPolicy(ctx, req))
 }
 
 // messageResource is the resource a deny message names for c.
@@ -154,30 +188,41 @@ func messageResource(c awsauthz.Check) string {
 func (a *authorizer) evaluateServiceWide(
 	r *http.Request, p *authctx.Principal, action string, cctx map[string]string, shortcut bool,
 ) string {
-	if shortcut {
+	service := strings.TrimSuffix(action, ":*")
+
+	if !shortcut {
+		pe, ok := a.iam.(iamdriver.PermissionEvaluator)
+		if !ok {
+			return denyMessage(p, action, "*", false)
+		}
+
+		if d := pe.EvaluateServiceWide(r.Context(), p.UserName, service, cctx); d != iamdriver.DecisionAllowed {
+			return denyMessage(p, action, "*", d == iamdriver.DecisionExplicitDeny)
+		}
+	}
+
+	d := a.evaluateSession(r.Context(), p, &iamdriver.SessionPolicyRequest{
+		EvalRequest: iamdriver.EvalRequest{Context: cctx}, Service: service,
+	})
+	if d == awsauthz.Allowed {
 		return ""
 	}
 
-	pe, ok := a.iam.(iamdriver.PermissionEvaluator)
-	if !ok {
-		return denyMessage(p, action, "*", false)
-	}
+	return sessionDenyMessage(p, action, "*", d == awsauthz.ExplicitDeny)
+}
 
-	d := pe.EvaluateServiceWide(r.Context(), p.UserName, strings.TrimSuffix(action, ":*"), cctx)
-	if d == iamdriver.DecisionAllowed {
-		return ""
+// evalRequestOf is the question check c asks the IAM driver about p.
+func evalRequestOf(p *authctx.Principal, c awsauthz.Check, cctx map[string]string) iamdriver.EvalRequest {
+	return iamdriver.EvalRequest{
+		Principal: p.UserName, Action: c.Action, Resource: c.Resource, ResourceKnown: c.Resource != "", Context: cctx,
 	}
-
-	return denyMessage(p, action, "*", d == iamdriver.DecisionExplicitDeny)
 }
 
 // evaluate returns the identity decision for one check. An empty Resource is
 // evaluated as an unknown resource.
 func (a *authorizer) evaluate(r *http.Request, p *authctx.Principal, c awsauthz.Check, cctx map[string]string) awsauthz.Decision {
 	if pe, ok := a.iam.(iamdriver.PermissionEvaluator); ok {
-		return awsauthz.Decision(pe.EvaluatePermission(r.Context(), iamdriver.EvalRequest{
-			Principal: p.UserName, Action: c.Action, Resource: c.Resource, ResourceKnown: c.Resource != "", Context: cctx,
-		}))
+		return awsauthz.Decision(pe.EvaluatePermission(r.Context(), evalRequestOf(p, c, cctx)))
 	}
 
 	resource := c.Resource
@@ -233,6 +278,17 @@ func principalHasPolicies(r *http.Request, p *authctx.Principal, iamDriver iamdr
 // unknown resource is shown as "*"; with no action (a request the gate could
 // not bind to any IAM service) the message names none.
 func denyMessage(p *authctx.Principal, action, resource string, explicit bool) string {
+	return policyDenyMessage(p, action, resource, "an identity-based policy", explicit)
+}
+
+// sessionDenyMessage is denyMessage for a denial of the session policies.
+func sessionDenyMessage(p *authctx.Principal, action, resource string, explicit bool) string {
+	return policyDenyMessage(p, action, resource, "a session policy", explicit)
+}
+
+// policyDenyMessage names the kind of policy, such as "a session policy", that
+// denied action.
+func policyDenyMessage(p *authctx.Principal, action, resource, policy string, explicit bool) string {
 	if action == "" {
 		return "User: " + principalARN(p) + " is not authorized to perform this request"
 	}
@@ -244,10 +300,12 @@ func denyMessage(p *authctx.Principal, action, resource string, explicit bool) s
 	msg := "User: " + principalARN(p) + " is not authorized to perform: " + action + " on resource: " + resource
 
 	if explicit {
-		return msg + " with an explicit deny in an identity-based policy"
+		return msg + " with an explicit deny in " + policy
 	}
 
-	return msg + " because no identity-based policy allows the " + action + " action"
+	_, kind, _ := strings.Cut(policy, " ")
+
+	return msg + " because no " + kind + " allows the " + action + " action"
 }
 
 // principalARN returns a stable identifier for the caller in an error message,

@@ -279,3 +279,7 @@ func (m *Mock) removeGCPPolicyAssociationOperation(ctx context.Context, key driv
 func (m *Mock) moveGCPFirewallPolicyOperation(ctx context.Context, key driver.GCPNetKey, _ string) (opdriver.Start, bool) {
 	return m.netOperation(ctx, key, "move")
 }
+
+func (m *Mock) switchToCustomModeGCPOperation(ctx context.Context, name string) (opdriver.Start, bool) {
+	return m.namedNetworkOperation(ctx, m.project(ctx), name, "switchToCustomMode")
+}

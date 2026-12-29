@@ -79,15 +79,10 @@ func parseTemplateRef(defaultProject, ref string) templateRef {
 func (h *Handler) canonicalTemplates(ctx context.Context, project string, req *migRequest) (map[string]string, error) {
 	canon := map[string]string{}
 
-	backend, ok := h.compute.(computedriver.GCPInstanceTemplates)
-	if !ok {
-		return canon, nil
-	}
-
 	for _, ref := range req.templates() {
 		tr := parseTemplateRef(project, ref)
 
-		t, err := findTemplate(ctx, backend, tr.project, tr.region, tr.name)
+		t, err := h.gce.GetInstanceTemplateGCP(ctx, tr.project, tr.region, tr.name)
 		if err != nil {
 			return nil, err
 		}
@@ -450,7 +445,7 @@ func (h *Handler) serveMIGAction(
 	}
 }
 
-// decodeMIGInsert reads an insert body and checks its required fields.
+// decodeMIGInsert reads an insert body.
 func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, spec json.RawMessage, ok bool) {
 	if !gcprest.DecodeJSON(w, r, &spec) {
 		return req, nil, false
@@ -458,18 +453,6 @@ func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, sp
 
 	if err := json.Unmarshal(spec, &req); err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
-		return req, nil, false
-	}
-
-	if req.Name == "" {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instance group manager name required"))
-		return req, nil, false
-	}
-
-	if req.template() == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
-			"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate"))
-
 		return req, nil, false
 	}
 
@@ -490,13 +473,16 @@ func (h *Handler) insertMIG(
 		return
 	}
 
-	canon, err := h.canonicalTemplates(r.Context(), rp.Project, &req)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
+	// The provider refuses a group without a name before it looks at the template.
+	if req.Name != "" {
+		canon, err := h.canonicalTemplates(r.Context(), rp.Project, &req)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
 
-	spec = useTemplates(canon, &req, spec)
+		spec = useTemplates(canon, &req, spec)
+	}
 
 	baseName := req.BaseInstanceName
 	if baseName == "" {
@@ -519,7 +505,7 @@ func (h *Handler) insertMIG(
 	}
 
 	// The provider checks the templates exist again as it stores the group.
-	if err = backend.CreateInstanceGroupManagerGCP(r.Context(), igm); err != nil {
+	if err := backend.CreateInstanceGroupManagerGCP(r.Context(), igm); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

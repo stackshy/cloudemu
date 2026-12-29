@@ -3,7 +3,6 @@ package compute
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -26,26 +25,13 @@ func (h *Handler) createBootVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	source := toSourceDetails(req.SourceDetails)
-	if source.SourceType == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"sourceDetails is required: a boot volume is cloned from one or restored from a backup"))
-
-		return
-	}
-
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	bv, err := h.extras.CreateBootVolume(ctx, computedriver.OCIBootVolume{
 		AvailabilityDomain: req.AvailabilityDomain,
 		DisplayName:        req.DisplayName,
 		SizeInGBs:          req.SizeInGBs,
 		VpusPerGB:          req.VpusPerGB,
-		SourceDetails:      source,
+		SourceDetails:      toSourceDetails(req.SourceDetails),
 		Tags:               freeformOf(req.FreeformTags),
 	})
 	if err != nil {
@@ -143,12 +129,6 @@ func (h *Handler) attachBootVolume(w http.ResponseWriter, r *http.Request) {
 	var req bootVolumeAttachmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.InstanceID == "" || req.BootVolumeID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceId and bootVolumeId are required"))
-
 		return
 	}
 

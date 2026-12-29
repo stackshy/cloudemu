@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -28,6 +29,10 @@ type dhcpOptionsData struct {
 func (m *Mock) CreateDHCPOptions(
 	ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
 ) (*driver.OCIDHCPOptions, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

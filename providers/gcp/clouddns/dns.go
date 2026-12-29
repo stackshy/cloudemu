@@ -170,6 +170,10 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		return nil, cerrors.New(cerrors.InvalidArgument, "zone name is required")
 	}
 
+	if err := checkPrivateConfig(cfg.Private, cfg.ForwardingConfig, cfg.PeeringConfig); err != nil {
+		return nil, err
+	}
+
 	if err := validateDNSSEC(cfg.DNSSECConfig); err != nil {
 		return nil, err
 	}
@@ -321,6 +325,15 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 			continue
 		}
 
+		// A field the update leaves out keeps its stored value, so the check is
+		// on the zone as it will be.
+		forwarding := mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)
+		peering := mergePeering(z.PeeringConfig, cfg.PeeringConfig)
+
+		if err := checkPrivateConfig(z.Private, forwarding, peering); err != nil {
+			return nil, err
+		}
+
 		dnssec := mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
 		if err := checkDNSSECUpdate(z.DNSSECConfig, dnssec); err != nil {
 			return nil, err
@@ -339,8 +352,8 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		z.DNSSECConfig = dnssec
 		z.VisibilityNetworks = mergeNetworks(z.VisibilityNetworks, cfg.VisibilityNetworks)
 
-		z.ForwardingConfig = mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)
-		z.PeeringConfig = mergePeering(z.PeeringConfig, cfg.PeeringConfig)
+		z.ForwardingConfig = forwarding
+		z.PeeringConfig = peering
 		z.CloudLoggingConfig = mergeLogging(z.CloudLoggingConfig, cfg.CloudLoggingConfig)
 
 		m.zones.Set(z.ID, z)

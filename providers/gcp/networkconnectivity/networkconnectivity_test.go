@@ -101,7 +101,7 @@ func TestSpokePatchMasked(t *testing.T) {
 
 	created, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
-		Fields: fields(map[string]string{"description": "s", "hub": "h1"}),
+		Fields: fields(map[string]string{"description": "s", "hub": "h1", "linkedVpcNetwork": "set"}),
 	})
 	if err != nil {
 		t.Fatalf("CreateSpoke: %v", err)
@@ -133,13 +133,17 @@ func TestListScopedAndSorted(t *testing.T) {
 	ctx := context.Background()
 
 	for _, id := range []string{"c", "a", "b"} {
-		if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{Project: "p", Location: "us-central1", ID: id}); err != nil {
+		if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+			Project: "p", Location: "us-central1", ID: id, Fields: fields(map[string]string{"linkedVpcNetwork": "set"}),
+		}); err != nil {
 			t.Fatalf("CreateSpoke %s: %v", id, err)
 		}
 	}
 
 	// A spoke in a different location must not leak in.
-	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{Project: "p", Location: "us-east1", ID: "z"}); err != nil {
+	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-east1", ID: "z", Fields: fields(map[string]string{"linkedVpcNetwork": "set"}),
+	}); err != nil {
 		t.Fatalf("CreateSpoke z: %v", err)
 	}
 
@@ -170,7 +174,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
-		Fields: fields(map[string]string{"hub": "h1"}),
+		Fields: fields(map[string]string{"hub": "h1", "linkedVpcNetwork": "set"}),
 	}); err != nil {
 		t.Fatalf("CreateSpoke: %v", err)
 	}
@@ -219,7 +223,7 @@ func TestSpokeRequiresExistingHub(t *testing.T) {
 
 	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
-		Fields: fields(map[string]string{"hub": "missing"}),
+		Fields: fields(map[string]string{"hub": "missing", "linkedVpcNetwork": "set"}),
 	})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("CreateSpoke against missing hub: err = %v, want NotFound", err)
@@ -259,7 +263,7 @@ func TestSpokeHubFullNameForms(t *testing.T) {
 
 			_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 				Project: "p", Location: "us-central1", ID: "s",
-				Fields: fields(map[string]string{"hub": tc.ref}),
+				Fields: fields(map[string]string{"hub": tc.ref, "linkedVpcNetwork": "set"}),
 			})
 
 			if tc.wantOK && err != nil {
@@ -278,7 +282,7 @@ func TestSpokeHubNotFoundMessageUsesResolvedKey(t *testing.T) {
 
 	_, _, err := m.CreateSpoke(context.Background(), &nccdriver.Config{
 		Project: "fake-proj", Location: "us-central1", ID: "s",
-		Fields: fields(map[string]string{"hub": "projects/other/locations/global/hubs/nope"}),
+		Fields: fields(map[string]string{"hub": "projects/other/locations/global/hubs/nope", "linkedVpcNetwork": "set"}),
 	})
 
 	want := `hubs "projects/other/locations/global/hubs/nope" not found`
@@ -306,14 +310,14 @@ func TestSpokeHubRealProjectNumber(t *testing.T) {
 
 	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
-		Fields: fields(map[string]string{"hub": "projects/549260000001/locations/global/hubs/rh"}),
+		Fields: fields(map[string]string{"hub": "projects/549260000001/locations/global/hubs/rh", "linkedVpcNetwork": "set"}),
 	}); err != nil {
 		t.Errorf("CreateSpoke with real project number: err = %v, want success", err)
 	}
 
 	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s2",
-		Fields: fields(map[string]string{"hub": "projects/549260000002/locations/global/hubs/rh"}),
+		Fields: fields(map[string]string{"hub": "projects/549260000002/locations/global/hubs/rh", "linkedVpcNetwork": "set"}),
 	})
 	if !cerrors.IsNotFound(err) {
 		t.Errorf("CreateSpoke with unknown project number: err = %v, want NotFound", err)

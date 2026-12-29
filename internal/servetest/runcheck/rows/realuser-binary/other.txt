@@ -47,6 +47,7 @@ cmd/cloudemu:TestGuardInjectReachesEveryListener/oci
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
 cmd/cloudemu:TestGuardStateRowsCoverSnapshotKeys/other
+cmd/cloudemu:TestHelpIsNoError
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestKubectlExecWithPersistence

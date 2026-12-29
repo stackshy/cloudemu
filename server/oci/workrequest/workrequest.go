@@ -79,9 +79,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	op, err := h.operations.GetOperation(r.Context(), id)
-	if err != nil || op.Kind != opdriver.KindWorkRequest {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "work request "+id+" not found"))
+	op, err := opdriver.WorkRequest(r.Context(), h.operations, id)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 

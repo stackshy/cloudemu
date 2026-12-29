@@ -325,38 +325,26 @@ func decodeCompartmentMove(w http.ResponseWriter, r *http.Request) (string, bool
 		return "", false
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return "", false
-	}
-
 	return req.CompartmentID, true
 }
 
-// rejectDefinedTags refuses a request carrying defined tags, which CloudEmu
-// does not model. Accepting and dropping them would leave a caller believing a
-// tag namespace had been applied.
-func rejectDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags) bool {
-	if len(tags) == 0 {
-		return true
-	}
-
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-		"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"))
-
-	return false
+// field is a field of a request and whether the caller sent it.
+type field struct {
+	name string
+	sent bool
 }
 
-// rejectUnmodelled refuses a request naming a field the emulator has no
-// behavior for, naming the field rather than dropping it.
-func rejectUnmodelled(w http.ResponseWriter, r *http.Request, field string, given bool) bool {
-	if !given {
-		return true
+// given returns the names of the fields the caller sent.
+func given(fields ...field) []string {
+	var names []string
+
+	for _, f := range fields {
+		if f.sent {
+			names = append(names, f.name)
+		}
 	}
 
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, field+" is not emulated"))
-
-	return false
+	return names
 }
 
 // paginate applies OCI's limit and opaque page cursor, stamping the cursor for

@@ -84,7 +84,7 @@ func (m *Mock) CancelSpotRequests(ctx context.Context, requestIDs []string) erro
 		}
 
 		if req.Type == spotTypeOneTime && req.InstanceID != "" {
-			if err := m.TerminateInstances(ctx, []string{req.InstanceID}); err != nil {
+			if err := m.terminate(ctx, []string{req.InstanceID}); err != nil {
 				return err
 			}
 		}

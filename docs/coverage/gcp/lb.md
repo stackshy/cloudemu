@@ -67,6 +67,26 @@ GCPForwardingRulePatcher is an OPTIONAL, type-asserted capability implemented
 
 - `PatchGCPForwardingRule`
 
+### GCPLoadBalancingChecks
+
+GCPLoadBalancingChecks is an OPTIONAL, type-asserted capability implemented
+
+- `CheckGCPBackendServicePatch`: CheckGCPBackendServicePatch checks what a patch names. The health checks
+- `CheckGCPCachePath`: CheckGCPCachePath checks what a cache invalidation names.
+- `CheckGCPPoolBackup`: CheckGCPPoolBackup checks the backup of a target pool. ratio is nil when
+- `CheckGCPReferences`: CheckGCPReferences checks the references of a changed one. body can hold
+- `CheckGCPRuleAttachment`: CheckGCPRuleAttachment requires the service attachment a rule targets to be
+- `CheckGCPRuleTarget`: CheckGCPRuleTarget checks the new target of an existing rule, which has to
+- `CheckGCPSecurityPolicy`: CheckGCPSecurityPolicy requires the policy ref to exist and to be of
+- `CheckGCPStorageBucket`
+- `CheckGCPUnused`: CheckGCPUnused refuses the delete of a resource that another one uses.
+- `CheckNewGCPBackendService`: CheckNewGCPBackendService refuses a name that is taken and a health check,
+- `CheckNewGCPForwardingRule`
+- `CheckNewGCPResource`: CheckNewGCPResource checks the name and the references of a new resource
+- `CheckRuleBackendGCP`: CheckRuleBackendGCP returns the backend service a rule in scope names.
+- `FindGCPBackendService`
+- `FindGCPForwardingRule`
+
 ### GCPNetworkEndpointStore
 
 GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented
@@ -102,6 +122,13 @@ GCPServiceAttachmentStore is an OPTIONAL, type-asserted capability
 - `InsertGCPServiceAttachment`: InsertGCPServiceAttachment validates and stores a new attachment,
 - `ListGCPServiceAttachments`: ListGCPServiceAttachments returns every attachment in a region.
 - `UpdateGCPServiceAttachment`: UpdateGCPServiceAttachment applies mutate under the store lock, keeps the
+
+### GCPSignedURLKeys
+
+GCPSignedURLKeys is an OPTIONAL, type-asserted capability implemented only by
+
+- `AddGCPSignedURLKey`
+- `DeleteGCPSignedURLKey`
 
 ## Not in scope
 

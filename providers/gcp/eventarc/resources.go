@@ -110,7 +110,7 @@ func advancedKindSchema(kind string) (resourceKind, bool) {
 	case driver.EventarcPipeline:
 		return resourceKind{etag: true, required: []string{fieldDestinations}, fields: commonFields(map[string]fieldType{
 			fieldDestinations: fieldArray, "mediations": fieldArray, "inputPayloadFormat": fieldObject,
-			"retryPolicy": fieldObject, fieldLoggingConfig: fieldObject, fieldCryptoKey: fieldString,
+			fieldRetryPolicy: fieldObject, fieldLoggingConfig: fieldObject, fieldCryptoKey: fieldString,
 		})}, true
 	case driver.EventarcGoogleAPISource:
 		return resourceKind{etag: true, required: []string{fieldDestination}, fields: commonFields(map[string]fieldType{

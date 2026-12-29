@@ -224,12 +224,16 @@ func (x InstanceConfig) Clone() InstanceConfig {
 	x.Tags = maps.Clone(x.Tags)
 	x.SecurityGroups = slices.Clone(x.SecurityGroups)
 	x.Zones = slices.Clone(x.Zones)
+	x.TagSpecifications = slices.Clone(x.TagSpecifications)
+	for i1 := range x.TagSpecifications {
+		x.TagSpecifications[i1].Tags = maps.Clone(x.TagSpecifications[i1].Tags)
+	}
 	if x.Identity != nil {
 		x.Identity = x.Identity.Clone()
 	}
 	if x.Plan != nil {
-		p1 := *x.Plan
-		x.Plan = &p1
+		p2 := *x.Plan
+		x.Plan = &p2
 	}
 	x.NetworkInterfaces = slices.Clone(x.NetworkInterfaces)
 	x.BlockDeviceMappings = slices.Clone(x.BlockDeviceMappings)

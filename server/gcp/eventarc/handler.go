@@ -75,6 +75,7 @@ type Handler struct {
 
 	// triggers stores triggers; nil when the backend does not implement it.
 	triggers ebdriver.EventarcTriggers
+	rules    ebdriver.EventarcTriggerRules
 }
 
 // New returns an Eventarc handler backed by b. Update and event times follow
@@ -83,6 +84,7 @@ func New(b ebdriver.EventBus, clock config.Clock) *Handler {
 	h := &Handler{bus: b, clock: clock}
 	h.resources, _ = b.(ebdriver.EventarcResources)
 	h.triggers, _ = b.(ebdriver.EventarcTriggers)
+	h.rules, _ = b.(ebdriver.EventarcTriggerRules)
 
 	return h
 }

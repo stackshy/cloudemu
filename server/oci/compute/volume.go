@@ -1,10 +1,8 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -30,11 +28,6 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
 	size := req.SizeInGBs
 	if size == 0 && req.SizeInMBs != 0 {
 		size = req.SizeInMBs / 1024
@@ -48,7 +41,7 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		IOPS:             req.VpusPerGB,
 	}
 
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.extras.CreateVolumeFrom(ctx, cfg, toSourceDetails(req.SourceDetails))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -77,7 +70,7 @@ func (h *Handler) listVolumes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getVolume(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findVolume(r.Context(), id)
+	info, err := h.extras.GetOCIVolume(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -115,20 +108,6 @@ func (h *Handler) deleteVolume(w http.ResponseWriter, r *http.Request, id string
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-// findVolume reads one volume, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findVolume(ctx context.Context, id string) (*computedriver.VolumeInfo, error) {
-	infos, err := h.compute.DescribeVolumes(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "volume %s not found", id)
-	}
-
-	return &infos[0], nil
-}
-
 func (h *Handler) toVolumeResponse(info *computedriver.VolumeInfo) volumeResponse {
 	source, vpus := h.extras.VolumeSource(info.ID)
 
@@ -162,12 +141,6 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 	var req volumeAttachmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.InstanceID == "" || req.VolumeID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceId and volumeId are required"))
-
 		return
 	}
 

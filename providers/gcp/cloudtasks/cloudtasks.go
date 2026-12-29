@@ -56,13 +56,12 @@ func New(opts *config.Options) *Mock {
 
 // CreateQueue stores a new queue, RUNNING, with rateLimits/retryConfig defaults.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Queue, error) {
-	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "queue name is required")
-	}
-
-	if err := validateQueueID(cfg.Name); err != nil {
+	name, err := newQueueName(&cfg)
+	if err != nil {
 		return nil, err
 	}
+
+	cfg.Name = name
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

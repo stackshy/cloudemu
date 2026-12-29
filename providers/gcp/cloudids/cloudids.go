@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
@@ -81,11 +82,15 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg *idsdriver.Config) (
 	*idsdriver.Resource, *idsdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "endpoint id is required")
+		return nil, nil, gcperr.MissingID(endpointsColl)
 	}
 
 	if cfg.Location == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
+	}
+
+	if err := validateSeverity(cfg.Fields); err != nil {
+		return nil, nil, err
 	}
 
 	m.mu.Lock()

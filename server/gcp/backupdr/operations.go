@@ -43,11 +43,6 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		id = lastSegment(in.Name)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, vaultIDParam+" is required"))
-		return
-	}
-
 	cfg := in.toConfig(rt.project, rt.location, id)
 	cfg.ValidateOnly = validateOnly
 

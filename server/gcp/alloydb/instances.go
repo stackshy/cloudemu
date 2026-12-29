@@ -135,11 +135,6 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, p *alloyPa
 		return
 	}
 
-	if len(insts) == 0 {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "instance "+p.subID+" not found")
-		return
-	}
-
 	info, _ := adb.AlloyDBInstanceInfo(r.Context(), p.clusterID, p.subID)
 	writeJSON(w, http.StatusOK, toWireInstance(&insts[0], info))
 }

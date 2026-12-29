@@ -355,7 +355,10 @@ func TestTransactionEnds(t *testing.T) {
 
 	// A token is good only for the database it was issued for.
 	m := New(config.NewOptions(config.WithClock(clk)))
-	_, err := m.Commit(ctx, driver.FirestoreCommit{Project: "p", Database: "other", Transaction: begin(t, m)})
+	_, err := m.CreateFirestoreDatabase(ctx, driver.FirestoreDatabase{Project: "p", DatabaseID: "other"})
+	require.NoError(t, err)
+
+	_, err = m.Commit(ctx, driver.FirestoreCommit{Project: "p", Database: "other", Transaction: begin(t, m)})
 	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
 

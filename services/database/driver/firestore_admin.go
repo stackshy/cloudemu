@@ -175,6 +175,9 @@ type FirestoreAdmin interface {
 	ListFirestoreFields(ctx context.Context, project, database, collectionGroup string) ([]FirestoreField, error)
 	UpdateFirestoreField(ctx context.Context, ref FirestoreFieldRef, u FirestoreFieldUpdate) (*FirestoreField, error)
 
+	// StartFirestoreTransfer checks an export or import before its documents are
+	// copied, and returns the bucket and object prefix of its URI.
+	StartFirestoreTransfer(ctx context.Context, t FirestoreTransfer) (bucket, prefix string, err error)
 	// FinishFirestoreTransfer is the last step of an export or import, after the
 	// documents were copied.
 	FinishFirestoreTransfer(ctx context.Context, t FirestoreTransfer) error

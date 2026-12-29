@@ -38,6 +38,10 @@ const (
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 //cloudemu:operation compute
 func (m *Mock) InsertGCPServiceAttachment(ctx context.Context, res driver.GCPResource) error {
+	if err := checkName(res.Name); err != nil {
+		return err
+	}
+
 	body := cloneBody(res.Body)
 	delete(body, saConnectedEndpoints)
 

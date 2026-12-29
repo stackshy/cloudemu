@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
@@ -105,18 +106,24 @@ func toOperation(rec *opdriver.Operation) *nccdriver.Operation {
 
 // create provisions a new resource in the given collection with computed output
 // fields (uniqueId, state, createTime, updateTime) minted deterministically, and
-// returns the completed LRO. If check is non-nil it runs under the same write
+// returns the completed LRO. validate, if set, checks the body. If check is non-nil it runs under the same write
 // lock as the insert, so a precondition it tests (for example that a referenced
 // hub exists) cannot change between the check and the store.
 func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cfg *nccdriver.Config,
-	check func() error,
+	validate func(map[string]json.RawMessage) error, check func() error,
 ) (*nccdriver.Resource, *nccdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
+	}
+
+	if validate != nil {
+		if err := validate(cfg.Fields); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	m.mu.Lock()
@@ -246,7 +253,7 @@ func (m *Mock) del(store *memstore.Store[nccdriver.Resource], coll, project, loc
 
 // CreateHub provisions a new hub.
 func (m *Mock) CreateHub(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.hubs, hubsColl, cfg, nil)
+	return m.create(m.hubs, hubsColl, cfg, nil, nil)
 }
 
 // GetHub returns a hub by identity.
@@ -273,7 +280,7 @@ func (m *Mock) DeleteHub(_ context.Context, project, location, id string) (*nccd
 
 // CreateSpoke provisions a new spoke.
 func (m *Mock) CreateSpoke(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.spokes, spokesColl, cfg, func() error { return m.checkSpokeHub(cfg) })
+	return m.create(m.spokes, spokesColl, cfg, validateSpokeLink, func() error { return m.checkSpokeHub(cfg) })
 }
 
 // checkSpokeHub rejects a spoke whose "hub" field names a hub that does not

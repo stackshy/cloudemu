@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -82,16 +81,6 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request) {
 	var req createSubscriptionRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	if req.TopicID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "topicId is required"))
 		return
 	}
 
@@ -200,10 +189,8 @@ func (h *Handler) confirmSubscription(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	token, protocol, ok := tokenParams(w, r)
-	if !ok {
-		return
-	}
+	query := r.URL.Query()
+	token, protocol := query.Get("token"), query.Get("protocol")
 
 	result, err := h.extras.ConfirmSubscription(r.Context(), id, token, protocol)
 	if err != nil {
@@ -228,10 +215,8 @@ func (h *Handler) unsubscribeByToken(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	token, protocol, ok := tokenParams(w, r)
-	if !ok {
-		return
-	}
+	query := r.URL.Query()
+	token, protocol := query.Get("token"), query.Get("protocol")
 
 	if err := h.extras.UnsubscribeByToken(r.Context(), id, token, protocol); err != nil {
 		ocirest.WriteDriverError(w, r, err)
@@ -277,25 +262,6 @@ func (h *Handler) changeSubscriptionCompartment(w http.ResponseWriter, r *http.R
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// tokenParams reads the token and protocol the confirmation endpoints
-// authenticate with. ONS marks both mandatory, so either missing is a 400.
-func tokenParams(w http.ResponseWriter, r *http.Request) (token, protocol string, ok bool) {
-	query := r.URL.Query()
-
-	token, protocol = query.Get("token"), query.Get("protocol")
-
-	switch {
-	case token == "":
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "token is required"))
-		return "", "", false
-	case protocol == "":
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "protocol is required"))
-		return "", "", false
-	}
-
-	return token, protocol, true
 }
 
 // unsubscribeURL is the link ONS hands back with a confirmation, pointing at

@@ -115,11 +115,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, col.idParam+" is required"))
-		return
-	}
-
 	rt.name = id
 	if col.seed != nil {
 		col.seed(fields, rt)

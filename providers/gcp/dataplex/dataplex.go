@@ -20,6 +20,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataplex/driver"
@@ -184,6 +185,10 @@ func (m *Mock) CreateZone(_ context.Context, cfg *dpdriver.Config) (*dpdriver.Re
 		return nil, nil, err
 	}
 
+	if err := validateZone(cfg.Fields); err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -227,6 +232,10 @@ func (m *Mock) ListZones(_ context.Context, project, location, lake string) ([]d
 
 // PatchZone applies a masked update to a zone.
 func (m *Mock) PatchZone(_ context.Context, cfg *dpdriver.Config, mask []string) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	if err := validateZone(cfg.Fields); err != nil {
+		return nil, nil, err
+	}
+
 	return m.patch(m.zones, zonesColl, zoneName(cfg.Project, cfg.Location, cfg.Lake, cfg.ID), cfg, mask)
 }
 
@@ -249,6 +258,10 @@ func (m *Mock) DeleteZone(_ context.Context, project, location, lake, zone strin
 // CreateAsset provisions a new asset under an existing zone.
 func (m *Mock) CreateAsset(_ context.Context, cfg *dpdriver.Config) (*dpdriver.Resource, *dpdriver.Operation, error) {
 	if err := requireIDLocation(cfg, assetsColl); err != nil {
+		return nil, nil, err
+	}
+
+	if err := validateAsset(cfg.Fields); err != nil {
 		return nil, nil, err
 	}
 
@@ -295,6 +308,10 @@ func (m *Mock) ListAssets(_ context.Context, project, location, lake, zone strin
 
 // PatchAsset applies a masked update to an asset.
 func (m *Mock) PatchAsset(_ context.Context, cfg *dpdriver.Config, mask []string) (*dpdriver.Resource, *dpdriver.Operation, error) {
+	if err := validateAsset(cfg.Fields); err != nil {
+		return nil, nil, err
+	}
+
 	key := assetName(cfg.Project, cfg.Location, cfg.Lake, cfg.Zone, cfg.ID)
 
 	return m.patch(m.assets, assetsColl, key, cfg, mask)
@@ -397,7 +414,7 @@ func fullName(r *dpdriver.Resource) string {
 // requireIDLocation validates the identity fields every create needs.
 func requireIDLocation(cfg *dpdriver.Config, coll string) error {
 	if cfg.ID == "" {
-		return cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {

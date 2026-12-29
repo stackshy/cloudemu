@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,6 +42,10 @@ func (m *Mock) BeginTransaction(_ context.Context, project, database string) (st
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkDatabase(project, database); err != nil {
+		return "", err
+	}
 
 	now := m.opts.Clock.Now()
 
@@ -113,15 +118,20 @@ func (m *Mock) readDocuments(read *driver.FirestoreRead) (res *driver.FirestoreR
 	m.mu.Lock() // the reads are recorded with the state they saw
 	defer m.mu.Unlock()
 
+	docs, err := m.documentsToRead(read)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	tx, err := m.openTransaction(read.Transaction, database)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	res = &driver.FirestoreReadResult{Items: make([]map[string]any, len(read.Documents)), ReadTime: m.readTime()}
+	res = &driver.FirestoreReadResult{Documents: docs, Items: make([]map[string]any, len(docs)), ReadTime: m.readTime()}
 	found = map[string]int{}
 
-	for i, doc := range read.Documents {
+	for i, doc := range docs {
 		table := tableName(database, doc.Collection)
 		item := m.document(table, doc.ID)
 
@@ -168,4 +178,18 @@ func updateTime(item map[string]any) time.Time {
 	t, _ := item[firestorevalue.KeyUpdateTime].(time.Time)
 
 	return t
+}
+
+// documentsToRead checks the database and the names of a read and returns its
+// documents. Caller must hold m.mu.
+func (m *Mock) documentsToRead(read *driver.FirestoreRead) ([]driver.FirestoreDocument, error) {
+	if err := m.checkDatabase(read.Project, read.Database); err != nil {
+		return nil, err
+	}
+
+	if len(read.Names) > 0 {
+		return documentsNamed(read.Project, read.Database, read.Names...)
+	}
+
+	return slices.Clone(read.Documents), nil
 }

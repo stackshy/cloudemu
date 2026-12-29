@@ -39,6 +39,9 @@ type OCIUpdate struct {
 	Name         string
 	Description  string
 	FreeformTags map[string]string
+	// DefinedTags replaces the defined tags of a compartment. The other
+	// resources don't keep any.
+	DefinedTags map[string]map[string]string
 }
 
 // OCIPrincipalSpec describes a compartment-scoped user or group to create.
@@ -78,6 +81,7 @@ type OCICompartmentSpec struct {
 	Name         string
 	Description  string
 	FreeformTags map[string]string
+	DefinedTags  map[string]map[string]string
 }
 
 // OCICompartmentInfo describes a compartment and its place in the tree.
@@ -89,8 +93,28 @@ type OCICompartmentInfo struct {
 	TimeCreated    string
 	LifecycleState string
 	FreeformTags   map[string]string
+	DefinedTags    map[string]map[string]string
 	// DeleteFailure is why the work request of a DeleteCompartment failed.
 	DeleteFailure string
+}
+
+// OCICompartmentFilter narrows a compartment listing. ParentID is the
+// compartment whose direct children are listed, or every descendant with
+// InSubtree. An empty Name or LifecycleState matches all; the state is
+// compared without case.
+type OCICompartmentFilter struct {
+	ParentID       string
+	InSubtree      bool
+	Name           string
+	LifecycleState string
+}
+
+// OCICompartmentFinder lists compartments the way ListCompartments of the OCI
+// API does.
+type OCICompartmentFinder interface {
+	// FindCompartments returns the compartments filter selects. An unknown
+	// lifecycle state is an InvalidArgument error.
+	FindCompartments(ctx context.Context, filter OCICompartmentFilter) ([]OCICompartmentInfo, error)
 }
 
 // OCIDynamicGroupSpec describes a dynamic group to create. A dynamic group grants

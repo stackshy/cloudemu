@@ -99,6 +99,12 @@ KeyPairImporter is an optional AWS-only capability for EC2 ImportKeyPair
 
 - `ImportKeyPair`
 
+### LaunchTemplateFinder
+
+LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
+
+- `LaunchTemplateByID`
+
 ### LaunchTemplateModifier
 
 LaunchTemplateModifier is an AWS-only optional capability implementing

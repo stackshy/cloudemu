@@ -469,7 +469,7 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	var iamH *iam.Handler
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, d.Clock, iam.WithAccessTokens(d.OAuth))
+		iamH = iam.New(d.IAM, iam.WithAccessTokens(d.OAuth))
 		iamH.SetIAMStore(d.ResourceIAM)
 
 		if d.OAuth != nil {
@@ -588,11 +588,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		lbH := lbsrv.New(d.LB)
 		lbH.SetIAMStore(d.ResourceIAM)
 		lbH.SetNetworking(d.Networking)
-
-		if d.Storage != nil {
-			// backendBuckets reject a bucketName naming no existing GCS bucket.
-			lbH.SetBucketLister(d.Storage)
-		}
 
 		hs = append(hs, lbH)
 	}

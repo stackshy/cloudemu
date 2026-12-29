@@ -78,7 +78,10 @@ func TestErrorsGolden(t *testing.T) {
 		writeError(w, 501, "UNIMPLEMENTED", servetest.ErrorGoldenMessage)
 	})
 	pair("writePublicKeysNotFound", func(w http.ResponseWriter, r *http.Request) { writePublicKeysNotFound(w) })
-	pair("writeTokenDenied", func(w http.ResponseWriter, r *http.Request) { writeTokenDenied(w) })
+	pair("writeTokenDenied", func(w http.ResponseWriter, r *http.Request) {
+		writeTokenErr(w, cerrors.New(cerrors.PermissionDenied,
+			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist)."))
+	})
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

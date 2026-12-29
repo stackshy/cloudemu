@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -221,15 +222,15 @@ func vpcEndpointMatchesFilter(ep *netdriver.VPCEndpoint, f awsquery.Filter) bool
 
 	switch f.Name {
 	case filterVPCID:
-		return containsString(f.Values, ep.VPCID)
+		return ec2filter.Match(f.Values, ep.VPCID)
 	case "service-name":
-		return containsString(f.Values, ep.ServiceName)
+		return ec2filter.Match(f.Values, ep.ServiceName)
 	case "vpc-endpoint-id":
-		return containsString(f.Values, ep.ID)
+		return ec2filter.Match(f.Values, ep.ID)
 	case "vpc-endpoint-type":
-		return containsString(f.Values, ep.EndpointType)
+		return ec2filter.Match(f.Values, ep.EndpointType)
 	case "vpc-endpoint-state":
-		return containsString(f.Values, ep.State)
+		return ec2filter.Match(f.Values, ep.State)
 	default:
 		return false
 	}

@@ -4,14 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
-
-// maxMetricDataEntries is the number of metricData objects real OCI accepts in
-// one PostMetricData call.
-const maxMetricDataEntries = 50
 
 // postMetricData ingests a batch of metric data, each entry naming its own
 // compartment.
@@ -22,31 +17,17 @@ func (h *Handler) postMetricData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.MetricData) == 0 {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "metricData is required"))
-		return
-	}
-
-	if len(req.MetricData) > maxMetricDataEntries {
-		ocirest.WriteDriverError(w, r, cerrors.Newf(cerrors.InvalidArgument, "metricData holds %d entries, more than the %d one request accepts",
-			len(req.MetricData), maxMetricDataEntries))
-
-		return
-	}
-
+	entries := make([]mondriver.OCIMetricData, 0, len(req.MetricData))
 	for i := range req.MetricData {
 		entry := &req.MetricData[i]
+		entries = append(entries, mondriver.OCIMetricData{
+			CompartmentID: entry.CompartmentID, ResourceGroup: entry.ResourceGroup, Data: toData(entry),
+		})
+	}
 
-		if entry.CompartmentID == "" {
-			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required on every metricData entry"))
-
-			return
-		}
-
-		if err := h.mon.PostMetricData(r.Context(), entry.CompartmentID, entry.ResourceGroup, toData(entry)); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
+	if err := h.mon.PostOCIMetricData(r.Context(), entries); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, postMetricDataResponse{FailedMetrics: []metricDataDetails{}})
@@ -103,11 +84,6 @@ func (h *Handler) summarizeMetricsData(w http.ResponseWriter, r *http.Request) {
 	var req summarizeMetricsDataDetails
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.Query == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "query is required"))
 		return
 	}
 

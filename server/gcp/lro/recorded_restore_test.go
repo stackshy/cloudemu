@@ -220,7 +220,9 @@ func pathPCalls() []pathPCall {
 		{
 			cddriver.OperationService, "targets/r1", "deploy.v1.Target", false,
 			func(ctx context.Context, p *gcp.Provider) error {
-				_, _, err := p.CloudDeploy.CreateTarget(ctx, &cddriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				_, _, err := p.CloudDeploy.CreateTarget(ctx, &cddriver.Config{
+					Project: "demo", Location: "us-central1", ID: "r1", Fields: map[string]json.RawMessage{"run": json.RawMessage(`{}`)},
+				})
 				return err
 			},
 			func(ctx context.Context, p *gcp.Provider) error {
@@ -231,7 +233,9 @@ func pathPCalls() []pathPCall {
 		{
 			idsdriver.OperationService, "endpoints/r1", "ids.v1.Endpoint", false,
 			func(ctx context.Context, p *gcp.Provider) error {
-				_, _, err := p.CloudIDS.CreateEndpoint(ctx, &idsdriver.Config{Project: "demo", Location: "us-central1", ID: "r1"})
+				_, _, err := p.CloudIDS.CreateEndpoint(ctx, &idsdriver.Config{
+					Project: "demo", Location: "us-central1", ID: "r1", Fields: map[string]json.RawMessage{"severity": json.RawMessage(`"HIGH"`)},
+				})
 				return err
 			},
 			func(ctx context.Context, p *gcp.Provider) error {

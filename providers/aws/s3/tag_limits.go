@@ -103,6 +103,10 @@ func utf16Len(s string) int {
 // CreateBucketConfiguration tag set, creates the bucket in opts.Region, and
 // stores the tags, so an invalid tag set never leaves a bucket behind.
 func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts driver.CreateBucketOptions) error {
+	if err := m.checkLocationConstraint(ctx, bucketRegion(opts.Region)); err != nil {
+		return err
+	}
+
 	if err := validateBucketTags(opts.Tags, createBucketReservedTagMessage); err != nil {
 		return err
 	}

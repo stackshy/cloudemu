@@ -37,6 +37,13 @@ EventarcResources serves GCP Eventarc's channels and Advanced resources.
 - `ListEventarcResources`: ListEventarcResources lists one kind in a project and location.
 - `UpdateEventarcResource`: UpdateEventarcResource applies a field-masked update.
 
+### EventarcTriggerRules
+
+EventarcTriggerRules is the optional capability behind the rules of a GCP
+
+- `NewEventarcTrigger`: NewEventarcTrigger checks a new trigger, also that its name is free and its
+- `PatchEventarcTrigger`: PatchEventarcTrigger returns cur with the masked fields of change. Only
+
 ### EventarcTriggers
 
 EventarcTriggers is the optional capability behind the triggers of GCP

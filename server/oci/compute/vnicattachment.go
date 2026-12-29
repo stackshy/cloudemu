@@ -3,7 +3,6 @@ package compute
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -25,13 +24,11 @@ func (h *Handler) attachVNIC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.InstanceID == "" || req.CreateVnicDetails == nil || req.CreateVnicDetails.SubnetID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "instanceId and createVnicDetails.subnetId are required"))
-
-		return
+	vnic := req.CreateVnicDetails
+	if vnic == nil {
+		vnic = &createVnicDetails{}
 	}
 
-	vnic := req.CreateVnicDetails
 	displayName := firstNonEmpty(req.DisplayName, vnic.DisplayName)
 
 	att, err := h.extras.AttachVNIC(r.Context(), req.InstanceID, vnic.SubnetID,

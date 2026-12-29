@@ -1,7 +1,6 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,12 +40,7 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
-		return
-	}
-
-	ctx := scope.WithCompartment(r.Context(), req.CompartmentID)
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
 	info, err := h.net.CreateSecurityGroup(ctx, netdriver.SecurityGroupConfig{
 		Name:  req.DisplayName,
 		VPCID: req.VCNID,
@@ -78,7 +72,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getNSG(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findNSG(r.Context(), id)
+	info, err := h.extras.GetNSG(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -88,7 +82,7 @@ func (h *Handler) getNSG(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) updateNSG(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findNSG(r.Context(), id)
+	info, err := h.extras.GetNSG(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -128,7 +122,7 @@ func (h *Handler) listSecurityRules(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	info, err := h.findNSG(r.Context(), id)
+	info, err := h.extras.GetNSG(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -211,27 +205,13 @@ func (h *Handler) addSecurityRules(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 
-	if err := validateRequestRules(req.SecurityRules); err != nil {
+	added, err := h.extras.AddNSGRules(r.Context(), id, toDriverRules(req.SecurityRules))
+	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	added := make([]securityRule, 0, len(req.SecurityRules))
-
-	for i := range req.SecurityRules {
-		rule := req.SecurityRules[i]
-		egress := rule.Direction == directionEgress
-		driverRule := toDriverRule(&rule, egress)
-
-		if err := h.addRule(r.Context(), id, driverRule, egress); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
-
-		added = append(added, toWireRule(&driverRule, egress))
-	}
-
-	ocirest.WriteJSON(w, r, http.StatusOK, securityRulesResponse{SecurityRules: added})
+	ocirest.WriteJSON(w, r, http.StatusOK, toRulesResponse(added))
 }
 
 func (h *Handler) removeSecurityRules(w http.ResponseWriter, r *http.Request, id string) {
@@ -241,11 +221,9 @@ func (h *Handler) removeSecurityRules(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	for _, ruleID := range req.SecurityRuleIDs {
-		if err := h.removeRuleByID(r.Context(), id, ruleID); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
+	if err := h.extras.RemoveNSGRules(r.Context(), id, req.SecurityRuleIDs); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
@@ -259,130 +237,33 @@ func (h *Handler) updateSecurityRules(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	// Check every rule before any is removed, so a bad update keeps the
-	// original rules.
-	if err := validateRequestRules(req.SecurityRules); err != nil {
+	updated, err := h.extras.UpdateNSGRules(r.Context(), id, toDriverRules(req.SecurityRules))
+	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if err := h.checkRuleIDs(r.Context(), id, req.SecurityRules); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	updated := make([]securityRule, 0, len(req.SecurityRules))
-
-	for i := range req.SecurityRules {
-		rule := req.SecurityRules[i]
-
-		if err := h.removeRuleByID(r.Context(), id, rule.ID); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
-
-		egress := rule.Direction == directionEgress
-		driverRule := toDriverRule(&rule, egress)
-
-		if err := h.addRule(r.Context(), id, driverRule, egress); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
-
-		updated = append(updated, toWireRule(&driverRule, egress))
-	}
-
-	ocirest.WriteJSON(w, r, http.StatusOK, securityRulesResponse{SecurityRules: updated})
+	ocirest.WriteJSON(w, r, http.StatusOK, toRulesResponse(updated))
 }
 
-// validateRequestRules checks the ports of every rule in a request.
-func validateRequestRules(rules []securityRule) error {
-	for i := range rules {
-		driverRule := toDriverRule(&rules[i], rules[i].Direction == directionEgress)
-		if err := netdriver.ValidateSecurityRule(&driverRule); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// checkRuleIDs reports NotFound for the first rule whose id is not on the NSG.
-func (h *Handler) checkRuleIDs(ctx context.Context, id string, rules []securityRule) error {
-	info, err := h.findNSG(ctx, id)
-	if err != nil {
-		return err
-	}
+func toDriverRules(rules []securityRule) []netdriver.OCINSGRule {
+	out := make([]netdriver.OCINSGRule, 0, len(rules))
 
 	for i := range rules {
-		if !hasRuleID(info, rules[i].ID) {
-			return cerrors.Newf(cerrors.NotFound, "security rule %q not found", rules[i].ID)
-		}
+		egress := rules[i].Direction == directionEgress
+		out = append(out, netdriver.OCINSGRule{ID: rules[i].ID, Egress: egress, Rule: toDriverRule(&rules[i], egress)})
 	}
 
-	return nil
+	return out
 }
 
-// hasRuleID reports whether the NSG holds a rule with the given derived id.
-func hasRuleID(info *netdriver.SecurityGroupInfo, wantID string) bool {
-	for i := range info.IngressRules {
-		if ruleID(directionIngress, &info.IngressRules[i]) == wantID {
-			return true
-		}
+func toRulesResponse(rules []netdriver.OCINSGRule) securityRulesResponse {
+	out := make([]securityRule, 0, len(rules))
+	for i := range rules {
+		out = append(out, toWireRule(&rules[i].Rule, rules[i].Egress))
 	}
 
-	for i := range info.EgressRules {
-		if ruleID(directionEgress, &info.EgressRules[i]) == wantID {
-			return true
-		}
-	}
-
-	return false
-}
-
-// addRule adds a rule on the side its direction names.
-func (h *Handler) addRule(ctx context.Context, id string, rule netdriver.SecurityRule, egress bool) error {
-	if egress {
-		return h.net.AddEgressRule(ctx, id, rule)
-	}
-
-	return h.net.AddIngressRule(ctx, id, rule)
-}
-
-// removeRuleByID drops the rule whose derived handle matches.
-func (h *Handler) removeRuleByID(ctx context.Context, id, wantID string) error {
-	info, err := h.findNSG(ctx, id)
-	if err != nil {
-		return err
-	}
-
-	for i := range info.IngressRules {
-		if ruleID(directionIngress, &info.IngressRules[i]) == wantID {
-			return h.net.RemoveIngressRule(ctx, id, info.IngressRules[i])
-		}
-	}
-
-	for i := range info.EgressRules {
-		if ruleID(directionEgress, &info.EgressRules[i]) == wantID {
-			return h.net.RemoveEgressRule(ctx, id, info.EgressRules[i])
-		}
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "security rule %s not found in %s", wantID, id)
-}
-
-// findNSG reads one NSG, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findNSG(ctx context.Context, id string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := h.net.DescribeSecurityGroups(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", id)
-	}
-
-	return &infos[0], nil
+	return securityRulesResponse{SecurityRules: out}
 }
 
 // wireRules renders an NSG's rules in OCI's shape, ingress first.

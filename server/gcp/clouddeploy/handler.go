@@ -48,6 +48,7 @@ const (
 	locationsSeg     = "locations"
 	pipelinesColl    = "deliveryPipelines"
 	targetsColl      = "targets"
+	targetIDField    = "targetId"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	itemParts        = 2 // [resource, {name}]
 
@@ -68,7 +69,6 @@ type collection struct {
 	seg     string // "deliveryPipelines" | "targets"
 	idParam string // "deliveryPipelineId" | "targetId"
 	typeURL string
-	oneof   bool // enforce the deployment-target oneof on create (targets only)
 
 	create func(context.Context, *cdriver.Config) (*cdriver.Resource, *cdriver.Operation, error)
 	get    func(context.Context, string, string, string) (*cdriver.Resource, error)
@@ -91,12 +91,12 @@ func New(db cdriver.CloudDeploy) *Handler { return &Handler{db: db} }
 func (h *Handler) collections() map[string]*collection {
 	return map[string]*collection{
 		pipelinesColl: {
-			seg: pipelinesColl, idParam: "deliveryPipelineId", typeURL: pipelineTypeURL, oneof: false,
+			seg: pipelinesColl, idParam: "deliveryPipelineId", typeURL: pipelineTypeURL,
 			create: h.db.CreatePipeline, get: h.db.GetPipeline, list: h.db.ListPipelines,
 			patch: h.db.PatchPipeline, del: h.db.DeletePipeline,
 		},
 		targetsColl: {
-			seg: targetsColl, idParam: "targetId", typeURL: targetTypeURL, oneof: true,
+			seg: targetsColl, idParam: targetIDField, typeURL: targetTypeURL,
 			create: h.db.CreateTarget, get: h.db.GetTarget, list: h.db.ListTargets,
 			patch: h.db.PatchTarget, del: h.db.DeleteTarget,
 		},
@@ -172,11 +172,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported resource: "+rt.resource))
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return

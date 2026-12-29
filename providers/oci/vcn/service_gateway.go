@@ -4,7 +4,9 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // CreateVPCEndpoint creates a service gateway. cfg.ServiceName carries the
@@ -62,6 +64,26 @@ type serviceGatewayData struct {
 	RouteTableIDs []string
 	Tags          map[string]string
 	CreatedAt     string
+}
+
+// CreateServiceGateway implements driver.OCINetwork.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateServiceGateway(ctx context.Context, spec driver.OCIServiceGatewaySpec) (*driver.VPCEndpoint, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	if len(spec.ServiceIDs) == 0 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "at least one service is required")
+	}
+
+	cfg := driver.VPCEndpointConfig{VPCID: spec.VCNID, ServiceName: spec.ServiceIDs[0], Tags: spec.Tags}
+	if spec.RouteTableID != "" {
+		cfg.RouteTableIDs = []string{spec.RouteTableID}
+	}
+
+	return m.CreateVPCEndpoint(scope.WithCompartment(ctx, spec.CompartmentID), cfg)
 }
 
 // DeleteVPCEndpoint deletes a service gateway.

@@ -326,3 +326,30 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("table schema lost after restore: %+v", tbl)
 	}
 }
+
+// TestTableModeDefaults gives a field that names no mode NULLABLE, nested
+// fields too, on an insert and on a patch.
+func TestTableModeDefaults(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	schema := []driver.Field{{Name: "addr", Type: "RECORD", Mode: "REPEATED", Fields: []driver.Field{{Name: "zip", Type: "STRING"}}}}
+
+	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", Schema: schema})
+	requireNoError(t, err)
+
+	patched, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+	requireNoError(t, err)
+
+	for name, tbl := range map[string]*driver.Table{"insert": created, "patch": patched} {
+		if f := tbl.Schema[0]; f.Mode != "REPEATED" || f.Fields[0].Mode != "NULLABLE" {
+			t.Errorf("%s: schema = %+v", name, tbl.Schema)
+		}
+	}
+
+	if schema[0].Fields[0].Mode != "" {
+		t.Error("the caller's schema changed")
+	}
+}

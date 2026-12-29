@@ -2,40 +2,17 @@ package kms
 
 import (
 	"net/http"
-	"regexp"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
-const (
-	algorithmUnspecified       = "CRYPTO_KEY_VERSION_ALGORITHM_UNSPECIFIED"
-	protectionLevelUnspecified = "PROTECTION_LEVEL_UNSPECIFIED"
-	trueValue                  = "true"
-	// algorithmSymmetric is the default versionTemplate.algorithm real Cloud KMS
-	// assigns a symmetric ENCRYPT_DECRYPT key when the caller omits it.
-	algorithmSymmetric = "GOOGLE_SYMMETRIC_ENCRYPTION"
-	purposeUnspecified = "CRYPTO_KEY_PURPOSE_UNSPECIFIED"
-	// defaultDestroyScheduledDuration is the DESTROY_SCHEDULED dwell time a
-	// CryptoKey carries when create omits destroyScheduledDuration (24h).
-	defaultDestroyScheduledDuration = "86400s"
-	// defaultProtectionLevel is applied when a versionTemplate omits it.
-	defaultProtectionLevel = "SOFTWARE"
-)
+const trueValue = "true"
 
 // writeKMSErr writes a backend error as Cloud KMS does.
 func writeKMSErr(w http.ResponseWriter, err error) {
 	gcprest.WriteCErr(w, err)
-}
-
-// resourceIDPattern is the id format real Cloud KMS enforces for key rings and
-// crypto keys: 1 to 63 characters from [a-zA-Z0-9_-].
-var resourceIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
-
-func invalidArg(w http.ResponseWriter, msg string) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 }
 
 // maskHas reports whether an update mask names any of the given field aliases.
@@ -60,18 +37,7 @@ func maskHas(mask string, fields ...string) bool {
 // --- key rings ---
 
 func (h *Handler) createKeyRing(w http.ResponseWriter, r *http.Request, rt *route) {
-	id := r.URL.Query().Get("keyRingId")
-	if id == "" {
-		invalidArg(w, "keyRingId is required")
-		return
-	}
-
-	if !resourceIDPattern.MatchString(id) {
-		invalidArg(w, "keyRingId must be 1-63 characters of [a-zA-Z0-9_-]")
-		return
-	}
-
-	rt.keyRing = id
+	rt.keyRing = r.URL.Query().Get("keyRingId")
 
 	kr, err := h.kms.CreateKeyRing(r.Context(), rt.ref())
 	if err != nil {
@@ -110,27 +76,12 @@ func (h *Handler) listKeyRings(w http.ResponseWriter, r *http.Request, rt *route
 // --- crypto keys ---
 
 func (h *Handler) createCryptoKey(w http.ResponseWriter, r *http.Request, rt *route) {
-	id := r.URL.Query().Get("cryptoKeyId")
-	if id == "" {
-		invalidArg(w, "cryptoKeyId is required")
-		return
-	}
-
-	if !resourceIDPattern.MatchString(id) {
-		invalidArg(w, "cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]")
-		return
-	}
-
 	var req createCryptoKeyRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	cfg, ok := buildCryptoKeyConfig(w, id, &req)
-	if !ok {
-		return
-	}
-
+	cfg := buildCryptoKeyConfig(r.URL.Query().Get("cryptoKeyId"), &req)
 	cfg.SkipInitialVersion = r.URL.Query().Get("skipInitialVersionCreation") == trueValue
 
 	ck, err := h.kms.CreateCryptoKey(r.Context(), rt.ref(), &cfg)
@@ -142,109 +93,24 @@ func (h *Handler) createCryptoKey(w http.ResponseWriter, r *http.Request, rt *ro
 	gcprest.WriteJSON(w, http.StatusOK, toCryptoKeyJSON(&ck))
 }
 
-// buildCryptoKeyConfig validates and normalizes a create body. On any
-// validation failure it writes the error and returns ok=false.
-func buildCryptoKeyConfig(w http.ResponseWriter, id string, req *createCryptoKeyRequest) (kmsdriver.GCPKeyConfig, bool) {
-	purpose, ok, present := req.Purpose.normalize(purposeNames)
-	if !present || !ok || purpose == purposeUnspecified {
-		invalidArg(w, "purpose is required and must be a valid CryptoKeyPurpose")
-		return kmsdriver.GCPKeyConfig{}, false
-	}
-
-	algo, prot, ok := normalizeVersionTemplate(w, req.VersionTemplate, purpose)
-	if !ok {
-		return kmsdriver.GCPKeyConfig{}, false
-	}
-
-	dsd := req.DestroyScheduledDuration
-	if dsd == "" {
-		dsd = defaultDestroyScheduledDuration
-	} else if _, ok := kmsdriver.ParseGCPDuration(dsd); !ok {
-		invalidArg(w, "invalid destroyScheduledDuration")
-		return kmsdriver.GCPKeyConfig{}, false
-	}
-
-	if req.RotationPeriod != "" {
-		if _, ok := kmsdriver.ParseGCPDuration(req.RotationPeriod); !ok {
-			invalidArg(w, "invalid rotationPeriod")
-			return kmsdriver.GCPKeyConfig{}, false
-		}
-	}
-
-	return kmsdriver.GCPKeyConfig{
+func buildCryptoKeyConfig(id string, req *createCryptoKeyRequest) kmsdriver.GCPKeyConfig {
+	cfg := kmsdriver.GCPKeyConfig{
 		ID:                       id,
-		Purpose:                  purpose,
+		Purpose:                  req.Purpose.name(kmsdriver.GCPPurposes),
 		RotationPeriod:           req.RotationPeriod,
 		NextRotationTime:         req.NextRotationTime,
-		ProtectionLevel:          prot,
-		Algorithm:                algo,
 		Labels:                   req.Labels,
 		ImportOnly:               req.ImportOnly,
-		DestroyScheduledDuration: dsd,
+		DestroyScheduledDuration: req.DestroyScheduledDuration,
 		CryptoKeyBackend:         req.CryptoKeyBackend,
-	}, true
-}
-
-// normalizeVersionTemplate resolves versionTemplate.algorithm and
-// protectionLevel for a create. A symmetric ENCRYPT_DECRYPT key defaults the
-// algorithm to GOOGLE_SYMMETRIC_ENCRYPTION (and protectionLevel to SOFTWARE)
-// when the caller omits versionTemplate or its algorithm, matching real Cloud
-// KMS; every other purpose requires an explicit, valid algorithm. An explicit
-// algorithm or protectionLevel is always honored.
-func normalizeVersionTemplate(w http.ResponseWriter, vt *versionTemplateJSON, purpose string) (algo, prot string, ok bool) {
-	prot, ok = resolveProtectionLevel(w, vt)
-	if !ok {
-		return "", "", false
 	}
 
-	var (
-		algoOK, present bool
-	)
-
-	if vt != nil {
-		algo, algoOK, present = vt.Algorithm.normalize(algorithmNames)
+	if vt := req.VersionTemplate; vt != nil {
+		cfg.Algorithm = vt.Algorithm.name(kmsdriver.GCPAlgorithms)
+		cfg.ProtectionLevel = vt.ProtectionLevel.name(kmsdriver.GCPProtectionLevels)
 	}
 
-	if !present || algo == algorithmUnspecified {
-		// Symmetric ENCRYPT_DECRYPT keys default the algorithm; every other purpose
-		// still requires the caller to name one.
-		if purpose == kmsdriver.GCPPurposeEncryptDecrypt {
-			return algorithmSymmetric, prot, true
-		}
-
-		invalidArg(w, "versionTemplate.algorithm is required and must be a valid algorithm")
-
-		return "", "", false
-	}
-
-	if !algoOK {
-		invalidArg(w, "versionTemplate.algorithm is required and must be a valid algorithm")
-
-		return "", "", false
-	}
-
-	return algo, prot, true
-}
-
-// resolveProtectionLevel validates an optional versionTemplate.protectionLevel,
-// defaulting an absent or unspecified value to SOFTWARE.
-func resolveProtectionLevel(w http.ResponseWriter, vt *versionTemplateJSON) (string, bool) {
-	if vt == nil {
-		return defaultProtectionLevel, true
-	}
-
-	prot, protOK, protPresent := vt.ProtectionLevel.normalize(protectionLevelNames)
-	if protPresent && !protOK {
-		invalidArg(w, "invalid versionTemplate.protectionLevel")
-
-		return "", false
-	}
-
-	if !protPresent || prot == protectionLevelUnspecified {
-		prot = defaultProtectionLevel
-	}
-
-	return prot, true
+	return cfg
 }
 
 func (h *Handler) getCryptoKey(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -278,10 +144,7 @@ func (h *Handler) patchCryptoKey(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	patch, ok := buildCryptoKeyPatch(w, r.URL.Query().Get("updateMask"), &req)
-	if !ok {
-		return
-	}
+	patch := buildCryptoKeyPatch(r.URL.Query().Get("updateMask"), &req)
 
 	ck, err := h.kms.UpdateCryptoKey(r.Context(), rt.ref(), &patch)
 	if err != nil {
@@ -293,7 +156,7 @@ func (h *Handler) patchCryptoKey(w http.ResponseWriter, r *http.Request, rt *rou
 }
 
 // buildCryptoKeyPatch turns a masked patch body into a KeyPatch.
-func buildCryptoKeyPatch(w http.ResponseWriter, mask string, req *createCryptoKeyRequest) (kmsdriver.GCPKeyPatch, bool) {
+func buildCryptoKeyPatch(mask string, req *createCryptoKeyRequest) kmsdriver.GCPKeyPatch {
 	patch := kmsdriver.GCPKeyPatch{}
 
 	if maskHas(mask, "labels") {
@@ -309,40 +172,22 @@ func buildCryptoKeyPatch(w http.ResponseWriter, mask string, req *createCryptoKe
 	}
 
 	if req.VersionTemplate != nil {
-		if !applyVersionTemplatePatch(w, mask, req.VersionTemplate, &patch) {
-			return kmsdriver.GCPKeyPatch{}, false
-		}
+		applyVersionTemplatePatch(mask, req.VersionTemplate, &patch)
 	}
 
-	return patch, true
+	return patch
 }
 
-func applyVersionTemplatePatch(w http.ResponseWriter, mask string, vt *versionTemplateJSON, patch *kmsdriver.GCPKeyPatch) bool {
-	if maskHas(mask, "versionTemplate", "versionTemplate.algorithm", "version_template.algorithm") {
-		algo, ok, present := vt.Algorithm.normalize(algorithmNames)
-		if present && (!ok || algo == algorithmUnspecified) {
-			invalidArg(w, "invalid versionTemplate.algorithm")
-			return false
-		}
-
-		if present {
-			patch.Algorithm = &algo
-		}
+func applyVersionTemplatePatch(mask string, vt *versionTemplateJSON, patch *kmsdriver.GCPKeyPatch) {
+	if vt.Algorithm.set && maskHas(mask, "versionTemplate", "versionTemplate.algorithm", "version_template.algorithm") {
+		algo := vt.Algorithm.name(kmsdriver.GCPAlgorithms)
+		patch.Algorithm = &algo
 	}
 
-	if maskHas(mask, "versionTemplate", "versionTemplate.protectionLevel", "version_template.protection_level") {
-		prot, ok, present := vt.ProtectionLevel.normalize(protectionLevelNames)
-		if present && !ok {
-			invalidArg(w, "invalid versionTemplate.protectionLevel")
-			return false
-		}
-
-		if present {
-			patch.ProtectionLevel = &prot
-		}
+	if vt.ProtectionLevel.set && maskHas(mask, "versionTemplate", "versionTemplate.protectionLevel", "version_template.protection_level") {
+		prot := vt.ProtectionLevel.name(kmsdriver.GCPProtectionLevels)
+		patch.ProtectionLevel = &prot
 	}
-
-	return true
 }
 
 func (h *Handler) updatePrimaryVersion(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -368,18 +213,7 @@ func (h *Handler) createVersion(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	state := ""
-
-	if s, ok, present := req.State.normalize(stateNames); present {
-		if !ok || (s != kmsdriver.GCPStateEnabled && s != kmsdriver.GCPStateDisabled) {
-			invalidArg(w, "state must be ENABLED or DISABLED on create")
-			return
-		}
-
-		state = s
-	}
-
-	v, err := h.kms.CreateCryptoKeyVersion(r.Context(), rt.ref(), state)
+	v, err := h.kms.CreateCryptoKeyVersion(r.Context(), rt.ref(), req.State.name(kmsdriver.GCPVersionStates))
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -422,14 +256,7 @@ func (h *Handler) patchVersion(w http.ResponseWriter, r *http.Request, rt *route
 	state := ""
 
 	if maskHas(r.URL.Query().Get("updateMask"), "state") {
-		if s, ok, present := req.State.normalize(stateNames); present {
-			if !ok {
-				invalidArg(w, "invalid state")
-				return
-			}
-
-			state = s
-		}
+		state = req.State.name(kmsdriver.GCPVersionStates)
 	}
 
 	v, err := h.kms.UpdateCryptoKeyVersion(r.Context(), rt.ref(), state)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -103,10 +104,10 @@ func tagFilterMatch(name string, values []string, tags map[string]string) (match
 	switch {
 	case strings.HasPrefix(name, tagFilterPrefix):
 		v, ok := tags[strings.TrimPrefix(name, tagFilterPrefix)]
-		return ok && containsString(values, v), true
+		return ok && ec2filter.MatchTag(values, v), true
 	case name == filterTagKey:
 		for k := range tags {
-			if containsString(values, k) {
+			if ec2filter.MatchTag(values, k) {
 				return true, true
 			}
 		}

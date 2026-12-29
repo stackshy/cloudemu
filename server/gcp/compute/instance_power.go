@@ -44,7 +44,7 @@ func (h *Handler) powerAction(
 	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, opType string,
 	op func(ctx context.Context, ids []string) error,
 ) {
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -74,71 +74,23 @@ func (h *Handler) powerAction(
 func (h *Handler) setDiskAutoDelete(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	q := r.URL.Query()
 
-	device := q.Get("deviceName")
-	if device == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required field 'deviceName' not specified"))
-		return
-	}
-
 	autoDelete, err := strconv.ParseBool(q.Get("autoDelete"))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired, "Required field 'autoDelete' not specified"))
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
+	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	disks := decodeDisks(inst.Tags)
-
-	idx := -1
-
-	for i := range disks {
-		if disks[i].DeviceName == device {
-			idx = i
-			break
-		}
-	}
-
-	if idx < 0 {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'deviceName': '"+device+"'. No disk with this device name is attached to the instance."))
-
-		return
-	}
-
-	disks[idx].AutoDelete = autoDelete
-
-	if err := h.setDriverAutoDelete(r.Context(), inst.ID, &disks[idx], rp.ScopeName, autoDelete); err != nil {
+	diskID, err := h.gce.DiskOfDeviceGCP(r.Context(), inst.ID, q.Get("deviceName"))
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.applyMutation(w, r, inst.ID, map[string]string{keyDisks: encodeJSON(disks)}, nil, "")
-}
-
-// setDriverAutoDelete mirrors the flag onto the backing driver volume. A
-// disks[]-only entry with no backing volume needs no driver update.
-func (h *Handler) setDriverAutoDelete(
-	ctx context.Context, instanceID string, d *attachedDisk, zone string, autoDelete bool,
-) error {
-	name := lastSegment(d.Source)
-	if name == "" {
-		name = d.DeviceName
-	}
-
-	vol, err := findDiskByName(ctx, h.compute, name, zone)
-	if err != nil {
-		return nil //nolint:nilerr // a disks[]-only entry with no backing volume needs no driver update.
-	}
-
-	setter, ok := h.compute.(computedriver.GCPDisks)
-	if !ok {
-		return nil
-	}
-
-	return setter.SetDiskAutoDeleteGCP(ctx, vol.ID, instanceID, autoDelete)
+	h.finishInstanceOp(w, r, h.gce.SetDiskAutoDeleteGCP(r.Context(), diskID, inst.ID, autoDelete))
 }

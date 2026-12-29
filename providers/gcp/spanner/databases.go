@@ -70,6 +70,10 @@ func (m *Mock) checkNewDatabase(instance, name string) error {
 // immediately. The initial DDL is the request's extra statements, applied
 // atomically with the create.
 func (m *Mock) CreateDatabase(_ context.Context, cfg spdriver.CreateDatabaseConfig) (*spdriver.Database, *spdriver.Operation, error) {
+	if lastSegment(cfg.Name) == "" {
+		return nil, nil, cerrors.New(cerrors.InvalidArgument, "createStatement must be of the form CREATE DATABASE `name`")
+	}
+
 	if err := checkDatabaseID(cfg.Name); err != nil {
 		return nil, nil, err
 	}

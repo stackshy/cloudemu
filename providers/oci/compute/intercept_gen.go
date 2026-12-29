@@ -623,6 +623,19 @@ func (a *API) ExecuteScalingPolicy(ctx context.Context, asgName string, policyNa
 		func(ctx context.Context) error { return a.Mock.ExecuteScalingPolicy(ctx, asgName, policyName) })
 }
 
+func (a *API) FindOCIInstances(ctx context.Context, filter driver.OCIInstanceFilter) ([]driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindOCIInstances(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "FindOCIInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.FindOCIInstances(ctx, filter) })
+}
+
 func (a *API) GetAutoScalingGroup(ctx context.Context, name string) (*driver.AutoScalingGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -733,6 +746,32 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.GetLaunchTemplate(ctx, name) })
 }
 
+func (a *API) GetOCIInstance(ctx context.Context, id string) (*driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetOCIInstance(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetOCIInstance", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.Instance, error) { return a.Mock.GetOCIInstance(ctx, id) })
+}
+
+func (a *API) GetOCIVolume(ctx context.Context, id string) (*driver.VolumeInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetOCIVolume(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetOCIVolume", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.VolumeInfo, error) { return a.Mock.GetOCIVolume(ctx, id) })
+}
+
 func (a *API) GetVNICAttachment(ctx context.Context, id string) (*driver.OCIVNICAttachment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -759,6 +798,19 @@ func (a *API) GetVolumeAttachment(ctx context.Context, attachmentID string) (*dr
 		func(ctx context.Context) (*driver.OCIVolumeAttachment, error) {
 			return a.Mock.GetVolumeAttachment(ctx, attachmentID)
 		})
+}
+
+func (a *API) GetVolumeBackup(ctx context.Context, id string, boot bool) (*driver.SnapshotInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVolumeBackup(ctx, id, boot)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetVolumeBackup", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "boot": boot} },
+		func(ctx context.Context) (*driver.SnapshotInfo, error) { return a.Mock.GetVolumeBackup(ctx, id, boot) })
 }
 
 func (a *API) GetVolumeGroup(ctx context.Context, id string) (*driver.OCIVolumeGroup, error) {
@@ -807,6 +859,22 @@ func (a *API) LaunchFromInstanceConfiguration(ctx context.Context, id string, ov
 		},
 		func(ctx context.Context, out *driver.Instance) (opdriver.Start, bool) {
 			return a.Mock.launchFromInstanceConfigurationOperation(ctx, id, overrides, out)
+		})
+}
+
+func (a *API) LaunchOCIInstance(ctx context.Context, spec driver.OCILaunch) (*driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LaunchOCIInstance(ctx, spec)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchOCIInstance", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.Instance, error) { return a.Mock.LaunchOCIInstance(ctx, spec) },
+		func(ctx context.Context, out *driver.Instance) (opdriver.Start, bool) {
+			return a.Mock.launchOCIInstanceOperation(ctx, spec, out)
 		})
 }
 
@@ -1008,6 +1076,24 @@ func (a *API) ModifyInstance(ctx context.Context, instanceID string, input drive
 		})
 }
 
+func (a *API) MoveOCIResource(ctx context.Context, resourceType string, id string, compartmentID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.MoveOCIResource(ctx, resourceType, id, compartmentID)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "MoveOCIResource", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any {
+			return map[string]any{"resourceType": resourceType, "id": id, "compartmentID": compartmentID}
+		},
+		func(ctx context.Context) error { return a.Mock.MoveOCIResource(ctx, resourceType, id, compartmentID) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.moveOCIResourceOperation(ctx, resourceType, id, compartmentID)
+		})
+}
+
 func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1078,6 +1164,24 @@ func (a *API) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count
 		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.RunInstances(ctx, cfg, count) },
 		func(ctx context.Context, out []driver.Instance) (opdriver.Start, bool) {
 			return a.Mock.runInstancesOperation(ctx, cfg, count, out)
+		})
+}
+
+func (a *API) SaveInstanceConfiguration(ctx context.Context, spec driver.OCIInstanceConfigurationSpec) (*driver.OCIInstanceConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SaveInstanceConfiguration(ctx, spec)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SaveInstanceConfiguration", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"spec": spec} },
+		func(ctx context.Context) (*driver.OCIInstanceConfiguration, error) {
+			return a.Mock.SaveInstanceConfiguration(ctx, spec)
+		},
+		func(ctx context.Context, out *driver.OCIInstanceConfiguration) (opdriver.Start, bool) {
+			return a.Mock.saveInstanceConfigurationOperation(ctx, spec, out)
 		})
 }
 
@@ -1296,6 +1400,22 @@ func (a *API) UpdateInstancePool(ctx context.Context, id string, upd driver.OCIU
 		},
 		func(ctx context.Context, out *driver.OCIInstancePool) (opdriver.Start, bool) {
 			return a.Mock.updateInstancePoolOperation(ctx, id, upd, size, out)
+		})
+}
+
+func (a *API) UpdateOCIInstance(ctx context.Context, id string, upd driver.OCIInstanceUpdate) (*driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateOCIInstance(ctx, id, upd)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "UpdateOCIInstance", CanFail: true, OpKind: "workrequest"},
+		func() map[string]any { return map[string]any{"id": id, "upd": upd} },
+		func(ctx context.Context) (*driver.Instance, error) { return a.Mock.UpdateOCIInstance(ctx, id, upd) },
+		func(ctx context.Context, out *driver.Instance) (opdriver.Start, bool) {
+			return a.Mock.updateOCIInstanceOperation(ctx, id, upd, out)
 		})
 }
 

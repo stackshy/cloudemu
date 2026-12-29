@@ -48,13 +48,8 @@ type notificationsListResponse struct {
 // notificationCollection serves /b/{bucket}/notificationConfigs: POST inserts
 // a config, GET lists them.
 func (h *Handler) notificationCollection(w http.ResponseWriter, r *http.Request, bucket string) {
-	if h.ext == nil {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
-		return
-	}
-
-	if !h.bucketExists(r, bucket) {
-		writeErr(w, cerrors.New(cerrors.NotFound, "bucket "+bucket+" not found"))
+	if _, err := h.ext.GetBucketGCS(r.Context(), bucket); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -71,11 +66,6 @@ func (h *Handler) notificationCollection(w http.ResponseWriter, r *http.Request,
 // notificationResourceOp serves /b/{bucket}/notificationConfigs/{id}: GET
 // fetches a config, DELETE removes it.
 func (h *Handler) notificationResourceOp(w http.ResponseWriter, r *http.Request, bucket, id string) {
-	if h.ext == nil {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "notifications not supported"))
-		return
-	}
-
 	switch r.Method {
 	case http.MethodGet:
 		h.getNotification(w, r, bucket, id)

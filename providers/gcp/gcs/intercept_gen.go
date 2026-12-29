@@ -191,6 +191,19 @@ func (a *API) CancelResumableUpload(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.CancelResumableUpload(ctx, id) })
 }
 
+func (a *API) CheckBucketConditionGCS(ctx context.Context, bucket string, pre driver.GCSPrecondition) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckBucketConditionGCS(ctx, bucket, pre)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "CheckBucketConditionGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "pre": pre} },
+		func(ctx context.Context) error { return a.Mock.CheckBucketConditionGCS(ctx, bucket, pre) })
+}
+
 func (a *API) CompareAndSetBucketIAMPolicy(ctx context.Context, bucket string, expectedEtag string, policyJSON []byte) ([]byte, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -518,6 +531,19 @@ func (a *API) GetACLGCS(ctx context.Context, bucket string, scope string, object
 			return map[string]any{"bucket": bucket, "scope": scope, "object": object, "entity": entity}
 		},
 		func(ctx context.Context) ([]byte, error) { return a.Mock.GetACLGCS(ctx, bucket, scope, object, entity) })
+}
+
+func (a *API) GetBucketGCS(ctx context.Context, bucket string) (*driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetBucketGCS(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetBucketGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) (*driver.BucketInfo, error) { return a.Mock.GetBucketGCS(ctx, bucket) })
 }
 
 func (a *API) GetBucketPolicy(ctx context.Context, bucket string) (*driver.BucketPolicy, error) {

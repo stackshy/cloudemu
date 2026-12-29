@@ -3,7 +3,6 @@ package objectstorage
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -38,11 +37,6 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	var req createBucketBody
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return
 	}
 
@@ -144,14 +138,8 @@ func (h *Handler) updateBucket(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	if req.Namespace != "" && req.Namespace != h.extras.Namespace() {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-			"moving a bucket to another namespace is not emulated; namespace must be "+h.extras.Namespace()))
-
-		return
-	}
-
 	bkt, err := h.extras.UpdateBucket(r.Context(), bucket, driver.OCIBucketUpdate{
+		Namespace:           req.Namespace,
 		Name:                req.Name,
 		IfMatch:             r.Header.Get("If-Match"),
 		CompartmentID:       req.CompartmentID,

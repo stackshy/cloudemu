@@ -178,6 +178,10 @@ func toLimitsBody(l dbdriver.OCITableLimits) tableLimitsBody {
 }
 
 func fromLimitsBody(b *tableLimitsBody) dbdriver.OCITableLimits {
+	if b == nil {
+		return dbdriver.OCITableLimits{}
+	}
+
 	return dbdriver.OCITableLimits{
 		MaxReadUnits:    b.MaxReadUnits,
 		MaxWriteUnits:   b.MaxWriteUnits,

@@ -32,10 +32,6 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireBodyCompartment(w, r, body.CompartmentID) {
-		return
-	}
-
 	info, err := h.policies.CreateStatementPolicy(r.Context(), &iamdriver.OCIPolicySpec{
 		CompartmentID: body.CompartmentID,
 		Name:          body.Name,

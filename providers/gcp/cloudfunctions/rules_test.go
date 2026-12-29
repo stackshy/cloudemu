@@ -80,3 +80,24 @@ func TestRuntimesStageFollowsClock(t *testing.T) {
 		}
 	}
 }
+
+func TestNewGen1Function(t *testing.T) {
+	m := newTestMock()
+	cfg := driver.FunctionConfig{Name: "f"}
+
+	if err := m.NewGen1Function(t.Context(), &cfg, false); err != nil || cfg.Memory != 256 || cfg.Timeout != 60 {
+		t.Errorf("defaults = %d MB, %d s, %v", cfg.Memory, cfg.Timeout, err)
+	}
+
+	if err := m.NewGen1Function(t.Context(), &cfg, true); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("source without an entry point = %v, want InvalidArgument", err)
+	}
+}
+
+func TestCheckGen1Name(t *testing.T) {
+	m := newTestMock()
+
+	if err := m.CheckGen1Name(t.Context(), "projects/p/locations/l/functions/f"); err != nil {
+		t.Errorf("a name no 2nd gen function has: %v", err)
+	}
+}

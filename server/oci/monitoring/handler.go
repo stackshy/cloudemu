@@ -61,7 +61,7 @@ const (
 // *providers/oci/monitoring.Mock satisfies it; any driver that does not is
 // served 501 for every path this handler claims.
 type Extras interface {
-	PostMetricData(ctx context.Context, compartmentID, resourceGroup string, data []mondriver.MetricDatum) error
+	mondriver.OCIMetricWriter
 	ListOCIMetrics(
 		ctx context.Context, compartmentID string, filter mondriver.OCIMetricFilter,
 	) ([]mondriver.OCIMetric, error)

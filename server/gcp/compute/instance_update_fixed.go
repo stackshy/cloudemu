@@ -7,6 +7,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+func requiredField(field string) error {
+	return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
+}
+
 func invalidField(field, value, why string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, why)
 }

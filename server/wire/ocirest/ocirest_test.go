@@ -267,3 +267,33 @@ func TestSetNextPageOmitsHeaderOnLastPage(t *testing.T) {
 	ocirest.SetNextPage(rec, "cursor-2")
 	assert.Equal(t, "cursor-2", rec.Header().Get(ocirest.HeaderNextPage))
 }
+
+func TestPaginate(t *testing.T) {
+	items := []string{"a", "b", "c"}
+
+	page := func(query string) ([]string, bool, *httptest.ResponseRecorder) {
+		rec := httptest.NewRecorder()
+		got, ok := ocirest.Paginate(rec, httptest.NewRequest(http.MethodGet, "/x?"+query, http.NoBody), items, "is foreign")
+
+		return got, ok, rec
+	}
+
+	got, ok, rec := page("limit=2")
+	require.True(t, ok)
+	assert.Equal(t, []string{"a", "b"}, got)
+	assert.Equal(t, "2", rec.Header().Get("opc-next-page"))
+
+	got, ok, rec = page("limit=2&page=2")
+	require.True(t, ok)
+	assert.Equal(t, []string{"c"}, got)
+	assert.Empty(t, rec.Header().Get("opc-next-page"))
+
+	got, ok, _ = page("page=9")
+	require.True(t, ok)
+	assert.Equal(t, []string{}, got, "a page past the end is empty, not null")
+
+	_, ok, rec = page("page=x")
+	assert.False(t, ok)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), `page \"x\" is foreign`)
+}

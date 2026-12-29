@@ -50,7 +50,14 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	if !validTarget(w, body.Message) {
+	x, ok := h.notif.(notifdriver.GCPMessages)
+	if !ok {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the notification driver does not send FCM messages"))
+		return
+	}
+
+	if err := x.CheckMessageTarget(r.Context(), body.Message.Token, body.Message.Topic, body.Message.Condition); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -101,35 +108,6 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, messageResponse{
 		Name: "projects/" + rt.project + "/messages/" + out.MessageID,
 	})
-}
-
-// validTarget enforces FCM's "exactly one of token, topic, condition" rule.
-// On violation it writes a 400 INVALID_ARGUMENT and returns false; real FCM
-// rejects a message that names none or more than one target.
-func validTarget(w http.ResponseWriter, m *fcmMessage) bool {
-	targets := 0
-
-	for _, t := range []string{m.Token, m.Topic, m.Condition} {
-		if t != "" {
-			targets++
-		}
-	}
-
-	if targets == 0 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonCanonicalInvalid,
-			"exactly one of token, topic, condition is required"))
-
-		return false
-	}
-
-	if targets > 1 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonCanonicalInvalid,
-			"exactly one of token, topic, condition may be set"))
-
-		return false
-	}
-
-	return true
 }
 
 // ensureTopic creates the target topic if it does not already exist. Errors

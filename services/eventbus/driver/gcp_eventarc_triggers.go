@@ -1,6 +1,11 @@
 package driver
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 // EventarcOperationService is the Service of the operations GCP Eventarc
 // records.
@@ -59,4 +64,106 @@ type EventarcTriggerDelete struct {
 	EventBus string
 	// ValidateOnly keeps the trigger.
 	ValidateOnly bool
+}
+
+// EventarcTriggerRules is the optional capability behind the rules of a GCP
+// Eventarc trigger. Whether the function, service or workflow a destination
+// names exists is not checked here.
+type EventarcTriggerRules interface {
+	// NewEventarcTrigger checks a new trigger, also that its name is free and its
+	// channel exists, and fills in the defaults of t.
+	NewEventarcTrigger(ctx context.Context, ref EventarcRef, t *EventarcTriggerSpec) error
+	// PatchEventarcTrigger returns cur with the masked fields of change. Only
+	// those are checked, so a trigger stored before a rule existed can still be
+	// changed. An empty mask means every field that change has.
+	PatchEventarcTrigger(ctx context.Context, cur, change *EventarcTriggerSpec, mask []string) (*EventarcTriggerSpec, error)
+}
+
+// EventarcTriggerSpec holds the fields of a trigger that a caller sets.
+type EventarcTriggerSpec struct {
+	EventFilters         []EventarcFilter     `json:"eventFilters,omitempty"`
+	ServiceAccount       string               `json:"serviceAccount,omitempty"`
+	Destination          *EventarcDestination `json:"destination,omitempty"`
+	Labels               map[string]string    `json:"labels,omitempty"`
+	Channel              string               `json:"channel,omitempty"`
+	EventDataContentType string               `json:"eventDataContentType,omitempty"`
+	RetryPolicy          json.RawMessage      `json:"retryPolicy,omitempty"`
+	// Topic is the Pub/Sub topic of a messagePublished trigger. Eventarc creates
+	// one when it is empty. It cannot be changed.
+	Topic string `json:"-"`
+}
+
+// EventarcFilter is one of the filters an event has to match.
+type EventarcFilter struct {
+	Attribute string `json:"attribute,omitempty"`
+	Operator  string `json:"operator,omitempty"`
+	Value     string `json:"value,omitempty"`
+}
+
+// EventarcDestination is where a trigger sends its events. Exactly one of the
+// kinds is set; NetworkConfig goes with HTTPEndpoint.
+type EventarcDestination struct {
+	CloudRun      *EventarcCloudRun      `json:"cloudRun,omitempty"`
+	CloudFunction string                 `json:"cloudFunction,omitempty"`
+	Workflow      string                 `json:"workflow,omitempty"`
+	GKE           *EventarcGKE           `json:"gke,omitempty"`
+	HTTPEndpoint  *EventarcHTTPEndpoint  `json:"httpEndpoint,omitempty"`
+	NetworkConfig *EventarcNetworkConfig `json:"networkConfig,omitempty"`
+}
+
+// EventarcCloudRun is a Cloud Run service.
+type EventarcCloudRun struct {
+	Service string `json:"service,omitempty"`
+	Region  string `json:"region,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
+// EventarcGKE is a service of a GKE cluster.
+type EventarcGKE struct {
+	Cluster   string `json:"cluster,omitempty"`
+	Location  string `json:"location,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Service   string `json:"service,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
+// EventarcHTTPEndpoint is an HTTP endpoint of a VPC network.
+type EventarcHTTPEndpoint struct {
+	URI string `json:"uri,omitempty"`
+}
+
+// EventarcNetworkConfig is the network of an HTTPEndpoint.
+type EventarcNetworkConfig struct {
+	NetworkAttachment string `json:"networkAttachment,omitempty"`
+}
+
+// EventarcDestinationSummary identifies a destination in the ARN of the target
+// of its rule, or is "" when dest names nothing.
+func EventarcDestinationSummary(dest *EventarcDestination) string {
+	switch {
+	case dest.CloudRun != nil && dest.CloudRun.Service != "":
+		return "cloudRun/" + dest.CloudRun.Service
+	case dest.CloudFunction != "":
+		return dest.CloudFunction
+	case dest.Workflow != "":
+		return dest.Workflow
+	case dest.GKE != nil && dest.GKE.Service != "":
+		return "gke/" + dest.GKE.Service
+	case dest.HTTPEndpoint != nil && dest.HTTPEndpoint.URI != "":
+		return dest.HTTPEndpoint.URI
+	default:
+		return ""
+	}
+}
+
+// EventarcMaskTouches reports whether an update mask can change the named field.
+func EventarcMaskTouches(mask []string, field string) bool {
+	if len(mask) == 0 || slices.Contains(mask, "*") {
+		return true
+	}
+
+	return slices.ContainsFunc(mask, func(p string) bool {
+		top, _, _ := strings.Cut(p, ".")
+		return top == field
+	})
 }

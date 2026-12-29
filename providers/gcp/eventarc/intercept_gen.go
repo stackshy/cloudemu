@@ -308,6 +308,34 @@ func (a *API) MatchingTriggers(ctx context.Context, event *driver.Event) []drive
 		func(ctx context.Context) []driver.EventarcTriggerRef { return a.Mock.MatchingTriggers(ctx, event) })
 }
 
+func (a *API) NewEventarcTrigger(ctx context.Context, arg1 driver.EventarcRef, t *driver.EventarcTriggerSpec) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.NewEventarcTrigger(ctx, arg1, t)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "NewEventarcTrigger", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1, "t": t} },
+		func(ctx context.Context) error { return a.Mock.NewEventarcTrigger(ctx, arg1, t) })
+}
+
+func (a *API) PatchEventarcTrigger(ctx context.Context, cur *driver.EventarcTriggerSpec, change *driver.EventarcTriggerSpec, mask []string) (*driver.EventarcTriggerSpec, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchEventarcTrigger(ctx, cur, change, mask)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "PatchEventarcTrigger", CanFail: true},
+		func() map[string]any { return map[string]any{"cur": cur, "change": change, "mask": mask} },
+		func(ctx context.Context) (*driver.EventarcTriggerSpec, error) {
+			return a.Mock.PatchEventarcTrigger(ctx, cur, change, mask)
+		})
+}
+
 func (a *API) PutEventarcTrigger(ctx context.Context, w driver.EventarcTriggerWrite) (*driver.Rule, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

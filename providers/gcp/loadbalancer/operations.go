@@ -164,3 +164,13 @@ func (m *Mock) patchGCPSecurityPolicyRuleOperation(
 func (m *Mock) removeGCPSecurityPolicyRuleOperation(ctx context.Context, scope, policy string, _ int) (opdriver.Start, bool) {
 	return m.resourceOperation(ctx, collSecurityPolicies, scope, policy, "removeRule")
 }
+
+func (m *Mock) addGCPSignedURLKeyOperation(
+	ctx context.Context, collection string, scope string, name string, _ driver.GCPSignedURLKey,
+) (opdriver.Start, bool) {
+	return m.resourceOperation(ctx, collection, scope, name, "addSignedUrlKey")
+}
+
+func (m *Mock) deleteGCPSignedURLKeyOperation(ctx context.Context, collection, scope, name, _ string) (opdriver.Start, bool) {
+	return m.resourceOperation(ctx, collection, scope, name, "deleteSignedUrlKey")
+}

@@ -1,8 +1,6 @@
 package vcn
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"net"
 	"strconv"
 	"strings"
@@ -14,12 +12,12 @@ import (
 // Tags CloudEmu keeps on a resource to carry OCI attributes the portable
 // projections have no field for. They are stripped from freeformTags.
 const (
-	internalTagPrefix   = "cloudemu:"
-	tagDisplayName      = internalTagPrefix + "ociDisplayName"
-	tagDNSLabel         = internalTagPrefix + "ociDnsLabel"
+	internalTagPrefix   = netdriver.OCIInternalTagPrefix
+	tagDisplayName      = netdriver.OCITagDisplayName
+	tagDNSLabel         = netdriver.OCITagDNSLabel
 	tagSecurityLists    = internalTagPrefix + "ociSecurityListIds"
 	tagDHCPOptions      = internalTagPrefix + "ociDhcpOptionsId"
-	tagProhibitPublicIP = internalTagPrefix + "ociProhibitPublicIpOnVnic"
+	tagProhibitPublicIP = netdriver.OCITagProhibitPublicIP
 	tagServiceName      = internalTagPrefix + "ociServiceName"
 	tagIsEnabled        = internalTagPrefix + "ociIsEnabled"
 	tagBlockTraffic     = internalTagPrefix + "ociBlockTraffic"
@@ -48,17 +46,13 @@ const lifecycleAvailable = netdriver.OCIStateAvailable
 
 // Security rule vocabulary.
 const (
-	directionIngress = "INGRESS"
-	directionEgress  = "EGRESS"
+	directionIngress = netdriver.OCIDirectionIngress
+	directionEgress  = netdriver.OCIDirectionEgress
 	entityCIDRBlock  = "CIDR_BLOCK"
 	entityServiceGW  = "SERVICE_CIDR_BLOCK"
 	entityNSG        = "NETWORK_SECURITY_GROUP"
-	cidrAnywhere     = "0.0.0.0/0"
 	actionAllow      = "allow"
 	trueValue        = "true"
-	// ruleIDLen is how much of a rule's digest identifies it, matching the
-	// length of the opaque ids real OCI mints for NSG rules.
-	ruleIDLen = 20
 )
 
 // ocidTypeNSG is the OCID type segment the provider mints NSGs with.
@@ -193,10 +187,6 @@ func toDriverRule(r *securityRule, egress bool) netdriver.SecurityRule {
 		out.CIDR = r.Destination
 	}
 
-	if out.CIDR == "" {
-		out.CIDR = cidrAnywhere
-	}
-
 	if opts := portOptions(r); opts != nil && opts.DestinationPortRange != nil {
 		out.FromPort = opts.DestinationPortRange.Min
 		out.ToPort = opts.DestinationPortRange.Max
@@ -262,22 +252,9 @@ func toWireRule(r *netdriver.SecurityRule, egress bool) securityRule {
 		}
 	}
 
-	out.ID = ruleID(out.Direction, r)
+	out.ID = netdriver.OCIRuleID(out.Direction, r)
 
 	return out
-}
-
-// ruleID derives the opaque handle OCI gives an NSG rule. The portable rule
-// carries no identity of its own, so the digest of its contents stands in and
-// stays stable for as long as the rule does.
-func ruleID(direction string, r *netdriver.SecurityRule) string {
-	key := strings.Join([]string{
-		direction, r.Protocol, r.CIDR,
-		strconv.Itoa(r.FromPort), strconv.Itoa(r.ToPort),
-	}, "|")
-	sum := sha256.Sum256([]byte(key))
-
-	return hex.EncodeToString(sum[:])[:ruleIDLen]
 }
 
 // toWireRoutes converts portable routes into OCI route rules.

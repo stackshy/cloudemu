@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -36,6 +37,25 @@ func (m *Mock) DatabaseExists(project, database string) bool {
 	defer m.mu.RUnlock()
 
 	return m.databaseExists(project, database)
+}
+
+// CheckDatabase implements driver.FirestoreDocuments.
+//
+//cloudemu:nointercept a check of a request that makes its own driver call
+func (m *Mock) CheckDatabase(project, database string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.checkDatabase(project, database)
+}
+
+// checkDatabase is CheckDatabase for a caller that holds m.mu.
+func (m *Mock) checkDatabase(project, database string) error {
+	if m.databaseExists(project, database) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "The database %s does not exist for project %s", database, project)
 }
 
 // databaseExists is DatabaseExists for a caller that holds m.mu.

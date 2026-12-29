@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -101,6 +102,15 @@ func (m *Mock) addVNICAttachment(instanceID string, at placement, displayName st
 //cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: OCIBootVolume is the value type being stored.
 func (m *Mock) CreateBootVolume(ctx context.Context, spec driver.OCIBootVolume) (*driver.OCIBootVolume, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
+	if spec.SourceDetails.SourceType == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			"sourceDetails is required: a boot volume is cloned from one or restored from a backup")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -293,6 +303,10 @@ func (m *Mock) GetBootVolumeAttachment(_ context.Context, id string) (*driver.OC
 func (m *Mock) AttachBootVolume(_ context.Context, instanceID, bootVolumeID, displayName string) (
 	*driver.OCIBootVolumeAttachment, error,
 ) {
+	if instanceID == "" || bootVolumeID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "instanceId and bootVolumeId are required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -383,6 +397,10 @@ func (m *Mock) GetVNICAttachment(_ context.Context, id string) (*driver.OCIVNICA
 func (m *Mock) AttachVNIC(ctx context.Context, instanceID, subnetID, displayName, hostname string, nsgIDs []string) (
 	*driver.OCIVNICAttachment, error,
 ) {
+	if instanceID == "" || subnetID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "instanceId and createVnicDetails.subnetId are required")
+	}
+
 	net := m.networking()
 	if net == nil {
 		return nil, cerrors.New(cerrors.Unimplemented, "no VCN service is wired; a VNIC cannot be created")

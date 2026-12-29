@@ -2,16 +2,12 @@ package vpc
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // routeKind is the kind of every route body.
@@ -66,11 +62,8 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	name := rawName(raw)
-	if !checkResourceName(w, name) || !h.checkRouteBody(w, r, raw) {
-		return
-	}
 
-	if err := h.routes.checkFree(r.Context(), rp.Project, gcprest.ScopeGlobal, name, kindRoute); err != nil {
+	if err := h.gce.CheckNewRouteGCP(r.Context(), rp.Project, raw); err != nil {
 		writeNetError(w, err)
 		return
 	}
@@ -185,86 +178,6 @@ func qualifyGlobalRef(body map[string]any, field, host, project, collection stri
 	body[field] = gcprest.SelfLink(host, project, gcprest.ScopeGlobal, "", collection, lastSegment(raw))
 }
 
-// routeBody is the part of a route insert body the validation reads.
-type routeBody struct {
-	Network         string `json:"network"`
-	DestRange       string `json:"destRange"`
-	Priority        *int   `json:"priority"`
-	NextHopInstance string `json:"nextHopInstance"`
-	NextHopIP       string `json:"nextHopIp"`
-	NextHopGateway  string `json:"nextHopGateway"`
-	NextHopVPN      string `json:"nextHopVpnTunnel"`
-	NextHopILB      string `json:"nextHopIlb"`
-}
-
-// checkRouteBody applies the checks compute runs on routes.insert: a valid
-// destRange, a priority in range, exactly one next hop, an existing network
-// and, for nextHopInstance, an existing instance.
-func (h *Handler) checkRouteBody(w http.ResponseWriter, r *http.Request, raw json.RawMessage) bool {
-	var b routeBody
-	if err := json.Unmarshal(raw, &b); err != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed route body"))
-		return false
-	}
-
-	if !checkRouteFields(w, &b) {
-		return false
-	}
-
-	if b.Network == "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
-			"Required field 'resource.network' not specified"))
-		return false
-	}
-
-	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	if !h.checkNextHopTunnel(w, r, b.NextHopVPN) {
-		return false
-	}
-
-	return h.checkNextHopInstance(w, r, b.NextHopInstance)
-}
-
-// checkRouteFields validates the route fields that need no lookup: destRange,
-// priority and the single next hop.
-func checkRouteFields(w http.ResponseWriter, b *routeBody) bool {
-	if _, _, err := net.ParseCIDR(b.DestRange); err != nil {
-		writeInvalidField(w, "resource.destRange", b.DestRange, "Invalid IPv4 or IPv6 range.")
-		return false
-	}
-
-	if b.Priority != nil && (*b.Priority < 0 || *b.Priority > maxRoutePriority) {
-		writeInvalidField(w, "resource.priority", strconv.Itoa(*b.Priority), "Must be between 0 and 65535.")
-		return false
-	}
-
-	hops := 0
-
-	for _, v := range []string{b.NextHopInstance, b.NextHopIP, b.NextHopGateway, b.NextHopVPN, b.NextHopILB} {
-		if v != "" {
-			hops++
-		}
-	}
-
-	if hops != 1 {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified."))
-
-		return false
-	}
-
-	if b.NextHopIP != "" && net.ParseIP(b.NextHopIP) == nil {
-		writeInvalidField(w, "resource.nextHopIp", b.NextHopIP, "Invalid IP address.")
-		return false
-	}
-
-	return true
-}
-
 // qualifyTunnelRef expands a partial nextHopVpnTunnel reference into its self
 // link.
 func qualifyTunnelRef(body map[string]any, host, project string) {
@@ -278,74 +191,4 @@ func qualifyTunnelRef(body map[string]any, host, project string) {
 	case strings.HasPrefix(ref, "projects/"):
 		body[field] = host + gcprest.BasePrefix + ref
 	}
-}
-
-// checkNextHopTunnel answers 404 when the VPN tunnel a route points at does
-// not exist.
-func (h *Handler) checkNextHopTunnel(w http.ResponseWriter, r *http.Request, ref string) bool {
-	if ref == "" || h.netRes == nil {
-		return true
-	}
-
-	region, name := subnetRefParts(ref, "")
-
-	_, err := h.netRes.GetGCPNetResource(r.Context(), netdriver.GCPNetKey{
-		Collection: netdriver.GCPColVPNTunnels, Project: refProject(ref, scope.ProjectOr(r.Context(), "")),
-		Scope: region, Name: name,
-	})
-	if err != nil {
-		writeNetError(w, err)
-		return false
-	}
-
-	return true
-}
-
-// checkNextHopInstance answers 404 when the instance a route points at does not
-// exist. Without a compute driver wired the reference cannot be checked.
-func (h *Handler) checkNextHopInstance(w http.ResponseWriter, r *http.Request, ref string) bool {
-	if ref == "" || h.compute == nil {
-		return true
-	}
-
-	instances, err := h.compute.DescribeInstances(scope.AllProjects(r.Context()), nil, nil)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	name := lastSegment(ref)
-	zone := zoneOfRef(ref)
-
-	for i := range instances {
-		if tagOr(instances[i].Tags, instNameTag, instances[i].ID) == name &&
-			(zone == "" || tagOr(instances[i].Tags, instZoneTag, "") == zone) {
-			return true
-		}
-	}
-
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource '"+relativeRef(ref)+"' was not found"))
-
-	return false
-}
-
-// zoneOfRef extracts the zone of a ".../zones/{z}/instances/{n}" reference.
-func zoneOfRef(ref string) string {
-	parts := strings.Split(ref, "/")
-	for i := 0; i+1 < len(parts); i++ {
-		if parts[i] == "zones" {
-			return parts[i+1]
-		}
-	}
-
-	return ""
-}
-
-// relativeRef trims a self-link to its "projects/..." form.
-func relativeRef(ref string) string {
-	if i := strings.Index(ref, "projects/"); i >= 0 {
-		return ref[i:]
-	}
-
-	return ref
 }

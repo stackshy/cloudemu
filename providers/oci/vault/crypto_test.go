@@ -270,17 +270,21 @@ func TestEncryptRejections(t *testing.T) {
 	rsaKey := newKeyOf(t, m, rsaShape)
 	ecKey := newKeyOf(t, m, p256Shape)
 
+	x := []byte("x")
+
 	tests := []struct {
 		name string
 		in   driver.OCIEncryptInput
 		want cerrors.Code
 	}{
-		{"unknown key", driver.OCIEncryptInput{KeyID: "ocid1.key.nope"}, cerrors.NotFound},
-		{"another key's version", driver.OCIEncryptInput{KeyID: aesKey.ID, KeyVersionID: rsaKey.CurrentKeyVersion}, cerrors.NotFound},
-		{"ECDSA key", driver.OCIEncryptInput{KeyID: ecKey.ID}, cerrors.InvalidArgument},
-		{"RSA algorithm on AES", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: EncryptRSAOAEPSHA256}, cerrors.InvalidArgument},
-		{"AES algorithm on RSA", driver.OCIEncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptAES256GCM}, cerrors.InvalidArgument},
-		{"unknown algorithm", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: "ROT13"}, cerrors.InvalidArgument},
+		{"unknown key", driver.OCIEncryptInput{KeyID: "ocid1.key.nope", Plaintext: x}, cerrors.NotFound},
+		{"another key's version", driver.OCIEncryptInput{KeyID: aesKey.ID, KeyVersionID: rsaKey.CurrentKeyVersion, Plaintext: x},
+			cerrors.NotFound},
+		{"ECDSA key", driver.OCIEncryptInput{KeyID: ecKey.ID, Plaintext: x}, cerrors.InvalidArgument},
+		{"RSA algorithm on AES", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: EncryptRSAOAEPSHA256, Plaintext: x},
+			cerrors.InvalidArgument},
+		{"AES algorithm on RSA", driver.OCIEncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptAES256GCM, Plaintext: x}, cerrors.InvalidArgument},
+		{"unknown algorithm", driver.OCIEncryptInput{KeyID: aesKey.ID, Algorithm: "ROT13", Plaintext: x}, cerrors.InvalidArgument},
 		{"too long for RSA", driver.OCIEncryptInput{
 			KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Plaintext: make([]byte, 256),
 		}, cerrors.InvalidArgument},
@@ -303,6 +307,7 @@ func TestGenerateDataKey(t *testing.T) {
 	for _, length := range []int{16, 24, 32} {
 		dk, err := m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{
 			KeyID: k.ID, Shape: driver.OCIKeyShape{Algorithm: AlgorithmAES, Length: length}, AssociatedData: aad,
+			IncludePlaintext: ptr(true),
 		})
 		require.NoError(t, err)
 		assert.Len(t, dk.Plaintext, length)
@@ -317,6 +322,8 @@ func TestGenerateDataKey(t *testing.T) {
 		"RSA data key": {KeyID: k.ID, Shape: rsaShape},
 		"RSA master":   {KeyID: newKeyOf(t, m, rsaShape).ID, Shape: aesShape},
 	} {
+		in.IncludePlaintext = ptr(true)
+
 		_, err := m.GenerateDataKey(ctx, &in)
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
 	}
@@ -426,14 +433,18 @@ func cryptoCalls(m *Mock, k *driver.OCIKeyInfo, sealed []byte) map[string]error 
 	if k.Shape.Algorithm == AlgorithmAES {
 		_, out["encrypt"] = m.Encrypt(ctx, &driver.OCIEncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
 		_, out["decrypt"] = m.Decrypt(ctx, &driver.OCIDecryptInput{KeyID: k.ID, Ciphertext: sealed})
-		_, out["generate"] = m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{KeyID: k.ID, Shape: aesShape})
+		_, out["generate"] = m.GenerateDataKey(ctx, &driver.OCIDataKeyInput{
+			KeyID: k.ID, Shape: aesShape, IncludePlaintext: ptr(false),
+		})
 
 		return out
 	}
 
-	in := &driver.OCISignInput{KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: "ECDSA_SHA_256"}
+	in := &driver.OCISignInput{
+		KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: "ECDSA_SHA_256", Message: []byte("x"),
+	}
 	_, out["sign"] = m.Sign(ctx, in)
-	_, out["verify"] = m.Verify(ctx, in, sealed)
+	_, out["verify"] = m.Verify(ctx, in, []byte("not a signature"))
 
 	return out
 }

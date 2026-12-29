@@ -200,12 +200,7 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 			return
 		}
 
-		region := h.bucketRegion(r.Context(), bucket)
-		if region == usEast1 {
-			region = ""
-		}
-
-		wire.WriteXML(w, http.StatusOK, locationXML{Xmlns: xmlns, Location: region})
+		writeLocation(w, h.bucketRegion(r.Context(), bucket))
 
 		return
 	}

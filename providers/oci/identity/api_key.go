@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -40,6 +41,10 @@ func apiKeyStoreKey(userID, fingerprint string) string { return userID + "/" + f
 // UploadAPIKey adds the PEM public key keyPEM to user userID and returns it
 // with its fingerprint.
 func (m *Mock) UploadAPIKey(_ context.Context, userID, keyPEM string) (*driver.APIKeyInfo, error) {
+	if err := ocierr.Required("key", keyPEM); err != nil {
+		return nil, err
+	}
+
 	pub, err := parseAPIPublicKey(keyPEM)
 	if err != nil {
 		return nil, err

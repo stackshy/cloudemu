@@ -1,5 +1,7 @@
 package driver
 
+import "context"
+
 // OCITableLimits is OCI's throughput and storage allocation for a table.
 type OCITableLimits struct {
 	MaxReadUnits    int
@@ -86,6 +88,26 @@ type OCIIndexSpec struct {
 	Name    string
 	Table   string
 	Columns []string
+	// JSONKeys says that a key names a path inside a JSON column, which the
+	// emulator refuses.
+	JSONKeys bool
+}
+
+// OCITableFilter narrows and orders a table listing as ListTables of the OCI
+// API does. An empty field takes the default: every table, timeCreated, DESC.
+type OCITableFilter struct {
+	CompartmentID  string
+	Name           string
+	LifecycleState string
+	SortBy         string
+	SortOrder      string
+}
+
+// OCITableFinder lists tables by a filter.
+type OCITableFinder interface {
+	// FindOCITables returns the tables filter selects, in its order. A state, key
+	// or order OCI does not have is an InvalidArgument error.
+	FindOCITables(ctx context.Context, filter OCITableFilter) ([]OCITable, error)
 }
 
 // OCIRow is a stored row plus the metadata OCI reports alongside its value.

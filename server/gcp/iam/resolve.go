@@ -6,23 +6,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const wildcardProject = "-"
-
-// invalidPermission returns the first permission no custom role may include,
-// or "" when all are valid.
-func invalidPermission(perms []string) string {
-	for _, p := range perms {
-		if !gcproles.Valid(p) {
-			return p
-		}
-	}
-
-	return ""
-}
 
 // resolveAccountRequest resolves the account a request names, by email or
 // uniqueId, and its owning project. Collection calls, undelete (the account is

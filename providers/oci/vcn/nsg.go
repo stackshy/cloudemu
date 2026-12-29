@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -21,6 +22,10 @@ type nsgData struct {
 // CreateSecurityGroup creates a network security group in a VCN. An NSG is
 // empty on creation; OCI's default-allow rules live on the security list.
 func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -86,6 +91,8 @@ func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver
 
 // AddIngressRule adds an ingress security rule to an NSG.
 func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	defaultSource(&rule)
+
 	if err := driver.ValidateSecurityRule(&rule); err != nil {
 		return err
 	}
@@ -107,6 +114,8 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 
 // AddEgressRule adds an egress security rule to an NSG.
 func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	defaultSource(&rule)
+
 	if err := driver.ValidateSecurityRule(&rule); err != nil {
 		return err
 	}
@@ -190,6 +199,14 @@ func (m *Mock) RemoveSecurityGroupTags(_ context.Context, id string, keys []stri
 	return nil
 }
 
+// defaultSource opens a rule to every address when it names no source or
+// destination of any kind.
+func defaultSource(rule *driver.SecurityRule) {
+	if rule.IPv6CIDR == "" && rule.PrefixListID == "" && rule.ReferencedGroupID == "" {
+		rule.CIDR = orAnywhere(rule.CIDR)
+	}
+}
+
 func nsgNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "network security group %q not found", id)
 }
@@ -201,6 +218,8 @@ func addRule(
 	rules []driver.SecurityRule, rule driver.SecurityRule, direction, groupID string,
 ) ([]driver.SecurityRule, error) {
 	for _, r := range rules {
+		defaultSource(&r)
+
 		if r.Equal(&rule) {
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"%s rule already exists in network security group %q", direction, groupID)
@@ -210,15 +229,27 @@ func addRule(
 	return append(rules, rule), nil
 }
 
-// dropRule removes the first rule equal to want, reporting whether it was there.
+// dropRule removes the rule equal to want, reporting whether it was there. A
+// restored rule can lack a source, so a rule that is equal only once both have
+// their default source counts too.
 func dropRule(rules []driver.SecurityRule, want driver.SecurityRule) ([]driver.SecurityRule, bool) {
-	for i, r := range rules {
-		if r.Equal(&want) {
-			return slices.Delete(rules, i, i+1), true
-		}
+	i := slices.IndexFunc(rules, func(r driver.SecurityRule) bool { return r.Equal(&want) })
+
+	if i < 0 {
+		defaultSource(&want)
+
+		i = slices.IndexFunc(rules, func(r driver.SecurityRule) bool {
+			defaultSource(&r)
+
+			return r.Equal(&want)
+		})
 	}
 
-	return rules, false
+	if i < 0 {
+		return rules, false
+	}
+
+	return slices.Delete(rules, i, i+1), true
 }
 
 func toNSGInfo(nsg *nsgData) driver.SecurityGroupInfo {
@@ -277,4 +308,128 @@ func (m *Mock) PacketRules(_ context.Context, a *driver.Attachment) ([]driver.Ru
 	}
 
 	return []driver.RuleLayer{layer}, nil
+}
+
+// AddNSGRules implements driver.OCINetwork.
+func (m *Mock) AddNSGRules(ctx context.Context, nsgID string, rules []driver.OCINSGRule) ([]driver.OCINSGRule, error) {
+	if err := checkRules(rules); err != nil {
+		return nil, err
+	}
+
+	added := make([]driver.OCINSGRule, 0, len(rules))
+
+	for i := range rules {
+		rule, err := m.addNSGRule(ctx, nsgID, &rules[i])
+		if err != nil {
+			return nil, err
+		}
+
+		added = append(added, rule)
+	}
+
+	return added, nil
+}
+
+// RemoveNSGRules implements driver.OCINetwork.
+func (m *Mock) RemoveNSGRules(ctx context.Context, nsgID string, ruleIDs []string) error {
+	for _, id := range ruleIDs {
+		if err := m.removeNSGRule(ctx, nsgID, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// UpdateNSGRules implements driver.OCINetwork. Every rule is checked before
+// one is removed, so a refused update keeps the rules.
+func (m *Mock) UpdateNSGRules(ctx context.Context, nsgID string, rules []driver.OCINSGRule) ([]driver.OCINSGRule, error) {
+	if err := checkRules(rules); err != nil {
+		return nil, err
+	}
+
+	info, err := m.GetNSG(ctx, nsgID)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range rules {
+		if _, ok := findRule(info, rules[i].ID); !ok {
+			return nil, cerrors.Newf(cerrors.NotFound, "security rule %q not found", rules[i].ID)
+		}
+	}
+
+	updated := make([]driver.OCINSGRule, 0, len(rules))
+
+	for i := range rules {
+		if err := m.removeNSGRule(ctx, nsgID, rules[i].ID); err != nil {
+			return nil, err
+		}
+
+		rule, err := m.addNSGRule(ctx, nsgID, &rules[i])
+		if err != nil {
+			return nil, err
+		}
+
+		updated = append(updated, rule)
+	}
+
+	return updated, nil
+}
+
+func checkRules(rules []driver.OCINSGRule) error {
+	for i := range rules {
+		if err := driver.ValidateSecurityRule(&rules[i].Rule); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (m *Mock) addNSGRule(ctx context.Context, nsgID string, r *driver.OCINSGRule) (driver.OCINSGRule, error) {
+	add, direction := m.AddIngressRule, driver.OCIDirectionIngress
+	if r.Egress {
+		add, direction = m.AddEgressRule, driver.OCIDirectionEgress
+	}
+
+	rule := r.Rule
+	defaultSource(&rule)
+
+	return driver.OCINSGRule{ID: driver.OCIRuleID(direction, &rule), Egress: r.Egress, Rule: rule}, add(ctx, nsgID, rule)
+}
+
+func (m *Mock) removeNSGRule(ctx context.Context, nsgID, ruleID string) error {
+	info, err := m.GetNSG(ctx, nsgID)
+	if err != nil {
+		return err
+	}
+
+	r, ok := findRule(info, ruleID)
+
+	switch {
+	case !ok:
+		return cerrors.Newf(cerrors.NotFound, "security rule %s not found in %s", ruleID, nsgID)
+	case r.Egress:
+		return m.RemoveEgressRule(ctx, nsgID, r.Rule)
+	default:
+		return m.RemoveIngressRule(ctx, nsgID, r.Rule)
+	}
+}
+
+// findRule returns the rule of an NSG with the given id, ingress first.
+func findRule(info *driver.SecurityGroupInfo, id string) (driver.OCINSGRule, bool) {
+	for i := range info.IngressRules {
+		if driver.OCIRuleID(driver.OCIDirectionIngress, &info.IngressRules[i]) == id {
+			return driver.OCINSGRule{ID: id, Rule: info.IngressRules[i]}, true
+		}
+	}
+
+	for i := range info.EgressRules {
+		if driver.OCIRuleID(driver.OCIDirectionEgress, &info.EgressRules[i]) == id {
+			return driver.OCINSGRule{ID: id, Egress: true, Rule: info.EgressRules[i]}, true
+		}
+	}
+
+	return driver.OCINSGRule{}, false
 }

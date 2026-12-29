@@ -1,8 +1,10 @@
 package cloudfunctions
 
 import (
+	"context"
 	"regexp"
 	"slices"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -104,4 +106,42 @@ func ValidateGen2EventTrigger(eventType string) error {
 	}
 
 	return nil
+}
+
+// The memory in MB and the timeout in seconds of a 1st gen function that is
+// created without them.
+const (
+	gen1DefaultMemory  = 256
+	gen1DefaultTimeout = 60
+)
+
+// NewGen1Function implements driver.GCPFunctions.
+func (*Mock) NewGen1Function(_ context.Context, cfg *driver.FunctionConfig, fromSource bool) error {
+	if fromSource && cfg.Handler == "" {
+		return cerrors.New(cerrors.InvalidArgument, "entryPoint is required")
+	}
+
+	if cfg.Memory == 0 {
+		cfg.Memory = gen1DefaultMemory
+	}
+
+	if cfg.Timeout == 0 {
+		cfg.Timeout = gen1DefaultTimeout
+	}
+
+	return nil
+}
+
+// CheckGen1Name implements driver.GCPFunctions.
+func (m *Mock) CheckGen1Name(ctx context.Context, name string) error {
+	_, err := m.GetGen2Function(ctx, name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return err
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "function %s not found", name[strings.LastIndex(name, "/")+1:])
 }

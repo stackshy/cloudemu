@@ -24,9 +24,6 @@ const headerStorageTier = "Storage-Tier"
 // headerMultipartMD5 carries a multipart object's digest.
 const headerMultipartMD5 = "Opc-Multipart-Md5"
 
-// defaultContentType is what OCI reports for an object stored without one.
-const defaultContentType = "application/octet-stream"
-
 // maxObjectSize bounds a single PutObject body, so a runaway upload cannot
 // exhaust the emulator's memory.
 const maxObjectSize = 512 << 20
@@ -60,7 +57,7 @@ func (h *Handler) serveObjects(w http.ResponseWriter, r *http.Request, rt *route
 
 func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
 	data, ok := readBody(w, r)
-	if !ok || !contentMD5Holds(w, r, data) {
+	if !ok {
 		return
 	}
 
@@ -70,6 +67,7 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, obje
 		Metadata:    metadataFrom(r.Header),
 		IfMatch:     r.Header.Get("If-Match"),
 		IfNoneMatch: r.Header.Get("If-None-Match"),
+		ContentMD5:  r.Header.Get("Content-MD5"),
 	})
 	if err != nil {
 		writeDriverError(w, r, err)
@@ -86,20 +84,6 @@ func md5Base64(data []byte) string {
 	sum := md5.Sum(data) //nolint:gosec // OCI checks Content-MD5; not a security primitive
 
 	return base64.StdEncoding.EncodeToString(sum[:])
-}
-
-// contentMD5Holds checks a Content-MD5 request header against the body,
-// writing 400 when they differ.
-func contentMD5Holds(w http.ResponseWriter, r *http.Request, data []byte) bool {
-	want := r.Header.Get("Content-MD5")
-	if want == "" || want == md5Base64(data) {
-		return true
-	}
-
-	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument,
-		"the Content-MD5 "+strconv.Quote(want)+" does not match the MD5 of the request body"))
-
-	return false
 }
 
 // readBody reads a request body, refusing one larger than maxObjectSize.
@@ -195,10 +179,6 @@ func writeRange(w http.ResponseWriter, r *http.Request, spec, contentType string
 			"range "+strconv.Quote(spec)+" is not satisfiable for an object of "+strconv.FormatInt(size, 10)+" bytes"))
 
 		return
-	}
-
-	if contentType == "" {
-		contentType = defaultContentType
 	}
 
 	w.Header().Set("Content-Type", contentType)
@@ -323,10 +303,6 @@ func (h *Handler) headObject(w http.ResponseWriter, r *http.Request, bucket, obj
 // is why this does not go through ocirest.WriteJSON, whose application/json
 // would overwrite the object's content type.
 func writeHead(w http.ResponseWriter, r *http.Request, size int64, contentType string) {
-	if contentType == "" {
-		contentType = defaultContentType
-	}
-
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -388,13 +364,10 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket stri
 		return
 	}
 
-	if msg := h.copyDestinationProblem(&req); msg != "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, msg))
-		return
-	}
-
 	err := h.extras.CopyObjectWith(r.Context(), driver.OCICopySpec{
 		SourceBucket:           bucket,
+		DestinationNamespace:   req.DestinationNamespace,
+		DestinationRegion:      req.DestinationRegion,
 		SourceObject:           req.SourceObjectName,
 		SourceVersionID:        req.SourceVersionID,
 		SourceIfMatch:          req.SourceObjectIfMatchETag,
@@ -414,33 +387,10 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket stri
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 
-// copyDestinationProblem names what is wrong with a copy's required fields or
-// its destination, or returns "" when the copy can proceed. A destination in
-// another region or namespace is refused, not copied locally.
-func (h *Handler) copyDestinationProblem(req *copyObjectBody) string {
-	switch {
-	case req.SourceObjectName == "" || req.DestinationRegion == "" ||
-		req.DestinationBucket == "" || req.DestinationObjectName == "":
-		return "sourceObjectName, destinationRegion, destinationBucket and destinationObjectName are required"
-	case req.DestinationRegion != h.extras.Region():
-		return "cross-region copy is not emulated; destinationRegion must be " + h.extras.Region()
-	case req.DestinationNamespace != "" && req.DestinationNamespace != h.extras.Namespace():
-		return "cross-namespace copy is not emulated; destinationNamespace must be " + h.extras.Namespace()
-	default:
-		return ""
-	}
-}
-
 func (h *Handler) updateStorageTier(w http.ResponseWriter, r *http.Request, bucket string) {
 	var req updateTierBody
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.ObjectName == "" || req.StorageTier == "" {
-		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "objectName and storageTier are required"))
-
 		return
 	}
 
@@ -524,10 +474,6 @@ func stampInfoHeaders(w http.ResponseWriter, info *driver.ObjectInfo) {
 // writeRaw writes an object body, echoing the caller's opc-request-id the way
 // ocirest's JSON helpers do.
 func writeRaw(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
-	if contentType == "" {
-		contentType = defaultContentType
-	}
-
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	stampRequestID(w, r)

@@ -1,70 +1,13 @@
 package vpc
 
 import (
-	"context"
-	"hash/fnv"
-	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const (
-	addressTypeExternal = "EXTERNAL"
-	addressTypeInternal = "INTERNAL"
-	defaultNetworkTier  = "PREMIUM"
-
-	// publicIPAttempts bounds the re-hashing done to dodge a public IP another
-	// address of the project already holds.
-	publicIPAttempts = 16
-	// firstPublicOctet is the first octet of the 34.0.0.0/8 and 35.0.0.0/8
-	// blocks external addresses come from.
-	firstPublicOctet = 34
-)
-
-// assignAddress settles the IP and type fields of an address being reserved,
-// the way compute.addresses.insert does. An EXTERNAL address (the default)
-// gets a public IP and reads back addressType EXTERNAL with networkTier
-// PREMIUM unless the caller chose a tier. An INTERNAL address in a subnetwork
-// names the subnetwork by self link; the provider leases its IP there. The
-// provider also picks the range of a VPC_PEERING address. Other INTERNAL
-// addresses keep the provider's synthetic allocator.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, host, name string,
-	body map[string]any,
-) {
-	addrType, _ := body["addressType"].(string)
-	if addrType == "" {
-		addrType = addressTypeExternal
-		body["addressType"] = addrType
-	}
-
-	ip, _ := body["address"].(string)
-
-	if body["purpose"] == purposeVPCPeering && ip == "" {
-		return
-	}
-
-	if addrType == addressTypeExternal {
-		if tier, _ := body["networkTier"].(string); tier == "" {
-			body["networkTier"] = defaultNetworkTier
-		}
-
-		if ip == "" {
-			body["address"] = h.publicIP(ctx, rp, name)
-		}
-
-		return
-	}
-
-	if subnetRef := internalSubnet(rp, body); subnetRef != "" {
-		region, name := subnetRefParts(subnetRef, rp.ScopeName)
-		body["subnetwork"] = gcprest.SelfLink(host, refProject(subnetRef, rp.Project), gcprest.ScopeRegions, region,
-			resourceSubnetworks, name)
-	}
-}
+const addressTypeInternal = "INTERNAL"
 
 // internalSubnet is the subnetwork reference of an INTERNAL regional address,
 // or "" for any other address.
@@ -104,38 +47,4 @@ func refProject(ref, fallback string) string {
 	}
 
 	return fallback
-}
-
-// publicIP derives a stable public-looking IPv4 for an external address from
-// its identity, in 34.0.0.0/8 or 35.0.0.0/8 where GCP's external addresses
-// live, re-hashing past any IP another address of the project already holds.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) publicIP(ctx context.Context, rp gcprest.ResourcePath, name string) string {
-	taken := map[string]bool{}
-
-	for _, bodies := range h.addresses.allByScope(ctx, rp.Project) {
-		for _, b := range bodies {
-			taken[addressIP(b)] = true
-		}
-	}
-
-	var ip string
-
-	for attempt := 0; attempt < publicIPAttempts; attempt++ {
-		f := fnv.New32a()
-		_, _ = f.Write([]byte(rp.Project + "/" + scopeOf(rp) + "/" + name + "#" + strconv.Itoa(attempt)))
-
-		const octetMod = 254
-
-		v := f.Sum32()
-		ip = strconv.Itoa(firstPublicOctet+int(v&1)) + "." + strconv.Itoa(int(v%octetMod)+1) + "." +
-			strconv.Itoa(int((v>>8)%octetMod)+1) + "." + strconv.Itoa(int((v>>16)%octetMod)+1)
-
-		if !taken[ip] {
-			break
-		}
-	}
-
-	return ip
 }

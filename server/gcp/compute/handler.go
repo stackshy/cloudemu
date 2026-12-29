@@ -64,13 +64,27 @@ const (
 // disks, images, snapshots and instance groups.
 type Handler struct {
 	compute computedriver.Compute
+	// gce is what Compute Engine adds to the portable driver, without which
+	// nothing is served.
+	gce gceDriver
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
 }
 
+// gceDriver has the rules of Compute Engine.
+type gceDriver interface {
+	computedriver.GCPDisks
+	computedriver.GCPResources
+	computedriver.GCPInstanceSettings
+	computedriver.GCPInstanceTemplates
+}
+
 // New returns a Compute handler backed by c.
 func New(c computedriver.Compute) *Handler {
-	return &Handler{compute: c}
+	h := &Handler{compute: c}
+	h.gce, _ = c.(gceDriver)
+
+	return h
 }
 
 // claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
@@ -133,6 +147,11 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w = gcprest.Legacy(w)
+
+	if h.gce == nil {
+		writeNotImplemented(w, "Compute Engine on this driver")
+		return
+	}
 
 	if project, scope, ok := isScopeList(r.URL.Path); ok {
 		serveScopeList(w, r, project, scope)

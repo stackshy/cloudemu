@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -124,7 +125,7 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		Size:             size,
 		VolumeType:       vt,
 		AvailabilityZone: r.Form.Get("AvailabilityZone"),
-		Tags:             mergeTagSpecs(awsquery.TagSpecs(r.Form), "volume"),
+		Tags:             mergeTagSpecs(awsquery.TagSpecs(r.Form), resourceVolume),
 		IOPS:             iops,
 		Throughput:       throughput,
 		Encrypted:        r.Form.Get("Encrypted") == formTrue,
@@ -235,19 +236,19 @@ func volumeMatchesFilter(v *computedriver.VolumeInfo, f awsquery.Filter) bool {
 
 	switch f.Name {
 	case filterVolumeID:
-		return containsString(f.Values, v.ID)
+		return ec2filter.Match(f.Values, v.ID)
 	case filterStatus:
-		return containsString(f.Values, nonEmpty(v.State, stateAvailable))
+		return ec2filter.Match(f.Values, nonEmpty(v.State, stateAvailable))
 	case filterAvailabilityZone:
-		return containsString(f.Values, v.AvailabilityZone)
+		return ec2filter.Match(f.Values, v.AvailabilityZone)
 	case filterVolumeType:
-		return containsString(f.Values, v.VolumeType)
+		return ec2filter.Match(f.Values, v.VolumeType)
 	case filterEncrypted:
-		return containsString(f.Values, boolFilterValue(v.Encrypted))
+		return ec2filter.Match(f.Values, boolFilterValue(v.Encrypted))
 	case filterSnapshotID:
-		return containsString(f.Values, v.SnapshotID)
+		return ec2filter.Match(f.Values, v.SnapshotID)
 	case filterSize:
-		return containsString(f.Values, strconv.Itoa(v.Size))
+		return ec2filter.Match(f.Values, strconv.Itoa(v.Size))
 	case filterAttachmentDevice, filterAttachmentInstance, filterAttachmentStatus, filterAttachmentDOT:
 		return volumeMatchesAttachmentFilter(v, f)
 	default:
@@ -265,13 +266,13 @@ func volumeMatchesAttachmentFilter(v *computedriver.VolumeInfo, f awsquery.Filte
 
 	switch f.Name {
 	case filterAttachmentDevice:
-		return containsString(f.Values, v.Device)
+		return ec2filter.Match(f.Values, v.Device)
 	case filterAttachmentInstance:
-		return containsString(f.Values, v.AttachedTo)
+		return ec2filter.Match(f.Values, v.AttachedTo)
 	case filterAttachmentStatus:
-		return containsString(f.Values, "attached")
+		return ec2filter.Match(f.Values, "attached")
 	case filterAttachmentDOT:
-		return containsString(f.Values, boolFilterValue(v.DeleteOnTermination))
+		return ec2filter.Match(f.Values, boolFilterValue(v.DeleteOnTermination))
 	default:
 		return false
 	}
@@ -496,10 +497,10 @@ func matchStorageTagFilter(tags map[string]string, f awsquery.Filter) (matched, 
 		key := strings.TrimPrefix(f.Name, "tag:")
 		v, ok := tags[key]
 
-		return ok && containsString(f.Values, v), true
+		return ok && ec2filter.MatchTag(f.Values, v), true
 	case f.Name == filterTagKey:
 		for k := range tags {
-			if containsString(f.Values, k) {
+			if ec2filter.MatchTag(f.Values, k) {
 				return true, true
 			}
 		}

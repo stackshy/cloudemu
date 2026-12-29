@@ -76,34 +76,6 @@ func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPa
 	return patch
 }
 
-// patchableFields are the secret fields secrets.patch may change. replication
-// is immutable once a secret exists.
-var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
-	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
-	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
-	"versionDestroyTtl": true, "version_destroy_ttl": true,
-	"customerManagedEncryption": true, "customer_managed_encryption": true,
-}
-
-// checkUpdateMask validates a secrets.patch update mask: it is required and may
-// only name mutable fields. It returns the INVALID_ARGUMENT message, or "".
-func checkUpdateMask(mask string) string {
-	if strings.TrimSpace(mask) == "" {
-		return "update mask is required"
-	}
-
-	for _, f := range strings.Split(mask, ",") {
-		// A nested path such as rotation.next_rotation_time is mutable when its
-		// top-level field is.
-		f = strings.TrimSpace(f)
-		if top, _, _ := strings.Cut(f, "."); !patchableFields[top] {
-			return "invalid update mask: field \"" + f + "\" cannot be updated"
-		}
-	}
-
-	return ""
-}
-
 const (
 	defaultPageSize = 100
 	maxPageSize     = 25000
@@ -197,26 +169,11 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// validReplication enforces the create-time replication rules, writing the
-// INVALID_ARGUMENT reply and returning false when they are broken.
+// validReplication refuses a create without a replication. The portable driver
+// allows it, so the provider can't.
 func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
 	if rep == nil {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "replication is required"))
-		return false
-	}
-
-	// The replication field is a required oneof: a Replication object present but
-	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
-	// real Secret Manager (rather than silently defaulting to automatic).
-	if rep.Automatic == nil && rep.UserManaged == nil {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"replication must specify automatic or userManaged"))
-		return false
-	}
-
-	if rep.UserManaged != nil && len(rep.UserManaged.Replicas) == 0 {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument,
-			"userManaged replication requires at least one replica"))
 		return false
 	}
 
@@ -395,8 +352,8 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	// The update mask names the fields to change. GCP masks name JSON fields in
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
-	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, msg))
+	if err := h.gcp.CheckSecretMask(r.Context(), mask); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

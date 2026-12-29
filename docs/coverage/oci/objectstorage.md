@@ -51,6 +51,19 @@ BucketUsage is an optional capability: how many bytes a bucket stores, for
 
 - `StoredBytes`: StoredBytes returns the bytes the cloud bills for storage in bucket, per
 
+### OCINamespaceChecker
+
+OCINamespaceChecker knows the Object Storage namespace of the tenancy.
+
+- `CheckNamespace`: CheckNamespace answers a NotFound error for any other namespace.
+
+### OCIPartUploader
+
+OCIPartUploader stores the parts of a multipart upload as UploadPart of the
+
+- `CommitOCIUpload`: CommitOCIUpload is CompleteMultipartUpload for a caller that has to send the
+- `UploadOCIPart`
+
 ### VersionedBucket
 
 VersionedBucket is an optional extension a storage provider implements when

@@ -10,6 +10,7 @@ import (
 	_ "crypto/sha512" // registers SHA-384 and SHA-512
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -48,6 +49,10 @@ var signingAlgorithms = map[string]signingAlgorithm{
 // Sign signs a message with the private key of an RSA or ECDSA key version. An
 // ECDSA signature is ASN.1 DER.
 func (m *Mock) Sign(_ context.Context, in *driver.OCISignInput) (*driver.OCISignedData, error) {
+	if err := checkSignInput(in); err != nil {
+		return nil, err
+	}
+
 	op, err := m.prepareSigning(in)
 	if err != nil {
 		return nil, err
@@ -65,8 +70,16 @@ func (m *Mock) Sign(_ context.Context, in *driver.OCISignInput) (*driver.OCISign
 
 // Verify reports whether signature is one the key version made for the message.
 func (m *Mock) Verify(_ context.Context, in *driver.OCISignInput, signature []byte) (bool, error) {
+	if err := checkSignInput(in); err != nil {
+		return false, err
+	}
+
 	if in.KeyVersionID == "" {
-		return false, cerrors.New(cerrors.InvalidArgument, "keyVersionId is required")
+		return false, required("keyVersionId")
+	}
+
+	if signature == nil {
+		return false, required("signature")
 	}
 
 	op, err := m.prepareSigning(in)
@@ -174,4 +187,21 @@ func (s *signing) verify(signature []byte) bool {
 
 func pssOptions() *rsa.PSSOptions {
 	return &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}
+}
+
+// checkSignInput checks the fields Sign and Verify share.
+func checkSignInput(in *driver.OCISignInput) error {
+	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+		return err
+	}
+
+	if err := ocierr.Required("signingAlgorithm", in.Algorithm); err != nil {
+		return err
+	}
+
+	if in.Message == nil {
+		return required("message")
+	}
+
+	return nil
 }

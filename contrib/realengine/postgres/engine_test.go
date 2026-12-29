@@ -372,3 +372,23 @@ func openDSN(t *testing.T, dsn string) *sql.DB {
 
 	return db
 }
+
+// TestPostgresOnAllAddresses: a server open to other hosts listens on every
+// address. The endpoint stays on loopback, where a container's published port is.
+func TestPostgresOnAllAddresses(t *testing.T) {
+	eng := postgres.NewOn("0.0.0.0", rtest.FreePort(t))
+	t.Cleanup(func() { _ = eng.Close() })
+
+	res := provision(t, eng, config.ProvisionRequest{InstanceID: "db1", DBName: "app", Username: "admin", Password: "secret"})
+	if res.Host != "127.0.0.1" {
+		t.Errorf("endpoint host = %q, want 127.0.0.1", res.Host)
+	}
+
+	db := openDSN(t, dsnOf(res.Host, res.Port, "admin", "secret", "app"))
+	defer db.Close()
+
+	var listen string
+	if err := db.QueryRowContext(t.Context(), "SHOW listen_addresses").Scan(&listen); err != nil || listen != "*" {
+		t.Errorf("listen_addresses = %q, %v, want *", listen, err)
+	}
+}

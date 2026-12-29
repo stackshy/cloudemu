@@ -891,3 +891,63 @@ func TestConformancePackTemplateValidation(t *testing.T) {
 		t.Fatalf("expected InvalidParameterValueException for bad template")
 	}
 }
+
+func TestSelectResourceConfigWhereAnd(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	for id, cfg := range map[string]string{
+		"i1": `{"imageId":"ami-1","cores":2,"tags":[{"key":"a"},{"key":"b"}]}`,
+		"i2": `{"imageId":"ami-2","cores":4,"ebsOptimized":true}`,
+	} {
+		if err := m.PutResourceConfig(ctx, driver.ConfigurationItem{
+			ResourceType: "AWS::EC2::Instance", ResourceID: id, Configuration: cfg,
+		}); err != nil {
+			t.Fatalf("PutResourceConfig: %v", err)
+		}
+	}
+
+	const instance = "SELECT resourceId WHERE resourceType = 'AWS::EC2::Instance' AND "
+
+	for where, want := range map[string]string{
+		"resourceId = 'i1'":                                    "i1",
+		"resourceId = 'none'":                                  "",
+		"configuration.imageId = 'ami-2'":                      "i2",
+		"configuration.cores = 2":                              "i1",
+		"configuration.ebsOptimized = true":                    "i2",
+		"configuration.tags.key = 'b'":                         "i1",
+		"configuration.missing = 'x'":                          "",
+		"resourceId IN ('i2', 'i3')":                           "i2",
+		"configuration.imageId LIKE 'ami-_'":                   "i1 i2",
+		"resourceId = 'i1' and resourceId = 'i2'":              "",
+		"resourceType LIKE 'AWS::EC2%'\nAND resourceId = 'i2'": "i2",
+	} {
+		rows, _, err := m.SelectResourceConfig(ctx, instance+where, driver.Page{})
+		if err != nil {
+			t.Fatalf("WHERE %s: %v", where, err)
+		}
+
+		var got []string
+
+		for _, id := range []string{"i1", "i2"} {
+			if strings.Contains(strings.Join(rows, " "), `"`+id+`"`) {
+				got = append(got, id)
+			}
+		}
+
+		if strings.Join(got, " ") != want {
+			t.Errorf("WHERE %s = %v, want %q", where, rows, want)
+		}
+	}
+
+	for _, where := range []string{
+		"", "resourceId", "resourceId =", "resourceId = 'i1' OR resourceId = 'i2'", "NOT resourceId = 'i1'",
+		"resourceId IN ()", "resourceId IN ('i1'", "resourceId LIKE '%1'", "resourceId LIKE 'i1%'", "tags = 'x'",
+		"resourceId = 'i1", "resourceId = 'i1' GROUP BY resourceId",
+	} {
+		_, _, err := m.SelectResourceConfig(ctx, instance+where, driver.Page{})
+		if got := apiException(t, err); got != driver.ExInvalidExpression {
+			t.Errorf("WHERE %q: want InvalidExpressionException, got %q (%v)", where, got, err)
+		}
+	}
+}
