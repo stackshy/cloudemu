@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -355,6 +356,10 @@ type dueAction struct {
 // due. It has the config.Tickable signature and is called by the serve
 // scheduler; library callers can call it with a FakeClock time.
 func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	// Effects on other services run when Tick is done, so no lock is held then.
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	defer m.flushEvents(ctx)
 
 	due := m.claimDueActions(now)
