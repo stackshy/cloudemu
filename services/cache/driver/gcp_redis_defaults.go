@@ -3,6 +3,8 @@ package driver
 import (
 	"cmp"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // GCPRedisReady is the state of a usable Memorystore instance.
@@ -35,4 +37,16 @@ func GCPRedisState(status string) string {
 	}
 
 	return status
+}
+
+// CheckGCPRedisScope refuses an instance of another project or location. The
+// store is keyed on the bare id, but a Memorystore name is unique per project and
+// location. An instance created through the Go API has neither and is always found.
+func CheckGCPRedisScope(info *CacheInfo, project, location string) error {
+	loc, owner := info.Tags[RedisLocationTag], info.Scope.Project
+	if (loc != "" && loc != location) || (owner != "" && owner != project) {
+		return cerrors.Newf(cerrors.NotFound, "instance %s not found", info.Name)
+	}
+
+	return nil
 }

@@ -88,24 +88,6 @@ func resolveLocation(fallback string, tags map[string]string) string {
 	return fallback
 }
 
-// instanceInScope reports whether an instance addressed by a project- and
-// location-qualified name actually lives in that project and location. Real
-// Memorystore names are unique per (project, location); the shared cache store is
-// keyed on the bare instance id, so a Get/Patch/Delete for the right id but the
-// wrong location or project must not resolve. An instance created through the
-// Go API has no tag or scope and is treated as in-scope.
-func instanceInScope(info *cachedriver.CacheInfo, project, location string) bool {
-	if loc := info.Tags[locationTag]; loc != "" && loc != location {
-		return false
-	}
-
-	if p := info.Scope.Project; p != "" && p != project {
-		return false
-	}
-
-	return true
-}
-
 // shortInstanceID recovers the driver's map key (the short instance id) from a
 // CacheInfo.Name. The Memorystore driver stamps info.Name as
 // "projects/{p}/instances/{id}" (its own resource id, without a location
@@ -483,7 +465,11 @@ func stripReservedTags(in map[string]string) map[string]string {
 // location with the full resource name.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
 	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
+	if err == nil {
+		err = cachedriver.CheckGCPRedisScope(info, rt.project, rt.location)
+	}
+
+	if cerrors.IsNotFound(err) {
 		writeInstanceNotFound(w, *rt)
 		return nil, false
 	}

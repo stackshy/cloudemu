@@ -4,6 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestGCPRedisDefaults(t *testing.T) {
@@ -17,4 +21,14 @@ func TestGCPRedisDefaults(t *testing.T) {
 	assert.Equal(t, "READY", GCPRedisState(""))
 	assert.Equal(t, "READY", GCPRedisState("ready"))
 	assert.Equal(t, "FAILING_OVER", GCPRedisState("FAILING_OVER"))
+}
+
+func TestCheckGCPRedisScope(t *testing.T) {
+	stored := &CacheInfo{Name: "c", Scope: scope.Scope{Project: "p"}, Tags: map[string]string{RedisLocationTag: "us-central1"}}
+
+	require.NoError(t, CheckGCPRedisScope(stored, "p", "us-central1"))
+	require.NoError(t, CheckGCPRedisScope(&CacheInfo{Name: "c"}, "p", "us-central1"))
+
+	assert.True(t, cerrors.IsNotFound(CheckGCPRedisScope(stored, "p", "us-east1")))
+	assert.True(t, cerrors.IsNotFound(CheckGCPRedisScope(stored, "q", "us-central1")))
 }
