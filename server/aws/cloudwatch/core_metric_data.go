@@ -2,13 +2,10 @@ package cloudwatch
 
 import (
 	"context"
-	"math"
 	"sort"
-	"strconv"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -19,10 +16,7 @@ import (
 // the caller omits MaxDatapoints.
 const defaultMaxDatapoints = 100800
 
-const (
-	scanByDescending      = "TimestampDescending"
-	statusCodePartialData = "PartialData"
-)
+const statusCodePartialData = "PartialData"
 
 // getMetricDataInput is the shared GetMetricData request. The CBOR codec
 // decodes straight into it and the query codec fills it from the form.
@@ -37,11 +31,8 @@ type getMetricDataInput struct {
 
 // metricDataRow is one GetMetricData result row, with points in ScanBy order.
 type metricDataRow struct {
-	ID         string
-	Label      string
+	mondriver.MetricDataSeries
 	StatusCode string
-	Timestamps []time.Time
-	Values     []float64
 }
 
 type getMetricDataResult struct {
@@ -50,121 +41,24 @@ type getMetricDataResult struct {
 }
 
 func (h *Handler) getMetricDataCore(ctx context.Context, in *getMetricDataInput) (getMetricDataResult, error) {
-	descending, err := scanByIsDescending(in.ScanBy)
+	querier, ok := h.monitoring.(mondriver.MetricDataQuerier)
+	if !ok {
+		return getMetricDataResult{}, cerrors.New(cerrors.Unimplemented, "GetMetricData is not supported")
+	}
+
+	offset, tokenErr := offsetFromToken(in.NextToken, errInvalidNextToken)
+
+	series, err := querier.QueryMetricData(ctx, &mondriver.MetricDataRequest{
+		Queries: toDriverQueries(in.MetricDataQueries), StartTime: timeOrZero(in.StartTime), EndTime: timeOrZero(in.EndTime),
+		ScanBy: in.ScanBy, TokenErr: tokenErr,
+	})
 	if err != nil {
-		return getMetricDataResult{}, err
+		return getMetricDataResult{}, invalidParameterError(err)
 	}
 
-	offset, err := offsetFromToken(in.NextToken, errInvalidNextToken)
-	if err != nil {
-		return getMetricDataResult{}, err
-	}
-
-	if err := h.validateQueryPeriods(in.MetricDataQueries); err != nil {
-		return getMetricDataResult{}, err
-	}
-
-	queries := toDriverQueries(in.MetricDataQueries)
-
-	if err := validateMetricDataQueries(queries); err != nil {
-		return getMetricDataResult{}, err
-	}
-
-	series, err := h.evaluateMetricData(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
-	if err != nil {
-		return getMetricDataResult{}, err
-	}
-
-	rows := make([]metricDataRow, 0, len(in.MetricDataQueries))
-	for i := range in.MetricDataQueries {
-		rows = append(rows, metricDataRows(&in.MetricDataQueries[i], series[i], descending)...)
-	}
-
-	page, next := pageMetricData(rows, offset, in.MaxDatapoints, descending)
+	page, next := pageMetricData(series, offset, in.MaxDatapoints, in.ScanBy != scanByAscending)
 
 	return getMetricDataResult{Rows: page, NextToken: next}, nil
-}
-
-// maxMetricDataQueries is the most MetricDataQuery entries one GetMetricData
-// call takes.
-const maxMetricDataQueries = 500
-
-// validateMetricDataQueries rejects the whole request when it has too many
-// entries or an expression that does not parse or type check.
-func validateMetricDataQueries(queries []mondriver.MetricDataQuery) error {
-	if len(queries) > maxMetricDataQueries {
-		return newWireError(errValidation, "1 validation error detected: Value at 'metricDataQueries' failed to satisfy "+
-			"constraint: Member must have length less than or equal to "+strconv.Itoa(maxMetricDataQueries))
-	}
-
-	if err := metricmath.Validate(queries, metricmath.ValidateOptions{}); err != nil {
-		return newWireError(errValidation, err.Error())
-	}
-
-	return nil
-}
-
-// periodValidator is the AWS-local capability that checks a metric Period.
-// param names the request field in the error message.
-type periodValidator interface {
-	ValidatePeriod(param string, period int) error
-}
-
-// validateQueryPeriods checks the MetricStat Period and the optional Period
-// of every query, including ones that return no data.
-func (h *Handler) validateQueryPeriods(queries []metricDataQueryCBR) error {
-	v, ok := h.monitoring.(periodValidator)
-	if !ok {
-		return nil
-	}
-
-	for i := range queries {
-		member := "MetricDataQueries.member." + strconv.Itoa(i+1)
-
-		if ms := queries[i].MetricStat; ms != nil {
-			if err := v.ValidatePeriod(member+".MetricStat.Period", ms.Period); err != nil {
-				return invalidParameterError(err)
-			}
-		}
-
-		if p := queries[i].Period; p != 0 {
-			if err := v.ValidatePeriod(member+".Period", p); err != nil {
-				return invalidParameterError(err)
-			}
-		}
-
-		if err := validateSearchPeriods(v, queries[i].Expression); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// validateSearchPeriods checks the period argument of each SEARCH call the
-// way GetMetricStatistics checks Period. Reading a found metric already does
-// this, so the check makes a search that finds nothing fail the same way.
-func validateSearchPeriods(v periodValidator, expr string) error {
-	for _, p := range metricmath.SearchPeriods(expr) {
-		if err := v.ValidatePeriod("Period", periodInt(p)); err != nil {
-			return invalidParameterError(err)
-		}
-	}
-
-	return nil
-}
-
-// periodInt converts a period argument to an int, clamping values past the
-// int range so the conversion is the same on every platform.
-func periodInt(p float64) int {
-	switch {
-	case p >= math.MaxInt64:
-		return math.MaxInt64
-	case p <= math.MinInt64:
-		return math.MinInt64
-	default:
-		return int(p)
-	}
 }
 
 // invalidParameterError maps a driver InvalidArgument error to the
@@ -178,153 +72,6 @@ func invalidParameterError(err error) error {
 	return err
 }
 
-// bandExclusionSource is the AWS-local capability that returns the excluded
-// training ranges of the detector behind a band.
-type bandExclusionSource interface {
-	BandExclusions(queries []mondriver.MetricDataQuery, inputID string) []mondriver.TimeRange
-}
-
-// evaluateMetricData returns the series of each query of one GetMetricData
-// call, none for a query with ReturnData=false. A band trains on the two
-// weeks before start as well.
-func (h *Handler) evaluateMetricData(
-	ctx context.Context, queries []mondriver.MetricDataQuery, start, end time.Time,
-) ([][]metricmath.LabeledSeries, error) {
-	cfg := metricmath.BandConfig{History: h.metricFetcher(ctx, start.Add(-metricmath.TrainingWindow), end)}
-
-	if src, ok := h.monitoring.(bandExclusionSource); ok {
-		cfg.Excluded = src.BandExclusions
-	}
-
-	// Several SEARCH expressions in one request list the metrics once.
-	var (
-		listed []mondriver.MetricIdentifier
-		lerr   error
-		done   bool
-	)
-
-	search := func() ([]mondriver.MetricIdentifier, error) {
-		if !done {
-			listed, lerr = h.allMetricRows(ctx, searchActiveWindow)
-			done = true
-		}
-
-		return listed, lerr
-	}
-
-	out, err := metricmath.Evaluate(&metricmath.Input{
-		Queries: queries, Fetch: h.metricFetcher(ctx, start, end), Start: start, End: end, Band: cfg, Search: search,
-	})
-	if err != nil {
-		return nil, invalidParameterError(err)
-	}
-
-	return out, nil
-}
-
-// searchActiveWindow is how recently a metric must have reported data for
-// SEARCH to find it.
-const searchActiveWindow = 14 * 24 * time.Hour
-
-// metricDataRows returns the result rows of one query, one per series, all
-// with the query's Id. A band has two, the lower edge and then the upper
-// edge. An array such as METRICS() or SEARCH() has any number.
-func metricDataRows(q *metricDataQueryCBR, series []metricmath.LabeledSeries, descending bool) []metricDataRow {
-	rows := make([]metricDataRow, 0, len(series))
-
-	for _, ls := range series {
-		row := buildMetricDataRow(q, ls.Series, descending)
-		if ls.Label != "" {
-			row.Label = ls.Label
-		}
-
-		rows = append(rows, row)
-	}
-
-	return rows
-}
-
-// metricFetcher reads one metric from the monitoring driver over [start, end).
-func (h *Handler) metricFetcher(ctx context.Context, start, end time.Time) metricmath.Fetcher {
-	return func(ms *mondriver.MetricStat, period int) (metricmath.Series, error) {
-		res, err := h.monitoring.GetMetricData(ctx, mondriver.GetMetricInput{
-			Namespace:  ms.Namespace,
-			MetricName: ms.MetricName,
-			Dimensions: ms.Dimensions,
-			StartTime:  start,
-			EndTime:    end,
-			Period:     period,
-			Stat:       ms.Stat,
-			Unit:       ms.Unit,
-		})
-		if err != nil || res == nil {
-			return metricmath.Series{}, err
-		}
-
-		return metricmath.Series{Timestamps: res.Timestamps, Values: res.Values}, nil
-	}
-}
-
-// scanByIsDescending validates ScanBy. An empty value means
-// TimestampDescending, which is the AWS default.
-func scanByIsDescending(scanBy string) (bool, error) {
-	switch scanBy {
-	case "", scanByDescending:
-		return true, nil
-	case scanByAscending:
-		return false, nil
-	default:
-		return false, newWireError(errValidation, "1 validation error detected: Value '"+scanBy+
-			"' at 'scanBy' failed to satisfy constraint: Member must satisfy enum value set: [TimestampDescending, TimestampAscending]")
-	}
-}
-
-// buildMetricDataRow copies the series in ScanBy order. It copies because the
-// series of one evaluation may share memory.
-func buildMetricDataRow(q *metricDataQueryCBR, series metricmath.Series, descending bool) metricDataRow {
-	n := len(series.Timestamps)
-
-	order := make([]int, n)
-	for i := range order {
-		order[i] = i
-	}
-
-	sort.SliceStable(order, func(i, j int) bool {
-		a, b := series.Timestamps[order[i]], series.Timestamps[order[j]]
-		if descending {
-			return a.After(b)
-		}
-
-		return a.Before(b)
-	})
-
-	row := metricDataRow{
-		ID: q.ID, Label: metricDataLabel(q), StatusCode: statusCodeComplete,
-		Timestamps: make([]time.Time, n), Values: make([]float64, n),
-	}
-
-	for i, j := range order {
-		row.Timestamps[i] = series.Timestamps[j].UTC()
-		row.Values[i] = series.Values[j]
-	}
-
-	return row
-}
-
-// metricDataLabel resolves the response label for a query: the caller-supplied
-// Label, else the metric name for a MetricStat query, else the query Id.
-func metricDataLabel(q *metricDataQueryCBR) string {
-	if q.Label != "" {
-		return q.Label
-	}
-
-	if q.MetricStat != nil {
-		return q.MetricStat.Metric.MetricName
-	}
-
-	return q.ID
-}
-
 // pointRef locates one datapoint inside the result rows.
 type pointRef struct {
 	row, idx int
@@ -335,7 +82,7 @@ type pointRef struct {
 // AWS: a descending scan puts the newest points of every row on page 1. The
 // token is the offset into that time-ordered list. A row cut off by the page
 // end gets StatusCode PartialData. Rows with no points appear on page 1 only.
-func pageMetricData(rows []metricDataRow, offset, budget int, descending bool) (page []metricDataRow, next string) {
+func pageMetricData(rows []mondriver.MetricDataSeries, offset, budget int, descending bool) (page []metricDataRow, next string) {
 	if budget <= 0 {
 		budget = defaultMaxDatapoints
 	}
@@ -360,7 +107,7 @@ func pageMetricData(rows []metricDataRow, offset, budget int, descending bool) (
 		src := &rows[r]
 		if len(src.Timestamps) == 0 {
 			if from == 0 {
-				page = append(page, *src)
+				page = append(page, metricDataRow{MetricDataSeries: *src, StatusCode: statusCodeComplete})
 			}
 
 			continue
@@ -382,7 +129,7 @@ func pageMetricData(rows []metricDataRow, offset, budget int, descending bool) (
 
 // timeOrderedPoints lists every point of every row in ScanBy time order. The
 // sort is stable, so ties keep query order and each row keeps its own order.
-func timeOrderedPoints(rows []metricDataRow, descending bool) []pointRef {
+func timeOrderedPoints(rows []mondriver.MetricDataSeries, descending bool) []pointRef {
 	var refs []pointRef
 
 	for r := range rows {
@@ -402,11 +149,11 @@ func timeOrderedPoints(rows []metricDataRow, descending bool) []pointRef {
 	return refs
 }
 
-func pagedRow(src *metricDataRow, idx []int, partial bool) metricDataRow {
-	row := metricDataRow{
-		ID: src.ID, Label: src.Label, StatusCode: statusCodeComplete,
+func pagedRow(src *mondriver.MetricDataSeries, idx []int, partial bool) metricDataRow {
+	row := metricDataRow{StatusCode: statusCodeComplete, MetricDataSeries: mondriver.MetricDataSeries{
+		ID: src.ID, Label: src.Label,
 		Timestamps: make([]time.Time, 0, len(idx)), Values: make([]float64, 0, len(idx)),
-	}
+	}}
 
 	if partial {
 		row.StatusCode = statusCodePartialData

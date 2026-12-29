@@ -26,17 +26,44 @@ This page lists what CloudEmu can do for Route53 on AWS. In Go, it is the interf
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### ChangeTracker
+
+ChangeTracker is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `GetChange`
+- `NewChange`
+
 ### RecordChangeBatcher
 
 RecordChangeBatcher applies a batch of record changes as one unit.
 
 - `ApplyRecordChanges`: ApplyRecordChanges applies every change of the batch or none of them.
 
+### Route53Tagger
+
+Route53Tagger is an OPTIONAL capability, discovered by type assertion: the
+
+- `ChangeResourceTags`
+- `ListResourceTags`
+
+### VPCAssociator
+
+VPCAssociator is an OPTIONAL capability, discovered by type assertion: it
+
+- `AssociateVPC`
+- `DisassociateVPC`
+
 ### VPCZoneLister
 
 VPCZoneLister is an OPTIONAL capability, discovered by type assertion:
 
 - `ListZonesByVPC`
+
+### ZoneCommentUpdater
+
+ZoneCommentUpdater is an OPTIONAL capability, discovered by type assertion:
+
+- `UpdateZoneComment`
 
 ## Not in scope
 

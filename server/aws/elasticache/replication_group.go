@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -211,16 +210,10 @@ func (h *Handler) describeReplicationGroups(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// rgParameterGroupModifier is the AWS-only call that changes a replication
-// group's parameter group. The portable driver doesn't carry it.
-type rgParameterGroupModifier interface {
-	ModifyReplicationGroupParameterGroup(ctx context.Context, id, name string) (*cachedriver.ReplicationGroup, error)
-}
-
 // modifyRGParameterGroup applies a CacheParameterGroupName change. It writes
 // the error and returns false when the change fails.
 func (h *Handler) modifyRGParameterGroup(w http.ResponseWriter, r *http.Request, id, name string) bool {
-	mod, ok := h.cache.(rgParameterGroupModifier)
+	mod, ok := h.cache.(cachedriver.ReplicationGroupParameterGroupModifier)
 	if !ok {
 		writeUnsupported(w, "replication group parameter groups")
 		return false
@@ -232,12 +225,6 @@ func (h *Handler) modifyRGParameterGroup(w http.ResponseWriter, r *http.Request,
 	}
 
 	return true
-}
-
-// rgDescriptionModifier is the AWS-only call that changes a replication
-// group's description. The portable driver doesn't carry it.
-type rgDescriptionModifier interface {
-	ModifyReplicationGroupDescription(ctx context.Context, id, description string) (*cachedriver.ReplicationGroup, error)
 }
 
 func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +279,7 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 	// Applied last: the earlier changes are the ones that can be rejected, so a
 	// rejected request leaves the description as it was.
 	if desc := r.Form.Get("ReplicationGroupDescription"); desc != "" {
-		mod, supported := h.cache.(rgDescriptionModifier)
+		mod, supported := h.cache.(cachedriver.ReplicationGroupDescriptionModifier)
 		if !supported {
 			writeUnsupported(w, "replication group descriptions")
 			return

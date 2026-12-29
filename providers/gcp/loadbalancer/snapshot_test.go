@@ -95,3 +95,41 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	assert.True(t, bytes.Equal(data.State, data2.State))
 }
+
+// A rule and a listener that name no protocol or tier are stored with the
+// defaults, and those of an old snapshot get them when it is restored.
+func TestRuleDefaultsStored(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	arn := seedFR(t, m, "fr")
+
+	check := func(m *Mock) {
+		assert.Equal(t, "TCP", storedTag(t, m, arn, driver.GCPRuleProtocolTag))
+		assert.Equal(t, "PREMIUM", storedTag(t, m, arn, driver.GCPRuleNetworkTierTag))
+
+		listeners, err := m.DescribeListeners(ctx, arn)
+		require.NoError(t, err)
+		require.Len(t, listeners, 1)
+		assert.Equal(t, "TCP", listeners[0].Protocol)
+	}
+
+	li, err := m.CreateListener(ctx, driver.ListenerConfig{LBARN: arn, Port: 80})
+	require.NoError(t, err)
+	check(m)
+
+	m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
+		lb.Tags = nil
+		return lb
+	})
+	m.listeners.Update(li.ARN, func(l driver.ListenerInfo) driver.ListenerInfo {
+		l.Protocol = ""
+		return l
+	})
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+	check(dst)
+}

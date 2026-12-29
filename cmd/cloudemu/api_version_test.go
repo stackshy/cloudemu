@@ -9,8 +9,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+)
+
+// How long a test waits for a line in the log of serve, and how often it looks.
+const (
+	logWait = 10 * time.Second
+	logPoll = 50 * time.Millisecond
 )
 
 // TestServeAPIVersion holds the Azure api-version rows.
@@ -155,7 +162,13 @@ func azureNewerResourcesAPIVersion(t *testing.T, inst *servetest.Instance) error
 		}
 	}
 
-	if n := strings.Count(inst.Log(), "api-version="+version); n != 1 {
+	// The log of a container arrives a moment after the answer.
+	n := 0
+	for end := time.Now().Add(logWait); n == 0 && time.Now().Before(end); time.Sleep(logPoll) {
+		n = strings.Count(inst.Log(), "api-version="+version)
+	}
+
+	if n = strings.Count(inst.Log(), "api-version="+version); n != 1 {
 		return fmt.Errorf("%w: %d log lines name api-version %s, want 1", errUnexpected, n, version)
 	}
 

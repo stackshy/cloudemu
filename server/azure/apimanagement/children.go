@@ -1,8 +1,6 @@
 package apimanagement
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -26,32 +24,6 @@ const (
 	actListSecrets   = "listsecrets"
 	actListValue     = "listvalue"
 )
-
-// childStore is the child-resource half of Store.
-type childStore interface {
-	ListResources(ctx context.Context, sub, rg, svc, key string) ([]driver.ChildResource, error)
-	GetResource(ctx context.Context, sub, rg, svc, key, name string) (driver.ChildResource, error)
-	PutResource(
-		ctx context.Context, sub, rg, svc, key, name string, props json.RawMessage, ifMatch string, merge bool,
-	) (driver.ChildResource, bool, error)
-	DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error)
-	ResourceSecrets(ctx context.Context, sub, rg, svc, key, name string) (json.RawMessage, error)
-
-	GetPolicy(ctx context.Context, sub, rg, svc string) (driver.ChildResource, error)
-	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (driver.ChildResource, bool, error)
-	DeletePolicy(ctx context.Context, sub, rg, svc, ifMatch string) (bool, error)
-
-	GetPortalSetting(ctx context.Context, sub, rg, svc, name string) (driver.ChildResource, error)
-	PutPortalSetting(
-		ctx context.Context, sub, rg, svc, name string, props json.RawMessage, ifMatch string,
-	) (driver.ChildResource, error)
-	DelegationValidationKey(ctx context.Context, sub, rg, svc string) (string, error)
-
-	GetTenantAccess(ctx context.Context, sub, rg, svc, name string) (driver.TenantAccess, error)
-	UpdateTenantAccess(
-		ctx context.Context, sub, rg, svc, name string, enabled *bool, ifMatch string,
-	) (driver.TenantAccess, error)
-}
 
 // childSegments returns the path segments after .../service/{name}/. ParsePath
 // keeps only the first few trailing segments, so the child router reads the

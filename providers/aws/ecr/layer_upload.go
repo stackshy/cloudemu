@@ -56,7 +56,7 @@ func (m *Mock) CheckLayers(ctx context.Context, repository string, digests []str
 		return nil, err
 	}
 
-	if _, err := m.MissingBlobs(ctx, repository, nil); err != nil {
+	if _, err := m.missingBlobs(repository, nil); err != nil {
 		return nil, err
 	}
 

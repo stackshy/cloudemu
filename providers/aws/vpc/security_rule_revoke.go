@@ -15,6 +15,41 @@ var _ driver.SecurityGroupRuleRevoker = (*Mock)(nil)
 func (m *Mock) RevokeSecurityGroupRules(
 	_ context.Context, groupID string, egress bool, rules []driver.SecurityRule,
 ) ([]driver.SecurityRule, error) {
+	for i := range rules {
+		if err := driver.ValidateAWSSecurityRule(&rules[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	return m.revokeRules(groupID, egress, func([]driver.SecurityRule) ([]driver.SecurityRule, error) { return rules, nil })
+}
+
+// RevokeSecurityGroupRulesByID implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:name RevokeSecurityGroupRules
+func (m *Mock) RevokeSecurityGroupRulesByID(
+	_ context.Context, groupID string, egress bool, ids []string,
+) ([]driver.SecurityRule, error) {
+	return m.revokeRules(groupID, egress, func(current []driver.SecurityRule) ([]driver.SecurityRule, error) {
+		rules := make([]driver.SecurityRule, 0, len(ids))
+
+		for _, id := range ids {
+			at := ruleIndex(current, id)
+			if at < 0 {
+				return nil, errNoRuleID(id)
+			}
+
+			rules = append(rules, current[at])
+		}
+
+		return rules, nil
+	})
+}
+
+// revokeRules removes the rules that pick names among those of one side.
+func (m *Mock) revokeRules(
+	groupID string, egress bool, pick func(current []driver.SecurityRule) ([]driver.SecurityRule, error),
+) ([]driver.SecurityRule, error) {
 	inDefaultVPC := false
 
 	if sg, ok := m.securityGroups.Get(groupID); ok {
@@ -26,9 +61,11 @@ func (m *Mock) RevokeSecurityGroupRules(
 	var unknown []driver.SecurityRule
 
 	err := m.editSecurityGroup(groupID, func(sg *sgData) error {
-		side := &sg.IngressRules
-		if egress {
-			side = &sg.EgressRules
+		side := sg.side(egress)
+
+		rules, err := pick(*side)
+		if err != nil {
+			return err
 		}
 
 		for i := range rules {

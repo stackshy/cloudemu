@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // Collections of the GCP-only networking resources, as named in compute REST
@@ -171,4 +173,18 @@ func NetworkingAs[T any](n Networking) (T, bool) {
 	var zero T
 
 	return zero, false
+}
+
+// GCPInUse is the detail of a delete refused because another resource uses the
+// one it is for. Both are paths such as "projects/p/zones/z/disks/d".
+type GCPInUse struct {
+	Kind     string
+	Resource string
+	User     string
+}
+
+// Refusal is the error, with each path after base.
+func (u GCPInUse) Refusal(base string) *cerrors.Error {
+	return cerrors.WithDetail(cerrors.NewReason(cerrors.FailedPrecondition, GCPReasonResourceInUse,
+		"The "+u.Kind+" resource '"+base+u.Resource+"' is already being used by '"+base+u.User+"'"), u)
 }

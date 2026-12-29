@@ -21,6 +21,9 @@ const (
 	opHelperSuffix = "Op"
 
 	boolType = "bool"
+
+	// mockType is the type whose methods the chain wraps.
+	mockType = "Mock"
 )
 
 var (
@@ -28,6 +31,9 @@ var (
 	errOpUnused   = errors.New("//cloudemu:operation on a method the chain does not wrap")
 	errOpArity    = errors.New("//cloudemu:operation on a result list with no intercept helper that records")
 	errNoDescribe = errors.New("//cloudemu:operation needs a method that describes the operation")
+	errNameUnused = errors.New("//cloudemu:name on a method the chain does not wrap")
+	errNameOwn    = errors.New("//cloudemu:name gives the method its own name: remove the marker")
+	errNameGone   = errors.New("//cloudemu:name needs the name of another operation of the package")
 	errPathP      = errors.New("returns the operation itself, which its provider records: remove //cloudemu:operation")
 )
 
@@ -76,7 +82,7 @@ func operationMethod(dir string, mk *driverscan.Marker, wrapped []driverscan.Met
 	}
 
 	i := slices.IndexFunc(wrapped, func(m driverscan.Method) bool { return m.Name == mk.Method })
-	if i < 0 || mk.Recv != "Mock" {
+	if i < 0 || mk.Recv != mockType {
 		return opMethod{}, errOpUnused
 	}
 
@@ -94,6 +100,54 @@ func operationMethod(dir string, mk *driverscan.Marker, wrapped []driverscan.Met
 	}
 
 	return opMethod{kind: mk.Arg, describe: describe}, nil
+}
+
+// operationNames returns the operation name of each method of dir that has a
+// //cloudemu:name marker. A method that narrows or combines another one keeps its
+// name, so rules and recordings of that operation see both.
+func operationNames(dir string, wrapped []driverscan.Method) (map[string]string, error) {
+	list, err := driverscan.NameMarkers(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	// A renamed method no longer has an operation of its own name.
+	own := map[string]bool{}
+
+	for i := range wrapped {
+		name := wrapped[i].Name
+		own[name] = !slices.ContainsFunc(list, func(mk driverscan.Marker) bool { return mk.Recv == mockType && mk.Method == name })
+	}
+
+	out := map[string]string{}
+
+	for i := range list {
+		mk := &list[i]
+		if err := checkName(mk, own); err != nil {
+			return nil, fmt.Errorf("%s:%d: %s.%s: %w", filepath.Join(dir, mk.File), mk.Line, mk.Recv, mk.Method, err)
+		}
+
+		out[mk.Method] = mk.Arg
+	}
+
+	return out, nil
+}
+
+// checkName refuses a name marker that has no effect or names no operation. own
+// has every wrapped method, true for the ones recorded under their own name.
+func checkName(mk *driverscan.Marker, own map[string]bool) error {
+	_, wrapped := own[mk.Method]
+
+	switch {
+	case mk.Recv != mockType || !wrapped:
+		return errNameUnused
+	case mk.Arg == mk.Method:
+		return errNameOwn
+	case !own[mk.Arg]:
+		return fmt.Errorf("%w, not %q", errNameGone, mk.Arg)
+	}
+
+	return nil
 }
 
 // returnsOperation reports whether a result of m holds an opdriver.Operation.

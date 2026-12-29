@@ -226,6 +226,12 @@ func (m *Mock) AddAccessConfigGCP(_ context.Context, instanceID string, ac *driv
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateAccessConfigGCP(_ context.Context, instanceID string, ac *driver.GCPAccessConfig) error {
+	if ac.Interface != nil {
+		if err := checkInterfaceName(*ac.Interface); err != nil {
+			return err
+		}
+	}
+
 	name := ac.Name
 	if name == "" {
 		name = defaultAccessConfigName

@@ -101,8 +101,8 @@ func aclVerb(method string) string {
 func (a *auditor) bucketCall(r *http.Request, bucket, method, suffix string) (auditCall, bool) {
 	project := r.URL.Query().Get("project")
 
-	if a.buckets != nil && bucket != "" {
-		if owner, err := a.buckets.BucketProject(r.Context(), bucket); err == nil && owner != "" {
+	if a.bucketProject != nil && bucket != "" {
+		if owner, err := a.bucketProject(r.Context(), bucket); err == nil && owner != "" {
 			project = owner
 		}
 	}

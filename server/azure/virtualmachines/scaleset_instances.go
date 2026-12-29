@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -268,13 +267,7 @@ func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 //
 //nolint:gocritic // rp is a request-scoped value
 func scaleSetRollingUpgradeLatest(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
-	if _, err := store.GetScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-		"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName))
+	azurearm.WriteCErr(w, store.LatestScaleSetUpgrade(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName))
 }
 
 // toVMSSVMResponse maps a stored ScaleSetVM onto the ARM wire shape. The id is

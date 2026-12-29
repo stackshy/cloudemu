@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -101,5 +102,19 @@ func (m *Mock) restoreStores(snap *gkeSnapshot) error {
 		}
 	}
 
+	m.fillVersions()
+
 	return nil
+}
+
+// fillVersions gives a cluster of an old snapshot, which has no versions, the
+// default ones.
+func (m *Mock) fillVersions() {
+	for _, key := range m.clusters.Keys() {
+		m.clusters.Update(key, func(c gkedriver.Cluster) gkedriver.Cluster {
+			c.MasterVersion, c.NodeVersion = masterOrStub(c.MasterVersion), masterOrStub(c.NodeVersion)
+
+			return c
+		})
+	}
 }

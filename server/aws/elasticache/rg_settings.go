@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,14 +14,6 @@ const (
 	logDeliveryPrefix = "LogDeliveryConfigurations.LogDeliveryConfigurationRequest"
 	formFalse         = "false"
 )
-
-// rgSettingsModifier is the AWS-only call that changes a replication group's
-// snapshot and log delivery settings. The portable driver doesn't carry it.
-type rgSettingsModifier interface {
-	ModifyReplicationGroupSettings(
-		ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
-	) (*cachedriver.ReplicationGroup, error)
-}
 
 type logDeliveryXML struct {
 	LogType            string            `xml:"LogType"`
@@ -162,7 +153,7 @@ func toLogDeliveryXML(in []cachedriver.LogDeliveryConfiguration) []logDeliveryXM
 func (h *Handler) modifyRGSettings(
 	w http.ResponseWriter, r *http.Request, id string, change cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, bool) {
-	mod, supported := h.cache.(rgSettingsModifier)
+	mod, supported := h.cache.(cachedriver.ReplicationGroupSettingsModifier)
 	if !supported {
 		writeUnsupported(w, "replication group snapshot and log delivery settings")
 		return nil, false

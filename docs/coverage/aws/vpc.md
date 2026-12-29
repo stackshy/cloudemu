@@ -101,6 +101,25 @@ EgressOnlyInternetGateways is an OPTIONAL AWS capability (type-asserted).
 - `DeleteEgressOnlyInternetGateway`
 - `DescribeEgressOnlyInternetGateways`
 
+### FilteredDescriber
+
+FilteredDescriber is an OPTIONAL capability, discovered by type assertion: the
+
+- `DescribeAddressesFiltered`
+- `DescribeDHCPOptionsFiltered`
+- `DescribeInternetGatewaysFiltered`
+- `DescribeNATGatewaysFiltered`
+- `DescribeNetworkACLsFiltered`
+- `DescribeNetworkInterfacesFiltered`
+- `DescribePeeringConnectionsFiltered`
+- `DescribePrefixListsFiltered`
+- `DescribeRouteTablesFiltered`
+- `DescribeSecurityGroupsFiltered`
+- `DescribeSubnetsFiltered`
+- `DescribeVPCEndpointsFiltered`
+- `DescribeVPCsFiltered`
+- `DescribeVisiblePrefixListsFiltered`: DescribeVisiblePrefixListsFiltered narrows PrefixListVersions.DescribeVisiblePrefixLists.
+
 ### IPAM
 
 IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).
@@ -280,6 +299,13 @@ PacketRules is implemented by a networking provider that says which packet
 - `Attach`: Attach fills the fields of a that networking owns.
 - `PacketRules`: PacketRules returns the layers of an attachment that Attach has filled, the
 
+### PrefixListVersions
+
+PrefixListVersions is an OPTIONAL capability, discovered by type assertion: how
+
+- `DescribeVisiblePrefixLists`: DescribeVisiblePrefixLists returns the lists of the account and the
+- `ModifyPrefixListVersion`: ModifyPrefixListVersion is ModifyManagedPrefixList for a change that was
+
 ### PrefixLists
 
 PrefixLists is an OPTIONAL AWS capability (type-asserted).
@@ -289,6 +315,35 @@ PrefixLists is an OPTIONAL AWS capability (type-asserted).
 - `DescribeManagedPrefixLists`
 - `GetManagedPrefixListEntries`
 - `ModifyManagedPrefixList`
+
+### ResourceTagReader
+
+ResourceTagReader is an OPTIONAL capability, discovered by type assertion: it
+
+- `ResourceTags`
+
+### RouteReplacer
+
+RouteReplacer is an OPTIONAL capability, discovered by type assertion: AWS EC2
+
+- `ReplaceRoute`
+
+### SecurityGroupRuleDescriber
+
+SecurityGroupRuleDescriber is an OPTIONAL capability, discovered by type
+
+- `DescribeSecurityGroupRules`: DescribeSecurityGroupRules returns the rules that satisfy every filter and,
+
+### SecurityGroupRuleModifier
+
+SecurityGroupRuleModifier is an OPTIONAL capability, discovered by type
+
+- `AuthorizeSecurityGroupRules`: AuthorizeSecurityGroupRules adds rules to one side of a group, all of them or
+- `CheckSecurityGroupRuleIDs`: CheckSecurityGroupRuleIDs refuses an id that no rule of the group has. A
+- `ModifySecurityGroupRule`
+- `RevokeSecurityGroupRulesByID`: RevokeSecurityGroupRulesByID is SecurityGroupRuleRevoker for rules by id.
+- `SetMatchingRuleDescriptions`: SetMatchingRuleDescriptions gives each stored rule with the protocol, ports
+- `SetSecurityGroupRuleDescription`
 
 ### SecurityGroupRuleRevoker
 

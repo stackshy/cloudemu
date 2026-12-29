@@ -31,7 +31,6 @@
 package notifications
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -65,50 +64,16 @@ const (
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 
-// Extras is the OCI-only surface the portable notification driver cannot
-// express: a subscription's compartment, tags, metadata and delivery policy,
-// the PENDING confirmation handshake, a topic's lifecycle state, short id and
-// etag, and writes whose if-match is checked under the provider's own lock.
-// *providers/oci/notifications.Mock satisfies it; any driver that does not is
-// served 501 for every path this handler claims.
-type Extras interface {
-	notifdriver.OCITopics
-
-	TopicDetails(id string) (notifdriver.OCITopicDetails, bool)
-	UpdateTopicAttributes(
-		ctx context.Context, id string, description *string, tags map[string]string, definedTags map[string]map[string]string, ifMatch string,
-	) (*notifdriver.TopicInfo, error)
-	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*notifdriver.TopicInfo, error)
-
-	CreateSubscription(
-		ctx context.Context, spec notifdriver.OCISubscriptionSpec,
-	) (*notifdriver.OCISubscription, error)
-	GetSubscription(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
-	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]notifdriver.OCISubscription, error)
-	UpdateSubscription(
-		ctx context.Context, id string, patch notifdriver.OCISubscriptionPatch,
-	) (*notifdriver.OCISubscription, error)
-	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*notifdriver.OCIConfirmationResult, error)
-	UnsubscribeByToken(ctx context.Context, id, token, protocol string) error
-	ResendSubscriptionConfirmation(ctx context.Context, id string) (*notifdriver.OCISubscription, error)
-	ChangeSubscriptionCompartment(ctx context.Context, id, compartmentID, ifMatch string) error
-	DeleteSubscription(ctx context.Context, id, ifMatch string) error
-
-	PublishMessage(
-		ctx context.Context, topicID string, spec notifdriver.OCIMessageSpec,
-	) (*notifdriver.OCIMessage, error)
-}
-
 // Handler serves OCI Notifications against a notification driver.
 type Handler struct {
 	notif  notifdriver.Notification
-	extras Extras
+	extras notifdriver.OCINotifications
 }
 
 // New returns a Notifications handler. work records the asynchronous topic
 // delete; a nil store leaves that path unserved.
 func New(n notifdriver.Notification) *Handler {
-	extras, _ := n.(Extras)
+	extras, _ := n.(notifdriver.OCINotifications)
 
 	return &Handler{notif: n, extras: extras}
 }

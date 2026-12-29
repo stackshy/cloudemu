@@ -209,11 +209,11 @@ func (h *Handler) newMeta(ctx context.Context, rt *route, t *ebdriver.EventarcTr
 	}
 
 	meta.Topic = t.Topic
-	if h.transport != nil && !h.transport.TopicExists(ctx, meta.Topic) {
-		return meta, cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", meta.Topic)
+	if h.transport == nil {
+		return meta, nil
 	}
 
-	return meta, nil
+	return meta, h.transport.CheckTopic(ctx, meta.Topic)
 }
 
 func (h *Handler) getTrigger(w http.ResponseWriter, r *http.Request, rt *route) {

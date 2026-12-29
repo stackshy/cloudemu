@@ -128,7 +128,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rp.ResourceType == resourceTypeLocations {
-		serveLocation(w, r, rp)
+		h.serveLocation(w, r, rp)
 		return
 	}
 
@@ -177,12 +177,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
-		serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
+		h.serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
