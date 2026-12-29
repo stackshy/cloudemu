@@ -112,7 +112,7 @@ These checks are the same for every service of a cloud: who is calling, which re
 
 The handler turns the HTTP request into a Go call, and the result into an HTTP answer. The codec knows a format that many services share, such as the JSON of AWS or the errors of Azure, so a handler doesn't have to write it again.
 
-**In the example:** the handler reads the JSON and turns the text `"60"` into the number 60. Then it calls the driver:
+**In the example:** the handler reads the JSON and turns the text `"60"` into the number 60. Then it calls the driver, shortened here:
 
 ```go
 info, err := h.mq.CreateQueue(r.Context(), driver.QueueConfig{
@@ -129,7 +129,7 @@ info, err := h.mq.CreateQueue(r.Context(), driver.QueueConfig{
 
 A driver is a Go interface: the list of things a service can do, and what goes in and out. It does no work itself. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
 
-**In the example:** this line is all the handler knows about SQS:
+**In the example:** this line is all the handler needs to create a queue:
 
 ```go
 CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
@@ -141,7 +141,7 @@ CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
 
 *The person with the remote control.* They live in `features/`.
 
-They stand in front of the provider and see every call. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
+They stand in front of the provider and see every call that comes from a handler or from your Go code. What one service sends to another inside CloudEmu doesn't pass them. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
 
 **In the example:** nothing is switched on, so the call goes straight through. Had your test asked for an SQS outage, the call would end here with an error. The provider would never see it, and there would be no queue.
 
@@ -158,7 +158,7 @@ All the rules are here: which names are allowed, what the default values are, wh
 - It checks the name. `orders` is fine, `my orders` is not.
 - It looks if there is a queue with this name. The same queue again is fine, one with other settings is an error.
 - It fills in what the caller left out. Messages are kept for four days, because that's the default on AWS.
-- It makes the address and the ARN, `arn:aws:sqs:us-east-1:000000000000:orders`.
+- It makes the address and the ARN, `arn:aws:sqs:us-east-1:000000000000:orders`. In Go code the account is `123456789012` unless you set another one.
 
 Providers also tell each other what happened. A file in S3 can put a message into this queue, and the message can start a Lambda function.
 
@@ -194,7 +194,7 @@ The tool can't tell that this wasn't AWS.
 
 The layer that finds the problem stops the call. The layers below never see it. With the same command:
 
-- An operation CloudEmu doesn't know: **the router or the handler** answers "not implemented".
+- An operation CloudEmu doesn't know: **the handler** says so, or **the router** if no service wants the request.
 - A wrong key, with `--enforce-auth`: **the gates** refuse it.
 - An outage your test asked for: **an interceptor** makes the call fail.
 - The name `my orders`: **the provider** says no, and the handler turns that into the error AWS sends:
