@@ -324,6 +324,18 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, policyType, name string)
 	return m.deletePolicy(m.lifecyclePolicies, policyType, name)
 }
 
+// CheckLifecyclePolicyType refuses every type but retention, the only one there
+// is.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (*Mock) CheckLifecyclePolicyType(_ context.Context, policyType string) error {
+	if policyType != driver.LifecyclePolicyRetention {
+		return validation("invalid policy type: %q", policyType)
+	}
+
+	return nil
+}
+
 // BatchGetEffectiveLifecyclePolicy resolves the retention that applies to each
 // index resource: across all policies, the rule whose resource pattern is the
 // most specific (most literal characters) match wins.

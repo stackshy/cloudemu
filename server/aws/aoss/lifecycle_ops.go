@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
@@ -160,8 +159,10 @@ func (h *Handler) batchGetEffectiveLifecyclePolicy(w http.ResponseWriter, r *htt
 		resources := make([]string, 0, len(req.ResourceIdentifiers))
 
 		for _, id := range req.ResourceIdentifiers {
-			if id.Type != driver.LifecyclePolicyRetention {
-				return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, "invalid policy type: %q", id.Type)
+			if types, ok := h.aoss.(driver.LifecyclePolicyTypes); ok {
+				if err := types.CheckLifecyclePolicyType(ctx, id.Type); err != nil {
+					return nil, err
+				}
 			}
 
 			resources = append(resources, id.Resource)
