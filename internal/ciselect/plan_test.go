@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -226,7 +227,8 @@ func TestTextOnly(t *testing.T) {
 		"page":              {[]change{page, textChange("AGENTS.md"), textChange("docs/img/flow.png")}, true, false},
 		"page-of-a-package": {[]change{textChange("services/storage/NOTES.md")}, true, false},
 		"docker-command":    {[]change{{file: "README.md", docker: true, edited: true}}, true, true},
-		"contrib-page":      {[]change{textChange("contrib/server/README.md")}, true, true},
+		"contrib-page":      {[]change{textChange("contrib/server/README.md")}, true, false},
+		"contrib-docker":    {[]change{{file: "contrib/server/README.md", docker: true, edited: true}}, true, true},
 		"with-go":           {[]change{page, {file: "providers/aws/s3/s3.go", edited: true}}, false, true},
 		"with-go-test":      {[]change{page, {file: "providers/aws/s3/s3_test.go", edited: true}}, false, true},
 		"embedded":          {[]change{page, {file: "services/storage/NOTES.md", edited: true, embed: true}}, false, true},
@@ -336,16 +338,190 @@ func TestGeneratorsReadKnownPages(t *testing.T) {
 		t.Errorf("the generators name pages in %v, known are %v", got, want)
 	}
 
-	// Every program go generate runs is in the list above.
-	b, err := os.ReadFile(filepath.Join("..", "..", "cloudemu.go"))
+	// Every program go generate runs, in any file, is in the list above.
+	lines, err := git(t.Context(), filepath.Join("..", ".."), "grep", "-h", "^//go:generate ", "--", "*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, m := range regexp.MustCompile(`(?m)^//go:generate (.*)$`).FindAllStringSubmatch(string(b), -1) {
-		if !slices.Contains([]string{"go run ./internal/coveragegen", "go run ./internal/interceptgen", "go run ./internal/gcpenumgen",
-			"go run ./internal/clonegen"}, m[1]) {
-			t.Errorf("go generate also runs %q: check which pages it reads", m[1])
+	runs := sorted(strings.Split(strings.TrimSpace(strings.ReplaceAll(lines, "//go:generate ", "")), "\n"))
+	if known := []string{
+		"go run ../../../../internal/interceptgen -dir .", "go run ./internal/clonegen", "go run ./internal/coveragegen",
+		"go run ./internal/gcpenumgen", "go run ./internal/interceptgen",
+	}; !slices.Equal(runs, known) {
+		t.Errorf("go generate runs %q, known are %q: check which pages a new one reads", runs, known)
+	}
+}
+
+// TestDocumentReadersAreListed: a change of only pages runs documentReaders. No
+// other package that reads the repository, and no contrib module, names a page.
+func TestDocumentReadersAreListed(t *testing.T) {
+	root := filepath.Join("..", "..")
+
+	out, err := git(t.Context(), root, "ls-files", "*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, f := range strings.Fields(out) {
+		dir := filepath.ToSlash(filepath.Dir(f))
+		if slices.Contains(documentReaders(), dir) || !under(f, "contrib") && !slices.Contains(readers(), dir) {
+			continue
+		}
+
+		// runcheck writes a summary.md of its own, server/aws object keys.
+		if dir == harness+"/runcheck" || dir == "server/aws" {
+			continue
+		}
+
+		b, err := os.ReadFile(filepath.Join(root, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if m := namesPage.Find(b); m != nil {
+			t.Errorf("%s names a page (%s): add %q to documentReaders if it reads one of the repository", f, m, dir)
+		}
+	}
+}
+
+// TestChanged reads what git says about each kind of change. Only an ordinary
+// file that was added or edited is edited: not one made executable, a link, a
+// deleted or a renamed one.
+func TestChanged(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		full := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func() string {
+		for _, args := range [][]string{
+			{"add", "-A"},
+			{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "c"},
+		} {
+			if _, err := git(t.Context(), dir, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		id, err := git(t.Context(), dir, "rev-parse", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return strings.TrimSpace(id)
+	}
+
+	if _, err := git(t.Context(), dir, "init", "-q"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"edited.md", "deleted.md", "old.md", "chmod.md", "linked.md", "was/page.md"} {
+		write(name, "text of "+name)
+	}
+
+	write("docker.md", "docker run x")
+	write("was/embed.go", "package was\n\n//go:embed page.md\n")
+
+	if err := os.Symlink("edited.md", filepath.Join(dir, "link.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	base := commit()
+
+	for _, name := range []string{"deleted.md", "linked.md", "link.md", "was/page.md", "was/embed.go"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("edited.md", "new")
+	write("added.md", "new")
+	write("docker.md", "no command")
+	write("link.md", "a file now")
+	write("is/embed.go", "package is\n\nvar (\n\t//go:embed page.md\n\tpage string\n)\n")
+	write("is/page.md", "new")
+
+	if err := errors.Join(os.Rename(filepath.Join(dir, "old.md"), filepath.Join(dir, "new.md")),
+		os.Chmod(filepath.Join(dir, "chmod.md"), 0o700), //nolint:gosec // the mode is the case
+		os.Symlink("edited.md", filepath.Join(dir, "linked.md"))); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := changed(t.Context(), dir, base, commit())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]change{
+		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "new.md": {edited: true},
+		"deleted.md": {}, "old.md": {}, "chmod.md": {}, "linked.md": {}, "link.md": {},
+		"is/page.md": {edited: true, embed: true}, "is/embed.go": {edited: true, embed: true},
+		"was/page.md": {embed: true}, "was/embed.go": {embed: true},
+	}
+
+	for _, c := range got {
+		w, ok := want[c.file]
+		w.file = c.file
+
+		if !ok || c != w {
+			t.Errorf("got %+v, want %+v", c, w)
+		}
+
+		delete(want, c.file)
+	}
+
+	if len(want) > 0 {
+		t.Errorf("not reported: %v", want)
+	}
+
+	if textOnly(got) {
+		t.Error("the changes count as text")
+	}
+}
+
+// TestSinglePages: what one changed page selects when nothing else changed.
+func TestSinglePages(t *testing.T) {
+	graphs, contrib := repoGraphs(t)
+
+	for name, tc := range map[string]struct {
+		change change
+		tests  []string // the exact answer, nil for more than documents
+		legs   []string
+	}{
+		"read-by-a-test":    {textChange("docs/services.md"), documentReaders(), nil},
+		"deleted":           {change{file: "docs/services.md"}, documentReaders(), nil},
+		"root-page":         {textChange("SECURITY.md"), documentReaders(), nil},
+		"page-of-a-package": {textChange("providers/aws/s3/NOTES.md"), sorted(append(documentReaders(), "providers/aws/s3")), nil},
+		"contrib-page":      {textChange("contrib/server/NOTES.md"), documentReaders(), nil},
+		"testcontainers":    {textChange("contrib/testcontainers/README.md"), documentReaders(), nil},
+		"docker-line":       {change{file: "README.md", docker: true, edited: true}, nil, []string{"other"}},
+		"embedded-row":      {change{file: "internal/servetest/runcheck/rows/x.md", edited: true, embed: true}, nil, realUserLegs()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := choose([]change{tc.change}, graphs, contrib)
+			if p.Why != "" || !slices.Equal(p.Legs, tc.legs) || tc.tests != nil && (!slices.Equal(p.Tests, tc.tests) || len(p.Contrib) > 0) {
+				t.Errorf("plan = %+v, want the tests %v and the legs %v", p, tc.tests, tc.legs)
+			}
+
+			for _, r := range documentReaders() {
+				if !slices.Contains(p.Tests, r) {
+					t.Errorf("%s, which reads documents, is not selected", r)
+				}
+			}
+		})
+	}
+
+	// A page the package at the root or one under docs embeds is no document.
+	for _, file := range []string{"README.md", "docs/guide.md"} {
+		if p := choose([]change{{file: file, edited: true, embed: true}}, graphs, contrib); p.Why == "" {
+			t.Errorf("%s, embedded by a package that is not known, does not run everything: %+v", file, p)
 		}
 	}
 }

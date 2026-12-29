@@ -184,9 +184,16 @@ func changed(ctx context.Context, root, base, head string) ([]change, error) {
 		return nil, err
 	}
 
-	dirs, err := embedders(ctx, root, head)
-	if err != nil {
-		return nil, err
+	var dirs []string
+
+	// The base too: a deleted page may have been embedded.
+	for _, commit := range []string{base, head} {
+		at, err := embedders(ctx, root, commit)
+		if err != nil {
+			return nil, err
+		}
+
+		dirs = append(dirs, at...)
 	}
 
 	var out []change

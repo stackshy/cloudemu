@@ -30,6 +30,7 @@ func codeJobs() []string {
 type selectCase struct {
 	files map[string]string
 	want  string
+	tests []string // packages the Test job runs, beside others
 }
 
 const embedsPage = "package pages\n\nimport _ \"embed\"\n\n//go:embed guide.md\nvar guide string\n"
@@ -45,6 +46,8 @@ func selectionTree() map[string]string {
 		"providers/aws/s3/s3_test.go":        "package s3\n",
 		"services/pages/pages.go":            embedsPage,
 		"services/pages/guide.md":            "# guide",
+		"services/pages/pages_test.go":       "package pages\n",
+		"docs/services.md":                   "# services",
 		"services/windows/pages_windows.go":  strings.Replace(embedsPage, "package pages", "package windows", 1),
 		"services/windows/windows.go":        "package windows\n",
 		"services/windows/guide.md":          "# guide",
@@ -70,24 +73,31 @@ func selectCases() map[string]selectCase {
 	const text = "# changed"
 
 	return map[string]selectCase{
-		"text":                {map[string]string{"docs/architecture.md": text, "AGENTS.md": text}, runNoCode},
-		"new-text":            {map[string]string{"docs/architecture.md": text, "services/new/NOTES.md": text}, runNoCode},
-		"docker-command":      {map[string]string{"README.md": "docker run --rm cloudemu serve"}, runForALeg},
-		"engines-page":        {map[string]string{"contrib/server/README.md": "docker run --rm cloudemu"}, runForALeg},
-		"text-and-go":         {map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3.go": "package s3 // changed\n"}, runAll},
-		"text-and-go-test":    {map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3_test.go": "package s3 // changed\n"}, runAll},
-		"embedded":            {map[string]string{"docs/architecture.md": text, "services/pages/guide.md": text}, runAll},
-		"embedded-on-windows": {map[string]string{"docs/architecture.md": text, "services/windows/guide.md": text}, runAll},
-		"compat":              {map[string]string{"docs/compat/README.md": text}, runAll},
-		"coverage":            {map[string]string{"docs/coverage/nongoals/s3.md": text}, runAll},
-		"testdata":            {map[string]string{"internal/servetest/testdata/bad.md": text}, runAll},
-		"deleted":             {map[string]string{"docs/architecture.md": text, "docs/old.md": ""}, runAll},
-		"renamed": {map[string]string{"docs/architecture.md": text, "docs/old.md": "",
-			"docs/new.md": "# old\n\nthe same text in both places\n"}, runAll},
-		"workflow": {map[string]string{"docs/architecture.md": text, ".github/workflows/ci.yml": "x"}, runAll},
-		"go-mod":   {map[string]string{"docs/architecture.md": text, "go.mod": "module github.com/stackshy/cloudemu/v2\n\ngo 1.25.1\n"}, runAll},
-		"rules":    {map[string]string{"internal/archguard/RULES.md": text}, runAll},
-		"fails":    {map[string]string{"docs/architecture.md": text}, selectFails},
+		"text":                {files: map[string]string{"docs/architecture.md": text, "AGENTS.md": text}, want: runNoCode},
+		"new-text":            {files: map[string]string{"docs/architecture.md": text, "services/new/NOTES.md": text}, want: runNoCode},
+		"docker-command":      {files: map[string]string{"README.md": "docker run --rm cloudemu serve"}, want: runForALeg},
+		"engines-page":        {files: map[string]string{"contrib/server/README.md": "docker run --rm cloudemu"}, want: runForALeg},
+		"text-and-go":         {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3.go": "package s3 // changed\n"}, want: runAll},
+		"text-and-go-test":    {files: map[string]string{"docs/architecture.md": text, "providers/aws/s3/s3_test.go": "package s3 // changed\n"}, want: runAll},
+		"embedded":            {files: map[string]string{"docs/architecture.md": text, "services/pages/guide.md": text}, want: runAll},
+		"embedded-on-windows": {files: map[string]string{"docs/architecture.md": text, "services/windows/guide.md": text}, want: runAll},
+		"compat":              {files: map[string]string{"docs/compat/README.md": text}, want: runAll},
+		"coverage":            {files: map[string]string{"docs/coverage/nongoals/s3.md": text}, want: runAll},
+		"testdata":            {files: map[string]string{"internal/servetest/testdata/bad.md": text}, want: runAll},
+		// One page alone, with nothing beside it that would run the tests.
+		"only-a-read-page":     {files: map[string]string{"docs/services.md": text}, want: runNoCode, tests: []string{"./internal/coveragegen", "./internal/archguard"}},
+		"only-a-deleted-page":  {files: map[string]string{"docs/old.md": ""}, want: runAll, tests: []string{"./internal/coveragegen", "./internal/archguard"}},
+		"only-an-embedded-row": {files: map[string]string{"services/pages/guide.md": text}, want: runAll, tests: []string{"./services/pages"}},
+		"docker-lines-removed": {files: map[string]string{"README.md": "# readme"}, want: runForALeg, tests: []string{"./internal/archguard"}},
+		"only-a-module-page":   {files: map[string]string{"contrib/testcontainers/README.md": text}, want: runNoCode, tests: []string{"./internal/archguard"}},
+		"only-a-picture":       {files: map[string]string{"docs/flow.svg": text}, want: runNoCode},
+		"deleted":              {files: map[string]string{"docs/architecture.md": text, "docs/old.md": ""}, want: runAll},
+		"renamed": {files: map[string]string{"docs/architecture.md": text, "docs/old.md": "",
+			"docs/new.md": "# old\n\nthe same text in both places\n"}, want: runAll},
+		"workflow": {files: map[string]string{"docs/architecture.md": text, ".github/workflows/ci.yml": "x"}, want: runAll},
+		"go-mod":   {files: map[string]string{"docs/architecture.md": text, "go.mod": "module github.com/stackshy/cloudemu/v2\n\ngo 1.25.1\n"}, want: runAll},
+		"rules":    {files: map[string]string{"internal/archguard/RULES.md": text}, want: runAll},
+		"fails":    {files: map[string]string{"docs/architecture.md": text}, want: selectFails},
 	}
 }
 
@@ -115,7 +125,13 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 	var out []string
 
 	for name, c := range selectCases() {
-		on := jobsOf(t, wf, selection, c)
+		on, tests := jobsOf(t, wf, selection, c)
+
+		for _, pkg := range c.tests {
+			if !slices.Contains(strings.Fields(tests), pkg) {
+				out = append(out, fmt.Sprintf("a pull request with the change %q does not test %s, only %s", name, pkg, tests))
+			}
+		}
 
 		for _, job := range codeJobs() {
 			want := c.want == runAll || c.want == selectFails || c.want == runForALeg && job == buildJobName
@@ -140,17 +156,23 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 	return out
 }
 
-// jobsOf returns the jobs a pull request to development with the change runs.
-func jobsOf(t *testing.T, wf ciWorkflow, selection string, c selectCase) map[string]bool {
+// jobsOf returns the jobs a pull request to development with the change runs,
+// and the packages it tests.
+func jobsOf(t *testing.T, wf ciWorkflow, selection string, c selectCase) (jobs map[string]bool, tests string) {
 	t.Helper()
 
 	dir, ids := gitRepo(t, selectionTree(), c.files)
-	_, st := runStepOf(t, wf, changesJobName, "docker_doc")
+	_, st := runStepOf(t, wf, changesJobName, classifierStep)
 	steps := map[string]map[string]string{"classify": classify(t, st, dir, "pull_request", ids[0], ids[1])}
 
 	base := ids[0]
 	if c.want == selectFails {
 		base = strings.Repeat("0", len(base))
+	}
+
+	// The selection runs only when the classifier says root.
+	if steps["classify"]["root"] != "true" {
+		return runningJobs(wf, steps), ""
 	}
 
 	output := filepath.Join(t.TempDir(), "output")
@@ -168,7 +190,7 @@ func jobsOf(t *testing.T, wf ciWorkflow, selection string, c selectCase) map[str
 		steps["select"] = outputLines(string(b))
 	}
 
-	return runningJobs(wf, steps)
+	return runningJobs(wf, steps), steps["select"]["tests"]
 }
 
 // outputLines parses a GITHUB_OUTPUT file.
@@ -228,6 +250,9 @@ func TestSelectedJobsCatches(t *testing.T) {
 		"build-skipped-for-a-leg": {buildJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "binary", "program", 1) }, `"docker-command" runs Build: false`},
 		"race-always":             {raceJobName, func(j *ciJob) { j.If = gateIf }, `"text" runs ` + raceJobName + ": true"},
 		"tests-skip-on-text":      {testLegName, func(j *ciJob) { j.If = strings.Replace(j.If, "root", "program", 1) }, `"text" does not run ` + testLegName},
+		"pages-not-selected": {changesJobName, func(j *ciJob) {
+			editRunSteps(j, classifierStep, func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
+		}, `"only-a-read-page" does not run ` + testLegName},
 		"skip-without-an-answer": {changesJobName, func(j *ciJob) {
 			j.Outputs["program"] = "${{ steps.select.outputs.program || steps.classify.outputs.contrib_npm }}"
 			j.Outputs["binary"] = "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}"
