@@ -312,7 +312,14 @@ func isAPIError(err error, target **cerrors.Error) bool {
 	return false
 }
 
-func TestCheckLifecyclePolicyType(t *testing.T) {
-	requireNoError(t, newMock().CheckLifecyclePolicyType(context.Background(), driver.LifecyclePolicyRetention))
-	requireError(t, newMock().CheckLifecyclePolicyType(context.Background(), "backup"))
+func TestEffectiveLifecyclePolicies(t *testing.T) {
+	ask := func(policyType string) error {
+		_, _, err := newMock().EffectiveLifecyclePolicies(context.Background(),
+			[]driver.LifecycleResource{{Type: policyType, Resource: "index/c/i"}})
+
+		return err
+	}
+
+	requireNoError(t, ask(driver.LifecyclePolicyRetention))
+	requireError(t, ask("backup"))
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
 )
 
@@ -156,19 +157,17 @@ type effectiveErrorJSON struct {
 
 func (h *Handler) batchGetEffectiveLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *batchGetEffectiveRequest) (any, error) {
-		resources := make([]string, 0, len(req.ResourceIdentifiers))
-
-		for _, id := range req.ResourceIdentifiers {
-			if types, ok := h.aoss.(driver.LifecyclePolicyTypes); ok {
-				if err := types.CheckLifecyclePolicyType(ctx, id.Type); err != nil {
-					return nil, err
-				}
-			}
-
-			resources = append(resources, id.Resource)
+		policies, ok := h.aoss.(driver.TypedLifecyclePolicies)
+		if !ok {
+			return nil, cerrors.New(cerrors.Unimplemented, "this driver does not resolve lifecycle policies by type")
 		}
 
-		details, errs, err := h.aoss.BatchGetEffectiveLifecyclePolicy(ctx, resources)
+		resources := make([]driver.LifecycleResource, 0, len(req.ResourceIdentifiers))
+		for _, id := range req.ResourceIdentifiers {
+			resources = append(resources, driver.LifecycleResource{Type: id.Type, Resource: id.Resource})
+		}
+
+		details, errs, err := policies.EffectiveLifecyclePolicies(ctx, resources)
 		if err != nil {
 			return nil, err
 		}
