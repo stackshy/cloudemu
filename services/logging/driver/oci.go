@@ -1,8 +1,9 @@
 package driver
 
-import "context"
-
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // OCILogGroup is an OCI log group.
 type OCILogGroup struct {

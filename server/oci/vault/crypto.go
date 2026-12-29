@@ -255,7 +255,13 @@ func (h *Handler) servesKey(w http.ResponseWriter, r *http.Request, keyID string
 		return true
 	}
 
-	if err := h.extras.CheckKeyEndpoint(r.Context(), keyID, label); err != nil {
+	keyVault, found := h.extras.KeyVaultID(r.Context(), keyID)
+	if !found {
+		return true
+	}
+
+	endpointVault, _ := h.extras.VaultIDByLabel(r.Context(), label)
+	if err := secretsdriver.CheckOCIKeyVault(keyID, keyVault, endpointVault); err != nil {
 		writeDriverError(w, r, err)
 		return false
 	}

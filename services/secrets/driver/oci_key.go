@@ -1,6 +1,10 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // OCIKeyShape is the algorithm and size of an OCI master encryption key.
 type OCIKeyShape struct {
@@ -82,11 +86,12 @@ type OCIKeys interface {
 	CancelKeyVersionDeletion(ctx context.Context, keyID, versionID, ifMatch string) (*OCIKeyVersionInfo, error)
 }
 
-// OCIKeyEndpoints is an optional capability: the keys behind the crypto endpoint
-// of one vault. providers/oci/vault implements it.
-type OCIKeyEndpoints interface {
-	// CheckKeyEndpoint refuses a key that is not in the vault whose
-	// OCIVaultInfo.EndpointLabel is label. It accepts an unknown key, which the
-	// call it guards refuses.
-	CheckKeyEndpoint(ctx context.Context, keyID, label string) error
+// CheckOCIKeyVault refuses a key of keyVault on the crypto endpoint of
+// endpointVault, which is empty for an endpoint that belongs to no vault.
+func CheckOCIKeyVault(keyID, keyVault, endpointVault string) error {
+	if endpointVault == "" || endpointVault != keyVault {
+		return cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID)
+	}
+
+	return nil
 }

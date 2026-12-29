@@ -481,22 +481,6 @@ func (m *Mock) KeyVaultID(_ context.Context, id string) (string, bool) {
 	return k.VaultID, true
 }
 
-// CheckKeyEndpoint refuses a key of another vault than the one label names.
-//
-//cloudemu:nointercept a check before the intercepted crypto call; no OCI operation
-func (m *Mock) CheckKeyEndpoint(ctx context.Context, keyID, label string) error {
-	keyVault, found := m.KeyVaultID(ctx, keyID)
-	if !found {
-		return nil
-	}
-
-	if vaultID, ok := m.VaultIDByLabel(ctx, label); !ok || vaultID != keyVault {
-		return cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID)
-	}
-
-	return nil
-}
-
 // keyLocked reads a key, reporting OCI's not-found for an unknown OCID.
 func (m *Mock) keyLocked(id string) (*keyData, error) {
 	k, ok := m.keys.Get(id)

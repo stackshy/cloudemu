@@ -258,9 +258,4 @@ type OCIStatementPolicies interface {
 	ListStatementPolicies(ctx context.Context, compartmentID string) ([]OCIStatementPolicyInfo, error)
 	UpdateStatementPolicy(ctx context.Context, id string, upd OCIPolicyUpdate) (*OCIStatementPolicyInfo, error)
 	DeleteStatementPolicy(ctx context.Context, id string) error
-	// Evaluate reports whether any statement grants the request. OCI policies
-	// are allow-only, so there is nothing for a deny to override. A statement
-	// the implementation cannot resolve returns Unimplemented rather than a
-	// grant, so a restriction is never silently dropped.
-	Evaluate(ctx context.Context, req *OCIAccessRequest) (bool, error)
 }
