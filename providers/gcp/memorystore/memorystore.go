@@ -2,6 +2,7 @@
 package memorystore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -24,7 +25,9 @@ import (
 )
 
 const (
-	defaultRedisPort = 6379
+	defaultRedisPort   = 6379
+	defaultNetwork     = "default"
+	defaultConnectMode = "DIRECT_PEERING"
 
 	// Real Memorystore Redis instance states (Instance.state enum). The mock
 	// stores the terminal READY and overlays the transient states via settle.
@@ -316,11 +319,19 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 	return m.view(cd), nil
 }
 
-// view returns a copy of a cache's info with the settle window applied. The
-// caller holds mu.
+// view returns a copy of a cache's info with the settle window and the defaults
+// of the network fields applied. The caller holds mu.
 func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
 	result := cd.Clone()
 	result.info.Status = m.settleStatus(cd.info.Name, result.info.Status)
+
+	if result.info.Tags == nil {
+		result.info.Tags = make(map[string]string)
+	}
+
+	tags := result.info.Tags
+	tags[driver.RedisNetworkTag] = cmp.Or(tags[driver.RedisNetworkTag], defaultNetwork)
+	tags[driver.RedisConnectModeTag] = cmp.Or(tags[driver.RedisConnectModeTag], defaultConnectMode)
 
 	return &result.info
 }
