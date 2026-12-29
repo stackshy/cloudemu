@@ -318,3 +318,49 @@ func TestWireTableSchemaValidation(t *testing.T) {
 		t.Fatalf("create unknown type: %d %v", code, out)
 	}
 }
+func TestWireTableSchemaValidationMissingAndMode(t *testing.T) {
+	ts := newServer(t)
+	if code, _ := do(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"projectId":"`+wireProject+`","datasetId":"ds1"}}`); code != http.StatusOK {
+		t.Fatalf("create dataset: %d", code)
+	}
+
+	tables := datasetsPath() + "/ds1/tables"
+	table := tables + "/t1"
+	base := `{"name":"id","type":"STRING","mode":"REQUIRED"},{"name":"name","type":"STRING","mode":"NULLABLE"}`
+	body := func(fields string) string {
+		return `{"tableReference":{"projectId":"` + wireProject + `","datasetId":"ds1","tableId":"t1"},"schema":{"fields":[` + fields + `]}}`
+	}
+	if code, _ := do(t, ts, http.MethodPost, tables, body(base)); code != http.StatusOK {
+		t.Fatalf("create table: %d", code)
+	}
+
+	cases := []struct {
+		name   string
+		method string
+		fields string
+	}{
+		{"missing column via patch", http.MethodPatch, `{"name":"id","type":"STRING","mode":"REQUIRED"}`},
+		{"missing column via update", http.MethodPut, `{"name":"id","type":"STRING","mode":"REQUIRED"}`},
+		{"nullable to required via patch", http.MethodPatch, `{"name":"id","type":"STRING","mode":"REQUIRED"},{"name":"name","type":"STRING","mode":"REQUIRED"}`},
+		{"nullable to required via update", http.MethodPut, `{"name":"id","type":"STRING","mode":"REQUIRED"},{"name":"name","type":"STRING","mode":"REQUIRED"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out := do(t, ts, tc.method, table, body(tc.fields))
+			if code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d: %v", code, http.StatusBadRequest, out)
+			}
+
+			errObj, _ := out["error"].(map[string]any)
+			errors, _ := errObj["errors"].([]any)
+			if len(errors) == 0 {
+				t.Fatalf("no error detail: %v", out)
+			}
+
+			first, _ := errors[0].(map[string]any)
+			if first["reason"] != "invalid" {
+				t.Fatalf("reason = %v, want invalid", first["reason"])
+			}
+		})
+	}
+}
