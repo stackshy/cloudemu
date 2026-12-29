@@ -109,6 +109,7 @@ func parseAuth(form url.Values) (authType string, passwords []string, noPassword
 	if authType == authModePassword {
 		// The driver reads the password mode from the passwords themselves.
 		authType = ""
+
 		passwords = append(passwords, awsquery.ListStrings(form, "AuthenticationMode.Passwords.member")...)
 	}
 

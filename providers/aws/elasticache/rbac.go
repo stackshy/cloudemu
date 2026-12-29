@@ -153,10 +153,10 @@ func resolveAuth(cfg *cachedriver.UserConfig) (authType string, count int, err e
 }
 
 // checkAuthType refuses an unknown AuthenticationMode.Type. "" means the request
-// names none, or the password mode, which the passwords themselves select.
+// names none. The passwords themselves select the password mode.
 func checkAuthType(authType string) error {
 	switch authType {
-	case "", authIAM, authNoPasswordMode:
+	case "", authPassword, authIAM, authNoPasswordMode:
 		return nil
 	default:
 		return invalidValue("Invalid value for AuthenticationMode.Type: %s", authType)
