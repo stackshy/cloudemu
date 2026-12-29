@@ -13,6 +13,9 @@ name: CI
 #   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
 #     sizes, every round-trip mode on the image and the load rows on a
 #     race-built serve. The owner dispatches it on a branch head before merge.
+#   * The merge queue (merge_group) runs everything on the commit that will land:
+#     there is no selection. What it compares with is the commit it merges onto,
+#     github.event.merge_group.base_sha; github.base_ref is empty there.
 #   * A PR runs only the jobs its change can break: Detect changes decides, and
 #     the others skip at the JOB level via `if:`, which GitHub reports as a
 #     successful check, so required checks are not left pending. The skip is
@@ -28,6 +31,9 @@ on:
   pull_request:
     # edited: a new base branch changes what Ratchets and Lint compare with.
     types: [opened, synchronize, reopened, edited]
+  # The merge queue of development: everything runs on the commit that will land.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [master, development]
   schedule:
@@ -96,8 +102,8 @@ jobs:
       - id: classify
         env:
           BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           mods="testcontainers realengine dockerengine server terraform"
@@ -114,6 +120,18 @@ jobs:
           # change; the whole tree and a change across many directories need 8.
           few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
           race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
+          # few shards race a small change, many one across many directories.
+          race_shards_of() { # race_shards_of <changed files>
+            godirs="$(echo "$1" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
+            if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
+          }
+          # The merge queue: everything runs, whatever changed.
+          if [ "${{ github.event_name }}" = merge_group ]; then
+            files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
+            race_shards_of "$files"
+            # shellcheck disable=SC2086
+            emit true true $mods; exit 0
+          fi
           # A pull request to master is a release: everything runs.
           if [ "${{ github.event_name }}" != "pull_request" ] || [ "${BASE_REF:-}" = master ]; then
             case "${{ github.event_name }}" in
@@ -126,8 +144,7 @@ jobs:
           fi
           files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
           echo "changed files:"; echo "$files"
-          godirs="$(echo "$files" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
-          if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
+          race_shards_of "$files"
           root=false; all=false; touched=""
           while IFS= read -r f; do
             [ -z "$f" ] && continue
@@ -466,8 +483,11 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/testcontainers
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-image
@@ -559,8 +579,11 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/realengine
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       - name: go test
         working-directory: contrib/realengine
         run: |
@@ -645,8 +668,11 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       - name: go test
         working-directory: contrib/dockerengine
         run: |
@@ -770,8 +796,11 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/server
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       - name: save embedded Postgres cache
         if: ${{ github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -907,8 +936,11 @@ jobs:
         if: matrix.leg == 'gcp'
         working-directory: contrib/terraform
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       - name: save provider plugin cache
         if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -1012,6 +1044,8 @@ jobs:
         with:
           files: coverage.out
           flags: shard-${{ matrix.shard }}
+          # The queue tests the commit that lands on development.
+          override_branch: ${{ github.event_name == 'merge_group' && 'development' || '' }}
           # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
@@ -1520,7 +1554,7 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           CLOUDEMU_SERVE: guards
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
           CLOUDS: ${{ needs.changes.outputs.clouds }}
         run: |
           set -euo pipefail
@@ -1788,6 +1822,9 @@ jobs:
   # pass by adding its own line. No guard, lint check, proven compat cell or
   # row minimum goes away, so a pull request cannot drop the check that would
   # stop it.
+  # The merge queue compares with the commit it merges onto. Its branch has a
+  # name of its own, so a comparison with that would pass everything. Without
+  # that commit the name does not resolve and the job is red.
   # A dispatch run on a branch compares with development, like the pull request
   # it will become. So does a release, a pull request to master: development
   # approved its lines already, and master still has the lists of the last
@@ -1813,7 +1850,7 @@ jobs:
             gomod-${{ runner.os }}-
       - name: ratchets only shrink, checks only grow
         env:
-          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
+          CLOUDEMU_RATCHET_BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name) }}
         run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardDeferralsOwnerApproved|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:
@@ -1868,8 +1905,11 @@ jobs:
           exit 1
       - name: golangci-lint run (new code)
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        run: |
+          git rev-parse --verify --quiet "$BASE^{commit}"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
       # --new-from-rev shows only findings on changed lines, and the line that
       # leaves a function without a caller is not the line of the function.
       - name: golangci-lint run (dead code, whole module)

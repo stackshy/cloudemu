@@ -706,8 +706,8 @@ func showsFailedTests(st ciStep) bool {
 // the lists of the last release, so against it each release would fail. A
 // dispatch run that compared its branch with itself would pass with lines the
 // pull request then fails on.
-const ratchetBaseRef = "origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || " +
-	"(github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}"
+const ratchetBaseRef = queueBase + "format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || " +
+	"(github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name) }}"
 
 // ratchetRun is the command that runs the guards of baseGuards.
 func ratchetRun() string {
@@ -802,12 +802,14 @@ func checkLintPinned(wf ciWorkflow) []string {
 var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
 // lintCommand is the one way CI runs golangci-lint: every package, every
-// finding of the lines the pull request changes, and a failing exit code.
-// lintBaseRef is the base branch it gets in BASE_REF: that of the pull request,
+// finding of the lines the pull request changes, and a failing exit code. It
+// looks the base up first: golangci-lint passes when it does not know it.
+// lintBaseRef is the base it gets in BASE: the branch of the pull request,
 // and development for a release to master, like ratchetBaseRef.
 const (
-	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...`
-	lintBaseRef = "${{ github.base_ref == 'master' && 'development' || github.base_ref }}"
+	lintCommand = `git rev-parse --verify --quiet "$BASE^{commit}"
+"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...`
+	lintBaseRef = queueBase + "format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}"
 	// unusedCommand finds dead code in the whole module: the changed line is
 	// the one that dropped the last caller, not the function without one.
 	unusedCommand = `"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=20m ./...`
@@ -868,8 +870,8 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	for id, j := range wf.Jobs {
 		for _, st := range j.Steps {
 			lint := lintRun.MatchString(st.Run) && strings.TrimSpace(st.Run) != unusedCommand
-			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE_REF"] != lintBaseRef) {
-				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE_REF set to %s: other flags or packages would let "+
+			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE"] != lintBaseRef) {
+				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE set to %s: other flags or packages would let "+
 					"findings pass", id, st.Name, lintCommand, lintBaseRef))
 			}
 
@@ -1261,9 +1263,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "must run exactly"},
 		"lint-own-base": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
-				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE_REF": "${{ github.head_ref }}"} })
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE": "${{ github.head_ref }}"} })
 			})
-		}, "with BASE_REF set to"},
+		}, "with BASE set to"},
 		"lint-other-module": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.WorkingDirectory = "examples" })

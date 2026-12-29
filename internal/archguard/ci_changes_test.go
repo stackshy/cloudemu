@@ -334,7 +334,7 @@ func TestChangesClassifierCatches(t *testing.T) {
 						t.Fatalf("the classifier has no %q", tc.from)
 					}
 
-					st.Run = strings.Replace(st.Run, tc.from, tc.to, 1)
+					st.Run = strings.ReplaceAll(st.Run, tc.from, tc.to)
 				})
 			})
 
