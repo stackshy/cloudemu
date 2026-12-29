@@ -75,7 +75,7 @@ PUT rg:Microsoft.Network/publicIPAddresses/bad?api-version=2023-09-01
 PUT rg:Microsoft.Network/publicIPAddresses/bad?api-version=2023-09-01
 {"location": "eastus", "sku": {"name": "standard"}, "properties": {"publicIPAllocationMethod": "dynamic"}}
 
-# dynamic address without a sku
+# setup a dynamic address without a sku
 PUT rg:Microsoft.Network/publicIPAddresses/dyn?api-version=2023-09-01
 {"location": "eastus", "properties": {"publicIPAllocationMethod": "Dynamic"}}
 

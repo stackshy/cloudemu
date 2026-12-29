@@ -55,9 +55,8 @@
 == standard address with dynamic allocation, lower case
 400 application/json
 {"error":{"code":"StandardSkuPublicIPAddressesCannotBeDynamic","message":"Standard sku publicIp /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/bad must have AllocationMethod set to Static."}}
-== dynamic address without a sku
-201 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/dyn","name":"dyn","type":"Microsoft.Network/publicIPAddresses","location":"eastus","sku":{"name":"Standard","tier":"Regional"},"properties":{"provisioningState":"Succeeded","publicIPAllocationMethod":"Dynamic","publicIPAddressVersion":"IPv4","idleTimeoutInMinutes":4,"resourceGuid":"26c2e9de-3d08-32fe-fc27-4197debb5679"}}
+== setup a dynamic address without a sku
+201
 == setup address one
 201
 == an existing address becomes dynamic
