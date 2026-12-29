@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,23 +53,28 @@ func TestChoose(t *testing.T) {
 			left: []string{"server/aws/s3"}, terraform: []string{"k8s", "oci"}},
 		"shared-driver": {file: "services/storage/driver/driver.go", legs: every,
 			tests: []string{"providers/aws/s3", "providers/azure/blobstorage", "providers/gcp/gcs"}, terraform: terraformLegs()},
-		"memstore":       {file: "internal/memstore/memstore.go", legs: every, tests: []string{"providers/oci/vcn"}, terraform: terraformLegs()},
-		"one-test-file":  {file: "providers/aws/s3/s3_test.go", tests: []string{"providers/aws/s3", guards}, left: []string{"server/aws/s3"}},
-		"serve-test":     {file: "cmd/cloudemu/cli_test.go", legs: every, tests: []string{"cmd/cloudemu"}, terraform: terraformLegs()},
-		"embedded-file":  {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}, terraform: []string{"aws-inprocess", "aws-serve", "k8s"}},
-		"engines":        {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, terraform: terraformLegs()},
-		"fixture":        {file: "contrib/terraform/fixtures/core-services/main.tf", legs: every, tests: []string{guards}, terraform: terraformLegs()},
-		"document":       {file: "docs/features.md", tests: []string{guards}, left: []string{"cmd/cloudemu"}},
-		"docker-command": {file: "README.md", docker: true, legs: []string{"other"}, tests: []string{"cmd/cloudemu"}},
-		"generated-page": {file: "docs/coverage/aws.md", tests: []string{"internal/coveragegen"}},
-		"go-mod":         {file: "go.mod", why: true},
-		"contrib-go-sum": {file: "contrib/server/go.sum", why: true},
-		"workflow":       {file: ".github/workflows/ci.yml", why: true},
-		"selector":       {file: "internal/ciselect/plan.go", why: true},
-		"dockerfile":     {file: "contrib/server/Dockerfile", why: true},
-		"root-file":      {file: "cloudemu.go", why: true},
-		"code-owners":    {file: ".github/CODEOWNERS", tests: []string{guards}, left: []string{"server/aws/s3"}},
-		"unknown":        {file: "somewhere/new.txt", why: true},
+		"memstore":             {file: "internal/memstore/memstore.go", legs: every, tests: []string{"providers/oci/vcn"}, terraform: terraformLegs()},
+		"one-test-file":        {file: "providers/aws/s3/s3_test.go", tests: []string{"providers/aws/s3", guards}, left: []string{"server/aws/s3"}},
+		"serve-test":           {file: "cmd/cloudemu/cli_test.go", legs: every, tests: []string{"cmd/cloudemu"}, terraform: terraformLegs()},
+		"embedded-file":        {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}, terraform: []string{"aws-inprocess", "aws-serve", "k8s"}},
+		"engines":              {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, terraform: terraformLegs()},
+		"fixture":              {file: "contrib/terraform/fixtures/core-services/main.tf", legs: every, tests: []string{guards}, terraform: terraformLegs()},
+		"document":             {file: "docs/features.md", tests: []string{guards}, left: []string{"cmd/cloudemu"}},
+		"docker-command":       {file: "README.md", docker: true, legs: []string{"other"}, tests: []string{"cmd/cloudemu"}},
+		"generated-page":       {file: "docs/coverage/aws.md", tests: []string{"internal/coveragegen"}},
+		"go-mod":               {file: "go.mod", why: true},
+		"contrib-go-sum":       {file: "contrib/server/go.sum", why: true},
+		"workflow":             {file: ".github/workflows/ci.yml", why: true},
+		"selector":             {file: "internal/ciselect/plan.go", why: true},
+		"dockerfile":           {file: "contrib/server/Dockerfile", why: true},
+		"root-file":            {file: "cloudemu.go", why: true},
+		"code-owners":          {file: ".github/CODEOWNERS", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"rules":                {file: "internal/archguard/RULES.md", why: true},
+		"catch-all-list":       {file: "server/serverkit/testdata/catch_all.txt", why: true},
+		"npm":                  {file: "contrib/npm/build.mjs", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"python":               {file: "contrib/python/smoke_test.py", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"testcontainers-input": {file: "contrib/testcontainers/testdata/x.txt", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"unknown":              {file: "somewhere/new.txt", why: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := choose([]change{{file: tc.file, docker: tc.docker}}, graphs, contrib)
@@ -116,6 +122,59 @@ func TestDeletedFileCounts(t *testing.T) {
 	p := choose([]change{{file: "a/a.go"}}, []*graph{base, head}, nil)
 	if p.Why != "" || !slices.Contains(p.Tests, "b") {
 		t.Fatalf("plan = %+v, want the test of b, which imported a", p)
+	}
+}
+
+// TestContribJobs: the contrib jobs run runcheck without importing it, and a
+// file below a package of one module reaches the modules built on that package.
+func TestContribJobs(t *testing.T) {
+	graphs, contrib := repoGraphs(t)
+
+	for file, want := range map[string][]string{
+		"internal/servetest/runcheck/runcheck.go":                 contribModules(),
+		"internal/servetest/runcheck/rows/contrib-server/all.txt": contribModules(),
+		"contrib/realengine/postgres/init/new.sql":                {"realengine", "server"},
+	} {
+		p := choose([]change{{file: file}}, graphs, contrib)
+
+		for _, m := range want {
+			if !slices.Contains(p.Contrib, m) {
+				t.Errorf("%s: the job of contrib/%s is not selected, only %v", file, m, p.Contrib)
+			}
+		}
+	}
+}
+
+// TestHarnessReadsKnownFiles: a new place where the harness reads the repository
+// reaches every package that calls it, which the import graph does not show. The
+// file it reads has to run everything (everything), or its callers be readers.
+func TestHarnessReadsKnownFiles(t *testing.T) {
+	want := map[string]int{"binary.go": 1, "docker_commands.go": 1, "golden.go": 1, "issues.go": 1, "routing.go": 1}
+
+	files, err := filepath.Glob(filepath.Join("..", "servetest", "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+
+	got := map[string]int{}
+
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if n := strings.Count(string(b), ":= RepoRoot()"); n > 0 {
+			got[filepath.Base(f)] = n
+		}
+	}
+
+	if !maps.Equal(got, want) {
+		t.Errorf("the harness reads the repository in %v, known are %v", got, want)
 	}
 }
 

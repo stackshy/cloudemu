@@ -331,7 +331,9 @@ func (p *plan) leftOut(r red) []string {
 		out = !slices.Contains(p.Terraform, name)
 	case "Real-user", "Real-user image":
 		out = !slices.Contains(p.Legs, name)
-	case testJob, raceJob:
+	case testJob:
+		return p.packagesLeftOut(kind, r)
+	case raceJob:
 		if p.Code {
 			return p.packagesLeftOut(kind, r)
 		}

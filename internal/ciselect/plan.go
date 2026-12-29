@@ -56,10 +56,15 @@ func contribModules() []string {
 }
 
 // everything are the files whose change runs everything: the module files, the
-// workflows, the images and this selection.
+// workflows, the images, this selection and the two files the test harness reads
+// for whatever package calls it.
 func everything(file string) bool {
 	switch path.Base(file) {
 	case "go.mod", "go.sum", "go.work", "Dockerfile", ".dockerignore", "Makefile", ".golangci.yml", ".goreleaser.yaml":
+		return true
+	}
+
+	if file == servetest.RulesDoc || file == servetest.CatchAllFile {
 		return true
 	}
 
@@ -237,7 +242,8 @@ func (h *hits) reach(file, dir string, g *graph, contrib map[string][]*graph) {
 // modules adds the contrib modules built from the package dir.
 func (h *hits) modules(dir string, contrib map[string][]*graph) {
 	for m, gs := range contrib {
-		h.contrib[m] = h.contrib[m] || slices.ContainsFunc(gs, func(g *graph) bool { return g.uses(dir) })
+		// Every contrib job runs this program, which no module imports.
+		h.contrib[m] = h.contrib[m] || under(dir, harness+"/runcheck") || slices.ContainsFunc(gs, func(g *graph) bool { return g.uses(dir) })
 	}
 }
 
@@ -322,6 +328,8 @@ func (g *graph) uses(dir string) bool {
 // addContrib adds the job of a changed contrib module. The modules the engines
 // image is built from and the Terraform fixtures also reach the real-user jobs.
 func (h *hits) addContrib(file, rest string, contrib map[string][]*graph) string {
+	h.code = true
+
 	m, _, _ := strings.Cut(rest, "/")
 	if !slices.Contains(contribModules(), m) {
 		// The npm and Python packages have workflows of their own.
@@ -333,12 +341,16 @@ func (h *hits) addContrib(file, rest string, contrib map[string][]*graph) string
 	}
 
 	h.contrib[m] = true
-	dir := path.Dir(file)
 
-	h.modules(dir, contrib)
+	for _, gs := range contrib {
+		for _, g := range gs {
+			if dir, ok := g.owner(file); ok {
+				h.modules(dir, contrib)
+			}
+		}
+	}
 
 	if m != testcontainers {
-		h.code = true
 		h.every()
 	}
 
