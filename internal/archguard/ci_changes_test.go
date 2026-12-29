@@ -83,13 +83,13 @@ var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outpu
 
 const (
 	selectRun = `go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"`
-	// selectIf leaves the selection out, so everything runs, on a push, every
-	// night and on a pull request to master.
-	selectIf = "github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'"
+	// selectIf leaves the selection out, so everything runs, on a push, on the
+	// schedule and on a pull request to master.
+	selectIf = "(github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref != 'master') && steps.classify.outputs.root == 'true'"
 )
 
 // checkSelection wants the step that picks what a pull request can break to run
-// on a pull request to development only, to fail the job when it fails, and
+// on a pull request to development and in the merge queue, to fail the job when it fails, and
 // its outputs to reach the jobs, with the classifier's answer when it did not
 // run. An output without one is empty then, which runs everything.
 func checkSelection(wf ciWorkflow) []string {
@@ -103,7 +103,7 @@ func checkSelection(wf ciWorkflow) []string {
 	}
 
 	if st := j.Steps[i]; strings.TrimSpace(st.Run) != selectRun || st.If != selectIf || truthy(st.ContinueOnError) ||
-		st.Env["BASE_SHA"] != "${{ github.event.pull_request.base.sha }}" || st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha }}" {
+		st.Env["BASE_SHA"] != queueBase+"github.event.pull_request.base.sha }}" || st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha || github.sha }}" {
 		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
 	}
 
@@ -294,7 +294,7 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 			"github.event_name": event, "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
 		},
 		dir: dir,
-		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st)},
+		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st), "THREE_HOURLY": threeHourlyOf(st)},
 	}.run(t)
 	if r.code != 0 {
 		t.Fatalf("the classifier fails: %s", r.output)
@@ -316,6 +316,15 @@ func baseRef(st ciStep) string {
 	}
 
 	return "development"
+}
+
+// threeHourlyOf is what a caller of classify set, not the expression of ci.yml.
+func threeHourlyOf(st ciStep) string {
+	if v := st.Env["THREE_HOURLY"]; !strings.Contains(v, "{{") {
+		return v
+	}
+
+	return "false"
 }
 
 // TestChangesClassifierCatches proves the classifier guard on breaks the

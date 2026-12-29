@@ -1,5 +1,6 @@
-// Command ciselect prints what CI has to run for a pull request: the packages
-// to test and the legs of the other jobs that the change can break.
+// Command ciselect prints what CI has to run for a pull request, and for a small
+// change in the merge queue: the packages to test and the legs of the other jobs
+// that the change can break.
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
 //	go run ./internal/ciselect -missed <run>
@@ -87,6 +88,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // print writes the plan to the log, the summary of the run and its outputs.
 func (p *plan) print(out io.Writer, total int) error {
+	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent && !p.lands() {
+		return p.printAll(out)
+	}
+
 	if p.Why == "" && len(p.Tests) == 0 {
 		return errEmpty
 	}
@@ -99,6 +104,21 @@ func (p *plan) print(out io.Writer, total int) error {
 	}
 
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
+}
+
+// lands reports whether the merge queue may run the plan alone: that of a small
+// change, or of one that builds no program.
+func (p *plan) lands() bool {
+	return p.Why == "" && (len(p.Small) > 0 || p.Text || !p.Code)
+}
+
+// printAll says why the merge queue leaves nothing out. It writes no output:
+// without an answer every job runs, with every leg.
+func (p *plan) printAll(out io.Writer) error {
+	text := "The change is shared, so the merge queue runs every test: " + cmp.Or(p.Why, p.Shared, "the services are not known") + "."
+	fmt.Fprintln(out, text)
+
+	return appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), "### What this run checks\n\n"+text+"\n")
 }
 
 // oneOf reports whether exactly one is true.

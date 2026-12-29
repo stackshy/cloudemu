@@ -1,6 +1,7 @@
 package archguard
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -25,9 +26,11 @@ func codeJobs() []string {
 	return []string{buildJobName, releaseJobName, raceJobName, compatJobName, "Lint"}
 }
 
-// selectCase is a pull request to development: the files it writes, "" for a
-// deleted one, and which of codeJobs run.
+// selectCase is a pull request to development, or its commit in the merge queue
+// with that event: the files it writes, "" for a deleted one, and which of codeJobs
+// run.
 type selectCase struct {
+	event string
 	files map[string]string
 	want  string
 	tests []string // packages the Test job runs, beside others
@@ -156,14 +159,16 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 	return out
 }
 
-// jobsOf returns the jobs a pull request to development with the change runs,
+// jobsOf returns the jobs a pull request to development with the change runs, or
+// the merge queue,
 // and the packages it tests.
 func jobsOf(t *testing.T, wf ciWorkflow, selection string, c selectCase) (jobs map[string]bool, tests string) {
 	t.Helper()
 
+	event := cmp.Or(c.event, "pull_request")
 	dir, ids := gitRepo(t, selectionTree(), c.files)
 	_, st := runStepOf(t, wf, changesJobName, classifierStep)
-	steps := map[string]map[string]string{"classify": classify(t, st, dir, "pull_request", ids[0], ids[1])}
+	steps := map[string]map[string]string{"classify": classify(t, st, dir, event, ids[0], ids[1])}
 
 	base := ids[0]
 	if c.want == selectFails {
@@ -179,7 +184,7 @@ func jobsOf(t *testing.T, wf ciWorkflow, selection string, c selectCase) (jobs m
 
 	cmd := exec.CommandContext(t.Context(), selection, "-base", base, "-head", ids[1]) //nolint:gosec // built by buildSelection
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+output, "GITHUB_STEP_SUMMARY=", "GOFLAGS=-mod=mod", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+output, "GITHUB_STEP_SUMMARY=", "GITHUB_EVENT_NAME="+event, "GOFLAGS=-mod=mod", "GOWORK=off")
 
 	if log, err := cmd.CombinedOutput(); (err != nil) != (c.want == selectFails) {
 		t.Fatalf("ciselect: %v\n%s", err, log)

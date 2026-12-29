@@ -331,7 +331,7 @@ var (
 		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && needs\.changes\.outputs\.[a-z_]+ != 'false' \}\}$`),
 		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(needs\.changes\.outputs\.[a-z_]+ != 'false'` +
 			`( \|\| needs\.changes\.outputs\.[a-z_]+ != 'false')+\) \}\}$`),
-		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(github\.event_name == 'schedule' \|\| ` +
+		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(github\.event\.schedule == '0 3 \* \* \*' \|\| ` +
 			`github\.event_name == 'workflow_dispatch'\) \}\}$`),
 	}
 	// execFlag matches go test -exec: go test -exec true runs no test.

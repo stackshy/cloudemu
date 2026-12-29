@@ -538,7 +538,7 @@ func (h *hits) legs() []string {
 	return slices.DeleteFunc(realUserLegs(), func(l string) bool { return !on[l] })
 }
 
-// summary is what the run shows: what it leaves to the merge queue and why.
+// summary is what the run shows: what it leaves to a later run and why.
 func (p *plan) summary(total int) string {
 	var b strings.Builder
 
@@ -564,9 +564,14 @@ func (p *plan) summary(total int) string {
 	return b.String()
 }
 
-// legSummary lists the legs that run and those left to the merge queue.
+// legSummary lists the legs that run and those left to a later run.
 func (p *plan) legSummary() string {
 	var b strings.Builder
+
+	later := "the merge queue"
+	if p.lands() {
+		later = "the run of every 3 hours on development"
+	}
 
 	for _, l := range []struct {
 		name      string
@@ -580,7 +585,7 @@ func (p *plan) legSummary() string {
 		if off := slices.DeleteFunc(slices.Clone(l.every), func(s string) bool { return slices.Contains(l.on, s) }); len(off) == 0 {
 			fmt.Fprintf(&b, "- %s: all\n", l.name)
 		} else {
-			fmt.Fprintf(&b, "- %s: %s. Left to the merge queue: %s\n", l.name, orNone(l.on), orNone(off))
+			fmt.Fprintf(&b, "- %s: %s. Left to %s: %s\n", l.name, orNone(l.on), later, orNone(off))
 		}
 	}
 
