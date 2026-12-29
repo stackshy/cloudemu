@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -29,7 +30,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	now := m.now()
+	if err := validateSchema(tbl.Schema); err != nil { return nil, err }; now := m.now()
 	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
@@ -124,7 +125,7 @@ func (m *Mock) applyTable(
 			return err
 		}
 
-		applyTableFields(tbl, patch, replace)
+		if patch.SchemaSet { if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { return err } }; applyTableFields(tbl, patch, replace)
 		tbl.Type = tableType(tbl)
 		tbl.Etag = newEtag()
 		tbl.LastModifiedTime = m.now()
@@ -226,4 +227,86 @@ func (m *Mock) DeleteTable(_ context.Context, project, datasetID, tableID string
 
 func notFoundTable(project, datasetID, tableID string) error {
 	return cerrors.Newf(cerrors.NotFound, "Not found: Table %s:%s.%s", project, datasetID, tableID)
+}
+
+// validFieldTypes are the BigQuery field types, with the legacy aliases
+// INTEGER, FLOAT and BOOLEAN that the REST API also accepts.
+var validFieldTypes = map[string]bool{
+	"BIGNUMERIC": true, "BOOLEAN": true, "BOOL": true, "BYTES": true,
+	"DATE": true, "DATETIME": true, "FLOAT": true, "FLOAT64": true,
+	"GEOGRAPHY": true, "INTEGER": true, "INTERVAL": true, "INT64": true,
+	"JSON": true, "NUMERIC": true, "RANGE": true, "RECORD": true,
+	"STRING": true, "STRUCT": true, "TIME": true, "TIMESTAMP": true,
+}
+
+// canonicalFieldType folds the legacy type aliases onto the standard names,
+// so INTEGER and INT64 compare as the same type.
+func canonicalFieldType(fieldType string) string {
+	switch strings.ToUpper(fieldType) {
+	case "INTEGER":
+		return "INT64"
+	case "FLOAT":
+		return "FLOAT64"
+	case "BOOLEAN":
+		return "BOOL"
+	case "STRUCT":
+		return "RECORD"
+	default:
+		return strings.ToUpper(fieldType)
+	}
+}
+
+// validateSchema refuses a field whose type BigQuery does not know, nested
+// RECORD fields included. An empty type is left alone: existing tables
+// already carry fields that name none.
+func validateSchema(fields []driver.Field) error {
+	for _, field := range fields {
+		if field.Type != "" && !validFieldTypes[strings.ToUpper(field.Type)] {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"invalid field type %q for field %q", field.Type, field.Name)
+		}
+
+		if err := validateSchema(field.Fields); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// validateSchemaChange refuses the schema changes BigQuery refuses on
+// patch/update: adding a REQUIRED column, and changing the type of a column
+// that already exists. Adding a NULLABLE column and relaxing REQUIRED to
+// NULLABLE stay allowed.
+func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
+	if err := validateSchema(newSchema); err != nil {
+		return err
+	}
+
+	oldByName := make(map[string]driver.Field, len(oldSchema))
+	for _, field := range oldSchema {
+		oldByName[strings.ToLower(field.Name)] = field
+	}
+
+	for _, field := range newSchema {
+		old, exists := oldByName[strings.ToLower(field.Name)]
+		if !exists {
+			if strings.EqualFold(field.Mode, "REQUIRED") {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"cannot add required field %q to an existing table", field.Name)
+			}
+
+			continue
+		}
+
+		if canonicalFieldType(old.Type) != canonicalFieldType(field.Type) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"cannot change the type of field %q from %s to %s", field.Name, old.Type, field.Type)
+		}
+
+		if err := validateSchemaChange(old.Fields, field.Fields); err != nil {
+			return err
+		}
+	}
+return nil}
 }
