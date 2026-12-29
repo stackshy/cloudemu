@@ -27,7 +27,9 @@ const (
 	testJob   = "Test"
 	raceJob   = "Race"
 	compatJob = "Compat matrix"
-	lintJob   = "Lint"
+	// compileJob compiles the contrib modules without their tests.
+	compileJob = "Contrib compile"
+	lintJob    = "Lint"
 
 	releaseJob   = "Release builds"
 	realUserJob  = "Real-user"
@@ -393,6 +395,8 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 		out = !p.Release
 	case compatJob:
 		out = !p.Compat
+	case compileJob:
+		out = !p.Compile
 	case contribJob:
 		out = !slices.Contains(p.Contrib, name)
 	case terraformJob:

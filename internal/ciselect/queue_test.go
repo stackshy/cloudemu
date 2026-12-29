@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -165,30 +167,101 @@ var (
 )
 
 // TestPushAfterAPull: a pull request merged by hand has no run of the queue. Its
-// own green run on the head counts, and only when the commit has its files.
+// own green run on the head counts as it does in the queue: the commit has its
+// files, the run says which commit of development it was tested on, and what landed
+// since is looked at. A pull request that changes what decides is no proof of itself.
 func TestPushAfterAPull(t *testing.T) {
 	r := newPullRepo(t)
+	green := func(onto string) []fakeRun { return []fakeRun{pullRun(r.head, onto)} }
+	unnamed := pullRun(r.head, r.start)
+	unnamed.jobs = fullRun()
 
 	for name, tc := range map[string]struct {
 		subject string
 		runs    []fakeRun
-		want    bool
+		edits   string
+		shared  bool     // the plan of the change runs everything
+		landed  []string // nil: everything runs
 		why     string
 	}{
-		"green":        {"fix: x (#7)", []fakeRun{pullRun(r.head, r.start)}, true, "run 8 of pull request 7 tested its head"},
-		"no-number":    {"fix: x", []fakeRun{pullRun(r.head, r.start)}, false, "names no pull request"},
-		"other-number": {"fix: x (#8)", []fakeRun{pullRun(r.head, r.start)}, false, "does not count"},
-		"no-run":       {"fix: x (#7)", nil, false, "no run of pull request 7"},
+		"nothing-landed": {runs: green(r.onto), landed: []string{}, why: "Run 8 of the pull request tested its head"},
+		"old-base":       {runs: green(r.start), landed: []string{"a.txt"}, why: "tested its head"},
+		"other-history":  {runs: green(r.head), why: "does not count"},
+		"no-step":        {runs: []fakeRun{unnamed}, why: errNoOnto.Error()},
+		"no-number":      {subject: "fix: x", runs: green(r.onto), why: "names no pull request"},
+		"other-number":   {subject: "fix: x (#8)", runs: green(r.onto), why: "does not count"},
+		"no-run":         {why: "no run of pull request 7"},
+		"red":            {runs: []fakeRun{func() fakeRun { x := pullRun(r.head, r.onto); x.Conclusion = "failure"; return x }()}, why: "does not count"},
+		"faked-ci":       {runs: green(r.onto), edits: ".github/workflows/ci.yml", why: "ci.yml can change any job"},
+		"faked-choice":   {runs: green(r.onto), edits: "internal/ciselect/queue.go", why: "queue.go can change any job"},
+		"shared":         {runs: green(r.onto), shared: true, why: "not known"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			var landed []string
+
 			polls := 0
 			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, get: answers(t, tc.runs, "", &polls)}
 
-			got := h.answer(t.Context(), &place{event: pushEvent, ref: "refs/heads/" + development, head: r.merge, subject: tc.subject, root: r.dir})
-			if (len(got.outputs) > 0) != tc.want || !strings.Contains(got.why, tc.why) {
-				t.Errorf("leaves out %v because %q, want %v because %q", got.outputs, got.why, tc.want, tc.why)
+			got := h.answer(t.Context(), &place{
+				event: pushEvent, ref: "refs/heads/" + development, head: r.merge, subject: cmp.Or(tc.subject, "fix: x (#7)"), root: r.dir,
+				pushed: func(ctx context.Context) ([]string, []change, error) {
+					commits, changes, err := pushedCommits(ctx, r.dir, r.onto, r.merge)
+					if tc.edits != "" {
+						changes = append(changes, change{file: tc.edits})
+					}
+
+					return commits, changes, err
+				},
+				plan: func(_ context.Context, base, head string, since *sincePull) (plan, error) {
+					if tc.shared {
+						return all("x"), nil
+					}
+
+					landed = []string{}
+					for _, c := range since.landed {
+						landed = append(landed, c.file)
+					}
+
+					return plan{Code: true, Tests: []string{guards, "providers/aws/sns"}, Legs: []string{"aws"}, Proven: since.run}, nil
+				},
+			})
+			if (len(got.outputs) > 0) != (tc.landed != nil) || !strings.Contains(got.why, tc.why) || !slices.Equal(landed, tc.landed) {
+				t.Fatalf("leaves out %v because %q after %v, want %v after %v", got.outputs, got.why, landed, tc.why, tc.landed)
+			}
+
+			if text := strings.Join(got.outputs, "\n"); tc.landed != nil && (!strings.Contains(text, "root=true") || !strings.Contains(text, "providers/aws/sns") ||
+				!strings.Contains(text, "lint=true") || !strings.HasSuffix(text, "binary=true")) {
+				t.Errorf("the push must run the plan and the jobs that save caches, got\n%s", text)
 			}
 		})
+	}
+
+	// A push that does not say what was there before, or after another history.
+	for _, before := range []string{"", "0000000000000000000000000000000000000000", r.head} {
+		if commits, _, err := pushedCommits(t.Context(), r.dir, before, r.merge); err == nil {
+			t.Errorf("a push after %q has the commits %v, want an error", before, commits)
+		}
+	}
+}
+
+// TestQueueRunsAll: after a change of what can change any job the queue gives no
+// answer, so every leg runs. The pull request itself gets a sample of the slow legs.
+func TestQueueRunsAll(t *testing.T) {
+	for event, want := range map[string]bool{queueEvent: false, pullEvent: true} {
+		output := filepath.Join(t.TempDir(), "output")
+
+		t.Setenv("GITHUB_EVENT_NAME", event)
+		t.Setenv("GITHUB_OUTPUT", output)
+		t.Setenv("GITHUB_STEP_SUMMARY", "")
+
+		p := all("go.mod")
+		if err := p.print(io.Discard, 1); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := os.Stat(output); (err == nil) != want {
+			t.Errorf("%s leaves an answer: %v, want %v", event, err == nil, want)
+		}
 	}
 }
 
@@ -203,19 +276,20 @@ func TestProve(t *testing.T) {
 		tests, left  []string
 		legs         []string
 		contrib      []string
+		lint         bool // Go code landed
 		race, whole  bool // whole: the plan of the pull request
 	}{
 		"nothing-landed": {pull: []string{sns}, left: []string{"providers/aws/sns", "server/aws"}},
 		"a-page":         {pull: []string{sns}, landed: []string{"docs/features.md"}, left: []string{"providers/aws/sns", "server/aws"}},
-		"other-cloud":    {pull: []string{sns}, landed: []string{"providers/gcp/gcs/gcs.go"}, tests: []string{"persist"}, left: []string{"providers/aws/sns"}, legs: []string{"other"}},
-		"other-service": {pull: []string{sns}, landed: []string{"providers/aws/acm/acm.go"}, tests: []string{"server/aws"}, left: []string{"providers/aws/sns"},
+		"other-cloud":    {pull: []string{sns}, lint: true, landed: []string{"providers/gcp/gcs/gcs.go"}, tests: []string{"persist"}, left: []string{"providers/aws/sns"}, legs: []string{"other"}},
+		"other-service": {pull: []string{sns}, lint: true, landed: []string{"providers/aws/acm/acm.go"}, tests: []string{"server/aws"}, left: []string{"providers/aws/sns"},
 			legs: []string{"aws", "aws-state", "other"}},
-		"same-service": {pull: []string{sns}, landed: []string{"providers/aws/sns/topic.go"}, tests: []string{"providers/aws/sns"}, legs: []string{"aws", "aws-state", "other"}, race: true},
-		"shared-landed": {pull: []string{sns}, landed: []string{memstore}, tests: []string{"providers/aws/sns", "server/aws"}, left: []string{"providers/gcp/gcs"},
+		"same-service": {pull: []string{sns}, lint: true, landed: []string{"providers/aws/sns/topic.go"}, tests: []string{"providers/aws/sns"}, legs: []string{"aws", "aws-state", "other"}, race: true},
+		"shared-landed": {pull: []string{sns}, lint: true, landed: []string{memstore}, tests: []string{"providers/aws/sns", "server/aws"}, left: []string{"providers/gcp/gcs"},
 			legs: []string{"aws", "aws-state", "other"}, race: true},
-		"shared-pull": {pull: []string{memstore}, landed: []string{"providers/gcp/gcs/gcs.go"}, tests: []string{"providers/gcp/gcs"}, left: []string{"providers/aws/sns"},
+		"shared-pull": {pull: []string{memstore}, lint: true, landed: []string{"providers/gcp/gcs/gcs.go"}, tests: []string{"providers/gcp/gcs"}, left: []string{"providers/aws/sns"},
 			legs: []string{"gcp", "other"}, race: true},
-		"module-pull":  {pull: []string{"contrib/testcontainers/module.go"}, landed: []string{sns}, contrib: []string{testcontainers}, race: true},
+		"module-pull":  {pull: []string{"contrib/testcontainers/module.go"}, lint: true, landed: []string{sns}, contrib: []string{testcontainers}, race: true},
 		"module-alone": {pull: []string{"contrib/testcontainers/module.go"}},
 		"go-mod":       {pull: []string{"go.mod"}, landed: []string{sns}, whole: true},
 		"go-mod-lands": {pull: []string{sns}, landed: []string{"go.mod"}, whole: true},
@@ -235,7 +309,7 @@ func TestProve(t *testing.T) {
 			landed := choose(since.landed, graphs, contrib)
 			p.prove(&since, &landed)
 
-			if got := p.outputs() == before; got != tc.whole {
+			if got := p.Proven == ""; got != tc.whole || got && p.outputs() != before {
 				t.Fatalf("the whole plan stays: %v, want %v\n%s", got, tc.whole, p.outputs())
 			}
 
@@ -259,8 +333,8 @@ func TestProve(t *testing.T) {
 				t.Errorf("legs %v, modules %v and race %v, want %v, %v and %v", p.Legs, p.Contrib, p.Race, tc.legs, tc.contrib, tc.race)
 			}
 
-			if got := p.outputs(); !strings.Contains(got, "binary=true\n") || !strings.Contains(got, "program=false\n") || !strings.Contains(p.summary(1), since.run) {
-				t.Errorf("Build has to run and Lint not, got\n%s", got)
+			if got := p.outputs(); !strings.Contains(got, "binary=true\n") || !strings.Contains(got, fmt.Sprintf("program=%t\n", tc.lint)) || !strings.Contains(p.summary(1), since.run) {
+				t.Errorf("Build has to run, and Lint: %v, got\n%s", tc.lint, got)
 			}
 		})
 	}

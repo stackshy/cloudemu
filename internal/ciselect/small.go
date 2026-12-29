@@ -37,6 +37,9 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 
 	p.Small = of
 	p.Tests = s.testsOf(p.Tests, of, dirs, graphs)
+	// The contrib modules name the drivers. What else they use of one service is
+	// left to the full run.
+	p.Compile = p.Compile && slices.ContainsFunc(dirs, func(d string) bool { return under(d, "services") })
 	p.Clouds = nil
 
 	for _, name := range of {

@@ -34,7 +34,7 @@ func wantedJobs(want string) []string {
 
 // codeJobs are the jobs a change of only text leaves out.
 func codeJobs() []string {
-	return []string{buildJobName, releaseJobName, raceJobName, compatJobName, "Lint"}
+	return []string{buildJobName, releaseJobName, raceJobName, compatJobName, compileJobName, "Lint"}
 }
 
 // selectCase is a pull request to development, or its commit in the merge queue
@@ -266,7 +266,7 @@ func TestSelectedJobsCatches(t *testing.T) {
 		"race-always":             {raceJobName, func(j *ciJob) { j.If = gateIf }, `"text" runs ` + raceJobName + ": true"},
 		"tests-skip-on-text":      {testLegName, func(j *ciJob) { j.If = strings.Replace(j.If, "root", "program", 1) }, `"text" does not run ` + testLegName},
 		"pages-not-selected": {changesJobName, func(j *ciJob) {
-			editRunSteps(j, classifierStep, func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
+			editRunSteps(j, classifierStep, func(st *ciStep) { leaveOut(st, "\\.md$") })
 		}, `"only-a-read-page" does not run ` + testLegName},
 		"skip-without-an-answer": {changesJobName, func(j *ciJob) {
 			j.Outputs["program"] = "${{ steps.select.outputs.program || steps.classify.outputs.contrib_npm }}"

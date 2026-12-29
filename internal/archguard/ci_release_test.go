@@ -123,7 +123,7 @@ func checkReleaseBuilds(t *testing.T, files map[string]ciWorkflow, cfg gorelease
 
 	m := releaseMatrix.FindStringSubmatch(fmt.Sprint(j.Strategy.Matrix["target"]))
 	if m == nil {
-		return append(out, fmt.Sprintf("the matrix of %s must have one leg for a pull request to development and one per platform for any other run, "+
+		return append(out, fmt.Sprintf("the matrix of %s must be the one the selection names and else one leg per platform, "+
 			"got %v", releaseJobName, j.Strategy.Matrix["target"]))
 	}
 
@@ -139,11 +139,10 @@ func checkReleaseBuilds(t *testing.T, files map[string]ciWorkflow, cfg gorelease
 	return append(out, checkFullBuilds(t, st, want)...)
 }
 
-// releaseMatrix is the matrix of the Release builds job: a pull request to
-// development type-checks every platform in one leg, any other run builds each
-// in its own.
-var releaseMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(github\.event_name == 'pull_request' && github\.base_ref != 'master' && ` +
-	`'\["` + everyPlatform + `"\]' \|\| '\["([a-z0-9/", ]+)"\]'\) \}\}$`)
+// releaseMatrix is the matrix of the Release builds job: a selection
+// type-checks every platform in one leg, a run without one builds each in its
+// own.
+var releaseMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.release_targets \|\| '\["([a-z0-9/", ]+)"\]'\) \}\}$`)
 
 // everyPlatform is the leg that type-checks the CLI for all of them.
 const everyPlatform = "every platform"
@@ -391,15 +390,15 @@ func TestReleaseShipsWhatCITestedCatches(t *testing.T) {
 		"master-only-checked": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
 			ci := files["ci.yml"]
 			editJob(&ci, releaseJobName, func(j *ciJob) {
-				j.Strategy.Matrix["target"] = strings.Replace(fmt.Sprint(j.Strategy.Matrix["target"]), " && github.base_ref != 'master'", "", 1)
+				j.Strategy.Matrix["target"] = `${{ fromJSON(github.event_name == 'pull_request' && '["every platform"]' || '["linux/amd64"]') }}`
 			})
-		}, "one per platform for any other run"},
+		}, "else one leg per platform"},
 		"queue-only-checked": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
 			ci := files["ci.yml"]
 			editJob(&ci, releaseJobName, func(j *ciJob) {
-				j.Strategy.Matrix["target"] = strings.Replace(fmt.Sprint(j.Strategy.Matrix["target"]), "== 'pull_request'", "!= 'push'", 1)
+				j.Strategy.Matrix["target"] = strings.Replace(fmt.Sprint(j.Strategy.Matrix["target"]), "release_targets", "release", 1)
 			})
-		}, "one per platform for any other run"},
+		}, "else one leg per platform"},
 		"platform-left-out": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
 			ci := files["ci.yml"]
 			editJob(&ci, releaseJobName, func(j *ciJob) {

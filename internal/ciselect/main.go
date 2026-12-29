@@ -25,7 +25,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -38,16 +37,16 @@ const (
 	maxShards     = 8
 	racePackages  = 10
 	raceShards    = 4
+	// everyPlatform is the leg of Release builds that type-checks the CLI for all
+	// of them. A run without an answer compiles it for each one.
+	everyPlatform = "every platform"
 	outputMode    = 0o600
 )
 
 var (
 	errEmpty = errors.New("the change selects no test package: the selection is broken")
-	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit>")
+	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit> -before <commit>")
 )
-
-// platformName matches a file that Go builds for one platform by its name.
-var platformName = regexp.MustCompile(`_(windows|linux|darwin|amd64|arm64)\.go$`)
 
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.Stdout); err != nil {
@@ -61,6 +60,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	base := fs.String("base", "", "the commit the pull request starts from")
 	head := fs.String("head", "", "the head of the pull request, checked out here")
 	tested := fs.String("tested", "", "the commit of a push or the head of a release: leave out what a green run already did")
+	before := fs.String("before", "", "with -tested, the commit the branch was at before the push")
 	missed := fs.String("missed", "", "a red run of development: name what the merged pull requests had left out")
 
 	if err := fs.Parse(args); err != nil {
@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 
 	if *tested != "" {
-		return reportTested(ctx, out, *tested)
+		return reportTested(ctx, out, *tested, *before)
 	}
 
 	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
@@ -101,6 +101,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // print writes the plan to the log, the summary of the run and its outputs.
 func (p *plan) print(out io.Writer, total int) error {
+	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent && p.Why != "" {
+		return p.printAll(out)
+	}
+
 	if p.Why == "" && len(p.Tests) == 0 {
 		return errEmpty
 	}
@@ -114,6 +118,19 @@ func (p *plan) print(out io.Writer, total int) error {
 
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
 }
+
+// printAll says why the merge queue leaves nothing out. It writes no output:
+// without an answer every job runs, with every leg.
+func (p *plan) printAll(out io.Writer) error {
+	text := "The merge queue runs every job with every leg: " + p.Why + "."
+	fmt.Fprintln(out, text)
+
+	return appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), "### What this run checks\n\n"+text+"\n")
+}
+
+// lint reports whether Lint runs: not on text, and in the queue only when Go code
+// landed since the green run.
+func (p *plan) lint() bool { return !p.Text && (p.Proven == "" || p.Relint) }
 
 // oneOf reports whether exactly one is true.
 func oneOf(modes ...bool) bool {
@@ -185,6 +202,9 @@ func planFor(ctx context.Context, root, base, head string, since *sincePull) (pl
 // guard on broken copies of what it guards.
 func mutationTests() []string { return []string{serveDir, guards} }
 
+// provingTests is the -skip pattern of those tests.
+const provingTests = "Catches$"
+
 // skipMutations is the -skip pattern of those tests, for a change of neither
 // the guards nor the CI: they take longer than the guards, and only such a
 // change can break them.
@@ -196,7 +216,7 @@ func skipMutations(changes []change) string {
 		return ""
 	}
 
-	return "Catches$"
+	return provingTests
 }
 
 // checkout puts a commit into a directory of its own.
@@ -255,18 +275,11 @@ func changed(ctx context.Context, root, base, head string) ([]change, error) {
 		return nil, err
 	}
 
-	builds, err := platformFiles(ctx, root, base, head)
-	if err != nil {
-		return nil, err
-	}
-
 	var dirs []string
 
 	// The base too: a deleted page may have been embedded.
 	for _, commit := range []string{base, head} {
-		var at []string
-
-		at, err = embedders(ctx, root, commit)
+		at, err := embedders(ctx, root, commit)
 		if err != nil {
 			return nil, err
 		}
@@ -282,7 +295,7 @@ func changed(ctx context.Context, root, base, head string) ([]change, error) {
 		f := fields[i+1]
 		docker := path.Ext(f) == markdown && (dockerDoc(ctx, root, base, f) || dockerDoc(ctx, root, head, f))
 		embed := slices.ContainsFunc(dirs, func(d string) bool { return under(f, d) })
-		out = append(out, change{file: f, docker: docker, edited: edited(fields[i]), embed: embed, platform: builds[f]})
+		out = append(out, change{file: f, docker: docker, edited: edited(fields[i]), embed: embed})
 	}
 
 	return out, nil
@@ -320,44 +333,6 @@ func embedders(ctx context.Context, root, commit string) ([]string, error) {
 	}
 
 	return sorted(out), nil
-}
-
-// platformFiles are the files of code at the commits that not every platform
-// builds: by a build line, or by a name such as lock_windows.go.
-func platformFiles(ctx context.Context, root string, commits ...string) (map[string]bool, error) {
-	out := map[string]bool{}
-
-	for _, commit := range commits {
-		names, err := git(ctx, root, "ls-tree", "-r", "-z", "--name-only", commit)
-		if err != nil {
-			return nil, err
-		}
-
-		for f := range strings.SplitSeq(names, "\x00") {
-			if platformName.MatchString(f) {
-				out[f] = true
-			}
-		}
-
-		lines, err := git(ctx, root, "grep", "-l", "-z", "^//go:build", commit, "--", "*.go")
-
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			continue // no match
-		}
-
-		if err != nil {
-			return nil, err
-		}
-
-		for f := range strings.SplitSeq(strings.TrimSuffix(lines, "\x00"), "\x00") {
-			if f = strings.TrimPrefix(f, commit+":"); !ownTest(f) {
-				out[f] = true
-			}
-		}
-	}
-
-	return out, nil
 }
 
 // dockerDoc reports whether file shows a docker run line at a commit.
@@ -419,8 +394,9 @@ func (p *plan) outputs() string {
 	}
 
 	fmt.Fprintf(&b, "race=%t\nrace_subset=%t\n", p.Race, p.Subset)
-	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", !p.Text && p.Proven == "", p.binary())
-	fmt.Fprintf(&b, "release=%t\ncompat=%t\n", p.Release, p.Compat)
+	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", p.lint(), p.binary())
+	fmt.Fprintf(&b, "release=%t\nrelease_targets=[%q]\n", p.Release, everyPlatform)
+	fmt.Fprintf(&b, "compat=%t\ncontrib_compile=%t\n", p.Compat, p.Compile)
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
 	fmt.Fprintf(&b, "image=%t\nimage_legs=%s\n", len(p.ImageLegs) > 0, asJSON(orEmpty(p.ImageLegs)))
 	fmt.Fprintf(&b, "terraform_legs=%s\n", asJSON(orEmpty(p.Terraform)))

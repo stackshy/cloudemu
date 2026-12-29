@@ -25,8 +25,8 @@ var (
 	commitish = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// sincePull is the green run of the pull request in the merge queue, and what
-// landed on development between that run and this one.
+// sincePull is the green run of the pull request, and what landed on development
+// between that run and this one.
 type sincePull struct {
 	run    string
 	landed []change
@@ -165,10 +165,11 @@ func (p *plan) prove(since *sincePull, landed *plan) {
 	p.Legs = hit(p.Legs, landed.Legs)
 	p.Raced = hit(p.Raced, landed.Tests)
 	p.Subset = p.Subset && landed.Code
+	p.Relint = slices.ContainsFunc(since.landed, func(c change) bool { return strings.HasSuffix(c.file, ".go") })
 
 	// What landed in the root module can break any contrib module.
 	if !landed.Code {
-		p.Contrib, p.Terraform, p.ImageLegs, p.Compat, p.Release = nil, nil, nil, false, false
+		p.Contrib, p.Terraform, p.ImageLegs, p.Compat, p.Release, p.Compile = nil, nil, nil, false, false, false
 	}
 
 	p.Race = p.Subset || len(p.Raced) > 0 || len(p.Contrib) > 0

@@ -54,7 +54,7 @@ const (
 // TestFullJobs keeps them equal to the jobs of ci.yml.
 func fullJobs() []string {
 	out := []string{
-		changesJob, buildJob, "Docker image", "Engines image", "Checks", compatJob, "Format", "Lint",
+		changesJob, buildJob, "Docker image", "Engines image", "Checks", compatJob, compileJob, "Format", "Lint",
 		"Contrib (dockerengine)", "Contrib (realengine)", "Contrib (server)", "Contrib (testcontainers)",
 	}
 
@@ -127,10 +127,14 @@ var (
 // place is where this run stands.
 type place struct {
 	event, ref, base string
-	head             string                           // the head of the pull request, the commit of a push
-	subject          string                           // the first line of the message of a pushed commit
-	root             string                           // the checkout
-	rev              func(rev string) (string, error) // git rev-parse
+	head             string // the head of the pull request, the commit of a push
+	subject          string // the first line of the message of a pushed commit
+	root             string // the checkout
+	// pushed returns the commits of a push, the newest first, and what they change.
+	pushed func(ctx context.Context) ([]string, []change, error)
+	// plan is planFor on the pushed commit.
+	plan func(ctx context.Context, base, head string, since *sincePull) (plan, error)
+	rev  func(rev string) (string, error) // git rev-parse
 }
 
 // reuse is the answer: outputs that leave jobs out, none to run everything.
@@ -161,7 +165,7 @@ func newHistory() (*history, error) {
 
 // reportTested answers what a push, a release or the full run of the afternoon
 // need not repeat, because a run was green on the same files.
-func reportTested(ctx context.Context, out io.Writer, head string) error {
+func reportTested(ctx context.Context, out io.Writer, head, before string) error {
 	h, err := newHistory()
 	if err != nil {
 		return err
@@ -170,9 +174,24 @@ func reportTested(ctx context.Context, out io.Writer, head string) error {
 	// Without a subject the push names no pull request, and everything runs.
 	subject, _ := git(ctx, ".", "log", "-1", "--format=%s", head)
 
+	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+
+	root = strings.TrimSpace(root)
+
 	r := h.answer(ctx, &place{
 		event: os.Getenv("GITHUB_EVENT_NAME"), ref: os.Getenv("GITHUB_REF"), base: os.Getenv("GITHUB_BASE_REF"), head: head,
-		subject: strings.TrimSpace(subject), root: ".",
+		subject: strings.TrimSpace(subject), root: root,
+		pushed: func(ctx context.Context) ([]string, []change, error) {
+			return pushedCommits(ctx, root, before, head)
+		},
+		plan: func(ctx context.Context, base, head string, since *sincePull) (plan, error) {
+			p, _, err := planFor(ctx, root, base, head, since)
+
+			return p, err
+		},
 		rev: func(rev string) (string, error) {
 			out, err := git(ctx, ".", "rev-parse", "--verify", "--quiet", rev)
 
@@ -198,7 +217,7 @@ func reportTested(ctx context.Context, out io.Writer, head string) error {
 
 // leaveOut is the outputs that skip every job that skips on one, but those of on.
 func leaveOut(on ...string) []string {
-	names := []string{"root", "race", "program", "binary", "release", "compat", "realuser", "image", "image_build", "lint"}
+	names := []string{"root", "race", "program", "binary", "release", "compat", "contrib_compile", "realuser", "image", "image_build", "lint"}
 	out := make([]string, 0, len(names)+len(contribModules()))
 
 	add := func(n string) { out = append(out, fmt.Sprintf("%s=%t", n, slices.Contains(on, n))) }
@@ -229,39 +248,106 @@ func (h *history) answer(ctx context.Context, p *place) reuse {
 	return reuse{why: "this is no push and no release"}
 }
 
-// landed is a push to development. After a green run of the queue on the commit,
-// or of its pull request when that was merged by hand, only the jobs that save a
-// cache of development run: Lint, the image builds, one Terraform leg and the
-// module with the embedded Postgres. The rest is left to the full run.
-func (h *history) landed(ctx context.Context, p *place) reuse {
-	runs, err := h.runs(ctx, p.head, queueEvent)
-	if err != nil {
-		return reuse{why: fmt.Sprintf("the API does not answer: %v", err)}
+// pushedCommits returns the commits a push added to a branch, the newest first,
+// and the files they change.
+func pushedCommits(ctx context.Context, root, before, head string) ([]string, []change, error) {
+	if _, err := git(ctx, root, "merge-base", "--is-ancestor", before, head); err != nil {
+		return nil, nil, err
 	}
 
-	why := "the merge queue tested this commit"
+	list, err := git(ctx, root, "rev-list", "--first-parent", before+".."+head)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	if len(runs) > 0 {
+	changes, err := changed(ctx, root, before, head)
+
+	return strings.Fields(list), changes, err
+}
+
+// landed is a push to development. After a green run of the queue on each of its
+// commits only the guards run and the jobs that save a cache of development: Lint,
+// the image builds, one Terraform leg and the module with the embedded Postgres.
+// After a merge by hand the green run of the pull request counts as it does in the
+// queue. The rest is left to the full run. A change of what decides here, or of
+// anything else that can change any job, was judged by itself, so everything runs.
+func (h *history) landed(ctx context.Context, p *place) reuse {
+	commits, changes, err := p.pushed(ctx)
+	if err != nil || len(commits) == 0 {
+		return reuse{why: fmt.Sprintf("the commits of the push are not known: %v", err)}
+	}
+
+	if i := slices.IndexFunc(changes, func(c change) bool { return everything(c.file) }); i >= 0 {
+		return reuse{why: changes[i].file + " can change any job, so the run that tested it is no proof"}
+	}
+
+	queued := 0
+
+	for _, commit := range commits {
+		runs, err := h.runs(ctx, commit, queueEvent)
+		if err != nil {
+			return reuse{why: fmt.Sprintf("the API does not answer: %v", err)}
+		}
+
+		if len(runs) == 0 {
+			continue
+		}
+
 		if _, no := h.gated(ctx, runs[0]); no != "" {
 			return reuse{why: fmt.Sprintf("run %d: %s", runs[0], no)}
 		}
-	} else {
-		m := mergedAs.FindStringSubmatch(p.subject)
-		if m == nil {
-			return reuse{why: noQueueRun + ", and it names no pull request"}
-		}
 
-		run, _, err := h.pulled(ctx, p.root, m[1], p.head+"~1", p.head)
-		if err != nil {
-			return reuse{why: fmt.Sprintf("%s, and pull request %s does not count: %v", noQueueRun, m[1], err)}
-		}
-
-		why = fmt.Sprintf("run %d of pull request %s tested its head", run, m[1])
+		queued++
 	}
 
-	return reuse{
-		outputs: append(leaveOut("lint", "image_build", "contrib_server", "contrib_terraform"), `terraform_legs=["gcp"]`),
-		why:     why,
+	switch {
+	case queued == len(commits):
+		done := plan{Code: true, Tests: []string{guards}, SkipTests: provingTests, Proven: "The merge queue"}
+
+		return reuse{outputs: done.landing(), why: "the merge queue tested this commit"}
+	case len(commits) > 1:
+		return reuse{why: fmt.Sprintf("%s for each of the %d", noQueueRun, len(commits))}
+	}
+
+	return h.byHand(ctx, p)
+}
+
+// byHand is the push of a pull request that was merged without the queue.
+func (h *history) byHand(ctx context.Context, p *place) reuse {
+	m := mergedAs.FindStringSubmatch(p.subject)
+	if m == nil {
+		return reuse{why: noQueueRun + ", and it names no pull request"}
+	}
+
+	base := p.head + "~1"
+
+	since, err := h.since(ctx, p.root, m[1], base, p.head)
+	if err != nil {
+		return reuse{why: fmt.Sprintf("%s, and pull request %s does not count: %v", noQueueRun, m[1], err)}
+	}
+
+	left, err := p.plan(ctx, base, p.head, since)
+	if err != nil || left.Why != "" {
+		return reuse{why: fmt.Sprintf("what the change can break is not known: %s%v", left.Why, err)}
+	}
+
+	return reuse{outputs: left.landing(), why: since.run + " tested its head"}
+}
+
+// landing is the outputs of a push that runs the plan and the jobs that save a
+// cache of development. A later line counts over one before it.
+func (p *plan) landing() []string {
+	legs := p.Terraform
+	if !slices.Contains(legs, gcp) {
+		legs = append(slices.Clone(legs), gcp)
+	}
+
+	// Build only makes the binary of the legs and compiles what has to run again.
+	build := len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0 || len(p.Tests) > 1
+
+	return []string{
+		strings.TrimSpace(p.outputs()), "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
+		"terraform_legs=" + asJSON(legs), "skip_fixtures=", fmt.Sprintf("binary=%t", build),
 	}
 }
 

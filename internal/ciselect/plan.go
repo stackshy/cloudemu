@@ -99,14 +99,12 @@ func readers() []string {
 // change is one changed file. docker says it is a document with a docker run
 // line, whose commands the other real-user leg runs. edited says it is an
 // ordinary file that was added or changed, not deleted, renamed, linked or made
-// executable. embed says a Go file in a directory above it embeds files. platform
-// says it is code of a program that is not built on every platform.
+// executable. embed says a Go file in a directory above it embeds files.
 type change struct {
-	file     string
-	docker   bool
-	edited   bool
-	embed    bool
-	platform bool
+	file   string
+	docker bool
+	edited bool
+	embed  bool
 }
 
 // plan is what CI runs for a change.
@@ -129,8 +127,9 @@ type plan struct {
 	// ImageLegs are the Real-user legs that run on the images too.
 	ImageLegs []string
 	// Compat is true when the compat matrix or what it is made of changed, Release
-	// when the change is of code or a file for one platform.
-	Compat, Release bool
+	// when code of the CLI did, which has to type-check on every platform, Compile
+	// when code did that the contrib modules are built on.
+	Compat, Release, Compile bool
 	// Small names the services of a small change, whose Tests, legs and rows are
 	// the ones of these services.
 	Small []string
@@ -141,6 +140,8 @@ type plan struct {
 	// Proven names the green run of the pull request, in the merge queue. What
 	// that run did and nothing that landed later can break is left out.
 	Proven string
+	// Relint says that Go code landed after that run, so Lint runs again.
+	Relint bool
 	// Shared says why a change is not small.
 	Shared string
 	// The -skip patterns of the Test shards, of the Real-user and of the
@@ -170,7 +171,7 @@ func all(why string) plan {
 	return plan{
 		Why: why, Code: true, Clouds: clouds(), Legs: realUserLegs(),
 		Terraform: []string{awsServeLeg}, ImageLegs: []string{string(servetest.LegAWS)},
-		Contrib: contribModules(), Compat: true, Release: true, Race: true, Subset: true,
+		Contrib: contribModules(), Compat: true, Release: true, Compile: true, Race: true, Subset: true,
 	}
 }
 
@@ -284,6 +285,7 @@ type hits struct {
 	docker  bool
 	compat  bool
 	release bool
+	compile bool
 	image   []string
 	tests   map[string]bool
 	clouds  map[string]bool
@@ -314,7 +316,7 @@ func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) strin
 
 	h.code = true
 	h.compat = h.compat || compatInput(file)
-	h.release = h.release || c.platform || under(file, "internal/platformcheck")
+	h.release = h.release || under(file, "internal/platformcheck")
 
 	if c.alwaysChecked() {
 		return ""
@@ -323,6 +325,8 @@ func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) strin
 	if h.rows(file) {
 		return ""
 	}
+
+	h.modulesOn(file, graphs, contrib)
 
 	if !h.place(file, graphs) && (c.embed || !page(file)) {
 		return file + " belongs to no package"
@@ -351,6 +355,25 @@ func (h *hits) place(file string, graphs []*graph) bool {
 	return placed
 }
 
+// modulesOn marks a change of code that a contrib module is built on: a renamed
+// symbol breaks the module without a change of it.
+func (h *hits) modulesOn(file string, graphs []*graph, contrib map[string][]*graph) {
+	if h.compile || ownTest(file) || !strings.HasSuffix(file, ".go") {
+		return
+	}
+
+	for _, g := range graphs {
+		dir, ok := g.owner(file)
+		if !ok {
+			continue
+		}
+
+		for _, gs := range contrib {
+			h.compile = h.compile || slices.ContainsFunc(gs, func(m *graph) bool { return m.uses(dir) })
+		}
+	}
+}
+
 // compatInput reports a file the compat matrix is made of: its page, its tests,
 // its generator, and the coverage it is merged with.
 func compatInput(file string) bool {
@@ -369,7 +392,7 @@ func (h *hits) rows(file string) bool {
 		return false
 	case slices.Contains(contribModules(), module):
 		h.contrib[module] = true
-	case step == "realuser-image" && slices.Contains(realUserLegs(), leg):
+	case (step == "realuser-image" || step == "realuser-terraform") && slices.Contains(realUserLegs(), leg):
 		h.image = append(h.image, leg)
 	case strings.HasPrefix(step, "nightly-"):
 	default:
@@ -393,6 +416,10 @@ func (h *hits) reach(file, dir string, g *graph) {
 			h.tests[t] = true
 		}
 	}
+
+	// Any file may call what one platform does not have, with or without a build
+	// tag, and the check for all of them takes a minute.
+	h.release = h.release || strings.HasSuffix(file, ".go") && g.users[dir][serveDir]
 
 	// Every contrib job runs this program, which no module imports.
 	if under(dir, harness+"/runcheck") {
@@ -532,7 +559,7 @@ func (h *hits) plan(graphs []*graph) plan {
 		}
 	}
 
-	p.Compat, p.Release = h.compat, h.release
+	p.Compat, p.Release, p.Compile = h.compat, h.release, h.compile
 
 	switch {
 	case len(h.clouds) > 0:
@@ -679,7 +706,7 @@ func (p *plan) textSummary() string {
 
 // codeJobs are the jobs that only build, lint or race the code.
 func codeJobs() []string {
-	return []string{raceJob, releaseJob, compatJob, lintJob}
+	return []string{raceJob, releaseJob, compatJob, compileJob, lintJob}
 }
 
 // textLeavesOut names the jobs a change of only text does not run.

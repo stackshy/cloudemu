@@ -101,7 +101,7 @@ func checkSmall(t *testing.T, p *plan, shared []string) {
 	}
 
 	got := p.outputs()
-	for _, want := range []string{"shards=[1]\n", "race_shards=[1", "race=true\n", "race_subset=false\n", "release=false\n", "compat=false\n", "terraform_legs=[]\n", "contrib_terraform=false\n", "image=false\n", "image_legs=[]\n", "program=true\n", "binary=true\n"} {
+	for _, want := range []string{"shards=[1]\n", "race_shards=[1", "race=true\n", "race_subset=false\n", "compat=false\n", "terraform_legs=[]\n", "contrib_terraform=false\n", "image=false\n", "image_legs=[]\n", "program=true\n", "binary=true\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("outputs lack %q:\n%s", want, got)
 		}
@@ -134,6 +134,24 @@ func TestRowsOfAService(t *testing.T) {
 			if got := skips(t, rows, stateTest+"/rewind/"+row+"/x"); got != want {
 				t.Errorf("a change of %s leaves out the state rows of %s: %v, want %v", name, row, got, want)
 			}
+		}
+	}
+}
+
+// TestCompileOfAService: the contrib modules compile again when a small change
+// touches a driver they may implement, and the CLI for every platform always.
+func TestCompileOfAService(t *testing.T) {
+	graphs, contrib := repoGraphs(t)
+	s := repoServices(t, graphs[len(graphs)-1])
+
+	for file, want := range map[string]bool{"providers/aws/sns/sns.go": false, "services/containerregistry/driver/driver.go": true} {
+		changes := []change{{file: file, edited: true}}
+
+		p := choose(changes, graphs, contrib)
+		p.narrow(changes, graphs, s)
+
+		if len(p.Small) == 0 || p.Compile != want || !p.Release {
+			t.Errorf("a change of %s compiles the modules: %v, want %v, and checks every platform: %v", file, p.Compile, want, p.Release)
 		}
 	}
 }

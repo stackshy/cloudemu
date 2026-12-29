@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,7 +160,9 @@ func TestTested(t *testing.T) {
 		at    place
 		runs  []fakeRun
 		down  string
-		files string // of the merge, "same" by default
+		files string   // of the merge, "same" by default
+		more  []string // other commits of the push
+		edits string   // a file the push changes
 		want  bool
 		why   string
 	}{
@@ -187,6 +190,11 @@ func TestTested(t *testing.T) {
 		"push-api-down":  {at: push, runs: []fakeRun{full}, down: "workflows", why: "does not answer"},
 		"push-run-down":  {at: push, runs: []fakeRun{full}, down: "runs/7", why: "does not answer"},
 		"push-jobs-down": {at: push, runs: []fakeRun{full}, down: "jobs", why: "does not answer"},
+		"push-of-two":    {at: push, more: []string{"abd"}, why: "for each of the 2", runs: []fakeRun{full}},
+		"push-ci":        {at: push, edits: ".github/workflows/ci.yml", why: "is no proof", runs: []fakeRun{full}},
+		"push-selection": {at: push, edits: "internal/ciselect/tested.go", why: "is no proof", runs: []fakeRun{full}},
+		"push-go-mod":    {at: push, edits: "contrib/server/go.mod", why: "is no proof", runs: []fakeRun{full}},
+		"push-code":      {at: push, edits: "providers/aws/sns/sns.go", want: true, why: "tested this commit", runs: []fakeRun{full}},
 		"other-push":     {at: place{event: pushEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
 		"queue":          {at: place{event: queueEvent, ref: "refs/heads/" + queue, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
 		"pull-request":   {at: place{event: pullEvent, base: development, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
@@ -224,6 +232,9 @@ func TestTested(t *testing.T) {
 			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, get: answers(t, tc.runs, tc.down, &polls)}
 
 			at := tc.at
+			at.pushed = func(context.Context) ([]string, []change, error) {
+				return append([]string{at.head}, tc.more...), []change{{file: cmp.Or(tc.edits, "docs/a.md")}}, nil
+			}
 			at.rev = func(rev string) (string, error) {
 				switch {
 				case rev == "merge^2":

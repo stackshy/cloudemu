@@ -79,6 +79,7 @@ func TestChoose(t *testing.T) {
 		"catch-all-list":       {file: "server/serverkit/testdata/catch_all.txt", legs: every, tests: []string{"server/aws", "server/oci", "server/serverkit"}},
 		"terraform-rows":       {file: "internal/servetest/runcheck/rows/terraform/gcp.txt", tests: []string{guards, harness + "/runcheck"}, terraform: terraformLegs()},
 		"binary-rows":          {file: "internal/servetest/runcheck/rows/realuser-binary/gcp.txt", legs: every, tests: []string{harness + "/runcheck"}},
+		"image-tf-rows":        {file: "internal/servetest/runcheck/rows/realuser-terraform/gcp.txt", tests: []string{harness + "/runcheck"}, image: true},
 		"image-rows":           {file: "internal/servetest/runcheck/rows/realuser-image/gcp.txt", tests: []string{harness + "/runcheck"}, image: true},
 		"npm":                  {file: "contrib/npm/build.mjs", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"python":               {file: "contrib/python/smoke_test.py", tests: []string{guards}, left: []string{"server/aws/s3"}},
@@ -101,8 +102,8 @@ func TestChoose(t *testing.T) {
 			}
 
 			// The slow jobs run for a change of exactly what they test.
-			if len(tc.legs) > 0 && !tc.image && len(tc.terraform) == 0 && (p.Release || p.Compat || len(p.Contrib) > 0) {
-				t.Errorf("Release builds %v, Compat matrix %v and the modules %v run, want none", p.Release, p.Compat, p.Contrib)
+			if len(tc.legs) > 0 && !tc.image && len(tc.terraform) == 0 && (p.Compat || len(p.Contrib) > 0) {
+				t.Errorf("Compat matrix %v and the modules %v run, want none", p.Compat, p.Contrib)
 			}
 
 			if !slices.Equal(p.Legs, tc.legs) || !slices.Equal(p.Terraform, tc.terraform) {
@@ -277,7 +278,7 @@ func TestTextOnly(t *testing.T) {
 				}
 			}
 
-			if got := p.summary(1); strings.Contains(got, "Left out: Race, Release builds, Compat matrix, Lint") != tc.text {
+			if got := p.summary(1); strings.Contains(got, "Left out: Race, Release builds, Compat matrix, Contrib compile, Lint") != tc.text {
 				t.Errorf("the summary must say what is left out exactly when text is %v: %s", tc.text, got)
 			}
 		})
@@ -462,9 +463,6 @@ func TestChanged(t *testing.T) {
 	write("added.md", "new")
 	write("docker.md", "no command")
 	write("link.md", "a file now")
-	write("lock_windows.go", "package t\n")
-	write("tagged.go", "//go:build !windows\n\npackage t\n")
-	write("tagged_test.go", "//go:build !windows\n\npackage t\n")
 	write("is/embed.go", "package is\n\nvar (\n\t//go:embed page.md\n\tpage string\n)\n")
 	write("is/page.md", "new")
 
@@ -483,7 +481,6 @@ func TestChanged(t *testing.T) {
 		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "new.md": {edited: true},
 		"deleted.md": {}, "old.md": {}, "chmod.md": {}, "linked.md": {}, "link.md": {},
 		"is/page.md": {edited: true, embed: true}, "is/embed.go": {edited: true, embed: true},
-		"lock_windows.go": {edited: true, platform: true}, "tagged.go": {edited: true, platform: true}, "tagged_test.go": {edited: true},
 		"was/page.md": {embed: true}, "was/embed.go": {embed: true},
 	}
 
@@ -606,32 +603,32 @@ func TestExactJobs(t *testing.T) {
 	graphs, contrib := repoGraphs(t)
 
 	for name, tc := range map[string]struct {
-		change                        change
-		compat, release, race, subset bool
-		raced                         []string
+		change                                 change
+		compat, release, compile, race, subset bool
+		raced                                  []string
 	}{
-		"handler":       {change: change{file: "server/gcp/gcs/handler.go"}, race: true, raced: []string{"server/gcp/gcs"}},
-		"without-tests": {change: change{file: "services/storage/driver/driver.go"}, race: true},
-		"memstore":      {change: change{file: "internal/memstore/memstore.go"}, race: true, subset: true, raced: []string{"internal/memstore"}},
+		"handler":       {change: change{file: "server/gcp/gcs/handler.go"}, release: true, compile: true, race: true, raced: []string{"server/gcp/gcs"}},
+		"without-tests": {change: change{file: "services/storage/driver/driver.go"}, release: true, compile: true, race: true},
+		"memstore":      {change: change{file: "internal/memstore/memstore.go"}, release: true, compile: true, race: true, subset: true, raced: []string{"internal/memstore"}},
 		"memstore-test": {change: change{file: "internal/memstore/memstore_test.go"}, race: true, raced: []string{"internal/memstore"}},
 		"compat-test":   {change: change{file: "compat/aws/x_test.go"}, compat: true, race: true, raced: []string{"compat/aws"}},
 		"compat-page":   {change: change{file: "docs/compat/README.md"}, compat: true},
 		"coverage":      {change: change{file: "docs/coverage/coverage.json"}, compat: true},
 		"other-page":    {change: change{file: "docs/coverage/gcp.md"}},
-		"one-platform":  {change: change{file: "persist/lock_windows.go", platform: true}, release: true, race: true, raced: []string{"persist"}},
+		"one-platform":  {change: change{file: "persist/lock_windows.go"}, release: true, compile: true, race: true, raced: []string{"persist"}},
 		"platformcheck": {change: change{file: "internal/platformcheck/main.go"}, release: true, race: true},
 		"contrib":       {change: change{file: "contrib/testcontainers/module.go"}, race: true},
-		"go-mod":        {change: change{file: "go.mod"}, compat: true, release: true, race: true, subset: true},
+		"go-mod":        {change: change{file: "go.mod"}, compat: true, release: true, compile: true, race: true, subset: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := choose([]change{tc.change}, graphs, contrib)
-			if p.Compat != tc.compat || p.Release != tc.release || p.Race != tc.race || p.Subset != tc.subset ||
+			if p.Compat != tc.compat || p.Release != tc.release || p.Compile != tc.compile || p.Race != tc.race || p.Subset != tc.subset ||
 				tc.raced != nil && !slices.Equal(p.Raced, tc.raced) {
-				t.Errorf("compat %v, release %v, race %v of %v with the fixed list %v, want %+v", p.Compat, p.Release, p.Race, p.Raced, p.Subset, tc)
+				t.Errorf("compat %v, release %v, compile %v, race %v of %v with the fixed list %v, want %+v", p.Compat, p.Release, p.Compile, p.Race, p.Raced, p.Subset, tc)
 			}
 
 			for _, line := range []string{fmt.Sprintf("compat=%t\n", tc.compat), fmt.Sprintf("release=%t\n", tc.release),
-				fmt.Sprintf("race=%t\n", tc.race), fmt.Sprintf("race_subset=%t\n", tc.subset)} {
+				fmt.Sprintf("contrib_compile=%t\n", tc.compile), `release_targets=["every platform"]` + "\n", fmt.Sprintf("race=%t\n", tc.race), fmt.Sprintf("race_subset=%t\n", tc.subset)} {
 				if got := p.outputs(); !strings.Contains(got, line) {
 					t.Errorf("outputs lack %q:\n%s", line, got)
 				}

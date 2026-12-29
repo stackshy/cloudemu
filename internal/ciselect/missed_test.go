@@ -64,6 +64,7 @@ func TestMissedText(t *testing.T) {
 		"contrib":     {red{"Contrib (server)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-cloud":  {red{"Race (1/4)", []string{"providers/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"compile":     {red{"Contrib compile", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-own":    {red{"Race (1/4)", []string{"providers/aws/s3"}}, map[string]bool{"(#3)": true}},
 		"release":     {red{"Release builds (linux/amd64)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"every-pr":    {red{"Tidy", nil}, map[string]bool{"(#3)": true}},
