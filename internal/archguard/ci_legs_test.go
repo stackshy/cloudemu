@@ -544,21 +544,21 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 			"they build the engines image", changesJobName))
 	}
 
-	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) if docker_doc" || !strings.Contains(classify, "grep -q 'docker run'") {
-		out = append(out, fmt.Sprintf("%q must count every Markdown file with a docker run line as root, in one *.md arm "+
-			"(TestGuardDocumentedDockerCommands reads them all); arms %q", changesJobName, arms))
+	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) root=true" {
+		out = append(out, fmt.Sprintf("%q must count every Markdown file as root, in one *.md arm "+
+			"(TestGuardDocumentedDockerCommands reads them all, and internal/ciselect runs their commands); arms %q", changesJobName, arms))
 	}
 
 	return out
 }
 
 // markdownArms returns each case arm of the classifier whose pattern names
-// *.md (as part of a longer pattern too), with what follows it up to the first
-// command word: "*.md) if docker_doc" for the arm the guard wants.
+// *.md (as part of a longer pattern too), with the command the guard wants
+// after it: "*.md) root=true".
 func markdownArms(classify string) []string {
 	var out []string
 
-	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: if docker_doc)?)`).FindAllStringSubmatch(classify, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: root=true)?)`).FindAllStringSubmatch(classify, -1) {
 		out = append(out, m[1])
 	}
 
@@ -701,11 +701,13 @@ func showsFailedTests(st ciStep) bool {
 }
 
 // ratchetBaseRef is the revision the Ratchets job compares with: the base
-// branch of a pull request, development for a dispatch run on any branch but
-// master, and else the branch itself. A dispatch run that compared its branch
-// with itself would pass with lines the pull request then fails on.
-const ratchetBaseRef = "origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && " +
-	"github.ref_name != 'master' && 'development') || github.ref_name }}"
+// branch of a pull request, development for a release to master and for a
+// dispatch run on any branch but master, and else the branch itself. master has
+// the lists of the last release, so against it each release would fail. A
+// dispatch run that compared its branch with itself would pass with lines the
+// pull request then fails on.
+const ratchetBaseRef = "origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || " +
+	"(github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}"
 
 // ratchetRun is the command that runs the guards of baseGuards.
 func ratchetRun() string {
@@ -801,10 +803,11 @@ var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
 // lintCommand is the one way CI runs golangci-lint: every package, every
 // finding of the lines the pull request changes, and a failing exit code.
-// lintBaseRef is the base branch it gets in BASE_REF.
+// lintBaseRef is the base branch it gets in BASE_REF: that of the pull request,
+// and development for a release to master, like ratchetBaseRef.
 const (
 	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...`
-	lintBaseRef = "${{ github.base_ref }}"
+	lintBaseRef = "${{ github.base_ref == 'master' && 'development' || github.base_ref }}"
 	// unusedCommand finds dead code in the whole module: the changed line is
 	// the one that dropped the last caller, not the function without one.
 	unusedCommand = `"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=20m ./...`
@@ -1449,13 +1452,13 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"classifier-docker-docs": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, "case", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, "*.md) if docker_doc", "README.md|docs/*.md) if docker_doc", 1)
+					st.Run = strings.Replace(st.Run, "*.md) root=true", "README.md|docs/*.md) root=true", 1)
 				})
 			})
-		}, "with a docker run line as root"},
+		}, "count every Markdown file as root"},
 		"classifier-docs-only-md": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "docs/*|LICENSE", "*.md|docs/*|LICENSE", 1) })
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
 			})
 		}, "in one *.md arm"},
 		"lint-unpinned": {func(wf *ciWorkflow) {
@@ -1506,7 +1509,14 @@ func TestRealUserLegsCatches(t *testing.T) {
 					st.Env = map[string]string{envRatchetBase: "origin/${{ github.base_ref || github.ref_name }}"}
 				})
 			})
-		}, "with CLOUDEMU_RATCHET_BASE set to origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch'"},
+		}, "with CLOUDEMU_RATCHET_BASE set to " + ratchetBaseRef},
+		"ratchets-release": {func(wf *ciWorkflow) {
+			editJob(wf, ratchetJobName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Env = map[string]string{envRatchetBase: strings.Replace(ratchetBaseRef, "github.base_ref == 'master' && 'development' || ", "", 1)}
+				})
+			})
+		}, "with CLOUDEMU_RATCHET_BASE set to " + ratchetBaseRef},
 		"ratchets-docs-only": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) { j.If = "needs.changes.outputs.root != 'false'" })
 		}, "must run on every event"},

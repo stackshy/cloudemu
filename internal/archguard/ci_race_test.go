@@ -173,7 +173,7 @@ func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, o
 		return nil, nil, []string{fmt.Sprintf("the Race matrix must take its shards from the classifier, %s, got %s", raceShardMatrix, got)}
 	}
 
-	_, st := runStepOf(t, wf, changesJobName, "docker_doc")
+	_, st := runStepOf(t, wf, changesJobName, classifierStep)
 	wide := map[string]string{}
 
 	for i := range raceManyDirs {
@@ -409,7 +409,7 @@ func TestRaceShardsCatches(t *testing.T) {
 	classifier := func(from, to string) func(wf *ciWorkflow) {
 		return func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "docker_doc", func(st *ciStep) {
+				editRunSteps(j, classifierStep, func(st *ciStep) {
 					if !strings.Contains(st.Run, from) {
 						t.Fatalf("the classifier has no %q", from)
 					}

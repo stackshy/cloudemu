@@ -84,10 +84,14 @@ func readers() []string {
 }
 
 // change is one changed file. docker says it is a document with a docker run
-// line, whose commands the other real-user leg runs.
+// line, whose commands the other real-user leg runs. edited says it is an
+// ordinary file that was added or changed, not deleted, renamed, linked or made
+// executable. embed says a Go file in a directory above it embeds files.
 type change struct {
 	file   string
 	docker bool
+	edited bool
+	embed  bool
 }
 
 // plan is what CI runs for a change.
@@ -96,6 +100,9 @@ type plan struct {
 	Why string
 	// Code is false when no job of the root module has work.
 	Code bool
+	// Text is true when only text changed that no program is built from
+	// (textOnly): the jobs that only build, generate or race the code are left out.
+	Text bool
 	// Tests are the packages to test.
 	Tests []string
 	// Legs are the Real-user legs, Terraform the legs of that job.
@@ -137,17 +144,38 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 			hit.code, hit.docker = true, true
 		}
 
-		if document(c.file) {
+		if c.reading() {
+			hit.read(c.file, graphs)
+
 			continue
 		}
 
-		if why := hit.add(c.file, graphs, contrib); why != "" {
+		if why := hit.add(c, graphs, contrib); why != "" {
 			return all(why)
 		}
 	}
 
-	return hit.plan(graphs)
+	p := hit.plan(graphs)
+	p.Text = textOnly(changes)
+
+	return p
 }
+
+// textOnly reports a change of nothing but text that no program is built from
+// and no generator reads, so what is built, generated, raced or linted is the
+// same as on the base. go:embed reaches only files below the package, on any
+// platform and under any build tag, so a directory above that embeds nothing is
+// proof. The generators read pages of docs/coverage only
+// (TestGeneratorsReadKnownPages). In doubt it is false.
+func textOnly(changes []change) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c change) bool {
+		return !c.edited || c.embed || !page(c.file) || everything(c.file) || generatedOrInput(c.file)
+	})
+}
+
+// binary reports whether a job needs the result of Build: the code changed, or
+// a leg runs the binary.
+func (p *plan) binary() bool { return !p.Text || len(p.Legs) > 0 || len(p.Terraform) > 0 }
 
 // chooseByName answers a change whose file names are enough: one that runs
 // everything, and one of documents only.
@@ -159,10 +187,32 @@ func chooseByName(changes []change) (plan, bool) {
 			return all(c.file + " can change any job"), true
 		}
 
-		documents = documents && document(c.file) && !c.docker
+		documents = documents && document(c.file) && !c.docker && !c.embed
 	}
 
-	return plan{Tests: documentReaders()}, documents
+	return plan{Tests: documentReaders(), Text: textOnly(changes)}, documents
+}
+
+// reading reports a page that only tests can read: one outside the code, or
+// one in a package that nothing embeds. A page of a contrib module with a docker
+// run line stays with its module, whose image it documents.
+func (c *change) reading() bool {
+	if c.embed {
+		return false
+	}
+
+	return document(c.file) || page(c.file) && !generatedOrInput(c.file) && !(c.docker && under(c.file, "contrib"))
+}
+
+// alwaysChecked reports a generated page or a file of .github: their checks and
+// the guards that read them run on every code change.
+func (c *change) alwaysChecked() bool {
+	return !c.embed && (under(c.file, "docs") && !strings.HasSuffix(c.file, ".go") || under(c.file, ".github"))
+}
+
+// generatedOrInput reports a file a generator writes or reads, or a test input.
+func generatedOrInput(file string) bool {
+	return under(file, "docs/compat") || under(file, "docs/coverage") || strings.Contains("/"+file, "/testdata/")
 }
 
 // document reports a page or picture outside the code. One in a package may be
@@ -189,17 +239,31 @@ type hits struct {
 	contrib map[string]bool
 }
 
-// add adds what file reaches, or says why it cannot tell.
-func (h *hits) add(file string, graphs []*graph, contrib map[string][]*graph) string {
+// read adds the tests that may read a page nothing is built from: those that
+// read documents, and those of its own package.
+func (h *hits) read(file string, graphs []*graph) {
+	for _, t := range documentReaders() {
+		h.tests[t] = true
+	}
+
+	for _, g := range graphs {
+		if dir, ok := g.owner(file); ok {
+			h.tests[dir] = true
+		}
+	}
+}
+
+// add adds what the change reaches, or says why it cannot tell.
+func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) string {
+	file := c.file
+
 	if rest, ok := strings.CutPrefix(file, "contrib/"); ok {
 		return h.addContrib(file, rest, contrib)
 	}
 
 	h.code = true
 
-	// The checks of the generated pages and the guards that read .github run on
-	// every code change.
-	if under(file, "docs") && !strings.HasSuffix(file, ".go") || under(file, ".github") {
+	if c.alwaysChecked() {
 		return ""
 	}
 
@@ -213,7 +277,7 @@ func (h *hits) add(file string, graphs []*graph, contrib map[string][]*graph) st
 		}
 	}
 
-	if !placed && !page(file) {
+	if !placed && (c.embed || !page(file)) {
 		return file + " belongs to no package"
 	}
 
@@ -431,8 +495,17 @@ func (p *plan) summary(total int) string {
 		return "Everything runs: " + p.Why + "."
 	}
 
+	text := ""
+	if p.Text {
+		text = "Only text changed that no program is built from. Left out: " + strings.Join(p.textLeavesOut(), ", ") + "."
+	}
+
 	if !p.Code && len(p.Contrib) == 0 {
-		return "Only documents changed: the guards that read them run, and nothing else."
+		return strings.TrimSpace("Of the tests, the ones that read documents run. " + text)
+	}
+
+	if text != "" {
+		text += "\n\n"
 	}
 
 	left := func(name string, every, on []string) string {
@@ -444,8 +517,23 @@ func (p *plan) summary(total int) string {
 		return fmt.Sprintf("- %s: %s. Left out: %s\n", name, orNone(on), orNone(off))
 	}
 
-	return fmt.Sprintf("Nothing the change touches is built into what is left out.\n\n- Test: %d of %d packages\n", len(p.Tests), total) +
+	return text + "Nothing the change touches is built into what is left out.\n\n" +
+		fmt.Sprintf("- Test: %d of %d packages\n", len(p.Tests), total) +
 		left("Real-user", realUserLegs(), p.Legs) + left("Terraform", terraformLegs(), p.Terraform) + left("Contrib", contribModules(), p.Contrib)
+}
+
+// codeJobs are the jobs that only build, generate, lint or race the code.
+func codeJobs() []string {
+	return []string{raceJob, "Release builds", "Compat matrix", "Generate", "Lint"}
+}
+
+// textLeavesOut names the jobs a change of only text does not run.
+func (p *plan) textLeavesOut() []string {
+	if p.binary() {
+		return codeJobs()
+	}
+
+	return append(codeJobs(), buildJob)
 }
 
 func orNone(l []string) string {

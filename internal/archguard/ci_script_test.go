@@ -94,6 +94,10 @@ func (r stepRun) run(t *testing.T) result {
 	cmd.Dir = r.dir
 
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_LOG="+logFile)
+	// The Race job runs these tests with its own CLOUDS and BASE_REF set, which
+	// would decide what the step under test runs.
+	cmd.Env = append(cmd.Env, "CLOUDS=", "BASE_REF=")
+
 	for k, v := range r.env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -220,4 +224,21 @@ func gitRepo(t *testing.T, commits ...map[string]string) (string, []string) {
 	}
 
 	return dir, ids
+}
+
+// TestStepRunIgnoresTheJobsValues: CLOUDS and BASE_REF of the job that runs the
+// tests do not reach the step under test, and those of the test do.
+func TestStepRunIgnoresTheJobsValues(t *testing.T) {
+	t.Setenv("CLOUDS", "none")
+	t.Setenv("BASE_REF", "master")
+
+	st := stepRun{script: `echo "clouds=[$CLOUDS] base=[$BASE_REF]"`, dir: t.TempDir()}
+	if out := st.run(t).output; !strings.Contains(out, "clouds=[] base=[]") {
+		t.Fatalf("the step got the values of the job: %s", out)
+	}
+
+	st.env = map[string]string{"CLOUDS": "aws", "BASE_REF": "development"}
+	if out := st.run(t).output; !strings.Contains(out, "clouds=[aws] base=[development]") {
+		t.Fatalf("the step did not get the values of the test: %s", out)
+	}
 }
