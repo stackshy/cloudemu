@@ -11,6 +11,11 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+const (
+	osLinux   = "Linux"
+	osWindows = "Windows"
+)
+
 // runCommandResult is RunCommandResult: one status entry per output stream.
 type runCommandResult struct {
 	Value []instanceViewStatus `json:"value"`
