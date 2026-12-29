@@ -3,8 +3,6 @@ package driver
 import (
 	"context"
 	"time"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // The kinds and algorithms of a GCP service account key.
@@ -17,15 +15,9 @@ const (
 	GCPKeyAlgRSA1024 = "KEY_ALG_RSA_1024"
 )
 
-// CheckGCPAccountProject refuses a service account project does not own. An empty
-// owner is an account without a project.
-func CheckGCPAccountProject(owner, project string) error {
-	if owner == "" || owner == project {
-		return nil
-	}
-
-	return cerrors.New(cerrors.NotFound, "Unknown service account")
-}
+// ReasonForeignAccount is a service account named under a project that does not own
+// it. The error is cerrors.NotFound.
+const ReasonForeignAccount = "foreignAccount"
 
 // GCPCredentialRules is an optional capability: the rules of GCP on service
 // account keys, signatures and access tokens. The caller makes and uses the key

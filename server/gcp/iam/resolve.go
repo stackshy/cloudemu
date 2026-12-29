@@ -34,7 +34,12 @@ func (h *Handler) resolveAccountRequest(w http.ResponseWriter, r *http.Request, 
 // account is a 404. It returns the request carrying the resolved project, or
 // nil after writing the error.
 func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, rt *route) *http.Request {
-	user, err := h.iam.GetUser(r.Context(), rt.name)
+	user, err := h.iam.GetUser(r.Context(), "projects/"+rt.project+"/serviceAccounts/"+rt.name)
+	if cerrors.ReasonOf(err) == iamdriver.ReasonForeignAccount {
+		writeCErr(w, err)
+		return nil
+	}
+
 	if err != nil {
 		if rt.project == wildcardProject {
 			gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied,
@@ -52,11 +57,6 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 
 	if rt.project == wildcardProject {
 		rt.project = user.Path
-	}
-
-	if err := iamdriver.CheckGCPAccountProject(user.Path, rt.project); err != nil {
-		writeCErr(w, err)
-		return nil
 	}
 
 	return r.WithContext(scope.WithProject(r.Context(), rt.project))

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -13,7 +12,10 @@ import (
 const (
 	defaultRedisPort    = 6379
 	defaultRedisVersion = "REDIS_6_X"
+	defaultTier         = "BASIC"
 	tierStandardHA      = "STANDARD_HA"
+	defaultConnectMode  = "DIRECT_PEERING"
+	defaultNetwork      = "default"
 	defaultZoneSuffix   = "-a"
 	defaultMemorySizeGb = 1
 	// readReplicasEnabled is the readReplicasMode that makes Memorystore expose a
@@ -22,6 +24,9 @@ const (
 	// reservedPrefix marks tag keys that carry cloudemu-internal fields, not user
 	// labels.
 	reservedPrefix = "cloudemu:"
+	// stateReady is Memorystore's terminal instance state; the mock provisions
+	// synchronously so every instance reports READY.
+	stateReady = "READY"
 	// allLocations is the location wildcard: a List parent of
 	// projects/{p}/locations/-/instances aggregates instances across every region
 	// (each reported under its actual location), matching real Memorystore.
@@ -128,7 +133,10 @@ func hostAndPort(endpoint string) (string, int64) {
 func toInstanceJSON(project, location, instanceID string, info *cachedriver.CacheInfo) instanceJSON {
 	host, port := hostAndPort(info.Endpoint)
 
-	tier := cachedriver.GCPRedisTierOf(info)
+	tier := defaultTier
+	if info.NodeType != "" {
+		tier = info.NodeType
+	}
 
 	// The instance's true location is authoritative for the resource name and zone
 	// (the request path may be a wildcard, or a scoping check that has already
@@ -144,7 +152,7 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		Tier:               tier,
 		MemorySizeGb:       int64(spec.MemorySizeGB),
 		RedisVersion:       redisVersion(info),
-		State:              cachedriver.GCPRedisState(info.Status),
+		State:              stateOrReady(info.Status),
 		Host:               host,
 		Port:               port,
 		CreateTime:         info.CreatedAt,
@@ -153,8 +161,8 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		AlternativeZone:    standby,
 		CurrentLocationID:  currentZone(zone, standby, info),
 		ReservedIPRng:      info.Tags[reservedIPTag],
-		AuthorizedNetwork:  cachedriver.GCPRedisNetwork(project, info.Tags[authorizedNetworkTag]),
-		ConnectMode:        cachedriver.GCPRedisConnectMode(info.Tags[connectModeTag]),
+		AuthorizedNetwork:  authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
+		ConnectMode:        connectModeOrDefault(info.Tags[connectModeTag]),
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
@@ -207,6 +215,31 @@ func currentZone(zone, standby string, info *cachedriver.CacheInfo) string {
 	}
 
 	return zone
+}
+
+// authorizedNetworkOrDefault normalizes the instance's authorized VPC network to
+// the full projects/{p}/global/networks/{n} form real Memorystore returns,
+// defaulting to the "default" network when unspecified.
+func authorizedNetworkOrDefault(project, network string) string {
+	if network == "" {
+		network = defaultNetwork
+	}
+
+	if strings.Contains(network, "/") {
+		return network
+	}
+
+	return "projects/" + project + "/global/networks/" + network
+}
+
+// connectModeOrDefault defaults the connect mode to DIRECT_PEERING, as real
+// Memorystore does when the field is omitted at create time.
+func connectModeOrDefault(mode string) string {
+	if mode == "" {
+		return defaultConnectMode
+	}
+
+	return mode
 }
 
 // persistenceIAMIdentity returns the output-only service-account identity
@@ -461,19 +494,19 @@ func stripReservedTags(in map[string]string) map[string]string {
 	return out
 }
 
-// lookup fetches the addressed instance, answering a miss in this project and
-// location with the full resource name.
+// stateOrReady maps the driver status onto Memorystore's state enum, defaulting
+// to READY.
+func stateOrReady(status string) string {
+	if strings.EqualFold(status, "READY") || status == "" {
+		return stateReady
+	}
+
+	return status
+}
+
+// lookup fetches the addressed instance.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if err == nil {
-		err = cachedriver.CheckGCPRedisScope(info, rt.project, rt.location)
-	}
-
-	if cerrors.IsNotFound(err) {
-		writeInstanceNotFound(w, *rt)
-		return nil, false
-	}
-
+	info, err := h.cache.GetCache(r.Context(), rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return nil, false
