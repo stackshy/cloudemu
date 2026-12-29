@@ -214,5 +214,8 @@ func (m *Mock) ModifyVPCEndpoint(
 }
 
 func toEndpointInfo(ep *driver.VPCEndpoint) driver.VPCEndpoint {
-	return *ep.Clone()
+	info := *ep.Clone()
+	info.EndpointType = orDefaultStr(info.EndpointType, vpcEndpointTypeGateway)
+
+	return info
 }

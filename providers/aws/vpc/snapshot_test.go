@@ -109,8 +109,9 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRestoreFillsEndpointType: older versions stored an endpoint without a type.
-func TestRestoreFillsEndpointType(t *testing.T) {
+// TestEndpointWithoutTypeIsGateway: a restored endpoint without a type reads as a
+// Gateway one.
+func TestEndpointWithoutTypeIsGateway(t *testing.T) {
 	src := newTestMock()
 
 	ep, err := src.CreateVPCEndpoint(t.Context(), driver.VPCEndpointConfig{
