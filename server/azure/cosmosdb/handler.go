@@ -108,6 +108,16 @@ func dbNS(account, db string) string {
 	return nsPrefix(account) + db
 }
 
+// checkDatabase returns the refusal of the provider when the database at key
+// does not exist.
+func (h *Handler) checkDatabase(key string) error {
+	if h.db.Meta().DatabaseExists(key) {
+		return nil
+	}
+
+	return h.db.Meta().DatabaseMissing(key)
+}
+
 // registerDatabase records that database (account, db) exists, returning false
 // when it already did, which the data-plane create maps to a 409. The ARM
 // control plane creates or replaces through Meta.PutDatabase instead. Both
@@ -135,7 +145,7 @@ func tsOf(t time.Time) int64 {
 // when the database doesn't exist. Shared by the data-plane DELETE /dbs/{db} and
 // the ARM BeginDeleteSQLDatabase so both tear a database down identically.
 func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string) error {
-	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+	if err := h.checkDatabase(dbNS(account, db)); err != nil {
 		return err
 	}
 
@@ -526,7 +536,7 @@ func accountDBName(key, account string) (string, bool) {
 func (h *Handler) databaseResource(w http.ResponseWriter, r *http.Request, account, db string) {
 	switch r.Method {
 	case http.MethodGet:
-		if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+		if err := h.checkDatabase(dbNS(account, db)); err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -609,7 +619,7 @@ func (h *Handler) containerCollection(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, account, db string) {
-	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+	if err := h.checkDatabase(dbNS(account, db)); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -654,7 +664,7 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 }
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
-	if err := h.db.Meta().CheckDatabase(dbNS(account, db)); err != nil {
+	if err := h.checkDatabase(dbNS(account, db)); err != nil {
 		writeErr(w, err)
 		return
 	}

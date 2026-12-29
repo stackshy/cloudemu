@@ -278,7 +278,7 @@ func (a *ARMHandler) renderContainerAny(ctx context.Context, rp *azurearm.Resour
 func (a *ARMHandler) createOrUpdateContainer(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
-	if err := a.h.db.Meta().CheckDatabase(dbNS(rp.ResourceName, db)); err != nil {
+	if err := a.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "sql database "+db+" not found"))
 		return
 	}

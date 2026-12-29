@@ -114,7 +114,7 @@ func armDatabaseResource(
 	case http.MethodPut:
 		armCreateOrUpdateDatabase(h, w, r, rp, db, spec)
 	case http.MethodGet:
-		if err := h.db.Meta().CheckDatabase(dbNS(rp.ResourceName, db)); err != nil {
+		if err := h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "database "+db+" not found"))
 			return
 		}
@@ -265,7 +265,7 @@ func armListChildren(
 		return
 	}
 
-	if err := h.db.Meta().CheckDatabase(dbNS(rp.ResourceName, db)); err != nil {
+	if err := h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, notFound))
 		return
 	}
@@ -404,7 +404,7 @@ func armThroughputTarget(
 
 	key = dbNS(rp.ResourceName, t.db)
 
-	return key, spec.databaseThroughputType, h.db.Meta().CheckDatabase(key)
+	return key, spec.databaseThroughputType, h.checkDatabase(key)
 }
 
 // Resource IDs ----------------------------------------------------------------

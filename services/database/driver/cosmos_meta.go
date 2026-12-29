@@ -45,8 +45,8 @@ type CosmosMeta interface {
 	RegisterDatabase(key string) bool
 	// DatabaseTaken is the refusal of a database that RegisterDatabase found.
 	DatabaseTaken(key string) error
-	// CheckDatabase answers not found for a database that is not recorded.
-	CheckDatabase(key string) error
+	// DatabaseMissing is the refusal of a database that DatabaseExists did not find.
+	DatabaseMissing(key string) error
 	// CheckDatabaseID and CheckContainerID refuse a missing or invalid id.
 	CheckDatabaseID(id string) error
 	CheckContainerID(id string) error

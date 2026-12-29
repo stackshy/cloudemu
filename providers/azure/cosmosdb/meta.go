@@ -103,13 +103,9 @@ func (s *Meta) DatabaseExists(key string) bool {
 	return ok
 }
 
-// CheckDatabase answers not found for a database that is not recorded.
-func (s *Meta) CheckDatabase(key string) error {
-	if !s.DatabaseExists(key) {
-		return cerrors.New(cerrors.NotFound, "database not found")
-	}
-
-	return nil
+// DatabaseMissing is the refusal of a database that DatabaseExists did not find.
+func (*Meta) DatabaseMissing(string) error {
+	return cerrors.New(cerrors.NotFound, "database not found")
 }
 
 // DatabaseTaken is the refusal of a database that RegisterDatabase found.

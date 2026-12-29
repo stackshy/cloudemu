@@ -8387,10 +8387,6 @@
             "name": "CheckContainerID"
           },
           {
-            "name": "CheckDatabase",
-            "doc": "CheckDatabase answers not found for a database that is not recorded."
-          },
-          {
             "name": "CheckDatabaseID",
             "doc": "CheckDatabaseID and CheckContainerID refuse a missing or invalid id."
           },
@@ -8425,6 +8421,10 @@
           },
           {
             "name": "DatabaseKeys"
+          },
+          {
+            "name": "DatabaseMissing",
+            "doc": "DatabaseMissing is the refusal of a database that DatabaseExists did not find."
           },
           {
             "name": "DatabaseTaken",

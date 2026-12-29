@@ -64,7 +64,6 @@ CosmosDocuments is the Azure Cosmos DB document surface. Each call checks and
 CosmosMeta is the Cosmos resource state beside the item tables: databases,
 
 - `CheckContainerID`
-- `CheckDatabase`: CheckDatabase answers not found for a database that is not recorded.
 - `CheckDatabaseID`: CheckDatabaseID and CheckContainerID refuse a missing or invalid id.
 - `CheckOffer`: CheckOffer answers not found for a resource without its own throughput.
 - `CheckResourceNames`: CheckResourceNames checks the id in the body of an ARM request and the
@@ -75,6 +74,7 @@ CosmosMeta is the Cosmos resource state beside the item tables: databases,
 - `ContainerUpdatedAt`
 - `DatabaseExists`
 - `DatabaseKeys`
+- `DatabaseMissing`: DatabaseMissing is the refusal of a database that DatabaseExists did not find.
 - `DatabaseTaken`: DatabaseTaken is the refusal of a database that RegisterDatabase found.
 - `DatabaseUpdatedAt`
 - `DeleteContainer`

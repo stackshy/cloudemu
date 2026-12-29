@@ -166,7 +166,7 @@ func (m *MongoARMHandler) renderCollectionAny(ctx context.Context, rp *azurearm.
 func (m *MongoARMHandler) createOrUpdateCollection(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, coll string,
 ) {
-	if err := m.h.db.Meta().CheckDatabase(dbNS(rp.ResourceName, db)); err != nil {
+	if err := m.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "mongodb database "+db+" not found"))
 		return
 	}

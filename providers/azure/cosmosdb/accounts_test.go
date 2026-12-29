@@ -152,7 +152,7 @@ func TestResourceIDRefusals(t *testing.T) {
 func TestDatabaseAndOfferLookups(t *testing.T) {
 	meta := newTestMock().Meta()
 
-	if err := meta.CheckDatabase("db"); !cerrors.IsNotFound(err) {
+	if err := meta.DatabaseMissing("db"); meta.DatabaseExists("db") || !cerrors.IsNotFound(err) {
 		t.Errorf("missing database: err = %v", err)
 	}
 
@@ -170,8 +170,8 @@ func TestDatabaseAndOfferLookups(t *testing.T) {
 
 	meta.SetOffer("db", driver.CosmosOffer{Throughput: 400})
 
-	if err := meta.CheckDatabase("db"); err != nil {
-		t.Error(err)
+	if !meta.DatabaseExists("db") {
+		t.Error("the registered database is missing")
 	}
 
 	if err := meta.CheckOffer("db"); err != nil {
