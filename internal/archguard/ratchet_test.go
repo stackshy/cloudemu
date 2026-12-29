@@ -501,12 +501,13 @@ const ownerAllowSection = "Owner-edited allow lines"
 func ownerAllowLists() map[string][]string {
 	return map[string][]string{
 		driverBreaksFile: {classBreak},
-		"internal/archguard/testdata/driver_import.txt":     {classAllow},
-		"internal/archguard/testdata/gate_stages.txt":       {classStage},
-		"internal/archguard/testdata/handler_calls.txt":     {classAllow},
-		"internal/archguard/testdata/provider_http.txt":     {classAllow},
-		"internal/archguard/testdata/server_state.txt":      {"building-block", "interceptor", "process", "static"},
-		"internal/archguard/testdata/snapshot_coverage.txt": {"callback", "covered", "derived", "static", "transient"},
+		"internal/archguard/testdata/driver_import.txt":       {classAllow},
+		"internal/archguard/testdata/driver_ops_unserved.txt": {classAllow},
+		"internal/archguard/testdata/gate_stages.txt":         {classStage},
+		"internal/archguard/testdata/handler_calls.txt":       {classAllow},
+		"internal/archguard/testdata/provider_http.txt":       {classAllow},
+		"internal/archguard/testdata/server_state.txt":        {"building-block", "interceptor", "process", "static"},
+		"internal/archguard/testdata/snapshot_coverage.txt":   {"callback", "covered", "derived", "static", "transient"},
 	}
 }
 
