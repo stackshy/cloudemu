@@ -328,6 +328,8 @@ var _ driver.TypedLifecyclePolicies = (*Mock)(nil)
 
 // EffectiveLifecyclePolicies implements driver.TypedLifecyclePolicies. Retention
 // is the only type there is.
+//
+//cloudemu:name BatchGetEffectiveLifecyclePolicy
 func (m *Mock) EffectiveLifecyclePolicies(
 	ctx context.Context, resources []driver.LifecycleResource,
 ) (details []driver.EffectiveLifecyclePolicy, errs []driver.EffectiveLifecyclePolicyError, err error) {

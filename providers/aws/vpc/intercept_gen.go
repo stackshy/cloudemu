@@ -1598,7 +1598,7 @@ func (a *API) DescribeAddressesFiltered(ctx context.Context, ids []string, filte
 		return a.Mock.DescribeAddressesFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeAddressesFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeAddresses", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.ElasticIP, error) {
 			return a.Mock.DescribeAddressesFiltered(ctx, ids, filters)
@@ -1714,7 +1714,7 @@ func (a *API) DescribeDHCPOptionsFiltered(ctx context.Context, ids []string, fil
 		return a.Mock.DescribeDHCPOptionsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeDHCPOptionsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeDHCPOptions", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.DHCPOptions, error) {
 			return a.Mock.DescribeDHCPOptionsFiltered(ctx, ids, filters)
@@ -1772,7 +1772,7 @@ func (a *API) DescribeInternetGatewaysFiltered(ctx context.Context, ids []string
 		return a.Mock.DescribeInternetGatewaysFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeInternetGatewaysFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeInternetGateways", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.InternetGateway, error) {
 			return a.Mock.DescribeInternetGatewaysFiltered(ctx, ids, filters)
@@ -1955,7 +1955,7 @@ func (a *API) DescribeNATGatewaysFiltered(ctx context.Context, ids []string, fil
 		return a.Mock.DescribeNATGatewaysFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNATGatewaysFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNATGateways", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.NATGateway, error) {
 			return a.Mock.DescribeNATGatewaysFiltered(ctx, ids, filters)
@@ -1983,7 +1983,7 @@ func (a *API) DescribeNetworkACLsFiltered(ctx context.Context, ids []string, fil
 		return a.Mock.DescribeNetworkACLsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkACLsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkACLs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.NetworkACL, error) {
 			return a.Mock.DescribeNetworkACLsFiltered(ctx, ids, filters)
@@ -2073,7 +2073,7 @@ func (a *API) DescribeNetworkInterfacesFiltered(ctx context.Context, ids []strin
 		return a.Mock.DescribeNetworkInterfacesFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkInterfacesFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkInterfaces", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.NetworkInterface, error) {
 			return a.Mock.DescribeNetworkInterfacesFiltered(ctx, ids, filters)
@@ -2103,7 +2103,7 @@ func (a *API) DescribePeeringConnectionsFiltered(ctx context.Context, ids []stri
 		return a.Mock.DescribePeeringConnectionsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePeeringConnectionsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePeeringConnections", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.PeeringConnection, error) {
 			return a.Mock.DescribePeeringConnectionsFiltered(ctx, ids, filters)
@@ -2133,7 +2133,7 @@ func (a *API) DescribePrefixListsFiltered(ctx context.Context, region string, id
 		return a.Mock.DescribePrefixListsFiltered(ctx, region, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePrefixListsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePrefixLists", CanFail: true},
 		func() map[string]any { return map[string]any{"region": region, "ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.ServicePrefixList, error) {
 			return a.Mock.DescribePrefixListsFiltered(ctx, region, ids, filters)
@@ -2161,7 +2161,7 @@ func (a *API) DescribeRouteTablesFiltered(ctx context.Context, ids []string, fil
 		return a.Mock.DescribeRouteTablesFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeRouteTablesFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeRouteTables", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.RouteTable, error) {
 			return a.Mock.DescribeRouteTablesFiltered(ctx, ids, filters)
@@ -2176,7 +2176,7 @@ func (a *API) DescribeSecurityGroupRules(ctx context.Context, ruleIDs []string, 
 		return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroupRules", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"ruleIDs": ruleIDs, "filters": filters} },
 		func(ctx context.Context) ([]driver.SecurityGroupRuleInfo, error) {
 			return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
@@ -2206,7 +2206,7 @@ func (a *API) DescribeSecurityGroupsFiltered(ctx context.Context, ids []string, 
 		return a.Mock.DescribeSecurityGroupsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroupsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroups", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.SecurityGroupInfo, error) {
 			return a.Mock.DescribeSecurityGroupsFiltered(ctx, ids, filters)
@@ -2234,7 +2234,7 @@ func (a *API) DescribeSubnetsFiltered(ctx context.Context, ids []string, filters
 		return a.Mock.DescribeSubnetsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSubnetsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSubnets", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.SubnetInfo, error) {
 			return a.Mock.DescribeSubnetsFiltered(ctx, ids, filters)
@@ -2427,7 +2427,7 @@ func (a *API) DescribeVPCEndpointsFiltered(ctx context.Context, ids []string, fi
 		return a.Mock.DescribeVPCEndpointsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCEndpointsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCEndpoints", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.VPCEndpoint, error) {
 			return a.Mock.DescribeVPCEndpointsFiltered(ctx, ids, filters)
@@ -2455,7 +2455,7 @@ func (a *API) DescribeVPCsFiltered(ctx context.Context, ids []string, filters []
 		return a.Mock.DescribeVPCsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.VPCInfo, error) {
 			return a.Mock.DescribeVPCsFiltered(ctx, ids, filters)
@@ -2498,7 +2498,7 @@ func (a *API) DescribeVisiblePrefixLists(ctx context.Context, region string, ids
 		return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVisiblePrefixLists", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeManagedPrefixLists", CanFail: true},
 		func() map[string]any { return map[string]any{"region": region, "ids": ids} },
 		func(ctx context.Context) ([]driver.PrefixList, error) {
 			return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
@@ -2513,7 +2513,7 @@ func (a *API) DescribeVisiblePrefixListsFiltered(ctx context.Context, region str
 		return a.Mock.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVisiblePrefixListsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeManagedPrefixLists", CanFail: true},
 		func() map[string]any { return map[string]any{"region": region, "ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.PrefixList, error) {
 			return a.Mock.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
@@ -3180,7 +3180,7 @@ func (a *API) ModifyPrefixListVersion(ctx context.Context, id string, version in
 		return a.Mock.ModifyPrefixListVersion(ctx, id, version, addEntries, removeCIDRs)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ModifyPrefixListVersion", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ModifyManagedPrefixList", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"id": id, "version": version, "addEntries": addEntries, "removeCIDRs": removeCIDRs}
 		},
@@ -3666,7 +3666,7 @@ func (a *API) RevokeSecurityGroupRulesByID(ctx context.Context, groupID string, 
 		return a.Mock.RevokeSecurityGroupRulesByID(ctx, groupID, egress, ids)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RevokeSecurityGroupRulesByID", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RevokeSecurityGroupRules", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "ids": ids} },
 		func(ctx context.Context) ([]driver.SecurityRule, error) {
 			return a.Mock.RevokeSecurityGroupRulesByID(ctx, groupID, egress, ids)
@@ -3696,7 +3696,7 @@ func (a *API) SetMatchingRuleDescriptions(ctx context.Context, groupID string, e
 		return a.Mock.SetMatchingRuleDescriptions(ctx, groupID, egress, rules)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetMatchingRuleDescriptions", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetSecurityGroupRuleDescription", CanFail: true},
 		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "rules": rules} },
 		func(ctx context.Context) error {
 			return a.Mock.SetMatchingRuleDescriptions(ctx, groupID, egress, rules)

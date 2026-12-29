@@ -27,6 +27,8 @@ const (
 const maxMetricDataQueries = 500
 
 // QueryMetricData evaluates every query of one GetMetricData request.
+//
+//cloudemu:name GetMetricData
 func (m *Mock) QueryMetricData(ctx context.Context, req *driver.MetricDataRequest) ([]driver.MetricDataSeries, error) {
 	descending, err := scanByIsDescending(req.ScanBy)
 	if err != nil {

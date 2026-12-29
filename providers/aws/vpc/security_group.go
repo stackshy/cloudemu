@@ -214,6 +214,8 @@ func errNoRuleID(id string) error {
 }
 
 // SetMatchingRuleDescriptions implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:name SetSecurityGroupRuleDescription
 func (m *Mock) SetMatchingRuleDescriptions(_ context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
 	return m.editSecurityGroup(groupID, func(sg *sgData) error {
 		for i := range rules {

@@ -25,6 +25,8 @@ func (m *Mock) RevokeSecurityGroupRules(
 }
 
 // RevokeSecurityGroupRulesByID implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:name RevokeSecurityGroupRules
 func (m *Mock) RevokeSecurityGroupRulesByID(
 	_ context.Context, groupID string, egress bool, ids []string,
 ) ([]driver.SecurityRule, error) {

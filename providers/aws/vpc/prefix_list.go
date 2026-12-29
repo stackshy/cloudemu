@@ -104,6 +104,8 @@ func (m *Mock) ModifyManagedPrefixList(
 var _ driver.PrefixListVersions = (*Mock)(nil)
 
 // ModifyPrefixListVersion implements driver.PrefixListVersions.
+//
+//cloudemu:name ModifyManagedPrefixList
 func (m *Mock) ModifyPrefixListVersion(
 	_ context.Context, id string, version int, addEntries []driver.PrefixListEntry, removeCIDRs []string,
 ) (*driver.PrefixList, error) {

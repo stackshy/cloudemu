@@ -156,6 +156,8 @@ func (m *Mock) DescribeAWSManagedPrefixLists(
 
 // DescribeVisiblePrefixLists returns the lists of the account, then the
 // AWS-managed ones.
+//
+//cloudemu:name DescribeManagedPrefixLists
 func (m *Mock) DescribeVisiblePrefixLists(ctx context.Context, region string, ids []string) ([]driver.PrefixList, error) {
 	out, err := m.DescribeManagedPrefixLists(ctx, ids)
 	if err != nil {

@@ -47,7 +47,7 @@ func (a *API) BatchGetTables(ctx context.Context, tables map[string]driver.Batch
 		return a.Mock.BatchGetTables(ctx, tables)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchGetTables", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BatchGetItems", CanFail: true},
 		func() map[string]any { return map[string]any{"tables": tables} },
 		func(ctx context.Context) (map[string][]map[string]any, error) {
 			return a.Mock.BatchGetTables(ctx, tables)
@@ -342,7 +342,7 @@ func (a *API) FindShardPosition(ctx context.Context, req *driver.ShardIteratorRe
 		return a.Mock.FindShardPosition(ctx, req)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FindShardPosition", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FindStream", CanFail: true},
 		func() map[string]any { return map[string]any{"req": req} },
 		func(ctx context.Context) (driver.ShardPosition, error) { return a.Mock.FindShardPosition(ctx, req) })
 }
@@ -627,7 +627,7 @@ func (a *API) TransactGet(ctx context.Context, reads []*driver.TransactGet) ([]m
 		return a.Mock.TransactGet(ctx, reads)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "TransactGet", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "GetItem", CanFail: true},
 		func() map[string]any { return map[string]any{"reads": reads} },
 		func(ctx context.Context) ([]map[string]any, error) { return a.Mock.TransactGet(ctx, reads) })
 }

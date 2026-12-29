@@ -415,7 +415,7 @@ func (a *API) ListRecentMetrics(ctx context.Context, recentlyActive string) ([]d
 		return a.Mock.ListRecentMetrics(ctx, recentlyActive)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListRecentMetrics", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListMetricsActive", CanFail: true},
 		func() map[string]any { return map[string]any{"recentlyActive": recentlyActive} },
 		func(ctx context.Context) ([]driver.MetricIdentifier, error) {
 			return a.Mock.ListRecentMetrics(ctx, recentlyActive)
@@ -456,7 +456,7 @@ func (a *API) MetricWidgetImage(ctx context.Context, req *driver.MetricWidgetReq
 		return a.Mock.MetricWidgetImage(ctx, req)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "MetricWidgetImage", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricData", CanFail: true},
 		func() map[string]any { return map[string]any{"req": req} },
 		func(ctx context.Context) ([]byte, error) { return a.Mock.MetricWidgetImage(ctx, req) })
 }
@@ -547,7 +547,7 @@ func (a *API) QueryMetricData(ctx context.Context, req *driver.MetricDataRequest
 		return a.Mock.QueryMetricData(ctx, req)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "QueryMetricData", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricData", CanFail: true},
 		func() map[string]any { return map[string]any{"req": req} },
 		func(ctx context.Context) ([]driver.MetricDataSeries, error) { return a.Mock.QueryMetricData(ctx, req) })
 }

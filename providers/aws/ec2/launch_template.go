@@ -15,6 +15,8 @@ var (
 
 // LaunchTemplateInstanceConfig implements driver.LaunchTemplateResolver. The
 // config names the template and the version it came from.
+//
+//cloudemu:name DescribeLaunchTemplateVersions
 func (m *Mock) LaunchTemplateInstanceConfig(ctx context.Context, name, id, version string) (driver.InstanceConfig, error) {
 	version = nonEmpty(version, "$Default")
 

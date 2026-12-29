@@ -62,6 +62,8 @@ func keepMatching[T any](items []T, filters []driver.DescribeFilter) []T {
 }
 
 // DescribeVolumesFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeVolumes
 func (m *Mock) DescribeVolumesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VolumeInfo, error) {
 	if err := checkDescribeFilters(&driver.VolumeInfo{}, filters); err != nil {
 		return nil, err
@@ -76,6 +78,8 @@ func (m *Mock) DescribeVolumesFiltered(ctx context.Context, ids []string, filter
 }
 
 // DescribeSnapshotsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeSnapshots
 func (m *Mock) DescribeSnapshotsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.SnapshotInfo, error) {
@@ -92,6 +96,8 @@ func (m *Mock) DescribeSnapshotsFiltered(
 }
 
 // DescribeImagesFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeImages
 func (m *Mock) DescribeImagesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ImageInfo, error) {
 	if err := checkDescribeFilters(&driver.ImageInfo{}, filters); err != nil {
 		return nil, err

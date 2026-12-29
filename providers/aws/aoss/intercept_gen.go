@@ -224,7 +224,7 @@ func (a *API) EffectiveLifecyclePolicies(ctx context.Context, resources []driver
 		return a.Mock.EffectiveLifecyclePolicies(ctx, resources)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "aoss", Native: a.native, Operation: "EffectiveLifecyclePolicies", CanFail: true},
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "aoss", Native: a.native, Operation: "BatchGetEffectiveLifecyclePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"resources": resources} },
 		func(ctx context.Context) ([]driver.EffectiveLifecyclePolicy, []driver.EffectiveLifecyclePolicyError, error) {
 			return a.Mock.EffectiveLifecyclePolicies(ctx, resources)

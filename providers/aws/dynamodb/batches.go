@@ -110,6 +110,8 @@ func keyIdentity(cfg *driver.TableConfig, item map[string]any) string {
 }
 
 // BatchGetTables reads the keys of every table of a BatchGetItem request.
+//
+//cloudemu:name BatchGetItems
 func (m *Mock) BatchGetTables(ctx context.Context, tables map[string]driver.BatchGet) (map[string][]map[string]any, error) {
 	total := 0
 	for _, get := range tables {
@@ -144,6 +146,8 @@ func (m *Mock) BatchGetTables(ctx context.Context, tables map[string]driver.Batc
 }
 
 // TransactGet reads every item of a TransactGetItems request.
+//
+//cloudemu:name GetItem
 func (m *Mock) TransactGet(ctx context.Context, reads []*driver.TransactGet) ([]map[string]any, error) {
 	if len(reads) > maxTransactItems {
 		return nil, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' "+

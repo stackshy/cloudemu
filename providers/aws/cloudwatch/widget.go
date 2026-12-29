@@ -141,6 +141,8 @@ func widgetErr(format string, a ...any) error {
 }
 
 // MetricWidgetImage checks the widget, evaluates its metrics and draws them.
+//
+//cloudemu:name GetMetricData
 func (m *Mock) MetricWidgetImage(ctx context.Context, req *driver.MetricWidgetRequest) ([]byte, error) {
 	if err := checkWidgetRequest(req.Widget, req.Format, req.RawImage); err != nil {
 		return nil, err

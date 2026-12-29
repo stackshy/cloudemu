@@ -506,7 +506,7 @@ func (a *API) TransformQuery(ctx context.Context, mode string, text string, know
 		return a.Mock.TransformQuery(ctx, mode, text, knowledgeBaseARN)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "bedrockagentruntime", Native: a.native, Operation: "TransformQuery", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "bedrockagentruntime", Native: a.native, Operation: "GenerateQuery", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"mode": mode, "text": text, "knowledgeBaseARN": knowledgeBaseARN}
 		},

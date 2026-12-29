@@ -12,6 +12,8 @@ var _ driver.ShardPositioner = (*Mock)(nil)
 
 // FindShardPosition resolves a GetShardIterator request. LATEST starts past the
 // newest record, and AT_SEQUENCE_NUMBER before the named one, which it includes.
+//
+//cloudemu:name FindStream
 func (m *Mock) FindShardPosition(ctx context.Context, req *driver.ShardIteratorRequest) (driver.ShardPosition, error) {
 	cfg, err := m.FindStream(ctx, req.StreamARN)
 	if err != nil {

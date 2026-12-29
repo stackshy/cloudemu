@@ -396,7 +396,7 @@ func (a *API) DescribeImagesFiltered(ctx context.Context, ids []string, filters 
 		return a.Mock.DescribeImagesFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeImagesFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeImages", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.ImageInfo, error) {
 			return a.Mock.DescribeImagesFiltered(ctx, ids, filters)
@@ -559,7 +559,7 @@ func (a *API) DescribeSnapshotsFiltered(ctx context.Context, ids []string, filte
 		return a.Mock.DescribeSnapshotsFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeSnapshotsFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeSnapshots", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.SnapshotInfo, error) {
 			return a.Mock.DescribeSnapshotsFiltered(ctx, ids, filters)
@@ -602,7 +602,7 @@ func (a *API) DescribeVolumesFiltered(ctx context.Context, ids []string, filters
 		return a.Mock.DescribeVolumesFiltered(ctx, ids, filters)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumesFiltered", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumes", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
 		func(ctx context.Context) ([]driver.VolumeInfo, error) {
 			return a.Mock.DescribeVolumesFiltered(ctx, ids, filters)
@@ -755,7 +755,7 @@ func (a *API) LaunchTemplateInstanceConfig(ctx context.Context, name string, id 
 		return a.Mock.LaunchTemplateInstanceConfig(ctx, name, id, version)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchTemplateInstanceConfig", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeLaunchTemplateVersions", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "id": id, "version": version} },
 		func(ctx context.Context) (driver.InstanceConfig, error) {
 			return a.Mock.LaunchTemplateInstanceConfig(ctx, name, id, version)

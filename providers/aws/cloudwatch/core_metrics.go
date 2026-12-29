@@ -360,6 +360,8 @@ const (
 
 // ListRecentMetrics lists the metrics that had data within the window that
 // recentlyActive names.
+//
+//cloudemu:name ListMetricsActive
 func (m *Mock) ListRecentMetrics(ctx context.Context, recentlyActive string) ([]driver.MetricIdentifier, error) {
 	switch recentlyActive {
 	case "":

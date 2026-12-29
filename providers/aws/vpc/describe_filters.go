@@ -80,6 +80,8 @@ func keepMatching[T any](m *Mock, items []T, filters []driver.DescribeFilter) []
 }
 
 // DescribeVPCsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeVPCs
 func (m *Mock) DescribeVPCsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VPCInfo, error) {
 	items, err := m.DescribeVPCs(ctx, ids)
 	if err != nil {
@@ -94,6 +96,8 @@ func (m *Mock) DescribeVPCsFiltered(ctx context.Context, ids []string, filters [
 }
 
 // DescribeSubnetsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeSubnets
 func (m *Mock) DescribeSubnetsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.SubnetInfo, error) {
 	items, err := m.DescribeSubnets(ctx, ids)
 	if err != nil {
@@ -108,6 +112,8 @@ func (m *Mock) DescribeSubnetsFiltered(ctx context.Context, ids []string, filter
 }
 
 // DescribeInternetGatewaysFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeInternetGateways
 func (m *Mock) DescribeInternetGatewaysFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.InternetGateway, error) {
@@ -124,6 +130,8 @@ func (m *Mock) DescribeInternetGatewaysFiltered(
 }
 
 // DescribeNATGatewaysFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeNATGateways
 func (m *Mock) DescribeNATGatewaysFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.NATGateway, error) {
@@ -140,6 +148,8 @@ func (m *Mock) DescribeNATGatewaysFiltered(
 }
 
 // DescribeNetworkACLsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeNetworkACLs
 func (m *Mock) DescribeNetworkACLsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.NetworkACL, error) {
@@ -156,6 +166,8 @@ func (m *Mock) DescribeNetworkACLsFiltered(
 }
 
 // DescribeRouteTablesFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeRouteTables
 func (m *Mock) DescribeRouteTablesFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.RouteTable, error) {
@@ -172,6 +184,8 @@ func (m *Mock) DescribeRouteTablesFiltered(
 }
 
 // DescribePeeringConnectionsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribePeeringConnections
 func (m *Mock) DescribePeeringConnectionsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.PeeringConnection, error) {
@@ -188,6 +202,8 @@ func (m *Mock) DescribePeeringConnectionsFiltered(
 }
 
 // DescribeAddressesFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeAddresses
 func (m *Mock) DescribeAddressesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ElasticIP, error) {
 	items, err := m.DescribeAddresses(ctx, ids)
 	if err != nil {
@@ -202,6 +218,8 @@ func (m *Mock) DescribeAddressesFiltered(ctx context.Context, ids []string, filt
 }
 
 // DescribeDHCPOptionsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeDHCPOptions
 func (m *Mock) DescribeDHCPOptionsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.DHCPOptions, error) {
@@ -218,6 +236,8 @@ func (m *Mock) DescribeDHCPOptionsFiltered(
 }
 
 // DescribeNetworkInterfacesFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeNetworkInterfaces
 func (m *Mock) DescribeNetworkInterfacesFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.NetworkInterface, error) {
@@ -234,6 +254,8 @@ func (m *Mock) DescribeNetworkInterfacesFiltered(
 }
 
 // DescribeSecurityGroupsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeSecurityGroups
 func (m *Mock) DescribeSecurityGroupsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.SecurityGroupInfo, error) {
@@ -251,6 +273,8 @@ func (m *Mock) DescribeSecurityGroupsFiltered(
 
 // DescribeVPCEndpointsFiltered implements driver.FilteredDescriber. A filter that
 // endpoints do not have matches none, so it isn't refused.
+//
+//cloudemu:name DescribeVPCEndpoints
 func (m *Mock) DescribeVPCEndpointsFiltered(
 	ctx context.Context, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.VPCEndpoint, error) {
@@ -263,6 +287,8 @@ func (m *Mock) DescribeVPCEndpointsFiltered(
 }
 
 // DescribePrefixListsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribePrefixLists
 func (m *Mock) DescribePrefixListsFiltered(
 	ctx context.Context, region string, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.ServicePrefixList, error) {
@@ -279,6 +305,8 @@ func (m *Mock) DescribePrefixListsFiltered(
 }
 
 // DescribeVisiblePrefixListsFiltered implements driver.FilteredDescriber.
+//
+//cloudemu:name DescribeManagedPrefixLists
 func (m *Mock) DescribeVisiblePrefixListsFiltered(
 	ctx context.Context, region string, ids []string, filters []driver.DescribeFilter,
 ) ([]driver.PrefixList, error) {
@@ -669,6 +697,8 @@ func matchServicePrefixList(pl *driver.ServicePrefixList, f driver.DescribeFilte
 var _ driver.SecurityGroupRuleDescriber = (*Mock)(nil)
 
 // DescribeSecurityGroupRules implements driver.SecurityGroupRuleDescriber.
+//
+//cloudemu:name DescribeSecurityGroups
 func (m *Mock) DescribeSecurityGroupRules(
 	ctx context.Context, ruleIDs []string, filters []driver.DescribeFilter,
 ) ([]driver.SecurityGroupRuleInfo, error) {
