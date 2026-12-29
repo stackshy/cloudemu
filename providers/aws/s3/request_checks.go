@@ -10,18 +10,6 @@ const maxUploadPartNumber = 10000
 
 var _ driver.S3Requests = (*Mock)(nil)
 
-// CheckBucketName implements driver.S3Requests. CreateBucket itself takes any
-// name, so programs that use the Go API are free in their names.
-//
-//cloudemu:nointercept a check that belongs to the intercepted CreateBucket after it; no AWS operation
-func (*Mock) CheckBucketName(name string) error {
-	if !driver.ValidBucketName(name) {
-		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidBucketName", "The specified bucket is not valid.")
-	}
-
-	return nil
-}
-
 // CheckPartNumber implements driver.S3Requests.
 //
 //cloudemu:nointercept a check that belongs to the intercepted UploadPart after it; no AWS operation

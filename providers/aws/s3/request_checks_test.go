@@ -16,18 +16,6 @@ func assertReason(t *testing.T, err error, code cerrors.Code, reason string) {
 	}
 }
 
-func TestCheckBucketName(t *testing.T) {
-	m := newTestMock()
-
-	for _, name := range []string{"abc", "my-bucket.logs", "0a0"} {
-		requireNoError(t, m.CheckBucketName(name))
-	}
-
-	for _, name := range []string{"", "ab", "Upper", "a..b", "-ab", "ab-", "10.0.0.1", "a_b"} {
-		assertReason(t, m.CheckBucketName(name), cerrors.InvalidArgument, "InvalidBucketName")
-	}
-}
-
 func TestPartNumberLimits(t *testing.T) {
 	m, ctx := newTestMock(), context.Background()
 	requireNoError(t, m.CreateBucket(ctx, "bkt"))

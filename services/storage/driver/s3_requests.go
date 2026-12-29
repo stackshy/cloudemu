@@ -2,64 +2,13 @@ package driver
 
 import (
 	"context"
-	"net"
 	"time"
 )
-
-const (
-	minBucketNameLen = 3
-	maxBucketNameLen = 63
-)
-
-// ValidBucketName reports whether name satisfies S3's general-purpose bucket
-// naming rules: 3-63 chars; lowercase letters, digits, hyphens and dots only;
-// begins and ends with a letter or digit; no adjacent periods; not formatted as
-// an IP address. See
-// https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html
-func ValidBucketName(name string) bool {
-	if len(name) < minBucketNameLen || len(name) > maxBucketNameLen {
-		return false
-	}
-
-	if net.ParseIP(name) != nil {
-		return false
-	}
-
-	for i := 0; i < len(name); i++ {
-		if !validBucketNameChar(name, i) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validBucketNameChar reports whether name[i] is legal at its position: an
-// interior-only hyphen/dot (no leading/trailing, no adjacent periods) or a
-// lowercase alphanumeric.
-func validBucketNameChar(name string, i int) bool {
-	c := name[i]
-
-	if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
-		return true
-	}
-
-	if c != '-' && c != '.' {
-		return false
-	}
-
-	if i == 0 || i == len(name)-1 {
-		return false
-	}
-
-	return c != '.' || name[i-1] != '.'
-}
 
 // S3Requests is an OPTIONAL capability, discovered by type assertion: AWS S3
 // checks parts of a request before it reads the rest. The checks are no
 // operations of their own.
 type S3Requests interface {
-	CheckBucketName(name string) error
 	CheckPartNumber(partNumber int) error
 	// CheckParts refuses to complete a multipart upload without parts. S3 says so
 	// even when the upload doesn't exist.

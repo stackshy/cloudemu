@@ -333,11 +333,9 @@ const usEast1 = "us-east-1"
 const maxCreateBucketBody = 1 << 16
 
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	if h.requests != nil {
-		if err := h.requests.CheckBucketName(bucket); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if err := checkBucketName(bucket); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	cfg := parseCreateBucketConfiguration(r)
@@ -1428,69 +1426,6 @@ func etagHeaderMatches(header, etag string) bool {
 	header = strings.Trim(header, `"`)
 
 	return header == "*" || strings.EqualFold(header, etag)
-}
-
-// uploadPartCopy implements UploadPartCopy: PUT a part whose bytes are copied
-// from an existing object (optionally a byte range of it), returning a
-// <CopyPartResult> with the new part's ETag.
-func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	partNumber, ok := h.partNumber(w, r)
-	if !ok {
-		return
-	}
-
-	srcBucket, srcKey, srcVersionID := parseCopySource(r.Header.Get("X-Amz-Copy-Source"))
-	if srcBucket == "" || srcKey == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid copy source"))
-		return
-	}
-
-	if h.partCopier == nil {
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "copying a part is not supported"))
-		return
-	}
-
-	var cond driver.CopyObjectRequest
-
-	applyCopyConditions(&cond, r.Header)
-
-	res, err := h.partCopier.UploadPartCopy(r.Context(), &driver.UploadPartCopyRequest{
-		Bucket: bucket, Key: key, UploadID: uploadID, PartNumber: partNumber,
-		Src: driver.CopySource{Bucket: srcBucket, Key: srcKey}, SrcVersionID: srcVersionID,
-		SrcRange: r.Header.Get("X-Amz-Copy-Source-Range"),
-		IfMatch:  cond.IfMatch, IfNoneMatch: cond.IfNoneMatch,
-		IfModifiedSince: cond.IfModifiedSince, IfUnmodifiedSince: cond.IfUnmodifiedSince,
-	})
-	if err != nil {
-		writeCopyErr(w, err)
-		return
-	}
-
-	if res.SourceVersionID != "" {
-		w.Header().Set("X-Amz-Copy-Source-Version-Id", res.SourceVersionID)
-	}
-
-	wire.WriteXML(w, http.StatusOK, copyPartResult{
-		Xmlns: xmlns, ETag: fmt.Sprintf("%q", res.ETag), LastModified: res.SourceLastModified,
-	})
-}
-
-// partNumber reads the partNumber query parameter. One that is no number counts
-// as 0, which the driver refuses. It writes the error when it returns false.
-func (h *Handler) partNumber(w http.ResponseWriter, r *http.Request) (int, bool) {
-	n, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
-	if err != nil {
-		n = 0
-	}
-
-	if h.requests != nil {
-		if err = h.requests.CheckPartNumber(n); err != nil {
-			writeErr(w, err)
-			return 0, false
-		}
-	}
-
-	return n, true
 }
 
 func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) {

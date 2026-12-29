@@ -1,7 +1,6 @@
 package s3
 
 import (
-	driver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"net"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	driver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // opID names the S3 operation a request runs. classify picks it from the
@@ -208,7 +208,7 @@ func vhostBucket(host string) string {
 	}
 
 	m := vhostHost.FindStringSubmatch(strings.ToLower(host))
-	if len(m) < 2 || !driver.ValidBucketName(m[1]) {
+	if len(m) < 2 || !validBucketName(m[1]) {
 		return ""
 	}
 
