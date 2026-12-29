@@ -91,8 +91,8 @@ type plan struct {
 	Why string
 	// Code is false when no job of the root module has work.
 	Code bool
-	// Tests are the packages to test, Race the ones to race.
-	Tests, Race []string
+	// Tests are the packages to test.
+	Tests []string
 	// Legs are the Real-user legs, Terraform the legs of that job.
 	Legs, Terraform []string
 	// Clouds are the clouds whose code the server is built from changed.
@@ -121,7 +121,7 @@ func all(why string) plan {
 // base and at the head, contrib the contrib modules at both. A file it cannot
 // place runs everything.
 func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan {
-	hit := hits{tests: map[string]bool{}, race: map[string]bool{}, clouds: map[string]bool{}, contrib: map[string]bool{}}
+	hit := hits{tests: map[string]bool{}, clouds: map[string]bool{}, contrib: map[string]bool{}}
 
 	if p, ok := chooseByName(changes); ok {
 		return p
@@ -180,7 +180,6 @@ type hits struct {
 	code    bool
 	docker  bool
 	tests   map[string]bool
-	race    map[string]bool
 	clouds  map[string]bool
 	contrib map[string]bool
 }
@@ -218,10 +217,6 @@ func (h *hits) add(file string, graphs []*graph, contrib map[string][]*graph) st
 
 // reach adds what one graph builds from a file of the package dir.
 func (h *hits) reach(file, dir string, g *graph, contrib map[string][]*graph) {
-	if strings.HasSuffix(file, ".go") {
-		h.race[dir] = true
-	}
-
 	if ownTest(file) {
 		h.tests[dir] = true
 		h.testOnly(dir)
@@ -352,7 +347,7 @@ func (h *hits) addContrib(file, rest string, contrib map[string][]*graph) string
 
 // plan turns the hits into the jobs to run.
 func (h *hits) plan(graphs []*graph) plan {
-	p := plan{Code: h.code, Tests: h.selected(graphs[len(graphs)-1]), Race: slices.Sorted(maps.Keys(h.race))}
+	p := plan{Code: h.code, Tests: h.selected(graphs[len(graphs)-1])}
 
 	for _, c := range clouds() {
 		if h.clouds[c] {

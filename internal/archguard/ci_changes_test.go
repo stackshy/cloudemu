@@ -61,7 +61,7 @@ func TestGuardChangesClassifier(t *testing.T) {
 
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
-	for _, p := range append(checkClassifier(t, wf, classifyCases()), checkSelection(wf)...) {
+	for _, p := range append(checkClassifier(t, wf, classifyCases()), append(checkSelection(wf), checkMissed(wf)...)...) {
 		t.Error(p)
 	}
 }
@@ -115,6 +115,71 @@ func checkSelection(wf ciWorkflow) []string {
 	}
 
 	return out
+}
+
+const (
+	missedJob = "missed"
+	missedIf  = "${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/development' && " +
+		"(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}"
+)
+
+// checkMissed wants the job that names what the selection missed to look at
+// every other job, to read only, and to be needed by nobody, so that it can't
+// change a result.
+func checkMissed(wf ciWorkflow) []string {
+	j, ok := wf.Jobs[missedJob]
+	if !ok {
+		return []string{"no job names what the selection missed"}
+	}
+
+	var out []string
+
+	if j.If != missedIf {
+		out = append(out, fmt.Sprintf("the job %s must run on a red run of development, if: %s, got %q", missedJob, missedIf, j.If))
+	}
+
+	if want := map[string]string{"contents": "read", "actions": "read"}; !maps.Equal(j.Permissions, want) {
+		out = append(out, fmt.Sprintf("the job %s must have the permissions %v, got %v", missedJob, want, j.Permissions))
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		if id != missedJob && !slices.Contains(j.Needs, id) {
+			out = append(out, fmt.Sprintf("the job %s must need %s, or it does not see it red", missedJob, id))
+		}
+
+		if slices.Contains(wf.Jobs[id].Needs, missedJob) {
+			out = append(out, fmt.Sprintf("%s needs the job %s, which only reports", id, missedJob))
+		}
+	}
+
+	return out
+}
+
+// TestMissedCatches proves checkMissed on breaks of the workflow.
+func TestMissedCatches(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(repo(t).root, ciFile)
+
+	for name, tc := range map[string]struct {
+		job    string
+		mutate func(j *ciJob)
+		want   string
+	}{
+		"gone-blind":   {"Missed by the selection", func(j *ciJob) { j.Needs = j.Needs[1:] }, "must need"},
+		"may-write":    {"Missed by the selection", func(j *ciJob) { j.Permissions["actions"] = "write" }, "permissions"},
+		"never-runs":   {"Missed by the selection", func(j *ciJob) { j.If = "false" }, "red run of development"},
+		"gate-uses-it": {"Test", func(j *ciJob) { j.Needs = append(j.Needs, missedJob) }, "only reports"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wf := readCI(t, path)
+			editJob(&wf, tc.job, tc.mutate)
+
+			if p := checkMissed(wf); !strings.Contains(strings.Join(p, "\n"), tc.want) {
+				t.Fatalf("problems = %v, want one with %q", p, tc.want)
+			}
+		})
+	}
 }
 
 // TestSelectionCatches proves checkSelection on breaks of the workflow.
@@ -182,6 +247,12 @@ func checkClassifier(t *testing.T, wf ciWorkflow, cases []classifyCase) []string
 	}
 
 	dir, ids = gitRepo(t, map[string]string{"base.txt": "base"}, map[string]string{"docs/guide.md": "x"})
+	st.Env = map[string]string{"BASE_REF": "master"}
+	if got := classify(t, st, dir, "pull_request", ids[0], ids[1]); got["root"] != "true" || got["contrib_server"] != "true" {
+		out = append(out, fmt.Sprintf("a pull request to master with only a document gives %v, want everything", got))
+	}
+
+	st.Env = nil
 	if got := classify(t, st, dir, "push", ids[0], ids[1]); got["root"] != "true" || got["code"] != "true" {
 		out = append(out, fmt.Sprintf("a push gives %v, want root=true and code=true", got))
 	}
@@ -201,7 +272,7 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 			"github.event_name": event, "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
 		},
 		dir: dir,
-		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head},
+		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st)},
 	}.run(t)
 	if r.code != 0 {
 		t.Fatalf("the classifier fails: %s", r.output)
@@ -221,6 +292,16 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 	}
 
 	return got
+}
+
+// baseRef is the branch classify merges into: the BASE_REF a caller set, or
+// development in place of the expression of ci.yml.
+func baseRef(st ciStep) string {
+	if ref := st.Env["BASE_REF"]; ref != "" && !strings.Contains(ref, "{{") {
+		return ref
+	}
+
+	return "development"
 }
 
 // TestChangesClassifierCatches proves the classifier guard on breaks the

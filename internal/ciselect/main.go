@@ -2,6 +2,7 @@
 // to test and the legs of the other jobs that the change can break.
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
+//	go run ./internal/ciselect -missed <run>
 //
 // It works on the import graph go list reports, tests and embedded files
 // included, of both commits, so a deleted file or import counts too. In doubt
@@ -35,7 +36,7 @@ const (
 
 var (
 	errEmpty = errors.New("the change selects no test package: the selection is broken")
-	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>")
+	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, or -missed <run>")
 )
 
 func main() {
@@ -49,12 +50,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("ciselect", flag.ContinueOnError)
 	base := fs.String("base", "", "the commit the pull request starts from")
 	head := fs.String("head", "", "the head of the pull request, checked out here")
+	missed := fs.String("missed", "", "a red run of development: name what the merged pull requests had left out")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if *base == "" || *head == "" || fs.NArg() > 0 {
+	if fs.NArg() > 0 || (*missed == "") == (*base == "" || *head == "") {
 		return errUsage
 	}
 
@@ -63,7 +65,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 
-	p, total, err := planFor(ctx, strings.TrimSpace(root), *base, *head)
+	root = strings.TrimSpace(root)
+
+	if *missed != "" {
+		return reportMissed(ctx, out, root, *missed)
+	}
+
+	p, total, err := planFor(ctx, root, *base, *head)
 	if err != nil {
 		return err
 	}
@@ -106,18 +114,11 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 		return p, 0, nil
 	}
 
-	tmp, err := os.MkdirTemp("", "ciselect")
+	old, remove, err := checkout(ctx, root, start)
 	if err != nil {
 		return plan{}, 0, err
 	}
-	defer os.RemoveAll(tmp)
-
-	old := filepath.Join(tmp, "base")
-	if _, err = git(ctx, root, "worktree", "add", "--detach", old, start); err != nil {
-		return plan{}, 0, err
-	}
-
-	defer func() { _, _ = git(ctx, root, "worktree", "remove", "--force", old) }()
+	defer remove()
 
 	graphs, contrib, err := load(ctx, old, root)
 	if err != nil {
@@ -125,6 +126,28 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 	}
 
 	return choose(changes, graphs, contrib), len(graphs[1].tests), nil
+}
+
+// checkout puts a commit into a directory of its own.
+func checkout(ctx context.Context, root, commit string) (dir string, remove func(), err error) {
+	tmp, err := os.MkdirTemp("", "ciselect")
+	if err != nil {
+		return "", nil, err
+	}
+
+	dir = filepath.Join(tmp, "tree")
+	remove = func() {
+		_, _ = git(ctx, root, "worktree", "remove", "--force", dir)
+		_ = os.RemoveAll(tmp)
+	}
+
+	if _, err := git(ctx, root, "worktree", "add", "--detach", dir, commit); err != nil {
+		remove()
+
+		return "", nil, err
+	}
+
+	return dir, remove, nil
 }
 
 // load lists the root module and the contrib modules at the base and the head.

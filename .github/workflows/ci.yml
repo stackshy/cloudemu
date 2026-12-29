@@ -43,7 +43,9 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "120"
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces the running one. The event keeps a push from stopping
+  # the night run, which has the same ref.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   # A new title or description is an edit too: it waits instead of stopping the run.
   cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from != '' }}
 
@@ -97,6 +99,7 @@ jobs:
           fetch-depth: 0
       - id: classify
         env:
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -115,12 +118,13 @@ jobs:
           # change; the whole tree and a change across many directories need 8.
           few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
           race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          # A pull request to master is a release: everything runs.
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${BASE_REF:-}" = master ]; then
             case "${{ github.event_name }}" in
-              schedule|workflow_dispatch) race_shards "$many" ;;
+              pull_request|schedule|workflow_dispatch) race_shards "$many" ;;
               *) race_shards "$few" ;;
             esac
-            echo "non-PR event (${{ github.event_name }}) → run full pipeline"
+            echo "${{ github.event_name }} ${BASE_REF:-} → run full pipeline"
             # shellcheck disable=SC2086
             emit true true $mods; exit 0
           fi
@@ -1523,8 +1527,9 @@ jobs:
       # As in the Test job, serve starts only for guards and harness
       # self-tests. The load rows are the exception: on PRs they run here on a
       # serve the harness builds with -race, nightly in Real-user nightly.
-      - name: race (changed packages and a fast subset on PRs, full tree nightly)
+      - name: race (changed packages and a fast subset on PRs, full tree nightly and to master)
         env:
+          BASE_REF: ${{ github.base_ref }}
           CLOUDEMU_SERVE: guards
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CLOUDS: ${{ needs.changes.outputs.clouds }}
@@ -1539,9 +1544,9 @@ jobs:
               BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
               { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
           }
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${BASE_REF:-}" = master ]; then
             tree="$(go list ./... | mine)"
-            echo "nightly: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
+            echo "nightly or to master: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
             # shellcheck disable=SC2086 # word-splitting the package list is intended
             go test -race -count=1 -timeout 40m $tree
             exit 0
@@ -1885,3 +1890,38 @@ jobs:
         with:
           path: ~/.cache/golangci-lint
           key: ${{ steps.lintcache.outputs.cache-primary-key }}
+
+  # The full run on development went red: name the merged pull requests whose
+  # selection had left the red tests out. It reports only. No gate needs it, and
+  # the red jobs stay red.
+  missed:
+    name: Missed by the selection
+    runs-on: ubuntu-latest
+    needs:
+      [changes, build-vet, go-cache, release-builds, image, contrib-testcontainers, contrib-realengine,
+       contrib-dockerengine, contrib-server, terraform, contrib-terraform, test, test-gate, realuser,
+       realuser-image, realuser-gate, realuser-nightly, race, tidy, generate, compat,
+       structure, format, ratchets, lint]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/development' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    permissions:
+      contents: read
+      actions: read # the jobs of this run, their logs and the last green run
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the merges since the last green run
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-
+      - name: name what the selection missed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./internal/ciselect -missed "$GITHUB_RUN_ID"

@@ -36,6 +36,7 @@ type ciJob struct {
 	Defaults        any               `yaml:"defaults"`
 	Env             map[string]string `yaml:"env"`
 	Outputs         map[string]string `yaml:"outputs"`
+	Permissions     map[string]string `yaml:"permissions"`
 	Strategy        struct {
 		Matrix map[string]any `yaml:"matrix"`
 	} `yaml:"strategy"`
