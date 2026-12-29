@@ -238,7 +238,6 @@ func notFoundTable(project, datasetID, tableID string) error {
 	return cerrors.Newf(cerrors.NotFound, "Not found: Table %s:%s.%s", project, datasetID, tableID)
 }
 
-
 const (
 	fieldTypeInt64    = "INT64"
 	fieldTypeInteger  = "INTEGER"
