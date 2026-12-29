@@ -371,6 +371,13 @@ func TestCreateConnectorProfileRequiresRegisteredCustomConnector(t *testing.T) {
 	})
 	requireException(t, err, driver.ExValidation)
 
+	// A connector AWS provides under CustomConnector needs no registration:
+	// its label alone creates the profile.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "hubspot", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "HubSpot",
+	})
+	requireNoError(t, err)
+
 	// The registered label from withConnector still works, as does a
 	// built-in connector type with no label.
 	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
