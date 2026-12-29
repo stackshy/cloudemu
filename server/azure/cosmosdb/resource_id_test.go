@@ -35,7 +35,8 @@ func requireStatus(t *testing.T, err error, want int) {
 }
 
 // TestDataPlaneRejectsInvalidResourceIDs checks database and container create
-// on the data plane refuse ids containing /, \, ? or # or longer than 255.
+// on the data plane refuse ids containing /, \, ? or #, tab, CR or LF, ending
+// in a space, or longer than 255 characters.
 func TestDataPlaneRejectsInvalidResourceIDs(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{CosmosDB: cloudP.CosmosDB}))
@@ -52,7 +53,7 @@ func TestDataPlaneRejectsInvalidResourceIDs(t *testing.T) {
 	ctx := context.Background()
 	// The SDK writes ids into its JSON without escaping, so a backslash id is
 	// covered with raw requests below instead.
-	bad := []string{"a/b", "a?b", "a#b", strings.Repeat("x", 256)}
+	bad := []string{"a/b", "a?b", "a#b", "trail ", "a\tb", "a\rb", "a\nb", strings.Repeat("x", 256)}
 
 	for _, id := range bad {
 		_, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: id}, nil)
@@ -60,6 +61,10 @@ func TestDataPlaneRejectsInvalidResourceIDs(t *testing.T) {
 	}
 
 	_, err = client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: "appdb"}, nil)
+	require.NoError(t, err)
+
+	// An internal space is fine; only a trailing one is rejected.
+	_, err = client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: "my db"}, nil)
 	require.NoError(t, err)
 
 	db, err := client.NewDatabase("appdb")
