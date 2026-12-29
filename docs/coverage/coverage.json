@@ -3039,6 +3039,9 @@
         "name": "ListSynonymMaps"
       },
       {
+        "name": "PatchService"
+      },
+      {
         "name": "PutPrivateEndpointConnection"
       },
       {
@@ -3112,6 +3115,9 @@
           },
           {
             "name": "ListSharedPrivateLinks"
+          },
+          {
+            "name": "PatchService"
           },
           {
             "name": "PutPrivateEndpointConnection"

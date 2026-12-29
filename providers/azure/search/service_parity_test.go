@@ -55,9 +55,9 @@ func TestServiceIdentityAndDisableLocalAuth(t *testing.T) {
 	}
 
 	// PATCH must preserve disableLocalAuth and identity when omitted, and update both when provided.
-	patchedTags, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{Tags: map[string]string{"env": "prod"}})
+	patchedTags, err := m.PatchService(ctx, "rg1", "srch-id", driver.ServiceUpdate{Tags: map[string]string{"env": "prod"}})
 	if err != nil {
-		t.Fatalf("UpdateService tags: %v", err)
+		t.Fatalf("PatchService tags: %v", err)
 	}
 
 	if !patchedTags.DisableLocalAuth || patchedTags.Identity == nil ||
@@ -67,20 +67,30 @@ func TestServiceIdentityAndDisableLocalAuth(t *testing.T) {
 
 	enable := false
 
-	patchedAuth, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{DisableLocalAuth: &enable})
+	patchedAuth, err := m.PatchService(ctx, "rg1", "srch-id", driver.ServiceUpdate{DisableLocalAuth: &enable})
 	if err != nil {
-		t.Fatalf("UpdateService disableLocalAuth: %v", err)
+		t.Fatalf("PatchService disableLocalAuth: %v", err)
 	}
 
 	if patchedAuth.DisableLocalAuth {
 		t.Error("PATCH disableLocalAuth=false did not persist")
 	}
 
-	patchedID, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{
+	// Legacy UpdateService preserves disableLocalAuth and identity.
+	retagged, err := m.UpdateService(ctx, "rg1", "srch-id", 1, 1, map[string]string{"tier": "dev"})
+	if err != nil {
+		t.Fatalf("UpdateService: %v", err)
+	}
+
+	if retagged.Identity == nil || retagged.Identity.PrincipalID != created.Identity.PrincipalID {
+		t.Errorf("UpdateService dropped identity: %+v", retagged.Identity)
+	}
+
+	patchedID, err := m.PatchService(ctx, "rg1", "srch-id", driver.ServiceUpdate{
 		Identity: &azureidentity.Identity{Type: "None"},
 	})
 	if err != nil {
-		t.Fatalf("UpdateService identity: %v", err)
+		t.Fatalf("PatchService identity: %v", err)
 	}
 
 	if patchedID.Identity != nil {

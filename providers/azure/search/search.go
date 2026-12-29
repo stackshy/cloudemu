@@ -421,7 +421,22 @@ func deleteUnder[V any](store *memstore.Store[V], prefix string) {
 	}
 }
 
+// UpdateService updates replica count, partition count, and tags on a search
+// service. Callers that need to update disableLocalAuth or identity use
+// PatchService.
 func (m *Mock) UpdateService(
+	ctx context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string,
+) (*driver.Service, error) {
+	return m.PatchService(ctx, resourceGroup, name, driver.ServiceUpdate{
+		ReplicaCount:   replicas,
+		PartitionCount: partitions,
+		Tags:           tags,
+	})
+}
+
+// PatchService applies partial updates to a search service, preserving omitted
+// fields such as disableLocalAuth and identity.
+func (m *Mock) PatchService(
 	_ context.Context, resourceGroup, name string, upd driver.ServiceUpdate,
 ) (*driver.Service, error) {
 	if err := validateReplicasAndPartitions(upd.ReplicaCount, upd.PartitionCount); err != nil {

@@ -85,7 +85,8 @@ type SearchControl interface {
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
 	GetService(ctx context.Context, resourceGroup, name string) (*Service, error)
 	DeleteService(ctx context.Context, resourceGroup, name string) error
-	UpdateService(ctx context.Context, resourceGroup, name string, upd ServiceUpdate) (*Service, error)
+	UpdateService(ctx context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string) (*Service, error)
+	PatchService(ctx context.Context, resourceGroup, name string, upd ServiceUpdate) (*Service, error)
 	ListServicesByResourceGroup(ctx context.Context, resourceGroup string) ([]Service, error)
 	ListServices(ctx context.Context) ([]Service, error)
 

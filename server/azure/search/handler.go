@@ -206,7 +206,7 @@ func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp
 		upd.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
-	s, err := h.svc.UpdateService(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
+	s, err := h.svc.PatchService(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	writeRes(w, serviceJSON, s, err)
 }
 

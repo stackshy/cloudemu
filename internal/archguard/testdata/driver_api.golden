@@ -616,6 +616,7 @@ services/azuresearch/driver.SearchControl.ListQueryKeys(context.Context, string,
 services/azuresearch/driver.SearchControl.ListServices(context.Context) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListServicesByResourceGroup(context.Context, string) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListSharedPrivateLinks(context.Context, string, string) ([]SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.PatchService(context.Context, string, string, ServiceUpdate) (*Service, error)
 services/azuresearch/driver.SearchControl.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchControl.PutSharedPrivateLink(context.Context, string, string, string, string, string) (*SharedPrivateLink, error)
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
