@@ -1,6 +1,7 @@
 package aps
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -32,12 +33,14 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, rest []strin
 }
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	if err := h.aps.TagResource(r.Context(), resourceArn, tagsFromBody(raw)); err != nil {
+	if err := h.aps.TagResource(ctx, resourceArn, tagsFromBody(raw)); err != nil {
 		writeErr(w, err)
 
 		return

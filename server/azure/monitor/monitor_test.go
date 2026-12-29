@@ -17,7 +17,7 @@ import (
 // handlers (real-SDK round-trip is a follow-up).
 func TestMonitorAlertCRUD(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

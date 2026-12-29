@@ -47,11 +47,13 @@ func (h *Handler) describeWorkspaceConfiguration(w http.ResponseWriter, r *http.
 
 func (h *Handler) updateWorkspaceConfiguration(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	var req workspaceConfigurationRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	cfg, err := h.aps.UpdateWorkspaceConfiguration(r.Context(), &driver.UpdateWorkspaceConfigurationInput{
+	cfg, err := h.aps.UpdateWorkspaceConfiguration(ctx, &driver.UpdateWorkspaceConfigurationInput{
 		WorkspaceID:                   workspaceID,
 		RetentionPeriodInDays:         req.RetentionPeriodInDays,
 		OutOfOrderTimeWindowInSeconds: req.OutOfOrderTimeWindowInSeconds,

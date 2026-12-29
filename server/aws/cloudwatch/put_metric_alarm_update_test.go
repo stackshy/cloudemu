@@ -2,16 +2,17 @@ package cloudwatch_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cwprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	cwserver "github.com/stackshy/cloudemu/v2/server/aws/cloudwatch"
 )
@@ -23,13 +24,7 @@ func newCloudWatchClient(t *testing.T) *awscw.Client {
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awscw.NewFromConfig(cfg, func(o *awscw.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }
@@ -164,5 +159,34 @@ func TestSDKPutMetricAlarmUpdateIgnoresTags(t *testing.T) {
 	}
 	if _, ok := got["env"]; ok {
 		t.Fatalf("tag supplied on update must be ignored, but present: %v", got)
+	}
+}
+
+// TestSDKPutMetricAlarmWithoutPeriodIsCapped: an alarm that names no Period is
+// evaluated every minute, so the cap of a day holds for its EvaluationPeriods.
+func TestSDKPutMetricAlarmWithoutPeriodIsCapped(t *testing.T) {
+	client := newCloudWatchClient(t)
+
+	put := func(periods int32) error {
+		_, err := client.PutMetricAlarm(context.Background(), &awscw.PutMetricAlarmInput{
+			AlarmName:          aws.String("no-period"),
+			ComparisonOperator: cwtypes.ComparisonOperatorGreaterThanThreshold,
+			EvaluationPeriods:  aws.Int32(periods),
+			MetricName:         aws.String("m"),
+			Namespace:          aws.String("ns"),
+			Threshold:          aws.Float64(1),
+			Statistic:          cwtypes.StatisticAverage,
+		})
+
+		return err
+	}
+
+	var apiErr smithy.APIError
+	if err := put(1441); !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ValidationError" {
+		t.Errorf("1441 periods: error = %v, want ValidationError", err)
+	}
+
+	if err := put(1440); err != nil {
+		t.Errorf("1440 periods: %v", err)
 	}
 }

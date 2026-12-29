@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -44,7 +45,7 @@ func TestSDKSnapshotPatchAndAccess(t *testing.T) {
 	ctx := context.Background()
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 
-	dc, err := armcompute.NewDisksClient("sub-1", fakeCred{}, patchOpts(ts))
+	dc, err := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), patchOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

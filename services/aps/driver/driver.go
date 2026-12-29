@@ -56,8 +56,10 @@ type Workspace struct {
 	AlertManager *AlertManagerDefinition
 	Logging      *LoggingConfiguration
 
-	QueryLogging     *QueryLoggingConfiguration
+	// Configuration is nil until its first update: the workspace has the defaults,
+	// which DescribeWorkspaceConfiguration returns.
 	Configuration    *WorkspaceConfiguration
+	QueryLogging     *QueryLoggingConfiguration
 	Policy           *ResourcePolicy
 	AnomalyDetectors map[string]AnomalyDetector
 }
@@ -96,9 +98,11 @@ type LoggingConfiguration struct {
 	ModifiedAt  time.Time
 }
 
-// CreateWorkspaceInput is the input to CreateWorkspace.
+// CreateWorkspaceInput is the input to CreateWorkspace. AliasSet reports that the
+// request names an alias: an empty Alias is then an error and not "no alias".
 type CreateWorkspaceInput struct {
 	Alias       string
+	AliasSet    bool
 	KmsKeyArn   string
 	ClientToken string
 	Tags        map[string]string
@@ -119,6 +123,8 @@ type RuleGroupsNamespaceInput struct {
 // APS is the Amazon Managed Service for Prometheus control-plane surface:
 // workspaces and their child resources, managed collectors (scrapers), and
 // resource tags.
+//
+//cloudemu:primary
 type APS interface {
 	CreateWorkspace(ctx context.Context, in *CreateWorkspaceInput) (*Workspace, error)
 	DescribeWorkspace(ctx context.Context, workspaceID string) (*Workspace, error)

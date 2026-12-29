@@ -9,12 +9,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsiam "github.com/aws/aws-sdk-go-v2/service/iam"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 	smithy "github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -24,7 +24,7 @@ func loadTestConfig() (aws.Config, error) {
 	return awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion(testRegion),
 		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
+			sdkconfig.AWS("", "", "test", "test", "").Credentials,
 		),
 	)
 }
@@ -42,7 +42,7 @@ func newTrustServer(t *testing.T) (*httptest.Server, *awsiam.Client) {
 	cloud := cloudemu.NewAWS()
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
 		IAM:       cloud.IAM,
-		STS:       true,
+		STS:       cloud.STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	}))
@@ -116,7 +116,7 @@ func TestSDKAssumeRoleNonexistentRoleDenied(t *testing.T) {
 // IAM driver wired, AssumeRole still returns creds (init-creds behavior).
 func TestSDKAssumeRolePermissiveWithoutIAM(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})

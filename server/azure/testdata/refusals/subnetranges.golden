@@ -1,0 +1,43 @@
+== setup create the network
+201
+== create a subnet without a prefix
+400 application/json
+{"error":{"code":"InvalidParameter","message":"invalid address prefix \"\""}}
+== create a subnet with a bad prefix
+400 application/json
+{"error":{"code":"InvalidParameter","message":"invalid address prefix \"10.0.9\""}}
+== create a subnet outside the network
+400 application/json
+{"error":{"code":"NetcfgSubnetRangeOutsideVnet","message":"Subnet 'b' is not valid because its IP address range is outside the IP address range of the virtual network."}}
+== create a subnet larger than the network
+400 application/json
+{"error":{"code":"NetcfgSubnetRangeOutsideVnet","message":"Subnet 'b' is not valid because its IP address range is outside the IP address range of the virtual network."}}
+== create a subnet over another
+400 application/json
+{"error":{"code":"NetcfgSubnetRangesOverlap","message":"Subnet 'b' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network."}}
+== create a subnet with one bad prefix of two
+400 application/json
+{"error":{"code":"NetcfgSubnetRangesOverlap","message":"Subnet 'b' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network."}}
+== setup create a subnet in the second range
+201
+== move a subnet over another
+400 application/json
+{"error":{"code":"NetcfgSubnetRangesOverlap","message":"Subnet 'b' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network."}}
+== move a subnet out of the network
+400 application/json
+{"error":{"code":"NetcfgSubnetRangeOutsideVnet","message":"Subnet 'b' is not valid because its IP address range is outside the IP address range of the virtual network."}}
+== take the range of a subnet out of the network
+400 application/json
+{"error":{"code":"NetcfgSubnetRangeOutsideVnet","message":"Subnet 'b' is not valid because its IP address range is outside the IP address range of virtual network 'vn'."}}
+== add an inline subnet outside the network
+400 application/json
+{"error":{"code":"NetcfgSubnetRangeOutsideVnet","message":"Subnet 'c' is not valid because its IP address range is outside the IP address range of virtual network 'vn'."}}
+== add an inline subnet over another
+400 application/json
+{"error":{"code":"NetcfgSubnetRangesOverlap","message":"Subnet 'c' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network."}}
+== create a network with a bad range
+400 application/json
+{"error":{"code":"InvalidCIDRNotation","message":"The address prefix 10.0.0 in virtual network bad is not a valid CIDR notation."}}
+== create a network with host bits in its range
+400 application/json
+{"error":{"code":"InvalidCIDRNotation","message":"The address prefix 10.1.2.3/16 in virtual network bad is not valid. For the given prefix length, the address prefix should be 10.1.0.0/16."}}

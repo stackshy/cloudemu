@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
@@ -15,9 +16,9 @@ const validPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Pri
 	`"Action":["wafv2:CreateWebACL","wafv2:UpdateWebACL","wafv2:PutFirewallManagerRuleGroups"]}]}`
 
 func exceptionOf(err error) string {
-	var api *driver.APIError
+	var api *cerrors.Error
 	if errors.As(err, &api) {
-		return api.Exception
+		return api.Reason
 	}
 
 	return ""

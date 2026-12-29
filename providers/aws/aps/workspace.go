@@ -20,6 +20,14 @@ const maxWorkspaces = 25
 // for it (as it reads now, after any update) instead of provisioning a second
 // one; once that workspace is deleted the token creates afresh.
 func (m *Mock) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceInput) (*driver.Workspace, error) {
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
+	if in.AliasSet && in.Alias == "" {
+		return nil, validation("alias", "alias must have length greater than or equal to 1")
+	}
+
 	alias, err := cleanWorkspaceAlias(in.Alias)
 	if err != nil {
 		return nil, err
@@ -51,7 +59,6 @@ func (m *Mock) createWorkspace(in *driver.CreateWorkspaceInput, alias string, no
 		PrometheusEndpoint: m.prometheusEndpoint(id),
 		CreatedAt:          now,
 		Tags:               maps.Clone(in.Tags),
-		Configuration:      newWorkspaceConfiguration(now),
 	}
 
 	m.workspaces.Set(id, ws)
@@ -82,7 +89,11 @@ func (m *Mock) DescribeWorkspace(_ context.Context, workspaceID string) (*driver
 
 // UpdateWorkspaceAlias sets the trimmed workspace alias, leaving the computed
 // fields untouched. An empty alias removes it.
-func (m *Mock) UpdateWorkspaceAlias(_ context.Context, workspaceID, alias string) error {
+func (m *Mock) UpdateWorkspaceAlias(ctx context.Context, workspaceID, alias string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	alias, err := cleanWorkspaceAlias(alias)
 	if err != nil {
 		return err
@@ -97,7 +108,11 @@ func (m *Mock) UpdateWorkspaceAlias(_ context.Context, workspaceID, alias string
 
 // DeleteWorkspace removes a workspace and all of its child resources. Scrapers
 // that write to it are separate resources and stay.
-func (m *Mock) DeleteWorkspace(_ context.Context, workspaceID string) error {
+func (m *Mock) DeleteWorkspace(ctx context.Context, workspaceID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	if !m.workspaces.Delete(workspaceID) {
 		return workspaceNotFound(workspaceID)
 	}
@@ -110,6 +125,10 @@ func (m *Mock) DeleteWorkspace(_ context.Context, workspaceID string) error {
 func (m *Mock) ListWorkspaces(
 	_ context.Context, alias string, page driver.Page,
 ) (workspaces []driver.Workspace, nextToken string, err error) {
+	if err := checkPage(page); err != nil {
+		return nil, "", err
+	}
+
 	alias = strings.TrimSpace(alias)
 	stored := m.workspaces.SortedValues()
 	filtered := make([]driver.Workspace, 0, len(stored))

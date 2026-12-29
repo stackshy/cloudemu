@@ -8,18 +8,20 @@ import (
 )
 
 type createServerRequest struct {
-	Domain                  string               `json:"Domain"`
-	EndpointType            string               `json:"EndpointType"`
-	EndpointDetails         *endpointDetailsJSON `json:"EndpointDetails"`
-	HostKey                 string               `json:"HostKey"`
-	IdentityProviderType    string               `json:"IdentityProviderType"`
-	IdentityProviderDetails map[string]string    `json:"IdentityProviderDetails"`
-	LoggingRole             string               `json:"LoggingRole"`
-	Protocols               []string             `json:"Protocols"`
-	SecurityPolicyName      string               `json:"SecurityPolicyName"`
-	Certificate             string               `json:"Certificate"`
-	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails"`
-	Tags                    []tagJSON            `json:"Tags"`
+	Domain                        string               `json:"Domain"`
+	EndpointType                  string               `json:"EndpointType"`
+	EndpointDetails               *endpointDetailsJSON `json:"EndpointDetails"`
+	HostKey                       string               `json:"HostKey"`
+	IdentityProviderType          string               `json:"IdentityProviderType"`
+	IdentityProviderDetails       map[string]string    `json:"IdentityProviderDetails"`
+	LoggingRole                   string               `json:"LoggingRole"`
+	Protocols                     []string             `json:"Protocols"`
+	SecurityPolicyName            string               `json:"SecurityPolicyName"`
+	Certificate                   string               `json:"Certificate"`
+	PreAuthenticationLoginBanner  string               `json:"PreAuthenticationLoginBanner"`
+	PostAuthenticationLoginBanner string               `json:"PostAuthenticationLoginBanner"`
+	WorkflowDetails               *workflowDetailsJSON `json:"WorkflowDetails"`
+	Tags                          []tagJSON            `json:"Tags"`
 }
 
 type createServerResponse struct {
@@ -29,17 +31,19 @@ type createServerResponse struct {
 func (h *Handler) createServer(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *createServerRequest) (any, error) {
 		s := driver.Server{
-			Domain:                  req.Domain,
-			EndpointType:            req.EndpointType,
-			EndpointDetails:         endpointDetailsFromWire(req.EndpointDetails),
-			IdentityProviderType:    req.IdentityProviderType,
-			IdentityProviderDetails: req.IdentityProviderDetails,
-			LoggingRole:             req.LoggingRole,
-			Protocols:               req.Protocols,
-			SecurityPolicyName:      req.SecurityPolicyName,
-			Certificate:             req.Certificate,
-			WorkflowDetails:         workflowDetailsFromWire(req.WorkflowDetails),
-			Tags:                    tagsToMap(req.Tags),
+			Domain:                        req.Domain,
+			EndpointType:                  req.EndpointType,
+			EndpointDetails:               endpointDetailsFromWire(req.EndpointDetails),
+			IdentityProviderType:          req.IdentityProviderType,
+			IdentityProviderDetails:       req.IdentityProviderDetails,
+			LoggingRole:                   req.LoggingRole,
+			Protocols:                     req.Protocols,
+			SecurityPolicyName:            req.SecurityPolicyName,
+			Certificate:                   req.Certificate,
+			PreAuthenticationLoginBanner:  req.PreAuthenticationLoginBanner,
+			PostAuthenticationLoginBanner: req.PostAuthenticationLoginBanner,
+			WorkflowDetails:               workflowDetailsFromWire(req.WorkflowDetails),
+			Tags:                          tagsToMap(req.Tags),
 		}
 
 		id, err := h.transfer.CreateServer(ctx, s)
@@ -71,15 +75,17 @@ func (h *Handler) describeServer(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateServerRequest struct {
-	ServerID                string               `json:"ServerId"`
-	EndpointType            *string              `json:"EndpointType"`
-	EndpointDetails         *endpointDetailsJSON `json:"EndpointDetails"`
-	IdentityProviderDetails map[string]string    `json:"IdentityProviderDetails"`
-	LoggingRole             *string              `json:"LoggingRole"`
-	Protocols               []string             `json:"Protocols"`
-	SecurityPolicyName      *string              `json:"SecurityPolicyName"`
-	Certificate             *string              `json:"Certificate"`
-	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails"`
+	ServerID                      string               `json:"ServerId"`
+	EndpointType                  *string              `json:"EndpointType"`
+	EndpointDetails               *endpointDetailsJSON `json:"EndpointDetails"`
+	IdentityProviderDetails       map[string]string    `json:"IdentityProviderDetails"`
+	LoggingRole                   *string              `json:"LoggingRole"`
+	Protocols                     []string             `json:"Protocols"`
+	SecurityPolicyName            *string              `json:"SecurityPolicyName"`
+	Certificate                   *string              `json:"Certificate"`
+	PreAuthenticationLoginBanner  *string              `json:"PreAuthenticationLoginBanner"`
+	PostAuthenticationLoginBanner *string              `json:"PostAuthenticationLoginBanner"`
+	WorkflowDetails               *workflowDetailsJSON `json:"WorkflowDetails"`
 }
 
 type updateServerResponse struct {
@@ -89,14 +95,16 @@ type updateServerResponse struct {
 func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *updateServerRequest) (any, error) {
 		upd := driver.ServerUpdate{
-			EndpointType:            req.EndpointType,
-			EndpointDetails:         endpointDetailsFromWire(req.EndpointDetails),
-			IdentityProviderDetails: req.IdentityProviderDetails,
-			LoggingRole:             req.LoggingRole,
-			Protocols:               req.Protocols,
-			SecurityPolicyName:      req.SecurityPolicyName,
-			Certificate:             req.Certificate,
-			WorkflowDetails:         workflowDetailsFromWire(req.WorkflowDetails),
+			EndpointType:                  req.EndpointType,
+			EndpointDetails:               endpointDetailsFromWire(req.EndpointDetails),
+			IdentityProviderDetails:       req.IdentityProviderDetails,
+			LoggingRole:                   req.LoggingRole,
+			Protocols:                     req.Protocols,
+			SecurityPolicyName:            req.SecurityPolicyName,
+			Certificate:                   req.Certificate,
+			PreAuthenticationLoginBanner:  req.PreAuthenticationLoginBanner,
+			PostAuthenticationLoginBanner: req.PostAuthenticationLoginBanner,
+			WorkflowDetails:               workflowDetailsFromWire(req.WorkflowDetails),
 		}
 		if err := h.transfer.UpdateServer(ctx, req.ServerID, upd); err != nil {
 			return nil, err

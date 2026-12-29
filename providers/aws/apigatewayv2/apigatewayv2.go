@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
@@ -54,10 +55,10 @@ const (
 	defaultWebSocketTimeoutMillis = 29000
 )
 
-// apiData is one API plus its full tree, guarded by its own lock so a single
-// lock makes each control-plane op atomic and never exposes a half-written tree.
+// apiData is one API plus its full tree. It is never edited in place: each
+// control-plane write goes through editAPI, which edits a clone under the
+// store's lock, so an op is atomic and never exposes a half-written tree.
 type apiData struct {
-	mu           sync.RWMutex
 	api          driver.API
 	routes       map[string]*driver.Route
 	integrations map[string]*driver.Integration
@@ -136,6 +137,17 @@ func genID() string {
 }
 
 // getAPI returns the stored API data for id, or a NotFound error.
+// editAPI runs fn on a clone of the stored API under the store's lock and
+// stores the clone when fn succeeds.
+func (m *Mock) editAPI(ad *apiData, fn func(*apiData) error) error {
+	found, err := m.apis.Mutate(ad.api.APIID, func(p **apiData) error { return fn(*p) })
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "Invalid API identifier specified %s", ad.api.APIID)
+	}
+
+	return err
+}
+
 func (m *Mock) getAPI(id string) (*apiData, error) {
 	ad, ok := m.apis.Get(id)
 	if !ok {
@@ -213,9 +225,6 @@ func (m *Mock) GetAPI(_ context.Context, apiID string) (*driver.API, error) {
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	out := copyAPI(&ad.api)
 
 	return &out, nil
@@ -223,16 +232,24 @@ func (m *Mock) GetAPI(_ context.Context, apiID string) (*driver.API, error) {
 
 // GetAPIs lists one page of APIs, ordered by id.
 func (m *Mock) GetAPIs(_ context.Context, page *driver.PageInput) ([]driver.API, string, error) {
-	all := m.apis.All()
-	out := make([]driver.API, 0, len(all))
-
-	for _, ad := range all {
-		ad.mu.RLock()
-		out = append(out, copyAPI(&ad.api))
-		ad.mu.RUnlock()
+	size, token, err := pageInput(page)
+	if err != nil {
+		return nil, "", err
 	}
 
-	return pageOf(out, func(a, b driver.API) bool { return a.APIID < b.APIID }, page)
+	// APIs are keyed by id: a page starts after the last id of the previous one.
+	stored, next, err := pagination.StorePage(m.apis, "", token, size, nil)
+	if err != nil {
+		return nil, "", errBadNextToken()
+	}
+
+	out := make([]driver.API, 0, len(stored))
+
+	for _, ad := range stored {
+		out = append(out, copyAPI(&ad.api))
+	}
+
+	return out, next, nil
 }
 
 // UpdateAPI applies the non-nil fields of in to the stored API (PATCH). The
@@ -243,33 +260,38 @@ func (m *Mock) UpdateAPI(_ context.Context, apiID string, in *driver.UpdateAPIIn
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.API
 
-	a := ad.api
-	setString(&a.Name, in.Name)
-	setString(&a.Description, in.Description)
-	setString(&a.Version, in.Version)
-	setString(&a.RouteSelectionExpression, in.RouteSelectionExpression)
-	setString(&a.APIKeySelectionExpression, in.APIKeySelectionExpression)
-	setBool(&a.DisableExecuteAPIEndpoint, in.DisableExecuteAPIEndpoint)
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		a := ad.api
+		setString(&a.Name, in.Name)
+		setString(&a.Description, in.Description)
+		setString(&a.Version, in.Version)
+		setString(&a.RouteSelectionExpression, in.RouteSelectionExpression)
+		setString(&a.APIKeySelectionExpression, in.APIKeySelectionExpression)
+		setBool(&a.DisableExecuteAPIEndpoint, in.DisableExecuteAPIEndpoint)
 
-	if in.CorsConfiguration != nil {
-		a.CorsConfiguration = copyCors(in.CorsConfiguration)
-	}
+		if in.CorsConfiguration != nil {
+			a.CorsConfiguration = copyCors(in.CorsConfiguration)
+		}
 
-	if err := validateAPIFields(&a); err != nil {
-		return nil, err
-	}
+		if err := validateAPIFields(&a); err != nil {
+			return err
+		}
 
-	if err := m.updateQuickCreate(ad, in); err != nil {
-		return nil, err
-	}
+		if err := m.updateQuickCreate(ad, in); err != nil {
+			return err
+		}
 
-	ad.api = a
-	out := copyAPI(&a)
+		ad.api = a
+		out := copyAPI(&a)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteAPI removes an API and its whole tree.

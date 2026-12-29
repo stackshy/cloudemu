@@ -1,13 +1,15 @@
 package aps
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
@@ -18,10 +20,6 @@ const (
 
 // serviceCode is the APS service code on quota and throttling exceptions.
 const serviceCode = "aps"
-
-const fieldClientToken = "clientToken"
-
-var clientTokenPattern = regexp.MustCompile(`^[\x21-\x7e]{1,64}$`)
 
 // ValidationException reasons.
 const (
@@ -48,106 +46,63 @@ type validationField struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType string, body *errorBody) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(body)
+// errorTable holds the APS exceptions, by code and by name.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors()).With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: driver.ExValidation},
+	}})
 }
 
-func writeValidation(w http.ResponseWriter, status int, reason, msg string) {
-	writeError(w, status, driver.ExValidation, &errorBody{Message: msg, Reason: reason})
-}
-
-// statusForException returns the HTTP status for an APS exception name.
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExResourceNotFound:
-		return http.StatusNotFound
-	case driver.ExValidation:
-		return http.StatusBadRequest
-	case driver.ExConflict:
-		return http.StatusConflict
-	case driver.ExServiceQuotaExceeded:
-		return http.StatusPaymentRequired
-	case driver.ExAccessDenied:
-		return http.StatusForbidden
-	case driver.ExThrottling:
-		return http.StatusTooManyRequests
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
-// exceptionForCode maps a canonical cloudemu code to an APS exception name for
-// errors that did not carry an explicit driver.APIError tag, such as injected
-// faults.
-func exceptionForCode(err error) string {
-	switch cerrors.GetCode(err) {
-	case cerrors.NotFound:
-		return driver.ExResourceNotFound
-	case cerrors.AlreadyExists, cerrors.FailedPrecondition:
-		return driver.ExConflict
-	case cerrors.InvalidArgument:
-		return driver.ExValidation
-	case cerrors.PermissionDenied:
-		return driver.ExAccessDenied
-	case cerrors.Throttled:
-		return driver.ExThrottling
-	case cerrors.ResourceExhausted:
-		return driver.ExServiceQuotaExceeded
-	case cerrors.OK, cerrors.Internal, cerrors.Unimplemented, cerrors.Unavailable:
-		return driver.ExInternalServer
-	}
-
-	return driver.ExInternalServer
-}
-
-// writeErr maps a driver error to the precise APS exception. Tagged
-// driver.APIError values are honored first so the exact exception name and its
-// members are preserved; untagged errors fall back to the canonical-code
-// mapping.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) {
-		apiErr = &driver.APIError{Exception: exceptionForCode(err)}
-	}
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, bodyOf(e.Type, msg, err))
+}
 
-	body := &errorBody{
-		Message:      cerrors.Message(err),
-		ResourceID:   apiErr.ResourceID,
-		ResourceType: apiErr.ResourceType,
-	}
+// bodyOf fills the members the API model gives the exception errType.
+func bodyOf(errType, msg string, err error) *errorBody {
+	detail, _ := cerrors.DetailOf[driver.ErrorDetail](err)
+	body := &errorBody{Message: msg, ResourceID: detail.ResourceID, ResourceType: detail.ResourceType}
 
-	switch apiErr.Exception {
+	switch errType {
 	case driver.ExValidation:
 		body.Reason = reasonOther
-		if apiErr.Field != "" {
+
+		switch {
+		case cerrors.ReasonOf(err) == awsjson.ReasonMethodNotAllowed:
+			body.Reason = reasonUnknownOperation
+		case detail.Field != "":
 			body.Reason = reasonFieldValidation
-			body.FieldList = []validationField{{Name: apiErr.Field, Message: body.Message}}
+			body.FieldList = []validationField{{Name: detail.Field, Message: msg}}
 		}
 	case driver.ExServiceQuotaExceeded, driver.ExThrottling:
 		body.ServiceCode = serviceCode
-		body.QuotaCode = apiErr.QuotaCode
+		body.QuotaCode = detail.QuotaCode
 	}
 
-	writeError(w, statusForException(apiErr.Exception), apiErr.Exception, body)
+	return body
+}
+
+// writeValidation writes a ValidationException for a request that cannot be
+// decoded.
+func writeValidation(w http.ResponseWriter, body *errorBody) {
+	awsjson.WriteRESTError(w, errorTable().Reasons[driver.ExValidation], body.Message, body)
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExResourceNotFound, &errorBody{Message: "unsupported path: " + path})
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+path))
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeValidation(w, http.StatusMethodNotAllowed, reasonUnknownOperation, "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
-// decodeBody reads the request body into v, writing a ValidationException if it
-// is not JSON of that shape or its clientToken is malformed. An empty body leaves v as it is (e.g. a create with
-// no fields).
-func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+// decodeBody reads the request body into v and returns the context for the
+// driver call, which carries the clientToken the body holds. It writes a
+// ValidationException if the body is not JSON of that shape. An empty body
+// leaves v as it is (e.g. a create with no fields).
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) (context.Context, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	var (
@@ -159,7 +114,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 
 	err := json.NewDecoder(r.Body).Decode(&raw)
 	if errors.Is(err, io.EOF) {
-		return true
+		return r.Context(), true
 	}
 
 	if err == nil {
@@ -167,37 +122,16 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err != nil {
-		writeValidation(w, http.StatusBadRequest, reasonCannotParse, "invalid JSON: "+err.Error())
+		writeValidation(w, &errorBody{Message: "invalid JSON: " + err.Error(), Reason: reasonCannotParse})
 
-		return false
+		return nil, false
 	}
 
-	return token.ClientToken == nil || checkClientToken(w, *token.ClientToken)
-}
-
-// checkClientToken checks a client token that is present in a request, writing a
-// ValidationException if it is not 1-64 printable ASCII characters.
-func checkClientToken(w http.ResponseWriter, token string) bool {
-	if clientTokenPattern.MatchString(token) {
-		return true
+	if token.ClientToken == nil {
+		return r.Context(), true
 	}
 
-	writeErr(w, &driver.APIError{
-		Exception: driver.ExValidation,
-		Err:       cerrors.New(cerrors.InvalidArgument, "clientToken must be 1 to 64 characters long and match the pattern [!-~]+"),
-		Field:     fieldClientToken,
-	})
-
-	return false
-}
-
-// decodeBodyMap reads the request body into a map of raw fields.
-func decodeBodyMap(w http.ResponseWriter, r *http.Request) (map[string]json.RawMessage, bool) {
-	out := map[string]json.RawMessage{}
-
-	ok := decodeBody(w, r, &out)
-
-	return out, ok
+	return driver.WithClientToken(r.Context(), *token.ClientToken), true
 }
 
 // writeJSON writes a restJson1 success body.

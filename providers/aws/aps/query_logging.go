@@ -45,13 +45,17 @@ func checkDestinations(in []driver.QueryLoggingDestination) error {
 func (m *Mock) CreateQueryLoggingConfiguration(
 	ctx context.Context, in *driver.QueryLoggingConfigurationInput,
 ) (*driver.QueryLoggingConfiguration, error) {
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
 	if err := checkDestinations(in.Destinations); err != nil {
 		return nil, err
 	}
 
 	token := idempotency.Scoped(in.ClientToken, opQueryLogging, in.WorkspaceID)
 
-	return idempotency.Do(ctx, m.childTokens, token, m.now(), m.DescribeQueryLoggingConfiguration,
+	return idempotency.Do(ctx, m.rgTokens, token, m.now(), m.DescribeQueryLoggingConfiguration,
 		func() (*driver.QueryLoggingConfiguration, error) { return m.createQueryLogging(in) },
 		func(*driver.QueryLoggingConfiguration) string { return in.WorkspaceID })
 }
@@ -80,8 +84,12 @@ func (m *Mock) createQueryLogging(in *driver.QueryLoggingConfigurationInput) (*d
 // UpdateQueryLoggingConfiguration replaces the destinations of an existing
 // query-logging configuration.
 func (m *Mock) UpdateQueryLoggingConfiguration(
-	_ context.Context, in *driver.QueryLoggingConfigurationInput,
+	ctx context.Context, in *driver.QueryLoggingConfigurationInput,
 ) (*driver.QueryLoggingConfiguration, error) {
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
 	if err := checkDestinations(in.Destinations); err != nil {
 		return nil, err
 	}
@@ -122,7 +130,11 @@ func (m *Mock) DescribeQueryLoggingConfiguration(
 
 // DeleteQueryLoggingConfiguration removes the workspace's query-logging
 // configuration.
-func (m *Mock) DeleteQueryLoggingConfiguration(_ context.Context, workspaceID string) error {
+func (m *Mock) DeleteQueryLoggingConfiguration(ctx context.Context, workspaceID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.QueryLogging == nil {
 			return queryLoggingNotFound(workspaceID)
@@ -138,7 +150,7 @@ func (m *Mock) DeleteQueryLoggingConfiguration(_ context.Context, workspaceID st
 
 	// The token's id is the workspace, so drop it: a configuration created later
 	// by another request must not replay to this token.
-	m.childTokens.Forget(workspaceID)
+	m.rgTokens.Forget(workspaceID)
 
 	return nil
 }

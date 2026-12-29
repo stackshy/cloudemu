@@ -22,7 +22,9 @@ func (h *Handler) serveScraperLogging(w http.ResponseWriter, r *http.Request, sc
 
 func (h *Handler) updateScraperLogging(w http.ResponseWriter, r *http.Request, scraperID string) {
 	var req scraperLoggingRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -42,7 +44,7 @@ func (h *Handler) updateScraperLogging(w http.ResponseWriter, r *http.Request, s
 		in.LogGroupArn = logs.LogGroupArn
 	}
 
-	cfg, err := h.aps.UpdateScraperLoggingConfiguration(r.Context(), in)
+	cfg, err := h.aps.UpdateScraperLoggingConfiguration(ctx, in)
 	if err != nil {
 		writeErr(w, err)
 

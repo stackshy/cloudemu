@@ -287,9 +287,11 @@ func provisionedBlock(c *driver.Cluster) map[string]any {
 		block["brokerNodeGroupInfo"] = bngToWire(c.BrokerNodeGroupInfo)
 	}
 
-	// The provider stores the cluster's (defaulted) encryptionInfo in RawOptions;
-	// v2 reports it inside the provisioned block.
-	overlayRaw(block, c.RawOptions, "encryptionInfo", "encryptionInfo")
+	// The provider stores these blocks, encryptionInfo with its defaults, in
+	// RawOptions; v2 reports them inside the provisioned block.
+	for _, key := range []string{"encryptionInfo", "clientAuthentication", "openMonitoring", "loggingInfo"} {
+		overlayRaw(block, c.RawOptions, key, key)
+	}
 
 	addZookeeperConnect(block, c)
 

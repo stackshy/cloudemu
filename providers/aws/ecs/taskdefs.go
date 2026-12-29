@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -19,7 +18,7 @@ const sortDesc = "DESC"
 // the revision number (starting at 1).
 //
 //nolint:gocritic // in is passed by value to satisfy the driver.ECS interface; the copy is cheap for a mock.
-func (m *Mock) RegisterTaskDefinition(ctx context.Context, in driver.RegisterTaskDefinitionInput) (*driver.TaskDefinition, error) {
+func (m *Mock) RegisterTaskDefinition(_ context.Context, in driver.RegisterTaskDefinitionInput) (*driver.TaskDefinition, error) {
 	if in.Family == "" {
 		return nil, errors.New(errors.InvalidArgument, "family is required")
 	}
@@ -32,7 +31,7 @@ func (m *Mock) RegisterTaskDefinition(ctx context.Context, in driver.RegisterTas
 	defer m.regMu.Unlock()
 
 	revision := m.nextRevision(in.Family)
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	td := &driver.TaskDefinition{
 		ARN:                     m.arnIn(region, fmt.Sprintf("task-definition/%s:%d", in.Family, revision)),
 		Family:                  in.Family,
@@ -62,12 +61,12 @@ func (m *Mock) RegisterTaskDefinition(ctx context.Context, in driver.RegisterTas
 	// reference fields (Volumes, PlacementConstraints, InferenceAccelerators,
 	// EphemeralStorage, RuntimePlatform, ProxyConfiguration) would otherwise be
 	// held by reference, so a caller mutating its input after register could
-	// corrupt the store. cloneTaskDef deep-copies every such field.
-	stored := cloneTaskDef(td)
+	// corrupt the store. TaskDefinition.Clone deep-copies every such field.
+	stored := *td.Clone()
 	m.taskDefs.Set(fmt.Sprintf("%s:%d", in.Family, revision), &stored)
 	m.recordTags(stored.ARN, in.Tags)
 
-	out := cloneTaskDef(&stored)
+	out := *stored.Clone()
 
 	return &out, nil
 }
@@ -164,7 +163,7 @@ func (m *Mock) ListTaskDefinitions(
 			continue
 		}
 
-		out = append(out, cloneTaskDef(td))
+		out = append(out, *td.Clone())
 	}
 
 	desc := strings.EqualFold(sortOrder, sortDesc)
@@ -240,7 +239,7 @@ func (m *Mock) DescribeTaskDefinition(_ context.Context, id string) (*driver.Tas
 		return nil, apiErrf(errors.NotFound, excClient, "task definition %q not found", id)
 	}
 
-	out := cloneTaskDef(td)
+	out := *td.Clone()
 	out.Tags = m.liveTags(td.ARN, td.Tags)
 
 	return &out, nil
@@ -263,12 +262,12 @@ func (m *Mock) DeregisterTaskDefinition(_ context.Context, id string) (*driver.T
 	}
 
 	// Copy-on-write: mutate a clone and Set it back under its stored key.
-	updated := cloneTaskDef(td)
+	updated := *td.Clone()
 	updated.Status = statusInactive
 	updated.DeregisteredAt = m.now()
 	m.taskDefs.Set(fmt.Sprintf("%s:%d", updated.Family, updated.Revision), &updated)
 
-	out := cloneTaskDef(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }

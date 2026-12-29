@@ -17,46 +17,27 @@
 // management-group: anything that appears before /providers/Microsoft.Authorization
 // in the URL. The handler treats it as an opaque string.
 //
-// RoleDefinitions back through the shared iamdriver.IAM (each Azure role
-// definition is stored as a driver Role with AssumeRolePolicyDoc holding the
-// ARM properties JSON). RoleAssignments back through the Azure IAM mock's
-// RoleAssignment* methods (see Driver below): Azure's RoleAssignment shape
-// (principal + role + scope) does not map onto the AWS-shaped driver
-// interface, so those methods live on the concrete mock instead.
+// RoleDefinitions back through iamdriver.AzureRoleDefinitions, which owns the
+// built-in roles, the write rules and the times. RoleAssignments back through
+// iamdriver.AzureRoleAssignments.
 package iam
 
 import (
-	"context"
 	"net/http"
 	"strings"
-	"sync"
 
-	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-// Driver is what this handler needs from its backing IAM mock: the
-// AWS-shaped RoleDefinition surface (iamdriver.IAM, shared across all three
-// clouds) plus the Azure-specific RoleAssignment surface that has no
-// AWS-shaped equivalent. The only production implementation is
-// *azureiam.Mock (providers/azure/iam), which persists role assignments
-// alongside every other IAM state so they survive a snapshot/restore.
+// Driver is what this handler needs from its IAM backend: Azure role
+// definitions and role assignments. providers/azure/iam implements it.
 type Driver interface {
-	iamdriver.IAM
-
-	CreateRoleAssignment(ctx context.Context, cfg azureiam.RoleAssignmentConfig) (*azureiam.RoleAssignmentInfo, error)
-	GetRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
-	DeleteRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
-	ListRoleAssignments(ctx context.Context) ([]azureiam.RoleAssignmentInfo, error)
-	RoleAssignmentsForRoleDefinition(ctx context.Context, roleDefinitionGUID string) ([]azureiam.RoleAssignmentInfo, error)
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every role assignment scoped at or under
-// subscription/resourceGroup, backing the resource-group cascade delete. Deny
-// assignments are read-only system state and are not touched.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.iam.PurgeResourceGroup(ctx, subscription, resourceGroup)
+	iamdriver.AzureRoleDefinitions
+	iamdriver.AzureRoleAssignments
+	iamdriver.AzureDenyAssignments
 }
 
 const (
@@ -80,32 +61,20 @@ type Handler struct {
 	// through (SetRouter); nil skips the scope-existence check.
 	router http.Handler
 
-	// defMu serializes role definition writes so the roleName uniqueness check
-	// and the write are one step.
-	defMu sync.Mutex
-
-	iam             Driver
-	denyAssignments *denyAssignmentStore
-	builtins        map[string]roleDefinitionProperties
+	iam Driver
 }
 
 // New returns a handler backed by drv for both role definitions and role
-// assignments, with an empty deny-assignment store and the well-known
-// built-in role definitions seeded so RoleAssignments can reference them by
-// their fixed GUIDs.
+// assignments.
 func New(drv Driver) *Handler {
-	return &Handler{
-		iam:             drv,
-		denyAssignments: newDenyAssignmentStore(),
-		builtins:        builtInRoleDefinitions(),
-	}
+	return &Handler{iam: drv}
 }
 
-// Matches claims any path containing /providers/Microsoft.Authorization/
+// claims accepts any path containing /providers/Microsoft.Authorization/
 // followed by roleDefinitions or roleAssignments. Comparisons are
 // case-insensitive because Azure SDK URL templates sometimes lower-case the
 // resource type.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	lower := strings.ToLower(r.URL.Path)
 
 	idx := strings.Index(lower, providerSegment)
@@ -118,7 +87,23 @@ func (*Handler) Matches(r *http.Request) bool {
 	// Exact resource-type match: roleAssignmentSchedules, roleEligibility* and
 	// the like share a prefix but are different ARM resources this handler does
 	// not serve, so they fall through to the dispatcher's not-implemented reply.
-	return kind == roleDefinitionsSuffix || kind == roleAssignmentsSuffix || kind == denyAssignmentsSuffix
+	switch kind {
+	case roleDefinitionsSuffix, roleAssignmentsSuffix, denyAssignmentsSuffix, classicAdministratorsSuffix, permissionsSuffix:
+		return true
+	default:
+		return false
+	}
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.Authorization", h.claims,
+		roleDefinitionsSuffix,
+		roleAssignmentsSuffix,
+		denyAssignmentsSuffix,
+		classicAdministratorsSuffix,
+		permissionsSuffix,
+	)
 }
 
 // SetRouter installs the ARM router used to confirm that the resource a role
@@ -131,8 +116,7 @@ func (h *Handler) SetRouter(router http.Handler) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scope, kind, id, ok := parseAuthPath(r.URL.Path)
 	if !ok {
-		writeARMError(w, http.StatusBadRequest, "InvalidPath",
-			"malformed Microsoft.Authorization path")
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed Microsoft.Authorization path"))
 		return
 	}
 
@@ -142,10 +126,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case roleAssignmentsSuffix:
 		h.serveRoleAssignments(w, r, scope, id)
 	case denyAssignmentsSuffix:
-		h.serveDenyAssignments(w, r, scope, id)
+		h.serveDenyAssignments(w, r, id)
+	case classicAdministratorsSuffix:
+		serveClassicAdministrators(w, r, id)
+	case permissionsSuffix:
+		servePermissions(w, r, id)
 	default:
-		writeARMError(w, http.StatusNotFound, "ResourceNotFound",
-			"unknown Microsoft.Authorization resource: "+kind)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown Microsoft.Authorization resource: "+kind))
 	}
 }
 
@@ -180,18 +167,9 @@ func parseAuthPath(urlPath string) (scope, kind, id string, ok bool) {
 }
 
 // normalizeScope canonicalizes the chunk of an ARM URL that precedes the
-// /providers/Microsoft.Authorization/ segment. Trailing slashes are trimmed,
-// a leading slash is added so callers always see a path-rooted scope, and
-// the empty path becomes "/" (subscription-less root for tenant-scoped ops).
+// /providers/Microsoft.Authorization/ segment: exactly one leading slash, so a
+// scope reads "/subscriptions/..." even when a client sends
+// "//subscriptions/..." (azurerm does); the empty path becomes "/".
 func normalizeScope(raw string) string {
-	trimmed := strings.TrimRight(raw, "/")
-	if trimmed == "" {
-		return "/"
-	}
-
-	if !strings.HasPrefix(trimmed, "/") {
-		return "/" + trimmed
-	}
-
-	return trimmed
+	return iamdriver.CanonicalScope(raw)
 }

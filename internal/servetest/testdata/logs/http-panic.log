@@ -1,0 +1,3 @@
+2026/12/25 10:00:00 http: panic serving 127.0.0.1:50123: runtime error: invalid memory address or nil pointer dereference
+goroutine 88 [running]:
+net/http.(*conn).serve.func1()

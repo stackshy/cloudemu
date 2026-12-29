@@ -47,10 +47,12 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		DigitalTwins:       p.DigitalTwins,
 		ManagedGrafana:     p.ManagedGrafana,
 		AppInsights:        p.AppInsights,
+		Insights:           p.Insights,
 		ManagementLocks:    p.ManagementLocks,
 		ARMDeployments:     p.ARMDeployments,
 		ScopeTags:          p.ScopeTags,
-		HandlerState:       p.HandlerState,
+		PredefinedTags:     p.PredefinedTags,
+		RPRegistration:     p.RPRegistration,
 		DevCenter:          p.DevCenter,
 		Purview:            p.Purview,
 		ChaosStudio:        p.ChaosStudio,
@@ -80,6 +82,9 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		FrontDoor:          p.FrontDoor,
 		PrivateDNS:         p.PrivateDNS,
 		EventGrid:          p.EventGrid,
+		EventHub:           p.EventHub,
+		Synapse:            p.Synapse,
+		Kusto:              p.Kusto,
 		LogAnalytics:       p.LogAnalytics,
 		Cache:              p.Cache,
 
@@ -108,11 +113,16 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		// server has no shared cluster by default.
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
+		Subscriptions:     p.Subscriptions,
 		ResourceGroups:    p.ResourceGroups,
+		Operations:        p.Operations,
 		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
+		CostManagement:    p.CostManagement,
 		SubscriptionID:    p.SubscriptionID,
 		EnforceAuth:       p.EnforceAuth,
+		Clock:             p.Clock,
+		Tokens:            p.IAM,
 	}
 }
 

@@ -12,9 +12,18 @@
 package aps
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"math"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
@@ -50,30 +59,30 @@ type Mock struct {
 	// createMu makes the count-then-insert of a quota-limited create atomic.
 	createMu sync.Mutex
 
-	// workspaceTokens dedups CreateWorkspace's clientToken (a retry would
-	// otherwise mint a second workspace); rgTokens dedups
-	// CreateRuleGroupsNamespace's, scoped to workspace+name (a retry would
-	// otherwise hit a spurious name conflict). childTokens does the same for the
-	// other creates under a workspace, scoped by operation and workspace, and
-	// scraperTokens for CreateScraper. The API reference documents no token
-	// lifetime, so all use idempotency.DefaultTTL.
+	// workspaceTokens dedups the clientToken of CreateWorkspace and CreateScraper
+	// (a retry would otherwise mint a second resource); rgTokens dedups the
+	// creates under a workspace, scoped by operation or name and workspace (a
+	// retry would otherwise hit a spurious conflict). The API reference documents
+	// no token lifetime, so both use idempotency.DefaultTTL.
 	workspaceTokens *idempotency.Store
 	rgTokens        *idempotency.Store
-	childTokens     *idempotency.Store
-	scraperTokens   *idempotency.Store
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new APS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		workspaces:      memstore.New[driver.Workspace](),
-		scrapers:        memstore.New[driver.Scraper](),
+		writes:          writes,
+		workspaces:      memstore.New[driver.Workspace](counted),
+		scrapers:        memstore.New[driver.Scraper](counted),
 		workspaceTokens: idempotency.New(idempotency.DefaultTTL),
 		rgTokens:        idempotency.New(idempotency.DefaultTTL),
-		childTokens:     idempotency.New(idempotency.DefaultTTL),
-		scraperTokens:   idempotency.New(idempotency.DefaultTTL),
 		opts:            opts,
 	}
 }
@@ -209,4 +218,175 @@ func decodeToken(token string) int {
 	}
 
 	return n
+}
+
+// Field limits from the APS service model.
+const (
+	maxAliasLen         = 100
+	maxNamespaceNameLen = 128
+	maxPageSize         = 1000
+)
+
+var (
+	clientTokenPattern  = regexp.MustCompile(`^[\x21-\x7e]{1,64}$`)
+	alphanumericPattern = regexp.MustCompile(`[0-9A-Za-z]`)
+	namePattern         = regexp.MustCompile(`^[0-9A-Za-z][-.0-9A-Z_a-z]*$`)
+	labelNamePattern    = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+	metricNamePattern   = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*$`)
+	logGroupArnPattern  = regexp.MustCompile(`^arn:aws[a-z0-9-]*:logs:[a-z0-9-]+:\d{12}:log-group:[A-Za-z0-9.\-_#/]{1,512}:\*$`)
+)
+
+// metricNameLabel is the reserved label holding a series' metric name.
+const metricNameLabel = "__name__"
+
+// cleanWorkspaceAlias checks a workspace alias and trims the blank space around
+// it. An empty alias means none.
+func cleanWorkspaceAlias(alias string) (string, error) {
+	if utf8.RuneCountInString(alias) > maxAliasLen {
+		return "", validation("alias", "alias must have length less than or equal to %d", maxAliasLen)
+	}
+
+	return strings.TrimSpace(alias), nil
+}
+
+// checkNamespaceName checks a rule-groups namespace name: 1-128 characters on
+// one line, at least one of them alphanumeric.
+func checkNamespaceName(name string) error {
+	switch {
+	case name == "":
+		return validation("name", "name is required")
+	case utf8.RuneCountInString(name) > maxNamespaceNameLen:
+		return validation("name", "name must have length less than or equal to %d", maxNamespaceNameLen)
+	case strings.ContainsAny(name, "\r\n") || !alphanumericPattern.MatchString(name):
+		return validation("name", "name %q must contain an alphanumeric character and no line breaks", name)
+	default:
+		return nil
+	}
+}
+
+// checkAlias checks an optional scraper or anomaly detector alias.
+func checkAlias(alias string, maxLen int) error {
+	if len(alias) > maxLen {
+		return validation("alias", "alias must have length less than or equal to %d", maxLen)
+	}
+
+	if !namePattern.MatchString(alias) {
+		return validation("alias", "alias %q must satisfy the pattern [0-9A-Za-z][-.0-9A-Z_a-z]*", alias)
+	}
+
+	return nil
+}
+
+// checkLogGroupArn checks a CloudWatch Logs log group ARN, which APS requires to
+// end in ":*".
+func checkLogGroupArn(arn string) error {
+	if !logGroupArnPattern.MatchString(arn) {
+		return validation("logGroupArn", "logGroupArn %q is not a CloudWatch Logs log group ARN ending in \":*\"", arn)
+	}
+
+	return nil
+}
+
+func isLabelName(s string) bool {
+	return labelNamePattern.MatchString(s)
+}
+
+// checkClientToken checks the client token of a request, 1 to 64 printable ASCII
+// characters: inputToken is the one in its input, which is empty when it has
+// none, and ctx may carry one on any operation.
+func checkClientToken(ctx context.Context, inputToken string) error {
+	sent, ok := driver.ClientTokenFrom(ctx)
+	if (ok && !clientTokenPattern.MatchString(sent)) || (inputToken != "" && !clientTokenPattern.MatchString(inputToken)) {
+		return validation("clientToken", "clientToken must be 1 to 64 characters long and match the pattern [!-~]+")
+	}
+
+	return nil
+}
+
+// checkPage checks the page size of a list operation. Zero means the default.
+func checkPage(page driver.Page) error {
+	if page.MaxResults < 0 || page.MaxResults > maxPageSize {
+		return validation("maxResults", "maxResults must be between 1 and %d", maxPageSize)
+	}
+
+	return nil
+}
+
+// maxDefinitionBytes is the (non-adjustable) size limit of a rule-groups
+// namespace or alert-manager definition file. The same limit is applied to a
+// scrape configuration, for which AWS documents none.
+const maxDefinitionBytes = 1_000_000
+
+// decodeDefinition decodes the base64 blob a caller sent for a required YAML
+// definition.
+func decodeDefinition(field, data string) ([]byte, error) {
+	if data == "" {
+		return nil, validation(field, "%s is required", field)
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return nil, validation(field, "%s is not valid base64: %v", field, err)
+	}
+
+	if len(raw) > maxDefinitionBytes {
+		return nil, validation(field, "%s must not be larger than %d bytes", field, maxDefinitionBytes)
+	}
+
+	return raw, nil
+}
+
+// decodeStrictYAML decodes one YAML document into out, rejecting unknown and
+// duplicate keys.
+func decodeStrictYAML(raw []byte, out any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+
+	return dec.Decode(out)
+}
+
+// promDurationPattern is the Prometheus duration syntax, e.g. 1h30m. The units
+// are optional but ordered.
+var promDurationPattern = regexp.MustCompile(
+	`^(?:(\d+)y)?(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?:(\d+)ms)?$`)
+
+// promDurationUnits returns the unit of each promDurationPattern group.
+func promDurationUnits() []time.Duration {
+	const (
+		day  = 24 * time.Hour
+		week = 7 * day
+		year = 365 * day
+	)
+
+	return []time.Duration{year, week, day, time.Hour, time.Minute, time.Second, time.Millisecond}
+}
+
+// parsePromDuration parses a Prometheus duration. It reports false for a
+// malformed or overflowing one.
+func parsePromDuration(s string) (time.Duration, bool) {
+	if s == "0" {
+		return 0, true
+	}
+
+	groups := promDurationPattern.FindStringSubmatch(s)
+	if s == "" || groups == nil {
+		return 0, false
+	}
+
+	var total time.Duration
+
+	for i, unit := range promDurationUnits() {
+		if groups[i+1] == "" {
+			continue
+		}
+
+		n, err := strconv.ParseInt(groups[i+1], 10, 64)
+		if err != nil || n > (math.MaxInt64-int64(total))/int64(unit) {
+			return 0, false
+		}
+
+		total += time.Duration(n) * unit
+	}
+
+	return total, true
 }

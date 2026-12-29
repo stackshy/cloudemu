@@ -167,8 +167,8 @@ func TestSameNamesInTwoProjectsStayIsolated(t *testing.T) {
 	}
 
 	it := c.nets.List(ctx, &computepb.ListNetworksRequest{Project: projB})
-	if n := countNetworks(t, it); n != 1 {
-		t.Errorf("%s networks.list = %d items, want 1", projB, n)
+	if n := countNetworks(t, it); n != 2 {
+		t.Errorf("%s networks.list = %d items, want its own and default", projB, n)
 	}
 
 	op, err := c.insts.Delete(ctx, &computepb.DeleteInstanceRequest{Project: projB, Zone: zoneInRegion, Instance: "w2-vm"})

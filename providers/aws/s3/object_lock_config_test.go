@@ -7,6 +7,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -181,7 +183,7 @@ func TestObjectLockConfigurationCreatedWithHeaderAndSnapshot(t *testing.T) {
 	requireNoError(t, m.PutObjectLockConfiguration(ctx, "b",
 		driver.ObjectLockConfiguration{DefaultMode: driver.ObjectLockGovernance, DefaultDays: 5}))
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored, _ := newLockMock()

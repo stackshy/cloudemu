@@ -1,32 +1,25 @@
 package aps
 
 import (
+	"encoding/json"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	// An absent alias means none, but an empty one breaks the 1-100 length
-	// constraint. Only the wire format can tell the two apart.
-	if v, present := raw["alias"]; present && string(v) == `""` {
-		writeErr(w, &driver.APIError{
-			Exception: driver.ExValidation,
-			Err:       cerrors.New(cerrors.InvalidArgument, "alias must have length greater than or equal to 1"),
-			Field:     "alias",
-		})
+	alias, aliasSet := raw["alias"]
 
-		return
-	}
-
-	ws, err := h.aps.CreateWorkspace(r.Context(), &driver.CreateWorkspaceInput{
+	ws, err := h.aps.CreateWorkspace(ctx, &driver.CreateWorkspaceInput{
 		Alias:       stringField(raw, "alias"),
+		AliasSet:    aliasSet && string(alias) != "null",
 		KmsKeyArn:   stringField(raw, "kmsKeyArn"),
 		ClientToken: stringField(raw, "clientToken"),
 		Tags:        tagsFromBody(raw),
@@ -61,7 +54,7 @@ func (h *Handler) describeWorkspace(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"workspace": workspaceToWire(ws)})
+	writeJSON(w, http.StatusOK, map[string]any{fieldWorkspace: workspaceToWire(ws)})
 }
 
 func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id string) {
@@ -77,7 +70,7 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id str
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	page, ok := pageParam(w, q)
+	page, ok := decodePage(w, q)
 	if !ok {
 		return
 	}
@@ -110,12 +103,14 @@ func (h *Handler) serveAlias(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	if err := h.aps.UpdateWorkspaceAlias(r.Context(), id, stringField(raw, "alias")); err != nil {
+	if err := h.aps.UpdateWorkspaceAlias(ctx, id, stringField(raw, "alias")); err != nil {
 		writeErr(w, err)
 
 		return

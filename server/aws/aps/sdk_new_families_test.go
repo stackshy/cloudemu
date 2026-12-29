@@ -155,8 +155,10 @@ func TestSDKDefinitionErrors(t *testing.T) {
 		wantCode(t, err, driver.ExValidation, http.StatusBadRequest)
 	}
 
-	_, err = c.ListWorkspaces(ctx, &awsamp.ListWorkspacesInput{MaxResults: aws.Int32(1001)})
-	wantCode(t, err, driver.ExValidation, http.StatusBadRequest)
+	for _, size := range []int32{0, -1, 1001} {
+		_, err = c.ListWorkspaces(ctx, &awsamp.ListWorkspacesInput{MaxResults: aws.Int32(size)})
+		wantCode(t, err, driver.ExValidation, http.StatusBadRequest)
+	}
 }
 
 func TestSDKQueryLogging(t *testing.T) {

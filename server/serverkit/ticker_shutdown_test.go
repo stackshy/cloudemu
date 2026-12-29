@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // TestTickerStopsBeforeFinalSave checks shutdown order. A tick that changes
@@ -33,12 +33,12 @@ func TestTickerStopsBeforeFinalSave(t *testing.T) {
 		Out:             io.Discard,
 	})
 
-	storage := app.targets["aws"].Storage
+	storage := app.backend("aws").Seed.Storage
 
 	var ticks atomic.Int64
 
 	app.ticker.add(time.Millisecond, func() []config.Tickable {
-		return []config.Tickable{tickFunc(func(time.Time) bool {
+		return []config.Tickable{tickFunc(func(context.Context, time.Time) bool {
 			n := ticks.Add(1)
 
 			return storage.CreateBucket(context.Background(), fmt.Sprintf("tick-%d", n)) == nil
@@ -70,10 +70,12 @@ func TestTickerStopsBeforeFinalSave(t *testing.T) {
 		t.Fatalf("ticked after shutdown: %d -> %d", frozen, got)
 	}
 
-	raw, err := os.ReadFile(stateFile)
+	saved, err := persisttest.ReadState(stateFile)
 	if err != nil {
 		t.Fatalf("read state: %v", err)
 	}
+
+	raw := saved.Providers["aws@us-east-1"]["s3"]
 
 	buckets, err := storage.ListBuckets(context.Background())
 	if err != nil {

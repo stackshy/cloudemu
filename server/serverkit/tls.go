@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,11 +12,19 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"os"
 	"time"
 )
 
-// certSerialBits is the bit length of the self-signed certificate serial number.
-const certSerialBits = 128
+const (
+	// certSerialBits is the bit length of the self-signed certificate serial number.
+	certSerialBits = 128
+	// certFileMode is the permission of the written Azure certificate; the
+	// tools that read it run as the same user, like for the admin token.
+	certFileMode = 0o600
+	// pemCertificate is the PEM block type of a certificate.
+	pemCertificate = "CERTIFICATE"
+)
 
 // tlsConfig returns the TLS config for the Azure HTTPS endpoint. If the user
 // supplied a cert/key pair we load it; otherwise we mint a self-signed cert in
@@ -95,7 +104,7 @@ func selfSignedCert(hosts []string) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: pemCertificate, Bytes: der})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
@@ -104,4 +113,19 @@ func selfSignedCert(hosts []string) (tls.Certificate, error) {
 	}
 
 	return cert, nil
+}
+
+// writeCertFile writes a certificate chain (DER) as PEM to path, so local
+// tools (the cloudemu snapshot, net and cost commands, or an SDK's CA bundle)
+// can trust the Azure listener's certificate, self-signed or not.
+func writeCertFile(path string, chain [][]byte) error {
+	var buf bytes.Buffer
+
+	for _, der := range chain {
+		if err := pem.Encode(&buf, &pem.Block{Type: pemCertificate, Bytes: der}); err != nil {
+			return err
+		}
+	}
+
+	return os.WriteFile(path, buf.Bytes(), certFileMode)
 }

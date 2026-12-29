@@ -84,6 +84,11 @@ func TestSDKTagRestrictionsAndSystemKeyspace(t *testing.T) {
 		t.Fatalf("TagResource 61 tags: got %v, want ValidationException", err)
 	}
 
+	_, err = client.UntagResource(ctx, &awskeyspaces.UntagResourceInput{ResourceArn: out.ResourceArn, Tags: many})
+	if !errors.As(err, &ve) || ve.ErrorMessage() != "tags must contain at most 60 items" {
+		t.Fatalf("UntagResource 61 tags: got %v, want ValidationException", err)
+	}
+
 	_, err = client.CreateKeyspace(ctx, &awskeyspaces.CreateKeyspaceInput{KeyspaceName: aws.String("app2"), Tags: many})
 	if !errors.As(err, &ve) {
 		t.Fatalf("CreateKeyspace 61 tags: got %v, want ValidationException", err)

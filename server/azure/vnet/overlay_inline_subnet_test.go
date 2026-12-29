@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -34,7 +35,7 @@ func TestSDKInlineSubnetUnmodeledFieldRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestSDKInlineSubnetUnmodeledFieldRoundTrips(t *testing.T) {
 
 	// A STANDALONE subnet PUT must still echo the same unmodeled field: the
 	// pre-existing map/scalar overlay path, which this change must not regress.
-	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

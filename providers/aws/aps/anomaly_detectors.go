@@ -52,6 +52,10 @@ func (m *Mock) viewDetector(d *driver.AnomalyDetector) *driver.AnomalyDetector {
 // CreateAnomalyDetector creates an anomaly detector under a workspace, directly
 // in the ACTIVE state. A repeated ClientToken returns the detector it created.
 func (m *Mock) CreateAnomalyDetector(ctx context.Context, in *driver.CreateAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
 	if err := checkAlias(in.Alias, maxDetectorAliasLen); err != nil {
 		return nil, err
 	}
@@ -62,7 +66,7 @@ func (m *Mock) CreateAnomalyDetector(ctx context.Context, in *driver.CreateAnoma
 
 	token := idempotency.Scoped(in.ClientToken, opAnomalyDetector, in.WorkspaceID)
 
-	return idempotency.Do(ctx, m.childTokens, token, m.now(),
+	return idempotency.Do(ctx, m.rgTokens, token, m.now(),
 		func(ctx context.Context, id string) (*driver.AnomalyDetector, error) {
 			return m.DescribeAnomalyDetector(ctx, in.WorkspaceID, id)
 		},
@@ -104,7 +108,11 @@ func (m *Mock) createDetector(in *driver.CreateAnomalyDetectorInput) (*driver.An
 // arn, createdAt and tags stay. AWS documents that it also creates a missing
 // detector, but not what alias (a required member it does not accept) that
 // detector would have, so an unknown id is a ResourceNotFoundException here.
-func (m *Mock) PutAnomalyDetector(_ context.Context, in *driver.PutAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
+func (m *Mock) PutAnomalyDetector(ctx context.Context, in *driver.PutAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	if err := checkDetectorSettings(&in.AnomalyDetectorSettings); err != nil {
 		return nil, err
 	}
@@ -164,7 +172,11 @@ func (m *Mock) DescribeAnomalyDetector(_ context.Context, workspaceID, detectorI
 }
 
 // DeleteAnomalyDetector removes an anomaly detector from a workspace.
-func (m *Mock) DeleteAnomalyDetector(_ context.Context, workspaceID, detectorID string) error {
+func (m *Mock) DeleteAnomalyDetector(ctx context.Context, workspaceID, detectorID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if _, ok := w.AnomalyDetectors[detectorID]; !ok {
 			return detectorNotFound(workspaceID, detectorID)
@@ -181,6 +193,10 @@ func (m *Mock) DeleteAnomalyDetector(_ context.Context, workspaceID, detectorID 
 func (m *Mock) ListAnomalyDetectors(
 	_ context.Context, workspaceID, alias string, page driver.Page,
 ) (detectors []driver.AnomalyDetector, nextToken string, err error) {
+	if pageErr := checkPage(page); pageErr != nil {
+		return nil, "", pageErr
+	}
+
 	w, err := m.getWorkspace(workspaceID)
 	if err != nil {
 		return nil, "", err

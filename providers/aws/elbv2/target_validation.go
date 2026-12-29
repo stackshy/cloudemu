@@ -2,10 +2,10 @@ package elbv2
 
 import (
 	"context"
-	"fmt"
 	"net/netip"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -42,7 +42,7 @@ const (
 
 // invalidTarget builds an InvalidTarget error.
 func invalidTarget(format string, args ...any) error {
-	return &driver.CodedError{Code: driver.ErrCodeInvalidTarget, Message: fmt.Sprintf(format, args...)}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ELBReasonInvalidTarget, format, args...)
 }
 
 // validateTargets checks every target against the target group's type before
@@ -125,10 +125,8 @@ func isPrivateOrSharedIPv4(a netip.Addr) bool {
 // group takes one target.
 func (m *Mock) validateLambdaTargets(ctx context.Context, targets []driver.Target) error {
 	if len(targets) > 1 {
-		return &driver.CodedError{
-			Code:    driver.ErrCodeTooManyTargets,
-			Message: "You cannot register more than one target with a lambda target group",
-		}
+		return cerrors.NewReason(cerrors.ResourceExhausted, driver.ELBReasonTooManyTargets,
+			"You cannot register more than one target with a lambda target group")
 	}
 
 	if m.functionResolver == nil {

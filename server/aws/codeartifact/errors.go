@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -27,69 +29,25 @@ type errorBody struct {
 }
 
 // writeError writes a restJson1 error response with the given exception type.
-func writeError(w http.ResponseWriter, status int, errType string, body errorBody) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(body)
+func writeError(w http.ResponseWriter, e awsjson.Entry, body errorBody) {
+	awsjson.WriteRESTError(w, e, body.Message, body)
 }
 
-// WriteAccessDenied writes the authorization 403 in the restJson1 shape, so an
-// --enforce-auth denial looks like every other CodeArtifact error.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDeniedException", errorBody{Message: msg})
+// errorTable holds the CodeArtifact exceptions, by code and by name.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.ByType(awsjson.RESTErrors())
 }
 
-// statusForException returns the HTTP status for a CodeArtifact exception name.
-func statusForException(exception string) int {
-	switch exception {
-	case driver.ExNotFound:
-		return http.StatusNotFound
-	case driver.ExValidation:
-		return http.StatusBadRequest
-	case driver.ExConflict:
-		return http.StatusConflict
-	case driver.ExServiceQuota:
-		return http.StatusPaymentRequired
-	default:
-		return http.StatusInternalServerError
-	}
-}
-
-// exceptionForCode maps a canonical cloudemu code to a CodeArtifact exception
-// name for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, driver.ExNotFound
-	case cerrors.IsAlreadyExists(err):
-		return http.StatusConflict, driver.ExConflict
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, driver.ExValidation
-	default:
-		return http.StatusInternalServerError, driver.ExInternal
-	}
-}
-
-// writeErr maps a driver error to the precise CodeArtifact exception. Tagged
-// driver.APIError values are honored first so the exact exception name and its
-// resource identity are preserved; untagged errors fall back to the
-// canonical-code mapping.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+	body := errorBody{Message: cerrors.Message(err)}
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, errorBody{
-			Message: msg, ResourceID: apiErr.ResourceID, ResourceType: apiErr.ResourceType, Reason: apiErr.Reason,
-		})
-
-		return
+	if d, ok := cerrors.DetailOf[driver.ResourceDetail](err); ok {
+		body.ResourceID, body.ResourceType, body.Reason = d.ResourceID, d.ResourceType, d.Reason
 	}
 
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, errorBody{Message: msg})
+	writeError(w, errorTable().Resolve(err), body)
 }
 
 // writeErrNoNotFound is writeErr for an operation the API does not model
@@ -106,11 +64,11 @@ func writeErrNoNotFound(w http.ResponseWriter, err error) {
 }
 
 func writeValidation(w http.ResponseWriter, msg string) {
-	writeError(w, http.StatusBadRequest, driver.ExValidation, errorBody{Message: msg, Reason: driver.ReasonFieldValidationFailed})
+	writeError(w, errorTable().Reasons[driver.ExValidation], errorBody{Message: msg, Reason: driver.ReasonFieldValidationFailed})
 }
 
 func notFoundPath(w http.ResponseWriter, path string) {
-	writeError(w, http.StatusNotFound, driver.ExNotFound, errorBody{Message: "unsupported path: " + path})
+	writeError(w, errorTable().Reasons[driver.ExNotFound], errorBody{Message: "unsupported path: " + path})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {

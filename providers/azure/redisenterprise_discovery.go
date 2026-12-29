@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d redisEnterpriseDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(c *redisenterprise.Cluster) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(c *driver.Cluster) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if c.ProvisioningState != "" {
 			props["provisioningState"] = c.ProvisioningState

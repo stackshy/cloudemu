@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 // catalogFS holds the content of the AWS-owned documents, one file per

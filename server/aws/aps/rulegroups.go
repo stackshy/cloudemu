@@ -1,6 +1,7 @@
 package aps
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
@@ -33,12 +34,14 @@ func (h *Handler) serveRuleGroupsItem(w http.ResponseWriter, r *http.Request, wo
 }
 
 func (h *Handler) createRuleGroupsNamespace(w http.ResponseWriter, r *http.Request, workspaceID string) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	ns, err := h.aps.CreateRuleGroupsNamespace(r.Context(), &driver.RuleGroupsNamespaceInput{
+	ns, err := h.aps.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
 		WorkspaceID: workspaceID,
 		Name:        stringField(raw, "name"),
 		Data:        stringField(raw, "data"),
@@ -64,12 +67,14 @@ func (h *Handler) createRuleGroupsNamespace(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) putRuleGroupsNamespace(w http.ResponseWriter, r *http.Request, workspaceID, name string) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	ns, err := h.aps.PutRuleGroupsNamespace(r.Context(), &driver.RuleGroupsNamespaceInput{
+	ns, err := h.aps.PutRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
 		WorkspaceID: workspaceID,
 		Name:        name,
 		Data:        stringField(raw, "data"),
@@ -116,7 +121,7 @@ func (h *Handler) deleteRuleGroupsNamespace(w http.ResponseWriter, r *http.Reque
 func (h *Handler) listRuleGroupsNamespaces(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	q := r.URL.Query()
 
-	page, ok := pageParam(w, q)
+	page, ok := decodePage(w, q)
 	if !ok {
 		return
 	}

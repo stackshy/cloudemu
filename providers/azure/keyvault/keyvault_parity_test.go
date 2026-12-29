@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,9 +38,10 @@ func TestObjectNameValidation(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		_, sErr := m.SetKeyVaultSecret(ctx, "v", tc.name, enabledSecret())
-		_, kErr := m.CreateKey(ctx, "v", tc.name, &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-256"})
-		_, cErr := m.CreateCertificate(ctx, "v", tc.name, createParams())
+		// Separate vaults: a certificate cannot share its name with a secret or key.
+		_, sErr := m.SetKeyVaultSecret(ctx, "vs", tc.name, enabledSecret())
+		_, kErr := m.CreateKey(ctx, "vk", tc.name, &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-256"})
+		_, cErr := m.CreateCertificate(ctx, "vc", tc.name, createParams())
 
 		for _, err := range []error{sErr, kErr, cErr} {
 			if tc.ok {
@@ -334,7 +337,7 @@ func TestIssuersAndContactsSurviveSnapshot(t *testing.T) {
 	_, err = m.SetCertificateContacts(ctx, "v", []driver.KVCertificateContact{{Email: "a@b.c"}})
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	fresh := newTestMock()

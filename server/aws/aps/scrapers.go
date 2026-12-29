@@ -44,27 +44,11 @@ func (h *Handler) serveScraperItem(w http.ResponseWriter, r *http.Request, id st
 	}
 }
 
-// serveDefaultScraperConfiguration handles GET /scraperconfiguration.
-func (h *Handler) serveDefaultScraperConfiguration(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
-
-		return
-	}
-
-	blob, err := h.aps.GetDefaultScraperConfiguration(r.Context())
-	if err != nil {
-		writeErr(w, err)
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]string{subConfiguration: blob})
-}
-
 func (h *Handler) createScraper(w http.ResponseWriter, r *http.Request) {
 	var req scraperRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -82,17 +66,19 @@ func (h *Handler) createScraper(w http.ResponseWriter, r *http.Request) {
 		in.Destination = *d
 	}
 
-	s, err := h.aps.CreateScraper(r.Context(), in)
+	s, err := h.aps.CreateScraper(ctx, in)
 	writeScraper(w, s, err)
 }
 
 func (h *Handler) updateScraper(w http.ResponseWriter, r *http.Request, id string) {
 	var req scraperRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	s, err := h.aps.UpdateScraper(r.Context(), &driver.UpdateScraperInput{
+	s, err := h.aps.UpdateScraper(ctx, &driver.UpdateScraperInput{
 		ScraperID:         id,
 		Alias:             req.Alias,
 		ConfigurationBlob: req.ScrapeConfiguration.ConfigurationBlob,
@@ -144,7 +130,7 @@ func (h *Handler) deleteScraper(w http.ResponseWriter, r *http.Request, id strin
 func (h *Handler) listScrapers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
-	page, ok := pageParam(w, q)
+	page, ok := decodePage(w, q)
 	if !ok {
 		return
 	}

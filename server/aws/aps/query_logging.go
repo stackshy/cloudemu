@@ -28,11 +28,13 @@ func (*Handler) writeQueryLogging(w http.ResponseWriter, r *http.Request, worksp
 	write func(context.Context, *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error),
 ) {
 	var req queryLoggingRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	cfg, err := write(r.Context(), &driver.QueryLoggingConfigurationInput{
+	cfg, err := write(ctx, &driver.QueryLoggingConfigurationInput{
 		WorkspaceID: workspaceID,
 		Destinations: mapSlice(req.Destinations, func(d *queryDestinationJSON) driver.QueryLoggingDestination {
 			return driver.QueryLoggingDestination{

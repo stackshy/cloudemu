@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awselasticache "github.com/aws/aws-sdk-go-v2/service/elasticache"
 	ectypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	awsiam "github.com/aws/aws-sdk-go-v2/service/iam"
@@ -19,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -267,7 +266,7 @@ func TestSDKReplicaCountAndFailover(t *testing.T) {
 		assert.NotNil(t, e.Date)
 	}
 
-	assert.Contains(t, msgs, "Replication group created")
+	assert.Contains(t, msgs, "Replication group rg created")
 	assert.Contains(t, msgs, "Test Failover API called for node group 0001")
 	assert.Contains(t, msgs, "Failover from primary node rg-001 to replica node rg-002 completed")
 }
@@ -284,11 +283,17 @@ func TestSDKDescribeEventsParams(t *testing.T) {
 		SourceType: ectypes.SourceTypeCacheCluster, SourceIdentifier: aws.String("c1"), Duration: aws.Int32(30),
 	})
 	require.NoError(t, err)
-	require.Len(t, ev.Events, 1)
+	require.Len(t, ev.Events, 2)
 	assert.Equal(t, "Cache cluster created", aws.ToString(ev.Events[0].Message))
+	assert.Equal(t, "Added cache node 0001 in availability zone us-east-1a", aws.ToString(ev.Events[1].Message))
 
-	_, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{SourceIdentifier: aws.String("c1")})
-	requireCode(t, err, "InvalidParameterCombination")
+	// The ElastiCache reference does not require SourceType with SourceIdentifier.
+	ev, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{SourceIdentifier: aws.String("c1")})
+	require.NoError(t, err)
+	assert.Len(t, ev.Events, 2)
+
+	_, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{StartTime: aws.Time(now), EndTime: aws.Time(now.Add(-time.Hour))})
+	requireCode(t, err, "InvalidParameterValue")
 
 	_, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{Duration: aws.Int32(30), StartTime: aws.Time(now)})
 	requireCode(t, err, "InvalidParameterCombination")
@@ -356,9 +361,7 @@ func newIAMAndCacheClients(t *testing.T) (*awselasticache.Client, *awsiam.Client
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awselasticache.NewFromConfig(cfg, func(o *awselasticache.Options) { o.BaseEndpoint = aws.String(ts.URL) }),
 		awsiam.NewFromConfig(cfg, func(o *awsiam.Options) { o.BaseEndpoint = aws.String(ts.URL) })

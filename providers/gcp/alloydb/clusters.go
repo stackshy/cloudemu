@@ -13,6 +13,7 @@ import (
 // databaseVersion, SubnetGroupName → network, MasterUsername/Password → initial
 // user, DatabaseName → initial database.
 //
+//cloudemu:operation lro
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
 	if err := validName("cluster", cfg.ID); err != nil {
@@ -101,6 +102,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 
 // ModifyCluster applies the non-zero fields of input to an existing cluster.
 //
+//cloudemu:operation lro
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyCluster(
 	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
@@ -113,12 +115,14 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
 	}
 
+	extra := m.clusterExtra[id]
+	if err := applyBackupUpdate(&extra, input.AutomatedBackup, m.clusterLocation(id)); err != nil {
+		return nil, err
+	}
+
 	if input.EngineVersion != "" {
 		c.EngineVersion = input.EngineVersion
-
-		extra := m.clusterExtra[id]
 		extra.DatabaseVersion = input.EngineVersion
-		m.clusterExtra[id] = extra
 	}
 
 	if input.DBClusterParameterGroupName != "" {
@@ -129,7 +133,6 @@ func (m *Mock) ModifyCluster(
 		c.Tags = copyTags(input.Tags)
 	}
 
-	extra := m.clusterExtra[id]
 	extra.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusterExtra[id] = extra
 
@@ -143,6 +146,8 @@ func (m *Mock) ModifyCluster(
 // DeleteCluster removes a cluster and cascades to its instances, users and
 // databases. It is the portable RDS-style delete, which has no force notion;
 // the AlloyDB wire path uses DeleteAlloyDBCluster to honor force.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	return m.DeleteAlloyDBCluster(ctx, id, true)
 }
@@ -150,9 +155,11 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 // DeleteAlloyDBCluster deletes a cluster. Like AlloyDB's clusters.delete, a
 // cluster that still has instances is rejected with FailedPrecondition unless
 // force is set, in which case the instances, users and databases cascade.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
 	if _, ok := m.clusters.Get(id); !ok {
 		return cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
@@ -163,9 +170,12 @@ func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) 
 			"cluster %q contains instances; delete them first or set force=true to delete them with the cluster", id)
 	}
 
-	if err := m.deleteClusterChildren(ctx, id); err != nil {
-		return err
-	}
+	m.deleteClusterInstances(ctx, id)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.deleteClusterChildren(id)
 
 	m.clusters.Delete(id)
 	delete(m.clusterExtra, id)
@@ -176,7 +186,7 @@ func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) 
 }
 
 // clusterHasInstances reports whether any instance lives under the cluster.
-// The caller holds the lock.
+// The caller holds the cluster's engine key, so no instance comes or goes.
 func (m *Mock) clusterHasInstances(cluster string) bool {
 	prefix := cluster + "/"
 
@@ -205,23 +215,31 @@ func (m *Mock) detachSecondaries(primaryID string) {
 	}
 }
 
-// deleteClusterChildren removes instances, users and databases under a cluster,
-// tearing down each instance's real database first. The caller holds the write
-// lock. The trailing '/' prefix guard prevents "foo" from sweeping "foo2/…".
-func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error {
+// deleteClusterInstances removes the instances under a cluster, tearing down
+// each one's real database. The caller holds the cluster's engine key and
+// not mu: the engine can take seconds. The trailing '/' prefix guard prevents
+// "foo" from sweeping "foo2/…".
+func (m *Mock) deleteClusterInstances(ctx context.Context, cluster string) {
 	prefix := cluster + "/"
 
 	for _, key := range m.instances.Keys() {
 		if hasPrefix(key, prefix) {
 			inst, _ := m.instances.Get(key)
-			if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
-				return err
-			}
 
+			m.mu.Lock()
 			m.instances.Delete(key)
 			delete(m.instanceExtra, key)
+			m.mu.Unlock()
+
+			m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion)
 		}
 	}
+}
+
+// deleteClusterChildren removes the users and databases under a cluster. The
+// caller holds the write lock.
+func (m *Mock) deleteClusterChildren(cluster string) {
+	prefix := cluster + "/"
 
 	for _, key := range m.users.Keys() {
 		if hasPrefix(key, prefix) {
@@ -234,8 +252,6 @@ func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error 
 			m.databases.Delete(key)
 		}
 	}
-
-	return nil
 }
 
 func hasPrefix(s, prefix string) bool {
@@ -253,6 +269,9 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 }
 
 // CreateClusterSnapshot creates an on-demand backup of a cluster.
+//
+//cloudemu:operation lro
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	_ context.Context, cfg rdsdriver.ClusterSnapshotConfig,
 ) (*rdsdriver.ClusterSnapshot, error) {
@@ -279,6 +298,8 @@ func (m *Mock) CreateClusterSnapshot(
 		Engine:        cluster.Engine,
 		EngineVersion: cluster.EngineVersion,
 		State:         rdsdriver.SnapshotAvailable,
+		Description:   cfg.Description,
+		DisplayName:   cfg.DisplayName,
 		CreatedAt:     m.opts.Clock.Now().UTC(),
 		Tags:          copyTags(cfg.Tags),
 	}
@@ -321,10 +342,49 @@ func (m *Mock) DescribeClusterSnapshots(
 		out = append(out, cloneClusterSnapshot(snaps[i]))
 	}
 
+	if len(ids) == 1 && len(out) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "backup %s not found", ids[0])
+	}
+
 	return out, nil
 }
 
+// UpdateAlloyDBBackup changes the description, display name and labels of a backup.
+//
+//cloudemu:operation lro
+func (m *Mock) UpdateAlloyDBBackup(
+	_ context.Context, id string, update rdsdriver.AlloyDBBackupUpdate,
+) (*rdsdriver.ClusterSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	snap, ok := m.backups.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB backup %q not found", id)
+	}
+
+	if update.Description != nil {
+		snap.Description = *update.Description
+	}
+
+	if update.DisplayName != nil {
+		snap.DisplayName = *update.DisplayName
+	}
+
+	if update.Tags != nil {
+		snap.Tags = copyTags(update.Tags)
+	}
+
+	m.backups.Set(id, snap)
+
+	out := cloneClusterSnapshot(snap)
+
+	return &out, nil
+}
+
 // DeleteClusterSnapshot removes a backup.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteClusterSnapshot(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -339,6 +399,8 @@ func (m *Mock) DeleteClusterSnapshot(_ context.Context, id string) error {
 }
 
 // RestoreClusterFromSnapshot creates a new cluster from a backup.
+//
+//cloudemu:operation lro
 func (m *Mock) RestoreClusterFromSnapshot(
 	_ context.Context, input rdsdriver.RestoreClusterInput,
 ) (*rdsdriver.Cluster, error) {

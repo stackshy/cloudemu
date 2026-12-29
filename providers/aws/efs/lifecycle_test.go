@@ -2,12 +2,13 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
@@ -28,9 +29,9 @@ func newAsyncMock(t *testing.T) (*efs.Mock, *config.FakeClock) {
 // isIncorrectFSState reports whether err is the IncorrectFileSystemLifeCycleState
 // condition (FailedPrecondition tagged with the file-system-state kind).
 func isIncorrectFSState(err error) bool {
-	var re *driver.ResourceError
+	d, _ := errors.DetailOf[driver.ErrorDetails](err)
 
-	return errors.IsFailedPrecondition(err) && stderrors.As(err, &re) && re.Kind == driver.KindFileSystemState
+	return errors.IsFailedPrecondition(err) && d.Kind == driver.KindFileSystemState
 }
 
 func fsState(t *testing.T, m *efs.Mock, id string) string {
@@ -252,7 +253,7 @@ func TestLifecycleSurvivesSnapshot(t *testing.T) {
 		t.Fatalf("DeleteMountTarget: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sfn/asl"
 )
 
@@ -135,7 +136,8 @@ func (w *waitTimers) stop() {
 // Wait blocks until the task is answered, timeout elapses, heartbeats stop for
 // heartbeat, or ctx is canceled (the execution was stopped). A callback task's
 // heartbeat clock starts at once; an activity task's starts when a worker picks
-// it up (TimeoutSeconds, by contrast, runs from scheduling).
+// it up (TimeoutSeconds, by contrast, runs from scheduling). The write scope of
+// ctx is parked until then.
 func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration) asl.TaskOutcome {
 	w := &waitTimers{heartbeat: heartbeat}
 	defer w.stop()
@@ -149,10 +151,15 @@ func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration
 		w.startHeartbeat()
 	}
 
+	resume := snapshot.Park(ctx)
+	defer resume()
+
 	for {
 		select {
 		case out := <-t.done:
+			resume()
 			t.m.closeToken(t.token, t.execArn)
+
 			return out
 		case <-pickedUp:
 			pickedUp = nil
@@ -161,10 +168,13 @@ func (t *pendingTask) Wait(ctx context.Context, timeout, heartbeat time.Duration
 		case <-t.beat:
 			w.renew()
 		case <-w.timeoutC():
+			resume()
 			return t.expire(timeoutCause)
 		case <-w.beatC():
+			resume()
 			return t.expire(heartbeatCause)
 		case <-ctx.Done():
+			resume()
 			return t.expire("")
 		}
 	}
@@ -212,10 +222,10 @@ func (m *Mock) newPending(spec asl.CallbackSpec) *pendingTask {
 	}
 
 	m.tasksMu.Lock()
-	m.pending[t.token] = t
+	m.runs.tasks.pending[t.token] = t
 
 	if t.activityArn != "" {
-		m.activityQueue[t.activityArn] = append(m.activityQueue[t.activityArn], t)
+		m.runs.tasks.queued[t.activityArn] = append(m.runs.tasks.queued[t.activityArn], t)
 		close(m.wake)
 		m.wake = make(chan struct{})
 	}
@@ -265,11 +275,11 @@ func (m *Mock) closeToken(token, execArn string) {
 	m.tasksMu.Lock()
 	defer m.tasksMu.Unlock()
 
-	if t, ok := m.pending[token]; ok && t.activityArn != "" {
+	if t, ok := m.runs.tasks.pending[token]; ok && t.activityArn != "" {
 		m.dequeueActivityLocked(t)
 	}
 
-	delete(m.pending, token)
+	delete(m.runs.tasks.pending, token)
 
 	now := m.now()
 	m.closedTokens[token] = closedToken{Execution: execArn, ClosedAt: now}
@@ -281,7 +291,7 @@ func (m *Mock) closeToken(token, execArn string) {
 
 // dequeueActivityLocked removes t from its activity's poll queue.
 func (m *Mock) dequeueActivityLocked(t *pendingTask) {
-	q := m.activityQueue[t.activityArn]
+	q := m.runs.tasks.queued[t.activityArn]
 
 	for i, e := range q {
 		if e == t {
@@ -291,11 +301,11 @@ func (m *Mock) dequeueActivityLocked(t *pendingTask) {
 	}
 
 	if len(q) == 0 {
-		delete(m.activityQueue, t.activityArn)
+		delete(m.runs.tasks.queued, t.activityArn)
 		return
 	}
 
-	m.activityQueue[t.activityArn] = q
+	m.runs.tasks.queued[t.activityArn] = q
 }
 
 // pruneClosedLocked drops expired tokens, then the oldest ones past the cap.
@@ -348,19 +358,32 @@ func (m *Mock) GetActivityTask(ctx context.Context, activityArn, _ string) (task
 			return t.token, t.input, nil
 		}
 
-		select {
-		case <-wake:
-		case <-ctx.Done():
-			return "", "", nil
-		case <-deadline.C:
+		if !awaitActivity(ctx, wake, deadline.C) {
 			return "", "", nil
 		}
 	}
 }
 
+// awaitActivity waits for a task to be scheduled with the caller's write
+// scope parked, so a long poll never holds up a snapshot. It reports false
+// when ctx ends or the poll times out.
+func awaitActivity(ctx context.Context, wake <-chan struct{}, deadline <-chan time.Time) bool {
+	resume := snapshot.Park(ctx)
+	defer resume()
+
+	select {
+	case <-wake:
+		return true
+	case <-ctx.Done():
+		return false
+	case <-deadline:
+		return false
+	}
+}
+
 // popActivityLocked dequeues the oldest still-open task for the activity.
 func (m *Mock) popActivityLocked(activityArn string) *pendingTask {
-	q := m.activityQueue[activityArn]
+	q := m.runs.tasks.queued[activityArn]
 
 	for len(q) > 0 {
 		t := q[0]
@@ -371,12 +394,12 @@ func (m *Mock) popActivityLocked(activityArn string) *pendingTask {
 		t.mu.Unlock()
 
 		if open {
-			m.activityQueue[activityArn] = q
+			m.runs.tasks.queued[activityArn] = q
 			return t
 		}
 	}
 
-	delete(m.activityQueue, activityArn)
+	delete(m.runs.tasks.queued, activityArn)
 
 	return nil
 }
@@ -433,7 +456,7 @@ func (m *Mock) lookupToken(token string) (*pendingTask, error) {
 	m.tasksMu.RLock()
 	defer m.tasksMu.RUnlock()
 
-	if t, ok := m.pending[token]; ok {
+	if t, ok := m.runs.tasks.pending[token]; ok {
 		return t, nil
 	}
 

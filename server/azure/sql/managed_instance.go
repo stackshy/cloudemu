@@ -73,7 +73,7 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 	case rp.SubResource == subMIStart || rp.SubResource == subMIStop || rp.SubResource == subMIFailover:
 		h.serveManagedInstanceAction(w, r, rp, mi)
 	case rp.SubResource != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported sub-resource: "+rp.SubResource))
 	case rp.ResourceName == "":
 		h.listManagedInstances(w, r, rp, mi)
 	default:

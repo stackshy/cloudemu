@@ -113,10 +113,12 @@ func (m *Mock) scraperRoleARN(suffix string, crossAccount bool) string {
 // CreateScraper creates a managed collector, directly in the ACTIVE state. A
 // repeated ClientToken returns the scraper it created.
 func (m *Mock) CreateScraper(ctx context.Context, in *driver.CreateScraperInput) (*driver.Scraper, error) {
-	if in.Alias != "" {
-		if err := checkAlias(in.Alias, maxScraperAliasLen); err != nil {
-			return nil, err
-		}
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
+	if err := checkScraperAlias(in.Alias); err != nil {
+		return nil, err
 	}
 
 	if err := checkSource(in.Source); err != nil {
@@ -125,7 +127,7 @@ func (m *Mock) CreateScraper(ctx context.Context, in *driver.CreateScraperInput)
 
 	now := m.now()
 
-	return idempotency.Do(ctx, m.scraperTokens, in.ClientToken, now, m.DescribeScraper,
+	return idempotency.Do(ctx, m.workspaceTokens, idempotency.Scoped(in.ClientToken, kindScraper), now, m.DescribeScraper,
 		func() (*driver.Scraper, error) { return m.createScraper(in, now) },
 		func(s *driver.Scraper) string { return s.ScraperID })
 }
@@ -171,11 +173,13 @@ func (m *Mock) createScraper(in *driver.CreateScraperInput, now time.Time) (*dri
 // UpdateScraper changes the members present in the input. The source cannot be
 // changed. A new destination without a role configuration drops the scraper's
 // role configuration, returning it to its service-linked role.
-func (m *Mock) UpdateScraper(_ context.Context, in *driver.UpdateScraperInput) (*driver.Scraper, error) {
-	if in.Alias != "" {
-		if err := checkAlias(in.Alias, maxScraperAliasLen); err != nil {
-			return nil, err
-		}
+func (m *Mock) UpdateScraper(ctx context.Context, in *driver.UpdateScraperInput) (*driver.Scraper, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
+	if err := checkScraperAlias(in.Alias); err != nil {
+		return nil, err
 	}
 
 	if _, err := m.getScraper(in.ScraperID); err != nil {
@@ -245,7 +249,11 @@ func (m *Mock) DescribeScraper(_ context.Context, scraperID string) (*driver.Scr
 
 // DeleteScraper removes a scraper and its logging configuration, and returns it
 // as it was, in the DELETING state.
-func (m *Mock) DeleteScraper(_ context.Context, scraperID string) (*driver.Scraper, error) {
+func (m *Mock) DeleteScraper(ctx context.Context, scraperID string) (*driver.Scraper, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	s, err := m.getScraper(scraperID)
 	if err != nil {
 		return nil, err
@@ -266,6 +274,10 @@ func (m *Mock) DeleteScraper(_ context.Context, scraperID string) (*driver.Scrap
 func (m *Mock) ListScrapers(
 	_ context.Context, filters map[string][]string, page driver.Page,
 ) (scrapers []driver.Scraper, nextToken string, err error) {
+	if err := checkPage(page); err != nil {
+		return nil, "", err
+	}
+
 	for key := range filters {
 		switch key {
 		case driver.ScraperFilterStatus, driver.ScraperFilterSourceArn, driver.ScraperFilterDestinationArn, driver.ScraperFilterAlias:
@@ -308,6 +320,15 @@ func matchesFilters(s *driver.Scraper, filters map[string][]string) bool {
 	}
 
 	return true
+}
+
+// checkScraperAlias checks the optional alias of a scraper.
+func checkScraperAlias(alias string) error {
+	if alias == "" {
+		return nil
+	}
+
+	return checkAlias(alias, maxScraperAliasLen)
 }
 
 // checkScraper validates the roles, exporters and scrape configuration of a

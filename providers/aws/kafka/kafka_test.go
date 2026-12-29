@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kafka"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
@@ -61,8 +62,8 @@ func TestCreateClusterValidation(t *testing.T) {
 
 	_, err := m.CreateCluster(context.Background(), driver.CreateClusterInput{ClusterName: ""})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("want BadRequestException, got %v", err)
 	}
 }
@@ -77,8 +78,8 @@ func TestCreateClusterDuplicate(t *testing.T) {
 
 	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{ClusterName: "dup", NumberOfBrokerNodes: 3, BrokerNodeGroupInfo: bng()})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExConflict {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExConflict {
 		t.Fatalf("want ConflictException, got %v", err)
 	}
 }
@@ -88,8 +89,8 @@ func TestDescribeMissingCluster(t *testing.T) {
 
 	_, err := m.DescribeCluster(context.Background(), "arn:aws:kafka:us-east-1:123456789012:cluster/nope/x")
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNotFound {
 		t.Fatalf("want NotFoundException, got %v", err)
 	}
 }
@@ -187,8 +188,8 @@ func TestConcurrentCreate(t *testing.T) {
 			case err == nil:
 				wins++
 			default:
-				var apiErr *driver.APIError
-				if errors.As(err, &apiErr) && apiErr.Exception == driver.ExConflict {
+				var apiErr *cerrors.Error
+				if errors.As(err, &apiErr) && apiErr.Reason == driver.ExConflict {
 					dupes++
 				} else {
 					t.Errorf("unexpected error: %v", err)
@@ -303,8 +304,8 @@ func TestDescribeMissingConfiguration(t *testing.T) {
 	// Real MSK reports a missing configuration ARN as a BadRequestException whose
 	// message contains "Configuration ARN does not exist" (not a 404); Terraform's
 	// delete waiter keys off exactly that.
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("want BadRequestException, got %v", err)
 	}
 
@@ -397,8 +398,8 @@ func TestCreateClusterV2Validation(t *testing.T) {
 
 	_, err := m.CreateClusterV2(context.Background(), driver.CreateClusterV2Input{ClusterName: "empty"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("want BadRequestException, got %v", err)
 	}
 }
@@ -461,8 +462,8 @@ func TestUpdateVersionMismatch(t *testing.T) {
 
 	_, err = m.UpdateBrokerCount(ctx, c.ClusterARN, "wrong-version", 6)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("want BadRequestException, got %v", err)
 	}
 }
@@ -558,8 +559,8 @@ func TestTagUnknownArn(t *testing.T) {
 	err := m.TagResource(context.Background(),
 		"arn:aws:kafka:us-east-1:123456789012:cluster/nope/x", map[string]string{"a": "1"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNotFound {
 		t.Fatalf("want NotFoundException, got %v", err)
 	}
 }
@@ -887,17 +888,17 @@ func makeCluster(t *testing.T, m *kafka.Mock, name string) string {
 func expectException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("want %s, got %v", want, err)
 	}
 }
 
-// isException reports whether err is a driver.APIError with the given exception.
+// isException reports whether err is an error with an exception name with the given exception.
 func isException(err error, want string) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return errors.As(err, &apiErr) && apiErr.Exception == want
+	return errors.As(err, &apiErr) && apiErr.Reason == want
 }
 
 func TestVpcConnectionLifecycle(t *testing.T) {

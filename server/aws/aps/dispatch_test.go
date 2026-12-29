@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/aps"
 )
 
@@ -45,8 +46,8 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }
@@ -87,8 +88,8 @@ func TestMatchesBySignature(t *testing.T) {
 				"/aws4_request, SignedHeaders=host, Signature=x")
 		}
 
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s signed for %q) = %v, want %v", tc.path, tc.service, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s signed for %q) = %v, want %v", tc.path, tc.service, got, tc.want)
 		}
 	}
 }

@@ -98,7 +98,7 @@ func (m *Mock) CreateACL(_ context.Context, name string, userNames []string, tag
 
 	for _, u := range userNames {
 		if !m.users.Has(u) {
-			return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", u)
+			return nil, mdbdriver.NotFound("User", u)
 		}
 	}
 
@@ -147,7 +147,7 @@ func (m *Mock) UpdateACL(_ context.Context, name string, add, remove []string) (
 
 	for _, u := range add {
 		if !m.users.Has(u) {
-			return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", u)
+			return nil, mdbdriver.NotFound("User", u)
 		}
 	}
 
@@ -188,7 +188,7 @@ func (m *Mock) DeleteACL(_ context.Context, name string) (*mdbdriver.ACL, error)
 	}
 
 	if len(acl.Clusters) > 0 {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "ACL %q is attached to clusters %v", name, acl.Clusters)
+		return nil, inUse(mdbdriver.FaultInvalidACLState, "ACL %q is attached to clusters %v", name, acl.Clusters)
 	}
 
 	for _, un := range acl.UserNames {
@@ -209,6 +209,23 @@ func (m *Mock) DeleteACL(_ context.Context, name string) (*mdbdriver.ACL, error)
 
 const authTypePassword = "password"
 
+// Bounds on a MemoryDB user password's length.
+const (
+	minPasswordLen = 16
+	maxPasswordLen = 128
+)
+
+func validPasswords(passwords []string) error {
+	for _, p := range passwords {
+		if n := len(p); n < minPasswordLen || n > maxPasswordLen {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Passwords length must be between %d-%d characters.", minPasswordLen, maxPasswordLen)
+		}
+	}
+
+	return nil
+}
+
 func authType(t string) string {
 	if t == "" {
 		return authTypePassword
@@ -227,6 +244,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg mdbdriver.CreateUserConfig) (*m
 
 	if cfg.AccessString == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "accessString is required")
+	}
+
+	if err := validPasswords(cfg.Passwords); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -261,6 +282,10 @@ func (m *Mock) DescribeUsers(_ context.Context, names []string) ([]mdbdriver.Use
 
 // UpdateUser updates a user's access string and/or authentication.
 func (m *Mock) UpdateUser(_ context.Context, cfg mdbdriver.UpdateUserConfig) (*mdbdriver.User, error) {
+	if err := validPasswords(cfg.Passwords); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -284,7 +309,7 @@ func (m *Mock) UpdateUser(_ context.Context, cfg mdbdriver.UpdateUserConfig) (*m
 	return &out, nil
 }
 
-// DeleteUser removes a user; it must not be a member of any ACL.
+// DeleteUser removes a user, also from every ACL it belongs to.
 func (m *Mock) DeleteUser(_ context.Context, name string) (*mdbdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -294,8 +319,11 @@ func (m *Mock) DeleteUser(_ context.Context, name string) (*mdbdriver.User, erro
 		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", name)
 	}
 
-	if len(u.ACLNames) > 0 {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "user %q belongs to ACLs %v", name, u.ACLNames)
+	for _, aclName := range u.ACLNames {
+		if acl, ok := m.acls.Get(aclName); ok {
+			acl.UserNames = removeStr(acl.UserNames, name)
+			m.acls.Set(aclName, acl)
+		}
 	}
 
 	m.users.Delete(name)

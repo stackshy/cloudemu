@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -88,7 +89,12 @@ func (m *Mock) publish(in *driver.PublishInput) (*driver.PublishResult, []versio
 	}
 
 	key := refKey(&in.Ref)
-	p, existed := m.packages.Get(key)
+	stored, existed := m.packages.Get(key)
+
+	var p *packageRecord
+	if existed {
+		p = stored.Clone()
+	}
 
 	if reason := m.publishBlockedLocked(in.Ref.Domain, in.Ref.Repository, in.Ref.Format, in.Ref.Namespace, in.Ref.Package, p); reason != "" {
 		return nil, nil, conflict(driver.ResourceTypePackage, in.Ref.Package, "Publishing %s is not allowed: %s", in.Ref.Package, reason)
@@ -228,7 +234,7 @@ func putAssetLocked(v *versionRecord, in *driver.PublishInput) int {
 
 	v.Assets[in.AssetName] = &assetRecord{
 		Name: in.AssetName, Size: int64(len(in.Content)), Hashes: assetHashes(in.Content),
-		Content: append([]byte(nil), in.Content...), Stored: true,
+		Content: memstore.NewBody(in.Content), Stored: true,
 	}
 
 	if present {

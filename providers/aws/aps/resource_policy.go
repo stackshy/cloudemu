@@ -97,13 +97,17 @@ func checkRevision(workspaceID string, current *driver.ResourcePolicy, revision 
 // ConflictException. A retry carrying the same ClientToken returns the revision
 // it created, for as long as that is still the current one.
 func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePolicyInput) (*driver.ResourcePolicy, error) {
+	if err := checkClientToken(ctx, in.ClientToken); err != nil {
+		return nil, err
+	}
+
 	if err := checkPolicyDocument(in.Document); err != nil {
 		return nil, err
 	}
 
 	token := idempotency.Scoped(in.ClientToken, opResourcePolicy, in.WorkspaceID)
 
-	return idempotency.Do(ctx, m.childTokens, token, m.now(),
+	return idempotency.Do(ctx, m.rgTokens, token, m.now(),
 		func(ctx context.Context, revision string) (*driver.ResourcePolicy, error) {
 			p, err := m.DescribeResourcePolicy(ctx, in.WorkspaceID)
 			if err == nil && p.RevisionID != revision {
@@ -158,7 +162,11 @@ func (m *Mock) DescribeResourcePolicy(_ context.Context, workspaceID string) (*d
 
 // DeleteResourcePolicy detaches the workspace's resource policy. A revisionID
 // that is not the current one yields a ConflictException.
-func (m *Mock) DeleteResourcePolicy(_ context.Context, workspaceID, revisionID string) error {
+func (m *Mock) DeleteResourcePolicy(ctx context.Context, workspaceID, revisionID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Policy == nil {
 			return policyNotFound(workspaceID)

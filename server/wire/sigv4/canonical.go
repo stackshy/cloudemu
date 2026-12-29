@@ -21,7 +21,7 @@ func canonicalRequest(r *http.Request, body []byte, in *signInputs) string {
 		canonicalQuery(r, in.presigned),
 		headers,
 		signed,
-		hashedPayload(r, body, in.presigned),
+		hashedPayload(r, body, in),
 	}, "\n")
 }
 
@@ -108,14 +108,14 @@ func headerValue(r *http.Request, name string) string {
 }
 
 // hashedPayload is the x-amz-content-sha256 header when present (S3 sends it,
-// possibly as the literal UNSIGNED-PAYLOAD), the presigned sentinel, or the hex
-// SHA-256 of the body.
-func hashedPayload(r *http.Request, body []byte, presigned bool) string {
+// possibly as the literal UNSIGNED-PAYLOAD), that literal for a presigned S3 URL,
+// or the hex SHA-256 of the body.
+func hashedPayload(r *http.Request, body []byte, in *signInputs) string {
 	if v := r.Header.Get("X-Amz-Content-Sha256"); v != "" {
 		return v
 	}
 
-	if presigned {
+	if in.presigned && in.service == s3Service {
 		return "UNSIGNED-PAYLOAD"
 	}
 

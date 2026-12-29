@@ -133,6 +133,10 @@ resource "aws_rds_cluster" "cl" {
 `
 
 func TestTerraformRDSPendingMaintenanceWindowConverges(t *testing.T) {
+	onTFLeg(t, legAWS)
+	onTFHalf(t, t.Name())
+	onTFBackend(t, backendInProcess)
+
 	bin := tfBinary(t)
 	fc := config.NewFakeClock(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
 	awsProv := cloudemu.NewAWS(config.WithClock(fc))
@@ -171,7 +175,7 @@ func TestTerraformRDSPendingMaintenanceWindowConverges(t *testing.T) {
 
 	// Advance FakeClock into the maintenance window (sun:05:00) and tick.
 	fc.Advance(20 * time.Minute)
-	require.True(t, awsProv.RDS.Tick(fc.Now()), "expected Tick in window to apply pending modifications")
+	require.True(t, awsProv.RDS.Tick(context.Background(), fc.Now()), "expected Tick in window to apply pending modifications")
 
 	// After the maintenance window: plan must be completely empty.
 	var planOut bytes.Buffer

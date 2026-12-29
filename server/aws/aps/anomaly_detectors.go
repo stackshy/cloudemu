@@ -34,11 +34,13 @@ func (h *Handler) serveAnomalyDetectorItem(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) createAnomalyDetector(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	var req detectorRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	d, err := h.aps.CreateAnomalyDetector(r.Context(), &driver.CreateAnomalyDetectorInput{
+	d, err := h.aps.CreateAnomalyDetector(ctx, &driver.CreateAnomalyDetectorInput{
 		AnomalyDetectorSettings: req.settings(),
 		WorkspaceID:             workspaceID,
 		Alias:                   req.Alias,
@@ -50,11 +52,13 @@ func (h *Handler) createAnomalyDetector(w http.ResponseWriter, r *http.Request, 
 
 func (h *Handler) putAnomalyDetector(w http.ResponseWriter, r *http.Request, workspaceID, detectorID string) {
 	var req detectorRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	d, err := h.aps.PutAnomalyDetector(r.Context(), &driver.PutAnomalyDetectorInput{
+	d, err := h.aps.PutAnomalyDetector(ctx, &driver.PutAnomalyDetectorInput{
 		AnomalyDetectorSettings: req.settings(),
 		WorkspaceID:             workspaceID,
 		DetectorID:              detectorID,
@@ -113,7 +117,7 @@ func (h *Handler) deleteAnomalyDetector(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) listAnomalyDetectors(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	q := r.URL.Query()
 
-	page, ok := pageParam(w, q)
+	page, ok := decodePage(w, q)
 	if !ok {
 		return
 	}

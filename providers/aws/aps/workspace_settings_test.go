@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aps"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -529,7 +531,7 @@ func TestConcurrentReadsAndWrites(t *testing.T) {
 				_, _ = m.ListTagsForResource(ctx, ws.Arn)
 				_, _, _ = m.ListAnomalyDetectors(ctx, ws.WorkspaceID, "", driver.Page{})
 				_, _, _ = m.ListRuleGroupsNamespaces(ctx, ws.WorkspaceID, "", driver.Page{})
-				_, _ = m.Snapshot(ctx, true)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 			}
 		})
 	}

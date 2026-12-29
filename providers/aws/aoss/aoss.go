@@ -55,16 +55,22 @@ type Mock struct {
 	vpcEndpoints      *memstore.Store[driver.VpcEndpoint]
 	network           NetworkResolver
 	opts              *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OpenSearch Serverless mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		collections:       memstore.New[driver.Collection](),
-		securityPolicies:  memstore.New[driver.Policy](),
-		accessPolicies:    memstore.New[driver.Policy](),
-		lifecyclePolicies: memstore.New[driver.Policy](),
-		vpcEndpoints:      memstore.New[driver.VpcEndpoint](),
+		writes:            writes,
+		collections:       memstore.New[driver.Collection](counted),
+		securityPolicies:  memstore.New[driver.Policy](counted),
+		accessPolicies:    memstore.New[driver.Policy](counted),
+		lifecyclePolicies: memstore.New[driver.Policy](counted),
+		vpcEndpoints:      memstore.New[driver.VpcEndpoint](counted),
 		opts:              opts,
 	}
 }

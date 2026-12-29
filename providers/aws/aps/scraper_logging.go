@@ -54,8 +54,12 @@ func checkComponents(in []driver.ScraperComponent) ([]driver.ScraperComponent, e
 // UpdateScraperLoggingConfiguration sets the scraper's logging configuration,
 // creating it if there is none. The API has no separate create operation.
 func (m *Mock) UpdateScraperLoggingConfiguration(
-	_ context.Context, in *driver.UpdateScraperLoggingConfigurationInput,
+	ctx context.Context, in *driver.UpdateScraperLoggingConfigurationInput,
 ) (*driver.ScraperLoggingConfiguration, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	if err := checkLogGroupArn(in.LogGroupArn); err != nil {
 		return nil, err
 	}
@@ -104,7 +108,11 @@ func (m *Mock) DescribeScraperLoggingConfiguration(
 }
 
 // DeleteScraperLoggingConfiguration removes the scraper's logging configuration.
-func (m *Mock) DeleteScraperLoggingConfiguration(_ context.Context, scraperID string) error {
+func (m *Mock) DeleteScraperLoggingConfiguration(ctx context.Context, scraperID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	return m.changeScraper(scraperID, func(s *driver.Scraper) error {
 		if s.Logging == nil {
 			return scraperLoggingNotFound(scraperID)

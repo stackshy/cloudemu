@@ -68,9 +68,7 @@ func (m *Mock) DeletePermissionPolicy(_ context.Context, resourceARN string) err
 // ruleGroupByARN finds a stored rule group by its ARN.
 func (m *Mock) ruleGroupByARN(arn string) (*ruleGroupData, bool) {
 	for _, gd := range m.ruleGrps.All() {
-		gd.mu.RLock()
 		match := gd.grp.ARN == arn
-		gd.mu.RUnlock()
 
 		if match {
 			return gd, true

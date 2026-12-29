@@ -3,11 +3,11 @@ package aps_test
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
@@ -24,9 +24,8 @@ func assertQuota(t *testing.T, err error, code string) {
 	t.Helper()
 	assertException(t, err, driver.ExServiceQuotaExceeded)
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) && apiErr.QuotaCode != code {
-		t.Fatalf("quota code = %q, want %q", apiErr.QuotaCode, code)
+	if detail, ok := cerrors.DetailOf[driver.ErrorDetail](err); !ok || detail.QuotaCode != code {
+		t.Fatalf("quota code = %q, want %q", detail.QuotaCode, code)
 	}
 }
 

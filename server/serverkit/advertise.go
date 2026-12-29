@@ -18,11 +18,19 @@ func advertiseHostFor(advertiseHost, bindHost string) string {
 		return advertiseHost
 	}
 
-	if isAllInterfaces(bindHost) {
+	return DialHost(bindHost)
+}
+
+// DialHost is the host a client on this machine dials to reach a listener
+// bound to host: loopback when host binds all interfaces (0.0.0.0, :: or
+// empty), which is no address to dial and which no certificate names, else
+// host itself. Go listens dual-stack on ::, so 127.0.0.1 reaches it too.
+func DialHost(host string) string {
+	if isAllInterfaces(host) {
 		return loopbackIPv4
 	}
 
-	return bindHost
+	return host
 }
 
 // isAllInterfaces reports whether h is a bind-all address (not connectable).

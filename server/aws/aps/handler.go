@@ -8,10 +8,11 @@
 //
 // APS routes by HTTP verb + path (e.g. POST /workspaces, GET
 // /workspaces/{workspaceId}, PUT /workspaces/{workspaceId}/rulegroupsnamespaces/
-// {name}); there is no X-Amz-Target header and no version prefix. Matches claims
+// {name}); there is no X-Amz-Target header and no version prefix. The route claims
 // the /workspaces tree, the /scrapers and /scraperconfiguration trees when signed
 // for APS, and the /tags paths that carry an APS (:aps:) ARN or are signed for
-// APS, so it runs before the S3 catch-all and never shadows a sibling service's tag operations.
+// APS, so it runs before the S3 catch-all and never shadows a sibling service's
+// tag operations.
 package aps
 
 import (
@@ -19,6 +20,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -27,9 +30,6 @@ import (
 // Grafana SDK signs under. APS and Grafana both root workspace CRUD at
 // /workspaces, so APS yields that tree when the request is signed for Grafana.
 const sigV4ServiceGrafana = "grafana"
-
-// sigV4ServiceAPS is the SigV4 credential-scope service the APS SDK signs under.
-const sigV4ServiceAPS = "aps"
 
 // Path roots at the service root.
 const (
@@ -76,10 +76,20 @@ func New(d driver.APS) *Handler {
 	return &Handler{aps: d}
 }
 
-// Matches claims the APS path shapes. The /workspaces tree is unique to APS
-// among the registered handlers. The /tags root is shared with other restJson1
-// services, so it is claimed only for APS ARNs; a non-APS ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "aps"
+
+// Routes declares the Amazon Managed Prometheus REST API. /workspaces is
+// shared with Grafana and /tags with other services, so every call is a
+// predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), []server.Route{
+		{Service: signingName, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -108,7 +118,7 @@ func (*Handler) Matches(r *http.Request) bool {
 // valid bucket names, so a request that is not signed for APS, as every AWS SDK
 // signs it, is left to S3.
 func matchesScraper(service string, segs []string) bool {
-	if service != sigV4ServiceAPS {
+	if service != signingName {
 		return false
 	}
 
@@ -127,7 +137,7 @@ func matchesScraper(service string, segs []string) bool {
 // matchesTags claims the tag operations on an APS ARN, and any that are signed
 // for APS, so a malformed ARN is answered by APS itself.
 func matchesTags(service, resourceArn string) bool {
-	return service == sigV4ServiceAPS || strings.Contains(resourceArn, arnMarker)
+	return service == signingName || strings.Contains(resourceArn, arnMarker)
 }
 
 // matchesWorkspace reports whether rest (the segments below /workspaces) is a
@@ -170,9 +180,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The DELETE operations carry their client token in the query.
-	if q := r.URL.Query(); r.Method == http.MethodDelete && q.Has(fieldClientToken) &&
-		!checkClientToken(w, q.Get(fieldClientToken)) {
-		return
+	if q := r.URL.Query(); r.Method == http.MethodDelete && q.Has(queryClientToken) {
+		r = r.WithContext(driver.WithClientToken(r.Context(), q.Get(queryClientToken)))
 	}
 
 	switch segs[0] {
@@ -300,4 +309,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "aps" }
+func (*Handler) IAMService() string { return signingName }

@@ -4,7 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -25,11 +26,6 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	uploadID := r.URL.Query().Get("uploadId")
-	if uploadID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "uploadId is required")
-		return
-	}
-
 	switch r.Method {
 	case http.MethodPut:
 		h.uploadPart(w, r, rt.Bucket, rt.Rest, uploadID)
@@ -40,6 +36,12 @@ func (h *Handler) serveUploads(w http.ResponseWriter, r *http.Request, rt *route
 	case http.MethodDelete:
 		h.abortUpload(w, r, rt.Bucket, rt.Rest, uploadID)
 	default:
+		// The driver refuses a missing uploadId, which counts before the method.
+		if uploadID == "" {
+			h.listParts(w, r, rt.Bucket, rt.Rest, uploadID)
+			return
+		}
+
 		methodNotAllowed(w, r)
 	}
 }
@@ -51,12 +53,7 @@ func (h *Handler) createUpload(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	if req.Object == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "object is required")
-		return
-	}
-
-	up, err := h.extras.CreateMultipartUploadWith(r.Context(), bucket, osprovider.MultipartUploadSpec{
+	up, err := h.extras.CreateMultipartUploadWith(r.Context(), bucket, driver.OCIMultipartUploadSpec{
 		Object:      req.Object,
 		ContentType: req.ContentType,
 		StorageTier: req.StorageTier,
@@ -97,7 +94,7 @@ func (h *Handler) listUploads(w http.ResponseWriter, r *http.Request, bucket str
 		})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(u uploadBody) string { return u.UploadID })
 }
 
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, object, uploadID string) {
@@ -105,18 +102,19 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, obj
 
 	partNum, err := strconv.Atoi(raw)
 	if err != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"uploadPartNum must be an integer, got "+strconv.Quote(raw))
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "uploadPartNum must be an integer, got "+strconv.Quote(raw)))
 
 		return
 	}
 
 	data, ok := readBody(w, r)
-	if !ok || !contentMD5Holds(w, r, data) {
+	if !ok {
 		return
 	}
 
-	part, err := h.store.UploadPart(r.Context(), bucket, object, uploadID, partNum, data)
+	part, err := h.extras.UploadOCIPart(r.Context(), bucket, object, driver.OCIPartSpec{
+		UploadID: uploadID, PartNumber: partNum, ContentMD5: r.Header.Get("Content-MD5"),
+	}, data)
 	if err != nil {
 		writeDriverError(w, r, err)
 		return
@@ -137,31 +135,19 @@ func (h *Handler) commitUpload(w http.ResponseWriter, r *http.Request, bucket, o
 	}
 
 	if len(req.PartsToExclude) > 0 {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"partsToExclude is not emulated; omit the parts from partsToCommit instead")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"partsToExclude is not emulated; omit the parts from partsToCommit instead"))
 
-		return
-	}
-
-	if len(req.PartsToCommit) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "partsToCommit is required")
 		return
 	}
 
 	parts := make([]driver.UploadPart, 0, len(req.PartsToCommit))
 
 	for _, p := range req.PartsToCommit {
-		if p.ETag == "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"partsToCommit part "+strconv.Itoa(p.PartNum)+" needs the etag UploadPart returned")
-
-			return
-		}
-
 		parts = append(parts, driver.UploadPart{PartNumber: p.PartNum, ETag: p.ETag})
 	}
 
-	if err := h.store.CompleteMultipartUpload(r.Context(), bucket, object, uploadID, parts); err != nil {
+	if err := h.extras.CommitOCIUpload(r.Context(), bucket, object, uploadID, parts); err != nil {
 		writeDriverError(w, r, err)
 		return
 	}
@@ -189,7 +175,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, bucket, obje
 		out = append(out, partBody{PartNumber: p.PartNumber, ETag: p.ETag, Size: p.Size})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(p partBody) string { return pagination.IntPosition(int64(p.PartNumber)) })
 }
 
 func (h *Handler) abortUpload(w http.ResponseWriter, r *http.Request, bucket, object, uploadID string) {

@@ -2,24 +2,19 @@ package deployments
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
-	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
-	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 const (
-	modeIncremental = "Incremental"
-	modeComplete    = "Complete"
-
-	// headerAsyncOperation is ARM's poll-URL header.
-	headerAsyncOperation = "Azure-AsyncOperation"
+	modeComplete = "Complete"
 
 	stateSucceeded = "Succeeded"
 	stateFailed    = "Failed"
@@ -41,6 +36,12 @@ type requestProperties struct {
 	Parameters     map[string]json.RawMessage `json:"parameters"`
 	ParametersLink json.RawMessage            `json:"parametersLink"`
 	Mode           string                     `json:"mode"`
+	WhatIfSettings *whatIfSettings            `json:"whatIfSettings"`
+}
+
+// whatIfSettings is the optional what-if result shape request.
+type whatIfSettings struct {
+	ResultFormat string `json:"resultFormat"`
 }
 
 func present(raw json.RawMessage) bool {
@@ -57,8 +58,8 @@ func decode(w http.ResponseWriter, r *http.Request) (*deploymentRequest, bool) {
 	}
 
 	if req.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent,
-			"The request content was invalid and could not be deserialized: 'Required property 'properties' not found in JSON.'.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent,
+			"The request content was invalid and could not be deserialized: 'Required property 'properties' not found in JSON.'."))
 
 		return nil, false
 	}
@@ -76,7 +77,7 @@ var unquotedTemplateKey = regexp.MustCompile(`([,{]\s*)template(\s*:)`)
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, azurearm.MaxBodyBytes))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return false
 	}
 
@@ -87,7 +88,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 
 		return false
 	}
@@ -100,11 +101,16 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 type apiError struct {
 	status  int
 	body    errorBody
-	details []armdeployments.ErrorDetail
+	details []driver.ErrorDetail
 }
 
 func newAPIError(status int, code, message string) *apiError {
 	return &apiError{status: status, body: errorBody{Code: code, Message: message}}
+}
+
+// refused is the ARM error of a request the store refuses.
+func refused(err error) *apiError {
+	return newAPIError(http.StatusBadRequest, cerrors.ReasonOf(err), cerrors.Message(err))
 }
 
 func (e *apiError) write(w http.ResponseWriter) {
@@ -129,24 +135,18 @@ type prepared struct {
 
 // checkRequest rejects the request shapes cloudemu does not deploy and the
 // ones that are malformed, before the template is looked at.
-func checkRequest(props *requestProperties) *apiError {
+func (h *Handler) checkRequest(props *requestProperties, resourceGroup string) *apiError {
 	if present(props.TemplateLink) || present(props.ParametersLink) {
 		return newAPIError(http.StatusNotImplemented, codeNotImplemented,
 			"templateLink and parametersLink are not supported: cloudemu cannot fetch a remote template. Send the template inline.")
 	}
 
-	switch props.Mode {
-	case modeIncremental:
-	case modeComplete:
-		return newAPIError(http.StatusNotImplemented, codeNotImplemented,
-			"Deployment mode 'Complete' is not supported by cloudemu. Use 'Incremental'.")
-	case "":
-		return newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The request content was invalid and could not be deserialized: 'Required property 'mode' not found in JSON.'.")
-	default:
-		return newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The deployment mode '"+props.Mode+"' is not valid. The supported modes are 'Incremental' and 'Complete'.")
+	mode, err := h.store.DeploymentMode(resourceGroup, props.Mode)
+	if err != nil {
+		return refused(err)
 	}
+
+	props.Mode = mode
 
 	if !present(props.Template) {
 		return newAPIError(http.StatusBadRequest, codeInvalidContent,
@@ -162,7 +162,7 @@ func checkRequest(props *requestProperties) *apiError {
 func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*prepared, *apiError) {
 	props := req.Properties
 
-	if apiErr := checkRequest(props); apiErr != nil {
+	if apiErr := h.checkRequest(props, rt.rg); apiErr != nil {
 		return nil, apiErr
 	}
 
@@ -181,10 +181,8 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 	location := ""
 
 	if rt.subscriptionScope() {
-		var locErr *apiError
-
-		if location, locErr = h.deploymentLocation(rt, req); locErr != nil {
-			return nil, locErr
+		if location, err = h.store.DeploymentLocation(rt.sub, rt.name, req.Location); err != nil {
+			return nil, refused(err)
 		}
 
 		group = &groupInfo{Location: location}
@@ -201,7 +199,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		Mode:           props.Mode,
 		Tags:           group.Tags,
 		Reader:         h.reader(r),
-		Now:            h.now,
+		Start:          h.now(),
 	}, params)
 	if err != nil {
 		return nil, invalidTemplate(rt, err)
@@ -218,17 +216,12 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 // invalidTemplate wraps a template failure in the InvalidTemplateDeployment
 // error real ARM returns for a template that fails validation.
 func invalidTemplate(rt *route, err error) *apiError {
-	code, msg := template.CodeInvalidTemplate, err.Error()
-
-	var terr *template.Error
-	if errors.As(err, &terr) {
-		code, msg = terr.Code, terr.Message
-	}
+	code, msg := template.CodeOf(err)
 
 	e := newAPIError(http.StatusBadRequest, "InvalidTemplateDeployment",
-		"The template deployment '"+rt.name+"' is not valid according to the validation procedure. "+
+		"The template deployment "+template.Quote(rt.name)+" is not valid according to the validation procedure. "+
 			"The tracking id is '"+newGUID()+"'. See inner errors for details.")
-	e.details = []armdeployments.ErrorDetail{{Code: code, Message: "Deployment template validation failed: '" + msg + "'."}}
+	e.details = []driver.ErrorDetail{{Code: code, Message: "Deployment template validation failed: '" + msg + "'."}}
 
 	return e
 }
@@ -278,8 +271,16 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
+	// ARM registers the providers a template uses when it is deployed.
+	h.registerProviders(h.flatten(r, p, 0))
+
 	d := h.execute(r, rt, p)
-	existed := h.store.Put(d)
+
+	existed, err := h.store.CreateOrUpdateDeployment(r.Context(), d)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	status := http.StatusCreated
 	if existed {
@@ -293,47 +294,34 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 	// which is where ARM puts it on the operation-status poll.
 	body.Error = body.Properties.Error
 
-	asyncURL := statusURL(r, rt, "op-"+d.CorrelationID)
-
-	// Assigned directly so the header keeps ARM's Azure-AsyncOperation spelling.
-	w.Header()[headerAsyncOperation] = []string{asyncURL}
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	azurearm.WriteJSON(w, status, body)
 }
 
 // execute deploys the plan in dependency order and returns the deployment
 // record. Independent resources keep deploying after a failure; the resources
 // that depend on a failed one are skipped, as in ARM.
-func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeployments.Deployment {
+func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *driver.Deployment {
 	start := h.now()
 
-	d := &armdeployments.Deployment{
+	d := &driver.Deployment{
 		Subscription:       rt.sub,
 		ResourceGroup:      rt.rg,
 		Name:               rt.name,
 		Location:           p.location,
 		Tags:               p.req.Tags,
 		Template:           p.req.Properties.Template,
-		ResolvedParameters: map[string]armdeployments.Parameter{},
+		ResolvedParameters: storedParameters(p),
 		Mode:               p.req.Properties.Mode,
 		Timestamp:          start.UTC(),
 		CorrelationID:      newGUID(),
 		TemplateHash:       p.template.Hash(),
 	}
 
-	for name, prm := range p.session.Parameters() {
-		stored := armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
-		if prm.Secure {
-			stored.Value = nil // a secure value is never persisted
-		}
-
-		d.ResolvedParameters[name] = stored
-	}
-
 	failed := map[string]bool{}
 
 	for _, res := range p.plan {
-		d.Dependencies = append(d.Dependencies, armdeployments.Dependency{
+		d.Dependencies = append(d.Dependencies, driver.Dependency{
 			ID: res.ID, ResourceType: res.Type, ResourceName: res.Name, DependsOn: res.DependsOn,
 		})
 
@@ -348,7 +336,7 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		if op.State == stateFailed {
 			failed[res.ID] = true
 
-			d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{
+			d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{
 				Code: op.ErrorCode, Message: op.ErrorMessage, Target: res.ID,
 			})
 
@@ -358,9 +346,13 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		d.OutputResources = append(d.OutputResources, res.ID)
 	}
 
-	if len(failed) == 0 {
+	if len(failed) == 0 && d.Mode == modeComplete {
+		h.deleteUndeclared(r, rt, p, d)
+	}
+
+	if len(failed) == 0 && d.ErrorCode == "" {
 		evaluateOutputs(p, d)
-	} else {
+	} else if d.ErrorCode == "" {
 		d.ErrorCode, d.ErrorMessage = codeDeploymentFailed, failedMessage
 	}
 
@@ -372,6 +364,22 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 	d.DurationMillis = h.now().Sub(start).Milliseconds()
 
 	return d
+}
+
+// storedParameters returns the resolved parameters as the record keeps them.
+func storedParameters(p *prepared) map[string]driver.Parameter {
+	out := map[string]driver.Parameter{}
+
+	for name, prm := range p.session.Parameters() {
+		stored := driver.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
+		if prm.Secure {
+			stored.Value = nil // a secure value is never persisted
+		}
+
+		out[name] = stored
+	}
+
+	return out
 }
 
 func anyFailed(ids []string, failed map[string]bool) bool {
@@ -386,35 +394,30 @@ func anyFailed(ids []string, failed map[string]bool) bool {
 
 // evaluateOutputs evaluates the template outputs into d, or fails the
 // deployment the way ARM does when an output cannot be evaluated.
-func evaluateOutputs(p *prepared, d *armdeployments.Deployment) {
+func evaluateOutputs(p *prepared, d *driver.Deployment) {
 	outs, err := p.session.Outputs()
 	if err != nil {
-		inner, msg := template.CodeInvalidTemplate, err.Error()
-
-		var terr *template.Error
-		if errors.As(err, &terr) {
-			inner, msg = terr.Code, terr.Message
-		}
+		inner, msg := template.CodeOf(err)
 
 		d.ErrorCode = "DeploymentOutputEvaluationFailed"
 		d.ErrorMessage = "Unable to evaluate template outputs: '" + msg + "'. Please see the details for more information."
-		d.ErrorDetails = append(d.ErrorDetails, armdeployments.ErrorDetail{Code: inner, Message: msg})
+		d.ErrorDetails = append(d.ErrorDetails, driver.ErrorDetail{Code: inner, Message: msg})
 
 		return
 	}
 
-	d.Outputs = make(map[string]armdeployments.Output, len(outs))
+	d.Outputs = make(map[string]driver.Output, len(outs))
 	for name, o := range outs {
-		d.Outputs[name] = armdeployments.Output{Type: o.Type, Value: o.Value}
+		d.Outputs[name] = driver.Output{Type: o.Type, Value: o.Value}
 	}
 }
 
 // deployResource creates one resource by sending its PUT through the ARM
 // router and records the outcome as a deployment operation.
-func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *template.Resource) armdeployments.Operation {
+func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *template.Resource) driver.Operation {
 	started := h.now()
 
-	op := armdeployments.Operation{
+	op := driver.Operation{
 		OperationID:      operationID(rt, res.ID),
 		ResourceID:       res.ID,
 		ResourceType:     res.Type,
@@ -442,12 +445,7 @@ func (h *Handler) deployResource(r *http.Request, rt *route, p *prepared, res *t
 func (h *Handler) createResource(r *http.Request, p *prepared, res *template.Resource) (status int, code, msg string) {
 	body, err := p.session.Body(res)
 	if err != nil {
-		code, msg = template.CodeInvalidTemplate, err.Error()
-
-		var terr *template.Error
-		if errors.As(err, &terr) {
-			code, msg = terr.Code, terr.Message
-		}
+		code, msg = template.CodeOf(err)
 
 		return http.StatusBadRequest, code, msg
 	}
@@ -509,33 +507,4 @@ func failedState(body []byte) (code, msg string) {
 	}
 
 	return code, msg
-}
-
-// deploymentLocation checks the location a subscription-scope deployment is
-// stored in: it is required, must be a region, and cannot change once the
-// deployment name has been used.
-func (h *Handler) deploymentLocation(rt *route, req *deploymentRequest) (string, *apiError) {
-	loc := strings.TrimSpace(req.Location)
-	if loc == "" {
-		return "", newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The deployment location must be specified for subscription level deployments. "+
-				"The request content was invalid: 'Required property 'location' not found in JSON.'.")
-	}
-
-	if !subscriptions.IsRegion(loc) {
-		return "", newAPIError(http.StatusBadRequest, "LocationNotAvailableForResourceGroup",
-			"The provided location '"+loc+"' is not available for resource group. "+
-				"List of available regions can be found at the locations API.")
-	}
-
-	canonical := subscriptions.CanonicalLocation(loc)
-
-	if prev, ok := h.store.Get(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
-		subscriptions.NormalizeLocation(prev.Location) != subscriptions.NormalizeLocation(canonical) {
-		return "", newAPIError(http.StatusBadRequest, "InvalidDeploymentLocation",
-			"Invalid deployment location '"+canonical+"'. The deployment '"+rt.name+"' already exists in location '"+
-				prev.Location+"'.")
-	}
-
-	return canonical, nil
 }

@@ -116,20 +116,14 @@ func (h *Handler) deleteVpc(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeVpcs(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "VpcId")
 
-	vpcs, err := h.vpc.DescribeVPCs(r.Context(), ids)
+	vpcs, err := describeNetwork(h, r, ids, h.vpc.DescribeVPCs, netdriver.FilteredDescriber.DescribeVPCsFiltered)
 	if err != nil {
 		writeVPCErr(w, err)
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateVpcFilters(filters); err != nil {
-		writeVPCErr(w, err)
-		return
-	}
-
 	page, next := pageNetworkingXML(
-		filterXML(vpcs, filters, vpcMatchesFilters, h.toVpcXML), r,
+		mapXML(vpcs, h.toVpcXML), r,
 		func(v vpcXML) string { return v.VpcID })
 
 	awsquery.WriteXMLResponse(w, describeVpcsResponseXML{
@@ -141,14 +135,9 @@ func (h *Handler) describeVpcs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) toVpcXML(v *netdriver.VPCInfo) vpcXML {
-	state := v.State
-	if state == "" {
-		state = stateAvailable
-	}
-
 	return vpcXML{
 		VpcID:                   v.ID,
-		State:                   state,
+		State:                   v.State,
 		CidrBlock:               v.CIDRBlock,
 		DhcpOptionsID:           nonEmpty(v.DhcpOptionsID, dhcpDefault),
 		InstanceTenancy:         nonEmpty(v.InstanceTenancy, tenancyDefaultXML),
@@ -173,50 +162,6 @@ func vpcCidrAssociationSet(v *netdriver.VPCInfo) []vpcCidrAssocXML {
 		CidrBlock:      v.CIDRBlock,
 		CidrBlockState: vpcCidrBlockStateXML{State: cidrStateAssociated},
 	}}
-}
-
-// validateVpcFilters rejects filter names DescribeVpcs does not model. Silently
-// matching nothing would tell a data-source lookup the VPC is absent.
-func validateVpcFilters(filters []awsquery.Filter) error {
-	var probe netdriver.VPCInfo
-
-	for _, f := range filters {
-		if _, known := vpcFilterMatch(&probe, f); !known {
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func vpcMatchesFilters(v *netdriver.VPCInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if matched, _ := vpcFilterMatch(v, f); !matched {
-			return false
-		}
-	}
-
-	return true
-}
-
-// vpcFilterMatch reports whether v satisfies filter f and whether f is a filter
-// DescribeVpcs recognizes. Keeping the two answers in one function means each
-// filter name is written exactly once.
-func vpcFilterMatch(v *netdriver.VPCInfo, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case filterVPCID:
-		return containsString(f.Values, v.ID), true
-	case filterCIDR, filterCIDRBlock, "cidr-block-association.cidr-block":
-		return containsString(f.Values, v.CIDRBlock), true
-	case filterState:
-		return containsString(f.Values, nonEmpty(v.State, stateAvailable)), true
-	case filterDHCPOptionsID:
-		return containsString(f.Values, nonEmpty(v.DhcpOptionsID, dhcpDefault)), true
-	case "isDefault", "is-default":
-		return containsString(f.Values, boolFilterValue(v.IsDefault)), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, v.Tags)
-	}
 }
 
 // toTagItems converts a tags map into XML items with deterministic ordering.
@@ -248,10 +193,10 @@ func writeVPCErr(w http.ResponseWriter, err error) {
 	// InvalidParameterValue. The provider marks it with the "InvalidVpcRange:"
 	// prefix inside the message.
 	if cerrors.IsInvalidArgument(err) && strings.Contains(err.Error(), "InvalidVpcRange:") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidVpcRange",
-			"The block range must be between a /28 netmask and /16 netmask")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidVpcRange",
+			"The block range must be between a /28 netmask and /16 netmask"))
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidVpcID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeVpcNotFound, "DependencyViolation")
 }

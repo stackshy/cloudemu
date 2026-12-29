@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -29,14 +30,12 @@ func intParam(w http.ResponseWriter, q url.Values, name string) (n int, set, ok 
 
 	parsed, err := strconv.ParseInt(v, decimalBase, int32BitSize)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Provided "+name+" not an integer or within integer range")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Provided "+name+" not an integer or within integer range"))
 		return 0, false, false
 	}
 
 	if parsed < 0 {
-		writeError(w, http.StatusBadRequest, "InvalidArgument",
-			"Argument "+name+" must be an integer between 0 and 2147483647")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Argument "+name+" must be an integer between 0 and 2147483647"))
 		return 0, false, false
 	}
 
@@ -60,7 +59,7 @@ type keyEncoder string
 func encodingFor(w http.ResponseWriter, q url.Values) (keyEncoder, bool) {
 	enc := q.Get("encoding-type")
 	if enc != "" && enc != encodingURL {
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "Invalid Encoding Method specified in Request")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid Encoding Method specified in Request"))
 		return "", false
 	}
 

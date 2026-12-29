@@ -75,33 +75,3 @@ func TestRestoreClusterTagsGoToStore(t *testing.T) {
 		t.Fatalf("DescribeTags after snapshot delete: err = %v, want NotFound", err)
 	}
 }
-
-// TestRestoreMovesRowTagsToStore covers state saved before tags moved to the
-// ARN-keyed store: row tags must still read back and be editable.
-func TestRestoreMovesRowTagsToStore(t *testing.T) {
-	ctx := context.Background()
-	src := newTestMock()
-
-	_, err := src.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c1"})
-	requireNoError(t, err)
-
-	legacy, _ := src.clusters.Get("c1")
-	legacy.Tags = map[string]string{"old": "row"}
-	src.clusters.Set("c1", legacy)
-
-	raw, err := src.Snapshot(ctx, false)
-	requireNoError(t, err)
-
-	dst := newTestMock()
-	requireNoError(t, dst.Restore(ctx, raw))
-
-	clusters, err := dst.DescribeClusters(ctx, []string{"c1"})
-	requireNoError(t, err)
-	assertTags(t, "DescribeClusters after restore", clusters[0].Tags, map[string]string{"old": "row"})
-
-	requireNoError(t, dst.DeleteTags(ctx, legacy.ARN, []string{"old"}))
-
-	clusters, err = dst.DescribeClusters(ctx, []string{"c1"})
-	requireNoError(t, err)
-	assertTags(t, "DescribeClusters after DeleteTags", clusters[0].Tags, nil)
-}

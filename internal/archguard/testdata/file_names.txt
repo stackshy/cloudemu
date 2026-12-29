@@ -1,0 +1,6 @@
+providers/aws/cloudtrail/misc.go	drift	-	predates contract 2.5; docs/architecture.md renames it
+providers/aws/codeartifact/misc_test.go	drift	-	predates contract 2.5; docs/architecture.md renames it
+providers/aws/configservice/misc.go	drift	-	predates contract 2.5; docs/architecture.md renames it
+providers/aws/opensearch/misc.go	drift	-	predates contract 2.5; docs/architecture.md renames it
+server/aws/opensearch/misc.go	drift	-	predates contract 2.5; docs/architecture.md renames it
+server/gcp/cloudlogging/common.go	drift	-	predates contract 2.5; docs/architecture.md renames it

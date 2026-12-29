@@ -272,13 +272,13 @@ func TestSDKFullWorkspaceDataPlane(t *testing.T) {
 			t.Fatalf("Schemas.Get: %v", err)
 		}
 
-		if err := w.Catalogs.DeleteByName(ctx, "cat"); err != nil {
+		if err := w.Catalogs.Delete(ctx, catalog.DeleteCatalogRequest{Name: "cat", Force: true}); err != nil {
 			t.Fatalf("Catalogs.Delete: %v", err)
 		}
 	})
 
 	t.Run("uc_storage", func(t *testing.T) {
-		ms, err := w.Metastores.Create(ctx, catalog.CreateMetastore{Name: "ms"})
+		ms, err := w.Metastores.Create(ctx, catalog.CreateMetastore{Name: "ms", Region: "westus2"})
 		if err != nil {
 			t.Fatalf("Metastores.Create: %v", err)
 		}

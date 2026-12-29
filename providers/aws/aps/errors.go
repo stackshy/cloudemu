@@ -17,14 +17,10 @@ const (
 	quotaTemplates       = "L-0F151AA2"
 )
 
-// notFound builds a ResourceNotFoundException-tagged error about one resource.
+// notFound builds a ResourceNotFoundException about one resource.
 func notFound(kind, id, format string, args ...any) error {
-	return &driver.APIError{
-		Exception:    driver.ExResourceNotFound,
-		Err:          errors.Newf(errors.NotFound, format, args...),
-		ResourceID:   id,
-		ResourceType: kind,
-	}
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, format, args...).
+		WithDetails(driver.ErrorDetail{ResourceID: id, ResourceType: kind})
 }
 
 func workspaceNotFound(id string) error {
@@ -43,35 +39,23 @@ func scraperNotFound(id string) error {
 	return notFound(kindScraper, id, "scraper %s not found", id)
 }
 
-// validation builds a ValidationException-tagged error about one input field.
-// field is empty when no single field is to blame.
+// validation builds a ValidationException about one input field. field is empty
+// when no single field is to blame.
 func validation(field, format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExValidation,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-		Field:     field,
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExValidation, format, args...).
+		WithDetails(driver.ErrorDetail{Field: field})
 }
 
-// conflict builds a ConflictException-tagged error for a duplicate create or a
-// stale revision.
+// conflict builds a ConflictException for a duplicate create, a stale revision
+// or a resource that is not ACTIVE.
 func conflict(kind, id, format string, args ...any) error {
-	return &driver.APIError{
-		Exception:    driver.ExConflict,
-		Err:          errors.Newf(errors.AlreadyExists, format, args...),
-		ResourceID:   id,
-		ResourceType: kind,
-	}
+	return errors.NewReasonf(errors.AlreadyExists, driver.ExConflict, format, args...).
+		WithDetails(driver.ErrorDetail{ResourceID: id, ResourceType: kind})
 }
 
-// quotaExceeded builds a ServiceQuotaExceededException-tagged error. code is
-// empty for a quota AWS publishes no code for.
+// quotaExceeded builds a ServiceQuotaExceededException. code is empty for a
+// quota AWS publishes no code for.
 func quotaExceeded(kind, id, code, format string, args ...any) error {
-	return &driver.APIError{
-		Exception:    driver.ExServiceQuotaExceeded,
-		Err:          errors.Newf(errors.ResourceExhausted, format, args...),
-		ResourceID:   id,
-		ResourceType: kind,
-		QuotaCode:    code,
-	}
+	return errors.NewReasonf(errors.ResourceExhausted, driver.ExServiceQuotaExceeded, format, args...).
+		WithDetails(driver.ErrorDetail{ResourceID: id, ResourceType: kind, QuotaCode: code})
 }

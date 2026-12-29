@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -22,30 +21,20 @@ const (
 	maxLabelSets           = 100
 )
 
-// newWorkspaceConfiguration returns the configuration a new workspace starts
-// with.
-func newWorkspaceConfiguration(now time.Time) *driver.WorkspaceConfiguration {
-	return &driver.WorkspaceConfiguration{
-		Status:                        driver.StatusActive,
-		RetentionPeriodInDays:         defaultRetentionDays,
-		OutOfOrderTimeWindowInSeconds: defaultOutOfOrderSecs,
-		RuleQueryOffsetInSeconds:      defaultQueryOffsetSecs,
-		ModifiedAt:                    now,
-	}
-}
-
-// configurationOf returns the workspace's configuration. A workspace restored
-// from a snapshot taken before configurations existed has none stored, and gets
-// what AWS gives workspaces that predate the settings: no rule query offset.
+// configurationOf returns a copy of the workspace's configuration. A workspace
+// stores one from its first update on; until then it has the defaults.
 func configurationOf(w *driver.Workspace) *driver.WorkspaceConfiguration {
 	if w.Configuration != nil {
 		return copyConfiguration(w.Configuration)
 	}
 
-	cfg := newWorkspaceConfiguration(w.CreatedAt)
-	cfg.RuleQueryOffsetInSeconds = 0
-
-	return cfg
+	return &driver.WorkspaceConfiguration{
+		Status:                        driver.StatusActive,
+		RetentionPeriodInDays:         defaultRetentionDays,
+		OutOfOrderTimeWindowInSeconds: defaultOutOfOrderSecs,
+		RuleQueryOffsetInSeconds:      defaultQueryOffsetSecs,
+		ModifiedAt:                    w.CreatedAt,
+	}
 }
 
 // viewConfiguration overlays the settle status. A configuration comes with its
@@ -73,8 +62,12 @@ func (m *Mock) DescribeWorkspaceConfiguration(_ context.Context, workspaceID str
 // UpdateWorkspaceConfiguration changes the settings that are present in the
 // input and leaves the others.
 func (m *Mock) UpdateWorkspaceConfiguration(
-	_ context.Context, in *driver.UpdateWorkspaceConfigurationInput,
+	ctx context.Context, in *driver.UpdateWorkspaceConfigurationInput,
 ) (*driver.WorkspaceConfiguration, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	if err := checkConfigurationInput(in); err != nil {
 		return nil, err
 	}

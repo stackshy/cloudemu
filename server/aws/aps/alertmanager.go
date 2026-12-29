@@ -1,6 +1,9 @@
 package aps
 
-import "net/http"
+import (
+	"encoding/json"
+	"net/http"
+)
 
 // serveAlertManager routes /workspaces/{id}/alertmanager/definition.
 func (h *Handler) serveAlertManager(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -19,35 +22,39 @@ func (h *Handler) serveAlertManager(w http.ResponseWriter, r *http.Request, work
 }
 
 func (h *Handler) createAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	def, err := h.aps.CreateAlertManagerDefinition(r.Context(), workspaceID, stringField(raw, "data"))
+	def, err := h.aps.CreateAlertManagerDefinition(ctx, workspaceID, stringField(raw, "data"))
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(def.Status)})
+	writeJSON(w, http.StatusAccepted, statusOnly(def.Status))
 }
 
 func (h *Handler) putAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {
-	raw, ok := decodeBodyMap(w, r)
+	raw := map[string]json.RawMessage{}
+
+	ctx, ok := decodeBody(w, r, &raw)
 	if !ok {
 		return
 	}
 
-	def, err := h.aps.PutAlertManagerDefinition(r.Context(), workspaceID, stringField(raw, "data"))
+	def, err := h.aps.PutAlertManagerDefinition(ctx, workspaceID, stringField(raw, "data"))
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(def.Status)})
+	writeJSON(w, http.StatusAccepted, statusOnly(def.Status))
 }
 
 func (h *Handler) describeAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {

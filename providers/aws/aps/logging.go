@@ -21,8 +21,12 @@ func (m *Mock) viewLogging(l *driver.LoggingConfiguration) *driver.LoggingConfig
 // directly in the ACTIVE state. A configuration already present yields a
 // ConflictException.
 func (m *Mock) CreateLoggingConfiguration(
-	_ context.Context, workspaceID, logGroupArn string,
+	ctx context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	if err := checkLogGroupArn(logGroupArn); err != nil {
 		return nil, err
 	}
@@ -49,8 +53,12 @@ func (m *Mock) CreateLoggingConfiguration(
 // UpdateLoggingConfiguration replaces the log-group ARN of an existing logging
 // configuration, preserving createdAt and bumping modifiedAt.
 func (m *Mock) UpdateLoggingConfiguration(
-	_ context.Context, workspaceID, logGroupArn string,
+	ctx context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return nil, err
+	}
+
 	if err := checkLogGroupArn(logGroupArn); err != nil {
 		return nil, err
 	}
@@ -90,7 +98,11 @@ func (m *Mock) DescribeLoggingConfiguration(
 }
 
 // DeleteLoggingConfiguration removes the workspace's logging configuration.
-func (m *Mock) DeleteLoggingConfiguration(_ context.Context, workspaceID string) error {
+func (m *Mock) DeleteLoggingConfiguration(ctx context.Context, workspaceID string) error {
+	if err := checkClientToken(ctx, ""); err != nil {
+		return err
+	}
+
 	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging == nil {
 			return loggingNotFound(workspaceID)

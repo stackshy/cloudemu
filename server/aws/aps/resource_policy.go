@@ -22,11 +22,13 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, workspaceI
 
 func (h *Handler) putResourcePolicy(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	var req putPolicyRequest
-	if !decodeBody(w, r, &req) {
+
+	ctx, ok := decodeBody(w, r, &req)
+	if !ok {
 		return
 	}
 
-	p, err := h.aps.PutResourcePolicy(r.Context(), &driver.PutResourcePolicyInput{
+	p, err := h.aps.PutResourcePolicy(ctx, &driver.PutResourcePolicyInput{
 		WorkspaceID: workspaceID,
 		Document:    req.PolicyDocument,
 		RevisionID:  req.RevisionID,

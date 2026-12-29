@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -32,23 +33,45 @@ const (
 	soaSeedMinimumTTL  = 10
 )
 
+// Networks are the virtual networks a link may point at.
+type Networks interface {
+	// HasVirtualNetwork reports whether the network with the ARM id exists.
+	HasVirtualNetwork(id string) bool
+}
+
 // Mock is an in-memory Private DNS store: zones plus their virtualNetworkLinks
 // and record sets, each in its own keyed store.
 type Mock struct {
+	containers.Reporter
+
 	zones   *memstore.Store[driver.PrivateZone]
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
 	opts    *config.Options
+
+	networks Networks // nil stores a link unchecked
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Private DNS mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		zones:   memstore.New[driver.PrivateZone](),
-		links:   memstore.New[driver.VirtualNetworkLink](),
-		records: memstore.New[driver.RecordSet](),
+		writes:  writes,
+		zones:   memstore.New[driver.PrivateZone](counted),
+		links:   memstore.New[driver.VirtualNetworkLink](counted),
+		records: memstore.New[driver.RecordSet](counted),
 		opts:    opts,
 	}
+}
+
+// SetNetworks wires the virtual networks in, so that a link to a missing one is
+// refused.
+func (m *Mock) SetNetworks(n Networks) {
+	m.networks = n
 }
 
 // zoneKey keys the zone store by (resourceGroup, zone). ARM names are
@@ -83,7 +106,7 @@ func (m *Mock) CreateOrUpdatePrivateZone(
 
 	_, existed := m.zones.Get(zoneKey(rg, name))
 
-	stored := cloneZone(zone)
+	stored := zone.Clone()
 	stored.Name = name
 	stored.ResourceGroup = rg
 
@@ -111,7 +134,9 @@ func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.Priva
 }
 
 // DeletePrivateZone removes the zone and cascades to its links and records.
-func (m *Mock) DeletePrivateZone(_ context.Context, rg, name string) error {
+func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
+
 	if !m.zones.Delete(zoneKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
@@ -170,7 +195,7 @@ func (m *Mock) seedSOA(rg, zone string) {
 			},
 		},
 	}
-	m.records.Set(recordKey(rg, zone, driver.RecordTypeSOA, "@"), cloneRecord(rs))
+	m.records.Set(recordKey(rg, zone, driver.RecordTypeSOA, "@"), rs.Clone())
 }
 
 // withCounts returns a copy of zone with the numberOf* counts computed from the
@@ -178,7 +203,7 @@ func (m *Mock) seedSOA(rg, zone string) {
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
-	out := cloneZone(zone)
+	out := zone.Clone()
 
 	for _, l := range m.links.SortedValues() {
 		if !sameZone(l.ResourceGroup, l.ZoneName, zone.ResourceGroup, zone.Name) {
@@ -210,6 +235,11 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
+	if id := link.VirtualNetworkID; id != "" && m.networks != nil && !m.networks.HasVirtualNetwork(id) {
+		return nil, false, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
+			"Resource %s referenced by resource was not found.", id)
+	}
+
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}
@@ -220,14 +250,14 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 
 	_, existed := m.links.Get(linkKey(rg, zone, name))
 
-	stored := cloneLink(link)
+	stored := link.Clone()
 	stored.Name = name
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
 
 	m.links.Set(linkKey(rg, zone, name), stored)
 
-	out := cloneLink(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -239,13 +269,15 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
-	out := cloneLink(link)
+	out := link.Clone()
 
 	return &out, nil
 }
 
 // DeleteVirtualNetworkLink removes the stored link.
-func (m *Mock) DeleteVirtualNetworkLink(_ context.Context, rg, zone, name string) error {
+func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+
 	if !m.links.Delete(linkKey(rg, zone, name)) {
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
@@ -261,7 +293,7 @@ func (m *Mock) ListVirtualNetworkLinks(_ context.Context, rg, zone string) ([]dr
 
 	for i := range all {
 		if sameZone(all[i].ResourceGroup, all[i].ZoneName, rg, zone) {
-			out = append(out, cloneLink(all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -290,7 +322,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 
 	_, existed := m.records.Get(recordKey(rg, zone, recordType, name))
 
-	stored := cloneRecord(rs)
+	stored := rs.Clone()
 	stored.Name = name
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
@@ -298,7 +330,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 
 	m.records.Set(recordKey(rg, zone, recordType, name), stored)
 
-	out := cloneRecord(stored)
+	out := stored.Clone()
 
 	return &out, !existed, nil
 }
@@ -310,13 +342,15 @@ func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string
 		return nil, cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}
 
-	out := cloneRecord(rs)
+	out := rs.Clone()
 
 	return &out, nil
 }
 
 // DeleteRecordSet removes the stored record set.
-func (m *Mock) DeleteRecordSet(_ context.Context, rg, zone, recordType, name string) error {
+func (m *Mock) DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/"+recordType, zone, name)
+
 	if !m.records.Delete(recordKey(rg, zone, recordType, name)) {
 		return cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
 	}
@@ -349,7 +383,7 @@ func (m *Mock) filterRecords(rg, zone, recordType string) []driver.RecordSet {
 			continue
 		}
 
-		out = append(out, cloneRecord(all[i]))
+		out = append(out, all[i].Clone())
 	}
 
 	return out

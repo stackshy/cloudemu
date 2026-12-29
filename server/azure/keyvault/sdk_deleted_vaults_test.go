@@ -17,6 +17,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -49,10 +51,10 @@ func newDeletedVaultsClient(t *testing.T) *armkeyvault.VaultsClient {
 func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Server) {
 	t.Helper()
 
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure(config.WithAzureSubscriptions(delSub)))))
 	t.Cleanup(ts.Close)
 
-	rgs, err := armresources.NewResourceGroupsClient(delSub, fakeCred{}, delARMOptions(ts))
+	rgs, err := armresources.NewResourceGroupsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}
@@ -62,7 +64,7 @@ func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Ser
 		t.Fatalf("create resource group: %v", err)
 	}
 
-	c, err := armkeyvault.NewVaultsClient(delSub, fakeCred{}, delARMOptions(ts))
+	c, err := armkeyvault.NewVaultsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
 	if err != nil {
 		t.Fatalf("vaults client: %v", err)
 	}
@@ -282,5 +284,35 @@ func TestSDKDataPlaneOfDeletedVaultIsGone(t *testing.T) {
 
 	if status, code := secretGetCode(t, ts, "kv-dp"); status != http.StatusNotFound || code != "VaultNotFound" {
 		t.Errorf("deleted vault data plane = %d %s, want 404 VaultNotFound", status, code)
+	}
+}
+
+// TestSDKDeletedManagedHSMs covers the deleted Managed HSM list that
+// `az keyvault list-deleted` reads beside deletedVaults: no Managed HSM is
+// emulated, so the list is empty and a named lookup is 404.
+func TestSDKDeletedManagedHSMs(t *testing.T) {
+	_, ts := newDeletedVaultsEnv(t)
+	ctx := context.Background()
+
+	hsms, err := armkeyvault.NewManagedHsmsClient(delSub, sdkconfig.AzureCredential(), delARMOptions(ts))
+	if err != nil {
+		t.Fatalf("managed HSMs client: %v", err)
+	}
+
+	page, err := hsms.NewListDeletedPager(nil).NextPage(ctx)
+	if err != nil || len(page.Value) != 0 {
+		t.Fatalf("ListDeleted = %v, %v; want an empty list", page.Value, err)
+	}
+
+	_, err = hsms.GetDeleted(ctx, "nohsm", delLocation, nil)
+	if statusCodeOf(err) != http.StatusNotFound {
+		t.Fatalf("GetDeleted(nohsm) = %v, want 404", err)
+	}
+
+	// There is no location-level list in the API.
+	status, _, _ := certRoundTrip(t, ts.Client(), http.MethodGet, ts.URL+"/subscriptions/"+delSub+
+		"/providers/Microsoft.KeyVault/locations/"+delLocation+"/deletedManagedHSMs?api-version=2023-07-01", "")
+	if status != http.StatusNotFound {
+		t.Fatalf("location-level deletedManagedHSMs list = %d, want 404", status)
 	}
 }

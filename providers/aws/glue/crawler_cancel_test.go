@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	glueprovider "github.com/stackshy/cloudemu/v2/providers/aws/glue"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
@@ -14,8 +15,8 @@ import (
 func requireCrawlerNotRunning(t *testing.T, err error) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExCrawlerNotRunning {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExCrawlerNotRunning {
 		t.Fatalf("err = %v, want %s", err, driver.ExCrawlerNotRunning)
 	}
 }
@@ -30,7 +31,7 @@ func TestStopCrawlerCancelsJustStartedCrawl(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	m := glueprovider.New(config.NewOptions(config.WithClock(fc)))
 
-	if err := m.CreateCrawler(ctx, driver.Crawler{Name: "c", Role: "r", DatabaseName: "db"}); err != nil {
+	if err := m.CreateCrawler(ctx, driver.Crawler{Name: "c", Role: "r", DatabaseName: "db", Targets: s3Target()}); err != nil {
 		t.Fatalf("CreateCrawler: %v", err)
 	}
 

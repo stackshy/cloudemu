@@ -9,10 +9,14 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-func props(t *testing.T, s *apimanagement.Service) map[string]any {
+func props(t *testing.T, s *driver.Service) map[string]any {
 	t.Helper()
 
 	out := map[string]any{}
@@ -62,7 +66,7 @@ func TestLibraryServiceCarriesDefaultsAndComputed(t *testing.T) {
 		t.Errorf("caller default must win and computed must not: %v", p)
 	}
 
-	s, err = m.UpdateService(context.Background(), sub, rg, "apim1", &apimanagement.ServiceInput{
+	s, err = m.UpdateService(context.Background(), sub, rg, "apim1", &driver.ServiceInput{
 		SkuName: sptr("Consumption"), SkuCapacity: i32(0),
 	})
 	if err != nil {
@@ -113,7 +117,7 @@ func TestSKUCeilingsAndZones(t *testing.T) {
 
 	create(t, m, "dev")
 
-	if _, err := m.UpdateService(ctx, sub, rg, "dev", &apimanagement.ServiceInput{Zones: []string{"1"}}); !cerrors.IsInvalidArgument(err) {
+	if _, err := m.UpdateService(ctx, sub, rg, "dev", &driver.ServiceInput{Zones: []string{"1"}}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("PATCH zones on Developer: err = %v", err)
 	}
 }
@@ -125,12 +129,12 @@ func TestNameLocationAndIfMatch(t *testing.T) {
 	ctx := context.Background()
 	s := create(t, m, "apim1")
 
-	if _, _, err := m.CreateOrUpdateService(ctx, "sub2", "rg2", "APIM1", "eastus", devInput()); !errors.Is(err, apimanagement.ErrNameNotAvailable) ||
+	if _, _, err := m.CreateOrUpdateService(ctx, "sub2", "rg2", "APIM1", "eastus", devInput()); !errors.Is(err, driver.ErrNameNotAvailable) ||
 		!cerrors.IsAlreadyExists(err) {
 		t.Errorf("same name elsewhere: err = %v", err)
 	}
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "westeurope", devInput()); !errors.Is(err, apimanagement.ErrLocationMismatch) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "westeurope", devInput()); !errors.Is(err, driver.ErrLocationMismatch) {
 		t.Errorf("location change: err = %v", err)
 	}
 
@@ -145,15 +149,15 @@ func TestNameLocationAndIfMatch(t *testing.T) {
 	stale := devInput()
 	stale.IfMatch = `W/"not-it"`
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", stale); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", stale); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match PUT: err = %v", err)
 	}
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "fresh", "eastus", stale); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "fresh", "eastus", stale); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("If-Match on a missing service: err = %v", err)
 	}
 
-	if _, err := m.UpdateService(ctx, sub, rg, "apim1", &apimanagement.ServiceInput{IfMatch: "x"}); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.UpdateService(ctx, sub, rg, "apim1", &driver.ServiceInput{IfMatch: "x"}); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match PATCH: err = %v", err)
 	}
 
@@ -165,7 +169,7 @@ func TestNameLocationAndIfMatch(t *testing.T) {
 		t.Fatalf("current If-Match PUT: %v (etag %q)", err, s2.Etag)
 	}
 
-	if _, err := m.DeleteServiceIfMatch(ctx, sub, rg, "apim1", s.Etag); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.DeleteServiceIfMatch(ctx, sub, rg, "apim1", s.Etag); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale If-Match DELETE: err = %v", err)
 	}
 
@@ -194,11 +198,11 @@ func TestSoftDeleteRetentionPurgeAndRestore(t *testing.T) {
 		t.Fatalf("deleted = %+v %q, %v", d, d.ARMID(), err)
 	}
 
-	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", devInput()); !errors.Is(err, apimanagement.ErrSoftDeleted) {
+	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "eastus", devInput()); !errors.Is(err, driver.ErrSoftDeleted) {
 		t.Errorf("create over a soft-deleted name: err = %v", err)
 	}
 
-	restore := &apimanagement.ServiceInput{Properties: json.RawMessage(`{"restore":true}`)}
+	restore := &driver.ServiceInput{Properties: json.RawMessage(`{"restore":true}`)}
 
 	if _, _, err := m.CreateOrUpdateService(ctx, sub, rg, "apim1", "westus", restore); !cerrors.IsNotFound(err) {
 		t.Errorf("restore in the wrong location: err = %v", err)
@@ -237,7 +241,7 @@ func TestSoftDeleteRetentionPurgeAndRestore(t *testing.T) {
 
 	create(t, m, "apim1")
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -266,7 +270,7 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing api: %v", err)
 	}
 
-	if _, err := m.DeleteProduct(ctx, sub, rg, "apim1", "starter", `"stale"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.DeleteProduct(ctx, sub, rg, "apim1", "starter", `"stale"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale product delete: %v", err)
 	}
 
@@ -286,7 +290,7 @@ func TestChildResources(t *testing.T) {
 		}
 	}
 
-	if _, _, err := m.PutPolicy(ctx, sub, rg, "apim1", "<policies/>", "", `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, _, err := m.PutPolicy(ctx, sub, rg, "apim1", "<policies/>", "", `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("If-Match on a missing policy: %v", err)
 	}
 
@@ -307,11 +311,11 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing portal setting: %v", err)
 	}
 
-	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalSignIn, json.RawMessage(`[]`), ""); !cerrors.IsInvalidArgument(err) {
+	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`[]`), ""); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("non-object portal setting: %v", err)
 	}
 
-	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalSignIn, json.RawMessage(`{"enabled":true}`), `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale portal setting: %v", err)
 	}
 
@@ -323,7 +327,7 @@ func TestChildResources(t *testing.T) {
 		t.Errorf("missing tenant access: %v", err)
 	}
 
-	if _, err := m.UpdateTenantAccess(ctx, sub, rg, "apim1", "access", nil, `"x"`); !cerrors.IsFailedPrecondition(err) {
+	if _, err := m.UpdateTenantAccess(ctx, sub, rg, "apim1", "access", nil, `"x"`); cerrors.GetCode(err) != cerrors.Aborted {
 		t.Errorf("stale tenant access: %v", err)
 	}
 
@@ -343,15 +347,14 @@ func TestChildResources(t *testing.T) {
 		func() error { _, e := m.GetPortalSetting(ctx, sub, rg, "v2", "signin"); return e }(),
 		func() error { _, e := m.GetTenantAccess(ctx, sub, rg, "v2", "access"); return e }(),
 	} {
-		if !errors.Is(err, apimanagement.ErrTierNotSupported) {
+		if !errors.Is(err, driver.ErrTierNotSupported) {
 			t.Errorf("v2 tier: err = %v", err)
 		}
 	}
 }
 
 // TestSnapshotRoundTripsChildrenAndDeleted: a snapshot carries the child
-// resources and the soft-deleted services, and a restore re-materializes a
-// service written before the provider owned the computed fields.
+// resources and the soft-deleted services.
 func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 	m, _ := newMock()
 	ctx := context.Background()
@@ -366,7 +369,7 @@ func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,33 +387,12 @@ func TestSnapshotRoundTripsChildrenAndDeleted(t *testing.T) {
 		t.Errorf("soft-deleted service lost across snapshot: %v", err)
 	}
 
-	legacy := `{"services":{"/subscriptions/sub/resourcegroups/rg/providers/microsoft.apimanagement/service/old":{"subscription":"sub","resourceGroup":"rg","name":"old","location":"eastus",` +
-		`"skuName":"Developer","skuCapacity":1,"properties":{"publisherEmail":"a@b","publisherName":"n"},` +
-		`"provisioningState":"Succeeded","etag":"e","createdAt":"2026-01-01T00:00:00Z"}}}`
-
 	l, _ := newMock()
-	if err := l.Restore(ctx, json.RawMessage(legacy)); err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := l.GetService(ctx, "sub", "rg", "old")
-	if err != nil || props(t, &s)["gatewayRegionalUrl"] == nil {
-		t.Errorf("legacy snapshot not re-materialized: %s %v", s.Properties, err)
-	}
-
-	if apis, err := l.ListAPIs(ctx, "sub", "rg", "old"); err != nil || len(apis) != 0 {
-		t.Errorf("a legacy service gets default settings, not sample APIs: %v %v", apis, err)
-	}
-
-	if _, err := l.GetPortalSetting(ctx, "sub", "rg", "old", "signup"); err != nil {
-		t.Errorf("a legacy service gets default portal settings: %v", err)
-	}
-
-	if err := l.Restore(ctx, nil); err != nil {
+	if err := l.Restore(ctx, snapshot.Segment{}); err != nil {
 		t.Errorf("empty restore: %v", err)
 	}
 
-	if err := l.Restore(ctx, json.RawMessage(`{`)); err == nil {
+	if err := l.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{`)}); err == nil {
 		t.Error("malformed snapshot must fail")
 	}
 }
@@ -430,18 +412,18 @@ func TestPortalAndTenantWrites(t *testing.T) {
 		t.Errorf("policy of a missing service: %v", err)
 	}
 
-	before, err := m.GetPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalDelegation)
+	before, err := m.GetPortalSetting(ctx, sub, rg, "apim1", driver.PortalDelegation)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	after, err := m.PutPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalDelegation,
+	after, err := m.PutPortalSetting(ctx, sub, rg, "apim1", driver.PortalDelegation,
 		json.RawMessage(`{"url":"https://d.test","validationKey":"k1"}`), `"`+before.Etag+`"`)
 	if err != nil || after.Etag == before.Etag || strings.Contains(string(after.Properties), "k1") {
 		t.Fatalf("PUT delegation: %s %v", after.Properties, err)
 	}
 
-	if got, _ := m.GetPortalSetting(ctx, sub, rg, "apim1", apimanagement.PortalDelegation); strings.Contains(string(got.Properties), "k1") {
+	if got, _ := m.GetPortalSetting(ctx, sub, rg, "apim1", driver.PortalDelegation); strings.Contains(string(got.Properties), "k1") {
 		t.Errorf("GET must not reveal the key: %s", got.Properties)
 	}
 

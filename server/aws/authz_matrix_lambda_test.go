@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	// lambdaDeny is the body of Lambda's AccessDeniedException.
-	lambdaDeny = `"Type":"User"`
+	// restDeny is in the body of every REST-JSON denial, whose name is in the
+	// X-Amzn-Errortype header. Lambda's own check of an invoke says "Message".
+	restDeny = `essage":"User: `
 	// urlForbidden is the body of a denied call through a function URL.
 	urlForbidden = "Forbidden. For troubleshooting Function URL authorization issues"
 	fnARN        = "arn:aws:lambda:us-east-1:123456789012:function:"
@@ -112,7 +113,7 @@ func TestAuthzMatrixLambdaInvoke(t *testing.T) {
 				return
 			}
 
-			wantDenied(t, status, body, lambdaDeny)
+			wantDenied(t, status, body, restDeny)
 		})
 	}
 }
@@ -166,7 +167,7 @@ func TestAuthzMatrixLambdaConditions(t *testing.T) {
 		wantNotDenied(t, status, body)
 
 		status, body = doSigned(t, ts, u, sreq{path: tagPath, ctype: "application/json", body: `{"Tags":{"team":"b"}}`, service: "lambda"})
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 	})
 
 	t.Run("aws:ResourceTag on GetFunction", func(t *testing.T) {
@@ -177,7 +178,7 @@ func TestAuthzMatrixLambdaConditions(t *testing.T) {
 		wantNotDenied(t, status, body)
 
 		status, body = doSigned(t, ts, u, sreq{method: http.MethodGet, path: lambdaPath + "/prodfn", service: "lambda"})
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 	})
 
 	t.Run("a layer needs lambda:GetLayerVersion", func(t *testing.T) {
@@ -206,7 +207,7 @@ func TestAuthzMatrixLambdaConditions(t *testing.T) {
 		urlPath := "/2021-10-31/functions/devfn/url"
 
 		status, body := doSigned(t, ts, u, sreq{path: urlPath, ctype: "application/json", body: `{"AuthType":"NONE"}`, service: "lambda"})
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 
 		status, body = doSigned(t, ts, u, sreq{path: urlPath, ctype: "application/json", body: `{"AuthType":"AWS_IAM"}`, service: "lambda"})
 		wantNotDenied(t, status, body)
@@ -219,7 +220,7 @@ func TestAuthzMatrixLambdaConditions(t *testing.T) {
 
 		status, body := doSigned(t, ts, u, sreq{path: polPath, ctype: "application/json", service: "lambda",
 			body: `{"StatementId":"sns","Action":"lambda:InvokeFunction","Principal":"sns.amazonaws.com"}`})
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 
 		status, body = doSigned(t, ts, u, sreq{path: polPath, ctype: "application/json", service: "lambda",
 			body: `{"StatementId":"s3","Action":"lambda:InvokeFunction","Principal":"s3.amazonaws.com"}`})
@@ -263,7 +264,7 @@ func TestAuthzMatrixLambdaResourcePolicy(t *testing.T) {
 	wantNotDenied(t, status, body)
 
 	status, body = doSigned(t, ts, named, invokeReq("shared:prod"))
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	for _, c := range []aws.Credentials{unnamed, viaAccount} {
 		status, body = doSigned(t, ts, c, invokeReq("shared"))
@@ -341,7 +342,7 @@ func TestAuthzMatrixLambdaFunctionURL(t *testing.T) {
 
 	t.Run("AWS_IAM unsigned", func(t *testing.T) {
 		status, body := doUnsigned(t, ts, iamHost)
-		wantDenied(t, status, body, "MissingAuthenticationToken")
+		wantDenied(t, status, body, urlForbidden)
 	})
 
 	t.Run("NONE without a public grant", func(t *testing.T) {
@@ -377,7 +378,7 @@ func TestAuthzMatrixLambdaFunctionURL(t *testing.T) {
 	t.Run("the InvokedViaFunctionUrl grant does not allow a direct Invoke", func(t *testing.T) {
 		u := userWithPolicy(t, cloud, "direct", allow("dynamodb:ListTables"))
 		status, body := doSigned(t, ts, u, invokeReq("puburl"))
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 	})
 }
 
@@ -430,7 +431,7 @@ func TestAuthzMatrixLambdaAccountAndCodeSigning(t *testing.T) {
 	}
 
 	status, body = doSigned(t, ts, u, create)
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	creator := userWithPolicy(t, cloud, "csc", allow("lambda:CreateCodeSigningConfig"))
 
@@ -447,7 +448,7 @@ func TestAuthzMatrixLambdaAccountAndCodeSigning(t *testing.T) {
 	arn := body[i : i+strings.Index(body[i:], `"`)]
 
 	status, body = doSigned(t, ts, creator, sreq{method: http.MethodGet, path: "/2020-04-22/code-signing-configs/" + arn, service: "lambda"})
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	if bucketExists(t, cloud, "2016-08-19") || bucketExists(t, cloud, "2020-04-22") {
 		t.Error("a Lambda request created an S3 bucket")

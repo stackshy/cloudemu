@@ -82,7 +82,7 @@ func (m *Mock) serveResolved(
 	ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, ok bool, reqID string,
 ) (*driver.ProxyResponse, time.Duration) {
 	if !ok {
-		return m.gatewayResponse(route, req, reqID, respMissingToken, "Missing Authentication Token"), noIntegration
+		return m.gatewayResponse(route, req, reqID, respMissingToken, msgMissingToken), noIntegration
 	}
 
 	lg := m.newExecLog(route, req, reqID)
@@ -163,9 +163,6 @@ func (m *Mock) resolve(req *driver.ProxyRequest) (resolvedRoute, bool) {
 	if err != nil {
 		return resolvedRoute{}, false
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	st, ok := ad.stages[req.StageName]
 	if !ok {

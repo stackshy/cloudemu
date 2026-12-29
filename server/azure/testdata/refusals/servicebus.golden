@@ -1,0 +1,38 @@
+== setup a namespace
+201
+== setup a queue
+200
+== setup a topic
+200
+== setup a subscription
+200
+== a disaster recovery config
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disaster recovery config not found: dr"}}
+== disaster recovery configs
+200 application/json
+{"value":[]}
+== disaster recovery configs of a missing namespace
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"namespace not found: ghost"}}
+== receive from a topic
+400 application/json
+{"error":{"code":"InvalidOperation","message":"cannot receive directly from a topic; address a topic subscription"}}
+== receive from the dead letters of a topic
+400 application/json
+{"error":{"code":"InvalidOperation","message":"cannot receive directly from a topic; address a topic subscription"}}
+== receive from an empty dead-letter queue
+204 -
+
+== send to the dead letters
+400 application/json
+{"error":{"code":"InvalidOperation","message":"cannot send to the dead-letter sub-queue"}}
+== send to a subscription
+400 application/json
+{"error":{"code":"InvalidOperation","message":"cannot send to a subscription; send to the parent topic"}}
+== a session of a missing queue
+501 application/json
+{"error":{"code":"NotImplemented","message":"cloudemu does not implement POST /ghost/sessions/s1/head."}}
+== a session of a missing subscription
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"entity not found: t"}}

@@ -31,7 +31,7 @@ const (
 // recordInvocation publishes the invocation metrics of one InvokeAgent or
 // InvokeInlineAgent call: InvocationCount and TotalTime on success, the
 // matching error count on failure. cfg is nil when the agent was not resolved.
-func (m *Mock) recordInvocation(operation string, cfg *agentConfig, err error, took time.Duration) {
+func (m *Mock) recordInvocation(ctx context.Context, operation string, cfg *agentConfig, err error, took time.Duration) {
 	if m.monitoring == nil {
 		return
 	}
@@ -48,28 +48,28 @@ func (m *Mock) recordInvocation(operation string, cfg *agentConfig, err error, t
 		name = metricClientErrors
 	}
 
-	m.put(operation, cfg, name, 1, unitCount)
+	m.put(ctx, operation, cfg, name, 1, unitCount)
 
 	if err == nil {
-		m.put(operation, cfg, metricTotalTime, float64(took.Milliseconds()), unitMilliseconds)
+		m.put(ctx, operation, cfg, metricTotalTime, float64(took.Milliseconds()), unitMilliseconds)
 	}
 }
 
 // recordModelUsage publishes the model metrics of a turn that called the model.
-func (m *Mock) recordModelUsage(cfg *agentConfig, tokens [2]int) {
+func (m *Mock) recordModelUsage(ctx context.Context, cfg *agentConfig, tokens [2]int) {
 	if m.monitoring == nil || tokens == [2]int{} {
 		return
 	}
 
-	m.put(cfg.operation, cfg, metricModelCalls, 1, unitCount)
-	m.put(cfg.operation, cfg, metricModelLatency, 0, unitMilliseconds)
-	m.put(cfg.operation, cfg, metricInputTokens, float64(tokens[0]), unitCount)
-	m.put(cfg.operation, cfg, metricOutputTokens, float64(tokens[1]), unitCount)
+	m.put(ctx, cfg.operation, cfg, metricModelCalls, 1, unitCount)
+	m.put(ctx, cfg.operation, cfg, metricModelLatency, 0, unitMilliseconds)
+	m.put(ctx, cfg.operation, cfg, metricInputTokens, float64(tokens[0]), unitCount)
+	m.put(ctx, cfg.operation, cfg, metricOutputTokens, float64(tokens[1]), unitCount)
 }
 
 // put publishes a datum under every dimension set the metric has: Operation;
 // Operation and ModelId; and Operation, AgentAliasArn and ModelId.
-func (m *Mock) put(operation string, cfg *agentConfig, name string, value float64, unit string) {
+func (m *Mock) put(ctx context.Context, operation string, cfg *agentConfig, name string, value float64, unit string) {
 	sets := []map[string]string{{dimOperation: operation}}
 
 	if cfg != nil && cfg.foundationModel != "" {
@@ -90,5 +90,5 @@ func (m *Mock) put(operation string, cfg *agentConfig, name string, value float6
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }

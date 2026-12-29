@@ -22,18 +22,19 @@ func epochOrNil(t time.Time) *float64 {
 	return &secs
 }
 
-// Paging query parameters.
+// Query parameters.
 const (
-	queryNextToken  = "nextToken"
-	queryMaxResults = "maxResults"
+	queryClientToken = "clientToken"
+	queryNextToken   = "nextToken"
+	queryMaxResults  = "maxResults"
 )
 
-// maxPageSize is the largest maxResults of every APS list operation.
-const maxPageSize = 1000
+// fieldWorkspace is a body member: a workspace, or the id of one.
+const fieldWorkspace = "workspace"
 
-// pageParam reads the paging query parameters, writing a ValidationException if
-// maxResults is out of range.
-func pageParam(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
+// decodePage reads the paging query parameters, writing a ValidationException if
+// maxResults is not a number. The service checks its range.
+func decodePage(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
 	page := driver.Page{NextToken: q.Get(queryNextToken)}
 
 	v := q.Get(queryMaxResults)
@@ -42,13 +43,21 @@ func pageParam(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
 	}
 
 	n, err := strconv.ParseInt(v, 10, 32)
-	if err != nil || n < 1 || n > maxPageSize {
-		writeValidation(w, http.StatusBadRequest, reasonFieldValidation, "maxResults must be between 1 and 1000")
+	if err != nil {
+		msg := "maxResults is not a valid integer: " + v
+		writeValidation(w, &errorBody{
+			Message: msg, Reason: reasonFieldValidation, FieldList: []validationField{{Name: queryMaxResults, Message: msg}},
+		})
 
 		return page, false
 	}
 
+	// A zero page size means none was sent, so a zero that was sent goes to the
+	// service as another number out of range.
 	page.MaxResults = int32(n)
+	if n == 0 {
+		page.MaxResults = -1
+	}
 
 	return page, true
 }
@@ -162,11 +171,11 @@ func alertManagerToWire(d *driver.AlertManagerDefinition) map[string]any {
 // DescribeLoggingConfiguration LoggingConfigurationMetadata object.
 func loggingToWire(workspaceID string, l *driver.LoggingConfiguration) map[string]any {
 	return map[string]any{
-		"workspace":   workspaceID,
-		"logGroupArn": l.LogGroupArn,
-		"status":      statusBlock(l.Status),
-		"createdAt":   epochOrNil(l.CreatedAt),
-		"modifiedAt":  epochOrNil(l.ModifiedAt),
+		fieldWorkspace: workspaceID,
+		"logGroupArn":  l.LogGroupArn,
+		"status":       statusBlock(l.Status),
+		"createdAt":    epochOrNil(l.CreatedAt),
+		"modifiedAt":   epochOrNil(l.ModifiedAt),
 	}
 }
 
