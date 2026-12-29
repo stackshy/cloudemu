@@ -476,7 +476,7 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/testcontainers
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - uses: actions/download-artifact@v4
         with:
@@ -570,7 +570,7 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/realengine
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: go test
         working-directory: contrib/realengine
@@ -657,7 +657,7 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: go test
         working-directory: contrib/dockerengine
@@ -783,7 +783,7 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/server
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: save embedded Postgres cache
         if: ${{ github.ref == 'refs/heads/development' }}
@@ -920,7 +920,7 @@ jobs:
         if: matrix.leg == 'gcp'
         working-directory: contrib/terraform
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       - name: save provider plugin cache
         if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
@@ -1801,7 +1801,9 @@ jobs:
   # row minimum goes away, so a pull request cannot drop the check that would
   # stop it.
   # A dispatch run on a branch compares with development, like the pull request
-  # it will become. Push, schedule and dispatch runs on development and master
+  # it will become. So does a release, a pull request to master: development
+  # approved its lines already, and master still has the lists of the last
+  # release. Push, schedule and dispatch runs on development and master
   # compare the branch with itself.
   ratchets:
     name: Ratchets
@@ -1823,7 +1825,7 @@ jobs:
             gomod-${{ runner.os }}-
       - name: ratchets only shrink, checks only grow
         env:
-          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
+          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
         run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardDeferralsOwnerApproved|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
 
   lint:
@@ -1878,7 +1880,7 @@ jobs:
           exit 1
       - name: golangci-lint run (new code)
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
         run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
       # --new-from-rev shows only findings on changed lines, and the line that
       # leaves a function without a caller is not the line of the function.
