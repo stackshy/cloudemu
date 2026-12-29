@@ -61,8 +61,9 @@ func (d *denyAll) take() []config.Call {
 // once, labeled with the cloud of the field's package
 // (providers/<cloud>/...; a cloud-neutral package directly under providers/
 // has the provider's cloud), the field's native label (natives[field], else
-// the package name) and the method name, and must stop there: a method with
-// an error result returns the interceptor's error, and none runs the mock.
+// the package name) and the method name, or the one its //cloudemu:name marker
+// gives, and must stop there: a method with an error result returns the
+// interceptor's error, and none runs the mock.
 // Lifecycle plumbing and //cloudemu:nointercept methods are skipped. A field
 // that holds a raw mock fails, also behind a driver interface.
 func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) any, natives map[string]string) {
@@ -95,7 +96,7 @@ func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) an
 			native = path.Base(pkg)
 		}
 
-		skip := noIntercept(t, pkg)
+		skip, renamed := noIntercept(t, pkg), renamedOps(t, pkg)
 
 		for j := range f.api.NumMethod() {
 			name := f.api.Type().Method(j).Name
@@ -103,7 +104,12 @@ func RunEveryCallIntercepted(t *testing.T, newProvider func(...config.Option) an
 				continue
 			}
 
-			checkIntercepted(t, deny, f.api.Method(j), config.Op{Native: native, Operation: name}, cloud, f.name)
+			op := name
+			if as, ok := renamed[name]; ok {
+				op = as
+			}
+
+			checkIntercepted(t, deny, f.api.Method(j), config.Op{Native: native, Operation: op}, cloud, f.name+"."+name)
 
 			calls++
 		}
@@ -179,10 +185,8 @@ func runsInterceptors(mock reflect.Value, skip map[string]bool) bool {
 }
 
 // checkIntercepted calls m and checks the deny-all interceptor stopped it.
-func checkIntercepted(t *testing.T, deny *denyAll, m reflect.Value, want config.Op, cloud, field string) {
+func checkIntercepted(t *testing.T, deny *denyAll, m reflect.Value, want config.Op, cloud, where string) {
 	t.Helper()
-
-	where := field + "." + want.Operation
 
 	out, panicked := callZero(m)
 	if panicked != nil {
@@ -418,17 +422,42 @@ func ctxFirst(mt reflect.Type) bool { return mt.NumIn() > 0 && mt.In(0) == conte
 func noIntercept(t *testing.T, pkgPath string) map[string]bool {
 	t.Helper()
 
-	root, err := moduleRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	skip, err := driverscan.NoInterceptMethods(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkgPath, modulePath+"/"))))
+	skip, err := driverscan.NoInterceptMethods(packageDir(t, pkgPath))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	return skip
+}
+
+// renamedOps returns the operation name of each method of the package marked
+// //cloudemu:name.
+func renamedOps(t *testing.T, pkgPath string) map[string]string {
+	t.Helper()
+
+	markers, err := driverscan.NameMarkers(packageDir(t, pkgPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string]string{}
+	for i := range markers {
+		out[markers[i].Method] = markers[i].Arg
+	}
+
+	return out
+}
+
+// packageDir returns the folder of a package of the root module.
+func packageDir(t *testing.T, pkgPath string) string {
+	t.Helper()
+
+	root, err := moduleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(pkgPath, modulePath+"/")))
 }
 
 // moduleRoot walks up from the working directory to the root go.mod.

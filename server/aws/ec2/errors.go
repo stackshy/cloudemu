@@ -37,7 +37,6 @@ const (
 	codeNatGatewayNotFound        = "InvalidNatGatewayID.NotFound"
 	codeSecurityGroupRuleNotFound = "InvalidSecurityGroupRuleId.NotFound"
 	codeSubnetNotFound            = "InvalidSubnetID.NotFound"
-	codeTagKeyMalformed           = "InvalidTagKey.Malformed"
 	codeVpcPeeringNotFound        = "InvalidVpcPeeringConnectionID.NotFound"
 	codeVpcNotFound               = "InvalidVpcID.NotFound"
 )
@@ -49,14 +48,14 @@ func requestReasons() map[string]awsquery.Entry {
 
 	return awsquery.Reasons(map[int][]string{
 		http.StatusBadRequest: {
-			codeInvalidInstanceID, codeTagLengthExceeded, codeTagLimitExceeded, "Client.CannotDelete", "InvalidAMIName.Duplicate",
+			codeInvalidInstanceID, "TagLimitExceeded", "Client.CannotDelete", "InvalidAMIName.Duplicate",
 			codeAllocationNotFound, "InvalidAttachment.NotFound", "InvalidGroup.Duplicate", "InvalidInstanceType",
 			codeInternetGatewayNotFound, "InvalidKeyPair.Duplicate", "InvalidLaunchTemplateName.AlreadyExistsException",
 			"InvalidLaunchTemplateId.NotFound", "InvalidLaunchTemplateName.NotFoundException", "InvalidPermission.NotFound",
 			codeNatGatewayNotFound, "InvalidNetworkInterface.InUse", codeInvalidNetworkInterfaceID,
 			"InvalidParameterCombination", "InvalidPermission.Duplicate", "InvalidPlacementGroup.Duplicate", "InvalidRequest",
 			"InvalidRoute.NotFound", "InvalidRouteTableID.NotFound", codeSecurityGroupRuleNotFound, "InvalidSnapshot.InUse",
-			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, codeTagKeyMalformed,
+			"InvalidSubnet.Conflict", "InvalidSubnet.Range", codeSubnetNotFound, "InvalidTagKey.Malformed",
 			"InvalidVolume.ZoneMismatch", codeVpcNotFound, codeVpcPeeringNotFound, "InvalidVpcRange",
 			"MissingParameter", "OperationNotPermitted", "Resource.AlreadyAssociated", "RouteAlreadyExists", "VolumeInUse",
 		},
@@ -64,15 +63,15 @@ func requestReasons() map[string]awsquery.Entry {
 	})
 }
 
+// codeValidationError answers an Auto Scaling request without a launch source.
+const codeValidationError = "ValidationError"
+
 // writeASGErr writes an error of the Auto Scaling operations, which speak
 // awsQuery. The driver's FailedPrecondition is a delete blocked by live
 // instances (no ForceDelete).
 func writeASGErr(w http.ResponseWriter, err error) {
 	awsquery.WriteQueryCErr(w, asgNamespace, asgErrorTable(), err)
 }
-
-// codeValidationError answers an Auto Scaling request without a launch source.
-const codeValidationError = "ValidationError"
 
 // asgErrorTable holds the Auto Scaling error codes.
 // https://docs.aws.amazon.com/autoscaling/ec2/APIReference/CommonErrors.html
@@ -83,7 +82,7 @@ func asgErrorTable() wire.Table[awsquery.Entry] {
 		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: "InvalidParameterValue"},
 		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Code: "ResourceInUse"},
 		cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
-	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {codeValidationError}})})
+	}, Reasons: awsquery.Reasons(map[int][]string{http.StatusBadRequest: {"ValidationError"}})})
 }
 
 // writeNetworkACLErr writes an error of the network ACL operations.

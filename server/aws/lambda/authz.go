@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -32,12 +31,6 @@ const (
 // function URL is not authorized.
 const functionURLForbidden = "Forbidden. For troubleshooting Function URL authorization issues, see: " +
 	"https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html"
-
-// policyStatementLister reads the statements of a function's resource-based
-// policy (AWS-only, asserted like policyManager).
-type policyStatementLister interface {
-	PolicyStatements(ctx context.Context, functionName, qualifier string) (string, []sdrv.PermissionStatement, error)
-}
 
 // WithEnforceAuth tells the handler the server authenticates and authorizes
 // requests (EnforceAuth). The handler then also enforces the parts of Lambda
@@ -125,7 +118,7 @@ func writeFunctionURLForbidden(w http.ResponseWriter) {
 
 // resolveURL returns the function URL config r's host addresses.
 func (h *Handler) resolveURL(r *http.Request) (*sdrv.FunctionURLConfig, bool) {
-	resolver, ok := h.fn.(functionURLResolver)
+	resolver, ok := h.fn.(sdrv.LambdaFunctionURLResolver)
 	if !ok {
 		return nil, false
 	}
@@ -142,7 +135,7 @@ type functionPolicy struct {
 
 // policyStatements reads the resource-based policy of name for qualifier.
 func (h *Handler) policyStatements(r *http.Request, name, qualifier string) (functionPolicy, bool) {
-	lister, ok := h.fn.(policyStatementLister)
+	lister, ok := h.fn.(sdrv.LambdaPolicyStatements)
 	if !ok {
 		return functionPolicy{}, false
 	}

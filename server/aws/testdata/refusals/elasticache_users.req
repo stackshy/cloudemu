@@ -1,0 +1,74 @@
+# setup a user
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u1&UserName=u1&Engine=redis&AccessString=on&NoPasswordRequired=true&Version=2015-02-02
+
+# CreateUser, unknown mode
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u2&UserName=u2&Engine=redis&AccessString=on&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# CreateUser, unknown mode, nothing else
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# CreateUser, unknown mode of the user
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u1&UserName=u1&Engine=redis&AccessString=on&AuthenticationMode.Type=magic&NoPasswordRequired=true&Version=2015-02-02
+
+# CreateUser, unknown mode, unknown engine
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=1-&UserName=&Engine=none&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# CreateUser, password mode without passwords
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u3&UserName=u3&Engine=redis&AccessString=on&AuthenticationMode.Type=password&Version=2015-02-02
+
+# CreateUser, IAM mode with another name
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u4&UserName=x4&Engine=redis&AccessString=on&AuthenticationMode.Type=iam&Version=2015-02-02
+
+# CreateUser, upper case mode
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=CreateUser&UserId=u5&UserName=u5&Engine=redis&AccessString=on&AuthenticationMode.Type=IAM&Version=2015-02-02
+
+# ModifyUser, unknown mode
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=u2&UserName=u2&Engine=redis&AccessString=on&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# ModifyUser, unknown mode, nothing else
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# ModifyUser, unknown mode of the user
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=u1&UserName=u1&Engine=redis&AccessString=on&AuthenticationMode.Type=magic&NoPasswordRequired=true&Version=2015-02-02
+
+# ModifyUser, unknown mode, unknown engine
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=1-&UserName=&Engine=none&AuthenticationMode.Type=magic&Version=2015-02-02
+
+# ModifyUser, password mode without passwords
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=u3&UserName=u3&Engine=redis&AccessString=on&AuthenticationMode.Type=password&Version=2015-02-02
+
+# ModifyUser, IAM mode with another name
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=u4&UserName=x4&Engine=redis&AccessString=on&AuthenticationMode.Type=iam&Version=2015-02-02
+
+# ModifyUser, upper case mode
+POST http://localhost/
+Content-Type: application/x-www-form-urlencoded
+Action=ModifyUser&UserId=u5&UserName=u5&Engine=redis&AccessString=on&AuthenticationMode.Type=IAM&Version=2015-02-02

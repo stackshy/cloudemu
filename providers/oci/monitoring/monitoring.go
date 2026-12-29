@@ -16,9 +16,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements the portable driver. The OCI-only
-// surface is server/oci/monitoring.Extras, checked there.
-var _ driver.Monitoring = (*Mock)(nil)
+// Compile-time checks that Mock implements the portable driver and OCI's own part.
+var (
+	_ driver.Monitoring    = (*Mock)(nil)
+	_ driver.OCIMonitoring = (*Mock)(nil)
+)
 
 // Alarm statuses OCI reports for an alarm.
 const (

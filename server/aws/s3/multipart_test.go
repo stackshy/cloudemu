@@ -69,3 +69,20 @@ func TestSDKCompleteMultipartWrongETag(t *testing.T) {
 		t.Fatalf("CompleteMultipartUpload code = %q, want InvalidPart", apiErr.ErrorCode())
 	}
 }
+
+// TestSDKCompleteMultipartWithoutParts asserts a request without parts is
+// refused as MalformedXML, even when the upload does not exist.
+func TestSDKCompleteMultipartWithoutParts(t *testing.T) {
+	client := newSDKClient(t)
+	mustCreateBucket(t, client, "mp-empty-bucket")
+
+	_, err := client.CompleteMultipartUpload(context.Background(), &awss3.CompleteMultipartUploadInput{
+		Bucket: aws.String("mp-empty-bucket"), Key: aws.String("obj"), UploadId: aws.String("none"),
+		MultipartUpload: &types.CompletedMultipartUpload{},
+	})
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "MalformedXML" {
+		t.Fatalf("CompleteMultipartUpload: err = %v, want MalformedXML", err)
+	}
+}

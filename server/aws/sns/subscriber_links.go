@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -13,6 +14,12 @@ const (
 	signingCertSuffix         = ".pem"
 )
 
+// certificateSigner holds the certificate of the deliveries. It is a file the
+// server hands out, not an operation of SNS.
+type certificateSigner interface {
+	SigningCertificatePEM() ([]byte, error)
+}
+
 // isSigningCertPath reports whether path addresses the certificate that http(s)
 // deliveries are signed with.
 func isSigningCertPath(path string) bool {
@@ -20,12 +27,13 @@ func isSigningCertPath(path string) bool {
 }
 
 func (h *Handler) serveSigningCert(w http.ResponseWriter) {
-	ex, ok := h.extras(w)
+	signer, ok := h.notif.(certificateSigner)
 	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "operation not supported"))
 		return
 	}
 
-	pem, err := ex.SigningCertificatePEM()
+	pem, err := signer.SigningCertificatePEM()
 	if err != nil {
 		writeErr(w, err)
 		return

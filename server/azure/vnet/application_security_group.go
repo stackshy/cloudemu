@@ -119,12 +119,8 @@ func (h *Handler) patchASG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 	svc netdriver.AzureApplicationSecurityGroups,
 ) {
 	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindApplicationSecurityGroups,
-		func() (netdriver.AzureApplicationSecurityGroup, bool) {
-			return svc.GetAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
-		},
-		func() {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-				"application security group "+rp.ResourceName+" not found"))
+		func() (netdriver.AzureApplicationSecurityGroup, error) {
+			return svc.FindAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		azurearm.WriteJSON(w, http.StatusOK, asgResponseFrom(stored, rp))
@@ -135,11 +131,9 @@ func (h *Handler) patchASG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 func (*Handler) getASG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureApplicationSecurityGroups,
 ) {
-	asg, ok := svc.GetAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-			"application security group "+rp.ResourceName+" not found"))
-
+	asg, err := svc.FindAzureApplicationSecurityGroup(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

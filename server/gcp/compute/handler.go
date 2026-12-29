@@ -77,6 +77,7 @@ type gceDriver interface {
 	computedriver.GCPResources
 	computedriver.GCPInstanceSettings
 	computedriver.GCPInstanceTemplates
+	computedriver.GCPCatalog
 }
 
 // New returns a Compute handler backed by c.
@@ -178,7 +179,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isScopeResource(&rp) {
-		serveScopeResource(w, r, rp)
+		h.serveScopeResource(w, r, rp)
 		return
 	}
 
@@ -243,9 +244,9 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 	case resourceImages:
 		h.serveImagesRoute(w, r, rp)
 	case resourceMachineTyp:
-		serveMachineTypesRoute(w, r, rp)
+		h.serveMachineTypesRoute(w, r, rp)
 	case resourceDiskTypes:
-		serveDiskTypesRoute(w, r, rp)
+		h.serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
@@ -290,7 +291,7 @@ func (h *Handler) serveSnapshotsRoute(w http.ResponseWriter, r *http.Request, rp
 //nolint:gocritic,dupl // rp is a request-scoped value; route shape is duplicate-by-design across resource types
 func (h *Handler) serveImagesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if computedriver.IsGCPPublicImageProject(rp.Project) {
-		servePublicImages(w, r, rp)
+		h.servePublicImages(w, r, rp)
 		return
 	}
 

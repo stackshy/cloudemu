@@ -7,16 +7,17 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // scopeResolver reads the project of a request. The handlers still put it in the
 // request context themselves, each for the paths it serves.
 type scopeResolver struct {
-	buckets bucketProjects // nil without Cloud Storage
+	buckets storagedriver.GCSBucketOwner // nil without Cloud Storage
 }
 
 func newScopeResolver(d *Drivers) scopeResolver {
-	buckets, _ := d.Storage.(bucketProjects)
+	buckets, _ := d.Storage.(storagedriver.GCSBucketOwner)
 
 	return scopeResolver{buckets: buckets}
 }

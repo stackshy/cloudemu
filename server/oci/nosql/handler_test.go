@@ -24,7 +24,7 @@ import (
 
 // The OCI-only capability is declared consumer-side, so the compile-time check
 // that the mock satisfies it lives here, where the import direction allows it.
-var _ ocinosql.Extras = (*nosqlprovider.Mock)(nil)
+var _ dbdriver.OCINoSQL = (*nosqlprovider.Mock)(nil)
 
 const (
 	compartmentA = "ocid1.compartment.oc1..aaaa"

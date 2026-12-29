@@ -1,12 +1,38 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
 
 // TypeJobs is the ARM resource-type segment of a job.
 const TypeJobs = "jobs"
+
+// Jobs manages the jobs.
+type Jobs interface {
+	JobExecutions
+
+	// CreateOrUpdateJob creates or replaces a job. Its environment must exist. It
+	// returns the stored job and whether it is new.
+	CreateOrUpdateJob(ctx context.Context, sub, rg, name string, in *JobInput) (Job, bool, error)
+	// UpdateJob changes an existing job. change gets the current job, secret values
+	// included, and returns the new input; it runs under the lock and must not call
+	// back into the mock.
+	UpdateJob(
+		ctx context.Context, sub, rg, name string, change func(Job) (*JobInput, error),
+	) (Job, error)
+	// GetJob returns the job or a NotFound error.
+	GetJob(ctx context.Context, sub, rg, name string) (Job, error)
+	// DeleteJob removes a job and its executions, reporting whether it existed.
+	DeleteJob(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListJobsByResourceGroup returns every job in sub/rg by name.
+	ListJobsByResourceGroup(ctx context.Context, sub, rg string) ([]Job, error)
+	// ListJobsBySubscription returns every job in sub by name.
+	ListJobsBySubscription(ctx context.Context, sub string) ([]Job, error)
+	// ListJobSecrets returns the job's secrets with their values.
+	ListJobSecrets(ctx context.Context, sub, rg, name string) ([]AppSecret, error)
+}
 
 // JobReplicas is the replica setting every trigger type shares.
 type JobReplicas struct {

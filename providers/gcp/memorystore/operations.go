@@ -38,7 +38,9 @@ func (m *Mock) updateCacheOperation(ctx context.Context, _ driver.CacheConfig, o
 // deleteCacheOperation is in the default location for a library call: the
 // deleted instance took its own with it.
 func (m *Mock) deleteCacheOperation(ctx context.Context, name string) (opdriver.Start, bool) {
-	return m.operation(ctx, verbDelete, m.opts.ProjectID, m.opts.Region, name, nil), true
+	id, _ := splitName(name)
+
+	return m.operation(ctx, verbDelete, m.opts.ProjectID, m.opts.Region, id, nil), true
 }
 
 func (m *Mock) upgradeRedisVersionOperation(ctx context.Context, _, _ string, out *driver.CacheInfo) (opdriver.Start, bool) {

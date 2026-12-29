@@ -538,6 +538,8 @@ func (m *Mock) UpdateBlockVolume(_ context.Context, id string, upd driver.OCIUpd
 }
 
 // VolumeSource returns what a block volume was cloned or restored from.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) VolumeSource(id string) (source driver.OCISourceDetails, vpusPerGB int) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

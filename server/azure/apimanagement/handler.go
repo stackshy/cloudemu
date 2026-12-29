@@ -21,7 +21,6 @@
 package apimanagement
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -42,33 +41,13 @@ const (
 	typeCheckName       = "checkNameAvailability"
 )
 
-// Store is the API Management backend the handler needs. *apimanagement.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdateService(
-		ctx context.Context, sub, rg, name, location string, in *driver.ServiceInput,
-	) (driver.Service, bool, error)
-	UpdateService(ctx context.Context, sub, rg, name string, in *driver.ServiceInput) (driver.Service, error)
-	GetService(ctx context.Context, sub, rg, name string) (driver.Service, error)
-	DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (bool, error)
-	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Service, error)
-	ListServicesBySubscription(ctx context.Context, sub string) ([]driver.Service, error)
-	CheckNameAvailability(ctx context.Context, name string) driver.NameAvailability
-
-	GetDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
-	ListDeletedServices(ctx context.Context, sub string) ([]driver.DeletedService, error)
-	PurgeDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
-
-	childStore
-}
-
 // Handler serves Microsoft.ApiManagement ARM requests.
 type Handler struct {
-	store Store
+	store driver.APIManagement
 }
 
 // New returns an API Management handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.APIManagement) *Handler {
 	return &Handler{store: store}
 }
 

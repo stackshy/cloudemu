@@ -114,6 +114,9 @@ type AzurePrivateLink interface {
 	PutAzurePrivateEndpoint(ctx context.Context, pe AzurePrivateEndpoint) AzurePrivateEndpoint
 	// GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name).
 	GetAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) (AzurePrivateEndpoint, bool)
+	// FindAzurePrivateEndpoint is GetAzurePrivateEndpoint with NotFound and
+	// AzureReasonNotFound for a missing endpoint.
+	FindAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) (AzurePrivateEndpoint, error)
 	// DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS
 	// zone groups wrote, reporting whether it existed.
 	DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool
@@ -125,6 +128,9 @@ type AzurePrivateLink interface {
 	PutAzurePrivateLinkService(ctx context.Context, pls AzurePrivateLinkService) AzurePrivateLinkService
 	// GetAzurePrivateLinkService returns the service identified by (resourceGroup, name).
 	GetAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) (AzurePrivateLinkService, bool)
+	// FindAzurePrivateLinkService is GetAzurePrivateLinkService with NotFound and
+	// AzureReasonNotFound for a missing service.
+	FindAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) (AzurePrivateLinkService, error)
 	// DeleteAzurePrivateLinkService removes the service, reporting whether it existed.
 	DeleteAzurePrivateLinkService(ctx context.Context, resourceGroup, name string) bool
 	// ListAzurePrivateLinkServices returns the services in a resource group, or all

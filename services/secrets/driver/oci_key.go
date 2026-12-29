@@ -70,8 +70,7 @@ type OCIKeys interface {
 	ScheduleKeyDeletion(ctx context.Context, id, at, ifMatch string) (*OCIKeyInfo, error)
 	CancelKeyDeletion(ctx context.Context, id, ifMatch string) (*OCIKeyInfo, error)
 	ChangeKeyCompartment(ctx context.Context, id, compartmentID, ifMatch string) (etag string, err error)
-	// KeyVaultID returns the vault that holds a key. The wire layer uses it to
-	// check that a request came in on that vault's own host.
+	// KeyVaultID returns the vault that holds a key.
 	KeyVaultID(ctx context.Context, id string) (vaultID string, found bool)
 
 	// CreateKeyVersion rotates a key: the new version becomes its current one.
