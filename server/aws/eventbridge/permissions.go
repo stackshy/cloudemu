@@ -103,42 +103,23 @@ type listRuleNamesByTargetResponse struct {
 }
 
 // listRuleNamesByTarget returns the names of the rules on a bus that route to a
-// given target ARN. It is derived from the portable ListRules/ListTargets driver
-// methods, so no AWS-specific provider hook is needed.
+// given target ARN.
 func (h *Handler) listRuleNamesByTarget(w http.ResponseWriter, r *http.Request) {
 	var req listRuleNamesByTargetRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.TargetArn == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Parameter TargetArn must be specified."))
+	finder, ok := h.bus.(ebdriver.TargetRuleFinder)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "listing rules by target is not supported"))
 		return
 	}
 
-	bus := busNameOrDefault(req.EventBusName)
-
-	rules, err := h.bus.ListRules(r.Context(), bus)
+	names, err := finder.ListRuleNamesByTarget(r.Context(), busName(req.EventBusName), req.TargetArn)
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	names := make([]string, 0, len(rules))
-
-	for i := range rules {
-		targets, tErr := h.bus.ListTargets(r.Context(), bus, rules[i].Name)
-		if tErr != nil {
-			continue
-		}
-
-		for j := range targets {
-			if targets[j].ARN == req.TargetArn {
-				names = append(names, rules[i].Name)
-
-				break
-			}
-		}
 	}
 
 	names, nextToken := paginateByCursor(names, req.NextToken, req.Limit, func(s string) string { return s })

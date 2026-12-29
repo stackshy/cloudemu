@@ -295,6 +295,10 @@ func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
 
 // GetEventBus retrieves information about an EventBridge event bus.
 func (m *Mock) GetEventBus(_ context.Context, name string) (*driver.EventBusInfo, error) {
+	if name == "" {
+		name = defaultBusName
+	}
+
 	bd, ok := m.buses.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", name)

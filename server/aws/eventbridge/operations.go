@@ -44,7 +44,7 @@ func (h *Handler) describeEventBus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.bus.GetEventBus(r.Context(), busNameOrDefault(req.Name))
+	info, err := h.bus.GetEventBus(r.Context(), busName(req.Name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -114,7 +114,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 
 	rule, err := h.bus.PutRule(r.Context(), &ebdriver.RuleConfig{
 		Name:               req.Name,
-		EventBus:           busNameOrDefault(req.EventBusName),
+		EventBus:           busName(req.EventBusName),
 		Description:        req.Description,
 		EventPattern:       req.EventPattern,
 		ScheduleExpression: req.ScheduleExpression,
@@ -136,7 +136,7 @@ func (h *Handler) describeRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rule, err := h.bus.GetRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name)
+	rule, err := h.bus.GetRule(r.Context(), busName(req.EventBusName), req.Name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -160,7 +160,7 @@ func (h *Handler) listRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, err := h.bus.ListRules(r.Context(), busNameOrDefault(req.EventBusName))
+	rules, err := h.bus.ListRules(r.Context(), busName(req.EventBusName))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -196,7 +196,7 @@ func (h *Handler) deleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DeleteRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DeleteRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -210,7 +210,7 @@ func (h *Handler) enableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.EnableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.EnableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -224,7 +224,7 @@ func (h *Handler) disableRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.bus.DisableRule(r.Context(), busNameOrDefault(req.EventBusName), req.Name); err != nil {
+	if err := h.bus.DisableRule(r.Context(), busName(req.EventBusName), req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -245,7 +245,7 @@ func (h *Handler) putTargets(w http.ResponseWriter, r *http.Request) {
 		targets = append(targets, fromTargetJSON(&req.Targets[i]))
 	}
 
-	err := h.bus.PutTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, targets)
+	err := h.bus.PutTargets(r.Context(), busName(req.EventBusName), req.Rule, targets)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -260,7 +260,7 @@ func (h *Handler) removeTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.bus.RemoveTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule, req.Ids)
+	err := h.bus.RemoveTargets(r.Context(), busName(req.EventBusName), req.Rule, req.Ids)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -275,7 +275,7 @@ func (h *Handler) listTargetsByRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := h.bus.ListTargets(r.Context(), busNameOrDefault(req.EventBusName), req.Rule)
+	targets, err := h.bus.ListTargets(r.Context(), busName(req.EventBusName), req.Rule)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -342,7 +342,7 @@ func (h *Handler) publishEntries(
 
 		bus := e.EventBusName
 		if !viaEndpoint {
-			bus = busNameOrDefault(bus)
+			bus = busName(bus)
 		}
 
 		events[i] = ebdriver.Event{
