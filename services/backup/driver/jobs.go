@@ -117,7 +117,8 @@ type StartRestoreJobInput struct {
 	CopySourceTagsToTarget bool
 }
 
-// JobFilter narrows the job lists. A zero member does not filter. VaultName
+// JobFilter narrows the job lists. A zero member does not filter, and neither
+// does a nil JobFilter. VaultName
 // applies to backup jobs, DestinationVaultArn and SourceRecoveryPointArn to copy
 // jobs, and the RecoveryPointCreated bounds to restore jobs.
 type JobFilter struct {

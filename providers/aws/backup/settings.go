@@ -156,6 +156,8 @@ func validatePreferences(in map[string]bool) error {
 
 // UpdateRegionSettings merges preferences into the Region's settings.
 func (m *Mock) UpdateRegionSettings(_ context.Context, update *driver.RegionSettings) error {
+	update = orEmpty(update)
+
 	if err := validatePreferences(update.OptInPreference); err != nil {
 		return err
 	}

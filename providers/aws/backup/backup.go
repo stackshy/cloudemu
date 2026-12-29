@@ -460,6 +460,15 @@ const (
 
 var roleARNPattern = regexp.MustCompile(`^arn:aws[a-z-]*:iam::\d{12}:role/.+$`)
 
+// orEmpty returns in, or an empty value when a Go caller passed nil.
+func orEmpty[T any](in *T) *T {
+	if in == nil {
+		return new(T)
+	}
+
+	return in
+}
+
 func validateRoleARN(arn string) error {
 	if !roleARNPattern.MatchString(arn) {
 		return invalidParam("Invalid IAM role ARN: %s", arn)

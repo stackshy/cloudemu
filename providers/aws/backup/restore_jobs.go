@@ -78,6 +78,8 @@ func (m *Mock) reserveRestoreJob(in *driver.StartRestoreJobInput) (rec restoreJo
 // StartRestoreJob creates a new resource from a recovery point. Metadata the
 // backend rejects as invalid fails the call; any other problem fails the job.
 func (m *Mock) StartRestoreJob(ctx context.Context, in *driver.StartRestoreJobInput) (*driver.RestoreJob, error) {
+	in = orEmpty(in)
+
 	if err := requireParams("RecoveryPointArn", in.RecoveryPointArn); err != nil {
 		return nil, err
 	}
@@ -179,6 +181,8 @@ func (m *Mock) GetRestoreJobMetadata(ctx context.Context, id string) (map[string
 func (m *Mock) ListRestoreJobs(
 	ctx context.Context, filter *driver.JobFilter, page driver.Page,
 ) (jobs []*driver.RestoreJob, nextToken string, err error) {
+	filter = orEmpty(filter)
+
 	if err := validateFilter(filter, restoreJobStates()); err != nil {
 		return nil, "", err
 	}
@@ -213,6 +217,8 @@ func (m *Mock) ListRestoreJobs(
 func (m *Mock) ListRestoreJobsByProtectedResource(
 	ctx context.Context, filter *driver.JobFilter, page driver.Page,
 ) (jobs []*driver.RestoreJob, nextToken string, err error) {
+	filter = orEmpty(filter)
+
 	err = requireParams("ResourceArn", filter.ResourceArn)
 	if err != nil {
 		return nil, "", err

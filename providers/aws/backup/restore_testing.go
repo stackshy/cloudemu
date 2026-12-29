@@ -96,6 +96,8 @@ func copyTestPlan(p *driver.RestoreTestingPlan) *driver.RestoreTestingPlan {
 
 // CreateRestoreTestingPlan creates a restore testing plan.
 func (m *Mock) CreateRestoreTestingPlan(_ context.Context, in *driver.RestoreTestingPlan) (*driver.RestoreTestingPlan, error) {
+	in = orEmpty(in)
+
 	if err := validateTestName("RestoreTestingPlanName", in.Name); err != nil {
 		return nil, err
 	}
@@ -167,6 +169,8 @@ func mergePointSelection(dst, src *driver.RestoreTestingRecoveryPointSelection) 
 
 // UpdateRestoreTestingPlan changes the members the update sets.
 func (m *Mock) UpdateRestoreTestingPlan(_ context.Context, in *driver.UpdateRestoreTestingPlanInput) (*driver.RestoreTestingPlan, error) {
+	in = orEmpty(in)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -288,6 +292,8 @@ func validateTestSelection(s *driver.RestoreTestingSelection) error {
 func (m *Mock) CreateRestoreTestingSelection(
 	_ context.Context, in *driver.RestoreTestingSelection,
 ) (*driver.RestoreTestingSelection, error) {
+	in = orEmpty(in)
+
 	if err := validateTestName("RestoreTestingSelectionName", in.Name); err != nil {
 		return nil, err
 	}
@@ -344,6 +350,8 @@ func (m *Mock) GetRestoreTestingSelection(_ context.Context, planName, name stri
 func (m *Mock) UpdateRestoreTestingSelection(
 	_ context.Context, in *driver.UpdateRestoreTestingSelectionInput,
 ) (*driver.RestoreTestingSelection, error) {
+	in = orEmpty(in)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

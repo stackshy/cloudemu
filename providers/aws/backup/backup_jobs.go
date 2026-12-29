@@ -147,6 +147,8 @@ func windowOr(minutes *int64, fallback time.Duration) time.Duration {
 
 // StartBackupJob backs a resource up into a vault.
 func (m *Mock) StartBackupJob(ctx context.Context, in *driver.StartBackupJobInput) (*driver.BackupJob, error) {
+	in = orEmpty(in)
+
 	resourceType, err := m.validateBackupJob(in)
 	if err != nil {
 		return nil, err
@@ -283,6 +285,8 @@ func (m *Mock) DescribeBackupJob(ctx context.Context, id string) (*driver.Backup
 func (m *Mock) ListBackupJobs(
 	ctx context.Context, filter *driver.JobFilter, page driver.Page,
 ) (jobs []*driver.BackupJob, nextToken string, err error) {
+	filter = orEmpty(filter)
+
 	if err := validateFilter(filter, backupJobStates()); err != nil {
 		return nil, "", err
 	}

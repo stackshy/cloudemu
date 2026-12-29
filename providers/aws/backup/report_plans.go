@@ -71,6 +71,8 @@ func copyReportPlan(p *driver.ReportPlan) *driver.ReportPlan {
 
 // CreateReportPlan creates a report plan.
 func (m *Mock) CreateReportPlan(_ context.Context, in *driver.ReportPlan) (*driver.ReportPlan, error) {
+	in = orEmpty(in)
+
 	if err := validateAuditName("ReportPlanName", in.Name); err != nil {
 		return nil, err
 	}
@@ -115,6 +117,8 @@ func (m *Mock) DescribeReportPlan(_ context.Context, name string) (*driver.Repor
 // UpdateReportPlan replaces the description, delivery channel or setting of a
 // report plan.
 func (m *Mock) UpdateReportPlan(_ context.Context, in *driver.UpdateReportPlanInput) (*driver.ReportPlan, error) {
+	in = orEmpty(in)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

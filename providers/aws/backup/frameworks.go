@@ -79,6 +79,8 @@ func copyFramework(f *driver.Framework) *driver.Framework {
 
 // CreateFramework creates an audit framework.
 func (m *Mock) CreateFramework(_ context.Context, in *driver.Framework) (*driver.Framework, error) {
+	in = orEmpty(in)
+
 	if err := validateAuditName("FrameworkName", in.Name); err != nil {
 		return nil, err
 	}
@@ -122,6 +124,8 @@ func (m *Mock) DescribeFramework(_ context.Context, name string) (*driver.Framew
 
 // UpdateFramework replaces the description or controls of a framework.
 func (m *Mock) UpdateFramework(_ context.Context, in *driver.UpdateFrameworkInput) (*driver.Framework, error) {
+	in = orEmpty(in)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

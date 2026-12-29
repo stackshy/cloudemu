@@ -83,6 +83,8 @@ func validateDateRange(s *driver.RecoveryPointSelection) error {
 
 // CreateLegalHold creates an active hold on the recovery points it selects.
 func (m *Mock) CreateLegalHold(_ context.Context, in *driver.LegalHold) (*driver.LegalHold, error) {
+	in = orEmpty(in)
+
 	if err := requireParams("Title", in.Title, "Description", in.Description); err != nil {
 		return nil, err
 	}

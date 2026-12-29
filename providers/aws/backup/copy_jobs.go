@@ -130,6 +130,8 @@ func (m *Mock) reserveCopyJob(in *driver.StartCopyJobInput, dst *driver.Vault) (
 // StartCopyJob copies a recovery point into another vault, in this Region or
 // another one of the same account.
 func (m *Mock) StartCopyJob(ctx context.Context, in *driver.StartCopyJobInput) (*driver.CopyJob, error) {
+	in = orEmpty(in)
+
 	if err := validateCopyJob(in); err != nil {
 		return nil, err
 	}
@@ -253,6 +255,8 @@ func (m *Mock) DescribeCopyJob(ctx context.Context, id string) (*driver.CopyJob,
 func (m *Mock) ListCopyJobs(
 	ctx context.Context, filter *driver.JobFilter, page driver.Page,
 ) (jobs []*driver.CopyJob, nextToken string, err error) {
+	filter = orEmpty(filter)
+
 	if err := validateFilter(filter, copyJobStates()); err != nil {
 		return nil, "", err
 	}

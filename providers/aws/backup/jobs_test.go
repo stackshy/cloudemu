@@ -836,6 +836,55 @@ func TestLegalHoldDateRange(t *testing.T) {
 	requireNoError(t, err)
 }
 
+func TestNilFilterListsEverything(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	j := e.start(t)
+
+	jobs, _, err := e.ListBackupJobs(ctx, nil, driver.Page{})
+	requireNoError(t, err)
+	points, _, err := e.ListRecoveryPointsByBackupVault(ctx, "vault", nil, driver.Page{})
+	requireNoError(t, err)
+
+	if len(jobs) != 1 || len(points) != 1 || points[0].RecoveryPointArn != j.RecoveryPointArn {
+		t.Fatalf("without a filter: %d jobs and %d recovery points, want 1 and 1", len(jobs), len(points))
+	}
+
+	_, _, err = e.ListCopyJobs(ctx, nil, driver.Page{})
+	requireNoError(t, err)
+	_, _, err = e.ListRestoreJobs(ctx, nil, driver.Page{})
+	requireNoError(t, err)
+	_, _, err = e.ListRestoreJobsByProtectedResource(ctx, nil, driver.Page{})
+	requireException(t, err, driver.ExMissingParameter)
+}
+
+// TestNilInputIsRefused checks a nil input is answered like an empty request.
+func TestNilInputIsRefused(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for name, call := range map[string]func() error{
+		"StartBackupJob":                func() error { _, err := m.StartBackupJob(ctx, nil); return err },
+		"StartCopyJob":                  func() error { _, err := m.StartCopyJob(ctx, nil); return err },
+		"StartRestoreJob":               func() error { _, err := m.StartRestoreJob(ctx, nil); return err },
+		"CreateLegalHold":               func() error { _, err := m.CreateLegalHold(ctx, nil); return err },
+		"CreateFramework":               func() error { _, err := m.CreateFramework(ctx, nil); return err },
+		"UpdateFramework":               func() error { _, err := m.UpdateFramework(ctx, nil); return err },
+		"CreateReportPlan":              func() error { _, err := m.CreateReportPlan(ctx, nil); return err },
+		"UpdateReportPlan":              func() error { _, err := m.UpdateReportPlan(ctx, nil); return err },
+		"CreateRestoreTestingPlan":      func() error { _, err := m.CreateRestoreTestingPlan(ctx, nil); return err },
+		"UpdateRestoreTestingPlan":      func() error { _, err := m.UpdateRestoreTestingPlan(ctx, nil); return err },
+		"CreateRestoreTestingSelection": func() error { _, err := m.CreateRestoreTestingSelection(ctx, nil); return err },
+		"UpdateRestoreTestingSelection": func() error { _, err := m.UpdateRestoreTestingSelection(ctx, nil); return err },
+	} {
+		if call() == nil {
+			t.Errorf("%s accepted a nil input", name)
+		}
+	}
+
+	requireNoError(t, m.UpdateRegionSettings(ctx, nil))
+}
+
 func TestTagRecoveryPoint(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

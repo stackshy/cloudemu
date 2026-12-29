@@ -309,6 +309,8 @@ func (m *Mock) listPoints(keep func(*driver.RecoveryPoint) bool) []*driver.Recov
 func (m *Mock) ListRecoveryPointsByBackupVault(
 	ctx context.Context, vaultName string, f *driver.RecoveryPointFilter, page driver.Page,
 ) (points []*driver.RecoveryPoint, nextToken string, err error) {
+	f = orEmpty(f)
+
 	m.sync(ctx)
 
 	if !m.vaults.Has(vaultName) || !matches(f.VaultAccountID, m.opts.AccountID) {
