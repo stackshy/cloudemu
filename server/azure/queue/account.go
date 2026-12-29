@@ -33,7 +33,7 @@ func (h *Handler) Address(r *http.Request) (account, path string) {
 
 	return azurearm.PeelStorageAccount(r.URL.Path, rootOp, func(name string) bool {
 		// A default-namespace queue of the same name keeps its URL.
-		return h.accountExists(r, name) && !h.queueExists(r, name)
+		return h.accountExists(r, name) && !h.queueExists(name)
 	})
 }
 
@@ -47,8 +47,8 @@ func (h *Handler) accountExists(r *http.Request, name string) bool {
 	return err == nil
 }
 
-func (h *Handler) queueExists(r *http.Request, key string) bool {
-	_, err := h.resolveQueueURL(r, key)
+func (h *Handler) queueExists(key string) bool {
+	_, err := h.resolveQueueURL(key)
 	return err == nil
 }
 

@@ -7,14 +7,14 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [AI](./ai.md): 92 operations
 - [AKS](./aks.md): 21 operations
 - [APIManagement](./apimanagement.md): 33 operations
-- [ARMDeployments](./armdeployments.md): 5 operations
+- [ARMDeployments](./armdeployments.md): 7 operations
 - [ARO](./aro.md): 11 operations
 - [Aad](./aad.md): 2 operations
-- [AppConfiguration](./appconfiguration.md): 8 operations
-- [AppGateway](./appgateway.md): 5 operations
+- [AppConfiguration](./appconfiguration.md): 6 operations
+- [AppGateway](./appgateway.md): 6 operations
 - [AppInsights](./appinsights.md): 11 operations
 - [Bastion](./bastion.md): 4 operations
-- [Batch](./batch.md): 17 operations
+- [Batch](./batch.md): 14 operations
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
 - [ChaosStudio](./chaosstudio.md): 8 operations
@@ -41,7 +41,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [HealthcareApis](./healthcareapis.md): 13 operations
 - [IAM](./iam.md): 40 operations
 - [Images](./images.md): 5 operations
-- [Insights](./insights.md): 12 operations
+- [Insights](./insights.md): 13 operations
 - [IoTHub](./iothub.md): 12 operations
 - [KeyVault](./keyvault.md): 7 operations
 - [Kusto](./kusto.md): 15 operations
@@ -83,7 +83,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [StreamAnalytics](./streamanalytics.md): 14 operations
 - [Subscriptions](./subscriptions.md): 4 operations
 - [Synapse](./synapse.md): 31 operations
-- [TableStorage](./tablestorage.md): 9 operations
+- [TableStorage](./tablestorage.md): 11 operations
 - [Tags](./tags.md): 4 operations
 - [Tenants](./tenants.md): 1 operation
 - [VNet](./vnet.md): 57 operations

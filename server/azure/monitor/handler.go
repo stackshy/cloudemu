@@ -21,7 +21,6 @@ const (
 	providerName    = "microsoft.insights"
 	typeAlerts      = insightsdriver.TypeMetricAlerts
 	typeActionGroup = insightsdriver.TypeActionGroups
-	defaultLocation = "global"
 
 	subCreateNotifications = "createNotifications"
 	subNotificationStatus  = "notificationStatus"

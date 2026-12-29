@@ -288,7 +288,7 @@ func whatIfReadError(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	if err := inst.Admin().Inject(ctx, &servetest.Fault{
-		Native: "vnet", Operation: "DescribeVPCs", Code: "Internal", Message: "injected read failure",
+		Native: "vnet", Operation: "FindAzureVNet", Code: "Internal", Message: "injected read failure",
 	}); err != nil {
 		return err
 	}

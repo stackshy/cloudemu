@@ -22,6 +22,8 @@ const (
 	excInvalidPluginName            = "InvalidPluginName"
 	excInvalidInstanceInfoFilter    = "InvalidInstanceInformationFilterValue"
 	excInvalidPermissionType        = "InvalidPermissionType"
+	excInvalidResourceID            = "InvalidResourceId"
+	excInvalidResourceType          = "InvalidResourceType"
 	excMaxDocumentSizeExceeded      = "MaxDocumentSizeExceeded"
 	excValidation                   = "ValidationException"
 )

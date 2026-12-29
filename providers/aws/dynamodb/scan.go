@@ -14,6 +14,10 @@ import (
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
+	if err := validateSelect(input.Select, input.IndexName, input.ProjectionRequested); err != nil {
+		return nil, err
+	}
+
 	return m.readTable(ctx, input.Table, opScan, func(td *tableData) (*driver.QueryResult, error) {
 		return m.scan(td, &input)
 	})

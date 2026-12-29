@@ -12,7 +12,7 @@
 // Azure addresses zones by their user-assigned name in the URL
 // (…/dnsZones/{zoneName}), while the dns driver keys zones on a generated
 // zone-<uuid> id. The handler resolves the SDK-facing name to the driver id via
-// a ListZones scan (resolveZoneID) so callers never see the internal id.
+// the driver (resolveZoneID) so callers never see the internal id.
 //
 // Coverage:
 //
@@ -72,14 +72,6 @@ type Handler struct {
 type atomicRecordUpserter interface {
 	UpsertRecordAtomic(ctx context.Context, cfg dnsdriver.RecordConfig, ifMatch, ifNoneMatch string) (
 		info *dnsdriver.RecordInfo, created bool, err error)
-}
-
-// conditionalRecordDeleter is the optional capability the Azure dns.Mock
-// exposes for a Delete that honors RecordSets.Delete's If-Match precondition.
-// deleteRecordSet falls back to the plain unconditional DeleteRecord (silently
-// ignoring any If-Match header) for a driver that doesn't implement it.
-type conditionalRecordDeleter interface {
-	DeleteRecordAtomic(ctx context.Context, zoneID, name, recordType, ifMatch string) error
 }
 
 // New returns an Azure DNS handler backed by d.

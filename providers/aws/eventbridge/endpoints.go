@@ -210,7 +210,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg *driver.EndpointConfig) (*d
 	ep := driver.Endpoint{
 		Name:             cfg.Name,
 		Description:      cfg.Description,
-		ARN:              idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "endpoint/"+cfg.Name),
+		ARN:              idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "endpoint/"+cfg.Name),
 		Routing:          cfg.Routing,
 		ReplicationState: replication,
 		EventBusARNs:     append([]string(nil), cfg.EventBusARNs...),

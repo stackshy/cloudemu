@@ -171,7 +171,7 @@ func (h *Handler) serveEntity(w http.ResponseWriter, r *http.Request, op opID, i
 func (*Handler) readEntity(w http.ResponseWriter, r *http.Request, s *entitySpec) (*cfdriver.EntityInput, bool) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeErr(w, errMalformedXML)
+		writeErr(w, cfdriver.ErrMalformedXML)
 		return nil, false
 	}
 

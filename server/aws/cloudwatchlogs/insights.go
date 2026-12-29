@@ -13,7 +13,6 @@ import (
 // Logs Insights paging limits.
 const (
 	maxQueryResultsPage   = 10000
-	maxDescribeQueries    = 1000
 	defaultDescribeLength = 1000
 )
 
@@ -205,15 +204,9 @@ func (h *Handler) describeQueries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.MaxResults < 0 || req.MaxResults > maxDescribeQueries {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'maxResults' failed to satisfy constraint: "+
-			"Member must have value between 1 and 1000"))
-
-		return
-	}
-
 	infos, err := ext.DescribeQueries(r.Context(), logdriver.DescribeQueriesInput{
 		LogGroupName: req.LogGroupName, Status: req.Status, QueryLanguage: req.QueryLanguage,
+		PageSize: int(req.MaxResults),
 	})
 	if err != nil {
 		writeErr(w, err)

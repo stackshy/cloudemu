@@ -22,6 +22,18 @@ This page lists what CloudEmu can do for DNS on Azure. In Go, it is the interfac
 - `UpdateRecord`
 - `UpdateZone`: UpdateZone applies the mutable fields (tags) of an existing zone,
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### AzureZones
+
+AzureZones are the calls of Azure DNS that the portable driver does not have.
+
+- `CheckRecordSetDelete`: CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which
+- `DeleteRecordAtomic`: DeleteRecordAtomic deletes a record set whose ETag is ifMatch.
+- `FindZone`: FindZone returns the zone of that name, in any casing, in the resource
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

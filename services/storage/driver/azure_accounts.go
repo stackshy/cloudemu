@@ -60,6 +60,20 @@ type AzureAccountOwner struct {
 	ResourceGroup string
 }
 
+// Refusal is the answer to a create of account name from subscription, when o
+// owns the name. An owner without a resource group is the reserved default
+// account, which no caller owns.
+func (o AzureAccountOwner) Refusal(name, subscription string) error {
+	if o.ResourceGroup == "" ||
+		(o.Subscription != "" && subscription != "" && !strings.EqualFold(o.Subscription, subscription)) {
+		return cerrors.NewReason(cerrors.AlreadyExists, "StorageAccountAlreadyTaken",
+			"The storage account named "+name+" is already taken.")
+	}
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, "StorageAccountInAnotherResourceGroup",
+		"The account "+name+" is already in another resource group in this subscription.")
+}
+
 // ContainerEncryptionScope is the per-container encryption scope setting of
 // the ARM blob container resource (defaultEncryptionScope and
 // denyEncryptionScopeOverride). An empty DefaultEncryptionScope means the
@@ -101,7 +115,44 @@ type AzureStorageAccounts interface {
 	ForceDeleteContainer(ctx context.Context, container string) error
 	SetContainerEncryptionScope(ctx context.Context, container string, scope ContainerEncryptionScope) error
 	ContainerEncryptionScope(ctx context.Context, container string) (ContainerEncryptionScope, error)
+
+	// StorageAccountInScope returns the account of that name, or NotFound when
+	// it lives in another subscription or resource group than ref names.
+	StorageAccountInScope(ref *StorageAccountRef) (StorageAccountRef, error)
+	// CheckStorageAccountName refuses a name no storage account can have.
+	CheckStorageAccountName(name string) error
+	// CheckStorageAccountSKU refuses a missing or unknown SKU name.
+	CheckStorageAccountSKU(sku string) error
+	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
+	// signature that misses a parameter.
+	CheckAccountSAS(req *AzureSASRequest) error
+	CheckServiceSAS(req *AzureSASRequest) error
+	// SASKey returns the value of the key a signature is made with: the one
+	// named keyToSign, or key1.
+	SASKey(keys []AccountKey, keyToSign string) (string, error)
+	// CheckContainerResource, CheckQueueResource and CheckTableResource refuse the
+	// name of a container, queue or table that is created through ARM.
+	CheckContainerResource(name string) error
+	CheckQueueResource(name string) error
+	CheckTableResource(name string) error
+	// CheckManagementPolicy returns NotFound for an account without a
+	// management policy.
+	CheckManagementPolicy(account string) error
+	// CheckManagementPolicyName returns NotFound for any policy but "default".
+	CheckManagementPolicyName(account, name string) error
 }
+
+// AzureSASRequest holds the parameters that ListAccountSas and ListServiceSas
+// may require.
+type AzureSASRequest struct {
+	Services, ResourceTypes, Permission, Expiry string
+	// CanonicalizedResource and Identifier belong to a service SAS.
+	CanonicalizedResource, Identifier string
+}
+
+// AzureManagementPolicyKind is the AccountServiceSettings kind of an account's
+// management policy.
+const AzureManagementPolicyKind = "managementPolicies"
 
 // AzureTableACLKind is the AccountServiceSettings kind that holds a table's
 // stored access policies (a JSON []SignedIdentifier). The ARM table resource

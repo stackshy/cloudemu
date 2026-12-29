@@ -7,6 +7,7 @@
 package containerinstances
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"sync"
@@ -108,6 +109,7 @@ func groupKey(subscription, resourceGroup, name string) string {
 //
 //nolint:gocritic // cfg is the by-value config defined by the driver interface.
 func (m *Mock) CreateContainerGroup(ctx context.Context, cfg driver.ContainerGroupConfig) (*driver.ContainerGroup, error) {
+	cfg.Location = cmp.Or(cfg.Location, defaultLocation)
 	key := groupKey(cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
 
 	release := m.engineOps.HoldKeys(ctx, key)

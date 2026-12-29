@@ -1,6 +1,7 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -61,7 +62,7 @@ func (m *Mock) applyScaleSetDefaults(s *driver.ScaleSet) {
 	}
 
 	if s.Location == "" {
-		s.Location = m.opts.Region
+		s.Location = cmp.Or(m.opts.Region, defaultLocation)
 	}
 
 	if s.SKUName == "" {
@@ -446,6 +447,40 @@ func (m *Mock) DeleteScaleSet(ctx context.Context, subscription, resourceGroup, 
 	}
 
 	return nil
+}
+
+// GetScaleSet returns one stored VMSS. Its name does not depend on case.
+func (m *Mock) GetScaleSet(_ context.Context, subscription, resourceGroup, name string) (*driver.ScaleSet, error) {
+	for _, s := range m.scaleSets.SortedValues() {
+		if strings.EqualFold(s.Name, name) && (s.Subscription == "" || matchesOrAny(s.Subscription, subscription)) &&
+			(s.ResourceGroup == "" || matchesOrAny(s.ResourceGroup, resourceGroup)) {
+			out := *s
+
+			return &out, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %s not found", name)
+}
+
+// fillScaleSetDefaults gives restored scale sets the values that a create fills
+// in now and older states can miss.
+func (m *Mock) fillScaleSetDefaults() {
+	for _, key := range m.scaleSets.Keys() {
+		m.scaleSets.Update(key, func(s *driver.ScaleSet) *driver.ScaleSet {
+			out := *s
+			out.Location = cmp.Or(out.Location, defaultLocation)
+			out.Instances = slices.Clone(out.Instances)
+
+			for i := range out.Instances {
+				vm := &out.Instances[i]
+				vm.ProvisioningState = cmp.Or(vm.ProvisioningState, "Succeeded")
+				vm.PowerState = cmp.Or(vm.PowerState, scaleSetVMRunning)
+			}
+
+			return &out
+		})
+	}
 }
 
 // ListScaleSets returns every stored VMSS.

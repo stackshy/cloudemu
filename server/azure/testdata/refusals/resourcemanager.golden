@@ -1,0 +1,63 @@
+== create a group with a bad name
+400 application/json
+{"error":{"code":"InvalidResourceGroupName","message":"Resource group name 'bad.' is invalid. The name must be 1 to 90 characters of alphanumerics, underscores, hyphens, periods and parentheses, and cannot end with a period."}}
+== create a group with a bad name and no location
+400 application/json
+{"error":{"code":"InvalidResourceGroupName","message":"Resource group name 'bad.' is invalid. The name must be 1 to 90 characters of alphanumerics, underscores, hyphens, periods and parentheses, and cannot end with a period."}}
+== create a group without a location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a group with a blank location
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a group with a location that is no text
+400 application/json
+{"error":{"code":"LocationRequired","message":"The location property is required for this definition."}}
+== create a group in an unknown location
+400 application/json
+{"error":{"code":"LocationNotAvailableForResourceGroup","message":"The provided location 'moon' is not available for resource group. List of available regions can be found at the locations API."}}
+== create a group in a location by its display name
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/new","location":"eastus","managedBy":"m","name":"new","properties":{"provisioningState":"Succeeded"},"tags":{"a":"b"},"type":"Microsoft.Resources/resourceGroups"}
+== repeat a group in another location
+409 application/json
+{"error":{"code":"InvalidResourceGroupLocation","message":"Invalid resource group location 'westus'. The Resource group already exists in location 'eastus'."}}
+== export a missing group
+404 application/json
+{"error":{"code":"ResourceGroupNotFound","message":"Resource group 'ghost' could not be found."}}
+== export an empty group
+200 application/json
+{"template":{"$schema":"https://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","outputs":{},"parameters":{},"resources":[],"variables":{}}}
+== get an unknown provider namespace
+404 application/json
+{"error":{"code":"InvalidResourceNamespace","message":"The resource namespace 'Contoso.Nothing' is invalid."}}
+== register an unknown provider namespace
+404 application/json
+{"error":{"code":"InvalidResourceNamespace","message":"The resource namespace 'Contoso.Nothing' is invalid."}}
+== unregister an unknown provider namespace
+404 application/json
+{"error":{"code":"InvalidResourceNamespace","message":"The resource namespace 'Contoso.Nothing' is invalid."}}
+== list the types of an unknown provider namespace
+404 application/json
+{"error":{"code":"InvalidResourceNamespace","message":"The resource namespace 'Contoso.Nothing' is invalid."}}
+== list the resources of a missing group
+404 application/json
+{"error":{"code":"ResourceGroupNotFound","message":"Resource group 'ghost' could not be found."}}
+== list resources with a tag value and no tag name
+400 application/json
+{"error":{"code":"InvalidFilterInQueryString","message":"invalid query: invalid $filter \"tagValue eq 'x'\": tagValue needs a tagName"}}
+== list resources with a malformed filter
+400 application/json
+{"error":{"code":"InvalidFilterInQueryString","message":"invalid query: invalid $filter clause \"nonsense\""}}
+== list resources with a tag operator that is not eq
+400 application/json
+{"error":{"code":"InvalidFilterInQueryString","message":"invalid query: invalid $filter clause \"tagName ne 'x'\": tags support only eq"}}
+== query the graph with a stray token
+400 application/json
+{"error":{"code":"BadRequest","message":"Query is invalid. Please refer to the documentation for the Azure Resource Graph service and fix the error before retrying. invalid query: expected a column name, got ''"}}
+== query the graph with a bad character
+400 application/json
+{"error":{"code":"BadRequest","message":"Query is invalid. Please refer to the documentation for the Azure Resource Graph service and fix the error before retrying. invalid query: unexpected character '`'"}}
+== query the graph with an open string
+400 application/json
+{"error":{"code":"BadRequest","message":"Query is invalid. Please refer to the documentation for the Azure Resource Graph service and fix the error before retrying. invalid query: unterminated string literal"}}

@@ -371,3 +371,39 @@ func TestTagResourceByARN_MissingDriverReturnsFailedPrecondition(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
+
+// TestTagResourcesBounds: the call takes 1 to 20 ARNs, reports the resources it
+// could not tag, and GetTagValues needs a key.
+func TestTagResourcesBounds(t *testing.T) {
+	ctx := context.Background()
+	f := newAWSFixture(t)
+
+	require.NoError(t, f.s3.CreateBucket(ctx, "tag-me"))
+
+	tags := map[string]string{"env": "prod"}
+
+	for _, n := range []int{0, 21} {
+		_, err := f.engine.TagResources(ctx, make([]string, n), tags)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%d ARNs: %v", n, err)
+		assert.Equal(t, "ValidationException", cerrors.ReasonOf(err))
+
+		_, err = f.engine.UntagResources(ctx, make([]string, n), []string{"env"})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%d ARNs: %v", n, err)
+	}
+
+	failed, err := f.engine.TagResources(ctx, []string{"arn:aws:s3:::tag-me", "arn:aws:s3:::gone"}, tags)
+	require.NoError(t, err)
+	assert.Len(t, failed, 1)
+	assert.True(t, cerrors.IsNotFound(failed["arn:aws:s3:::gone"]))
+
+	got, err := f.s3.GetBucketTagging(ctx, "tag-me")
+	require.NoError(t, err)
+	assert.Equal(t, tags, got)
+
+	failed, err = f.engine.UntagResources(ctx, []string{"arn:aws:s3:::tag-me"}, []string{"env"})
+	require.NoError(t, err)
+	assert.Empty(t, failed)
+
+	_, err = f.engine.GetTagValues(ctx, "")
+	assert.Equal(t, "Key is required", cerrors.Message(err))
+}

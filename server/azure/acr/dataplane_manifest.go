@@ -19,10 +19,6 @@ import (
 const (
 	v2Prefix         = "/v2/"
 	v2ManifestMarker = "manifests"
-
-	// defaultManifestMediaType is used when an image was pushed without a
-	// media type, mirroring the provider's own fallback.
-	defaultManifestMediaType = "application/vnd.docker.distribution.manifest.v2+json"
 )
 
 // parseV2ManifestPath splits a /v2/{name}/manifests/{reference} path into the
@@ -88,12 +84,7 @@ func (h *Handler) getManifestContent(w http.ResponseWriter, r *http.Request, rep
 		body = "{}"
 	}
 
-	mediaType := img.MediaType
-	if mediaType == "" {
-		mediaType = defaultManifestMediaType
-	}
-
-	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("Content-Type", img.MediaType)
 	w.Header().Set("Docker-Content-Digest", img.Digest)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body)) //nolint:gosec // G705: manifest JSON/OCI document echoed with its own Content-Type, not an HTML sink.

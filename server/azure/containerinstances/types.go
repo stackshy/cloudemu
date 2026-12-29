@@ -8,7 +8,6 @@ import (
 
 const (
 	containerGroupResourceType = "Microsoft.ContainerInstance/containerGroups"
-	defaultLocation            = "eastus"
 	timeFormat                 = "2006-01-02T15:04:05Z"
 )
 
@@ -134,14 +133,9 @@ type logsJSON struct {
 
 // toConfig maps a decoded PUT body onto the driver's create config.
 func toConfig(rp *azurearm.ResourcePath, body *containerGroupJSON) driver.ContainerGroupConfig {
-	loc := body.Location
-	if loc == "" {
-		loc = defaultLocation
-	}
-
 	cfg := driver.ContainerGroupConfig{
 		Name:     rp.ResourceName,
-		Location: loc,
+		Location: body.Location,
 		Tags:     body.Tags,
 		Scope:    scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	}

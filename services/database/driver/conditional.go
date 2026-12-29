@@ -22,9 +22,33 @@ type Condition struct {
 	Expression string
 	Names      map[string]string
 	Values     map[string]any
-	// Legacy marks a condition translated from DynamoDB's legacy Expected map,
-	// whose invalid values are reported without naming a placeholder.
-	Legacy bool
+	// Expected is DynamoDB's legacy way to state a condition, joined by
+	// ConditionalOperator ("AND" when empty). A request has either this or an
+	// Expression.
+	Expected            map[string]ExpectedAttribute
+	ConditionalOperator string
+}
+
+// LegacyValue is an attribute value of a legacy DynamoDB write parameter. Set
+// tells a NULL value from none.
+type LegacyValue struct {
+	Value any
+	Set   bool
+}
+
+// ExpectedAttribute is one entry of DynamoDB's legacy Expected map. Values is
+// the AttributeValueList, nil when the request has none.
+type ExpectedAttribute struct {
+	Value              LegacyValue
+	Exists             *bool
+	ComparisonOperator string
+	Values             []any
+}
+
+// AttributeUpdate is one entry of UpdateItem's legacy AttributeUpdates map.
+type AttributeUpdate struct {
+	Action string
+	Value  LegacyValue
 }
 
 // TransactOp kinds, mirroring the four DynamoDB TransactWriteItems actions.

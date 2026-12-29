@@ -558,6 +558,7 @@ func wireCrossService(p *Provider) {
 	p.VNet.SetVMPower(p.VirtualMachines.Mock)
 	p.VNet.SetLoadBalancers(p.LB.Mock)
 	p.VNet.SetPrivateDNS(p.PrivateDNS.Mock)
+	p.PrivateDNS.SetNetworks(p.VNet.Mock)
 	p.LB.SetNetworkInterfaces(p.VNet.Mock)
 	p.BlobStorage.SetMonitoring(p.Monitor.Mock.AutoMetrics())
 	p.CosmosDB.SetMonitoring(p.Monitor.Mock.AutoMetrics())
@@ -818,18 +819,7 @@ func appendFlexServers(
 	out []resourcediscovery.DiscoveredDatabase, insts []rdsdriver.Instance, typ string,
 ) []resourcediscovery.DiscoveredDatabase {
 	for i := range insts {
-		// Prefer the explicit HA mode the ARM API recorded (which can be
-		// SameZone, not just ZoneRedundant); fall back to MultiAZ for instances
-		// created through the portable API, which has no HA-mode input.
-		ha := insts[i].HighAvailabilityMode
-		if ha == "" {
-			ha = rdsdriver.HAModeDisabled
-			if insts[i].MultiAZ {
-				ha = rdsdriver.HAModeZoneRedundant
-			}
-		}
-
-		haProps := map[string]any{"mode": ha}
+		haProps := map[string]any{"mode": insts[i].HighAvailabilityMode}
 		if insts[i].StandbyAvailabilityZone != "" {
 			haProps["standbyAvailabilityZone"] = insts[i].StandbyAvailabilityZone
 		}

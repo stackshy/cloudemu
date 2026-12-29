@@ -201,6 +201,22 @@ func (*Mock) GetProvider(namespace string) (*driver.Provider, bool) {
 	return &out, true
 }
 
+// CheckNamespace refuses a namespace Azure does not have.
+//
+//cloudemu:nointercept a read of static data
+func (m *Mock) CheckNamespace(namespace string) error {
+	if _, ok := m.GetProvider(namespace); !ok {
+		return invalidNamespace(namespace)
+	}
+
+	return nil
+}
+
+// invalidNamespace is the error for a namespace Azure does not have.
+func invalidNamespace(namespace string) error {
+	return cerrors.NewReasonf(cerrors.NotFound, driver.ReasonInvalidNamespace, "The resource namespace '%s' is invalid.", namespace)
+}
+
 // InitialState returns the state a namespace has in a new subscription.
 //
 //cloudemu:nointercept a read of static data
@@ -262,7 +278,7 @@ func (*Mock) LatestAPIVersion(resourceType string) string {
 func (m *Mock) CheckAPIVersion(namespace, resourceType, version string) error {
 	p, ok := loadCatalog().providers[strings.ToLower(namespace)]
 	if !ok {
-		return cerrors.NewReasonf(cerrors.NotFound, driver.ReasonInvalidNamespace, "The resource namespace '%s' is invalid.", namespace)
+		return invalidNamespace(namespace)
 	}
 
 	accepted, own, typ, ok := p.versionsOf(resourceType)

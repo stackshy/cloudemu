@@ -324,7 +324,20 @@ func TestTrustStoreRevocations(t *testing.T) {
 		t.Fatalf("removed content err = %v", err)
 	}
 
-	if _, err = m.AddTrustStoreRevocations(ctx, "nope", nil); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
+	for name, call := range map[string]func() error{
+		"no revocation file": func() error { _, err := m.AddTrustStoreRevocations(ctx, ts.ARN, nil); return err },
+		"not a CRL": func() error {
+			_, err := m.AddTrustStoreRevocations(ctx, ts.ARN, []driver.BundleSource{{Bucket: "crl", Key: "a.pem", RevocationType: "PEM"}})
+			return err
+		},
+		"no id": func() error { return m.RemoveTrustStoreRevocations(ctx, ts.ARN, nil) },
+	} {
+		if err := call(); !errors.IsInvalidArgument(err) {
+			t.Errorf("%s: err = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	if _, err = m.AddTrustStoreRevocations(ctx, "nope", []driver.BundleSource{{Bucket: "crl", Key: "a.pem"}}); errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotFound {
 		t.Fatalf("unknown store err = %v", err)
 	}
 }

@@ -11,6 +11,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// kindTables is the one child kind whose delete succeeds when it is missing:
+// the REST reference documents 204 for it and 404 for the others.
+const kindTables = "tables"
+
 // PutWorkspaceChild creates or replaces a child of an existing workspace.
 func (m *Mock) PutWorkspaceChild(
 	ctx context.Context, subscription, resourceGroup, workspace string, child *driver.ChildResource,
@@ -45,7 +49,7 @@ func (m *Mock) GetWorkspaceChild(
 }
 
 // DeleteWorkspaceChild deletes one child of a workspace, reporting whether it
-// existed.
+// existed. Only a missing table is no error.
 func (m *Mock) DeleteWorkspaceChild(
 	ctx context.Context, subscription, resourceGroup, workspace, kind, name string,
 ) (existed bool, err error) {
@@ -56,7 +60,15 @@ func (m *Mock) DeleteWorkspaceChild(
 		return false, err
 	}
 
-	return m.arm.DeleteChild(key, kind, name), nil
+	if m.arm.DeleteChild(key, kind, name) {
+		return true, nil
+	}
+
+	if strings.EqualFold(kind, kindTables) {
+		return false, nil
+	}
+
+	return false, cerrors.NewReason(cerrors.NotFound, "NotFound", kind+" "+name+" not found")
 }
 
 // ListWorkspaceChildren returns a workspace's children of one kind, ordered by

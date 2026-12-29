@@ -1,6 +1,7 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -88,6 +89,10 @@ func validNestedName(name, punct string) bool {
 //cloudemu:operation arm
 //nolint:gocritic // gallery mirrors the interface's by-value request payload.
 func (m *Mock) PutGallery(_ context.Context, gallery driver.AzureGallery) (*driver.AzureGallery, error) {
+	if err := requireLocation(gallery.Location); err != nil {
+		return nil, err
+	}
+
 	if !validGalleryName(gallery.Name) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"The gallery name '%s' is not valid. It can contain only letters, digits, periods and underscores, "+
@@ -176,6 +181,10 @@ func (m *Mock) galleryImageVersionsOf(subscription, resourceGroup, gallery, imag
 //cloudemu:operation arm
 //nolint:gocritic // image mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImage(_ context.Context, image driver.AzureGalleryImage) (*driver.AzureGalleryImage, error) {
+	if err := requireLocation(image.Location); err != nil {
+		return nil, err
+	}
+
 	if !validGalleryImageName(image.Name) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"The gallery image name '%s' is not valid. It can contain only letters, digits, hyphens, periods and "+
@@ -382,8 +391,21 @@ func validVersionName(name string) bool {
 //cloudemu:operation arm
 //nolint:gocritic // version mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImageVersion(
-	_ context.Context, version driver.AzureGalleryImageVersion,
+	ctx context.Context, version driver.AzureGalleryImageVersion,
 ) (*driver.AzureGalleryImageVersion, error) {
+	if err := requireLocation(version.Location); err != nil {
+		return nil, err
+	}
+
+	key := childKey(version.Subscription, version.ResourceGroup, version.Gallery+"/"+version.Image, version.Name)
+
+	// Only a new version needs its source: Azure copies the data at creation.
+	if !m.galleryImageVersions.Has(key) {
+		if err := m.resolveVersionSource(ctx, &version); err != nil {
+			return nil, err
+		}
+	}
+
 	if !validVersionName(version.Name) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"The gallery image version name '%s' is not valid. It must be in the format Major.Minor.Patch "+
@@ -400,7 +422,6 @@ func (m *Mock) PutGalleryImageVersion(
 			version.Gallery, version.Image, version.ResourceGroup)
 	}
 
-	key := childKey(version.Subscription, version.ResourceGroup, version.Gallery+"/"+version.Image, version.Name)
 	cur, exists := m.galleryImageVersions.Get(key)
 
 	if exists {
@@ -408,7 +429,7 @@ func (m *Mock) PutGalleryImageVersion(
 			return nil, err
 		}
 
-		version.PublishedDate = cur.PublishedDate
+		version.PublishedDate, version.OSDiskSizeGB = cur.PublishedDate, cur.OSDiskSizeGB
 	} else {
 		version.PublishedDate = m.opts.Clock.Now().UTC().Format(armTimeLayout)
 	}
@@ -453,6 +474,7 @@ func (*Mock) validateImageVersion(version *driver.AzureGalleryImageVersion, imag
 	}
 
 	version.Location = image.Location
+	version.OSDiskHostCaching = cmp.Or(version.OSDiskHostCaching, hostCachingDefault)
 
 	if version.SourceID == "" && version.OSDiskSourceID == "" {
 		return cerrors.New(cerrors.InvalidArgument,

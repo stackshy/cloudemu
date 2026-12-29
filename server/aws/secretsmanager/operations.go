@@ -3,30 +3,15 @@ package secretsmanager
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"sort"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-const maxSecretNameLen = 512
-
-var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
-
 func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 	var req createSecretRequest
 	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	// Apply the public API rule here: internal services such as EventBridge
-	// create their own secrets with names containing "!" through the driver.
-	if len(req.Name) > maxSecretNameLen || !secretNamePattern.MatchString(req.Name) {
-		writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument,
-			"ValidationException", "Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen))
-
 		return
 	}
 
@@ -277,21 +262,6 @@ func (h *Handler) cancelRotateSecret(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, rotateSecretResponse{ARN: info.ResourceID, Name: info.Name, VersionID: versionID})
 }
 
-func (*Handler) getRandomPassword(w http.ResponseWriter, r *http.Request) {
-	var req getRandomPasswordRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	pw, err := randomPassword(req)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, getRandomPasswordResponse{RandomPassword: pw})
-}
-
 func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 	var req listSecretsRequest
 	if !wire.DecodeJSON(w, r, &req) {
@@ -422,23 +392,15 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real Secrets Manager requires exactly one of SecretString/SecretBinary;
-	// PutSecretValue exists only to add a new version's content.
-	if req.SecretString == "" && len(req.SecretBinary) == 0 {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "You must provide a value for either SecretString or SecretBinary"))
-
-		return
-	}
-
 	name := resolveSecretID(req.SecretID)
 
-	info, err := h.secrets.GetSecret(r.Context(), name)
+	ver, err := h.putSecretVersion(r, name, &req)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	ver, err := h.putSecretVersion(r, name, &req)
+	info, err := h.secrets.GetSecret(r.Context(), name)
 	if err != nil {
 		writeErr(w, err)
 		return

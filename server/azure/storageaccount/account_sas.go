@@ -2,12 +2,12 @@ package storageaccount
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // armAccountSasRequest is the AccountSasParameters body of POST
@@ -48,12 +48,14 @@ func (h *Handler) listAccountSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	if missing := firstMissing(map[string]string{
-		"signedServices": body.SignedServices, "signedResourceTypes": body.SignedResourceTypes,
-		"signedPermission": body.SignedPermission, "signedExpiry": body.SignedExpiry,
-	}); missing != "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingRequiredParameter,
-			"Required parameter "+missing+" is missing (null)."))
+	if !h.requireAccounts(w) {
+		return
+	}
+
+	if err := h.accounts.CheckAccountSAS(&storagedriver.AzureSASRequest{
+		Services: body.SignedServices, ResourceTypes: body.SignedResourceTypes, Permission: body.SignedPermission, Expiry: body.SignedExpiry,
+	}); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -79,15 +81,15 @@ func (h *Handler) listServiceSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	if missing := firstMissing(map[string]string{"canonicalizedResource": body.CanonicalizedResource}); missing != "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingRequiredParameter,
-			"Required parameter "+missing+" is missing (null)."))
+	if !h.requireAccounts(w) {
 		return
 	}
 
-	if body.SignedIdentifier == "" && (body.SignedPermission == "" || body.SignedExpiry == "") {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingRequiredParameter,
-			"signedPermission and signedExpiry are required without a signedIdentifier."))
+	if err := h.accounts.CheckServiceSAS(&storagedriver.AzureSASRequest{
+		CanonicalizedResource: body.CanonicalizedResource, Identifier: body.SignedIdentifier,
+		Permission: body.SignedPermission, Expiry: body.SignedExpiry,
+	}); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -126,20 +128,13 @@ func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, rp *azurear
 		return "", false
 	}
 
-	if keyToSign == "" {
-		keyToSign = "key1"
+	key, err := h.accounts.SASKey(keys, keyToSign)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return "", false
 	}
 
-	for _, k := range keys {
-		if strings.EqualFold(k.KeyName, keyToSign) {
-			return k.Value, true
-		}
-	}
-
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidValuesForRequestParameters,
-		"Values for request parameters are invalid: keyToSign."))
-
-	return "", false
+	return key, true
 }
 
 // sasTime renders an ARM date-time as the ISO 8601 UTC form a SAS carries.
@@ -155,18 +150,4 @@ func sasTime(v string) string {
 	}
 
 	return t.UTC().Format("2006-01-02T15:04:05Z")
-}
-
-// firstMissing returns the name of the first empty required field, in name
-// order, or "" when all are set.
-func firstMissing(fields map[string]string) string {
-	missing := ""
-
-	for name, v := range fields {
-		if v == "" && (missing == "" || name < missing) {
-			missing = name
-		}
-	}
-
-	return missing
 }

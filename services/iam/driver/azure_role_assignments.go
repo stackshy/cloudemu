@@ -13,12 +13,30 @@ type AzureRoleAssignments interface {
 	// The id is a GUID, the principal, role and scope of an assignment never
 	// change, and a principal holds a role at a scope only once.
 	PutRoleAssignment(ctx context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error)
+	// CheckRoleAssignment refuses an id that is no GUID and a missing role or
+	// principal, as PutRoleAssignment does.
+	CheckRoleAssignment(cfg *RoleAssignmentConfig) error
 	// GetRoleAssignment returns the assignment with the id, or NotFound.
 	GetRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error)
+	// CheckRoleAssignmentScope refuses a for a request at another scope than
+	// its own.
+	CheckRoleAssignmentScope(a *RoleAssignmentInfo, at string) error
 	// DeleteRoleAssignment removes an assignment and returns it, or NotFound.
 	DeleteRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error)
 	// ListRoleAssignments returns every assignment, ordered by id.
 	ListRoleAssignments(ctx context.Context) ([]RoleAssignmentInfo, error)
+}
+
+// DenyAssignmentInfo is an Azure deny assignment.
+type DenyAssignmentInfo struct {
+	ID string
+}
+
+// AzureDenyAssignments is an optional capability: the deny assignments Azure
+// itself creates. No API writes them.
+type AzureDenyAssignments interface {
+	GetDenyAssignment(ctx context.Context, id string) (*DenyAssignmentInfo, error)
+	ListDenyAssignments(ctx context.Context) ([]DenyAssignmentInfo, error)
 }
 
 // RoleAssignmentConfig is the input to PutRoleAssignment: an Azure RBAC

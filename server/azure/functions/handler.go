@@ -268,10 +268,10 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// group or subscription owns is a 409, never a rewrite of that site.
 	if store, ok := h.siteStore(); ok &&
 		store.SiteNameOwnedElsewhere(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflict,
-			"Website with given name "+rp.ResourceName+" already exists."))
-
-		return
+		if ownerErr := store.CheckSiteOwner(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); ownerErr != nil {
+			azurearm.WriteCErr(w, ownerErr)
+			return
+		}
 	}
 
 	info, err := upsertFunction(r, h.fn, cfg)
@@ -299,16 +299,11 @@ func (h *Handler) upsertSiteMeta(
 		return nil
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
 	meta, err := store.UpsertSiteMeta(r.Context(), sdrv.SiteMeta{
 		Name:           rp.ResourceName,
 		Subscription:   rp.Subscription,
 		ResourceGroup:  rp.ResourceGroup,
-		Location:       location,
+		Location:       req.Location,
 		Kind:           req.Kind,
 		ServerFarmID:   req.Properties.ServerFarmID,
 		HTTPSOnly:      req.Properties.HTTPSOnly,
@@ -801,11 +796,6 @@ func getPlan(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 
 //nolint:gocritic // rp is request-scoped.
 func toServerFarmResource(rp azurearm.ResourcePath, plan *sdrv.AppServicePlan) serverFarmResource {
-	location := plan.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup,
 		providerName, serverFarmsType, rp.ResourceName)
 
@@ -814,7 +804,7 @@ func toServerFarmResource(rp azurearm.ResourcePath, plan *sdrv.AppServicePlan) s
 		Name:     plan.Name,
 		Type:     providerName + "/" + serverFarmsType,
 		Kind:     plan.Kind,
-		Location: location,
+		Location: plan.Location,
 		Tags:     plan.Tags,
 		SKU: &serverFarmSKU{
 			Name:     plan.SKUName,
@@ -926,14 +916,8 @@ func toSiteResource(rp azurearm.ResourcePath, info *sdrv.FunctionInfo, meta *sdr
 		ftpsState = meta.FtpsState
 		minTLSVersion = meta.MinTLSVersion
 		identity = fromSiteMetaIdentity(meta.Identity)
-
-		if meta.Kind != "" {
-			kind = meta.Kind
-		}
-
-		if meta.State != "" {
-			state = meta.State
-		}
+		kind = meta.Kind
+		state = meta.State
 	}
 
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup,

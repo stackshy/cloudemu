@@ -25,6 +25,8 @@ const (
 	// defaultScaleUnits is the scale-unit count Azure applies when a request
 	// omits scaleUnits (the Standard-sku minimum).
 	defaultScaleUnits = 2
+	// subnetName is the only name Azure accepts for the subnet of a host.
+	subnetName = "AzureBastionSubnet"
 	// dnsNamePrefix / dnsNameSuffix bracket the computed, globally-addressable
 	// bastion DNS name (bst-<guid>.bastion.azure.com).
 	dnsNamePrefix = "bst-"
@@ -80,6 +82,10 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "bastion host name is required")
 	}
 
+	if err := checkSubnets(host.IPConfigurations); err != nil {
+		return nil, false, err
+	}
+
 	existing, existed := m.hosts.Get(key(rg, name))
 
 	stored := cloneHost(host)
@@ -106,6 +112,18 @@ func (m *Mock) CreateOrUpdateBastionHost(
 	out := cloneHost(stored)
 
 	return &out, !existed, nil
+}
+
+// checkSubnets refuses a subnet that does not have the name Azure requires.
+func checkSubnets(configs []driver.BastionHostIPConfig) error {
+	for i := range configs {
+		subnet := configs[i].SubnetID
+		if subnet != "" && subnet[strings.LastIndex(subnet, "/")+1:] != subnetName {
+			return cerrors.Newf(cerrors.InvalidArgument, "Subnet %s used by Bastion host must be named %s.", subnet, subnetName)
+		}
+	}
+
+	return nil
 }
 
 // GetBastionHost returns the stored host.

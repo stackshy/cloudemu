@@ -415,3 +415,19 @@ func TestTemplateRequiresContent(t *testing.T) {
 		t.Fatalf("rejected update changed the template: %+v, %v", got, err)
 	}
 }
+
+func TestConfigurationSetTLSPolicyDefault(t *testing.T) {
+	m, ctx := newMock(t), context.Background()
+
+	for name, policy := range map[string]string{"plain": "", "strict": "REQUIRE"} {
+		if err := m.CreateConfigurationSet(ctx, driver.CreateConfigurationSetInput{Name: name, TLSPolicy: policy}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, want := range map[string]string{"plain": "OPTIONAL", "strict": "REQUIRE"} {
+		if cs, err := m.GetConfigurationSet(ctx, name); err != nil || cs.TLSPolicy != want {
+			t.Errorf("%s: %+v, %v, want TLS policy %s", name, cs, err, want)
+		}
+	}
+}

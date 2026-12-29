@@ -10,134 +10,6 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// validateSubnetCIDR checks a candidate subnet prefix the way real ARM does
-// before ever storing it: it must parse as a valid CIDR, fall entirely within
-// one of the vnet's address-space prefixes, and not overlap any sibling
-// subnet already in the same vnet (subnetName itself is excluded from the
-// sibling scan so a same-CIDR re-PUT of an existing subnet isn't flagged as
-// overlapping itself).
-func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cidr string) error {
-	_, candidate, err := net.ParseCIDR(cidr)
-	if err != nil {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid address prefix %q", cidr)
-	}
-
-	if !cidrWithinAny(candidate, h.vnetAddressPrefixesByID(ctx, vpcID)) {
-		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangeOutsideVnet,
-			"Subnet '"+subnetName+"' is not valid because its IP address range is outside the IP address range of the virtual network.")
-	}
-
-	subs, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	if overlapsSiblingSubnet(candidate, subs, vpcID, subnetName) {
-		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangesOverlap,
-			"Subnet '"+subnetName+"' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.")
-	}
-
-	return nil
-}
-
-// cidrWithinAny reports whether candidate falls entirely within at least one
-// of the given address-space prefix strings.
-func cidrWithinAny(candidate *net.IPNet, prefixes []string) bool {
-	for _, p := range prefixes {
-		_, parent, err := net.ParseCIDR(p)
-		if err != nil {
-			continue
-		}
-
-		if cidrWithin(candidate, parent) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// overlapsSiblingSubnet reports whether candidate overlaps any other subnet
-// already stored in the same vnet (subnetName itself is excluded so a
-// same-CIDR re-PUT of an existing subnet isn't flagged as overlapping itself).
-func overlapsSiblingSubnet(candidate *net.IPNet, subs []netdriver.SubnetInfo, vpcID, subnetName string) bool {
-	for i := range subs {
-		if subs[i].VPCID != vpcID || tagOr(subs[i].Tags, armSubnetTag, "") == subnetName {
-			continue
-		}
-
-		_, sibling, err := net.ParseCIDR(subs[i].CIDRBlock)
-		if err != nil {
-			continue
-		}
-
-		if sibling.Contains(candidate.IP) || candidate.Contains(sibling.IP) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// vnetAddressPrefixesByID returns the full address-space prefix list for the
-// vnet with driver id vpcID, preferring the Azure metadata store (which keeps
-// every prefix) and falling back to the cross-cloud single CIDR.
-func (h *Handler) vnetAddressPrefixesByID(ctx context.Context, vpcID string) []string {
-	if meta, ok := h.azureMeta(); ok {
-		if md, found := meta.GetAzureVNetMetadata(ctx, vpcID); found && len(md.AddressPrefixes) > 0 {
-			return md.AddressPrefixes
-		}
-	}
-
-	vpcs, err := h.net.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil
-	}
-
-	for i := range vpcs {
-		if vpcs[i].ID == vpcID {
-			return []string{vpcs[i].CIDRBlock}
-		}
-	}
-
-	return nil
-}
-
-// cidrWithin reports whether candidate's entire address range falls inside
-// parent: same IP family, a mask at least as specific, and both the network
-// and broadcast addresses of candidate contained in parent.
-func cidrWithin(candidate, parent *net.IPNet) bool {
-	cOnes, cBits := candidate.Mask.Size()
-	pOnes, pBits := parent.Mask.Size()
-
-	if cBits != pBits {
-		return false
-	}
-
-	if cOnes < pOnes {
-		return false
-	}
-
-	return parent.Contains(candidate.IP) && parent.Contains(lastAddr(candidate))
-}
-
-// lastAddr returns the broadcast (highest) address of an IPv4 CIDR block.
-func lastAddr(n *net.IPNet) net.IP {
-	ip := n.IP.To4()
-	if ip == nil {
-		ip = n.IP
-	}
-
-	mask := n.Mask
-	last := make(net.IP, len(ip))
-
-	for i := range ip {
-		last[i] = ip[i] | ^mask[i]
-	}
-
-	return last
-}
-
 // availableIPSuggestionLimit caps the alternate addresses CheckIPAddressAvailability
 // suggests when the queried address is taken, matching the real API's sample
 // response (5 suggestions).
@@ -299,18 +171,15 @@ type ipAddressAvailabilityResult struct {
 	AvailableIPAddresses []string `json:"availableIPAddresses,omitempty"`
 }
 
-// namedPrefix is one subnet prefix with the subnet's name, for error messages.
-type namedPrefix struct{ name, cidr string }
-
 // subnetsToKeep lists the prefixes of the subnets a VNet PUT leaves in place:
 // the inline subnets, or the stored ones when the body has none.
-func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs []subnetRequest) ([]namedPrefix, error) {
-	var keep []namedPrefix
+func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs []subnetRequest) ([]netdriver.AzureSubnetRange, error) {
+	var keep []netdriver.AzureSubnetRange
 
 	if subs != nil {
 		for i := range subs {
 			for _, p := range subs[i].Properties.addressPrefixList() {
-				keep = append(keep, namedPrefix{subs[i].Name, p})
+				keep = append(keep, netdriver.AzureSubnetRange{Name: subs[i].Name, CIDR: p})
 			}
 		}
 
@@ -329,7 +198,9 @@ func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs [
 
 	for i := range stored {
 		if stored[i].VPCID == existing.ID {
-			keep = append(keep, namedPrefix{tagOr(stored[i].Tags, armSubnetTag, ""), stored[i].CIDRBlock})
+			keep = append(keep, netdriver.AzureSubnetRange{
+				Name: tagOr(stored[i].Tags, armSubnetTag, ""), CIDR: stored[i].CIDRBlock,
+			})
 		}
 	}
 
@@ -344,7 +215,8 @@ func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs [
 func (h *Handler) validateSubnetsInSpace(ctx context.Context, rg, vnetName string, prefixes []string,
 	subs []subnetRequest,
 ) error {
-	if len(prefixes) == 0 {
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
+	if len(prefixes) == 0 || !ok {
 		return nil
 	}
 
@@ -353,17 +225,5 @@ func (h *Handler) validateSubnetsInSpace(ctx context.Context, rg, vnetName strin
 		return err
 	}
 
-	for _, k := range keep {
-		_, candidate, err := net.ParseCIDR(k.cidr)
-		if err != nil {
-			continue
-		}
-
-		if !cidrWithinAny(candidate, prefixes) {
-			return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonNetcfgSubnetRangeOutsideVnet, "Subnet '"+k.name+
-				"' is not valid because its IP address range is outside the IP address range of virtual network '"+vnetName+"'.")
-		}
-	}
-
-	return nil
+	return rules.CheckSubnetsInSpace(ctx, vnetName, prefixes, keep)
 }

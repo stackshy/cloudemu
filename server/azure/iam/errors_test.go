@@ -60,7 +60,6 @@ func TestErrorsGolden(t *testing.T) {
 		})
 	}
 
-	pair("serveDenyAssignments", func(w http.ResponseWriter, r *http.Request) { serveDenyAssignments(w, r, "id") })
 	pair("writeARMError 400 InvalidArgument", func(w http.ResponseWriter, r *http.Request) {
 		writeCErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})

@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -135,6 +136,10 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.resourceEvents.Reset()
 	m.deliveries.Reset()
 
+	for _, bs := range snap.Buses {
+		fillTopicDefaults(&bs.Info)
+	}
+
 	if err := restoreBuses(m.buses, snap.Buses); err != nil {
 		return err
 	}
@@ -182,6 +187,12 @@ func (m *Mock) restoreResources(snap *egSnapshot) {
 	for key, sub := range snap.ScopedSubscriptions {
 		m.scopedSubs.Set(key, sub)
 	}
+}
+
+// fillTopicDefaults fills the settings a topic of an older saved state lacks.
+func fillTopicDefaults(info *driver.EventBusInfo) {
+	info.InputSchema = cmp.Or(info.InputSchema, defaultInputSchema)
+	info.PublicNetworkAccess = cmp.Or(info.PublicNetworkAccess, defaultPublicNetworkAccess)
 }
 
 func restoreBuses(store *memstore.Store[*busData], buses map[string]*busSnapshot) error {

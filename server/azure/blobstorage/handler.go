@@ -544,16 +544,19 @@ func (h *Handler) listedContainer(
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, container string) {
-	name := bareContainerName(container)
-	if !storagedriver.ValidAzureContainerName(name) {
-		writeNameError(w, name)
+	ext, ok := h.extensions(w)
+	if !ok {
+		return
+	}
+
+	if err := ext.CheckContainerName(container); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
-	if !validPublicAccess(publicAccess) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue,
-			"x-ms-blob-public-access must be container or blob"))
+	if err := ext.CheckAccessLevel(publicAccess); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -612,17 +615,15 @@ func (h *Handler) applyCreateContainerSettings(r *http.Request, container, publi
 	return nil
 }
 
-// writeNameError writes the error real Azure returns for an illegal container
-// name: OutOfRangeInput for a bad length, InvalidResourceName otherwise.
-func writeNameError(w http.ResponseWriter, name string) {
-	if !storagedriver.AzureStorageNameLengthOK(name) && !strings.HasPrefix(name, "$") {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput,
-			"The specified resource name length is not within the permissible limits."))
-		return
+// extensions returns the Azure surface of the backend, or writes that it has
+// none.
+func (h *Handler) extensions(w http.ResponseWriter) (blobExt, bool) {
+	ext, ok := h.bucket.(blobExt)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "Blob Storage is not supported by this storage driver"))
 	}
 
-	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidResourceName,
-		"The specified resource name contains invalid characters."))
+	return ext, ok
 }
 
 // containerCreatedAt looks up a container's creation time from the driver.
@@ -684,18 +685,7 @@ func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, contai
 		return
 	}
 
-	err := h.bucket.DeleteBucket(r.Context(), container)
-
-	// Real Azure deletes a container together with its blobs; the portable
-	// driver refuses non-empty deletes, so empty it here and retry.
-	if err != nil && cerrors.IsFailedPrecondition(err) {
-		if derr := h.emptyContainer(r, container); derr != nil {
-			h.writeBlobErr(w, r, container, derr)
-			return
-		}
-		err = h.bucket.DeleteBucket(r.Context(), container)
-	}
-	if err != nil {
+	if err := h.bucket.DeleteBucket(r.Context(), container); err != nil {
 		h.writeBlobErr(w, r, container, err)
 		return
 	}
@@ -703,47 +693,27 @@ func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, contai
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// emptyContainer deletes every blob in the container. A blob that vanishes
-// between list and delete (concurrent deletes) is fine; the pass budget
-// bounds the loop so a racing writer cannot spin it forever.
-func (h *Handler) emptyContainer(r *http.Request, container string) error {
-	const maxPasses = 1000
-	for range maxPasses {
-		list, err := h.bucket.ListObjects(r.Context(), container, storagedriver.ListOptions{})
-		if err != nil {
-			return err
-		}
-		if len(list.Objects) == 0 {
-			return nil
-		}
-		for i := range list.Objects {
-			err := h.bucket.DeleteObject(r.Context(), container, list.Objects[i].Key)
-			if err != nil && !cerrors.IsNotFound(err) {
-				return err
-			}
-		}
-	}
-	return cerrors.Newf(cerrors.FailedPrecondition,
-		"container %q kept receiving blobs during delete", container)
-}
-
 func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request, container string) {
-	created, ok := h.containerCreatedAt(r, container)
+	ext, ok := h.extensions(w)
 	if !ok {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonContainerNotFound, "container "+container+" not found"))
 		return
 	}
+
+	if err := ext.CheckContainer(container); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
 	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
-	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
-		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
-			azurearm.WriteStorageMetadata(w, meta)
-		}
+	if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
+		azurearm.WriteStorageMetadata(w, meta)
+	}
 
-		if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
-			setIfNonEmpty(w, "X-Ms-Blob-Public-Access", access)
-		}
+	if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
+		setIfNonEmpty(w, "X-Ms-Blob-Public-Access", access)
 	}
 
 	h.writeLeaseHeaders(w, r, container, "")
@@ -805,10 +775,6 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 	contentType := r.Header.Get("x-ms-blob-content-type")
 	if contentType == "" {
 		contentType = r.Header.Get("Content-Type")
-	}
-
-	if contentType == "" {
-		contentType = "application/octet-stream"
 	}
 
 	metadata := extractMetadata(r.Header)
@@ -886,22 +852,21 @@ func blobContentProps(r *http.Request) *storagedriver.BlobProperties {
 // 409 BlobAlreadyExists, every other write returns 412 (per the write-operations
 // response-code table). A mismatched If-Match always yields 412.
 func (h *Handler) conditionFailed(w http.ResponseWriter, r *http.Request, container, blob string, isCreate bool) bool {
-	c := writeConditionsOf(r)
+	c := conditionsOf(r)
 
-	if c.empty() {
+	if c.Empty() {
 		return false
 	}
 
-	var curETag, lastModified string
-
-	exists := false
-	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
-		exists = true
-		curETag = info.ETag
-		lastModified = info.LastModified
+	ext, ok := h.extensions(w)
+	if !ok {
+		return true
 	}
 
-	err := evalWriteConditions(c, curETag, lastModified, exists, isCreate)
+	// No blob is what a condition on a new one is judged against.
+	info, _ := h.bucket.HeadObject(r.Context(), container, blob)
+
+	err := ext.CheckWriteConditions(c, info, isCreate)
 	if err == nil {
 		return false
 	}
@@ -911,106 +876,27 @@ func (h *Handler) conditionFailed(w http.ResponseWriter, r *http.Request, contai
 	return true
 }
 
-// writeConditions bundles the conditional headers evaluated on a mutating
-// data-plane op: the two ETag conditions plus the two time-based conditions.
-type writeConditions struct {
-	ifNoneMatch       string
-	ifMatch           string
-	ifUnmodifiedSince string
-	ifModifiedSince   string
-}
-
-func writeConditionsOf(r *http.Request) writeConditions {
-	return writeConditions{
-		ifNoneMatch:       r.Header.Get("If-None-Match"),
-		ifMatch:           r.Header.Get("If-Match"),
-		ifUnmodifiedSince: r.Header.Get("If-Unmodified-Since"),
-		ifModifiedSince:   r.Header.Get("If-Modified-Since"),
+// conditionsOf reads the conditional headers of a request.
+func conditionsOf(r *http.Request) *storagedriver.AzureBlobConditions {
+	return &storagedriver.AzureBlobConditions{
+		IfNoneMatch:       r.Header.Get("If-None-Match"),
+		IfMatch:           r.Header.Get("If-Match"),
+		IfUnmodifiedSince: headerTime(r, "If-Unmodified-Since"),
+		IfModifiedSince:   headerTime(r, "If-Modified-Since"),
 	}
 }
 
-func (c writeConditions) empty() bool {
-	return c.ifNoneMatch == "" && c.ifMatch == "" && c.ifUnmodifiedSince == "" && c.ifModifiedSince == ""
-}
-
-// evalWriteConditions evaluates the If-None-Match / If-Match / If-Unmodified-
-// Since / If-Modified-Since write conditions against the current blob state. It
-// returns the error to fail with, or nil when the write may proceed. ETag conditions are evaluated first (they take
-// precedence), then the time-based conditions.
-func evalWriteConditions(c writeConditions, curETag, lastModified string, exists, isCreate bool) error {
-	if err := evalWriteETagConditions(c, curETag, exists, isCreate); err != nil {
-		return err
-	}
-
-	return evalWriteTimeConditions(c, lastModified, exists)
-}
-
-// evalWriteETagConditions evaluates the If-None-Match / If-Match write ETag
-// conditions, which take precedence over the time-based ones.
-func evalWriteETagConditions(c writeConditions, curETag string, exists, isCreate bool) error {
-	if c.ifNoneMatch == "*" && exists {
-		if isCreate {
-			return cerrors.NewReason(cerrors.AlreadyExists, azurestorage.ReasonBlobAlreadyExists, "the specified blob already exists")
-		}
-
-		return errConditionNotMet()
-	}
-
-	if c.ifMatch != "" && (!exists || !etagMatches(c.ifMatch, curETag)) {
-		return errConditionNotMet()
-	}
-
-	if c.ifNoneMatch != "" && exists && etagMatches(c.ifNoneMatch, curETag) {
-		return errConditionNotMet()
-	}
-
-	return nil
-}
-
-// evalWriteTimeConditions evaluates the If-Unmodified-Since / If-Modified-Since
-// write conditions against the blob's LastModified.
-func evalWriteTimeConditions(c writeConditions, lastModified string, exists bool) error {
-	if !exists {
+// headerTime reads an HTTP date: nil without the header, the zero time for a
+// value that is no date.
+func headerTime(r *http.Request, name string) *time.Time {
+	raw := r.Header.Get(name)
+	if raw == "" {
 		return nil
 	}
 
-	if c.ifUnmodifiedSince != "" && blobModifiedSince(lastModified, c.ifUnmodifiedSince) {
-		return errConditionNotMet()
-	}
+	t, _ := http.ParseTime(strings.TrimSpace(raw))
 
-	if c.ifModifiedSince != "" && !blobModifiedSince(lastModified, c.ifModifiedSince) {
-		return errConditionNotMet()
-	}
-
-	return nil
-}
-
-// blobModifiedSince reports whether a blob's stored LastModified (RFC3339) is
-// strictly after the HTTP-date value of a conditional header. An unparseable
-// timestamp on either side yields false so the condition does not fire.
-func blobModifiedSince(lastModified, header string) bool {
-	ht, err := http.ParseTime(strings.TrimSpace(header))
-	if err != nil {
-		return false
-	}
-
-	lm, err := time.Parse(time.RFC3339, lastModified)
-	if err != nil {
-		return false
-	}
-
-	return lm.After(ht)
-}
-
-// errConditionNotMet is a write whose condition the blob does not meet.
-func errConditionNotMet() error {
-	return cerrors.New(cerrors.Aborted, "the condition specified using HTTP conditional header(s) is not met")
-}
-
-// etagMatches compares a conditional-header ETag (which may be quoted) with a
-// stored raw ETag.
-func etagMatches(header, stored string) bool {
-	return strings.Trim(header, `"`) == strings.Trim(stored, `"`)
+	return &t
 }
 
 func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
@@ -1030,7 +916,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blo
 		return
 	}
 
-	if readConditionHandled(w, r, obj.Info.ETag, obj.Info.LastModified) {
+	if h.readConditionHandled(w, r, &obj.Info) {
 		return
 	}
 
@@ -1145,79 +1031,33 @@ func boundedRange(startStr, endStr string, total int64) (start, end int64, ok bo
 	return start, end, true
 }
 
-// readConditionHandled evaluates the If-Match / If-None-Match read conditional
-// headers against the current blob ETag before any body is written. It returns
-// true, having written the response, when the read must short-circuit: a
-// mismatched If-Match yields 412 Precondition Failed, and an If-None-Match that
-// matches the current ETag (including the wildcard *) yields 304 Not Modified
-// with no body. Returns false to let the read proceed.
-func readConditionHandled(w http.ResponseWriter, r *http.Request, curETag, lastModified string) bool {
-	if !hasReadConditions(r) {
+// readConditionHandled answers a read whose conditional headers stop it: 412
+// for a condition that is not met, 304 without a body for a blob the client
+// already has. It returns false to let the read proceed.
+func (h *Handler) readConditionHandled(w http.ResponseWriter, r *http.Request, info *storagedriver.ObjectInfo) bool {
+	c := conditionsOf(r)
+	if c.Empty() {
 		return false
 	}
 
-	if readPreconditionFailed(r, curETag, lastModified) {
-		writeErr(w, errConditionNotMet())
+	ext, ok := h.extensions(w)
+	if !ok {
 		return true
 	}
 
-	if readNotModified(r, curETag, lastModified) {
-		w.Header().Set("ETag", fmt.Sprintf("%q", curETag))
-		setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
+	notModified, err := ext.CheckReadConditions(c, info)
+	if err != nil {
+		writeErr(w, err)
+		return true
+	}
+
+	if notModified {
+		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		w.WriteHeader(http.StatusNotModified)
-
-		return true
 	}
 
-	return false
-}
-
-// hasReadConditions reports whether the request carries any read conditional
-// header (the two ETag conditions or the two time-based conditions).
-func hasReadConditions(r *http.Request) bool {
-	return r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Match") != "" ||
-		r.Header.Get("If-Modified-Since") != "" || r.Header.Get("If-Unmodified-Since") != ""
-}
-
-// readPreconditionFailed reports whether a read must fail 412: a mismatched
-// If-Match, or (when no If-Match is set) an If-Unmodified-Since the blob was
-// modified after. If-Match takes precedence over If-Unmodified-Since.
-func readPreconditionFailed(r *http.Request, curETag, lastModified string) bool {
-	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" {
-		return !etagCondMatches(ifMatch, curETag)
-	}
-
-	if unmod := r.Header.Get("If-Unmodified-Since"); unmod != "" {
-		return blobModifiedSince(lastModified, unmod)
-	}
-
-	return false
-}
-
-// readNotModified reports whether a read must short-circuit to 304: an
-// If-None-Match that matches the current ETag, or (when no If-None-Match is set)
-// an If-Modified-Since the blob has not been modified since. If-None-Match takes
-// precedence over If-Modified-Since.
-func readNotModified(r *http.Request, curETag, lastModified string) bool {
-	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" {
-		return etagCondMatches(ifNoneMatch, curETag)
-	}
-
-	if mod := r.Header.Get("If-Modified-Since"); mod != "" {
-		return !blobModifiedSince(lastModified, mod)
-	}
-
-	return false
-}
-
-// etagCondMatches reports whether a conditional-header ETag matches the stored
-// ETag. The wildcard "*" matches any existing resource.
-func etagCondMatches(header, stored string) bool {
-	if strings.TrimSpace(header) == "*" {
-		return true
-	}
-
-	return etagMatches(header, stored)
+	return notModified
 }
 
 // getBlobSnapshot serves GET /{container}/{blob}?snapshot=… reading an
@@ -1274,7 +1114,7 @@ func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	if readConditionHandled(w, r, info.ETag, info.LastModified) {
+	if h.readConditionHandled(w, r, info) {
 		return
 	}
 
@@ -1310,12 +1150,7 @@ func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, siz
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Accept-Ranges", "bytes")
 
-	blobType := info.BlobType
-	if blobType == "" {
-		blobType = blobTypeBlockBlob
-	}
-
-	w.Header().Set("X-Ms-Blob-Type", blobType)
+	w.Header().Set("X-Ms-Blob-Type", info.BlobType)
 
 	if info.AccessTier != "" {
 		w.Header().Set("X-Ms-Access-Tier", info.AccessTier)
@@ -1437,11 +1272,6 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 	}
 
 	req := h.copyRequest(r, container, blob)
-
-	if req.Src.Bucket == "" || req.Src.Key == "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid x-ms-copy-source"))
-		return
-	}
 
 	if err := h.performCopy(r.Context(), req); err != nil {
 		writeErr(w, err)

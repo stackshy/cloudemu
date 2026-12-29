@@ -71,6 +71,21 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 		func(ctx context.Context) error { return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout) })
 }
 
+func (a *API) ChangeVisibilityBatch(ctx context.Context, queue string, entries []driver.BatchVisibilityEntry) (*driver.BatchDeleteResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ChangeVisibilityBatch(ctx, queue, entries)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "ChangeVisibilityBatch", CanFail: true},
+		func() map[string]any { return map[string]any{"queue": queue, "entries": entries} },
+		func(ctx context.Context) (*driver.BatchDeleteResult, error) {
+			return a.Mock.ChangeVisibilityBatch(ctx, queue, entries)
+		})
+}
+
 func (a *API) CreateQueue(ctx context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -198,6 +213,19 @@ func (a *API) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo, 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetQueueInfo", CanFail: true},
 		func() map[string]any { return map[string]any{"url": url} },
 		func(ctx context.Context) (*driver.QueueInfo, error) { return a.Mock.GetQueueInfo(ctx, url) })
+}
+
+func (a *API) GetQueueURL(ctx context.Context, name string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetQueueURL(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "GetQueueURL", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (string, error) { return a.Mock.GetQueueURL(ctx, name) })
 }
 
 func (a *API) ListDeadLetterSourceQueues(ctx context.Context, dlqURL string) ([]string, error) {

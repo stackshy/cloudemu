@@ -79,29 +79,13 @@ func (h *StreamsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// resolveStream maps a stream ARN back to the owning table's config by scanning
-// the tables and matching StreamArn. DynamoDB has no ARN-lookup driver method
-// and a table carries at most one active stream, so an O(n) scan is acceptable.
-// It returns a ResourceNotFoundException-mapped error when no enabled stream
-// matches, matching real DynamoDB.
-func (h *StreamsHandler) resolveStream(ctx context.Context, streamArn string) (*dbdriver.TableConfig, error) {
-	tables, err := h.db.ListTables(ctx)
-	if err != nil {
-		return nil, err
+func (h *StreamsHandler) findStream(ctx context.Context, streamArn string) (*dbdriver.TableConfig, error) {
+	finder, ok := h.db.(dbdriver.StreamFinder)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "DynamoDB Streams not supported")
 	}
 
-	for _, name := range tables {
-		cfg, derr := h.db.DescribeTable(ctx, name)
-		if derr != nil {
-			continue
-		}
-
-		if cfg.StreamEnabled && cfg.StreamArn == streamArn {
-			return cfg, nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "stream %s not found", streamArn)
+	return finder.FindStream(ctx, streamArn)
 }
 
 func (h *StreamsHandler) listStreams(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +134,7 @@ func (h *StreamsHandler) describeStream(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	cfg, err := h.resolveStream(r.Context(), req.StreamArn)
+	cfg, err := h.findStream(r.Context(), req.StreamArn)
 	if err != nil {
 		writeStreamsErr(w, err)
 		return
@@ -208,7 +192,7 @@ func (h *StreamsHandler) getShardIterator(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	cfg, err := h.resolveStream(r.Context(), req.StreamArn)
+	cfg, err := h.findStream(r.Context(), req.StreamArn)
 	if err != nil {
 		writeStreamsErr(w, err)
 		return

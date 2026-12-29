@@ -24,7 +24,7 @@ type Output struct {
 
 // Operation records what a deployment did to one resource.
 type Operation struct {
-	// ProvisioningOperation is what was done: Create (also when empty) or
+	// ProvisioningOperation is what was done: Create, which is the default, or
 	// Delete, for a resource a Complete-mode deployment removed.
 	ProvisioningOperation string
 	OperationID           string
@@ -102,6 +102,12 @@ type Deployments interface {
 	DeleteDeployment(ctx context.Context, subscription, resourceGroup, name string) (bool, error)
 	// ListDeployments lists the deployments of one scope, newest first.
 	ListDeployments(ctx context.Context, subscription, resourceGroup string) ([]Deployment, error)
+	// CancelDeployment stops a running deployment. One that has finished is
+	// refused with ReasonCannotBeCancelled.
+	CancelDeployment(ctx context.Context, subscription, resourceGroup, name string) error
+	// GetDeploymentOperation returns an operation and its deployment. An id the
+	// deployment does not have is NotFound with ReasonOperationNotFound.
+	GetDeploymentOperation(ctx context.Context, subscription, resourceGroup, name, id string) (*Deployment, *Operation, error)
 	// WhatIf predicts what a deployment would change, without changing
 	// anything, and starts the operation that keeps the result.
 	WhatIf(ctx context.Context, in *WhatIfInput) (*WhatIfResult, error)
@@ -114,3 +120,25 @@ type History interface {
 	// Recorded returns the stored deployment, if there is one.
 	Recorded(subscription, resourceGroup, name string) (*Deployment, bool)
 }
+
+// Rules checks a request before the template engine runs it. It takes no
+// context: the checks are part of the deployment, which has its own operation.
+type Rules interface {
+	// DeploymentMode returns the mode in Azure's casing. Complete works for a
+	// resource group only.
+	DeploymentMode(resourceGroup, mode string) (string, error)
+	// DeploymentLocation returns the region a subscription deployment is stored
+	// in. It has to be a region, and stays that of an earlier deployment with
+	// the name.
+	DeploymentLocation(subscription, name, location string) (string, error)
+}
+
+// The reasons of refusing a deployment call.
+const (
+	ReasonInvalidContent       = "InvalidRequestContent"
+	ReasonLocationNotAvailable = "LocationNotAvailableForResourceGroup"
+	ReasonInvalidLocation      = "InvalidDeploymentLocation"
+	ReasonNotFound             = "DeploymentNotFound"
+	ReasonOperationNotFound    = "DeploymentOperationNotFound"
+	ReasonCannotBeCancelled    = "DeploymentCannotBeCancelled"
+)

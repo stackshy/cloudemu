@@ -8,7 +8,6 @@ package cloudwatch
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -29,14 +28,8 @@ type dashboardStore interface {
 // errInvalidParameterInput is the query code of DashboardInvalidInputError.
 const errInvalidParameterInput = "InvalidParameterInput"
 
-// putDashboardCore stores a dashboard after checking that its body is a JSON
-// object, which is what PutDashboard rejects with InvalidParameterInput.
+// putDashboardCore stores a dashboard, for both protocols.
 func putDashboardCore(ctx context.Context, store dashboardStore, name, body string) error {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(body), &doc); err != nil || doc == nil {
-		return newWireError(errInvalidParameterInput, "The field DashboardBody must be a valid JSON object")
-	}
-
 	return store.PutDashboard(ctx, name, body)
 }
 

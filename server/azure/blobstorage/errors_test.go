@@ -220,7 +220,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("writeError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
-	pair("writeNameError", func(w http.ResponseWriter, r *http.Request) { writeNameError(w, "name") })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

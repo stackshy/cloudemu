@@ -1,0 +1,16 @@
+== events source
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for SourceType: disk</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== events times
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>StartTime must be before EndTime</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== events duration
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Duration must be between 0 and 20160 minutes</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== failover
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>NodeGroupId is required</Message></Error><RequestId><request id></RequestId></ErrorResponse>

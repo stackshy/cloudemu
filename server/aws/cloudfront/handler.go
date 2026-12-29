@@ -86,27 +86,11 @@ const (
 // Handler serves CloudFront REST requests against a cloudfront driver.
 type Handler struct {
 	cf cfdriver.CloudFront
-	// accountID is the account this handler serves; a tagging ARN of another
-	// account names no resource here. Empty skips that check.
-	accountID string
-}
-
-// Option configures a Handler.
-type Option func(*Handler)
-
-// WithAccount sets the account this handler serves.
-func WithAccount(accountID string) Option {
-	return func(h *Handler) { h.accountID = accountID }
 }
 
 // New returns a CloudFront handler backed by d.
-func New(d cfdriver.CloudFront, opts ...Option) *Handler {
-	h := &Handler{cf: d}
-	for _, o := range opts {
-		o(h)
-	}
-
-	return h
+func New(d cfdriver.CloudFront) *Handler {
+	return &Handler{cf: d}
 }
 
 // Routes declares the CloudFront REST API, every path under its version

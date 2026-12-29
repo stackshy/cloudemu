@@ -69,6 +69,10 @@ type FirewallPolicy struct {
 	ETag            string
 }
 
+// ReasonPolicyInUse is the ARM code that refuses the delete of a policy a
+// firewall still uses.
+const ReasonPolicyInUse = "FirewallPolicyInUse"
+
 // AzureFirewalls is the Azure-only Firewall + Firewall Policy store, keyed by
 // (resourceGroup, name) to match ARM addressing. CreateOrUpdate is a full
 // replace: a property absent from the payload is dropped, matching ARM's PUT
@@ -100,8 +104,8 @@ type AzureFirewalls interface {
 	// GetFirewallPolicy returns the policy identified by (resourceGroup, name),
 	// or NotFound.
 	GetFirewallPolicy(ctx context.Context, rg, name string) (*FirewallPolicy, error)
-	// DeleteFirewallPolicy removes the policy, returning NotFound if it does not
-	// exist.
+	// DeleteFirewallPolicy removes the policy. It returns NotFound if it does not
+	// exist and ReasonPolicyInUse while a firewall uses it.
 	DeleteFirewallPolicy(ctx context.Context, rg, name string) error
 	// ListFirewallPolicies returns the policies in rg, or all when rg is empty
 	// (subscription-wide list), ordered by key.

@@ -1,6 +1,7 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -30,7 +31,8 @@ func (m *Mock) liveInstance(instanceID string) bool {
 func (m *Mock) PutVMExtension(
 	_ context.Context, instanceID string, ext driver.AzureVMExtension,
 ) (*driver.AzureVMExtension, bool, error) {
-	if !m.liveInstance(instanceID) {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok || inst.State == driver.StateTerminated {
 		return nil, false, cerrors.Newf(cerrors.NotFound, "virtual machine %q not found", instanceID)
 	}
 
@@ -38,6 +40,7 @@ func (m *Mock) PutVMExtension(
 	_, existed := m.vmExtensions.Get(key)
 
 	stored := cloneExtension(&ext)
+	stored.Location = cmp.Or(ext.Location, inst.Region, defaultLocation)
 	delete(stored.Properties, "protectedSettings")
 	m.vmExtensions.Set(key, stored)
 

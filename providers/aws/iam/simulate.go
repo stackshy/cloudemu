@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -26,6 +27,10 @@ const (
 func (m *Mock) SimulatePrincipalPolicy(
 	_ context.Context, policySourceARN string, actions, resourceARNs, extraPolicies []string, condCtx map[string]string,
 ) ([]driver.SimulationResult, error) {
+	if len(actions) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "ActionNames is required")
+	}
+
 	entityType, name := parsePrincipalARN(policySourceARN)
 	docs := m.gatherPrincipalDocs(entityType, name)
 	docs = append(docs, extraPolicies...)
@@ -38,6 +43,10 @@ func (m *Mock) SimulatePrincipalPolicy(
 func (*Mock) SimulateCustomPolicy(
 	_ context.Context, policyDocs, actions, resourceARNs []string, condCtx map[string]string,
 ) ([]driver.SimulationResult, error) {
+	if len(actions) == 0 || len(policyDocs) == 0 {
+		return nil, errors.New(errors.InvalidArgument, "ActionNames and PolicyInputList are required")
+	}
+
 	return simulate(policyDocs, actions, resourceARNs, ConditionContext(condCtx)), nil
 }
 

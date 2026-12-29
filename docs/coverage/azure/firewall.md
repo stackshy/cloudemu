@@ -9,7 +9,7 @@ This page lists what CloudEmu can do for Firewall on Azure. In Go, it is the int
 - `CreateOrUpdateFirewallPolicy`: CreateOrUpdateFirewallPolicy stores pol as a full replace and reports
 - `CreateOrUpdateRuleCollectionGroup`: Rule collection groups are children of a policy and are deleted with
 - `DeleteAzureFirewall`: DeleteAzureFirewall removes the firewall, returning NotFound if it does not
-- `DeleteFirewallPolicy`: DeleteFirewallPolicy removes the policy, returning NotFound if it does not
+- `DeleteFirewallPolicy`: DeleteFirewallPolicy removes the policy. It returns NotFound if it does not
 - `DeleteRuleCollectionGroup`
 - `GetAzureFirewall`: GetAzureFirewall returns the firewall identified by (resourceGroup, name),
 - `GetFirewallPolicy`: GetFirewallPolicy returns the policy identified by (resourceGroup, name),

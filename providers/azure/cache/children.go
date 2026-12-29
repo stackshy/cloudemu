@@ -19,6 +19,8 @@ const defaultMaintenanceWindow = "PT5H"
 
 const maxStartHour = 23
 
+const reasonInvalidBody = "InvalidRequestBody"
+
 // patchDays are the dayOfWeek values the Redis REST spec allows.
 func patchDays() []string {
 	return []string{
@@ -57,6 +59,14 @@ func (m *Mock) SetPatchSchedule(_ context.Context, cache string, entries []drive
 // defaults filled in. Day names are matched case-insensitively and stored in
 // their canonical form.
 func normalizePatchEntries(entries []driver.PatchScheduleEntry) ([]driver.PatchScheduleEntry, error) {
+	if entries == nil {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonInvalidBody, "properties.scheduleEntries is required")
+	}
+
+	if slices.ContainsFunc(entries, func(e driver.PatchScheduleEntry) bool { return e.StartHourUTC == driver.NoStartHour }) {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonInvalidBody, "startHourUtc is required")
+	}
+
 	if len(entries) == 0 {
 		return nil, errors.New(errors.InvalidArgument, "scheduleEntries must contain at least one entry")
 	}

@@ -32,6 +32,12 @@ RecordChangeBatcher applies a batch of record changes as one unit.
 
 - `ApplyRecordChanges`: ApplyRecordChanges applies every change of the batch or none of them.
 
+### VPCZoneLister
+
+VPCZoneLister is an OPTIONAL capability, discovered by type assertion:
+
+- `ListZonesByVPC`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

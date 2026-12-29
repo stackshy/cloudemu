@@ -536,6 +536,8 @@ type BundleSource struct {
 	Bucket  string
 	Key     string
 	Version string
+	// RevocationType is the kind of a revocation list: CRL, also when empty.
+	RevocationType string
 }
 
 // TrustStoreRevocation describes one revocation list of a trust store.
@@ -621,3 +623,11 @@ const (
 	ELBReasonLoadBalancerNotFound          = "LoadBalancerNotFound"
 	ELBReasonDuplicateListener             = "DuplicateListener"
 )
+
+// NameFilter is implemented by drivers that find load balancers and target
+// groups by name. The result holds those the ARNs or the names select; names
+// that select nothing answer not found.
+type NameFilter interface {
+	DescribeLoadBalancersByName(ctx context.Context, arns, names []string) ([]LBInfo, error)
+	DescribeTargetGroupsByName(ctx context.Context, arns, names []string) ([]TargetGroupInfo, error)
+}

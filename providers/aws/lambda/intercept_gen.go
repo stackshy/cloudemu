@@ -461,6 +461,21 @@ func (a *API) GetFunctionURLConfig(ctx context.Context, functionName string, qua
 		})
 }
 
+func (a *API) GetFunctionVersion(ctx context.Context, name string, version string) (*driver.FunctionVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetFunctionVersion(ctx, name, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetFunctionVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "version": version} },
+		func(ctx context.Context) (*driver.FunctionVersion, error) {
+			return a.Mock.GetFunctionVersion(ctx, name, version)
+		})
+}
+
 func (a *API) GetLayerVersion(ctx context.Context, name string, version int) (*driver.LayerVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -501,6 +516,23 @@ func (a *API) GetLayerVersionPolicy(ctx context.Context, name string, version in
 		func() map[string]any { return map[string]any{"name": name, "version": version} },
 		func(ctx context.Context) (string, string, error) {
 			return a.Mock.GetLayerVersionPolicy(ctx, name, version)
+		})
+}
+
+func (a *API) GetPermission(ctx context.Context, name string, qualifier string, statementID string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPermission(ctx, name, qualifier, statementID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "GetPermission", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "qualifier": qualifier, "statementID": statementID}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.GetPermission(ctx, name, qualifier, statementID)
 		})
 }
 
@@ -1064,6 +1096,23 @@ func (a *API) UpdateFunction(ctx context.Context, name string, cfg driver.Functi
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "UpdateFunction", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "cfg": cfg} },
 		func(ctx context.Context) (*driver.FunctionInfo, error) { return a.Mock.UpdateFunction(ctx, name, cfg) })
+}
+
+func (a *API) UpdateFunctionCode(ctx context.Context, name string, code []byte, architectures []string) (*driver.FunctionInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateFunctionCode(ctx, name, code, architectures)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "UpdateFunctionCode", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "code": code, "architectures": architectures}
+		},
+		func(ctx context.Context) (*driver.FunctionInfo, error) {
+			return a.Mock.UpdateFunctionCode(ctx, name, code, architectures)
+		})
 }
 
 func (a *API) UpdateFunctionEventInvokeConfig(ctx context.Context, cfg driver.EventInvokeConfig) (*driver.EventInvokeConfig, error) {

@@ -29,7 +29,8 @@ func TestExtensionsAndAvailabilitySetsSurviveSnapshot(t *testing.T) {
 	}
 
 	set := driver.AzureAvailabilitySet{
-		Name: "as", Subscription: "s1", ResourceGroup: "rg1", PlatformFaultDomainCount: 2, PlatformUpdateDomainCount: 5,
+		Location: "eastus",
+		Name:     "as", Subscription: "s1", ResourceGroup: "rg1", PlatformFaultDomainCount: 2, PlatformUpdateDomainCount: 5,
 	}
 	if _, err := src.PutAvailabilitySet(ctx, set); err != nil {
 		t.Fatal(err)

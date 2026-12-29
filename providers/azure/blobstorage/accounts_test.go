@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -278,5 +279,123 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 	gotScope, err := restored.ContainerEncryptionScope(ctx, "acct/ctr")
 	if err != nil || gotScope != scope {
 		t.Fatalf("restored scope = %+v, %v", gotScope, err)
+	}
+}
+
+func TestAccountRefusals(t *testing.T) {
+	m := newTestMock()
+
+	const (
+		badChars = "The specified resource name contains invalid characters."
+		badLen   = "The specified resource name length is not within the permissible limits."
+		noPolicy = "The management policy requires properties.policy."
+	)
+
+	accountSAS := func(req driver.AzureSASRequest) func() error { return func() error { return m.CheckAccountSAS(&req) } }
+	serviceSAS := func(req driver.AzureSASRequest) func() error { return func() error { return m.CheckServiceSAS(&req) } }
+
+	policy := func(props string) func() error {
+		return func() error {
+			_, err := m.SetAccountSetting(context.Background(), "first", driver.AzureManagementPolicyKind, []byte(props))
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "account name", Call: func() error { return m.CheckStorageAccountName("Bad-Name") }, Reason: "AccountNameInvalid",
+			Message: "Bad-Name is not a valid storage account name. Storage account name must be between 3 and 24 " +
+				"characters in length and use numbers and lower-case letters only."},
+		{Name: "no sku", Call: func() error { return m.CheckStorageAccountSKU("") }, Reason: reasonMissingParameter,
+			Message: "Required parameter sku is missing (null)."},
+		{Name: "unknown sku", Call: func() error { return m.CheckStorageAccountSKU("Nope") }, Reason: "InvalidSkuName",
+			Message: "The sku name 'Nope' is not a valid storage account sku."},
+		{Name: "account sas services", Call: accountSAS(driver.AzureSASRequest{ResourceTypes: "s", Permission: "r", Expiry: "e"}),
+			Reason: reasonMissingParameter, Message: "Required parameter signedServices is missing (null)."},
+		{Name: "account sas empty", Call: accountSAS(driver.AzureSASRequest{}),
+			Reason: reasonMissingParameter, Message: "Required parameter signedExpiry is missing (null)."},
+		{Name: "service sas resource", Call: serviceSAS(driver.AzureSASRequest{Permission: "r", Expiry: "e"}),
+			Reason: reasonMissingParameter, Message: "Required parameter canonicalizedResource is missing (null)."},
+		{Name: "service sas permission", Call: serviceSAS(driver.AzureSASRequest{CanonicalizedResource: "/blob/a/c"}),
+			Reason: reasonMissingParameter, Message: "signedPermission and signedExpiry are required without a signedIdentifier."},
+		{Name: "unknown key", Call: func() error { _, err := m.SASKey(nil, "key9"); return err },
+			Reason: "InvalidValuesForRequestParameters", Message: "Values for request parameters are invalid: keyToSign."},
+		{Name: "container length", Call: func() error { return m.CheckContainerResource("a") },
+			Reason: "ContainerOperationFailure", Message: badLen},
+		{Name: "container name", Call: func() error { return m.CheckContainerResource("a_bc") },
+			Reason: "ContainerOperationFailure", Message: badChars},
+		{Name: "queue name", Call: func() error { return m.CheckQueueResource("a_b") }, Reason: "QueueNameInvalid",
+			Message: "Queue name must be 3-63 lowercase letters, numbers or hyphens."},
+		{Name: "table name", Call: func() error { return m.CheckTableResource("1a") }, Reason: "OutOfRangeInput",
+			Message: "Table name must be 3-63 letters or numbers and start with a letter."},
+		{Name: "no policy", Call: policy("{}"), Reason: "InvalidRequestContent", Message: noPolicy},
+		{Name: "null policy", Call: policy(`{"policy":null}`), Reason: "InvalidRequestContent", Message: noPolicy},
+	})
+}
+
+func TestStorageAccountInScope(t *testing.T) {
+	m := newTestMock()
+	mustCreateAccount(t, m, "first", "sub", "rg")
+
+	a, err := m.StorageAccountInScope(&driver.StorageAccountRef{Name: "first", Subscription: "SUB", ResourceGroup: "RG"})
+	if err != nil || a.Name != "first" {
+		t.Errorf("in scope = %+v, %v", a, err)
+	}
+
+	for _, ref := range []driver.StorageAccountRef{
+		{Name: "first", Subscription: "sub", ResourceGroup: "other"},
+		{Name: "first", Subscription: "other", ResourceGroup: "rg"},
+		{Name: "ghost", Subscription: "sub", ResourceGroup: "rg"},
+	} {
+		if _, err := m.StorageAccountInScope(&ref); !cerrors.IsNotFound(err) {
+			t.Errorf("%+v: err = %v, want NotFound", ref, err)
+		}
+	}
+}
+
+func TestManagementPolicyAndKeyDefaults(t *testing.T) {
+	m := newTestMock()
+
+	if err := m.CheckManagementPolicy("first"); cerrors.ReasonOf(err) != "ManagementPolicyNotFound" {
+		t.Errorf("no policy: err = %v", err)
+	}
+
+	if err := m.CheckManagementPolicyName("first", "other"); cerrors.ReasonOf(err) != "ManagementPolicyNotFound" {
+		t.Errorf("another name: err = %v", err)
+	}
+
+	if _, err := m.SetAccountSetting(context.Background(), "first", driver.AzureManagementPolicyKind, []byte(`{"policy":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.CheckManagementPolicy("first"); err != nil {
+		t.Errorf("a policy: err = %v", err)
+	}
+
+	keys := []driver.AccountKey{{KeyName: "key1", Value: "one"}, {KeyName: "key2", Value: "two"}}
+	if v, err := m.SASKey(keys, ""); err != nil || v != "one" {
+		t.Errorf("default key = %q, %v", v, err)
+	}
+
+	m.SetBucketAttributes("first", driver.AccountAttributes{})
+
+	for _, name := range []string{"first", "ghost"} {
+		if a, err := m.BucketAttributes(context.Background(), name); err != nil || a.Location != "eastus" {
+			t.Errorf("%s: location = %q, %v", name, a.Location, err)
+		}
+	}
+}
+
+func TestAzureAccountOwnerRefusal(t *testing.T) {
+	for reason, owner := range map[string]driver.AzureAccountOwner{
+		"StorageAccountAlreadyTaken":           {Subscription: "other", ResourceGroup: "rg"},
+		"StorageAccountInAnotherResourceGroup": {Subscription: "sub", ResourceGroup: "rg"},
+	} {
+		if err := owner.Refusal("first", "sub"); cerrors.ReasonOf(err) != reason {
+			t.Errorf("%+v: err = %v, want %s", owner, err, reason)
+		}
+	}
+
+	if err := (driver.AzureAccountOwner{}).Refusal("cloudemu", "sub"); cerrors.ReasonOf(err) != "StorageAccountAlreadyTaken" {
+		t.Errorf("default account: err = %v", err)
 	}
 }

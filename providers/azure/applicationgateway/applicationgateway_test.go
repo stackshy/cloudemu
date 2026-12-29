@@ -175,3 +175,24 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("restored gateway = %+v, want capacity 2 and pool1", got)
 	}
 }
+
+func TestGetChildNeedsTheChild(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	if _, _, err := m.CreateOrUpdateAzureApplicationGateway(ctx, "rg", "gw", driver.AzureAppGateway{
+		Collections: map[string][]driver.AzureAppGatewayChild{"frontendPorts": {{Name: "http"}}},
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	child, err := m.GetAzureApplicationGatewayChild(ctx, "rg", "gw", "frontendPorts", "HTTP")
+	if err != nil || child.Name != "http" {
+		t.Fatalf("child = %+v, %v", child, err)
+	}
+
+	_, err = m.GetAzureApplicationGatewayChild(ctx, "rg", "gw", "frontendPorts", "ghost")
+	if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != driver.ReasonChildNotFound {
+		t.Errorf("missing child = %v, want NotFound", err)
+	}
+}

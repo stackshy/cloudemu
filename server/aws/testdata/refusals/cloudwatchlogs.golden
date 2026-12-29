@@ -1,0 +1,48 @@
+== export without from
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value null at 'from' failed to satisfy constraint: Member must not be null","__type":"InvalidParameterException"}
+== export without to
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value null at 'to' failed to satisfy constraint: Member must not be null","__type":"InvalidParameterException"}
+== export no group
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"The specified log group does not exist.","__type":"ResourceNotFoundException"}
+== export negative
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'from' or 'to' failed to satisfy constraint: Member must have value greater than or equal to 0","__type":"InvalidParameterException"}
+== export tasks
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and 50","__type":"InvalidParameterException"}
+== queries
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'maxResults' failed to satisfy constraint: Member must have value between 1 and 1000","__type":"InvalidParameterException"}
+== log groups
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and 1000","__type":"InvalidParameterException"}
+== metric filters
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and 50","__type":"InvalidParameterException"}
+== metric transformations
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"1 validation error detected: Value at 'metricTransformations' failed to satisfy constraint: Member must have length less than or equal to 1 and greater than or equal to 1","__type":"InvalidParameterException"}
+== streams and prefix
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"logStreamNames and logStreamNamePrefix are mutually exclusive","__type":"InvalidParameterException"}
+== fields none
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"exactly one of logGroupName or logGroupIdentifier must be specified","__type":"InvalidParameterException"}
+== fields both
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"exactly one of logGroupName or logGroupIdentifier must be specified","__type":"InvalidParameterException"}

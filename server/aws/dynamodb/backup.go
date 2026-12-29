@@ -304,11 +304,6 @@ func backupSummary(info *dbdriver.BackupInfo) map[string]any {
 func backupDescription(info *dbdriver.BackupInfo) map[string]any {
 	src := info.SourceTable
 
-	billing := src.BillingMode
-	if billing == "" {
-		billing = billingProvisioned
-	}
-
 	keySchema := []map[string]string{{"AttributeName": src.PartitionKey, "KeyType": keyTypeHash}}
 	if src.SortKey != "" {
 		keySchema = append(keySchema, map[string]string{"AttributeName": src.SortKey, "KeyType": keyTypeRange})
@@ -322,7 +317,7 @@ func backupDescription(info *dbdriver.BackupInfo) map[string]any {
 		"KeySchema":             keySchema,
 		"TableCreationDateTime": src.CreatedAtUnix,
 		"ItemCount":             info.ItemCount,
-		"BillingMode":           billing,
+		fieldBillingMode:        src.BillingMode,
 		"ProvisionedThroughput": map[string]any{
 			"ReadCapacityUnits":  src.ReadCapacityUnits,
 			"WriteCapacityUnits": src.WriteCapacityUnits,

@@ -64,7 +64,7 @@ func TestApplyRecordChangesAllOrNothing(t *testing.T) {
 		{"bad address", []driver.RecordChange{
 			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
 			change(driver.RecordUpsert, aRecord("www.example.com", "not-an-ip")),
-		}, errors.IsInvalidArgument},
+		}, errors.IsFailedPrecondition},
 		{"unknown action", []driver.RecordChange{
 			change(driver.RecordCreate, aRecord("new.example.com", "192.0.2.2")),
 			change("MOVE", aRecord("www.example.com", "192.0.2.1")),

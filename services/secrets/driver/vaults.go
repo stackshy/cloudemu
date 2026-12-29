@@ -126,8 +126,20 @@ type KeyVaultVaults interface {
 	// is KVCreateModeRecover, which restores that vault and its contents (NotFound
 	// when nothing of that name is soft-deleted).
 	CreateOrUpdateVault(ctx context.Context, cfg KVVaultConfig) (*KVVaultInfo, error)
-	// GetVault returns the vault by name, regardless of scope. Scope enforcement
-	// (the URL's resource group must match) is the caller's responsibility.
+	// GetVaultInScope returns the vault when it lives in the resource group.
+	GetVaultInScope(ctx context.Context, name string, in scope.Scope) (*KVVaultInfo, error)
+	// UpdateVaultInScope is UpdateVault for a vault of the resource group.
+	UpdateVaultInScope(ctx context.Context, name string, in scope.Scope, mutate func(*KVVaultInfo) error) (*KVVaultInfo, error)
+	// AccessPolicyVault returns the vault of the resource group whose access
+	// policies a request changes, and what the kind the request spells means.
+	AccessPolicyVault(ctx context.Context, name string, in scope.Scope, kind string) (*KVVaultInfo, KVAccessPolicyUpdateKind, error)
+	// SoftDeletedVaultError is the answer to a data-plane call to a soft-deleted
+	// vault.
+	SoftDeletedVaultError(name string) error
+	// CheckDeletedManagedHSM reports whether a Managed HSM of that name is
+	// soft-deleted: none is modeled, so it answers NotFound.
+	CheckDeletedManagedHSM(ctx context.Context, name string) error
+	// GetVault returns the vault by name, regardless of scope.
 	GetVault(ctx context.Context, name string) (*KVVaultInfo, error)
 	// ListVaults returns the vaults visible under the given scope filter (a zero
 	// filter lists every vault).

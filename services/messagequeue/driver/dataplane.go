@@ -21,6 +21,12 @@ type AzureEntityResolver interface {
 	// ResolveTopic reports whether the topic exists and its maximum message size.
 	ResolveTopic(namespace, topic string) (maxMessageSizeKB int64, ok bool)
 	ResolveSubscription(namespace, topic, subscription string) (AzureEntityEndpoint, bool)
+	// ResolveSessionEntity finds the queue, or the subscription when that is
+	// not empty, or answers NotFound.
+	ResolveSessionEntity(namespace, entity, subscription string) (AzureEntityEndpoint, error)
+	// CheckTopicReceive refuses a receive that names a topic and no
+	// subscription.
+	CheckTopicReceive() error
 }
 
 // ShorterTTL returns the shorter of two times to live in seconds, where 0 is

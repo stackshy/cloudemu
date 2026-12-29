@@ -218,15 +218,10 @@ func (*Handler) createPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	rec := netdriver.AzurePrivateEndpoint{
 		Name:                          rp.ResourceName,
 		ResourceGroup:                 rp.ResourceGroup,
-		Location:                      loc,
+		Location:                      req.Location,
 		Tags:                          req.Tags,
 		CustomNetworkInterfaceName:    req.Properties.CustomNetworkInterfaceName,
 		PrivateLinkServiceConnections: toRecordConnections(req.Properties.PrivateLinkServiceConnections),
@@ -320,11 +315,6 @@ func (*Handler) listPrivateEndpoints(w http.ResponseWriter, r *http.Request, rp 
 
 //nolint:gocritic // rp is a request-scoped value
 func privateEndpointResponseFrom(pe netdriver.AzurePrivateEndpoint, rp azurearm.ResourcePath) privateEndpointResponse {
-	loc := pe.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateEndpoint, rp.ResourceName)
 
 	props := privateEndpointResponseProps{
@@ -346,7 +336,7 @@ func privateEndpointResponseFrom(pe netdriver.AzurePrivateEndpoint, rp azurearm.
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typePrivateEndpoint,
-		Location:   loc,
+		Location:   pe.Location,
 		Tags:       pe.Tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -425,12 +415,7 @@ func (*Handler) createPrivateLinkService(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
-	stored := svc.PutAzurePrivateLinkService(r.Context(), plsRecord(rp, loc, &req))
+	stored := svc.PutAzurePrivateLinkService(r.Context(), plsRecord(rp, &req))
 
 	writeAcceptedAsync(w, r, privateLinkServiceResponseFrom(stored, rp))
 }
@@ -438,11 +423,11 @@ func (*Handler) createPrivateLinkService(w http.ResponseWriter, r *http.Request,
 // plsRecord maps a decoded PUT body to the driver record.
 //
 //nolint:gocritic // rp is a request-scoped value
-func plsRecord(rp azurearm.ResourcePath, loc string, req *privateLinkServiceRequest) netdriver.AzurePrivateLinkService {
+func plsRecord(rp azurearm.ResourcePath, req *privateLinkServiceRequest) netdriver.AzurePrivateLinkService {
 	rec := netdriver.AzurePrivateLinkService{
 		Name:                    rp.ResourceName,
 		ResourceGroup:           rp.ResourceGroup,
-		Location:                loc,
+		Location:                req.Location,
 		Tags:                    req.Tags,
 		LoadBalancerFrontendIDs: refIDs(req.Properties.LoadBalancerFrontendIPConfigurations),
 		IPConfigurations:        toRecordPLSIPConfigs(req.Properties.IPConfigurations),
@@ -527,16 +512,11 @@ func (*Handler) listPrivateLinkServices(w http.ResponseWriter, r *http.Request, 
 
 //nolint:gocritic // rp is a request-scoped value
 func privateLinkServiceResponseFrom(pls netdriver.AzurePrivateLinkService, rp azurearm.ResourcePath) privateLinkServiceResponse {
-	loc := pls.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateLinkService, rp.ResourceName)
 
 	props := privateLinkServiceResponseProps{
 		ProvisioningState:                    provisioningSucceeded,
-		Alias:                                rp.ResourceName + "." + shortEtag(id) + "." + loc + ".azure.privatelinkservice",
+		Alias:                                rp.ResourceName + "." + shortEtag(id) + "." + pls.Location + ".azure.privatelinkservice",
 		LoadBalancerFrontendIPConfigurations: refsOf(pls.LoadBalancerFrontendIDs),
 		IPConfigurations:                     fromRecordPLSIPConfigs(pls.IPConfigurations),
 		EnableProxyProtocol:                  pls.EnableProxyProtocol,
@@ -555,7 +535,7 @@ func privateLinkServiceResponseFrom(pls netdriver.AzurePrivateLinkService, rp az
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typePrivateLinkService,
-		Location:   loc,
+		Location:   pls.Location,
 		Tags:       pls.Tags,
 		Etag:       etagOf(id),
 		Properties: props,

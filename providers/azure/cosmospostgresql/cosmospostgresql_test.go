@@ -701,3 +701,10 @@ func TestReplicaNodesReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeHostNameWithoutLocation(t *testing.T) {
+	c := &cpgdriver.Cluster{Name: "pg1"}
+	if got := c.NodeFQDN("pg1-c"); got != "pg1-c.eastus.postgres.cosmos.azure.com" {
+		t.Errorf("node host = %q, want the eastus name", got)
+	}
+}

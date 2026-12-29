@@ -2,8 +2,6 @@ package functions
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -18,19 +16,15 @@ const (
 	configNameAuthSettings   = "authsettings"
 	configNameAuthSettingsV2 = "authsettingsv2"
 	configNamePublishingCred = "publishingcredentials"
-
-	configVersionKey = "configVersion"
 )
 
-// configDoc describes one config/{name} document of a site. def is the
-// properties object real Azure returns before any write; an empty def means
-// the document does not exist until written (backup answers 404). get allows
-// GET config/{name}; listMethod is the verb of config/{name}/list, if any.
+// configDoc describes one config/{name} document of a site. deletable is a
+// document that can be removed again (backup). get allows GET config/{name};
+// listMethod is the verb of config/{name}/list, if any.
 type configDoc struct {
-	def        string
+	deletable  bool
 	get        bool
 	listMethod string
-	validate   func(json.RawMessage) error
 }
 
 // lookupConfigDoc returns the stored config document named name (lowercase).
@@ -38,38 +32,25 @@ type configDoc struct {
 func lookupConfigDoc(name string) (configDoc, bool) {
 	switch name {
 	case "connectionstrings":
-		return configDoc{def: emptyObject, listMethod: http.MethodPost, validate: validateConnectionStrings}, true
-	case configNameAuthSettings:
-		return configDoc{def: authSettingsDefault, listMethod: http.MethodPost}, true
-	case configNameAuthSettingsV2:
-		return configDoc{def: authSettingsV2Default, get: true, listMethod: http.MethodGet}, true
-	case "logs":
-		return configDoc{def: logsDefault, get: true}, true
-	case "slotconfignames":
-		return configDoc{def: slotConfigNamesDefault, get: true}, true
-	case "backup":
 		return configDoc{listMethod: http.MethodPost}, true
+	case configNameAuthSettings:
+		return configDoc{listMethod: http.MethodPost}, true
+	case configNameAuthSettingsV2:
+		return configDoc{get: true, listMethod: http.MethodGet}, true
+	case "logs":
+		return configDoc{get: true}, true
+	case "slotconfignames":
+		return configDoc{get: true}, true
+	case "backup":
+		return configDoc{deletable: true, listMethod: http.MethodPost}, true
 	case "azurestorageaccounts", "metadata":
-		return configDoc{def: emptyObject, listMethod: http.MethodPost}, true
+		return configDoc{listMethod: http.MethodPost}, true
 	default:
 		return configDoc{}, false
 	}
 }
 
-const (
-	emptyObject            = `{}`
-	authSettingsDefault    = `{"enabled":false,"configVersion":"v1"}`
-	slotConfigNamesDefault = `{"connectionStringNames":null,"appSettingNames":null,"azureStorageConfigNames":null}`
-)
-
-const authSettingsV2Default = `{"platform":{"enabled":false,"runtimeVersion":"~1"},` +
-	`"globalValidation":{"requireAuthentication":false,"unauthenticatedClientAction":"RedirectToLoginPage"},` +
-	`"identityProviders":{},"login":{"tokenStore":{"enabled":false}},` +
-	`"httpSettings":{"requireHttps":true,"routes":{"apiPrefix":"/.auth"},"forwardProxy":{"convention":"NoProxy"}}}`
-
-const logsDefault = `{"applicationLogs":{"fileSystem":{"level":"Off"},"azureBlobStorage":{"level":"Off"}},` +
-	`"httpLogs":{"fileSystem":{"retentionInMb":35,"enabled":false},"azureBlobStorage":{"enabled":false}},` +
-	`"failedRequestsTracing":{"enabled":false},"detailedErrorMessages":{"enabled":false}}`
+const emptyObject = `{}`
 
 // webConfigDefault is the config/web properties a new Linux site reports
 // before any site_config is set.
@@ -80,21 +61,6 @@ const webConfigDefault = `{"numberOfWorkers":1,"alwaysOn":false,"ftpsState":"Ftp
 	`"scmIpSecurityRestrictionsDefaultAction":"Allow","scmIpSecurityRestrictionsUseMain":false,` +
 	`"ipSecurityRestrictions":[{"ipAddress":"Any","action":"Allow","priority":2147483647,"name":"Allow all"}],` +
 	`"scmIpSecurityRestrictions":[{"ipAddress":"Any","action":"Allow","priority":2147483647,"name":"Allow all"}]}`
-
-// errConnectionStringType reports a connection string type outside the
-// ConnectionStringType enum.
-var errConnectionStringType = errors.New("invalid connection string type")
-
-// isConnectionStringType reports whether t is a ConnectionStringType value.
-func isConnectionStringType(t string) bool {
-	switch strings.ToLower(t) {
-	case "mysql", "sqlserver", "sqlazure", "custom", "notificationhub", "servicebus", "eventhub", "apihub",
-		"docdb", "rediscache", "postgresql":
-		return true
-	default:
-		return false
-	}
-}
 
 // configEnvelope is the ARM body of every config/{name} document.
 type configEnvelope struct {
@@ -195,7 +161,7 @@ func configDocOp(method, action string, doc configDoc) string {
 	switch {
 	case action == "" && method == http.MethodPut:
 		return http.MethodPut
-	case action == "" && method == http.MethodDelete && doc.def == "":
+	case action == "" && method == http.MethodDelete && doc.deletable:
 		return http.MethodDelete
 	case action == "" && method == http.MethodGet && doc.get, action == actionList && method == doc.listMethod:
 		return http.MethodGet
@@ -217,29 +183,26 @@ func serveConfigDoc(
 
 	switch configDocOp(r.Method, action, doc) {
 	case http.MethodPut:
-		putConfigDoc(w, r, rp, store, name, doc)
+		putConfigDoc(w, r, rp, store, name)
 	case http.MethodDelete:
 		deleteConfigDoc(w, r, rp, store, name)
 	case http.MethodGet:
-		readConfigDoc(w, rp, meta, name, doc)
+		readConfigDoc(w, r, rp, store, meta, name)
 	default:
 		writeConfigMethodNotAllowed(w)
 	}
 }
 
-// readConfigDoc writes the stored document, its default, or 404 when the
-// document has no default and was never written.
+// readConfigDoc writes the stored document or its default.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func readConfigDoc(w http.ResponseWriter, rp azurearm.ResourcePath, meta *sdrv.SiteMeta, name string, doc configDoc) {
-	props, ok := meta.Configs[name]
-	if !ok && doc.def == "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "no "+name+" configuration is set for the site"))
+func readConfigDoc(
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, meta *sdrv.SiteMeta, name string,
+) {
+	props, err := store.SiteConfigDocument(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
-	}
-
-	if !ok {
-		props = json.RawMessage(doc.def)
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, configBody(rp, meta, name, props))
@@ -259,18 +222,11 @@ func deleteConfigDoc(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func putConfigDoc(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
-	name string, doc configDoc,
+	name string,
 ) {
 	props, ok := decodeConfigProps(w, r)
 	if !ok {
 		return
-	}
-
-	if doc.validate != nil {
-		if err := doc.validate(props); err != nil {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, err.Error()))
-			return
-		}
 	}
 
 	meta, err := store.SetSiteConfigBlob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, name, props)
@@ -279,39 +235,7 @@ func putConfigDoc(
 		return
 	}
 
-	// Writing V2 auth settings switches the site's auth config version, which
-	// the v1 document reports and azurerm reads to decide which one applies.
-	if name == configNameAuthSettingsV2 {
-		meta, err = markAuthSettingsV2(r, rp, store, meta)
-		if err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-	}
-
 	azurearm.WriteJSON(w, http.StatusOK, configBody(rp, meta, name, meta.Configs[name]))
-}
-
-//nolint:gocritic // rp travels the dispatch chain once per request.
-func markAuthSettingsV2(
-	r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, meta *sdrv.SiteMeta,
-) (*sdrv.SiteMeta, error) {
-	v1 := map[string]any{}
-
-	raw, ok := meta.Configs[configNameAuthSettings]
-	if !ok {
-		raw = json.RawMessage(authSettingsDefault)
-	}
-
-	if err := json.Unmarshal(raw, &v1); err != nil {
-		v1 = map[string]any{}
-	}
-
-	v1[configVersionKey] = "v2"
-	out, _ := json.Marshal(v1) //nolint:errchkjson // a decoded JSON object always re-encodes
-
-	return store.SetSiteConfigBlob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
-		configNameAuthSettings, out)
 }
 
 // serveConfigWeb serves config/web: GET returns the stored siteConfig over the
@@ -470,26 +394,6 @@ func decodeConfigProps(w http.ResponseWriter, r *http.Request) (json.RawMessage,
 	}
 
 	return req.Properties, true
-}
-
-// validateConnectionStrings rejects a connection string whose type is not a
-// ConnectionStringType value, as ARM does.
-func validateConnectionStrings(raw json.RawMessage) error {
-	var conns map[string]struct {
-		Type string `json:"type"`
-	}
-
-	if err := json.Unmarshal(raw, &conns); err != nil {
-		return err
-	}
-
-	for name, c := range conns {
-		if !isConnectionStringType(c.Type) {
-			return fmt.Errorf("%w '%s' for %s", errConnectionStringType, c.Type, name)
-		}
-	}
-
-	return nil
 }
 
 //nolint:gocritic // rp is request-scoped.

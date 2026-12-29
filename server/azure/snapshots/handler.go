@@ -13,11 +13,6 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-// diskARMNameTag mirrors the constant in server/azure/disks. We resolve
-// snapshot source disks by ARM name → driver volume by listing volumes and
-// matching this tag, since the driver doesn't index by ARM name natively.
-const diskARMNameTag = "cloudemu:azureDiskName"
-
 const (
 	providerName    = "Microsoft.Compute"
 	resourceType    = "snapshots"
@@ -136,7 +131,13 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	submittedSource := sourceVolumeID(req.Properties.CreationData)
 
-	driverVolID, err := h.resolveSourceVolumeID(r.Context(), submittedSource)
+	named, err := h.named()
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	driverVolID, err := named.SnapshotSource(r.Context(), submittedSource)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -153,7 +154,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	// ARM CreateOrUpdate is idempotent: replace an existing snapshot in place
 	// rather than accumulating a duplicate under the same name.
-	if existing, findErr := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
+	if existing, findErr := h.find(r.Context(), rp); findErr == nil {
 		_ = h.compute.DeleteSnapshot(opdriver.WithoutSlot(r.Context()), existing.ID)
 	}
 
@@ -185,7 +186,7 @@ func createOptionOr(c *creationData) string {
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -196,7 +197,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -210,25 +211,24 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	writeSnapshotAsync(w, r, nil)
 }
 
-func findSnapshotByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.SnapshotInfo, error) {
-	snaps, err := c.DescribeSnapshots(ctx, nil)
+// named returns the calls that find a disk, snapshot or image by ARM name.
+func (h *Handler) named() (computedriver.AzureNamedStorage, error) {
+	n, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "snapshots are not supported")
+	}
+
+	return n, nil
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) find(ctx context.Context, rp azurearm.ResourcePath) (*computedriver.SnapshotInfo, error) {
+	n, err := h.named()
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range snaps {
-		if tagOr(snaps[i].Tags, armNameTag, "") != name {
-			continue
-		}
-
-		if resourceGroup != "" && tagOr(snaps[i].Tags, rgTag, "") != resourceGroup {
-			continue
-		}
-
-		return &snaps[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
+	return n.FindSnapshot(ctx, rp.ResourceGroup, rp.ResourceName)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -270,42 +270,6 @@ func sourceVolumeID(c *creationData) string {
 	}
 
 	return c.SourceURI
-}
-
-// resolveSourceVolumeID maps a user-supplied SourceResourceID (an ARM disk
-// path like /subscriptions/.../disks/{name}) to the internal driver volume
-// ID that CreateSnapshot expects. Returns NotFound if no disk matches.
-//
-// If src isn't an ARM disk path we pass it through unchanged: callers may
-// already be supplying a driver-internal ID.
-func (h *Handler) resolveSourceVolumeID(ctx context.Context, src string) (string, error) {
-	if src == "" {
-		return "", cerrors.New(cerrors.InvalidArgument, "creationData.sourceResourceId is required")
-	}
-
-	// Extract the disk name from a "/disks/{name}" suffix.
-	idx := strings.LastIndex(src, "/disks/")
-	if idx < 0 {
-		return src, nil
-	}
-
-	name := src[idx+len("/disks/"):]
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
-	}
-
-	vols, err := h.compute.DescribeVolumes(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-
-	for i := range vols {
-		if tagOr(vols[i].Tags, diskARMNameTag, "") == name {
-			return vols[i].ID, nil
-		}
-	}
-
-	return "", cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
 }
 
 // snapExtraSlots is the headroom for the cloudemu-internal tags

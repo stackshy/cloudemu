@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -98,13 +99,8 @@ func parseRestoreRequest(w http.ResponseWriter, r *http.Request) (driver.Restore
 		return driver.RestoreRequest{}, false
 	}
 
-	tier, ok := restoreTier(&doc)
-	if !ok {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", msgMalformedXML))
-		return driver.RestoreRequest{}, false
-	}
-
-	req := driver.RestoreRequest{Tier: tier}
+	// GlacierJobParameters/Tier wins over the top-level Tier.
+	req := driver.RestoreRequest{Tier: cmp.Or(doc.GlacierTier, doc.Tier)}
 	if doc.Days != nil {
 		req.Days = *doc.Days
 		if req.Days <= 0 {
@@ -114,22 +110,6 @@ func parseRestoreRequest(w http.ResponseWriter, r *http.Request) (driver.Restore
 	}
 
 	return req, true
-}
-
-// restoreTier is the request's retrieval tier: GlacierJobParameters/Tier, else
-// the top-level Tier ("" when neither is set). ok is false for an unknown tier.
-func restoreTier(doc *restoreRequestXML) (string, bool) {
-	tier := doc.GlacierTier
-	if tier == "" {
-		tier = doc.Tier
-	}
-
-	switch tier {
-	case "", driver.RestoreTierStandard, driver.RestoreTierBulk, driver.RestoreTierExpedited:
-		return tier, true
-	}
-
-	return "", false
 }
 
 // writeRestoreErr maps a RestoreObject driver error to its S3 response.

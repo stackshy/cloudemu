@@ -41,10 +41,31 @@ func (m *Mock) recordEvent(sourceType, sourceID, message string) {
 	}
 }
 
+// eventSourceTypes are the SourceType values ElastiCache accepts.
+var eventSourceTypes = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
+	"cache-cluster":             {},
+	"cache-parameter-group":     {},
+	"cache-security-group":      {},
+	"cache-subnet-group":        {},
+	"replication-group":         {},
+	"serverless-cache":          {},
+	"serverless-cache-snapshot": {},
+	"user":                      {},
+	"user-group":                {},
+}
+
 // DescribeEvents returns the events matching the filter, oldest first. AWS-only;
 // the wire handler reaches it by type assertion.
 func (m *Mock) DescribeEvents(_ context.Context, filter *cachedriver.EventFilter) ([]cachedriver.Event, error) {
 	f := *filter
+
+	if _, ok := eventSourceTypes[f.SourceType]; !ok && f.SourceType != "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for SourceType: "+f.SourceType)
+	}
+
+	if !f.Start.IsZero() && !f.End.IsZero() && f.Start.After(f.End) {
+		return nil, invalidValue("StartTime must be before EndTime")
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()

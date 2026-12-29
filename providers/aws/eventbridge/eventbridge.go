@@ -26,6 +26,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// serviceName is the service part of the ARNs, and what owns the secrets of the
+// connections.
+const serviceName = "events"
+
 const (
 	defaultBusName   = "default"
 	maxEventHistory  = 1000
@@ -185,7 +189,7 @@ func New(opts *config.Options) *Mock {
 	}
 
 	// Create the default event bus automatically.
-	busARN := idgen.AWSARN("events", opts.Region, opts.AccountID, "event-bus/"+defaultBusName)
+	busARN := idgen.AWSARN(serviceName, opts.Region, opts.AccountID, "event-bus/"+defaultBusName)
 	defaultBus := &busData{
 		info: driver.EventBusInfo{
 			Name:      defaultBusName,
@@ -216,7 +220,7 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		}
 	}
 
-	busARN := idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "event-bus/"+cfg.Name)
+	busARN := idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "event-bus/"+cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -323,19 +327,12 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 		return nil, errors.Newf(errors.NotFound, "event bus %q not found", busName)
 	}
 
-	// Reject a structurally invalid event pattern at deploy time. Without this a
-	// typo'd pattern (e.g. a non-array leaf) would store "successfully" and then
-	// silently match nothing, so targets never fire, the worst failure mode for
-	// an event-driven app.
 	pattern := cfg.EventPattern
 	if pattern != "" {
-		if err := eventmatch.ValidatePattern(pattern); err != nil {
-			return nil, errors.New(errors.InvalidArgument, err.Error())
-		}
 		// Real EventBridge normalizes the stored pattern to compact JSON (no
 		// insignificant whitespace), so DescribeRule/ListRules echo it back
 		// reformatted rather than verbatim. compactPattern falls back to the
-		// original string on error, but ValidatePattern above already proved
+		// original string on error, but validateRuleInput already proved
 		// it's well-formed JSON.
 		pattern = compactPattern(pattern)
 	}

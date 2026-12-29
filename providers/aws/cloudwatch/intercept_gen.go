@@ -198,18 +198,31 @@ func (a *API) DescribeAlarms(ctx context.Context, names []string) ([]driver.Alar
 		func(ctx context.Context) ([]driver.AlarmInfo, error) { return a.Mock.DescribeAlarms(ctx, names) })
 }
 
-func (a *API) DescribeAnomalyDetectors(ctx context.Context) ([]driver.AnomalyDetector, error) {
+func (a *API) DescribeAlarmsForMetric(ctx context.Context, f *driver.AlarmMetricFilter) ([]driver.AlarmInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DescribeAnomalyDetectors(ctx)
+		return a.Mock.DescribeAlarmsForMetric(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "DescribeAlarmsForMetric", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]driver.AlarmInfo, error) { return a.Mock.DescribeAlarmsForMetric(ctx, f) })
+}
+
+func (a *API) DescribeAnomalyDetectors(ctx context.Context, f *driver.AnomalyDetectorFilter) ([]driver.AnomalyDetector, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeAnomalyDetectors(ctx, f)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "DescribeAnomalyDetectors", CanFail: true},
-		nil,
+		func() map[string]any { return map[string]any{"f": f} },
 		func(ctx context.Context) ([]driver.AnomalyDetector, error) {
-			return a.Mock.DescribeAnomalyDetectors(ctx)
+			return a.Mock.DescribeAnomalyDetectors(ctx, f)
 		})
 }
 
@@ -267,6 +280,21 @@ func (a *API) GetMetricData(ctx context.Context, input driver.GetMetricInput) (*
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricData", CanFail: true},
 		func() map[string]any { return map[string]any{"input": input} },
 		func(ctx context.Context) (*driver.MetricDataResult, error) { return a.Mock.GetMetricData(ctx, input) })
+}
+
+func (a *API) GetMetricStatistics(ctx context.Context, in *driver.MetricStatisticsInput) ([]driver.MetricStatistics, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetMetricStatistics(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricStatistics", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.MetricStatistics, error) {
+			return a.Mock.GetMetricStatistics(ctx, in)
+		})
 }
 
 func (a *API) GetMetricStream(ctx context.Context, name string) (*driver.MetricStreamInfo, error) {

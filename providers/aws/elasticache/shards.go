@@ -536,6 +536,10 @@ func checkDecrease(rg *cachedriver.ReplicationGroup, want, cur int) error {
 // TestFailover promotes a replica of the shard to primary and demotes the old
 // primary, as ElastiCache's TestFailover does.
 func (m *Mock) TestFailover(_ context.Context, id, nodeGroupID string) (*cachedriver.ReplicationGroup, error) {
+	if nodeGroupID == "" {
+		return nil, invalidValue("NodeGroupId is required")
+	}
+
 	if !validNodeGroupID(nodeGroupID) {
 		return nil, invalidValue("Invalid NodeGroupId: %s", nodeGroupID)
 	}

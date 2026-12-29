@@ -16,6 +16,11 @@ const (
 	// settings a namespace subscription gets when the caller leaves them out.
 	defaultReceiveLockSeconds = 60
 	defaultMaxDeliveryCount   = 10
+
+	// maxReceiveEvents is the most events one receive call may ask for.
+	maxReceiveEvents = 100
+
+	reasonBadRequest = "BadRequest"
 )
 
 // QueuedEvent is one CloudEvent waiting in a namespace subscription's queue.
@@ -167,6 +172,10 @@ func (m *Mock) PublishToNamespaceTopic(_ context.Context, nsName, topic string, 
 // than maxDeliveryCount times is dropped.
 func (m *Mock) ReceiveFromNamespaceSubscription(_ context.Context, nsName, topic, name string,
 	maxEvents int) ([]driver.EventGridReceivedEvent, error) {
+	if maxEvents < 1 || maxEvents > maxReceiveEvents {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonBadRequest, "maxEvents must be between 1 and 100.")
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,6 +226,10 @@ func (q *QueuedEvent) available(now time.Time) bool {
 func (m *Mock) SettleNamespaceEvents(_ context.Context, nsName, topic, name, action string, tokens []string,
 	delay time.Duration,
 ) (succeeded, failed []string, err error) {
+	if len(tokens) == 0 {
+		return nil, nil, errors.NewReason(errors.InvalidArgument, reasonBadRequest, "lockTokens must contain at least one token.")
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()

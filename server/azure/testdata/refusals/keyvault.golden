@@ -1,0 +1,89 @@
+== a vault name that is not valid
+400 application/json
+{"error":{"code":"VaultNameNotValid","message":"The vault name 'a--b' is invalid. The name must be 3-24 characters of letters, digits and hyphens, start with a letter, end with a letter or digit and have no consecutive hyphens."}}
+== an invalid vault name without a tenant
+400 application/json
+{"error":{"code":"VaultNameNotValid","message":"The vault name '1' is invalid. The name must be 3-24 characters of letters, digits and hyphens, start with a letter, end with a letter or digit and have no consecutive hyphens."}}
+== a vault without a tenant
+400 application/json
+{"error":{"code":"InvalidParameter","message":"the property 'tenantId' is required in the vault properties"}}
+== create a vault without a sku
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/first-kv","name":"first-kv","type":"Microsoft.KeyVault/vaults","location":"westus","properties":{"tenantId":"11111111-1111-1111-1111-111111111111","sku":{"family":"A","name":"standard"},"enableRbacAuthorization":false,"enabledForDeployment":false,"enabledForDiskEncryption":false,"enabledForTemplateDeployment":false,"enableSoftDelete":true,"softDeleteRetentionInDays":90,"vaultUri":"https://first-kv.vault.azure.net/","provisioningState":"Succeeded"}}
+== get the vault
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/first-kv","name":"first-kv","type":"Microsoft.KeyVault/vaults","location":"westus","properties":{"tenantId":"11111111-1111-1111-1111-111111111111","sku":{"family":"A","name":"standard"},"enableRbacAuthorization":false,"enabledForDeployment":false,"enabledForDiskEncryption":false,"enabledForTemplateDeployment":false,"enableSoftDelete":true,"softDeleteRetentionInDays":90,"vaultUri":"https://first-kv.vault.azure.net/","provisioningState":"Succeeded"}}
+== list the vaults
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/first-kv","name":"first-kv","type":"Microsoft.KeyVault/vaults","location":"westus","properties":{"tenantId":"11111111-1111-1111-1111-111111111111","sku":{"family":"A","name":"standard"},"enableRbacAuthorization":false,"enabledForDeployment":false,"enabledForDiskEncryption":false,"enabledForTemplateDeployment":false,"enableSoftDelete":true,"softDeleteRetentionInDays":90,"vaultUri":"https://first-kv.vault.azure.net/","provisioningState":"Succeeded"}}]}
+== the vault in another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
+== a missing vault
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault \"ghost\" not found"}}
+== create over the name of another resource group
+409 application/json
+{"error":{"code":"Conflict","message":"vault first-kv already exists in another resource group"}}
+== create over the name of another resource group without a tenant
+409 application/json
+{"error":{"code":"Conflict","message":"vault first-kv already exists in another resource group"}}
+== update from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
+== update a missing vault
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault \"ghost\" not found"}}
+== delete from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
+== delete a missing vault
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault \"ghost\" not found"}}
+== unknown access policy kind
+400 application/json
+{"error":{"code":"BadRequest","message":"The access policy update kind 'Merge' is invalid. Valid values are add, replace and remove."}}
+== unknown access policy kind on a missing vault
+400 application/json
+{"error":{"code":"BadRequest","message":"The access policy update kind 'Merge' is invalid. Valid values are add, replace and remove."}}
+== access policy of a missing vault
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault ghost not found in resource group rg"}}
+== access policy from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
+== replace the access policy of an absent principal
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"no access policy for object \"o\" to replace"}}
+== add an access policy
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/first-kv/accessPolicies/add","name":"add","type":"Microsoft.KeyVault/vaults/accessPolicies","location":"westus","properties":{"accessPolicies":[{"tenantId":"11111111-1111-1111-1111-111111111111","objectId":"o","permissions":{"secrets":["get"]}}]}}
+== a deleted managed HSM
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.KeyVault/deletedManagedHSMs/h' was not found."}}
+== deleted managed HSMs of a location
+404 application/json
+{"error":{"code":"InvalidResourceType","message":"The resource type 'locations/deletedManagedHSMs' could not be listed at this scope."}}
+== import a certificate without a value
+400 application/json
+{"error":{"code":"BadParameter","message":"Certificate value is required."}}
+== import a certificate without a value under an invalid name
+400 application/json
+{"error":{"code":"BadParameter","message":"Certificate value is required."}}
+== cancel a certificate operation without saying so
+400 application/json
+{"error":{"code":"BadParameter","message":"cancellation_requested is required"}}
+== setup delete the vault
+200
+== secrets of a deleted vault
+404 application/json
+{"error":{"code":"VaultNotFound","message":"The vault 'first-kv' is deleted."}}
+== keys of a deleted vault
+404 application/json
+{"error":{"code":"VaultNotFound","message":"The vault 'first-kv' is deleted."}}
+== certificates of a deleted vault
+404 application/json
+{"error":{"code":"VaultNotFound","message":"The vault 'first-kv' is deleted."}}
+== create a deleted vault
+409 application/json
+{"error":{"code":"ConflictError","message":"A vault with the same name \"first-kv\" already exists in deleted state. You need to either recover or purge existing key vault."}}

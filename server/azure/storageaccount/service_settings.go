@@ -8,11 +8,12 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
 	serviceDefaultName   = "default"
-	managementPolicyKind = "managementPolicies"
+	managementPolicyKind = storagedriver.AzureManagementPolicyKind
 	// managementPolicyName is the name real Azure reports for the account's
 	// single management policy, whatever name the request used.
 	managementPolicyName = "DefaultManagementPolicy"
@@ -205,8 +206,8 @@ func (h *Handler) serveManagementPolicy(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if !strings.EqualFold(rp.SubResourceName, serviceDefaultName) {
-		writePolicyNotFound(w, rp)
+	if err := h.accounts.CheckManagementPolicyName(rp.ResourceName, rp.SubResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -230,7 +231,7 @@ func (h *Handler) getManagementPolicy(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	if !ok {
-		writePolicyNotFound(w, rp)
+		azurearm.WriteCErr(w, h.accounts.CheckManagementPolicy(rp.ResourceName))
 		return
 	}
 
@@ -240,17 +241,6 @@ func (h *Handler) getManagementPolicy(w http.ResponseWriter, r *http.Request, rp
 func (h *Handler) putManagementPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	props, ok := decodeChildProperties(w, r)
 	if !ok {
-		return
-	}
-
-	var p struct {
-		Policy json.RawMessage `json:"policy"`
-	}
-
-	if err := json.Unmarshal(props, &p); err != nil || len(p.Policy) == 0 || string(p.Policy) == jsonNull {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent,
-			"The management policy requires properties.policy."))
-
 		return
 	}
 
@@ -301,11 +291,6 @@ func (h *Handler) requireSettings(w http.ResponseWriter) bool {
 	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "account settings not supported"))
 
 	return false
-}
-
-func writePolicyNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonManagementPolicyNotFound,
-		"No ManagementPolicy found for account "+rp.ResourceName))
 }
 
 func childID(rp *azurearm.ResourcePath, child, name string) string {

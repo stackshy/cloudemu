@@ -75,6 +75,13 @@ PermissionEvaluator is an optional capability: an IAM implementation that
 - `EvaluatePermission`
 - `EvaluateServiceWide`
 
+### PolicyChecks
+
+PolicyChecks is the optional AWS capability that checks policy documents and
+
+- `CheckAuthorizationDetailsFilter`: CheckAuthorizationDetailsFilter checks the entity kinds a
+- `CheckPolicyDocument`: CheckPolicyDocument checks the document of a policy of that kind. An
+
 ### PolicyInspector
 
 PolicyInspector is an optional capability: an IAM implementation that can

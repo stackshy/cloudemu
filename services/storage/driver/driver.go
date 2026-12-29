@@ -462,6 +462,18 @@ type SignedIdentifier struct {
 	Permission string
 }
 
+// AzureBlobConditions are the conditional headers of a request. A time is nil
+// without its header, and zero when the header holds no date.
+type AzureBlobConditions struct {
+	IfNoneMatch, IfMatch               string
+	IfUnmodifiedSince, IfModifiedSince *time.Time
+}
+
+// Empty reports whether the request had no condition.
+func (c *AzureBlobConditions) Empty() bool {
+	return c.IfNoneMatch == "" && c.IfMatch == "" && c.IfUnmodifiedSince == nil && c.IfModifiedSince == nil
+}
+
 // AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
 // discovered by type assertion. It covers operations with no AWS/GCS equivalent
 // (block staging + commit, metadata/properties/tier updates, snapshots, append
@@ -570,6 +582,20 @@ type AzureBlobExtensions interface {
 	// ContainerAccessPolicy returns a container's public access level and
 	// stored access policies (Get Container ACL).
 	ContainerAccessPolicy(ctx context.Context, container string) (publicAccess string, policies []SignedIdentifier, err error)
+
+	// CheckContainerName refuses a name no container can have.
+	CheckContainerName(container string) error
+	// CheckAccessLevel refuses an unknown public access level. Empty is private.
+	CheckAccessLevel(level string) error
+	// CheckContainer returns NotFound for a container that does not exist.
+	CheckContainer(container string) error
+	// CheckWriteConditions judges the conditional headers of a write against
+	// the blob as it is, nil when there is none. isCreate marks a write that
+	// makes a blob, which answers If-None-Match: * in its own way.
+	CheckWriteConditions(cond *AzureBlobConditions, blob *ObjectInfo, isCreate bool) error
+	// CheckReadConditions judges the conditional headers of a read. notModified
+	// says that the client already has the blob.
+	CheckReadConditions(cond *AzureBlobConditions, blob *ObjectInfo) (notModified bool, err error)
 }
 
 // AzureVersionedBlob is an OPTIONAL Azure-specific capability, discovered by

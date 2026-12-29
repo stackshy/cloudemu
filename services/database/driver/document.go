@@ -53,6 +53,14 @@ type CosmosPatch struct {
 // enforces the unique keys of the container. An ifMatch that is not empty or
 // "*" must be the current _etag.
 type CosmosDocuments interface {
+	// CheckDocumentSize refuses a document body of more than
+	// CosmosMaxDocumentBytes.
+	CheckDocumentSize(size int) error
+	// CheckNewDocument refuses a document without an id, or whose partition key
+	// is not the one the request names (nil when it names none).
+	CheckNewDocument(container string, doc map[string]any, partitionKey *string) error
+	// CheckReplacement refuses a document that would move to another partition.
+	CheckReplacement(container string, doc map[string]any, partitionKey string) error
 	// WriteDocument stores doc and returns it as stored. created reports that no
 	// document with its partition key and id existed.
 	WriteDocument(

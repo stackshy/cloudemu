@@ -9,6 +9,8 @@ import (
 // credentials AWS STS issues. providers/aws/sts implements it; the AWS auth gate
 // verifies signatures through it.
 type Sessions interface {
+	SessionSubjects
+
 	// IssueSession returns new temporary credentials that act as owner and
 	// expire after lifetime.
 	IssueSession(ctx context.Context, lifetime time.Duration, owner SessionOwner) (*Session, error)

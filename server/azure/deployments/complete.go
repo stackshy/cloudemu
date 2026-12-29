@@ -17,7 +17,6 @@ import (
 // resource-group deployments support the mode.
 
 const (
-	provisioningCreate = "Create"
 	provisioningDelete = "Delete"
 
 	codeScopeLocked = "ScopeLocked"

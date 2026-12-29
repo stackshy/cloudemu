@@ -6,7 +6,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -23,12 +22,12 @@ const initialStateReason = "Unchecked: Initial alarm creation"
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
-	if cfg.Name == "" {
-		return errors.Newf(errors.InvalidArgument, "alarm name is required")
+	if err := validateAlarm(&cfg); err != nil {
+		return err
 	}
 
-	if err := validateMetricMath(cfg.Metrics, metricmath.ValidateOptions{Alarm: true, ThresholdID: cfg.ThresholdMetricID}); err != nil {
-		return err
+	if cfg.Name == "" {
+		return errors.Newf(errors.InvalidArgument, "alarm name is required")
 	}
 
 	now := m.opts.Clock.Now()
@@ -212,8 +211,8 @@ func (m *Mock) SetAlarmState(ctx context.Context, name, state, reason string) er
 // A composite keeps the forced state until a child changes or its
 // configuration is put again, as API_SetAlarmState describes.
 func (m *Mock) SetAlarmStateWithData(ctx context.Context, name, state, reason, reasonData string) error {
-	if !alarmeval.ValidState(state) {
-		return errors.Newf(errors.InvalidArgument, "invalid alarm state %q: must be OK, ALARM or INSUFFICIENT_DATA", state)
+	if err := validateAlarmState(state, reason, reasonData); err != nil {
+		return err
 	}
 
 	now := m.opts.Clock.Now()

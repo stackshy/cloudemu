@@ -1,6 +1,7 @@
 package ecr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -287,6 +288,9 @@ func restoreRepo(seg snapshot.Segment, rs *repoSnapshot) (*repoData, error) {
 		scanOnPush:    rs.ScanOnPush,
 		tagMutability: rs.TagMutability,
 	}
+
+	// A repository saved before the type was stored has the default one.
+	rd.info.EncryptionType = cmp.Or(rd.info.EncryptionType, encryptionAES256)
 
 	if err := rd.scans.Thaw(rs.Scans); err != nil {
 		return nil, fmt.Errorf("ecr: restore scans: %w", err)

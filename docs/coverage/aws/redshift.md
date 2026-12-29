@@ -27,6 +27,16 @@ This page lists what CloudEmu can do for Redshift on AWS. In Go, it is the inter
 - `StopCluster`
 - `StopInstance`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### FinalSnapshotClusters
+
+FinalSnapshotClusters is FinalSnapshotInstances for clusters.
+
+- `DeleteClusterWithSnapshot`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
