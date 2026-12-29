@@ -22,3 +22,26 @@ func TestUnknownAuthenticationMode(t *testing.T) {
 		}
 	}
 }
+
+// The password mode may be named; the passwords still have to come with it.
+func TestPasswordAuthenticationMode(t *testing.T) {
+	m, _ := newTestMock()
+	cfg := cachedriver.UserConfig{
+		ID: "pw", Name: "pw", Engine: "redis", AccessString: "on ~* +@all", AuthType: "password",
+	}
+
+	if _, err := m.CreateUser(context.Background(), &cfg); err == nil {
+		t.Error("CreateUser without passwords: no error")
+	}
+
+	cfg.Passwords = []string{"a-long-enough-password"}
+
+	u, err := m.CreateUser(context.Background(), &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if u.AuthType != "password" || u.PasswordCount != 1 {
+		t.Errorf("AuthType = %q, PasswordCount = %d", u.AuthType, u.PasswordCount)
+	}
+}
