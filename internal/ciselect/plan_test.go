@@ -69,6 +69,8 @@ func TestChoose(t *testing.T) {
 		"go-mod":               {file: "go.mod", why: true},
 		"contrib-go-sum":       {file: "contrib/server/go.sum", why: true},
 		"workflow":             {file: ".github/workflows/ci.yml", why: true},
+		"script":               {file: ".github/scripts/ci-passed.sh", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"other-workflow":       {file: ".github/workflows/release.yml", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"selector":             {file: "internal/ciselect/plan.go", why: true},
 		"dockerfile":           {file: "contrib/server/Dockerfile", why: true},
 		"root-file":            {file: "cloudemu.go", why: true},
@@ -570,6 +572,19 @@ func TestRaceReadersAreKnown(t *testing.T) {
 	}
 	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
 		t.Errorf("the Race job always races the readers %q, known are %q", g, want)
+	}
+}
+
+// TestScriptsAreNotCI: a changed script runs only the guards, so ci.yml may not
+// call one. If it has to, everything() needs that script.
+func TestScriptsAreNotCI(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(b), ".github/scripts") {
+		t.Error("ci.yml uses .github/scripts: add the script to everything() in plan.go")
 	}
 }
 

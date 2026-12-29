@@ -62,7 +62,8 @@ func contribModules() []string {
 
 // everything are the files whose change runs everything: the module files, the
 // workflows, the images, this selection and the two files the test harness reads
-// for whatever package calls it.
+// for whatever package calls it. ci.yml calls no file of .github/scripts
+// (TestScriptsAreNotCI), so a script is read only by the guards.
 func everything(file string) bool {
 	switch path.Base(file) {
 	case "go.mod", "go.sum", "go.work", "Dockerfile", ".dockerignore", "Makefile", ".golangci.yml", ".goreleaser.yaml":
@@ -73,7 +74,7 @@ func everything(file string) bool {
 		return true
 	}
 
-	return file == ".github/workflows/ci.yml" || under(file, ".github/scripts") || under(file, "internal/ciselect")
+	return file == ".github/workflows/ci.yml" || under(file, "internal/ciselect")
 }
 
 // readers are the packages with a test that reads the repository while it runs,
