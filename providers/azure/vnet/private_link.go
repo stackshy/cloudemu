@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -159,6 +160,7 @@ func (m *Mock) ListAzurePrivateLinkServices(_ context.Context, resourceGroup str
 //nolint:gocritic // hugeParam: pe mirrors the AzurePrivateLink driver signature.
 func clonePrivateEndpoint(pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
 	out := pe
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(pe.Tags)
 	out.PrivateLinkServiceConnections = cloneConnections(pe.PrivateLinkServiceConnections)
 	out.ManualConnections = cloneConnections(pe.ManualConnections)
@@ -187,6 +189,7 @@ func cloneConnections(in []driver.AzurePrivateLinkServiceConnection) []driver.Az
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
 func clonePrivateLinkService(pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
 	out := pls
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(pls.Tags)
 
 	if len(pls.LoadBalancerFrontendIDs) > 0 {

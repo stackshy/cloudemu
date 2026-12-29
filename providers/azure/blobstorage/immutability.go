@@ -48,6 +48,11 @@ func (m *Mock) enforceImmutable(ctr *containerMeta, key string) error {
 func (m *Mock) SetBlobImmutabilityPolicy(
 	_ context.Context, container, blob string, policy driver.BlobImmutabilityPolicy,
 ) (driver.BlobImmutabilityPolicy, error) {
+	if policy.ExpiryTime.IsZero() {
+		return driver.BlobImmutabilityPolicy{}, cerrors.NewReason(cerrors.InvalidArgument, "MissingRequiredHeader",
+			"x-ms-immutability-policy-until-date is required")
+	}
+
 	mode := policy.Mode
 	if mode == "" {
 		mode = driver.BlobImmutabilityUnlocked

@@ -1,7 +1,6 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -177,27 +176,16 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	ipConfigs, err := h.buildIPConfigs(r.Context(), rp.ResourceGroup, rp.ResourceName, req.Properties.IPConfigurations)
+	ipConfigs, err := buildIPConfigs(req.Properties.IPConfigurations)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	var nsgID string
-
-	if req.Properties.NetworkSecurityGroup != nil {
-		nsgRP, ok := azurearm.ParsePath(req.Properties.NetworkSecurityGroup.ID)
-		if !ok || nsgRP.ResourceType != typeNSG {
-			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed networkSecurityGroup id"))
-			return
-		}
-
-		if _, nsgErr := findNSGInGroup(r.Context(), h.net, nsgRP.ResourceGroup, nsgRP.ResourceName); nsgErr != nil {
-			azurearm.WriteCErr(w, nsgErr)
-			return
-		}
-
-		nsgID = req.Properties.NetworkSecurityGroup.ID
+	nsgID, err := givenID(req.Properties.NetworkSecurityGroup, "malformed networkSecurityGroup id")
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	cfg := netdriver.AzureNICConfig{
@@ -312,14 +300,22 @@ func (*Handler) listNICs(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-// buildIPConfigs maps the wire ipConfigurations to driver configs, resolving
-// each referenced subnet to its address prefix so the mock can allocate a
-// dynamic private IP from the right range. rg/nicName identify the NIC being
-// created or updated, so a re-PUT of the same NIC doesn't conflict with its
-// own existing public IP reference.
-func (h *Handler) buildIPConfigs(
-	ctx context.Context, rg, nicName string, in []nicIPConfigRequest,
-) ([]netdriver.AzureIPConfig, error) {
+// givenID returns the id of an optional reference. The driver cannot tell a
+// reference without an id from none, so malformed is the answer to it here.
+func givenID(ref *armIDRef, malformed string) (string, error) {
+	if ref != nil && ref.ID == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, malformed)
+	}
+
+	if ref == nil {
+		return "", nil
+	}
+
+	return ref.ID, nil
+}
+
+// buildIPConfigs maps the wire ipConfigurations to driver configs.
+func buildIPConfigs(in []nicIPConfigRequest) ([]netdriver.AzureIPConfig, error) {
 	out := make([]netdriver.AzureIPConfig, 0, len(in))
 
 	for i := range in {
@@ -335,37 +331,14 @@ func (h *Handler) buildIPConfigs(
 			ASGIDs:              refIDs(p.ApplicationSecurityGroups),
 		}
 
-		if p.Subnet != nil {
-			cfg.SubnetID = p.Subnet.ID
+		var err error
 
-			cidr, err := h.subnetCIDR(ctx, p.Subnet.ID)
-			if err != nil {
-				return nil, err
-			}
-
-			cfg.SubnetCIDR = cidr
+		if cfg.SubnetID, err = givenID(p.Subnet, `malformed subnet id ""`); err != nil {
+			return nil, err
 		}
 
-		if p.PublicIPAddress != nil {
-			pipRP, ok := azurearm.ParsePath(p.PublicIPAddress.ID)
-			if !ok || pipRP.ResourceType != typePublicIP {
-				return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed public IP id %q", p.PublicIPAddress.ID)
-			}
-
-			pip, err := findPublicIPByName(ctx, h.net, pipRP.ResourceGroup, pipRP.ResourceName)
-			if err != nil {
-				return nil, cerrors.Newf(cerrors.InvalidArgument,
-					"ipConfiguration references public IP %q which does not exist", pipRP.ResourceName)
-			}
-
-			if kind, owner, claimed := h.publicIPClaimant(
-				ctx, p.PublicIPAddress.ID, pip.AllocationID, claimKindNIC, rg, nicName,
-			); claimed {
-				return nil, cerrors.NewReasonf(cerrors.FailedPrecondition, azurearm.ReasonPublicIPAddressCannotBeAssignedToMultipleIPConfigs,
-					"public IP %q is already associated with %s %q", p.PublicIPAddress.ID, kind, owner)
-			}
-
-			cfg.PublicIPID = p.PublicIPAddress.ID
+		if cfg.PublicIPID, err = givenID(p.PublicIPAddress, `malformed public IP id ""`); err != nil {
+			return nil, err
 		}
 
 		out = append(out, cfg)
@@ -415,122 +388,6 @@ func toIDRefs(ids []string) []armIDRef {
 	return out
 }
 
-// Owner kinds a public IP can be claimed by, used to exclude the resource being
-// (re-)written from its own conflict check.
-const (
-	claimKindNIC = "nic"
-	claimKindNAT = "nat"
-)
-
-// publicIPClaimant returns the owner already bound to the public IP other than
-// the resource being written (selfKind + selfRG + selfName), so a NIC and a NAT
-// gateway both refuse to steal a static public IP that is already in use: real
-// Azure binds one to a single owner (PublicIPAddressCannotBeAssignedToMultiple…).
-// NICs reference the IP by its ARM id; NAT gateways reference it by the driver
-// Elastic-IP allocationID, so the caller passes both.
-func (h *Handler) publicIPClaimant(
-	ctx context.Context, pipArmID, allocationID, selfKind, selfRG, selfName string,
-) (kind, name string, claimed bool) {
-	if n, ok := h.nicPublicIPClaimant(ctx, pipArmID, selfKind, selfRG, selfName); ok {
-		return "network interface", n, true
-	}
-
-	if n, ok := h.natPublicIPClaimant(ctx, allocationID, selfKind, selfRG, selfName); ok {
-		return "NAT gateway", n, true
-	}
-
-	return "", "", false
-}
-
-// nicPublicIPClaimant reports the name of a network interface (other than self)
-// whose ipConfiguration already references pipArmID.
-func (h *Handler) nicPublicIPClaimant(ctx context.Context, pipArmID, selfKind, selfRG, selfName string) (string, bool) {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return "", false
-	}
-
-	nics, err := svc.ListNetworkInterfaces(ctx, "")
-	if err != nil {
-		return "", false
-	}
-
-	for i := range nics {
-		if selfKind == claimKindNIC && strings.EqualFold(nics[i].ResourceGroup, selfRG) &&
-			strings.EqualFold(nics[i].Name, selfName) {
-			continue
-		}
-
-		for j := range nics[i].IPConfigs {
-			if strings.EqualFold(nics[i].IPConfigs[j].PublicIPID, pipArmID) {
-				return nics[i].Name, true
-			}
-		}
-	}
-
-	return "", false
-}
-
-// natPublicIPClaimant reports the name of a NAT gateway (other than self) already
-// bound to the Elastic-IP allocationID. An empty allocationID never matches.
-func (h *Handler) natPublicIPClaimant(ctx context.Context, allocationID, selfKind, selfRG, selfName string) (string, bool) {
-	if allocationID == "" {
-		return "", false
-	}
-
-	gws, err := h.net.DescribeNATGateways(ctx, nil)
-	if err != nil {
-		return "", false
-	}
-
-	for i := range gws {
-		name := tagOr(gws[i].Tags, armNATGatewayTag, "")
-		rg := tagOr(gws[i].Tags, armNATGatewayRGTag, "")
-
-		if selfKind == claimKindNAT && strings.EqualFold(rg, selfRG) && strings.EqualFold(name, selfName) {
-			continue
-		}
-
-		if strings.EqualFold(gws[i].AllocationID, allocationID) {
-			return name, true
-		}
-	}
-
-	return "", false
-}
-
-// subnetCIDR resolves the address prefix of the subnet named by an ARM subnet
-// resource id (.../virtualNetworks/{vn}/subnets/{name}).
-func (h *Handler) subnetCIDR(ctx context.Context, subnetID string) (string, error) {
-	// Resolve scoped by (vnet, subnet): subnet names are only unique within a
-	// vnet, so a name-only lookup would allocate from the wrong address space
-	// when two vnets share a subnet name (e.g. every vnet has a "default").
-	sp, ok := azurearm.ParsePath(subnetID)
-	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets || sp.SubResourceName == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", subnetID)
-	}
-
-	vnet, err := findVNetByName(ctx, h.net, sp.ResourceName)
-	if err != nil {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
-			"ipConfiguration references vnet %q which does not exist", sp.ResourceName)
-	}
-
-	subs, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-
-	for i := range subs {
-		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return subs[i].CIDRBlock, nil
-		}
-	}
-
-	return "", cerrors.Newf(cerrors.InvalidArgument,
-		"ipConfiguration references subnet %q which does not exist in vnet %q", sp.SubResourceName, sp.ResourceName)
-}
-
 // ipConfigResourceID builds the nested ARM resource id of one NIC
 // ipConfiguration, used as the publicIPAddresses.ipConfiguration back-reference.
 func ipConfigResourceID(sub, rg, nicName, configName string) string {
@@ -542,16 +399,11 @@ func ipConfigResourceID(sub, rg, nicName, configName string) string {
 
 //nolint:gocritic // rp is a request-scoped value
 func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicResponse {
-	loc := nic.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	out := nicResponse{
 		ID:       azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNIC, rp.ResourceName),
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typeNIC,
-		Location: loc,
+		Location: nic.Location,
 		Tags:     nic.Tags,
 		ETag:     nic.ETag,
 		Properties: nicResponseProps{
@@ -609,16 +461,4 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 	}
 
 	return out
-}
-
-// VNetExists reports whether the virtual network with the given ARM id exists.
-func (h *Handler) VNetExists(ctx context.Context, id string) bool {
-	rp, ok := azurearm.ParsePath(id)
-	if !ok || !strings.EqualFold(rp.ResourceType, typeVNet) {
-		return false
-	}
-
-	_, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
-
-	return err == nil
 }

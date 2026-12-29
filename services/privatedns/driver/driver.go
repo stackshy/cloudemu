@@ -78,6 +78,10 @@ type RecordSet struct {
 	ETag          string
 }
 
+// ReasonInvalidReference is the ARM code of a link to a virtual network that
+// does not exist.
+const ReasonInvalidReference = "InvalidResourceReference"
+
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
 // addressing; a zone Delete cascades to its links and records. CreateOrUpdate is

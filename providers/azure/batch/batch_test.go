@@ -467,3 +467,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Errorf("restored pool drifted: %+v", p)
 	}
 }
+
+func TestSyncAutoStorageKeysNeedsTheAccount(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	acc := createAccount(t, m)
+
+	if err := m.SyncAutoStorageKeys(ctx, acc.Subscription, acc.ResourceGroup, acc.Name); err != nil {
+		t.Errorf("sync: %v", err)
+	}
+
+	if err := m.SyncAutoStorageKeys(ctx, acc.Subscription, acc.ResourceGroup, "ghost"); !cerrors.IsNotFound(err) {
+		t.Errorf("sync of a missing account = %v, want NotFound", err)
+	}
+}

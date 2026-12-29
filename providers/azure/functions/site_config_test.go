@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -133,4 +136,50 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 		got.PublishingPolicies["scm"] || got.PublishingPassword != want.PublishingPassword {
 		t.Fatalf("restored = %+v, want %+v", got, want)
 	}
+}
+
+func TestSiteDefaults(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	meta, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app", Subscription: "s", ResourceGroup: "rg"})
+	require.NoError(t, err)
+	assert.Equal(t, "eastus", meta.Location)
+	assert.Equal(t, "functionapp", meta.Kind)
+	assert.Equal(t, "Running", meta.State)
+
+	require.NoError(t, m.CheckSiteOwner(ctx, "s", "RG", "app"))
+	assert.Equal(t, driver.ReasonConflict, cerrors.ReasonOf(m.CheckSiteOwner(ctx, "s", "other", "app")))
+}
+
+func TestSiteConfigDocument(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app", Subscription: "s", ResourceGroup: "rg"})
+	require.NoError(t, err)
+
+	doc, err := m.SiteConfigDocument(ctx, "s", "rg", "app", "authsettings")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled":false,"configVersion":"v1"}`, string(doc))
+
+	_, err = m.SiteConfigDocument(ctx, "s", "rg", "app", "backup")
+	assert.Equal(t, driver.ReasonNotFound, cerrors.ReasonOf(err))
+
+	_, err = m.SetSiteConfigBlob(ctx, "s", "rg", "app", "authsettingsv2", json.RawMessage(`{}`))
+	require.NoError(t, err)
+
+	doc, err = m.SiteConfigDocument(ctx, "s", "rg", "app", "authsettings")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled":false,"configVersion":"v2"}`, string(doc))
+
+	_, err = m.SetSiteConfigBlob(ctx, "s", "rg", "app", "connectionStrings", json.RawMessage(`{"db":{"type":"Widget"}}`))
+	assert.True(t, cerrors.IsInvalidArgument(err), "a connection string of an unknown type: %v", err)
+}
+
+func TestCheckSiteName(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.CheckSiteName("app"))
+	assert.Equal(t, driver.ReasonBadRequest, cerrors.ReasonOf(m.CheckSiteName("")))
 }

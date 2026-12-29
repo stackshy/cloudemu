@@ -11,11 +11,7 @@ const (
 	// provisioningSucceeded is the terminal ProvisioningState Event Grid
 	// reports once a topic is ready. Stamping it on the CreateOrUpdate response
 	// lets the SDK's body-based LRO poller complete on the first response.
-	provisioningSucceeded = "Succeeded"
-	// defaultInputSchema and defaultPublicNetworkAccess are the values Event
-	// Grid stamps on a topic created without overrides.
-	defaultInputSchema          = "EventGridSchema"
-	defaultPublicNetworkAccess  = "Enabled"
+	provisioningSucceeded       = "Succeeded"
 	subEventSubscriptions       = "eventSubscriptions"
 	childMaxDepth               = 3 // {type}/{name}/{child}/{childName}
 	actionListKeys              = "listKeys"
@@ -94,16 +90,6 @@ func toTopicJSON(rp *azurearm.ResourcePath, info *ebdriver.EventBusInfo) topicJS
 	id := azurearm.BuildResourceID(rp.Subscription, rg, providerName, typeTopics, info.Name)
 	loc := topicLocation(info)
 
-	inputSchema := info.InputSchema
-	if inputSchema == "" {
-		inputSchema = defaultInputSchema
-	}
-
-	publicNetworkAccess := info.PublicNetworkAccess
-	if publicNetworkAccess == "" {
-		publicNetworkAccess = defaultPublicNetworkAccess
-	}
-
 	return topicJSON{
 		ID:       id,
 		Name:     info.Name,
@@ -113,8 +99,8 @@ func toTopicJSON(rp *azurearm.ResourcePath, info *ebdriver.EventBusInfo) topicJS
 		Properties: &topicProperties{
 			ProvisioningState:   provisioningSucceeded,
 			Endpoint:            topicEndpoint(info.Name, loc),
-			InputSchema:         inputSchema,
-			PublicNetworkAccess: publicNetworkAccess,
+			InputSchema:         info.InputSchema,
+			PublicNetworkAccess: info.PublicNetworkAccess,
 			DisableLocalAuth:    info.DisableLocalAuth,
 			MetricResourceID:    id,
 		},

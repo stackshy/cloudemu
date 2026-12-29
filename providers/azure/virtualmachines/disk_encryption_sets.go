@@ -66,6 +66,15 @@ func cloneDES(in *driver.AzureDiskEncryptionSet) driver.AzureDiskEncryptionSet {
 func (m *Mock) PutDiskEncryptionSet(
 	ctx context.Context, des driver.AzureDiskEncryptionSet,
 ) (*driver.AzureDiskEncryptionSet, error) {
+	if err := requireLocation(des.Location); err != nil {
+		return nil, err
+	}
+
+	if des.ActiveKey.KeyURL == "" && !m.diskEncryptionSets.Has(scopedKey(des.Subscription, des.ResourceGroup, des.Name)) {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			"The property 'properties.activeKey.keyUrl' is required for a disk encryption set.")
+	}
+
 	if err := m.checkActiveKey(ctx, &des); err != nil {
 		return nil, err
 	}

@@ -121,3 +121,19 @@ func TestNamespaceQueueStoreNameTaken(t *testing.T) {
 	_, err = m.GetNamespaceQueue(ctx, testNS, "q")
 	assert.True(t, cerrors.IsNotFound(err), "%v", err)
 }
+
+func TestDataPlaneRefusals(t *testing.T) {
+	m, _ := newTestMock()
+
+	_, err := m.ResolveSessionEntity("", "ghost", "")
+	assert.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, "entity not found: ghost", cerrors.Message(err))
+
+	err = m.CheckTopicReceive()
+	assert.Equal(t, "InvalidOperation", cerrors.ReasonOf(err))
+	assert.Equal(t, "cannot receive directly from a topic; address a topic subscription", cerrors.Message(err))
+
+	err = m.CheckDisasterRecoveryConfig(context.Background(), driver.AzureNamespaceRef{}, "dr")
+	assert.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, "disaster recovery config not found: dr", cerrors.Message(err))
+}

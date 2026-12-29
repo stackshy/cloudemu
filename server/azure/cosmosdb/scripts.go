@@ -121,8 +121,8 @@ func (h *Handler) writeScriptRequest(
 	if urlID != "" {
 		mode = dbdriver.CosmosScriptReplace
 
-		if body.ID != urlID {
-			writeErr(w, cerrors.New(cerrors.InvalidArgument, "The id in the body must match the id in the request URI."))
+		if err := h.db.Meta().CheckScriptID(body.ID, urlID); err != nil {
+			writeErr(w, err)
 			return
 		}
 	}

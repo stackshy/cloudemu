@@ -279,13 +279,8 @@ func renderDependencies(deps []driver.Dependency) []dependencyBody {
 
 // renderOperation builds one DeploymentOperation.
 func renderOperation(d *driver.Deployment, op *driver.Operation) operationBody {
-	provisioning := op.ProvisioningOperation
-	if provisioning == "" {
-		provisioning = provisioningCreate
-	}
-
 	props := operationPropsBody{
-		ProvisioningOperation: provisioning,
+		ProvisioningOperation: op.ProvisioningOperation,
 		ProvisioningState:     op.State,
 		Timestamp:             op.Timestamp.UTC().Format(timeLayout),
 		Duration:              duration(op.DurationMillis),

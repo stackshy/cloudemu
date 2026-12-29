@@ -128,7 +128,7 @@ func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	lb, err := az.GetAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	lb, err := az.GetAzureLoadBalancerChild(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -136,12 +136,7 @@ func (h *Handler) getSubResource(w http.ResponseWriter, r *http.Request, rp *azu
 
 	lbID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)
 
-	child, found := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(rp.Subscription, lb))
-	if !found {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, rp.SubResource+" "+rp.SubResourceName+" not found"))
-
-		return
-	}
+	child, _ := findChild(lbID, lb, kind, rp.SubResourceName, poolMembers(rp.Subscription, lb))
 
 	azurearm.WriteJSON(w, http.StatusOK, child)
 }

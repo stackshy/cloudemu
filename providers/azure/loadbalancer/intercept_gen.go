@@ -285,6 +285,23 @@ func (a *API) GetAzureLoadBalancer(ctx context.Context, rg string, name string) 
 		})
 }
 
+func (a *API) GetAzureLoadBalancerChild(ctx context.Context, rg string, name string, collection string, child string) (*driver.AzureLoadBalancer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAzureLoadBalancerChild(ctx, rg, name, collection, child)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "GetAzureLoadBalancerChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "name": name, "collection": collection, "child": child}
+		},
+		func(ctx context.Context) (*driver.AzureLoadBalancer, error) {
+			return a.Mock.GetAzureLoadBalancerChild(ctx, rg, name, collection, child)
+		})
+}
+
 func (a *API) GetLBAttributes(ctx context.Context, lbARN string) (*driver.LBAttributes, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

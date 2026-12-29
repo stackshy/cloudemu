@@ -65,8 +65,13 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 		return nil, cerrors.New(cerrors.InvalidArgument, "network interface name is required")
 	}
 
-	if err := m.checkLoadBalancerRefs(ctx, cfg.IPConfigs); err != nil {
+	requested, err := m.resolveNICRefs(ctx, resourceGroup, name, &cfg)
+	if err != nil {
 		return nil, err
+	}
+
+	if lbErr := m.checkLoadBalancerRefs(ctx, requested); lbErr != nil {
+		return nil, lbErr
 	}
 
 	m.nicMu.Lock()
@@ -75,7 +80,6 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	key := nicKey(resourceGroup, name)
 	existing, isUpdate := m.nics.Get(key)
 
-	requested := cfg.IPConfigs
 	if isUpdate {
 		requested = keepDynamicIPs(requested, existing.IPConfigs)
 	}
@@ -112,6 +116,121 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	out := toAzureNIC(nic)
 
 	return &out, nil
+}
+
+// resolveNICRefs checks what a network interface refers to and returns the ip
+// configurations with the range of their subnet filled in.
+func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.AzureNICConfig) ([]driver.AzureIPConfig, error) {
+	out := make([]driver.AzureIPConfig, 0, len(cfg.IPConfigs))
+
+	for i := range cfg.IPConfigs {
+		c := cfg.IPConfigs[i]
+
+		if c.SubnetID != "" {
+			cidr, err := m.referencedSubnetCIDR(ctx, c.SubnetID)
+			if err != nil {
+				return nil, err
+			}
+
+			c.SubnetCIDR = cidr
+		}
+
+		if c.PublicIPID != "" {
+			if err := m.checkNICPublicIP(ctx, rg, name, c.PublicIPID); err != nil {
+				return nil, err
+			}
+		}
+
+		out = append(out, c)
+	}
+
+	return out, m.checkNICSecurityGroup(ctx, cfg.NetworkSecurityGroupID)
+}
+
+// referencedSubnetCIDR returns the range of the subnet an ip configuration
+// names by its ARM id, or by the driver id a library caller holds.
+func (m *Mock) referencedSubnetCIDR(ctx context.Context, id string) (string, error) {
+	if s, ok := m.subnets.Get(id); ok {
+		return s.CIDRBlock, nil
+	}
+
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || ref.Type != typeVirtualNetworks || ref.Child != typeSubnets {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
+	}
+
+	vnet, err := m.FindAzureVNet(ctx, "", ref.Name)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
+	}
+
+	subnet, err := m.FindAzureSubnet(ctx, vnet.ID, ref.ChildName)
+	if err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"ipConfiguration references subnet %q which does not exist in vnet %q", ref.ChildName, ref.Name)
+	}
+
+	return subnet.CIDRBlock, nil
+}
+
+// checkNICPublicIP refuses a public IP that does not exist or that another
+// resource holds: Azure binds one to a single owner.
+func (m *Mock) checkNICPublicIP(ctx context.Context, rg, nic, id string) error {
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || ref.Type != typePublicIPs {
+		return cerrors.Newf(cerrors.InvalidArgument, "malformed public IP id %q", id)
+	}
+
+	pip, err := m.FindAzurePublicIP(ctx, ref.ResourceGroup, ref.Name)
+	if err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references public IP %q which does not exist", ref.Name)
+	}
+
+	if owner := m.publicIPOwner(id, pip.AllocationID, nicKey(rg, nic), ""); owner != "" {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressCannotBeAssignedToMultipleIPConfigs,
+			"public IP %q is already associated with %s", id, owner)
+	}
+
+	return nil
+}
+
+func (m *Mock) checkNICSecurityGroup(ctx context.Context, id string) error {
+	if id == "" {
+		return nil
+	}
+
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || ref.Type != resourceTypeNSG {
+		return cerrors.New(cerrors.InvalidArgument, "malformed networkSecurityGroup id")
+	}
+
+	_, err := m.FindAzureNSG(ctx, ref.ResourceGroup, ref.Name)
+
+	return err
+}
+
+// publicIPOwner names the network interface or NAT gateway that holds a public
+// IP, leaving out the one that is being written, or returns "".
+func (m *Mock) publicIPOwner(id, allocationID, selfNIC, selfNAT string) string {
+	for _, nic := range m.nics.SortedValues() {
+		if strings.EqualFold(nicKey(nic.ResourceGroup, nic.Name), selfNIC) {
+			continue
+		}
+
+		for i := range nic.IPConfigs {
+			if strings.EqualFold(nic.IPConfigs[i].PublicIPID, id) {
+				return `network interface "` + nic.Name + `"`
+			}
+		}
+	}
+
+	for _, gw := range m.natGateways.SortedValues() {
+		if gw.ID != selfNAT && strings.EqualFold(gw.AllocationID, allocationID) {
+			return `NAT gateway "` + gw.Tags[tagNATGatewayName] + `"`
+		}
+	}
+
+	return ""
 }
 
 // GetNetworkInterface returns the NIC identified by (resourceGroup, name).
@@ -396,7 +515,7 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 	return driver.AzureNIC{
 		Name:                   n.Name,
 		ResourceGroup:          n.ResourceGroup,
-		Location:               n.Location,
+		Location:               cmp.Or(n.Location, defaultLocation),
 		Tags:                   copyTags(n.Tags),
 		IPConfigs:              configs,
 		IPForwarding:           n.IPForwarding,

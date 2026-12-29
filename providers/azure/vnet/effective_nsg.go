@@ -154,6 +154,18 @@ func (m *Mock) vnetByID(id string) (*vpcData, bool) {
 	return nil, false
 }
 
+// HasVirtualNetwork reports whether the network with the ARM id exists.
+func (m *Mock) HasVirtualNetwork(id string) bool {
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || !strings.EqualFold(ref.Type, "virtualNetworks") {
+		return false
+	}
+
+	_, ok = m.vnetByID(id)
+
+	return ok
+}
+
 // PacketRules returns one layer for the network security group of the interface
 // and one for that of its subnet. Traffic has to pass both.
 func (m *Mock) PacketRules(ctx context.Context, a *driver.Attachment) ([]driver.RuleLayer, error) {

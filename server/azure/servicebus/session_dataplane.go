@@ -98,9 +98,9 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ep, ok := h.resolveSessionEntity(&tgt)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "entity not found: "+tgt.entity))
+	ep, err := h.sb.ResolveSessionEntity(tgt.namespace, tgt.entity, tgt.sub)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -114,16 +114,6 @@ func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// resolveSessionEntity resolves a session-addressed queue or topic
-// subscription.
-func (h *Handler) resolveSessionEntity(tgt *sessionTarget) (mqdriver.AzureEntityEndpoint, bool) {
-	if tgt.sub != "" {
-		return h.sb.ResolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
-	}
-
-	return h.sb.ResolveQueue(tgt.namespace, tgt.entity)
 }
 
 // serveSessionReceive handles POST (peek-lock) / DELETE (receive-and-delete) on

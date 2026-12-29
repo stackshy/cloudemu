@@ -376,7 +376,7 @@ func TestEffectiveRoutes(t *testing.T) {
 	}))
 
 	_, err = m.CreateOrUpdateNetworkInterface(ctx, linkRG, "nic", driver.AzureNICConfig{
-		IPConfigs: []driver.AzureIPConfig{{Name: "ipc", SubnetID: sub, SubnetCIDR: "10.0.1.0/24"}},
+		IPConfigs: []driver.AzureIPConfig{{Name: "ipc", SubnetID: sub}},
 	})
 	require.NoError(t, err)
 

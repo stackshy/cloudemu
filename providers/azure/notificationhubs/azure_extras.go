@@ -1,6 +1,7 @@
 package notificationhubs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -235,6 +236,9 @@ func (m *Mock) GetPnsCredentials(_ context.Context, hubKey string) (string, erro
 
 // --- data-plane device registrations ---
 
+// defaultPlatform is the kind of a registration that names none.
+const defaultPlatform = "GcmRegistrationDescription"
+
 // CreateRegistration stores a new device registration under the hub, assigning
 // a registration id and ETag and stamping the write time.
 func (m *Mock) CreateRegistration(
@@ -244,6 +248,7 @@ func (m *Mock) CreateRegistration(
 		reg.RegistrationID = idgen.GenerateID("")
 	}
 
+	reg.Platform = cmp.Or(reg.Platform, defaultPlatform)
 	reg.ETag = "1"
 	reg.Updated = m.opts.Clock.Now().UTC()
 	m.registrations.Set(regKey(hubKey, reg.RegistrationID), reg)

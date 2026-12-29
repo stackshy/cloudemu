@@ -11,14 +11,12 @@ import (
 
 const (
 	redisResourceType = "Microsoft.Cache/redis"
-	defaultLocation   = "eastus"
 	// provisioningStateSucceeded is the terminal LRO state; the mock applies
 	// mutations synchronously so every response is already Succeeded, which
 	// terminates the SDK's poller on the first response.
 	provisioningStateSucceeded = "Succeeded"
 	defaultRedisSSLPort        = 6380
 	defaultRedisPort           = 6379
-	defaultRedisVersion        = "6.0"
 )
 
 // skuJSON mirrors the armredis SKU. Name is the tier (Basic/Standard/Premium),
@@ -151,29 +149,17 @@ func toRedisJSON(rp *azurearm.ResourcePath, info *cachedriver.CacheInfo) redisJS
 		rg = rp.ResourceGroup
 	}
 
-	// Return the region the cache was created in; fall back to the default only
-	// for records that carry no location (e.g. portable-API creations).
-	location := info.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
-	redisVersion := info.RedisVersion
-	if redisVersion == "" {
-		redisVersion = defaultRedisVersion
-	}
-
 	return redisJSON{
 		ID:       azurearm.BuildResourceID(sub, rg, providerName, typeRedis, info.Name),
 		Name:     info.Name,
 		Type:     redisResourceType,
-		Location: location,
+		Location: info.Location,
 		Tags:     info.Tags,
 		Zones:    info.Zones,
 		Identity: info.Identity,
 		Properties: &redisProperties{
 			ProvisioningState:   provisioningStateSucceeded,
-			RedisVersion:        redisVersion,
+			RedisVersion:        info.RedisVersion,
 			SKU:                 skuFromInfo(info),
 			HostName:            host,
 			Port:                defaultRedisPort,

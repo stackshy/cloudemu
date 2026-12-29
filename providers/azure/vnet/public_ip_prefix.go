@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -122,7 +123,7 @@ func clonePrefix(prefix driver.AzurePublicIPPrefix) driver.AzurePublicIPPrefix {
 	out := driver.AzurePublicIPPrefix{
 		Name:          prefix.Name,
 		ResourceGroup: prefix.ResourceGroup,
-		Location:      prefix.Location,
+		Location:      cmp.Or(prefix.Location, defaultLocation),
 		PrefixLength:  prefix.PrefixLength,
 		IPPrefix:      prefix.IPPrefix,
 		SKUName:       prefix.SKUName,

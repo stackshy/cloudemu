@@ -537,38 +537,32 @@ func recordTypeSegment(s string) string {
 	return strings.ToUpper(s)
 }
 
-// isApexProtectedRecord reports whether the record set is the apex SOA or NS
-// that Azure DNS auto-provisions with every zone and forbids deleting. name is
-// the relative record name from the URL ("@" for the apex); recordType is the
-// canonical upper-case type.
-func isApexProtectedRecord(name, recordType string) bool {
-	if name != apexRecordName {
-		return false
+// zones returns the calls that name a zone the way ARM does.
+func (h *Handler) zones() (dnsdriver.AzureZones, error) {
+	z, ok := h.dns.(dnsdriver.AzureZones)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "zones by resource group are not supported")
 	}
 
-	return recordType == recTypeSOA || recordType == recTypeNS
+	return z, nil
 }
 
-// resolveZoneID maps the SDK-facing zone name to the driver's internal zone id
-// by scanning the zone list, scoped to the request's subscription and resource
-// group. Scoping matters because the same zone name can exist in more than one
-// resource group: a name-only scan could resolve to a zone in a different
-// group. Returns a NotFound error if no such zone exists in this scope.
-func (h *Handler) resolveZoneID(ctx context.Context, rp *azurearm.ResourcePath) (string, error) {
-	filter := scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
+// zoneScope is the subscription and resource group of the request.
+func zoneScope(rp *azurearm.ResourcePath) scope.Scope {
+	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
+}
 
-	zones, err := h.dns.ListZones(ctx, filter)
+// resolveZoneID returns the driver's id of the zone the request names.
+func (h *Handler) resolveZoneID(ctx context.Context, rp *azurearm.ResourcePath) (string, error) {
+	zones, err := h.zones()
 	if err != nil {
 		return "", err
 	}
 
-	// Azure treats DNS zone names case-insensitively (and lowercases them on
-	// some URL paths), so match without regard to case.
-	for i := range zones {
-		if strings.EqualFold(zones[i].Name, rp.ResourceName) {
-			return zones[i].ID, nil
-		}
+	zone, err := zones.FindZone(ctx, zoneScope(rp), rp.ResourceName)
+	if err != nil {
+		return "", err
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "dns zone %q not found", rp.ResourceName)
+	return zone.ID, nil
 }

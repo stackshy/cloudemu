@@ -6,71 +6,15 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
 	topicTypesPath        = "/providers/Microsoft.EventGrid/topicTypes"
 	topicTypeResourceType = "Microsoft.EventGrid/topicTypes"
 	eventTypeResourceType = "Microsoft.EventGrid/topicTypes/eventTypes"
-	resourcesProvider     = "Microsoft.Resources"
 	segEventTypes         = "eventTypes"
-	regionalResource      = "RegionalResource"
-	globalResource        = "GlobalResource"
-	scopeResource         = "Resource"
 )
-
-// topicTypeSpec describes one tenant-level topic type: the Azure source that
-// can feed a system topic, and the event types it publishes.
-type topicTypeSpec struct {
-	name, provider, displayName, description, regionType, scope, sourceFormat string
-	eventTypes                                                                []string
-}
-
-// topicTypeCatalog is the set of topic types the emulator reports. It covers
-// the sources whose events the emulator produces or that system topics are
-// commonly created for.
-func topicTypeCatalog() []topicTypeSpec {
-	const res = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/"
-
-	rmEvents := []string{
-		"Microsoft.Resources.ResourceWriteSuccess", "Microsoft.Resources.ResourceWriteFailure", "Microsoft.Resources.ResourceWriteCancel",
-		"Microsoft.Resources.ResourceDeleteSuccess", "Microsoft.Resources.ResourceDeleteFailure", "Microsoft.Resources.ResourceDeleteCancel",
-		"Microsoft.Resources.ResourceActionSuccess", "Microsoft.Resources.ResourceActionFailure", "Microsoft.Resources.ResourceActionCancel",
-	}
-
-	return []topicTypeSpec{
-		{"Microsoft.ContainerRegistry.Registries", "Microsoft.ContainerRegistry", "Azure Container Registry",
-			"Azure Container Registry service events.",
-			regionalResource, scopeResource, res + "Microsoft.ContainerRegistry/registries/{registryName}",
-			[]string{"Microsoft.ContainerRegistry.ImagePushed", "Microsoft.ContainerRegistry.ImageDeleted",
-				"Microsoft.ContainerRegistry.ChartPushed", "Microsoft.ContainerRegistry.ChartDeleted"}},
-		{"Microsoft.EventHub.Namespaces", "Microsoft.EventHub", "Event Hubs Namespace", "Microsoft Event Hubs service events.",
-			regionalResource, scopeResource, res + "Microsoft.EventHub/namespaces/{namespaceName}",
-			[]string{"Microsoft.EventHub.CaptureFileCreated"}},
-		{"Microsoft.KeyVault.vaults", "Microsoft.KeyVault", "Key Vaults", "Microsoft Key Vault service events.",
-			regionalResource, scopeResource, res + "Microsoft.KeyVault/vaults/{vaultName}",
-			[]string{"Microsoft.KeyVault.CertificateNewVersionCreated", "Microsoft.KeyVault.CertificateNearExpiry",
-				"Microsoft.KeyVault.CertificateExpired", "Microsoft.KeyVault.KeyNewVersionCreated", "Microsoft.KeyVault.KeyNearExpiry",
-				"Microsoft.KeyVault.KeyExpired", "Microsoft.KeyVault.SecretNewVersionCreated", "Microsoft.KeyVault.SecretNearExpiry",
-				"Microsoft.KeyVault.SecretExpired", "Microsoft.KeyVault.VaultAccessPolicyChanged"}},
-		{"Microsoft.Resources.ResourceGroups", resourcesProvider, "Resource Groups", "Resource management events under a resource group.",
-			globalResource, "ResourceGroup", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}", rmEvents},
-		{"Microsoft.Resources.Subscriptions", resourcesProvider, "Azure Subscriptions",
-			"Resource management events under an Azure subscription.",
-			globalResource, "AzureSubscription", "/subscriptions/{subscriptionId}", rmEvents},
-		{"Microsoft.ServiceBus.Namespaces", "Microsoft.ServiceBus", "Service Bus Namespaces", "Service Bus events.",
-			regionalResource, scopeResource, res + "Microsoft.ServiceBus/namespaces/{namespaceName}",
-			[]string{"Microsoft.ServiceBus.ActiveMessagesAvailableWithNoListeners",
-				"Microsoft.ServiceBus.DeadletterMessagesAvailableWithNoListeners",
-				"Microsoft.ServiceBus.ActiveMessagesAvailablePeriodicNotifications",
-				"Microsoft.ServiceBus.DeadletterMessagesAvailablePeriodicNotifications"}},
-		{"Microsoft.Storage.StorageAccounts", "Microsoft.Storage", "Storage Accounts", "Microsoft Storage service events.",
-			regionalResource, scopeResource, res + "Microsoft.Storage/storageAccounts/{storageAccountName}",
-			[]string{"Microsoft.Storage.BlobCreated", "Microsoft.Storage.BlobDeleted", "Microsoft.Storage.BlobRenamed",
-				"Microsoft.Storage.DirectoryCreated", "Microsoft.Storage.DirectoryDeleted", "Microsoft.Storage.DirectoryRenamed",
-				"Microsoft.Storage.BlobTierChanged", "Microsoft.Storage.AsyncOperationInitiated"}},
-	}
-}
 
 type topicTypeJSON struct {
 	ID         string              `json:"id"`
@@ -103,15 +47,15 @@ type eventTypeProperties struct {
 	IsInDefaultSet bool   `json:"isInDefaultSet"`
 }
 
-func (t *topicTypeSpec) toJSON() topicTypeJSON {
+func toTopicTypeJSON(t *ebdriver.EventGridTopicType) topicTypeJSON {
 	return topicTypeJSON{
-		ID:   strings.TrimPrefix(topicTypesPath, "/") + "/" + t.name,
-		Name: t.name,
+		ID:   strings.TrimPrefix(topicTypesPath, "/") + "/" + t.Name,
+		Name: t.Name,
 		Type: topicTypeResourceType,
 		Properties: topicTypeProperties{
-			Provider: t.provider, DisplayName: t.displayName, Description: t.description,
-			ResourceRegionType: t.regionType, ProvisioningState: systemTopicProvisioningState,
-			SourceResourceFormat: t.sourceFormat, SupportedScopesForSource: []string{t.scope},
+			Provider: t.Provider, DisplayName: t.DisplayName, Description: t.Description,
+			ResourceRegionType: t.RegionType, ProvisioningState: systemTopicProvisioningState,
+			SourceResourceFormat: t.SourceFormat, SupportedScopesForSource: []string{t.Scope},
 		},
 	}
 }
@@ -125,55 +69,57 @@ func isTopicTypesPath(path string) bool {
 		len(p) > len(topicTypesPath) && strings.EqualFold(p[:len(topicTypesPath)+1], topicTypesPath+"/")
 }
 
-// findTopicType returns the catalog entry named name (case-insensitive), or nil.
-func findTopicType(catalog []topicTypeSpec, name string) *topicTypeSpec {
-	for i := range catalog {
-		if strings.EqualFold(catalog[i].name, name) {
-			return &catalog[i]
-		}
-	}
-
-	return nil
-}
-
 // serveTopicTypes serves TopicTypes List, Get and ListEventTypes.
-func serveTopicTypes(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveTopicTypes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w)
 		return
 	}
 
 	rest := strings.Trim(strings.TrimRight(r.URL.Path, "/")[len(topicTypesPath):], "/")
-	parts := strings.Split(rest, "/")
-
-	catalog := topicTypeCatalog()
-
 	if rest == "" {
-		out := make([]topicTypeJSON, 0, len(catalog))
-		for i := range catalog {
-			out = append(out, catalog[i].toJSON())
-		}
-
-		writeList(w, out)
-
+		h.listTopicTypes(w, r)
 		return
 	}
 
-	spec := findTopicType(catalog, parts[0])
-	if spec == nil || len(parts) > 2 || len(parts) == 2 && !strings.EqualFold(parts[1], segEventTypes) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The topic type '"+parts[0]+"' was not found."))
+	name, child, hasChild := strings.Cut(rest, "/")
+
+	t, err := h.grid.GetTopicType(r.Context(), name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	if len(parts) == 1 {
-		azurearm.WriteJSON(w, http.StatusOK, spec.toJSON())
+	switch {
+	case !hasChild:
+		azurearm.WriteJSON(w, http.StatusOK, toTopicTypeJSON(t))
+	case strings.EqualFold(child, segEventTypes):
+		writeList(w, toEventTypesJSON(t))
+	default:
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The topic type '"+name+"' was not found."))
+	}
+}
+
+func (h *Handler) listTopicTypes(w http.ResponseWriter, r *http.Request) {
+	types, err := h.grid.ListTopicTypes(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	out := make([]eventTypeJSON, 0, len(spec.eventTypes))
-	for _, et := range spec.eventTypes {
+	out := make([]topicTypeJSON, 0, len(types))
+	for i := range types {
+		out = append(out, toTopicTypeJSON(&types[i]))
+	}
+
+	writeList(w, out)
+}
+
+func toEventTypesJSON(t *ebdriver.EventGridTopicType) []eventTypeJSON {
+	out := make([]eventTypeJSON, 0, len(t.EventTypes))
+	for _, et := range t.EventTypes {
 		out = append(out, eventTypeJSON{
-			ID:   strings.TrimPrefix(topicTypesPath, "/") + "/" + spec.name + "/" + segEventTypes + "/" + et,
+			ID:   strings.TrimPrefix(topicTypesPath, "/") + "/" + t.Name + "/" + segEventTypes + "/" + et,
 			Name: et,
 			Type: eventTypeResourceType,
 			Properties: eventTypeProperties{
@@ -183,7 +129,7 @@ func serveTopicTypes(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writeList(w, out)
+	return out
 }
 
 // displayNameOf turns Microsoft.Storage.BlobCreated into "Blob Created".

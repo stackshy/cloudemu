@@ -24,11 +24,6 @@ func (h *Handler) stageBlock(w http.ResponseWriter, r *http.Request, ext blobExt
 	}
 
 	blockID := r.URL.Query().Get("blockid")
-	if blockID == "" {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue, "missing blockid"))
-		return
-	}
-
 	data, ok := readLimitedBody(w, r)
 	if !ok {
 		return
@@ -123,17 +118,11 @@ func (h *Handler) setBlobProperties(w http.ResponseWriter, r *http.Request, ext 
 
 // setBlobTier handles PUT /{container}/{blob}?comp=tier.
 func (h *Handler) setBlobTier(w http.ResponseWriter, r *http.Request, ext blobExt, container, blob string) {
-	tier := r.Header.Get("x-ms-access-tier")
-	if tier == "" {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonMissingRequiredHeader, "x-ms-access-tier is required"))
-		return
-	}
-
 	if h.conditionFailed(w, r, container, blob, false) {
 		return
 	}
 
-	status, err := ext.SetBlobTier(r.Context(), container, blob, tier)
+	status, err := ext.SetBlobTier(r.Context(), container, blob, r.Header.Get("X-Ms-Access-Tier"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -340,10 +329,6 @@ func parseBlockListXML(body []byte) ([]storagedriver.BlockListEntry, error) {
 		case xml.EndElement:
 			list = ""
 		}
-	}
-
-	if len(entries) == 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "block list is empty")
 	}
 
 	return entries, nil

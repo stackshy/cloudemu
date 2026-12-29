@@ -352,6 +352,21 @@ func (a *API) DetachUserPolicy(ctx context.Context, userName string, policyARN s
 		func(ctx context.Context) error { return a.Mock.DetachUserPolicy(ctx, userName, policyARN) })
 }
 
+func (a *API) GetDenyAssignment(ctx context.Context, id string) (*driver.DenyAssignmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDenyAssignment(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "GetDenyAssignment", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.DenyAssignmentInfo, error) {
+			return a.Mock.GetDenyAssignment(ctx, id)
+		})
+}
+
 func (a *API) GetGroup(ctx context.Context, name string) (*driver.GroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -501,6 +516,19 @@ func (a *API) ListAttachedUserPolicies(ctx context.Context, userName string) ([]
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListAttachedUserPolicies", CanFail: true},
 		func() map[string]any { return map[string]any{"userName": userName} },
 		func(ctx context.Context) ([]string, error) { return a.Mock.ListAttachedUserPolicies(ctx, userName) })
+}
+
+func (a *API) ListDenyAssignments(ctx context.Context) ([]driver.DenyAssignmentInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDenyAssignments(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "ListDenyAssignments", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.DenyAssignmentInfo, error) { return a.Mock.ListDenyAssignments(ctx) })
 }
 
 func (a *API) ListGroups(ctx context.Context) ([]driver.GroupInfo, error) {

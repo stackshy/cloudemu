@@ -1,0 +1,9 @@
+== synchronize the keys of a missing batch account
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"batch account ghost not found"}}
+== create a container group without a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ContainerInstance/containerGroups/g","name":"g","type":"Microsoft.ContainerInstance/containerGroups","location":"eastus","properties":{"osType":"Linux","provisioningState":"Succeeded","containers":[{"name":"c","properties":{"image":"nginx","ports":[],"resources":{"requests":{"cpu":1,"memoryInGB":1}},"instanceView":{"currentState":{"state":"Running"},"restartCount":0}}}],"ipAddress":{"type":"Public","ports":[{"port":80,"protocol":"TCP"}],"ip":"253.224.162.159","dnsNameLabel":"lab","fqdn":"lab.eastus.azurecontainer.io"},"instanceView":{"state":"Running","events":[]}}}
+== get the container group without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ContainerInstance/containerGroups/g","name":"g","type":"Microsoft.ContainerInstance/containerGroups","location":"eastus","properties":{"osType":"Linux","provisioningState":"Succeeded","containers":[{"name":"c","properties":{"image":"nginx","ports":[],"resources":{"requests":{"cpu":1,"memoryInGB":1}},"instanceView":{"currentState":{"state":"Running"},"restartCount":0}}}],"ipAddress":{"type":"Public","ports":[{"port":80,"protocol":"TCP"}],"ip":"253.224.162.159","dnsNameLabel":"lab","fqdn":"lab.eastus.azurecontainer.io"},"instanceView":{"state":"Running","events":[]}}}

@@ -76,11 +76,6 @@ Content-Type: application/json
   }
 }
 
-## rejectInvalidHAMode
-status: 200
-
-
-
 ## writeMethodNotAllowed
 status: 405
 Content-Type: application/json

@@ -103,10 +103,10 @@ func (h *Handler) deleteBlobSnapshot(w http.ResponseWriter, r *http.Request, con
 		return
 	}
 
-	if c := writeConditionsOf(r); !c.empty() {
+	if c := conditionsOf(r); !c.Empty() {
 		obj, err := ext.GetBlobSnapshot(r.Context(), container, blob, snapshot)
 		if err == nil {
-			err = evalWriteConditions(c, obj.Info.ETag, obj.Info.LastModified, true, false)
+			err = ext.CheckWriteConditions(c, &obj.Info, false)
 		}
 
 		if err != nil {

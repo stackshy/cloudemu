@@ -186,6 +186,10 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "server name is required")
 	}
 
+	if err := checkHAMode(cfg.HighAvailabilityMode); err != nil {
+		return nil, err
+	}
+
 	// Resolve the engine up front: Azure PostgreSQL Flex is always Postgres, and
 	// dbengine matches the family off cfg.Engine (which may arrive empty).
 	if cfg.Engine == "" {
@@ -230,7 +234,11 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.instances.Get(cfg.ID); ok {
+	if stored, ok := m.instances.Get(cfg.ID); ok {
+		if !stored.Scope.Matches(cfg.Scope) {
+			return rdsdriver.Instance{}, nameInUse(cfg.ID)
+		}
+
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Postgres Flex server %q already exists", cfg.ID)
 	}
 
@@ -305,7 +313,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		SubnetGroupName:         cfg.SubnetGroupName,
 		Location:                region,
 		AvailabilityZone:        cfg.AvailabilityZone,
-		HighAvailabilityMode:    cfg.HighAvailabilityMode,
+		HighAvailabilityMode:    rdsdriver.HAModeOr(cfg.HighAvailabilityMode, cfg.MultiAZ),
 		StandbyAvailabilityZone: cfg.StandbyAvailabilityZone,
 		CreatedAt:               m.opts.Clock.Now().UTC(),
 		Tags:                    copyTags(cfg.Tags),
@@ -380,8 +388,45 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	return m.ModifyInstanceInScope(ctx, id, input, scope.Scope{})
+}
+
+// GetInstanceInScope returns a server of filter.
+func (m *Mock) GetInstanceInScope(_ context.Context, id string, filter scope.Scope) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+	}
+
+	if !inst.Scope.Matches(filter) {
+		return nil, outOfScope(id)
+	}
+
+	inst.State = m.settleState(inst.ID, inst.State)
+
+	return &inst, nil
+}
+
+// ModifyInstanceInScope applies the supplied changes to a server of filter.
+//
+//cloudemu:operation arm
+//nolint:gocritic // input matches the driver interface signature.
+func (m *Mock) ModifyInstanceInScope(
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, filter scope.Scope,
+) (*rdsdriver.Instance, error) {
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
+		return nil, err
+	}
+
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
+
+	if inst, ok := m.instances.Get(id); ok && !inst.Scope.Matches(filter) {
+		return nil, outOfScope(id)
+	}
 
 	if err := m.rotatePassword(ctx, id, input.MasterUserPassword); err != nil {
 		return nil, err
@@ -457,6 +502,9 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 
 	if input.MultiAZ != nil {
 		inst.MultiAZ = *input.MultiAZ
+		if rdsdriver.HAEnabled(inst.HighAvailabilityMode) != inst.MultiAZ {
+			inst.HighAvailabilityMode = rdsdriver.HAModeOr("", inst.MultiAZ)
+		}
 	}
 
 	applyModifyHA(inst, input)
@@ -779,6 +827,10 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "new server name is required")
 	}
 
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -818,6 +870,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		Port:                  defaultPort,
 		State:                 rdsdriver.StateAvailable,
 		Location:              m.opts.Region,
+		HighAvailabilityMode:  rdsdriver.HAModeDisabled,
 		CreatedAt:             now,
 		Tags:                  copyTags(input.Tags),
 	}

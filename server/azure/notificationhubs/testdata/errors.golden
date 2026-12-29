@@ -199,17 +199,6 @@ Content-Type: application/json
   }
 }
 
-## writeHubNotFound
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "ResourceNotFound",
-    "message": "The Resource 'Microsoft.NotificationHubs/namespaces//notificationHubs/' was not found."
-  }
-}
-
 ## writeMethodNotAllowed
 status: 405
 Content-Type: application/json
@@ -218,28 +207,6 @@ Content-Type: application/json
   "error": {
     "code": "MethodNotAllowed",
     "message": "method not allowed"
-  }
-}
-
-## writeNamespaceNotFound
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "ResourceNotFound",
-    "message": "The Resource 'Microsoft.NotificationHubs/namespaces/' was not found."
-  }
-}
-
-## writeNotFound
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "ResourceNotFound",
-    "message": "The Resource 'Microsoft.NotificationHubs/typedName' was not found."
   }
 }
 

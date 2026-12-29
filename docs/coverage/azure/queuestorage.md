@@ -38,8 +38,10 @@ AzureAuthorizationRules is the optional Service Bus shared access policy
 
 AzureEntityResolver finds the Service Bus entity a data-plane address names.
 
+- `CheckTopicReceive`: CheckTopicReceive refuses a receive that names a topic and no
 - `HasNamespace`
 - `ResolveQueue`
+- `ResolveSessionEntity`: ResolveSessionEntity finds the queue, or the subscription when that is
 - `ResolveSubscription`
 - `ResolveTopic`: ResolveTopic reports whether the topic exists and its maximum message size.
 
@@ -56,6 +58,7 @@ AzureNamespaceQueues is the optional Service Bus queue surface.
 
 AzureNamespaces is the optional Azure Service Bus namespace surface, found
 
+- `CheckDisasterRecoveryConfig`: CheckDisasterRecoveryConfig reports whether the namespace has the geo-DR
 - `CheckNamespaceName`
 - `DeleteNamespace`: DeleteNamespace reports whether the namespace existed.
 - `GetNamespace`
@@ -68,10 +71,15 @@ AzureNamespaces is the optional Azure Service Bus namespace surface, found
 
 AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,
 
+- `CheckPopReceipt`: CheckPopReceipt refuses a message request without a pop receipt.
+- `CheckStorageQueueAgain`: CheckStorageQueueAgain judges a create of a queue that exists: it is
+- `CheckStorageQueueName`: CheckStorageQueueName refuses a name Queue Storage does not allow.
 - `DequeueMessages`: DequeueMessages retrieves up to maxMessages visible messages, hiding them
 - `GetQueueMetadata`: GetQueueMetadata reports the approximate message count and user metadata.
 - `PeekMessages`: PeekMessages returns up to maxMessages visible messages without altering
 - `SetQueueMetadata`: SetQueueMetadata replaces the queue's user metadata.
+- `StorageMessageTTL`: StorageMessageTTL returns the time to live in seconds of a message whose
+- `StorageQueueURL`: StorageQueueURL returns the URL of the queue stored under name, or
 - `UpdateMessage`: UpdateMessage updates a message's content (when body is non-nil) and its
 
 ### AzureSessionQueue

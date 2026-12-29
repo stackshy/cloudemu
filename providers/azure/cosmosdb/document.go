@@ -1,6 +1,7 @@
 package cosmosdb
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -157,6 +158,72 @@ func (m *Mock) existing(td *tableData, key, ifMatch string) (map[string]any, err
 func preconditionFailed() error {
 	return cerrors.NewReason(cerrors.Aborted, driver.CosmosPreconditionFailed,
 		"One of the specified pre-condition is not met.")
+}
+
+// CheckDocumentSize refuses a document body over the item size limit.
+//
+//cloudemu:nointercept check before the intercepted WriteDocument
+func (*Mock) CheckDocumentSize(size int) error {
+	if size > driver.CosmosMaxDocumentBytes {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.CosmosDocumentTooLarge, "Request size is too large")
+	}
+
+	return nil
+}
+
+// partitionKeyOf returns the partition key attribute of a container.
+func (m *Mock) partitionKeyOf(container string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	td, ok := m.tables[container]
+	if !ok {
+		return "", cerrors.Newf(cerrors.NotFound, "container %s not found", container)
+	}
+
+	return cmp.Or(td.config.PartitionKey, idAttr), nil
+}
+
+// CheckNewDocument refuses a document without an id, or with another partition
+// key than the request names. A document without the partition key is accepted.
+//
+//cloudemu:nointercept check before the intercepted WriteDocument
+func (m *Mock) CheckNewDocument(container string, doc map[string]any, partitionKey *string) error {
+	if _, ok := doc[idAttr]; !ok {
+		return cerrors.New(cerrors.InvalidArgument, "item must contain an id field")
+	}
+
+	attr, err := m.partitionKeyOf(container)
+	if err != nil {
+		return err
+	}
+
+	if value, ok := doc[attr]; ok && partitionKey != nil && fmt.Sprintf("%v", value) != *partitionKey {
+		return cerrors.New(cerrors.InvalidArgument,
+			"PartitionKey extracted from document doesn't match the one specified in the header")
+	}
+
+	return nil
+}
+
+// CheckReplacement refuses a document that would move to another partition,
+// which would leave the old one behind. With the id as partition key the
+// request already names the partition.
+//
+//cloudemu:nointercept check before the intercepted WriteDocument
+func (m *Mock) CheckReplacement(container string, doc map[string]any, partitionKey string) error {
+	attr, err := m.partitionKeyOf(container)
+	if err != nil {
+		return err
+	}
+
+	if value, ok := doc[attr]; ok && attr != idAttr && fmt.Sprintf("%v", value) != partitionKey {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Partition key provided either doesn't correspond to definition in the collection "+
+				"or doesn't match partition key field values specified in the document.")
+	}
+
+	return nil
 }
 
 // WriteDocument creates or replaces a document.

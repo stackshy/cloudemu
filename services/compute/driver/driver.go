@@ -509,6 +509,9 @@ type VolumeConfig struct {
 	// top-level "location"), persisted so Get/List report where it lives.
 	// Empty for AWS/GCP, which locate volumes by AvailabilityZone.
 	Location string
+	// AzureCreation is the creationData of an ARM disk. Nil creates or updates
+	// the disk from the fields above alone.
+	AzureCreation *AzureDiskCreation
 }
 
 // VolumeInfo describes a block storage volume.

@@ -3,12 +3,9 @@ package cosmosaccount
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"maps"
 	"net/http"
 	"strconv"
-	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -23,22 +20,6 @@ const (
 	rolePrimaryReadonly   = "primary-readonly"
 	roleSecondaryReadonly = "secondary-readonly"
 )
-
-// keyRole maps the regenerateKey keyKind values to key roles.
-func keyRole(kind string) (string, bool) {
-	switch strings.ToLower(kind) {
-	case "primary":
-		return rolePrimary, true
-	case "secondary":
-		return roleSecondary, true
-	case "primaryreadonly":
-		return rolePrimaryReadonly, true
-	case "secondaryreadonly":
-		return roleSecondaryReadonly, true
-	default:
-		return "", false
-	}
-}
 
 // accountKey derives a stable, base64 pseudo-key for one role of an account.
 // version is how often the key was regenerated; version 0 is the original.
@@ -65,10 +46,6 @@ func MasterKeys(name string, attrs *dbdriver.AccountAttributes) (readWrite, read
 
 // keyVersions returns the account's key regeneration counts.
 func (h *Handler) keyVersions(r *http.Request, name string) map[string]int {
-	if h.attrs == nil {
-		return nil
-	}
-
 	attrs, err := h.attrs.TableAttributes(r.Context(), name)
 	if err != nil {
 		return nil
@@ -86,30 +63,9 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	role, ok := keyRole(body.KeyKind)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
-			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly."))
-
+	if err := h.attrs.RegenerateAccountKey(r.Context(), rp.ResourceName, body.KeyKind); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
-	}
-
-	if h.attrs != nil {
-		if _, err := h.attrs.UpdateTableAttributes(r.Context(), rp.ResourceName,
-			func(cur dbdriver.AccountAttributes) dbdriver.AccountAttributes {
-				next := maps.Clone(cur.KeyVersions)
-				if next == nil {
-					next = make(map[string]int, 1)
-				}
-
-				next[role]++
-				cur.KeyVersions = next
-
-				return cur
-			}); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
 	}
 
 	w.WriteHeader(http.StatusOK)

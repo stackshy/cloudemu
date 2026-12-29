@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Versioned = (*Mock)(nil)
@@ -93,6 +94,15 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("postgresflex: restore store: %w", err)
 		}
+	}
+
+	// Older states hold servers without an HA mode.
+	for _, id := range m.instances.Keys() {
+		m.instances.Update(id, func(inst rdsdriver.Instance) rdsdriver.Instance {
+			inst.HighAvailabilityMode = rdsdriver.HAModeOr(inst.HighAvailabilityMode, inst.MultiAZ)
+
+			return inst
+		})
 	}
 
 	return nil

@@ -58,6 +58,7 @@ const (
 type Backend interface {
 	driver.Deployments
 	driver.History
+	driver.Rules
 }
 
 // Handler serves resource-group deployments.

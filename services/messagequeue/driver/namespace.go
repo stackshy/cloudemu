@@ -96,4 +96,7 @@ type AzureNamespaces interface {
 	DeleteNamespace(ctx context.Context, ref AzureNamespaceRef) (existed bool, err error)
 	CheckNamespaceName(ctx context.Context, name string) (*AzureNameAvailability, error)
 	SetNetworkRuleSet(ctx context.Context, ref AzureNamespaceRef, rules *AzureNetworkRuleSet) (*AzureNamespace, error)
+	// CheckDisasterRecoveryConfig reports whether the namespace has the geo-DR
+	// pairing: none is modeled, so it answers NotFound.
+	CheckDisasterRecoveryConfig(ctx context.Context, ref AzureNamespaceRef, name string) error
 }

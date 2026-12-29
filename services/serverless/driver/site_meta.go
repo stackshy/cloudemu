@@ -15,6 +15,9 @@ type FunctionApps interface {
 	UpsertSiteMeta(ctx context.Context, in SiteMeta) (*SiteMeta, error)
 	// SiteNameOwnedElsewhere reports whether another resource group has a site of this name.
 	SiteNameOwnedElsewhere(ctx context.Context, subscription, resourceGroup, name string) bool
+	// CheckSiteOwner refuses the name, with ReasonConflict, when a site of
+	// another resource group has it.
+	CheckSiteOwner(ctx context.Context, subscription, resourceGroup, name string) error
 	// PatchSiteMeta changes only the fields the patch sets.
 	PatchSiteMeta(ctx context.Context, subscription, resourceGroup, name string, patch SiteMetaPatch) (*SiteMeta, error)
 	// SetSiteState sets the running state of a site.
@@ -39,12 +42,25 @@ type FunctionApps interface {
 	// UpdateAppSettings replaces the app settings of a site and nothing else.
 	UpdateAppSettings(ctx context.Context, subscription, resourceGroup, name string, settings map[string]string) (*SiteMeta, error)
 	// SetSiteConfigBlob replaces one config/{kind} document of a site. A nil raw removes it.
+	// Writing authsettingsv2 makes authsettings report version v2.
 	SetSiteConfigBlob(ctx context.Context, subscription, resourceGroup, name, kind string, raw json.RawMessage) (*SiteMeta, error)
+	// SiteConfigDocument returns one config/{kind} document of a site, or its
+	// default. A backup document is NotFound until it is written.
+	SiteConfigDocument(ctx context.Context, subscription, resourceGroup, name, kind string) (json.RawMessage, error)
 	// SetPublishingPolicy allows or refuses basic-auth publishing on "ftp" or "scm".
 	SetPublishingPolicy(ctx context.Context, subscription, resourceGroup, name, kind string, allow bool) (*SiteMeta, error)
 	// IsSiteNameTaken reports whether any site uses the name.
 	IsSiteNameTaken(ctx context.Context, name string) bool
+	// CheckSiteName refuses an empty name with ReasonBadRequest.
+	CheckSiteName(name string) error
 }
+
+// The reasons of refusing a function app call.
+const (
+	ReasonConflict   = "Conflict"
+	ReasonBadRequest = "BadRequest"
+	ReasonNotFound   = "NotFound"
+)
 
 // ScopedFunctionApps is an optional capability: a function app read or deleted
 // only in the resource group it belongs to. Functions are keyed by name across

@@ -166,7 +166,7 @@ func (m *MongoARMHandler) renderCollectionAny(ctx context.Context, rp *azurearm.
 func (m *MongoARMHandler) createOrUpdateCollection(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, coll string,
 ) {
-	if !m.h.databaseExists(rp.ResourceName, db) {
+	if err := m.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "mongodb database "+db+" not found"))
 		return
 	}
@@ -177,15 +177,14 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 	}
 
 	res := body.resourceOrNil()
-	if res == nil || res.ID == "" {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required"))
-		return
+
+	id := ""
+	if res != nil {
+		id = res.ID
 	}
 
-	// The stored name is the one in the URL path, so check it as well as the
-	// body id: a client can send a valid body id with an invalid path name.
-	if !validResourceID(res.ID) || !validResourceID(coll) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, invalidResourceIDMessage))
+	if err := m.h.db.Meta().CheckResourceNames(id, coll); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

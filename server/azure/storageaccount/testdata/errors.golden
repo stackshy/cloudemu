@@ -487,14 +487,3 @@ Content-Type: application/json
   }
 }
 
-## writePolicyNotFound
-status: 404
-Content-Type: application/json
-
-{
-  "error": {
-    "code": "ManagementPolicyNotFound",
-    "message": "No ManagementPolicy found for account "
-  }
-}
-

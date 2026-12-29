@@ -402,6 +402,19 @@ type AzureQueueStorage interface {
 	GetQueueMetadata(ctx context.Context, queueURL string) (AzureQueueMetadata, error)
 	// SetQueueMetadata replaces the queue's user metadata.
 	SetQueueMetadata(ctx context.Context, queueURL string, metadata map[string]string) error
+	// StorageQueueURL returns the URL of the queue stored under name, or
+	// NotFound.
+	StorageQueueURL(name string) (string, error)
+	// CheckStorageQueueName refuses a name Queue Storage does not allow.
+	CheckStorageQueueName(name string) error
+	// CheckStorageQueueAgain judges a create of a queue that exists: it is
+	// refused unless the metadata is the queue's own.
+	CheckStorageQueueAgain(queueURL string, metadata map[string]string) error
+	// CheckPopReceipt refuses a message request without a pop receipt.
+	CheckPopReceipt(popReceipt string) error
+	// StorageMessageTTL returns the time to live in seconds of a message whose
+	// request named ttl (nil when it named none); -1 is never.
+	StorageMessageTTL(ttl *int) (int, error)
 }
 
 // AzureSessionQueue is the optional Azure Service Bus session surface, discovered

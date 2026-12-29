@@ -190,9 +190,7 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 	}
 
 	if tgt.head || len(tgt.lock) == lockTokenParts {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
-			"cannot receive directly from a topic; address a topic subscription"))
-
+		azurearm.WriteCErr(w, h.sb.CheckTopicReceive())
 		return
 	}
 
@@ -247,11 +245,6 @@ func (h *Handler) routeQueueOps(w http.ResponseWriter, r *http.Request, ep *mqdr
 // serveDeadLetter handles receive/complete/abandon/renew-lock against an
 // entity's dead-letter sub-queue. Sending to the DLQ is rejected.
 func (h *Handler) serveDeadLetter(w http.ResponseWriter, r *http.Request, dlqURL string, lockSecs int, tgt *dataPlaneTarget) {
-	if dlqURL == "" {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "dead-letter queue not found"))
-		return
-	}
-
 	switch {
 	case len(tgt.lock) == lockTokenParts:
 		h.serveLockedMessage(w, r, dlqURL, tgt.lock[1], lockSecs)

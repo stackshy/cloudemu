@@ -223,7 +223,8 @@ func validateChild(sub, rg, job, kind, name string) error {
 	case job == "":
 		return cerrors.New(cerrors.InvalidArgument, "job name is required")
 	case name == "":
-		return cerrors.New(cerrors.InvalidArgument, "child name is required")
+		// Only a child embedded in a job body can lack its name.
+		return cerrors.Newf(cerrors.InvalidArgument, "embedded %s requires a name", kind)
 	case !isKnownKind(kind):
 		return cerrors.Newf(cerrors.InvalidArgument, "unknown child kind %q", kind)
 	default:

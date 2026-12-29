@@ -191,18 +191,3 @@ func (h *Handler) fillBlobLeases(r *http.Request, container string, blobs []blob
 }
 
 // x-ms-blob-public-access levels; an empty value means private.
-const (
-	publicAccessContainer = "container"
-	publicAccessBlob      = "blob"
-)
-
-// validPublicAccess reports whether v is a legal x-ms-blob-public-access
-// value: empty (private), "container" or "blob".
-func validPublicAccess(v string) bool {
-	switch v {
-	case "", publicAccessContainer, publicAccessBlob:
-		return true
-	default:
-		return false
-	}
-}

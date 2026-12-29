@@ -21,6 +21,9 @@ type EventGridScopedSubscriptions interface {
 	UpdateScopedSubscription(ctx context.Context, scopeID, name string, patch json.RawMessage) (*EventGridScopedSubscription, error)
 	// GetScopedSubscription returns one event subscription.
 	GetScopedSubscription(ctx context.Context, scopeID, name string) (*EventGridScopedSubscription, error)
+	// SubscriptionURL returns the endpoint in the properties of an event
+	// subscription, of any kind of scope. Only a WebHook has one.
+	SubscriptionURL(props json.RawMessage) (string, error)
 	// DeleteScopedSubscription deletes an event subscription.
 	DeleteScopedSubscription(ctx context.Context, scopeID, name string) (existed bool, err error)
 	// ListScopedSubscriptions returns the event subscriptions of a resource. For

@@ -168,7 +168,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 		Type:          rp.ResourceType,
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      orDefault(req.Location, defaultLoc),
+		Location:      req.Location,
 		Tags:          req.Tags,
 		Properties:    props,
 	})
@@ -284,7 +284,7 @@ func netResourceResponseFrom(res *netdriver.AzureNetworkResource, rp azurearm.Re
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + res.Type,
-		Location:   orDefault(res.Location, defaultLoc),
+		Location:   res.Location,
 		Tags:       tags,
 		Etag:       etagOf(id),
 		Properties: props,

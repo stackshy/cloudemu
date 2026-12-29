@@ -106,7 +106,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteExtensionNotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteExtensionNotImplemented(w, new(azurearm.ResourcePath))
 	})
-	pair("writePolicyNotFound", func(w http.ResponseWriter, r *http.Request) { writePolicyNotFound(w, new(azurearm.ResourcePath)) })
 
 	servetest.CheckErrorsGolden(t, "testdata/errors.golden", *updateErrorsGolden, cases)
 }

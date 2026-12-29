@@ -36,12 +36,25 @@ const (
 //   - the role definition exists and one of its assignable scopes covers the
 //     assignment's scope (InvalidArgument).
 func (m *Mock) PutRoleAssignment(_ context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
-	if !driver.IsGUID(cfg.ID) {
-		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
-			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	if err := m.CheckRoleAssignment(cfg); err != nil {
+		return nil, false, err
 	}
 
 	return m.putRoleAssignment(cfg, true)
+}
+
+// CheckRoleAssignment implements driver.AzureRoleAssignments.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no Azure operation
+func (*Mock) CheckRoleAssignment(cfg *driver.RoleAssignmentConfig) error {
+	if !driver.IsGUID(cfg.ID) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, "InvalidRoleAssignmentId",
+			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	}
+
+	_, err := normalizeRoleAssignmentConfig(cfg)
+
+	return err
 }
 
 // CreateRoleAssignment stores a new role assignment and fails with
@@ -134,11 +147,11 @@ func (m *Mock) putRoleAssignment(in *driver.RoleAssignmentConfig, allowUpdate bo
 // value is never modified.
 func normalizeRoleAssignmentConfig(in *driver.RoleAssignmentConfig) (*driver.RoleAssignmentConfig, error) {
 	if in.RoleDefinitionID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
+		return nil, missingProperty("properties.roleDefinitionId")
 	}
 
 	if in.PrincipalID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "principalId is required")
+		return nil, missingProperty("properties.principalId")
 	}
 
 	cfg := *in
@@ -153,6 +166,10 @@ func normalizeRoleAssignmentConfig(in *driver.RoleAssignmentConfig) (*driver.Rol
 	}
 
 	return &cfg, nil
+}
+
+func missingProperty(name string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, "MissingProperty", name+" is required")
 }
 
 // sameBinding reports whether a stored assignment binds the same principal to
@@ -171,12 +188,28 @@ func (m *Mock) GetRoleAssignment(_ context.Context, id string) (*driver.RoleAssi
 
 	a, ok := m.roleAssignments[id]
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "role assignment %q not found", id)
+		return nil, roleAssignmentNotFound(id)
 	}
 
 	out := *a
 
 	return &out, nil
+}
+
+// CheckRoleAssignmentScope refuses the role assignment a for a request at
+// another scope than its own: the same id is not found there.
+//
+//cloudemu:nointercept GetRoleAssignment is the operation
+func (*Mock) CheckRoleAssignmentScope(a *driver.RoleAssignmentInfo, at string) error {
+	if strings.EqualFold(driver.CanonicalScope(a.Scope), driver.CanonicalScope(at)) {
+		return nil
+	}
+
+	return roleAssignmentNotFound(a.ID)
+}
+
+func roleAssignmentNotFound(id string) error {
+	return cerrors.NewReason(cerrors.NotFound, "RoleAssignmentNotFound", "The role assignment '"+id+"' is not found.")
 }
 
 // DeleteRoleAssignment removes a role assignment and returns the deleted

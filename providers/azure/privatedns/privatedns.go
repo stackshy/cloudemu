@@ -33,6 +33,12 @@ const (
 	soaSeedMinimumTTL  = 10
 )
 
+// Networks are the virtual networks a link may point at.
+type Networks interface {
+	// HasVirtualNetwork reports whether the network with the ARM id exists.
+	HasVirtualNetwork(id string) bool
+}
+
 // Mock is an in-memory Private DNS store: zones plus their virtualNetworkLinks
 // and record sets, each in its own keyed store.
 type Mock struct {
@@ -42,6 +48,8 @@ type Mock struct {
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
 	opts    *config.Options
+
+	networks Networks // nil stores a link unchecked
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -58,6 +66,12 @@ func New(opts *config.Options) *Mock {
 		records: memstore.New[driver.RecordSet](counted),
 		opts:    opts,
 	}
+}
+
+// SetNetworks wires the virtual networks in, so that a link to a missing one is
+// refused.
+func (m *Mock) SetNetworks(n Networks) {
+	m.networks = n
 }
 
 // zoneKey keys the zone store by (resourceGroup, zone). ARM names are
@@ -221,6 +235,11 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
+	if id := link.VirtualNetworkID; id != "" && m.networks != nil && !m.networks.HasVirtualNetwork(id) {
+		return nil, false, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
+			"Resource %s referenced by resource was not found.", id)
+	}
+
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}

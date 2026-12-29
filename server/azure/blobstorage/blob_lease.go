@@ -195,9 +195,8 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 	}
 
 	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
-	if !validPublicAccess(publicAccess) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue,
-			"x-ms-blob-public-access must be container or blob"))
+	if err := ext.CheckAccessLevel(publicAccess); err != nil {
+		writeErr(w, err)
 		return
 	}
 

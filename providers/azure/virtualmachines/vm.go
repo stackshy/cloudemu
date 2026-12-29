@@ -2,6 +2,7 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -466,6 +467,10 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
+	if err := m.checkPlacement(&cfg); err != nil {
+		return nil, err
+	}
+
 	nics, nicIDs, err := m.resolveNICs(ctx, &cfg, m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags}))
 	if err != nil {
 		return nil, err
@@ -849,6 +854,14 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
+	if err := m.checkPlacement(&cfg); err != nil {
+		return err
+	}
+
+	if err := checkSameAvailabilitySet(inst, &cfg); err != nil {
+		return err
+	}
+
 	// Reconcile networkProfile.networkInterfaces before mutating the rest of the
 	// config, so an unattachable NIC (already attached to another VM) aborts the
 	// whole PUT rather than half-applying it. Only when the request actually
@@ -982,9 +995,9 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 // (and still stopped/deallocated) VM succeeds.
 func (m *Mock) GeneralizeInstance(_ context.Context, instanceID string) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
-		if (*p).PowerState == powerStateRunning {
-			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureReasonOperationNotAllowed,
-				"instance %q must be stopped or deallocated before it can be generalized", instanceID)
+		if power := (*p).PowerState; power != powerStateStopped && power != powerStateDeallocated {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureReasonOperationNotAllowed,
+				"the virtual machine must be stopped or deallocated before it can be generalized")
 		}
 
 		(*p).Generalized = true
@@ -1142,8 +1155,8 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 //
 //cloudemu:operation arm
 func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, error) {
-	if !m.instances.Has(instanceID) {
-		return time.Time{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	if _, err := m.runningInstance(instanceID); err != nil {
+		return time.Time{}, err
 	}
 
 	return m.opts.Clock.Now().UTC(), nil
@@ -1154,8 +1167,8 @@ func (m *Mock) AssessPatches(_ context.Context, instanceID string) (time.Time, e
 //
 //cloudemu:operation arm
 func (m *Mock) RunCommand(_ context.Context, instanceID string) (*driver.AzureCommandOutput, error) {
-	if !m.instances.Has(instanceID) {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	if _, err := m.runningInstance(instanceID); err != nil {
+		return nil, err
 	}
 
 	return &driver.AzureCommandOutput{}, nil
@@ -1285,6 +1298,10 @@ func containsValue(values []string, target string) bool {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+	if err := m.applyCreation(&cfg); err != nil {
+		return nil, err
+	}
+
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
 		m.volCounter.Add(1))
 
@@ -1305,7 +1322,7 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 		IOPS:             cfg.IOPS,
 		Throughput:       cfg.Throughput,
 		Tier:             cfg.Tier,
-		Location:         cfg.Location,
+		Location:         cmp.Or(cfg.Location, defaultLocation),
 	}
 	m.volumes.Set(id, vol)
 
@@ -1325,6 +1342,10 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
 func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
+	if err := m.applyCreation(&cfg); err != nil {
+		return nil, err
+	}
+
 	var result *driver.VolumeInfo
 
 	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
@@ -1517,6 +1538,10 @@ func (m *Mock) RevokeDiskAccess(_ context.Context, volumeID string) error {
 // issueSAS builds a time-bounded blob-style SAS URI for a managed disk or
 // snapshot, keyed deterministically by the resource id.
 func (m *Mock) issueSAS(id, access string, durationSeconds int) string {
+	if durationSeconds <= 0 {
+		durationSeconds = defaultAccessSeconds
+	}
+
 	now := m.opts.Clock.Now().UTC()
 
 	sum := sha256.Sum256([]byte(id))
@@ -1531,6 +1556,9 @@ func (m *Mock) issueSAS(id, access string, durationSeconds int) string {
 		sasPermission(access),
 	)
 }
+
+// defaultAccessSeconds is the lifetime of a SAS without a duration.
+const defaultAccessSeconds = 3600
 
 // sasPermission maps an Azure disk AccessLevel to the SAS signed-permission
 // (sp) code: Write grants read+write ("rw"), everything else read-only ("r").
@@ -1590,7 +1618,7 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 		}
 	case cfg.OSDiskID != "":
 		// Disk-sourced image: OSDiskID is the source disk's ARM ID, not a driver
-		// volume key, so the wire handler owns disk-existence validation.
+		// volume key. ImageSource checks that the disk exists.
 	default:
 		return nil, cerrors.New(cerrors.InvalidArgument, "image requires a source VM or OS disk")
 	}
@@ -1607,6 +1635,7 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 		OSState:    cfg.OSState,
 		DiskSizeGB: cfg.DiskSizeGB,
 	}
+	fillImageDisk(img)
 	m.images.Set(id, img)
 
 	result := *img

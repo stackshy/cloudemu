@@ -130,6 +130,24 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Configuratio
 	return clone(s), nil
 }
 
+// RegenerateKey returns the store and its access key with the given id. Keys are
+// derived from the store, so the value stays the same.
+func (m *Mock) RegenerateKey(ctx context.Context, sub, rg, name, id string) (driver.ConfigurationStore, driver.AccessKey, error) {
+	s, err := m.Get(ctx, sub, rg, name)
+	if err != nil {
+		return driver.ConfigurationStore{}, driver.AccessKey{}, err
+	}
+
+	for i := range s.Keys {
+		if s.Keys[i].Name == id {
+			return s, s.Keys[i], nil
+		}
+	}
+
+	return driver.ConfigurationStore{}, driver.AccessKey{},
+		cerrors.NewReason(cerrors.NotFound, "KeyNotFound", "access key "+id+" not found")
+}
+
 // Delete removes the resource, reporting whether it existed.
 func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
 	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.AppConfiguration/configurationStores", name)

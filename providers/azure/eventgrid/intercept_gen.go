@@ -409,6 +409,19 @@ func (a *API) GetSystemTopicSubscription(ctx context.Context, topic driver.Event
 		})
 }
 
+func (a *API) GetTopicType(ctx context.Context, name string) (*driver.EventGridTopicType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTopicType(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetTopicType", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.EventGridTopicType, error) { return a.Mock.GetTopicType(ctx, name) })
+}
+
 func (a *API) ListDomainTopics(ctx context.Context, domain driver.EventGridRef) ([]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -568,6 +581,19 @@ func (a *API) ListTargets(ctx context.Context, eventBus string, ruleName string)
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListTargets", CanFail: true},
 		func() map[string]any { return map[string]any{"eventBus": eventBus, "ruleName": ruleName} },
 		func(ctx context.Context) ([]driver.Target, error) { return a.Mock.ListTargets(ctx, eventBus, ruleName) })
+}
+
+func (a *API) ListTopicTypes(ctx context.Context) ([]driver.EventGridTopicType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTopicTypes(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "ListTopicTypes", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.EventGridTopicType, error) { return a.Mock.ListTopicTypes(ctx) })
 }
 
 func (a *API) MoveScopedSubscriptions(ctx context.Context, mv scope.Move) error {

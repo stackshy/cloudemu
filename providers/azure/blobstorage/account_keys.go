@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -82,4 +83,61 @@ func cloneKeys(keys []driver.AccountKey) []driver.AccountKey {
 	copy(out, keys)
 
 	return out
+}
+
+func missingParameter(name string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonMissingParameter, "Required parameter "+name+" is missing (null).")
+}
+
+// CheckAccountSAS refuses a request for an account SAS that misses a parameter.
+//
+//cloudemu:nointercept a check of ListAccountSas; no driver operation
+func (*Mock) CheckAccountSAS(req *driver.AzureSASRequest) error {
+	switch "" {
+	case req.Expiry:
+		return missingParameter("signedExpiry")
+	case req.Permission:
+		return missingParameter("signedPermission")
+	case req.ResourceTypes:
+		return missingParameter("signedResourceTypes")
+	case req.Services:
+		return missingParameter("signedServices")
+	}
+
+	return nil
+}
+
+// CheckServiceSAS refuses a request for a service SAS that misses a parameter.
+// A stored access policy may hold the permission and the expiry instead.
+//
+//cloudemu:nointercept a check of ListServiceSas; no driver operation
+func (*Mock) CheckServiceSAS(req *driver.AzureSASRequest) error {
+	if req.CanonicalizedResource == "" {
+		return missingParameter("canonicalizedResource")
+	}
+
+	if req.Identifier == "" && (req.Permission == "" || req.Expiry == "") {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonMissingParameter,
+			"signedPermission and signedExpiry are required without a signedIdentifier.")
+	}
+
+	return nil
+}
+
+// SASKey returns the value of the key named keyToSign, or of key1.
+//
+//cloudemu:nointercept a pick from the keys ListStorageAccountKeys returned
+func (*Mock) SASKey(keys []driver.AccountKey, keyToSign string) (string, error) {
+	if keyToSign == "" {
+		keyToSign = "key1"
+	}
+
+	for _, k := range keys {
+		if strings.EqualFold(k.KeyName, keyToSign) {
+			return k.Value, nil
+		}
+	}
+
+	return "", cerrors.NewReason(cerrors.InvalidArgument, "InvalidValuesForRequestParameters",
+		"Values for request parameters are invalid: keyToSign.")
 }

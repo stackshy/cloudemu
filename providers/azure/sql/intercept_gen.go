@@ -589,6 +589,21 @@ func (a *API) GetVNetRule(ctx context.Context, server string, name string) (*rds
 		func(ctx context.Context) (*rdsdriver.VNetRule, error) { return a.Mock.GetVNetRule(ctx, server, name) })
 }
 
+func (a *API) GetVulnerabilityAssessment(ctx context.Context, server string) (*rdsdriver.VulnerabilityAssessment, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetVulnerabilityAssessment(ctx, server)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "GetVulnerabilityAssessment", CanFail: true},
+		func() map[string]any { return map[string]any{"server": server} },
+		func(ctx context.Context) (*rdsdriver.VulnerabilityAssessment, error) {
+			return a.Mock.GetVulnerabilityAssessment(ctx, server)
+		})
+}
+
 func (a *API) ListAADAdmins(ctx context.Context, server string) ([]rdsdriver.AADAdmin, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

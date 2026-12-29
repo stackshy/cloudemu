@@ -112,6 +112,21 @@ func (a *API) GetDiagnosticSetting(ctx context.Context, uri string, name string)
 		})
 }
 
+func (a *API) GetDiagnosticSettingsCategory(ctx context.Context, resourceURI string, name string) (*driver.DiagnosticSettingsCategory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetDiagnosticSettingsCategory(ctx, resourceURI, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "insights", Native: a.native, Operation: "GetDiagnosticSettingsCategory", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceURI": resourceURI, "name": name} },
+		func(ctx context.Context) (*driver.DiagnosticSettingsCategory, error) {
+			return a.Mock.GetDiagnosticSettingsCategory(ctx, resourceURI, name)
+		})
+}
+
 func (a *API) GetResource(ctx context.Context, arg1 driver.ResourceRef) (*driver.Resource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

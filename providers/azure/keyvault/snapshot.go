@@ -325,11 +325,13 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	for name, info := range snap.ARMVaults {
-		m.armVaults.Set(name, cloneVaultInfo(info))
+		m.armVaults.Set(name, fillRestored(info))
 	}
 
 	for name, dv := range snap.DeletedVaults {
-		m.deletedVaults.Set(name, cloneDeletedVault(dv))
+		restored := *dv
+		restored.Info = fillRestored(dv.Info)
+		m.deletedVaults.Set(name, &restored)
 	}
 
 	return nil

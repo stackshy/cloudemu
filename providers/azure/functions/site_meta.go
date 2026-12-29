@@ -1,6 +1,7 @@
 package functions
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -85,6 +86,8 @@ func resolveSiteIdentity(in *driver.SiteIdentity, seed string) *driver.SiteIdent
 //
 //nolint:gocritic // in is the by-value request payload, cloned on store.
 func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.SiteMeta, error) {
+	in.Location = cmp.Or(in.Location, defaultSiteLocation)
+
 	m.sitesMu.Lock()
 	defer m.sitesMu.Unlock()
 
@@ -131,6 +134,7 @@ func (m *Mock) UpsertSiteMeta(_ context.Context, in driver.SiteMeta) (*driver.Si
 	meta.Identity = resolveSiteIdentity(in.Identity, identitySeed(&in))
 	meta.ProvisioningState = "Succeeded"
 	meta.State = siteStateRunning
+	fillSite(meta)
 	meta.MasterKey = generateKey()
 	meta.HostFunctionKeys = map[string]string{defaultKeyName: generateKey()}
 	meta.SystemKeys = map[string]string{}
@@ -166,7 +170,7 @@ func applySiteMetaPatch(meta *driver.SiteMeta, patch driver.SiteMetaPatch) {
 	}
 
 	if patch.Kind != nil {
-		meta.Kind = *patch.Kind
+		meta.Kind = cmp.Or(*patch.Kind, defaultSiteKind)
 	}
 
 	if patch.ServerFarmID != nil {
@@ -301,7 +305,7 @@ func siteInScope(s *driver.SiteMeta, subscription, resourceGroup string) bool {
 }
 
 func siteNameTakenErr(name string) error {
-	return cerrors.Newf(cerrors.AlreadyExists, "Website with given name %s already exists.", name)
+	return cerrors.NewReasonf(cerrors.AlreadyExists, driver.ReasonConflict, "Website with given name %s already exists.", name)
 }
 
 // GetFunctionScoped returns the function only when it belongs to the given

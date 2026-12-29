@@ -164,6 +164,45 @@ func (a *API) AttachNetworkInterface(ctx context.Context, resourceGroup string, 
 		func(ctx context.Context) error { return a.Mock.AttachNetworkInterface(ctx, resourceGroup, name, vmID) })
 }
 
+func (a *API) CheckSubnetRanges(ctx context.Context, vpcID string, name string, prefixes []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetRanges(ctx, vpcID, name, prefixes)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetRanges", CanFail: true},
+		func() map[string]any { return map[string]any{"vpcID": vpcID, "name": name, "prefixes": prefixes} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetRanges(ctx, vpcID, name, prefixes) })
+}
+
+func (a *API) CheckSubnetUnused(ctx context.Context, subnetID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetUnused(ctx, subnetID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetUnused", CanFail: true},
+		func() map[string]any { return map[string]any{"subnetID": subnetID} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetUnused(ctx, subnetID) })
+}
+
+func (a *API) CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSubnetsInSpace(ctx, vnetName, space, subnets)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckSubnetsInSpace", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetName": vnetName, "space": space, "subnets": subnets} },
+		func(ctx context.Context) error { return a.Mock.CheckSubnetsInSpace(ctx, vnetName, space, subnets) })
+}
+
 func (a *API) CreateFlowLog(ctx context.Context, cfg driver.FlowLogConfig) (*driver.FlowLog, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -970,6 +1009,96 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DisassociateRouteTable", CanFail: true},
 		func() map[string]any { return map[string]any{"associationID": associationID} },
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
+}
+
+func (a *API) FindAzureNATGateway(ctx context.Context, resourceGroup string, name string) (*driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNATGateway(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureNATGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.NATGateway, error) {
+			return a.Mock.FindAzureNATGateway(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureNSG(ctx context.Context, resourceGroup string, name string) (*driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNSG(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureNSG", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.SecurityGroupInfo, error) {
+			return a.Mock.FindAzureNSG(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzurePublicIP(ctx context.Context, resourceGroup string, name string) (*driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzurePublicIP(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzurePublicIP", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.ElasticIP, error) {
+			return a.Mock.FindAzurePublicIP(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureRouteTable(ctx context.Context, resourceGroup string, name string) (*driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureRouteTable(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureRouteTable", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.RouteTable, error) {
+			return a.Mock.FindAzureRouteTable(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureSubnet(ctx context.Context, vnetID string, name string) (*driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureSubnet(ctx, vnetID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureSubnet", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetID": vnetID, "name": name} },
+		func(ctx context.Context) (*driver.SubnetInfo, error) {
+			return a.Mock.FindAzureSubnet(ctx, vnetID, name)
+		})
+}
+
+func (a *API) FindAzureVNet(ctx context.Context, resourceGroup string, name string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureVNet", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.VPCInfo, error) {
+			return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
+		})
 }
 
 func (a *API) GetAzureApplicationSecurityGroup(ctx context.Context, resourceGroup string, name string) (driver.AzureApplicationSecurityGroup, bool) {

@@ -66,11 +66,6 @@ func appendLiveBlobs(dst []blobXML, objects []storagedriver.ObjectInfo, includeM
 	for i := range objects {
 		obj := &objects[i]
 
-		blobType := obj.BlobType
-		if blobType == "" {
-			blobType = blobTypeBlockBlob
-		}
-
 		bx := blobXML{
 			Name: obj.Key,
 			Properties: blobPropsXML{
@@ -78,7 +73,7 @@ func appendLiveBlobs(dst []blobXML, objects []storagedriver.ObjectInfo, includeM
 				ETag:          fmt.Sprintf("%q", obj.ETag),
 				ContentLength: obj.Size,
 				ContentType:   obj.ContentType,
-				BlobType:      blobType,
+				BlobType:      obj.BlobType,
 				AccessTier:    obj.AccessTier,
 			},
 		}
