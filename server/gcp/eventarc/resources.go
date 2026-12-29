@@ -336,10 +336,9 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	base := "projects/" + rt.project + "/locations/" + rt.location + "/providers/"
-	all := h.resources.EventarcProviders(r.Context())
 
 	if rt.id != "" {
-		p, err := ebdriver.FindEventarcProvider(all, rt.id, base+rt.id)
+		p, err := h.resources.GetEventarcProvider(r.Context(), rt.ref())
 		if err != nil {
 			gcprest.WriteCErr(w, err)
 			return
@@ -350,6 +349,7 @@ func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
+	all := h.resources.EventarcProviders(r.Context())
 	items := make([]providerJSON, 0, len(all))
 	for i := range all {
 		items = append(items, toProviderJSON(base, &all[i]))

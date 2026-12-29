@@ -350,11 +350,7 @@ func (h *Handler) consumeArchive(ctx context.Context, archiveURL string, cfg *sd
 		return err
 	}
 
-	if err := sdrv.CheckGCPSourceArchive(archiveURL, obj.Data); err != nil {
-		return err
-	}
-
-	cfg.Code = obj.Data
+	cfg.Code, cfg.SourceArchiveURL = obj.Data, archiveURL
 	cfg.Framework = frameworkHTTP
 
 	return nil

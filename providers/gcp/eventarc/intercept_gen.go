@@ -213,6 +213,21 @@ func (a *API) GetEventHistory(ctx context.Context, eventBus string, limit int) (
 		func(ctx context.Context) ([]driver.Event, error) { return a.Mock.GetEventHistory(ctx, eventBus, limit) })
 }
 
+func (a *API) GetEventarcProvider(ctx context.Context, arg1 driver.EventarcRef) (*driver.EventarcProvider, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetEventarcProvider(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetEventarcProvider", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": arg1} },
+		func(ctx context.Context) (*driver.EventarcProvider, error) {
+			return a.Mock.GetEventarcProvider(ctx, arg1)
+		})
+}
+
 func (a *API) GetEventarcResource(ctx context.Context, arg1 driver.EventarcRef) (*driver.EventarcResource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

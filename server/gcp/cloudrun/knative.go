@@ -10,7 +10,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
-	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
 // This file routes the Cloud Run Admin API v1 (Knative style), which gcloud
@@ -99,9 +98,19 @@ func (k *knRequest) path(location string) *crPath {
 	return &crPath{project: k.project, location: location}
 }
 
-// visible reports whether a resource in location is served by this endpoint.
+// named is how a resource is named to the driver: a regional endpoint asks for
+// the one of its region, the global one for any.
+func (k *knRequest) named(kind, name string) string {
+	if k.region == "" {
+		return name
+	}
+
+	return "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + name
+}
+
+// visible reports whether a list of this endpoint shows a resource in location.
 func (k *knRequest) visible(location string) bool {
-	return driver.CheckRegion("", "", location, k.region) == nil
+	return k.region == "" || location == "" || location == k.region
 }
 
 func (h *Handler) serveKnative(w http.ResponseWriter, r *http.Request) {

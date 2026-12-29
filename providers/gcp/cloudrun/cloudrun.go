@@ -171,7 +171,7 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	defer m.mu.Unlock()
 
 	job, ok := m.jobs.Get(name)
-	if !ok {
+	if !ok || !inRegion(cfg.Name, job.Location, job.LocationDefaulted) {
 		return nil, notFound("job", name)
 	}
 
@@ -245,7 +245,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 	defer m.mu.Unlock()
 
 	job, ok := m.jobs.Get(lastSegment(name))
-	if !ok {
+	if !ok || !inRegion(name, job.Location, job.LocationDefaulted) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
@@ -286,7 +286,7 @@ func (m *Mock) DeleteJobWithOptions(
 	m.mu.Lock()
 
 	job, ok := m.jobs.Get(id)
-	if !ok {
+	if !ok || !inRegion(name, job.Location, job.LocationDefaulted) {
 		m.mu.Unlock()
 
 		return nil, notFound("job", id)

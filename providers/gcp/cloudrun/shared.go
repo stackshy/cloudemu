@@ -1,5 +1,7 @@
 package cloudrun
 
+import "strings"
+
 // The server picks one of the services that share a REST path with these
 // lookups, before the call the client made. They are no operation of the API, so
 // an interceptor neither sees them nor changes which service answers.
@@ -28,6 +30,16 @@ func (m *Mock) OwnsService(project, location, id string) bool {
 	s, ok := m.services.Get(id)
 
 	return ok && inScope(project, location, s.Project, s.Location, s.LocationDefaulted)
+}
+
+// inRegion reports whether name can be the resource stored in location. A full
+// name, projects/{p}/locations/{l}/..., names one of its own region only. A
+// resource made without a region is in any, as in inScope.
+func inRegion(name, location string, defaulted bool) bool {
+	_, rest, full := strings.Cut(name, "/locations/")
+	region, _, _ := strings.Cut(rest, "/")
+
+	return !full || defaulted || location == region
 }
 
 // inScope reports whether a resource stored under gotProject and gotLocation is

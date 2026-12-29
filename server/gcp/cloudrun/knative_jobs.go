@@ -137,16 +137,7 @@ func v1ExecEnv(v string) string {
 
 // knJob returns the named job when this regional endpoint serves it.
 func (h *Handler) knJob(r *http.Request, k *knRequest, name string) (*driver.Job, error) {
-	j, err := h.cr.GetJob(r.Context(), name)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := driver.CheckRegion("job", name, j.Location, k.region); err != nil {
-		return nil, err
-	}
-
-	return j, nil
+	return h.cr.GetJob(r.Context(), k.named(kindJobs, name))
 }
 
 func (h *Handler) knJobs(w http.ResponseWriter, r *http.Request, k *knRequest) {
@@ -224,6 +215,7 @@ func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knReques
 	cfg.ValidateOnly = knDryRun(r)
 
 	if replace {
+		cfg.Name = k.named(kindJobs, k.name)
 		cfg.Etag = body.Metadata.ResourceVersion
 	}
 
@@ -242,7 +234,8 @@ func (h *Handler) knDeleteJob(w http.ResponseWriter, r *http.Request, k *knReque
 		return
 	}
 
-	if _, err := h.cr.DeleteJobWithOptions(r.Context(), k.name, driver.DeleteOptions{ValidateOnly: knDryRun(r)}); err != nil {
+	opts := driver.DeleteOptions{ValidateOnly: knDryRun(r)}
+	if _, err := h.cr.DeleteJobWithOptions(r.Context(), k.named(kindJobs, k.name), opts); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -273,7 +266,7 @@ func (h *Handler) knRunJob(w http.ResponseWriter, r *http.Request, k *knRequest)
 		}
 	}
 
-	exec, err := h.cr.RunJobWithOptions(r.Context(), k.name, opts)
+	exec, err := h.cr.RunJobWithOptions(r.Context(), k.named(kindJobs, k.name), opts)
 	if err != nil {
 		writeErr(w, err)
 		return
