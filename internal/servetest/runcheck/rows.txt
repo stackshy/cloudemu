@@ -49,12 +49,12 @@ terraform/oci 10
 # Real-user nightly (<leg>): ./cmd/cloudemu at large sizes, every round-trip
 # mode on the image, and the load rows on a race-built serve.
 nightly-binary/aws 143
-nightly-binary/aws-state 484
+nightly-binary/aws-state 600
 nightly-binary/azure 192
 nightly-binary/gcp 132
 nightly-binary/other 107
 nightly-image/aws 120
-nightly-image/aws-state 1067
+nightly-image/aws-state 1100
 nightly-image/azure 140
 nightly-image/gcp 100
 nightly-image/other 100

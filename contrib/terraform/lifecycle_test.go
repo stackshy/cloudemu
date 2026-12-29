@@ -1666,7 +1666,7 @@ func testFuncs(t *testing.T) map[string]bool {
 const terraformMatrixJob = "name: Terraform (${{ matrix.leg }})"
 
 var (
-	matrixLeg    = regexp.MustCompile(`^\s+leg:\s*\[([^\]]*)\]\s*$`)
+	matrixLeg    = regexp.MustCompile(`^\s*leg: (?:\$\{\{ fromJSON\(needs\.changes\.outputs\.terraform_legs \|\| ')?\[([^\]]*)\]`)
 	imageFixture = regexp.MustCompile(`^\s+([a-z0-9]+)\) fixture='([A-Za-z0-9_|-]+)' ;;\s*$`)
 	topLevelJob  = regexp.MustCompile(`^  [A-Za-z0-9_-]+:\s*$`)
 )
@@ -1700,7 +1700,7 @@ func terraformMatrixLegs(t *testing.T, lines []string) []string {
 		if m := matrixLeg.FindStringSubmatch(l); m != nil {
 			var legs []string
 			for _, v := range strings.Split(m[1], ",") {
-				legs = append(legs, strings.TrimSpace(v))
+				legs = append(legs, strings.Trim(v, ` "`))
 			}
 
 			return legs

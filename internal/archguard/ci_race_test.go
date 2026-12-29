@@ -88,9 +88,14 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, checkPullRequestRace(r)...)
 	}
 
-	for _, event := range []string{"schedule", "workflow_dispatch"} {
+	if st.Env["BASE_REF"] != "${{ github.base_ref }}" {
+		out = append(out, fmt.Sprintf("the Race step must know the branch it merges into, got BASE_REF=%q", st.Env["BASE_REF"]))
+	}
+
+	// A pull request to master races the whole tree, like the night run.
+	for event, base := range map[string]string{"schedule": "", "workflow_dispatch": "", "pull_request": "master"} {
 		r := runRaceShards(t, many, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": event}, dir: dir,
-			env: map[string]string{"CLOUDEMU_SERVE": "guards"}, tools: map[string]string{"go": fakeGoList}})
+			env: map[string]string{"CLOUDEMU_SERVE": "guards", "BASE_REF": base, "BASE_SHA": ids[0]}, tools: map[string]string{"go": fakeGoList}})
 
 		raced := racedPackages(r.calls)
 		slices.Sort(raced)
