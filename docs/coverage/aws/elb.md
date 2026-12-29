@@ -42,6 +42,13 @@ CapacityReservationManager is implemented by drivers that support ELBv2
 - `DescribeCapacityReservation`
 - `ModifyCapacityReservation`
 
+### ELBTagger
+
+ELBTagger is an OPTIONAL capability, discovered by type assertion: it changes
+
+- `AddResourceTags`
+- `RemoveResourceTags`
+
 ### IPAddressTypeSetter
 
 IPAddressTypeSetter is implemented by drivers that can change the IP address

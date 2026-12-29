@@ -38,7 +38,6 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -95,50 +94,18 @@ const (
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 
-// Extras is the OCI-only surface the portable networking driver cannot
-// express: compartments, creation times, a VCN's default resources, DHCP
-// options, private IPs and OCI's replace-style updates.
-// *providers/oci/vcn.Mock satisfies it; any driver that does not is served
-// 501 for every path this handler claims.
+// Extras is everything OCI Core Networking does that the portable networking
+// driver cannot express: the optional OCI capabilities of the networking driver.
+// providers/oci/vcn implements them; a driver that does not is served 501 for
+// every path this handler claims.
 type Extras interface {
 	netdriver.OCINetwork
-
-	Scope(id string) scope.Scope
-	ChangeCompartment(ctx context.Context, id, compartmentID string) error
-	Created(id string) string
-	Defaults(vcnID string) netdriver.OCIDefaultResources
-	SetTags(id string, tags map[string]string) error
-	SetVCNDefinedTags(id string, tags map[string]map[string]string) error
-
-	VCNCIDRs(vcnID string) []string
-	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
-	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
-
-	ReplaceRoutes(ctx context.Context, routeTableID string, routes []netdriver.Route) error
-	ReplaceNetworkACLRules(ctx context.Context, aclID string, rules []netdriver.NetworkACLRule) error
-
-	CreateDHCPOptions(
-		ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
-	) (*netdriver.OCIDHCPOptions, error)
-	DeleteDHCPOptions(ctx context.Context, id string) error
-	DescribeDHCPOptions(ctx context.Context, ids []string) ([]netdriver.OCIDHCPOptions, error)
-	UpdateDHCPOptions(
-		ctx context.Context, id string, name *string, serverType string, customDNS, searchDomains []string,
-	) (*netdriver.OCIDHCPOptions, error)
-
-	CreateLocalPeeringGateway(
-		ctx context.Context, vcnID string, tags map[string]string,
-	) (*netdriver.OCILocalPeeringGateway, error)
-	DeleteLocalPeeringGateway(ctx context.Context, id string) error
-	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]netdriver.OCILocalPeeringGateway, error)
-	ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error
-
-	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*netdriver.OCIVNIC, error)
-	VNICsInNSG(ctx context.Context, nsgID string) ([]netdriver.OCIVNIC, error)
-
-	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*netdriver.OCIPrivateIP, error)
-	DeletePrivateIP(ctx context.Context, id string) error
-	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*netdriver.OCIPrivateIP, error)
+	netdriver.OCINetworkDetails
+	netdriver.OCIVCNUpdates
+	netdriver.OCIRuleReplacer
+	netdriver.OCIDHCP
+	netdriver.OCILocalPeering
+	netdriver.OCIVNICs
 }
 
 // Handler serves OCI Core Networking against a networking driver.

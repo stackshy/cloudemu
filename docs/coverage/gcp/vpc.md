@@ -161,6 +161,13 @@ GCPSubnetPatcher changes a GCP subnetwork in one step.
 
 - `PatchGCPSubnet`: PatchGCPSubnet applies a change and moves the generation up by one.
 
+### GCPSystemRoutes
+
+GCPSystemRoutes serves the routes Google Cloud makes itself: the internet route
+
+- `DeleteSystemRouteGCP`: DeleteSystemRouteGCP deletes the internet route of a network. A local route
+- `SystemRoutesGCP`
+
 ### PacketRules
 
 PacketRules is implemented by a networking provider that says which packet

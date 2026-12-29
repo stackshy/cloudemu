@@ -78,6 +78,8 @@ func defaultNetworkProfile() driver.NetworkProfile {
 	}
 }
 
+var _ driver.AKS = (*Mock)(nil)
+
 // Mock is the in-memory AKS implementation.
 type Mock struct {
 	containers.Reporter

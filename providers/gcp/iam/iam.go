@@ -177,16 +177,38 @@ func (m *Mock) DeleteUser(_ context.Context, name string) error {
 	return m.softDeleteUser(name)
 }
 
-// GetUser returns the IAM service account with the given name.
+// GetUser returns the IAM service account with the given name: its email, or
+// projects/{project}/serviceAccounts/{email}, which the project must own. The
+// project "-" is any project.
 func (m *Mock) GetUser(_ context.Context, name string) (*driver.UserInfo, error) {
-	u, ok := m.users.Get(name)
+	project, email := splitAccountName(name)
+
+	u, ok := m.users.Get(email)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "service account %q not found", name)
+		return nil, cerrors.Newf(cerrors.NotFound, "service account %q not found", email)
+	}
+
+	if project != "" && project != anyProject && u.Path != "" && u.Path != project {
+		return nil, cerrors.NewReason(cerrors.NotFound, driver.ReasonForeignAccount, "Unknown service account")
 	}
 
 	info := toUserInfo(u)
 
 	return &info, nil
+}
+
+// anyProject is the wildcard project of a service account's resource name.
+const anyProject = "-"
+
+// splitAccountName reads the project and the email from the resource name of a
+// service account. Any other name is an email.
+func splitAccountName(name string) (project, email string) {
+	project, email, ok := strings.Cut(strings.TrimPrefix(name, "projects/"), "/serviceAccounts/")
+	if !ok || !strings.HasPrefix(name, "projects/") {
+		return "", name
+	}
+
+	return project, email
 }
 
 // ListUsers returns all IAM service accounts.

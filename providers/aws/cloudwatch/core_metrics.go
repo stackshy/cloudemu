@@ -348,3 +348,27 @@ func setStat(dp *driver.MetricStatistics, stat requestedStat, value float64) {
 		dp.Average = &v
 	}
 }
+
+// ListMetrics visibility windows from API_ListMetrics. A metric that has not
+// had data for two weeks is not listed, nor found by SEARCH.
+// RecentlyActive=PT3H, its only valid value, narrows that to three hours.
+const (
+	recentlyActivePT3H = "PT3H"
+	recentlyActiveSpan = 3 * time.Hour
+	listMetricsSpan    = 14 * 24 * time.Hour
+)
+
+// ListRecentMetrics lists the metrics that had data within the window that
+// recentlyActive names.
+//
+//cloudemu:name ListMetricsActive
+func (m *Mock) ListRecentMetrics(ctx context.Context, recentlyActive string) ([]driver.MetricIdentifier, error) {
+	switch recentlyActive {
+	case "":
+		return m.ListMetricsActive(ctx, listMetricsSpan)
+	case recentlyActivePT3H:
+		return m.ListMetricsActive(ctx, recentlyActiveSpan)
+	default:
+		return nil, refuse(reasonParameterValue, "The parameter RecentlyActive must be a value in the set [PT3H].")
+	}
+}

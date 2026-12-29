@@ -196,17 +196,15 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 	// (CreateBucketConfiguration.LocationConstraint); us-east-1 is the empty
 	// constraint. It is derived from bucket state, never a stored document.
 	if sub == subLocation {
-		if !h.requireBucket(w, r, bucket) {
-			return
+		if info, ok := h.requireBucket(w, r, bucket); ok {
+			writeLocation(w, info.Region)
 		}
-
-		writeLocation(w, h.bucketRegion(r.Context(), bucket))
 
 		return
 	}
 
 	if h.rawConfig == nil {
-		if h.requireBucket(w, r, bucket) {
+		if _, ok := h.requireBucket(w, r, bucket); ok {
 			writeConfigDefault(w, sub)
 		}
 
@@ -229,28 +227,27 @@ func (h *Handler) getBucketConfig(w http.ResponseWriter, r *http.Request, bucket
 	}
 }
 
-// requireBucket answers 404 NoSuchBucket and returns false when the bucket does
-// not exist.
-func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) bool {
-	if h.bucketExists(r.Context(), bucket) {
-		return true
+// requireBucket looks up the bucket. It writes the error when it returns false.
+func (h *Handler) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) (*driver.BucketInfo, bool) {
+	info, err := h.bucketInfo(r.Context(), bucket)
+	if err != nil {
+		writeErr(w, err)
+		return nil, false
 	}
 
-	writeErr(w, cerrors.NewReason(cerrors.NotFound, "NoSuchBucket", "The specified bucket does not exist"))
-
-	return false
+	return info, true
 }
 
 // getBucketACL answers GetBucketAcl with the canned ACL.
 func (h *Handler) getBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
-	if h.requireBucket(w, r, bucket) {
+	if _, ok := h.requireBucket(w, r, bucket); ok {
 		writeCannedACL(w)
 	}
 }
 
 // putBucketACL accepts PutBucketAcl as a no-op.
 func (h *Handler) putBucketACL(w http.ResponseWriter, r *http.Request, bucket string) {
-	if h.requireBucket(w, r, bucket) {
+	if _, ok := h.requireBucket(w, r, bucket); ok {
 		w.WriteHeader(http.StatusOK)
 	}
 }

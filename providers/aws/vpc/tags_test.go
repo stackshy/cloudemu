@@ -2,10 +2,12 @@ package vpc
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -293,4 +295,35 @@ func TestAddressingTagWriteDoesNotRaceDescribe(t *testing.T) {
 	}()
 
 	wg.Wait()
+}
+
+// TestTagRestrictions tags directly, without the checks CreateTags makes for the
+// whole request.
+func TestTagRestrictions(t *testing.T) {
+	m, ctx := newTestMock(), context.Background()
+	v, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	requireNoError(t, err)
+	s, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.0.0/24"})
+	requireNoError(t, err)
+	sg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "g", Description: "g", VPCID: v.ID})
+	requireNoError(t, err)
+	eip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+	requireNoError(t, err)
+
+	full := make(map[string]string)
+	for i := range ec2tags.MaxPerResource {
+		full["k"+strconv.Itoa(i)] = "v"
+	}
+
+	for id, tag := range map[string]func(context.Context, string, map[string]string) error{
+		v.ID: m.UpdateVPCTags, s.ID: m.UpdateSubnetTags, sg.ID: m.UpdateSecurityGroupTags, eip.AllocationID: m.UpdateResourceTags,
+	} {
+		assertEqual(t, "InvalidTagKey.Malformed", errors.ReasonOf(tag(ctx, id, map[string]string{"aws:x": "v"})))
+		requireNoError(t, tag(ctx, id, full))
+		assertEqual(t, "TagLimitExceeded", errors.ReasonOf(tag(ctx, id, map[string]string{"new": "v"})))
+
+		got, err := m.ResourceTags(ctx, id)
+		requireNoError(t, err)
+		assertEqual(t, len(full), len(got))
+	}
 }

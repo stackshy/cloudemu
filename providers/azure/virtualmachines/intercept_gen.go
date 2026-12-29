@@ -1138,6 +1138,53 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.GetLaunchTemplate(ctx, name) })
 }
 
+func (a *API) GetPlatformImageOffer(ctx context.Context, publisher string, offer string) (*driver.AzureImageOffer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPlatformImageOffer(ctx, publisher, offer)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetPlatformImageOffer", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "offer": offer} },
+		func(ctx context.Context) (*driver.AzureImageOffer, error) {
+			return a.Mock.GetPlatformImageOffer(ctx, publisher, offer)
+		})
+}
+
+func (a *API) GetPlatformImageSKU(ctx context.Context, publisher string, offer string, sku string) (*driver.AzureImageSKU, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPlatformImageSKU(ctx, publisher, offer, sku)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetPlatformImageSKU", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "offer": offer, "sku": sku} },
+		func(ctx context.Context) (*driver.AzureImageSKU, error) {
+			return a.Mock.GetPlatformImageSKU(ctx, publisher, offer, sku)
+		})
+}
+
+func (a *API) GetPlatformImageVersion(ctx context.Context, publisher string, offer string, sku string, version string) (*driver.AzureImageSKU, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPlatformImageVersion(ctx, publisher, offer, sku, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetPlatformImageVersion", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"publisher": publisher, "offer": offer, "sku": sku, "version": version}
+		},
+		func(ctx context.Context) (*driver.AzureImageSKU, error) {
+			return a.Mock.GetPlatformImageVersion(ctx, publisher, offer, sku, version)
+		})
+}
+
 func (a *API) GetProximityPlacementGroup(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.AzureProximityPlacementGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1249,6 +1296,23 @@ func (a *API) ImageSource(ctx context.Context, src driver.AzureImageSource) (dri
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ImageSource", CanFail: true},
 		func() map[string]any { return map[string]any{"src": src} },
 		func(ctx context.Context) (driver.ImageConfig, error) { return a.Mock.ImageSource(ctx, src) })
+}
+
+func (a *API) LatestScaleSetUpgrade(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LatestScaleSetUpgrade(ctx, subscription, resourceGroup, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetScaleSet", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.LatestScaleSetUpgrade(ctx, subscription, resourceGroup, name)
+		})
 }
 
 func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGroup, error) {
@@ -1428,6 +1492,34 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListLaunchTemplates", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.LaunchTemplate, error) { return a.Mock.ListLaunchTemplates(ctx) })
+}
+
+func (a *API) ListPlatformImageOffers(ctx context.Context, publisher string) ([]driver.AzureImageOffer, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPlatformImageOffers(ctx, publisher)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListPlatformImageOffers", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher} },
+		func(ctx context.Context) ([]driver.AzureImageOffer, error) {
+			return a.Mock.ListPlatformImageOffers(ctx, publisher)
+		})
+}
+
+func (a *API) ListPlatformImagePublishers(ctx context.Context) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPlatformImagePublishers(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListPlatformImagePublishers", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]string, error) { return a.Mock.ListPlatformImagePublishers(ctx) })
 }
 
 func (a *API) ListProximityPlacementGroups(ctx context.Context, subscription string, resourceGroup string) ([]driver.AzureProximityPlacementGroup, error) {

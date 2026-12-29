@@ -344,6 +344,12 @@ func (m *Mock) applySinkUpdate(
 	next := cloneSink(existing)
 	now := m.opts.Clock.Now().UTC()
 
+	if u.Unmasked {
+		all := *u
+		all.SetDestination, all.SetFilter, all.SetIncludeChildren = true, true, true
+		u = &all
+	}
+
 	setIf(u.SetDestination, &next.Destination, u.Destination)
 	setIf(u.SetFilter, &next.Filter, u.Filter)
 	setIf(u.SetDescription, &next.Description, u.Description)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
@@ -29,6 +30,9 @@ const (
 // client. Real AWS uses InvalidParameterException for both bad ARNs and
 // resource-not-found.
 const errInvalidParameter = "InvalidParameterException"
+
+// errInternalService is the other error code a failed resource can have.
+const errInternalService = "InternalServiceException"
 
 // tagPageSize is the internal page size for GetTagKeys/GetTagValues, which
 // (unlike GetResources) carry no client-supplied page-size parameter.
@@ -321,13 +325,17 @@ func failedResources(errs map[string]error) map[string]map[string]string {
 }
 
 // failedResource renders a FailedResourcesMap entry without leaking internal
-// cerrors phrasing. The ErrorMessage is a stable, AWS-plausible string keyed on
-// the surfaced error code.
+// cerrors phrasing. The ErrorCode of a resource is InvalidParameterException or
+// InternalServiceException; AWS documents no other. A tag that EC2 refuses keeps
+// its message, since the ARN is fine then.
 func failedResource(arn string, err error) map[string]string {
-	code := errorTable().Resolve(err).Type
+	code, msg := errInternalService, "An internal error occurred while processing the resource"
 
-	msg := "An internal error occurred while processing the resource"
-	if code == errInvalidParameter {
+	switch {
+	case ec2tags.Refused(err):
+		code, msg = errInvalidParameter, cerrors.Message(err)
+	case errorTable().Resolve(err).Type == errInvalidParameter:
+		code = errInvalidParameter
 		msg = "The specified resource ARN is not valid or the resource was not found: " + arn
 	}
 

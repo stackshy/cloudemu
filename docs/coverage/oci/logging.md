@@ -23,6 +23,29 @@ This page lists what CloudEmu can do for Logging on OCI. In Go, it is the interf
 - `PutSubscriptionFilter`
 - `UpdateLogGroup`: UpdateLogGroup replaces the mutable fields (retention, tags) of an
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### OCILogging
+
+OCILogging is OCI Logging where the portable driver cannot express it: log groups
+
+- `CreateGroup`
+- `CreateLog`
+- `DeleteGroup`
+- `DeleteLog`
+- `GetGroup`
+- `GetLog`
+- `ListGroups`
+- `ListLogs`
+- `MoveGroup`
+- `MoveLog`
+- `PutLogs`
+- `SearchLogs`
+- `UpdateGroup`
+- `UpdateLog`
+
 ## Not in scope
 
 - AWS: `CreateExportTask` checks the destination bucket's policy the way CloudWatch Logs does before it accepts a task. The policy must allow the `logs.amazonaws.com` or `logs.<region>.amazonaws.com` service principal (or `*`) to call `s3:GetBucketAcl` on the bucket and `s3:PutObject` under the prefix, and a matching `Deny` wins. Policy conditions (`aws:SourceAccount`, `aws:SourceArn`, `s3:x-amz-acl`), `NotPrincipal`/`NotAction`/`NotResource`, the Region named in the principal, SSE-KMS key policies and cross-account buckets are not evaluated.

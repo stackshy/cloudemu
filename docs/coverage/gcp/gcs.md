@@ -51,6 +51,40 @@ BucketUsage is an optional capability: how many bytes a bucket stores, for
 
 - `StoredBytes`: StoredBytes returns the bytes the cloud bills for storage in bucket, per
 
+### GCSACLs
+
+GCSACLs is the access control lists of buckets and objects. Entries are JSON. A
+
+- `ApplyPredefinedACLGCS`
+- `DeleteACLGCS`
+- `GetACLGCS`
+- `ListACLGCS`
+- `ReplaceACLGCS`
+- `SetACLGCS`
+- `ValidatePredefinedACLGCS`
+
+### GCSBucketOwner
+
+GCSBucketOwner names the project a bucket belongs to.
+
+- `BucketProject`
+
+### GCSBucketSettings
+
+GCSBucketSettings is object retention, the default event-based hold and the
+
+- `BucketSettingsGCS`
+- `EnableObjectRetentionGCS`
+- `ObjectRetentionEnabledGCS`
+- `SetBucketDefaultHoldGCS`
+- `SetBucketExtrasGCS`
+
+### GCSComposer
+
+GCSComposer composes objects and sets the properties of the result.
+
+- `ComposeWithAttrsGCS`
+
 ### GCSExtensions
 
 GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
@@ -74,6 +108,60 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 - `SetBucketAttrsGCS`: SetBucketAttrsGCS records the bucket's location and default storage class
 - `TouchBucket`: TouchBucket bumps the bucket's metageneration and updated timestamp,
 - `UpdateObjectGCS`: UpdateObjectGCS mutates an existing object's system properties and/or
+
+### GCSHMACKeys
+
+GCSHMACKeys is the HMAC keys of the service accounts of a project. Metadata is
+
+- `CreateHMACKeyGCS`
+- `DeleteHMACKeyGCS`
+- `GetHMACKeyGCS`
+- `ListHMACKeysGCS`
+- `UpdateHMACKeyStateGCS`
+
+### GCSIAMConfig
+
+GCSIAMConfig is the uniform bucket-level access and the public access prevention
+
+- `BucketIAMConfigGCS`
+- `SetBucketIAMConfigGCS`
+
+### GCSKeyVerifier
+
+GCSKeyVerifier checks the hash of a customer-supplied key against the one of an
+
+- `VerifyCustomerKeyGCS`
+
+### GCSLifecycle
+
+GCSLifecycle keeps the lifecycle configuration of a bucket as JSON, with the
+
+- `GetLifecycleGCS`
+- `SetLifecycleGCS`
+
+### GCSRetention
+
+GCSRetention is the retention policy of a bucket.
+
+- `BucketRetentionPolicyGCS`
+- `LockBucketRetentionPolicyGCS`
+- `SetBucketRetentionPolicyGCS`
+
+### GCSRewriter
+
+GCSRewriter is objects.rewrite and objects.copy.
+
+- `RewriteObjectGCS`
+
+### GCSSoftDelete
+
+GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring
+
+- `BucketSoftDeletePolicyGCS`
+- `HeadSoftDeletedGCS`
+- `ListSoftDeletedGCS`
+- `RestoreObjectGCS`
+- `SetBucketSoftDeletePolicyGCS`
 
 ### ResumableUploads
 

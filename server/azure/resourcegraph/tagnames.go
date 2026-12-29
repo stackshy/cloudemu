@@ -134,7 +134,7 @@ func (h *ResourcesHandler) tagTally(r *http.Request, sub string) (tagTallies, er
 			continue
 		}
 
-		add(StripInternalTags(all[i].Tags))
+		add(resourcediscovery.StripInternalTags(all[i].Tags))
 	}
 
 	if h.groupTags != nil {

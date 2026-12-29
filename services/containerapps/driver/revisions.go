@@ -1,5 +1,29 @@
 package driver
 
+import (
+	"context"
+)
+
+// Revisions manages the revisions of an app.
+type Revisions interface {
+	// ListRevisions returns the revision history of a container app, each with its
+	// derived traffic weight and running state. Returns NotFound when the app does
+	// not exist.
+	ListRevisions(ctx context.Context, sub, rg, app string) ([]Revision, error)
+	// GetRevision returns one revision of a container app. Returns NotFound when the
+	// app or the revision does not exist.
+	GetRevision(ctx context.Context, sub, rg, app, rev string) (Revision, error)
+	// ActivateRevision marks a revision active. Returns NotFound when the app or the
+	// revision does not exist.
+	ActivateRevision(ctx context.Context, sub, rg, app, rev string) error
+	// DeactivateRevision marks a revision inactive. Returns NotFound when the app or
+	// the revision does not exist.
+	DeactivateRevision(ctx context.Context, sub, rg, app, rev string) error
+	// RestartRevision restarts a revision's replicas. The emulator holds no live
+	// replicas, so this is a no-op beyond validating the app and revision exist.
+	RestartRevision(ctx context.Context, sub, rg, app, rev string) error
+}
+
 // TrafficWeight is one entry of an app's ingress traffic split: it routes a
 // share of inbound requests to a named revision (or the latest revision).
 type TrafficWeight struct {

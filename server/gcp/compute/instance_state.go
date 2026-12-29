@@ -1,10 +1,7 @@
 package compute
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
-	"hash/fnv"
 	"sort"
 	"strings"
 
@@ -17,7 +14,7 @@ import (
 // These keys are stripped from the emitted labels.
 const (
 	keyDisks              = computedriver.GCPDisksTag
-	keyMetadata           = "cloudemu:gcp:metadata"
+	keyMetadata           = computedriver.GCPMetadataTag
 	keyZone               = computedriver.GCPZoneTag
 	keyDeletionProtection = computedriver.GCPDeletionProtectionTag
 	keyProject            = "cloudemu:gcp:project"
@@ -31,7 +28,7 @@ const tagValueTrue = "true"
 
 // internalTagPrefix marks tag keys that carry CloudEmu-internal GCP state
 // rather than user labels. gcpNameTag ("cloudemu:gcpName") also matches.
-const internalTagPrefix = "cloudemu:gcp"
+const internalTagPrefix = computedriver.GCPInternalTagPrefix
 
 // kvStride is the number of slice slots a flattened key/value pair occupies.
 const kvStride = 2
@@ -65,32 +62,6 @@ func decodeMetadata(tags map[string]string) []metadataItem {
 	}
 
 	return items
-}
-
-// fingerprint returns a stable GCP-style fingerprint (8 base64 bytes) derived
-// from parts. It changes when the underlying content changes, which is what
-// clients compare for optimistic concurrency on setLabels/setMetadata/setTags.
-func fingerprint(parts ...string) string {
-	h := fnv.New64a()
-	for _, p := range parts {
-		_, _ = h.Write([]byte(p))
-		_, _ = h.Write([]byte{0})
-	}
-
-	var buf [8]byte
-
-	binary.BigEndian.PutUint64(buf[:], h.Sum64())
-
-	return base64.StdEncoding.EncodeToString(buf[:])
-}
-
-// instanceFingerprint hashes everything a request can change on an instance, so
-// instances.update rejects a body read before any other modification.
-func instanceFingerprint(inst *computedriver.Instance) string {
-	return fingerprint(
-		inst.ID, inst.InstanceType, inst.State, inst.NetworkID, inst.SubnetworkID, inst.PrivateIP,
-		encodeJSON(inst.NetworkTags), encodeJSON(serviceAccounts(inst)), encodeJSON(inst.Tags),
-	)
 }
 
 // userLabels returns the user-visible labels: the tag map with all internal
@@ -131,5 +102,5 @@ func labelFingerprintFor(labels map[string]string) string {
 		parts = append(parts, k, labels[k])
 	}
 
-	return fingerprint(parts...)
+	return computedriver.GCPFingerprint(parts...)
 }

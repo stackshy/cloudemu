@@ -466,3 +466,50 @@ func createRule(ctx context.Context, lb *gcplb.Mock, name, subnet string) (strin
 
 	return info.Tags[lbdriver.GCPRuleIPAddressTag], func() error { return lb.DeleteLoadBalancer(ctx, info.ARN) }, nil
 }
+
+// An address an instance has as external IP cannot be deleted.
+func TestDeleteExternalAddressInUse(t *testing.T) {
+	ctx := t.Context()
+	opts := leaseOpts()
+	m, gce := vpc.New(opts), gcecompute.New(opts)
+	m.SetInstances(gce)
+
+	for scope, ip := range map[string]string{leaseRegion: "34.1.1.1", "global": "34.1.1.2"} {
+		err := m.InsertGCPAddress(ctx, driver.GCPAddress{
+			Project: "p1", Scope: scope, Name: "ext", Body: json.RawMessage(`{"name":"ext","address":"` + ip + `"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		insts, err := gce.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", Tags: map[string]string{
+			computedriver.GCPNameTag: "vm", computedriver.GCPZoneTag: "us-central1-a",
+			computedriver.GCPAccessConfigsTag: `[{"natIP":"` + ip + `"}]`,
+		}}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		path := "projects/p1/global/addresses/ext"
+		if scope != "global" {
+			path = "projects/p1/regions/" + scope + "/addresses/ext"
+		}
+
+		used, _ := cerrors.DetailOf[driver.GCPInUse](m.DeleteGCPAddress(ctx, "p1", scope, "ext"))
+		if used != (driver.GCPInUse{Kind: "address", Resource: path, User: "projects/p1/zones/us-central1-a/instances/vm"}) {
+			t.Errorf("%s: %+v", scope, used)
+		}
+
+		if err := gce.TerminateInstances(ctx, []string{insts[0].ID}); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := gce.RemoveInstance(ctx, insts[0].ID); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := m.DeleteGCPAddress(ctx, "p1", scope, "ext"); err != nil {
+			t.Errorf("%s: delete once it is free: %v", scope, err)
+		}
+	}
+}

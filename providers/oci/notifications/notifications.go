@@ -322,6 +322,8 @@ func (m *Mock) deleteTopic(id, ifMatch string) (*driver.TopicInfo, error) {
 
 // TopicDetails returns the OCI-only state of a topic. It is an OPTIONAL
 // capability, discovered by type assertion.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) TopicDetails(id string) (driver.OCITopicDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

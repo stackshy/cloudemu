@@ -29,6 +29,8 @@ func verifyChecksums(data []byte, wantMD5, wantCRC32C string) error {
 
 // VerifyCustomerKeyGCS checks the key hash supplied to read an object's data
 // against the one the object was written with.
+//
+//cloudemu:nointercept a check of a read; no Cloud Storage operation
 func (*Mock) VerifyCustomerKeyGCS(objectSHA256, suppliedSHA256 string) error {
 	var reason, message string
 

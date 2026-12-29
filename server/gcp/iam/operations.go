@@ -389,22 +389,26 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 	// The body is optional.
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&in)
 
-	if tomb, found := s.DeletedRole(r.Context(), roleID); found {
-		props, _ := decodeRoleProps(tomb.AssumeRolePolicyDoc)
-		if staleRoleEtag(in.Etag, project, roleID, &props) {
-			writeStaleRole(w)
-			return
-		}
-	}
-
-	dr, err := s.UndeleteRole(r.Context(), roleID)
+	dr, err := undelete(r.Context(), s, project, roleID, in.Etag)
 	if err != nil {
-		writeCErr(w, err)
+		writeRoleErr(w, err)
 		return
 	}
 
 	props, _ := decodeRoleProps(dr.AssumeRolePolicyDoc)
 	writeJSON(w, toRoleJSON(project, roleID, &props))
+}
+
+// undelete restores the role, at the revision etag was read at when there is one.
+func undelete(ctx context.Context, s iamdriver.GCPExtras, project, roleID, etag string) (*iamdriver.RoleInfo, error) {
+	tomb, found := s.DeletedRole(ctx, roleID)
+	if etag == "" || !found {
+		return s.UndeleteRole(ctx, roleID)
+	}
+
+	props, _ := decodeRoleProps(tomb.AssumeRolePolicyDoc)
+
+	return s.UndeleteRoleAt(ctx, roleID, revisionOf(etag, project, roleID, &props))
 }
 
 func writeStaleRole(w http.ResponseWriter) {

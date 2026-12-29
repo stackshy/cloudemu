@@ -1,0 +1,48 @@
+== GetManagedRuleSet, a missing set
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== GetManagedRuleSet, no name
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"\" not found","__type":"WAFNonexistentItemException"}
+== GetManagedRuleSet, another scope
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== GetManagedRuleSet, no JSON
+400 application/x-amz-json-1.0
+{"Message":"invalid JSON: unexpected EOF","__type":"SerializationException"}
+== PutManagedRuleSetVersions, a missing set
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== PutManagedRuleSetVersions, no name
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"\" not found","__type":"WAFNonexistentItemException"}
+== PutManagedRuleSetVersions, another scope
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== PutManagedRuleSetVersions, no JSON
+400 application/x-amz-json-1.0
+{"Message":"invalid JSON: unexpected EOF","__type":"SerializationException"}
+== UpdateManagedRuleSetVersionExpiryDate, a missing set
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== UpdateManagedRuleSetVersionExpiryDate, no name
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"\" not found","__type":"WAFNonexistentItemException"}
+== UpdateManagedRuleSetVersionExpiryDate, another scope
+400 application/x-amz-json-1.0
+{"Message":"managed rule set \"mine\" not found","__type":"WAFNonexistentItemException"}
+== UpdateManagedRuleSetVersionExpiryDate, no JSON
+400 application/x-amz-json-1.0
+{"Message":"invalid JSON: unexpected EOF","__type":"SerializationException"}
+== ListManagedRuleSets, a missing set
+200 application/x-amz-json-1.0
+{"ManagedRuleSets":[]}
+== ListManagedRuleSets, no name
+200 application/x-amz-json-1.0
+{"ManagedRuleSets":[]}
+== ListManagedRuleSets, another scope
+200 application/x-amz-json-1.0
+{"ManagedRuleSets":[]}
+== ListManagedRuleSets, no JSON
+400 application/x-amz-json-1.0
+{"Message":"invalid JSON: unexpected EOF","__type":"SerializationException"}

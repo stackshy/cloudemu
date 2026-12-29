@@ -2,6 +2,7 @@ package vault_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -136,6 +137,10 @@ func TestCryptoHostServesOnlyItsVault(t *testing.T) {
 		for op, body := range requests {
 			w := f.doOnHost(host, http.MethodPost, "/20180608/"+op, body)
 			assert.Equal(t, want, w.Code, "%s on %s: %s", op, host, w.Body.String())
+
+			if want == http.StatusNotFound {
+				assert.Equal(t, fmt.Sprintf("key %v not found in the vault this endpoint serves", body["keyId"]), decode(t, w)["message"])
+			}
 		}
 	}
 }

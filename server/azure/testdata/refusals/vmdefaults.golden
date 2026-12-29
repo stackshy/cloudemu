@@ -1,0 +1,46 @@
+== setup create a network
+201
+== setup create interface 1
+201
+== setup create interface 2
+201
+== setup create interface 3
+201
+== setup create interface 4
+201
+== setup create interface 5
+201
+== setup create a machine with an unnamed disk
+201
+== the disks of the group
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/m1_osdisk","name":"m1_osdisk","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"managedBy":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m1","properties":{"provisioningState":"Succeeded","diskSizeGB":40,"diskState":"Attached","creationData":{"createOption":"FromImage"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}]}
+== the unnamed disk
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/m1_osdisk","name":"m1_osdisk","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"managedBy":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m1","properties":{"provisioningState":"Succeeded","diskSizeGB":40,"diskState":"Attached","creationData":{"createOption":"FromImage"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}
+== setup create a machine with a named disk
+201
+== the named disk
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/mine","name":"mine","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"managedBy":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m2","properties":{"provisioningState":"Succeeded","diskSizeGB":40,"diskState":"Attached","creationData":{"createOption":"fromImage"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+== attach a system disk without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"osDisk createOption Attach requires managedDisk.id"}}
+== attach a data disk without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"dataDisk lun 3: createOption Attach requires managedDisk.id"}}
+== setup create a machine without a location
+201
+== the disk of the machine without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/m5_osdisk","name":"m5_osdisk","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"managedBy":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m5","properties":{"provisioningState":"Succeeded","diskSizeGB":40,"diskState":"Attached","creationData":{"createOption":"FromImage"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"be1e2061-72b7-49c9-1960-011374d48c2f"}}
+== setup power off
+202
+== setup generalize
+200
+== capture without a prefix
+200 application/json
+{"$schema":"http://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m1","parameters":{},"properties":{"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n1"}]},"osProfile":{"adminUsername":"u","computerName":"m"},"storageProfile":{"imageReference":{"offer":"UbuntuServer","publisher":"Canonical","sku":"18.04-LTS","version":"latest"},"osDisk":{"diskSizeGB":40}}},"resources":[{"apiVersion":"2023-09-01","properties":{"storageProfile":{"osDisk":{"image":{"uri":"https://cloudemu.blob.storage.azure.net/c/captured-osdisk.vhd"},"name":"captured-osdisk","osType":"Linux"}}},"type":"Microsoft.Compute/images"}]}
+== capture with a prefix
+200 application/json
+{"$schema":"http://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/m1","parameters":{},"properties":{"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n1"}]},"osProfile":{"adminUsername":"u","computerName":"m"},"storageProfile":{"imageReference":{"offer":"UbuntuServer","publisher":"Canonical","sku":"18.04-LTS","version":"latest"},"osDisk":{"diskSizeGB":40}}},"resources":[{"apiVersion":"2023-09-01","properties":{"storageProfile":{"osDisk":{"image":{"uri":"https://cloudemu.blob.storage.azure.net/c/p-osdisk.vhd"},"name":"p-osdisk","osType":"Linux"}}},"type":"Microsoft.Compute/images"}]}

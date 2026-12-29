@@ -9,24 +9,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// connectionManager is the AWS-specific EventBridge connection and API
-// destination surface, asserted against the provider (not part of the portable
-// EventBus driver).
-type connectionManager interface {
-	CreateConnection(ctx context.Context, cfg *ebdriver.ConnectionConfig) (*ebdriver.Connection, error)
-	DescribeConnection(ctx context.Context, name string) (*ebdriver.Connection, error)
-	UpdateConnection(ctx context.Context, upd *ebdriver.ConnectionUpdate) (*ebdriver.Connection, error)
-	DeauthorizeConnection(ctx context.Context, name string) (*ebdriver.Connection, error)
-	DeleteConnection(ctx context.Context, name string) (*ebdriver.Connection, error)
-	ListConnections(ctx context.Context, filter ebdriver.ConnectionFilter) ([]ebdriver.Connection, error)
-	CreateAPIDestination(ctx context.Context, cfg *ebdriver.APIDestinationConfig) (*ebdriver.APIDestination, error)
-	DescribeAPIDestination(ctx context.Context, name string) (*ebdriver.APIDestination, error)
-	UpdateAPIDestination(ctx context.Context, upd *ebdriver.APIDestinationUpdate) (*ebdriver.APIDestination, error)
-	DeleteAPIDestination(ctx context.Context, name string) error
-	ListAPIDestinations(ctx context.Context, filter ebdriver.APIDestinationFilter) ([]ebdriver.APIDestination, error)
-}
-
-type connectionOp func(mgr connectionManager, w http.ResponseWriter, r *http.Request)
+type connectionOp func(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request)
 
 // Pagination keys of the connection and API destination lists.
 var (
@@ -40,8 +23,8 @@ func connectionOps() map[string]connectionOp {
 		"CreateConnection":       createConnection,
 		"DescribeConnection":     describeConnection,
 		"UpdateConnection":       updateConnection,
-		"DeauthorizeConnection":  connectionStateOp(connectionManager.DeauthorizeConnection),
-		"DeleteConnection":       connectionStateOp(connectionManager.DeleteConnection),
+		"DeauthorizeConnection":  connectionStateOp(ebdriver.Connections.DeauthorizeConnection),
+		"DeleteConnection":       connectionStateOp(ebdriver.Connections.DeleteConnection),
 		"ListConnections":        listOp(fetchConnections, connectionListItem, connectionKey, connectionPage),
 		"CreateApiDestination":   createAPIDestination,
 		"DescribeApiDestination": describeAPIDestination,
@@ -59,7 +42,7 @@ func (h *Handler) serveConnectionOp(w http.ResponseWriter, r *http.Request, op s
 		return false
 	}
 
-	mgr, ok := h.bus.(connectionManager)
+	mgr, ok := h.bus.(ebdriver.Connections)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "connections not supported"))
 		return true
@@ -300,7 +283,7 @@ func toConnectionJSON(c *ebdriver.Connection, full bool) connectionJSON {
 	return out
 }
 
-func createConnection(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func createConnection(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req createConnectionRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -324,7 +307,7 @@ func createConnection(mgr connectionManager, w http.ResponseWriter, r *http.Requ
 	wire.WriteJSON(w, resp)
 }
 
-func describeConnection(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func describeConnection(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req connectionNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -339,7 +322,7 @@ func describeConnection(mgr connectionManager, w http.ResponseWriter, r *http.Re
 	wire.WriteJSON(w, toConnectionJSON(c, true))
 }
 
-func updateConnection(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func updateConnection(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req updateConnectionRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -363,9 +346,9 @@ func updateConnection(mgr connectionManager, w http.ResponseWriter, r *http.Requ
 // connectionStateOp builds the handler of an operation that takes a connection
 // name and answers with the connection's state (Deauthorize, Delete).
 func connectionStateOp(
-	call func(mgr connectionManager, ctx context.Context, name string) (*ebdriver.Connection, error),
+	call func(mgr ebdriver.Connections, ctx context.Context, name string) (*ebdriver.Connection, error),
 ) connectionOp {
-	return func(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+	return func(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 		var req connectionNameRequest
 		if !wire.DecodeJSON(w, r, &req) {
 			return
@@ -381,7 +364,7 @@ func connectionStateOp(
 	}
 }
 
-func fetchConnections(ctx context.Context, mgr connectionManager, req *listFilterRequest) ([]ebdriver.Connection, error) {
+func fetchConnections(ctx context.Context, mgr ebdriver.Connections, req *listFilterRequest) ([]ebdriver.Connection, error) {
 	return mgr.ListConnections(ctx, ebdriver.ConnectionFilter{NamePrefix: req.NamePrefix, State: req.ConnectionState})
 }
 

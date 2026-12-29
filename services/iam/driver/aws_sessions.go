@@ -13,3 +13,9 @@ type SessionSubjects interface {
 	// FederatedUser returns the name of a federated user.
 	FederatedUser(ctx context.Context, name string) string
 }
+
+// AssumeRoleTrust is an OPTIONAL capability, discovered by type assertion: it
+// says whether an AWS role exists and trusts the caller.
+type AssumeRoleTrust interface {
+	EvaluateAssumeRoleTrust(ctx context.Context, roleName, callerPrincipal string) (roleExists, allowed bool)
+}

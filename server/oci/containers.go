@@ -16,20 +16,14 @@ import (
 // containerChecker refuses a call that names a compartment that does not exist
 // or is being deleted, before any service looks at it.
 type containerChecker struct {
-	compartments scope.Containers  // nil accepts every compartment
-	lookup       compartmentLookup // nil when Identity has no compartments
-}
-
-// compartmentLookup is the Identity call a create or a move makes for its
-// compartment.
-type compartmentLookup interface {
-	GetCompartment(ctx context.Context, id string) (*iamdriver.OCICompartmentInfo, error)
+	compartments scope.Containers               // nil accepts every compartment
+	lookup       iamdriver.OCICompartmentReader // nil when Identity has no compartments
 }
 
 func newContainerChecker(d *Drivers) containerChecker {
 	compartments, _ := d.Identity.(scope.Containers)
 
-	lookup, _ := d.Identity.(compartmentLookup)
+	lookup, _ := d.Identity.(iamdriver.OCICompartmentReader)
 
 	return containerChecker{compartments: compartments, lookup: lookup}
 }

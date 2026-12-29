@@ -57,6 +57,8 @@ const (
 	defaultVersion = "1.0.0"
 )
 
+var _ driver.CommunicationServices = (*Mock)(nil)
+
 // Mock is the in-memory backend for communicationServices resources.
 type Mock struct {
 	containers.Reporter

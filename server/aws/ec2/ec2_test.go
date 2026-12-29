@@ -218,7 +218,11 @@ func TestInstanceCount(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got, err := instanceCount(tc.minS, tc.maxS)
+		minCount, got, err := instanceCounts(tc.minS, tc.maxS)
+		if err == nil {
+			err = (*awsec2.Mock)(nil).CheckInstanceCounts(t.Context(), minCount, got)
+		}
+
 		if tc.wantErr {
 			if err == nil {
 				t.Errorf("instanceCount(%q,%q) err = nil, want error", tc.minS, tc.maxS)

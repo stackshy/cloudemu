@@ -121,8 +121,8 @@ type describeClusterParametersResponse struct {
 const paramGroupUpdatedStatus = "Your parameter group has been updated but changes " +
 	"won't get applied until you reboot the associated clusters."
 
-func (h *Handler) clusterGroups() (clusterGroupManager, bool) {
-	m, ok := h.db.(clusterGroupManager)
+func (h *Handler) clusterGroups() (rdbdriver.RedshiftGroups, bool) {
+	m, ok := h.db.(rdbdriver.RedshiftGroups)
 
 	return m, ok
 }
