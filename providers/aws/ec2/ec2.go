@@ -1376,6 +1376,11 @@ func instanceFilterMatch(inst *instanceData, f driver.DescribeFilter, now time.T
 		return ec2filter.Match(f.Values, field), true
 	}
 
+	// DescribeInstances refuses a tag filter without a key.
+	if f.Name == "tag:" {
+		return false, false
+	}
+
 	return matchTagFilter(inst.Tags, f)
 }
 
