@@ -1144,6 +1144,8 @@ type AzureDedicatedHosts interface {
 	GetDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) (*AzureDedicatedHost, error)
 	ListDedicatedHosts(ctx context.Context, subscription, resourceGroup, group string) ([]AzureDedicatedHost, error)
 	DeleteDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
+	// RedeployDedicatedHost moves a host to another node.
+	RedeployDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
 }
 
 // AzureCapacityReservationGroup is a Microsoft.Compute/capacityReservationGroups

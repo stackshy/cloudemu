@@ -32,6 +32,24 @@ services/acm/driver.ACM.ResendValidationEmail(context.Context, string) error
 services/acm/driver.ACM.RevokeCertificate(context.Context, string, string) (string, error)
 services/acm/driver.ACM.SearchCertificates(context.Context, ListFilter) ([]Certificate, error)
 services/acm/driver.ACM.UpdateCertificateOptions(context.Context, string, string) error
+services/aks/driver.AKS.CreateOrUpdateAgentPool(context.Context, string, string, AgentPoolInput) (*AgentPool, error)
+services/aks/driver.AKS.CreateOrUpdateCluster(context.Context, ClusterInput) (*ManagedCluster, error)
+services/aks/driver.AKS.CreateOrUpdateMaintenanceConfig(context.Context, string, string, string, map[string]any) (*MaintenanceConfig, error)
+services/aks/driver.AKS.DeleteAgentPool(context.Context, string, string, string) error
+services/aks/driver.AKS.DeleteCluster(context.Context, string, string) error
+services/aks/driver.AKS.DeleteMaintenanceConfig(context.Context, string, string, string) error
+services/aks/driver.AKS.GetAgentPool(context.Context, string, string, string) (*AgentPool, error)
+services/aks/driver.AKS.GetCluster(context.Context, string, string) (*ManagedCluster, error)
+services/aks/driver.AKS.GetMaintenanceConfig(context.Context, string, string, string) (*MaintenanceConfig, error)
+services/aks/driver.AKS.ListAgentPools(context.Context, string, string) ([]AgentPool, error)
+services/aks/driver.AKS.ListClusterCredentials(context.Context, string, string, CredentialRole, string) ([]byte, error)
+services/aks/driver.AKS.ListClusters(context.Context) ([]ManagedCluster, error)
+services/aks/driver.AKS.ListClustersByResourceGroup(context.Context, string) ([]ManagedCluster, error)
+services/aks/driver.AKS.ListMaintenanceConfigs(context.Context, string, string) ([]MaintenanceConfig, error)
+services/aks/driver.AKS.RotateClusterCertificates(context.Context, string, string) error
+services/aks/driver.AKS.StartCluster(context.Context, string, string) (*ManagedCluster, error)
+services/aks/driver.AKS.StopCluster(context.Context, string, string) (*ManagedCluster, error)
+services/aks/driver.AKS.UpdateClusterTags(context.Context, string, string, map[string]string) (*ManagedCluster, error)
 services/aoss/driver.AOSS.BatchGetCollection(context.Context, []string, []string) ([]Collection, []CollectionError, error)
 services/aoss/driver.AOSS.BatchGetEffectiveLifecyclePolicy(context.Context, []string) ([]EffectiveLifecyclePolicy, []EffectiveLifecyclePolicyError, error)
 services/aoss/driver.AOSS.BatchGetLifecyclePolicy(context.Context, []LifecyclePolicyIdentifier) ([]Policy, []LifecyclePolicyError, error)
@@ -262,6 +280,31 @@ services/apigatewayv2/driver.VpcLinks.DeleteVpcLink(context.Context, string) err
 services/apigatewayv2/driver.VpcLinks.GetVpcLink(context.Context, string) (*VpcLink, error)
 services/apigatewayv2/driver.VpcLinks.GetVpcLinks(context.Context, *PageInput) ([]VpcLink, string, error)
 services/apigatewayv2/driver.VpcLinks.UpdateVpcLink(context.Context, string, *UpdateVpcLinkInput) (*VpcLink, error)
+services/apimanagement/driver.APIManagement embeds DeletedServices
+services/apimanagement/driver.APIManagement embeds ServiceChildren
+services/apimanagement/driver.APIManagement.CheckNameAvailability(context.Context, string) NameAvailability
+services/apimanagement/driver.APIManagement.CreateOrUpdateService(context.Context, string, string, string, string, *ServiceInput) (Service, bool, error)
+services/apimanagement/driver.APIManagement.DeleteServiceIfMatch(context.Context, string, string, string, string) (bool, error)
+services/apimanagement/driver.APIManagement.GetService(context.Context, string, string, string) (Service, error)
+services/apimanagement/driver.APIManagement.ListServicesByResourceGroup(context.Context, string, string) ([]Service, error)
+services/apimanagement/driver.APIManagement.ListServicesBySubscription(context.Context, string) ([]Service, error)
+services/apimanagement/driver.APIManagement.UpdateService(context.Context, string, string, string, *ServiceInput) (Service, error)
+services/apimanagement/driver.DeletedServices.GetDeletedService(context.Context, string, string, string) (DeletedService, error)
+services/apimanagement/driver.DeletedServices.ListDeletedServices(context.Context, string) ([]DeletedService, error)
+services/apimanagement/driver.DeletedServices.PurgeDeletedService(context.Context, string, string, string) (DeletedService, error)
+services/apimanagement/driver.ServiceChildren.DelegationValidationKey(context.Context, string, string, string) (string, error)
+services/apimanagement/driver.ServiceChildren.DeletePolicy(context.Context, string, string, string, string) (bool, error)
+services/apimanagement/driver.ServiceChildren.DeleteResource(context.Context, string, string, string, string, string, string) (bool, error)
+services/apimanagement/driver.ServiceChildren.GetPolicy(context.Context, string, string, string) (ChildResource, error)
+services/apimanagement/driver.ServiceChildren.GetPortalSetting(context.Context, string, string, string, string) (ChildResource, error)
+services/apimanagement/driver.ServiceChildren.GetResource(context.Context, string, string, string, string, string) (ChildResource, error)
+services/apimanagement/driver.ServiceChildren.GetTenantAccess(context.Context, string, string, string, string) (TenantAccess, error)
+services/apimanagement/driver.ServiceChildren.ListResources(context.Context, string, string, string, string) ([]ChildResource, error)
+services/apimanagement/driver.ServiceChildren.PutPolicy(context.Context, string, string, string, string, string, string) (ChildResource, bool, error)
+services/apimanagement/driver.ServiceChildren.PutPortalSetting(context.Context, string, string, string, string, json.RawMessage, string) (ChildResource, error)
+services/apimanagement/driver.ServiceChildren.PutResource(context.Context, string, string, string, string, string, json.RawMessage, string, bool) (ChildResource, bool, error)
+services/apimanagement/driver.ServiceChildren.ResourceSecrets(context.Context, string, string, string, string, string) (json.RawMessage, error)
+services/apimanagement/driver.ServiceChildren.UpdateTenantAccess(context.Context, string, string, string, string, *bool, string) (TenantAccess, error)
 services/appconfiguration/driver.ConfigurationStores.CreateOrUpdate(context.Context, string, string, string, *Input) (ConfigurationStore, bool, error)
 services/appconfiguration/driver.ConfigurationStores.Delete(context.Context, string, string, string) (bool, error)
 services/appconfiguration/driver.ConfigurationStores.Get(context.Context, string, string, string) (ConfigurationStore, error)
@@ -418,6 +461,14 @@ services/armdeployments/driver.Deployments.WhatIf(context.Context, *WhatIfInput)
 services/armdeployments/driver.History.Recorded(string, string, string) (*Deployment, bool)
 services/armdeployments/driver.Rules.DeploymentLocation(string, string, string) (string, error)
 services/armdeployments/driver.Rules.DeploymentMode(string, string) (string, error)
+services/aro/driver.ARO.CreateOrUpdateCluster(context.Context, ClusterInput) (*OpenShiftCluster, error)
+services/aro/driver.ARO.Credentials(context.Context, string, string, string) (*Credentials, error)
+services/aro/driver.ARO.DeleteCluster(context.Context, string, string, string) error
+services/aro/driver.ARO.GetCluster(context.Context, string, string, string) (*OpenShiftCluster, error)
+services/aro/driver.ARO.Kubeconfig(string, string, string) []byte
+services/aro/driver.ARO.ListClusters(context.Context, string) []OpenShiftCluster
+services/aro/driver.ARO.ListClustersByResourceGroup(context.Context, string, string) []OpenShiftCluster
+services/aro/driver.ARO.UpdateCluster(context.Context, string, string, string, ClusterUpdate) (*OpenShiftCluster, error)
 services/athena/driver.Athena embeds catalogAPI
 services/athena/driver.Athena embeds engineAPI
 services/athena/driver.Athena embeds namedQueryAPI
@@ -990,6 +1041,11 @@ services/certificatemanager/driver.CertificateManager.PatchCertificate(context.C
 services/certificatemanager/driver.CertificateManager.PatchCertificateMap(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchCertificateMapEntry(context.Context, *Config, []string) (*Resource, *Operation, error)
 services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(context.Context, *Config, []string) (*Resource, *Operation, error)
+services/chaosstudio/driver.ChaosStudio.CreateOrUpdate(context.Context, string, string, string, string, *Input) (Experiment, bool, error)
+services/chaosstudio/driver.ChaosStudio.Delete(context.Context, string, string, string) (bool, error)
+services/chaosstudio/driver.ChaosStudio.Get(context.Context, string, string, string) (Experiment, error)
+services/chaosstudio/driver.ChaosStudio.ListByResourceGroup(context.Context, string, string) ([]Experiment, error)
+services/chaosstudio/driver.ChaosStudio.ListBySubscription(context.Context, string) ([]Experiment, error)
 services/cloudasset/driver.CloudAsset.CreateFeed(context.Context, *Feed) (*Feed, error)
 services/cloudasset/driver.CloudAsset.DeleteFeed(context.Context, string) error
 services/cloudasset/driver.CloudAsset.ExportAssets(context.Context, *ExportRequest) (*ExportResult, error)
@@ -1267,6 +1323,11 @@ services/cognito/driver.Cognito embeds userPoolAPI
 services/cognito/driver.Cognito embeds userPoolClientAPI
 services/cognito/driver.Cognito embeds userPoolDomainAPI
 services/cognito/driver.KeySetProvider.SigningKeys(context.Context, string) (string, jwtsign.JWKSet, error)
+services/communication/driver.CommunicationServices.CreateOrUpdate(context.Context, string, string, string, *Input) (Communication, bool, error)
+services/communication/driver.CommunicationServices.Delete(context.Context, string, string, string) (bool, error)
+services/communication/driver.CommunicationServices.Get(context.Context, string, string, string) (Communication, error)
+services/communication/driver.CommunicationServices.ListByResourceGroup(context.Context, string, string) ([]Communication, error)
+services/communication/driver.CommunicationServices.ListBySubscription(context.Context, string) ([]Communication, error)
 services/composer/driver.Composer.CreateEnvironment(context.Context, *CreateEnvironmentConfig) (*Environment, *Operation, error)
 services/composer/driver.Composer.DeleteEnvironment(context.Context, string, string, string) (*Operation, error)
 services/composer/driver.Composer.GetEnvironment(context.Context, string, string, string) (*Environment, error)
@@ -1293,6 +1354,7 @@ services/compute/driver.AzureDedicatedHosts.ListDedicatedHostGroups(context.Cont
 services/compute/driver.AzureDedicatedHosts.ListDedicatedHosts(context.Context, string, string, string) ([]AzureDedicatedHost, error)
 services/compute/driver.AzureDedicatedHosts.PutDedicatedHost(context.Context, AzureDedicatedHost) (*AzureDedicatedHost, error)
 services/compute/driver.AzureDedicatedHosts.PutDedicatedHostGroup(context.Context, AzureDedicatedHostGroup) (*AzureDedicatedHostGroup, error)
+services/compute/driver.AzureDedicatedHosts.RedeployDedicatedHost(context.Context, string, string, string, string) error
 services/compute/driver.AzureDiskAccessor.GrantDiskAccess(context.Context, string, string, int) (string, error)
 services/compute/driver.AzureDiskAccessor.RevokeDiskAccess(context.Context, string) error
 services/compute/driver.AzureDiskDeleteOptioner.SetDiskDeleteOnTermination(context.Context, string, bool) error
@@ -1320,6 +1382,11 @@ services/compute/driver.AzureNamedStorage.FindSnapshot(context.Context, string, 
 services/compute/driver.AzureNamedStorage.ImageSource(context.Context, AzureImageSource) (ImageConfig, error)
 services/compute/driver.AzureNamedStorage.SnapshotSource(context.Context, string) (string, error)
 services/compute/driver.AzureNamedVMs.FindVM(context.Context, string, string) (*Instance, error)
+services/compute/driver.AzurePlatformImages.GetPlatformImageOffer(context.Context, string, string) (*AzureImageOffer, error)
+services/compute/driver.AzurePlatformImages.GetPlatformImageSKU(context.Context, string, string, string) (*AzureImageSKU, error)
+services/compute/driver.AzurePlatformImages.GetPlatformImageVersion(context.Context, string, string, string, string) (*AzureImageSKU, error)
+services/compute/driver.AzurePlatformImages.ListPlatformImageOffers(context.Context, string) ([]AzureImageOffer, error)
+services/compute/driver.AzurePlatformImages.ListPlatformImagePublishers(context.Context) ([]string, error)
 services/compute/driver.AzureProximityPlacementGroups.DeleteProximityPlacementGroup(context.Context, string, string, string) error
 services/compute/driver.AzureProximityPlacementGroups.GetProximityPlacementGroup(context.Context, string, string, string) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.ListProximityPlacementGroups(context.Context, string, string) ([]AzureProximityPlacementGroup, error)
@@ -1533,6 +1600,7 @@ services/compute/driver.ScaleSets.DeleteScaleSet(context.Context, string, string
 services/compute/driver.ScaleSets.DeleteScaleSetVM(context.Context, string, string, string, string) error
 services/compute/driver.ScaleSets.GetScaleSet(context.Context, string, string, string) (*ScaleSet, error)
 services/compute/driver.ScaleSets.GetScaleSetVM(context.Context, string, string, string, string) (*ScaleSetVM, error)
+services/compute/driver.ScaleSets.LatestScaleSetUpgrade(context.Context, string, string, string) error
 services/compute/driver.ScaleSets.ListScaleSetVMs(context.Context, string, string, string) ([]ScaleSetVM, error)
 services/compute/driver.ScaleSets.ListScaleSets(context.Context) ([]ScaleSet, error)
 services/compute/driver.ScaleSets.PowerScaleSet(context.Context, string, string, string, string, []string) error
@@ -1644,6 +1712,48 @@ services/configservice/driver.Config.StartResourceEvaluation(context.Context, st
 services/configservice/driver.Config.StopConfigurationRecorder(context.Context, string) error
 services/configservice/driver.Config.TagResource(context.Context, string, map[string]string) error
 services/configservice/driver.Config.UntagResource(context.Context, string, []string) error
+services/containerapps/driver.ContainerApps embeds EnvironmentChildren
+services/containerapps/driver.ContainerApps embeds Jobs
+services/containerapps/driver.ContainerApps embeds Revisions
+services/containerapps/driver.ContainerApps.CreateOrUpdateApp(context.Context, string, string, string, *AppInput) (ContainerApp, bool, error)
+services/containerapps/driver.ContainerApps.CreateOrUpdateEnvironment(context.Context, string, string, string, EnvironmentInput) (Environment, bool, error)
+services/containerapps/driver.ContainerApps.DeleteApp(context.Context, string, string, string) (bool, error)
+services/containerapps/driver.ContainerApps.DeleteEnvironment(context.Context, string, string, string) (bool, error)
+services/containerapps/driver.ContainerApps.GetApp(context.Context, string, string, string) (ContainerApp, error)
+services/containerapps/driver.ContainerApps.GetEnvironment(context.Context, string, string, string) (Environment, error)
+services/containerapps/driver.ContainerApps.ListAppSecrets(context.Context, string, string, string) ([]AppSecret, error)
+services/containerapps/driver.ContainerApps.ListAppsByResourceGroup(context.Context, string, string) ([]ContainerApp, error)
+services/containerapps/driver.ContainerApps.ListAppsBySubscription(context.Context, string) ([]ContainerApp, error)
+services/containerapps/driver.ContainerApps.ListEnvironmentsByResourceGroup(context.Context, string, string) ([]Environment, error)
+services/containerapps/driver.ContainerApps.ListEnvironmentsBySubscription(context.Context, string) ([]Environment, error)
+services/containerapps/driver.ContainerApps.UpdateApp(context.Context, string, string, string, func(ContainerApp) (*AppInput, error)) (ContainerApp, error)
+services/containerapps/driver.ContainerApps.UpdateEnvironment(context.Context, string, string, string, func(Environment) (EnvironmentInput, error)) (Environment, error)
+services/containerapps/driver.EnvironmentChildren.DeleteDaprComponent(context.Context, string, string, string, string) (bool, error)
+services/containerapps/driver.EnvironmentChildren.DeleteEnvStorage(context.Context, string, string, string, string) (bool, error)
+services/containerapps/driver.EnvironmentChildren.GetDaprComponent(context.Context, string, string, string, string) (DaprComponent, error)
+services/containerapps/driver.EnvironmentChildren.GetEnvStorage(context.Context, string, string, string, string) (EnvStorage, error)
+services/containerapps/driver.EnvironmentChildren.ListDaprComponents(context.Context, string, string, string) ([]DaprComponent, error)
+services/containerapps/driver.EnvironmentChildren.ListEnvStorages(context.Context, string, string, string) ([]EnvStorage, error)
+services/containerapps/driver.EnvironmentChildren.PutDaprComponent(context.Context, string, string, string, *DaprComponent) (DaprComponent, error)
+services/containerapps/driver.EnvironmentChildren.PutEnvStorage(context.Context, string, string, string, *EnvStorage) (EnvStorage, error)
+services/containerapps/driver.JobExecutions.GetJobExecution(context.Context, string, string, string, string) (JobExecution, error)
+services/containerapps/driver.JobExecutions.ListJobExecutions(context.Context, string, string, string) ([]JobExecution, error)
+services/containerapps/driver.JobExecutions.StartJob(context.Context, string, string, string, *JobTemplate) (JobExecution, error)
+services/containerapps/driver.JobExecutions.StopJob(context.Context, string, string, string) ([]JobExecution, error)
+services/containerapps/driver.JobExecutions.StopJobExecution(context.Context, string, string, string, string) error
+services/containerapps/driver.Jobs embeds JobExecutions
+services/containerapps/driver.Jobs.CreateOrUpdateJob(context.Context, string, string, string, *JobInput) (Job, bool, error)
+services/containerapps/driver.Jobs.DeleteJob(context.Context, string, string, string) (bool, error)
+services/containerapps/driver.Jobs.GetJob(context.Context, string, string, string) (Job, error)
+services/containerapps/driver.Jobs.ListJobSecrets(context.Context, string, string, string) ([]AppSecret, error)
+services/containerapps/driver.Jobs.ListJobsByResourceGroup(context.Context, string, string) ([]Job, error)
+services/containerapps/driver.Jobs.ListJobsBySubscription(context.Context, string) ([]Job, error)
+services/containerapps/driver.Jobs.UpdateJob(context.Context, string, string, string, func(Job) (*JobInput, error)) (Job, error)
+services/containerapps/driver.Revisions.ActivateRevision(context.Context, string, string, string, string) error
+services/containerapps/driver.Revisions.DeactivateRevision(context.Context, string, string, string, string) error
+services/containerapps/driver.Revisions.GetRevision(context.Context, string, string, string, string) (Revision, error)
+services/containerapps/driver.Revisions.ListRevisions(context.Context, string, string, string) ([]Revision, error)
+services/containerapps/driver.Revisions.RestartRevision(context.Context, string, string, string, string) error
 services/containerinstances/driver.ContainerInstances.ContainerLogs(context.Context, string, string, string, string, int) (string, error)
 services/containerinstances/driver.ContainerInstances.CreateContainerGroup(context.Context, ContainerGroupConfig) (*ContainerGroup, error)
 services/containerinstances/driver.ContainerInstances.DeleteContainerGroup(context.Context, string, string, string) error
@@ -2149,6 +2259,7 @@ services/digitaltwins/driver.DigitalTwins.ListBySubscription(context.Context, st
 services/dns/driver.AzureZones.CheckRecordSetDelete(string, string) error
 services/dns/driver.AzureZones.DeleteRecordAtomic(context.Context, string, string, string, string) error
 services/dns/driver.AzureZones.FindZone(context.Context, scope.Scope, string) (*ZoneInfo, error)
+services/dns/driver.AzureZones.UpsertRecordAtomic(context.Context, RecordConfig, string, string) (*RecordInfo, bool, error)
 services/dns/driver.DNS.CreateHealthCheck(context.Context, HealthCheckConfig) (*HealthCheckInfo, error)
 services/dns/driver.DNS.CreateRecord(context.Context, RecordConfig) (*RecordInfo, error)
 services/dns/driver.DNS.CreateZone(context.Context, ZoneConfig) (*ZoneInfo, error)
@@ -3815,13 +3926,23 @@ services/networkfirewall/driver.VPCEndpointAssociations.DeleteVpcEndpointAssocia
 services/networkfirewall/driver.VPCEndpointAssociations.DescribeVpcEndpointAssociation(context.Context, string) (*VPCEndpointAssociation, error)
 services/networkfirewall/driver.VPCEndpointAssociations.ListVpcEndpointAssociations(context.Context, string, ListOptions) ([]VPCEndpointAssociation, string, error)
 services/networking/driver.AzureApplicationSecurityGroups.DeleteAzureApplicationSecurityGroup(context.Context, string, string) bool
+services/networking/driver.AzureApplicationSecurityGroups.FindAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, error)
 services/networking/driver.AzureApplicationSecurityGroups.GetAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, bool)
 services/networking/driver.AzureApplicationSecurityGroups.ListAzureApplicationSecurityGroups(context.Context, string) []AzureApplicationSecurityGroup
 services/networking/driver.AzureApplicationSecurityGroups.PutAzureApplicationSecurityGroup(context.Context, AzureApplicationSecurityGroup) AzureApplicationSecurityGroup
 services/networking/driver.AzureEffectiveRoutes.ListAzureEffectiveRoutes(context.Context, string, string) ([]AzureEffectiveRoute, error)
+services/networking/driver.AzureIPAvailabilities.CheckAzureIPAddress(context.Context, string, string) (AzureIPAvailability, error)
+services/networking/driver.AzureNetworkChildLookup.FindAzureDefaultNSGRule(context.Context, string, string) (*AzureNSGRule, error)
+services/networking/driver.AzureNetworkChildLookup.FindAzureNICIPConfig(context.Context, string, string, string) (*AzureNIC, error)
+services/networking/driver.AzureNetworkChildLookup.FindAzureNSGRule(context.Context, string, string) (*AzureNSGRule, error)
+services/networking/driver.AzureNetworkChildLookup.FindAzureRoute(context.Context, string, string) (*AzureRoute, error)
+services/networking/driver.AzureNetworkChildLookup.FindAzureVNetPeering(context.Context, string, string) (*AzureVNetPeering, error)
 services/networking/driver.AzureNetworkGateways.DeleteAzureLocalNetworkGateway(context.Context, string, string) bool
 services/networking/driver.AzureNetworkGateways.DeleteAzureVirtualNetworkGateway(context.Context, string, string) bool
 services/networking/driver.AzureNetworkGateways.DeleteAzureVirtualNetworkGatewayConnection(context.Context, string, string) bool
+services/networking/driver.AzureNetworkGateways.FindAzureLocalNetworkGateway(context.Context, string, string) (AzureLocalNetworkGateway, error)
+services/networking/driver.AzureNetworkGateways.FindAzureVirtualNetworkGateway(context.Context, string, string) (AzureVirtualNetworkGateway, error)
+services/networking/driver.AzureNetworkGateways.FindAzureVirtualNetworkGatewayConnection(context.Context, string, string) (AzureVirtualNetworkGatewayConnection, error)
 services/networking/driver.AzureNetworkGateways.GetAzureLocalNetworkGateway(context.Context, string, string) (AzureLocalNetworkGateway, bool)
 services/networking/driver.AzureNetworkGateways.GetAzureVirtualNetworkGateway(context.Context, string, string) (AzureVirtualNetworkGateway, bool)
 services/networking/driver.AzureNetworkGateways.GetAzureVirtualNetworkGatewayConnection(context.Context, string, string) (AzureVirtualNetworkGatewayConnection, bool)
@@ -3877,6 +3998,8 @@ services/networking/driver.AzurePrivateDNSZoneGroups.ListAzurePrivateDNSZoneGrou
 services/networking/driver.AzurePrivateDNSZoneGroups.PutAzurePrivateDNSZoneGroup(context.Context, string, string, AzurePrivateDNSZoneGroup) (AzurePrivateDNSZoneGroup, bool, error)
 services/networking/driver.AzurePrivateLink.DeleteAzurePrivateEndpoint(context.Context, string, string) bool
 services/networking/driver.AzurePrivateLink.DeleteAzurePrivateLinkService(context.Context, string, string) bool
+services/networking/driver.AzurePrivateLink.FindAzurePrivateEndpoint(context.Context, string, string) (AzurePrivateEndpoint, error)
+services/networking/driver.AzurePrivateLink.FindAzurePrivateLinkService(context.Context, string, string) (AzurePrivateLinkService, error)
 services/networking/driver.AzurePrivateLink.GetAzurePrivateEndpoint(context.Context, string, string) (AzurePrivateEndpoint, bool)
 services/networking/driver.AzurePrivateLink.GetAzurePrivateLinkService(context.Context, string, string) (AzurePrivateLinkService, bool)
 services/networking/driver.AzurePrivateLink.ListAzurePrivateEndpoints(context.Context, string) []AzurePrivateEndpoint
@@ -3884,6 +4007,7 @@ services/networking/driver.AzurePrivateLink.ListAzurePrivateLinkServices(context
 services/networking/driver.AzurePrivateLink.PutAzurePrivateEndpoint(context.Context, AzurePrivateEndpoint) AzurePrivateEndpoint
 services/networking/driver.AzurePrivateLink.PutAzurePrivateLinkService(context.Context, AzurePrivateLinkService) AzurePrivateLinkService
 services/networking/driver.AzurePublicIPPrefixes.DeleteAzurePublicIPPrefix(context.Context, string, string) bool
+services/networking/driver.AzurePublicIPPrefixes.FindAzurePublicIPPrefix(context.Context, string, string) (AzurePublicIPPrefix, error)
 services/networking/driver.AzurePublicIPPrefixes.GetAzurePublicIPPrefix(context.Context, string, string) (AzurePublicIPPrefix, bool)
 services/networking/driver.AzurePublicIPPrefixes.ListAzurePublicIPPrefixes(context.Context, string) []AzurePublicIPPrefix
 services/networking/driver.AzurePublicIPPrefixes.PutAzurePublicIPPrefix(context.Context, AzurePublicIPPrefix) AzurePublicIPPrefix
@@ -5321,6 +5445,9 @@ services/storage/driver.AccountEncryptionConfig.SetAccountEncryption(string, Acc
 services/storage/driver.AccountServiceSettings.AccountSetting(context.Context, string, string) (AccountSetting, bool, error)
 services/storage/driver.AccountServiceSettings.DeleteAccountSetting(context.Context, string, string) (bool, error)
 services/storage/driver.AccountServiceSettings.SetAccountSetting(context.Context, string, string, []byte) (AccountSetting, error)
+services/storage/driver.AzureAccountAttributes embeds BucketAttributes
+services/storage/driver.AzureAccountAttributes.SetBucketAttributes(string, AccountAttributes)
+services/storage/driver.AzureAccountAttributes.UpdateBucketAttributes(context.Context, string, func(AccountAttributes) AccountAttributes) (AccountAttributes, error)
 services/storage/driver.AzureAppendConditions.AppendBlockWithConditions(context.Context, string, string, []byte, AppendBlockConditions) (int64, int, *ObjectInfo, error)
 services/storage/driver.AzureBlobExtensions.AcquireLease(context.Context, string, string, int32, string) (*BlobLeaseResult, error)
 services/storage/driver.AzureBlobExtensions.AppendBlock(context.Context, string, string, []byte) (int64, int, *ObjectInfo, error)

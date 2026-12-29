@@ -5,6 +5,7 @@
 package driver
 
 import (
+	"context"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -16,6 +17,74 @@ const (
 	// resourceManagedClstr is the ARM cluster resource type segment.
 	resourceManagedClstr = "managedClusters"
 )
+
+// AKS manages the managed clusters, their agent pools and their maintenance
+// configurations.
+//
+//cloudemu:primary
+type AKS interface {
+	// CreateOrUpdateCluster creates a new managed cluster or updates an existing
+	// one. The semantics mirror Azure ARM PUT: full replace, idempotent on no-op.
+	CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*ManagedCluster, error)
+	// GetCluster returns a managed cluster by name within a resource group.
+	GetCluster(ctx context.Context, rg, name string) (*ManagedCluster, error)
+	// UpdateClusterTags replaces the tags on a managed cluster (PATCH semantics).
+	UpdateClusterTags(ctx context.Context, rg, name string, tags map[string]string) (*ManagedCluster, error)
+	// DeleteCluster removes a managed cluster and all its sub-resources.
+	DeleteCluster(ctx context.Context, rg, name string) error
+	// ListClustersByResourceGroup returns all clusters in a resource group,
+	// sorted by name for a stable listing order (see sortClustersByName).
+	ListClustersByResourceGroup(ctx context.Context, rg string) ([]ManagedCluster, error)
+	// ListClusters returns all managed clusters across all resource groups,
+	// sorted by resource group then name for a stable listing order (see
+	// sortClustersByName).
+	ListClusters(ctx context.Context) ([]ManagedCluster, error)
+	// RotateClusterCertificates is a stub that simply marks the cluster updated.
+	// Real Azure rotates control-plane certs asynchronously; the mock surface is
+	// sufficient for the SDK round-trip.
+	RotateClusterCertificates(ctx context.Context, rg, name string) error
+	// StartCluster starts a stopped managed cluster
+	// (Microsoft.ContainerService/.../start), restoring the control plane and
+	// every agent pool's VMs to Running. Idempotent: starting an already-running
+	// cluster succeeds and leaves it unchanged.
+	StartCluster(ctx context.Context, rg, name string) (*ManagedCluster, error)
+	// StopCluster stops a managed cluster (Microsoft.ContainerService/.../stop),
+	// deallocating the control plane and every agent pool's VMs while preserving
+	// cluster and workload state: real AKS does not bill a stopped cluster.
+	// Idempotent: stopping an already-stopped cluster succeeds and leaves it
+	// unchanged.
+	StopCluster(ctx context.Context, rg, name string) (*ManagedCluster, error)
+	// CreateOrUpdateAgentPool creates or replaces an agent pool on a cluster.
+	CreateOrUpdateAgentPool(ctx context.Context, rg, cluster string, in AgentPoolInput) (*AgentPool, error)
+	// GetAgentPool returns an agent pool by name.
+	GetAgentPool(ctx context.Context, rg, cluster, pool string) (*AgentPool, error)
+	// DeleteAgentPool removes an agent pool. Deleting the last System-mode pool
+	// on a cluster is rejected: real AKS requires every cluster to retain at
+	// least one System pool so the control plane always has somewhere to
+	// schedule its own components.
+	DeleteAgentPool(ctx context.Context, rg, cluster, pool string) error
+	// ListAgentPools returns all pools attached to a cluster, sorted by name for
+	// a stable listing order. toARMCluster calls this on every cluster GET/List
+	// to render properties.agentPoolProfiles, so an unstable order here would
+	// also make the cluster's inline pool list reorder between reads.
+	ListAgentPools(ctx context.Context, rg, cluster string) ([]AgentPool, error)
+	// CreateOrUpdateMaintenanceConfig creates or replaces a maintenance config.
+	CreateOrUpdateMaintenanceConfig(
+		ctx context.Context, rg, cluster, name string, props map[string]any,
+	) (*MaintenanceConfig, error)
+	// GetMaintenanceConfig returns a maintenance config by name.
+	GetMaintenanceConfig(ctx context.Context, rg, cluster, name string) (*MaintenanceConfig, error)
+	// DeleteMaintenanceConfig removes a maintenance config.
+	DeleteMaintenanceConfig(ctx context.Context, rg, cluster, name string) error
+	// ListMaintenanceConfigs returns all maintenance configs on a cluster.
+	ListMaintenanceConfigs(ctx context.Context, rg, cluster string) ([]MaintenanceConfig, error)
+	// ListClusterCredentials returns the kubeconfig of role for a cluster. format
+	// picks how the user kubeconfig of a cluster with Microsoft Entra integration
+	// signs in: with kubelogin, or for CredentialFormatAzure with the old auth
+	// provider. It means nothing for other clusters. The other two roles have a
+	// static credential, which a cluster without local accounts does not hand out.
+	ListClusterCredentials(ctx context.Context, rg, name string, role CredentialRole, format string) ([]byte, error)
+}
 
 // ManagedCluster is the in-memory representation of an AKS cluster.
 type ManagedCluster struct {

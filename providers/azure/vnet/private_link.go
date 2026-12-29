@@ -62,6 +62,15 @@ func (m *Mock) GetAzurePrivateEndpoint(
 	return clonePrivateEndpoint(pe), true
 }
 
+// FindAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name) or NotFound.
+func (m *Mock) FindAzurePrivateEndpoint(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzurePrivateEndpoint, error) {
+	v, ok := m.GetAzurePrivateEndpoint(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "private endpoint", name)
+}
+
 // DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS zone
 // groups wrote, reporting whether it existed.
 //
@@ -126,6 +135,15 @@ func (m *Mock) GetAzurePrivateLinkService(
 	}
 
 	return clonePrivateLinkService(pls), true
+}
+
+// FindAzurePrivateLinkService returns the service identified by (resourceGroup, name) or NotFound.
+func (m *Mock) FindAzurePrivateLinkService(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzurePrivateLinkService, error) {
+	v, ok := m.GetAzurePrivateLinkService(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "private link service", name)
 }
 
 // DeleteAzurePrivateLinkService removes the service, reporting whether it existed.

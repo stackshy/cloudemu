@@ -10,7 +10,6 @@
 package chaosstudio
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -26,25 +25,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal experiment backend the handler needs.
-// *chaosstudio.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *driver.Input,
-	) (driver.Experiment, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.Experiment, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Experiment, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.Experiment, error)
-}
-
 // Handler serves Microsoft.Chaos/experiments ARM requests.
 type Handler struct {
-	store Store
+	store driver.ChaosStudio
 }
 
 // New returns an experiment handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ChaosStudio) *Handler {
 	return &Handler{store: store}
 }
 

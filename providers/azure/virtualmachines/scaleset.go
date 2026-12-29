@@ -463,6 +463,16 @@ func (m *Mock) GetScaleSet(_ context.Context, subscription, resourceGroup, name 
 	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %s not found", name)
 }
 
+// LatestScaleSetUpgrade implements driver.ScaleSets.
+func (m *Mock) LatestScaleSetUpgrade(ctx context.Context, subscription, resourceGroup, name string) error {
+	if _, err := m.GetScaleSet(ctx, subscription, resourceGroup, name); err != nil {
+		return err
+	}
+
+	return cerrors.NewReasonf(cerrors.NotFound, driver.AzureReasonNotFound,
+		"no rolling upgrade has been run for virtualMachineScaleSet %s", name)
+}
+
 // fillScaleSetDefaults gives restored scale sets the values that a create fills
 // in now and older states can miss.
 func (m *Mock) fillScaleSetDefaults() {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -330,4 +331,22 @@ func TestCreateVolumeCarriesPerformanceFields(t *testing.T) {
 	assert.Equal(t, 5000, vol.IOPS)
 	assert.Equal(t, 200, vol.Throughput)
 	assert.Equal(t, "P15", vol.Tier)
+}
+
+func TestLatestScaleSetUpgrade(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	err := m.LatestScaleSetUpgrade(ctx, "s", "rg", "ghost")
+	assert.True(t, cerrors.IsNotFound(err))
+	assert.Empty(t, cerrors.ReasonOf(err))
+	assert.Equal(t, "virtualMachineScaleSet ghost not found", cerrors.Message(err))
+
+	_, err = m.CreateScaleSet(ctx, driver.ScaleSet{Name: "set", Subscription: "s", ResourceGroup: "rg"})
+	require.NoError(t, err)
+
+	err = m.LatestScaleSetUpgrade(ctx, "s", "rg", "set")
+	assert.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, driver.AzureReasonNotFound, cerrors.ReasonOf(err))
+	assert.Equal(t, "no rolling upgrade has been run for virtualMachineScaleSet set", cerrors.Message(err))
 }

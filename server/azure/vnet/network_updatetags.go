@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -88,13 +89,12 @@ func patchAnchored[T any](w http.ResponseWriter, r *http.Request, h *Handler, ki
 }
 
 // patchKeyed applies an UpdateTags body to a resource keyed by resource group
-// and name. get reads it, reporting false when it is absent, and notFound
-// writes its 404. It returns the resource as it stands after the PATCH. On
-// failure it has written the error.
+// and name, which get reads. It returns the resource as it stands after the
+// PATCH. On failure it has written the error.
 //
 //nolint:gocritic // rp is a request-scoped value
 func patchKeyed[T any](w http.ResponseWriter, r *http.Request, h *Handler, rp azurearm.ResourcePath, kind string,
-	get func() (T, bool), notFound func(),
+	get func() (T, error),
 ) (T, bool) {
 	var req armTagsObject
 
@@ -103,9 +103,9 @@ func patchKeyed[T any](w http.ResponseWriter, r *http.Request, h *Handler, rp az
 		return zero, false
 	}
 
-	got, ok := get()
-	if !ok {
-		notFound()
+	got, err := get()
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return got, false
 	}
 
@@ -119,21 +119,18 @@ func patchKeyed[T any](w http.ResponseWriter, r *http.Request, h *Handler, rp az
 		return got, false
 	}
 
-	if err := svc.ReplaceTags(r.Context(), kind, rp.ResourceGroup+"/"+rp.ResourceName, req.Tags); err != nil {
-		if cerrors.IsNotFound(err) {
-			notFound()
-		} else {
-			azurearm.WriteCErr(w, err)
-		}
+	replaceErr := svc.ReplaceTags(r.Context(), kind, rp.ResourceGroup+"/"+rp.ResourceName, req.Tags)
+	if replaceErr == nil || cerrors.IsNotFound(replaceErr) {
+		// A resource deleted since the first read answers as absent.
+		got, err = get()
+	}
 
+	if err = cmp.Or(err, replaceErr); err != nil {
+		azurearm.WriteCErr(w, err)
 		return got, false
 	}
 
-	if got, ok = get(); !ok {
-		notFound()
-	}
-
-	return got, ok
+	return got, true
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; the UpdateTags handlers share one shape over distinct types

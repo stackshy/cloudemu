@@ -138,70 +138,79 @@
   },
   {
     "service": "aks",
-    "interface": "provider-native",
+    "interface": "AKS",
     "operations": [
       {
-        "name": "CreateOrUpdateAgentPool"
+        "name": "CreateOrUpdateAgentPool",
+        "doc": "CreateOrUpdateAgentPool creates or replaces an agent pool on a cluster."
       },
       {
-        "name": "CreateOrUpdateCluster"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster creates a new managed cluster or updates an existing"
       },
       {
-        "name": "CreateOrUpdateMaintenanceConfig"
+        "name": "CreateOrUpdateMaintenanceConfig",
+        "doc": "CreateOrUpdateMaintenanceConfig creates or replaces a maintenance config."
       },
       {
-        "name": "DeleteAgentPool"
+        "name": "DeleteAgentPool",
+        "doc": "DeleteAgentPool removes an agent pool. Deleting the last System-mode pool"
       },
       {
-        "name": "DeleteCluster"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster removes a managed cluster and all its sub-resources."
       },
       {
-        "name": "DeleteMaintenanceConfig"
+        "name": "DeleteMaintenanceConfig",
+        "doc": "DeleteMaintenanceConfig removes a maintenance config."
       },
       {
-        "name": "GetAgentPool"
+        "name": "GetAgentPool",
+        "doc": "GetAgentPool returns an agent pool by name."
       },
       {
-        "name": "GetCluster"
+        "name": "GetCluster",
+        "doc": "GetCluster returns a managed cluster by name within a resource group."
       },
       {
-        "name": "GetMaintenanceConfig"
+        "name": "GetMaintenanceConfig",
+        "doc": "GetMaintenanceConfig returns a maintenance config by name."
       },
       {
-        "name": "Holds"
+        "name": "ListAgentPools",
+        "doc": "ListAgentPools returns all pools attached to a cluster, sorted by name for"
       },
       {
-        "name": "Kubeconfig"
+        "name": "ListClusterCredentials",
+        "doc": "ListClusterCredentials returns the kubeconfig of role for a cluster. format"
       },
       {
-        "name": "ListAgentPools"
+        "name": "ListClusters",
+        "doc": "ListClusters returns all managed clusters across all resource groups,"
       },
       {
-        "name": "ListClusterCredentials"
+        "name": "ListClustersByResourceGroup",
+        "doc": "ListClustersByResourceGroup returns all clusters in a resource group,"
       },
       {
-        "name": "ListClusters"
+        "name": "ListMaintenanceConfigs",
+        "doc": "ListMaintenanceConfigs returns all maintenance configs on a cluster."
       },
       {
-        "name": "ListClustersByResourceGroup"
+        "name": "RotateClusterCertificates",
+        "doc": "RotateClusterCertificates is a stub that simply marks the cluster updated."
       },
       {
-        "name": "ListMaintenanceConfigs"
+        "name": "StartCluster",
+        "doc": "StartCluster starts a stopped managed cluster"
       },
       {
-        "name": "Purge"
+        "name": "StopCluster",
+        "doc": "StopCluster stops a managed cluster (Microsoft.ContainerService/.../stop),"
       },
       {
-        "name": "RotateClusterCertificates"
-      },
-      {
-        "name": "StartCluster"
-      },
-      {
-        "name": "StopCluster"
-      },
-      {
-        "name": "UpdateClusterTags"
+        "name": "UpdateClusterTags",
+        "doc": "UpdateClusterTags replaces the tags on a managed cluster (PATCH semantics)."
       }
     ],
     "providers": {
@@ -1074,106 +1083,177 @@
   },
   {
     "service": "apimanagement",
-    "interface": "provider-native",
+    "interface": "APIManagement",
     "operations": [
       {
-        "name": "CheckNameAvailability"
+        "name": "CheckNameAvailability",
+        "doc": "CheckNameAvailability reports whether name can be used for a new service. The"
       },
       {
-        "name": "CreateOrUpdateService"
+        "name": "CreateOrUpdateService",
+        "doc": "CreateOrUpdateService creates a new service or replaces an existing one (ARM"
       },
       {
-        "name": "DelegationValidationKey"
+        "name": "DelegationValidationKey",
+        "doc": "DelegationValidationKey returns the delegation settings' validation key (the"
       },
       {
-        "name": "DeleteAPI"
+        "name": "DeletePolicy",
+        "doc": "DeletePolicy removes the service-level policy, reporting whether one was set."
       },
       {
-        "name": "DeletePolicy"
+        "name": "DeleteResource",
+        "doc": "DeleteResource removes one member of a collection (and anything nested under"
       },
       {
-        "name": "DeleteProduct"
+        "name": "DeleteServiceIfMatch",
+        "doc": "DeleteServiceIfMatch soft-deletes the service, as Azure does for every delete"
       },
       {
-        "name": "DeleteResource"
+        "name": "GetDeletedService",
+        "doc": "GetDeletedService returns the soft-deleted service name in sub/location, or a"
       },
       {
-        "name": "DeleteService"
+        "name": "GetPolicy",
+        "doc": "GetPolicy returns the service-level (global) policy, or NotFound when none is"
       },
       {
-        "name": "DeleteServiceIfMatch"
+        "name": "GetPortalSetting",
+        "doc": "GetPortalSetting returns a developer portal setting (signin, signup or"
       },
       {
-        "name": "DiscoverServices"
+        "name": "GetResource",
+        "doc": "GetResource returns one member of a collection, secrets masked."
       },
       {
-        "name": "GetAPI"
+        "name": "GetService",
+        "doc": "GetService returns the service, or a NotFound error."
       },
       {
-        "name": "GetDeletedService"
+        "name": "GetTenantAccess",
+        "doc": "GetTenantAccess returns a tenant access entity (access or gitAccess),"
       },
       {
-        "name": "GetPolicy"
+        "name": "ListDeletedServices",
+        "doc": "ListDeletedServices returns every soft-deleted service in the subscription,"
       },
       {
-        "name": "GetPortalSetting"
+        "name": "ListResources",
+        "doc": "ListResources returns a collection sorted by name, secrets masked."
       },
       {
-        "name": "GetProduct"
+        "name": "ListServicesByResourceGroup",
+        "doc": "ListServicesByResourceGroup returns every service in the group, sorted by"
       },
       {
-        "name": "GetResource"
+        "name": "ListServicesBySubscription",
+        "doc": "ListServicesBySubscription returns every service in the subscription, sorted"
       },
       {
-        "name": "GetService"
+        "name": "PurgeDeletedService",
+        "doc": "PurgeDeletedService permanently removes a soft-deleted service, freeing its"
       },
       {
-        "name": "GetTenantAccess"
+        "name": "PutPolicy",
+        "doc": "PutPolicy sets the service-level policy from an inline XML document (format"
       },
       {
-        "name": "Holds"
+        "name": "PutPortalSetting",
+        "doc": "PutPortalSetting replaces a developer portal setting's properties block."
       },
       {
-        "name": "ListAPIs"
+        "name": "PutResource",
+        "doc": "PutResource creates or updates one child resource of a service collection"
       },
       {
-        "name": "ListDeletedServices"
+        "name": "ResourceSecrets",
+        "doc": "ResourceSecrets returns the unmasked properties of a named value or a"
       },
       {
-        "name": "ListProducts"
+        "name": "UpdateService",
+        "doc": "UpdateService applies an ARM PATCH: tags and zones are replaced wholesale"
       },
       {
-        "name": "ListResources"
+        "name": "UpdateTenantAccess",
+        "doc": "UpdateTenantAccess enables or disables a tenant access entity."
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DeletedServices",
+        "doc": "DeletedServices manages the soft-deleted services.",
+        "operations": [
+          {
+            "name": "GetDeletedService",
+            "doc": "GetDeletedService returns the soft-deleted service name in sub/location, or a"
+          },
+          {
+            "name": "ListDeletedServices",
+            "doc": "ListDeletedServices returns every soft-deleted service in the subscription,"
+          },
+          {
+            "name": "PurgeDeletedService",
+            "doc": "PurgeDeletedService permanently removes a soft-deleted service, freeing its"
+          }
+        ]
       },
       {
-        "name": "ListServicesByResourceGroup"
-      },
-      {
-        "name": "ListServicesBySubscription"
-      },
-      {
-        "name": "Purge"
-      },
-      {
-        "name": "PurgeDeletedService"
-      },
-      {
-        "name": "PutPolicy"
-      },
-      {
-        "name": "PutPortalSetting"
-      },
-      {
-        "name": "PutResource"
-      },
-      {
-        "name": "ResourceSecrets"
-      },
-      {
-        "name": "UpdateService"
-      },
-      {
-        "name": "UpdateTenantAccess"
+        "name": "ServiceChildren",
+        "doc": "ServiceChildren manages what belongs to one service: its child resources,",
+        "operations": [
+          {
+            "name": "DelegationValidationKey",
+            "doc": "DelegationValidationKey returns the delegation settings' validation key (the"
+          },
+          {
+            "name": "DeletePolicy",
+            "doc": "DeletePolicy removes the service-level policy, reporting whether one was set."
+          },
+          {
+            "name": "DeleteResource",
+            "doc": "DeleteResource removes one member of a collection (and anything nested under"
+          },
+          {
+            "name": "GetPolicy",
+            "doc": "GetPolicy returns the service-level (global) policy, or NotFound when none is"
+          },
+          {
+            "name": "GetPortalSetting",
+            "doc": "GetPortalSetting returns a developer portal setting (signin, signup or"
+          },
+          {
+            "name": "GetResource",
+            "doc": "GetResource returns one member of a collection, secrets masked."
+          },
+          {
+            "name": "GetTenantAccess",
+            "doc": "GetTenantAccess returns a tenant access entity (access or gitAccess),"
+          },
+          {
+            "name": "ListResources",
+            "doc": "ListResources returns a collection sorted by name, secrets masked."
+          },
+          {
+            "name": "PutPolicy",
+            "doc": "PutPolicy sets the service-level policy from an inline XML document (format"
+          },
+          {
+            "name": "PutPortalSetting",
+            "doc": "PutPortalSetting replaces a developer portal setting's properties block."
+          },
+          {
+            "name": "PutResource",
+            "doc": "PutResource creates or updates one child resource of a service collection"
+          },
+          {
+            "name": "ResourceSecrets",
+            "doc": "ResourceSecrets returns the unmasked properties of a named value or a"
+          },
+          {
+            "name": "UpdateTenantAccess",
+            "doc": "UpdateTenantAccess enables or disables a tenant access entity."
+          }
+        ]
       }
     ],
     "providers": {
@@ -1875,40 +1955,39 @@
   },
   {
     "service": "aro",
-    "interface": "provider-native",
+    "interface": "ARO",
     "operations": [
       {
-        "name": "CreateOrUpdateCluster"
+        "name": "CreateOrUpdateCluster",
+        "doc": "CreateOrUpdateCluster provisions (or updates) an ARO cluster. On first"
       },
       {
-        "name": "Credentials"
+        "name": "Credentials",
+        "doc": "Credentials returns the kubeadmin login of a cluster (the ARM listCredentials"
       },
       {
-        "name": "DeleteCluster"
+        "name": "DeleteCluster",
+        "doc": "DeleteCluster removes a cluster and deregisters its data plane."
       },
       {
-        "name": "GetCluster"
+        "name": "GetCluster",
+        "doc": "GetCluster returns a cluster by resource group and name."
       },
       {
-        "name": "Holds"
+        "name": "Kubeconfig",
+        "doc": "Kubeconfig returns the admin kubeconfig for a cluster (the ARM"
       },
       {
-        "name": "Kubeconfig"
+        "name": "ListClusters",
+        "doc": "ListClusters lists all clusters in a subscription."
       },
       {
-        "name": "ListAllClusters"
+        "name": "ListClustersByResourceGroup",
+        "doc": "ListClustersByResourceGroup lists clusters in a resource group."
       },
       {
-        "name": "ListClusters"
-      },
-      {
-        "name": "ListClustersByResourceGroup"
-      },
-      {
-        "name": "Purge"
-      },
-      {
-        "name": "UpdateCluster"
+        "name": "UpdateCluster",
+        "doc": "UpdateCluster applies a PATCH: tags are replaced when given. A different"
       }
     ],
     "providers": {
@@ -4715,31 +4794,27 @@
   },
   {
     "service": "chaosstudio",
-    "interface": "provider-native",
+    "interface": "ChaosStudio",
     "operations": [
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new experiment or updates an existing one. The"
       },
       {
-        "name": "Delete"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "DiscoverExperiments"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "Get"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Holds"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "Purge"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -6155,31 +6230,27 @@
   },
   {
     "service": "communication",
-    "interface": "provider-native",
+    "interface": "CommunicationServices",
     "operations": [
       {
-        "name": "CreateOrUpdate"
+        "name": "CreateOrUpdate",
+        "doc": "CreateOrUpdate creates a new communicationServices resource or updates an"
       },
       {
-        "name": "Delete"
+        "name": "Delete",
+        "doc": "Delete removes the resource, reporting whether it existed."
       },
       {
-        "name": "DiscoverCommunication"
+        "name": "Get",
+        "doc": "Get returns the resource, or a NotFound error."
       },
       {
-        "name": "Get"
+        "name": "ListByResourceGroup",
+        "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
-        "name": "Holds"
-      },
-      {
-        "name": "ListByResourceGroup"
-      },
-      {
-        "name": "ListBySubscription"
-      },
-      {
-        "name": "Purge"
+        "name": "ListBySubscription",
+        "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
       }
     ],
     "providers": {
@@ -6429,6 +6500,10 @@
           {
             "name": "PutDedicatedHostGroup",
             "doc": "PutDedicatedHostGroup creates or replaces a group. A fault domain count"
+          },
+          {
+            "name": "RedeployDedicatedHost",
+            "doc": "RedeployDedicatedHost moves a host to another node."
           }
         ]
       },
@@ -6566,6 +6641,28 @@
         "operations": [
           {
             "name": "FindVM"
+          }
+        ]
+      },
+      {
+        "name": "AzurePlatformImages",
+        "doc": "AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by",
+        "operations": [
+          {
+            "name": "GetPlatformImageOffer"
+          },
+          {
+            "name": "GetPlatformImageSKU"
+          },
+          {
+            "name": "GetPlatformImageVersion",
+            "doc": "GetPlatformImageVersion returns the sku with only that version."
+          },
+          {
+            "name": "ListPlatformImageOffers"
+          },
+          {
+            "name": "ListPlatformImagePublishers"
           }
         ]
       },
@@ -7449,6 +7546,10 @@
             "doc": "GetScaleSetVM returns one instance."
           },
           {
+            "name": "LatestScaleSetUpgrade",
+            "doc": "LatestScaleSetUpgrade returns NotFound with AzureReasonNotFound: no rolling"
+          },
+          {
             "name": "ListScaleSetVMs",
             "doc": "ListScaleSetVMs returns the instances of a scale set."
           },
@@ -7841,136 +7942,305 @@
   },
   {
     "service": "containerapps",
-    "interface": "provider-native",
+    "interface": "ContainerApps",
     "operations": [
       {
-        "name": "ActivateRevision"
+        "name": "ActivateRevision",
+        "doc": "ActivateRevision marks a revision active. Returns NotFound when the app or the"
       },
       {
-        "name": "CreateOrUpdateApp"
+        "name": "CreateOrUpdateApp",
+        "doc": "CreateOrUpdateApp creates or updates a container app. Fqdn and"
       },
       {
-        "name": "CreateOrUpdateEnvironment"
+        "name": "CreateOrUpdateEnvironment",
+        "doc": "CreateOrUpdateEnvironment creates or updates a managed environment. The minted"
       },
       {
-        "name": "CreateOrUpdateJob"
+        "name": "CreateOrUpdateJob",
+        "doc": "CreateOrUpdateJob creates or replaces a job. Its environment must exist. It"
       },
       {
-        "name": "DeactivateRevision"
+        "name": "DeactivateRevision",
+        "doc": "DeactivateRevision marks a revision inactive. Returns NotFound when the app or"
       },
       {
-        "name": "DeleteApp"
+        "name": "DeleteApp",
+        "doc": "DeleteApp removes a container app, reporting whether it existed."
       },
       {
-        "name": "DeleteDaprComponent"
+        "name": "DeleteDaprComponent",
+        "doc": "DeleteDaprComponent removes a Dapr component, reporting whether it existed."
       },
       {
-        "name": "DeleteEnvStorage"
+        "name": "DeleteEnvStorage",
+        "doc": "DeleteEnvStorage removes an environment storage, reporting whether it existed."
       },
       {
-        "name": "DeleteEnvironment"
+        "name": "DeleteEnvironment",
+        "doc": "DeleteEnvironment removes an environment, reporting whether it existed. An"
       },
       {
-        "name": "DeleteJob"
+        "name": "DeleteJob",
+        "doc": "DeleteJob removes a job and its executions, reporting whether it existed."
       },
       {
-        "name": "DiscoverApps"
+        "name": "GetApp",
+        "doc": "GetApp returns the container app or a NotFound error."
       },
       {
-        "name": "DiscoverEnvironments"
+        "name": "GetDaprComponent",
+        "doc": "GetDaprComponent returns a Dapr component with its secret values intact;"
       },
       {
-        "name": "DiscoverJobs"
+        "name": "GetEnvStorage",
+        "doc": "GetEnvStorage returns an environment storage, account key included; the"
       },
       {
-        "name": "GetApp"
+        "name": "GetEnvironment",
+        "doc": "GetEnvironment returns the environment or a NotFound error."
       },
       {
-        "name": "GetDaprComponent"
+        "name": "GetJob",
+        "doc": "GetJob returns the job or a NotFound error."
       },
       {
-        "name": "GetEnvStorage"
+        "name": "GetJobExecution",
+        "doc": "GetJobExecution returns one execution of the job."
       },
       {
-        "name": "GetEnvironment"
+        "name": "GetRevision",
+        "doc": "GetRevision returns one revision of a container app. Returns NotFound when the"
       },
       {
-        "name": "GetJob"
+        "name": "ListAppSecrets",
+        "doc": "ListAppSecrets returns the container app's secrets with their values, backing"
       },
       {
-        "name": "GetJobExecution"
+        "name": "ListAppsByResourceGroup",
+        "doc": "ListAppsByResourceGroup returns every container app in sub/rg."
       },
       {
-        "name": "GetRevision"
+        "name": "ListAppsBySubscription",
+        "doc": "ListAppsBySubscription returns every container app in sub."
       },
       {
-        "name": "Holds"
+        "name": "ListDaprComponents",
+        "doc": "ListDaprComponents returns the environment's Dapr components by name."
       },
       {
-        "name": "ListAppSecrets"
+        "name": "ListEnvStorages",
+        "doc": "ListEnvStorages returns the environment's storages by name."
       },
       {
-        "name": "ListAppsByResourceGroup"
+        "name": "ListEnvironmentsByResourceGroup",
+        "doc": "ListEnvironmentsByResourceGroup returns every environment in sub/rg."
       },
       {
-        "name": "ListAppsBySubscription"
+        "name": "ListEnvironmentsBySubscription",
+        "doc": "ListEnvironmentsBySubscription returns every environment in sub."
       },
       {
-        "name": "ListDaprComponents"
+        "name": "ListJobExecutions",
+        "doc": "ListJobExecutions returns the job's executions, newest first."
       },
       {
-        "name": "ListEnvStorages"
+        "name": "ListJobSecrets",
+        "doc": "ListJobSecrets returns the job's secrets with their values."
       },
       {
-        "name": "ListEnvironmentsByResourceGroup"
+        "name": "ListJobsByResourceGroup",
+        "doc": "ListJobsByResourceGroup returns every job in sub/rg by name."
       },
       {
-        "name": "ListEnvironmentsBySubscription"
+        "name": "ListJobsBySubscription",
+        "doc": "ListJobsBySubscription returns every job in sub by name."
       },
       {
-        "name": "ListJobExecutions"
+        "name": "ListRevisions",
+        "doc": "ListRevisions returns the revision history of a container app, each with its"
       },
       {
-        "name": "ListJobSecrets"
+        "name": "PutDaprComponent",
+        "doc": "PutDaprComponent creates or replaces a Dapr component. componentType and"
       },
       {
-        "name": "ListJobsByResourceGroup"
+        "name": "PutEnvStorage",
+        "doc": "PutEnvStorage creates or replaces an environment storage. accessMode is"
       },
       {
-        "name": "ListJobsBySubscription"
+        "name": "RestartRevision",
+        "doc": "RestartRevision restarts a revision's replicas. The emulator holds no live"
       },
       {
-        "name": "ListRevisions"
+        "name": "StartJob",
+        "doc": "StartJob starts an execution of the job, whatever its trigger type. override,"
       },
       {
-        "name": "Purge"
+        "name": "StopJob",
+        "doc": "StopJob stops every running execution of the job and returns the ones it"
       },
       {
-        "name": "PutDaprComponent"
+        "name": "StopJobExecution",
+        "doc": "StopJobExecution stops one execution. A finished one keeps its result."
       },
       {
-        "name": "PutEnvStorage"
+        "name": "UpdateApp",
+        "doc": "UpdateApp changes an existing container app. change gets the current one,"
       },
       {
-        "name": "RestartRevision"
+        "name": "UpdateEnvironment",
+        "doc": "UpdateEnvironment changes an existing environment. change gets the current"
       },
       {
-        "name": "StartJob"
+        "name": "UpdateJob",
+        "doc": "UpdateJob changes an existing job. change gets the current job, secret values"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "EnvironmentChildren",
+        "doc": "EnvironmentChildren manages the Dapr components and the storages of an",
+        "operations": [
+          {
+            "name": "DeleteDaprComponent",
+            "doc": "DeleteDaprComponent removes a Dapr component, reporting whether it existed."
+          },
+          {
+            "name": "DeleteEnvStorage",
+            "doc": "DeleteEnvStorage removes an environment storage, reporting whether it existed."
+          },
+          {
+            "name": "GetDaprComponent",
+            "doc": "GetDaprComponent returns a Dapr component with its secret values intact;"
+          },
+          {
+            "name": "GetEnvStorage",
+            "doc": "GetEnvStorage returns an environment storage, account key included; the"
+          },
+          {
+            "name": "ListDaprComponents",
+            "doc": "ListDaprComponents returns the environment's Dapr components by name."
+          },
+          {
+            "name": "ListEnvStorages",
+            "doc": "ListEnvStorages returns the environment's storages by name."
+          },
+          {
+            "name": "PutDaprComponent",
+            "doc": "PutDaprComponent creates or replaces a Dapr component. componentType and"
+          },
+          {
+            "name": "PutEnvStorage",
+            "doc": "PutEnvStorage creates or replaces an environment storage. accessMode is"
+          }
+        ]
       },
       {
-        "name": "StopJob"
+        "name": "JobExecutions",
+        "doc": "JobExecutions starts, stops and lists the runs of the jobs.",
+        "operations": [
+          {
+            "name": "GetJobExecution",
+            "doc": "GetJobExecution returns one execution of the job."
+          },
+          {
+            "name": "ListJobExecutions",
+            "doc": "ListJobExecutions returns the job's executions, newest first."
+          },
+          {
+            "name": "StartJob",
+            "doc": "StartJob starts an execution of the job, whatever its trigger type. override,"
+          },
+          {
+            "name": "StopJob",
+            "doc": "StopJob stops every running execution of the job and returns the ones it"
+          },
+          {
+            "name": "StopJobExecution",
+            "doc": "StopJobExecution stops one execution. A finished one keeps its result."
+          }
+        ]
       },
       {
-        "name": "StopJobExecution"
+        "name": "Jobs",
+        "doc": "Jobs manages the jobs.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateJob",
+            "doc": "CreateOrUpdateJob creates or replaces a job. Its environment must exist. It"
+          },
+          {
+            "name": "DeleteJob",
+            "doc": "DeleteJob removes a job and its executions, reporting whether it existed."
+          },
+          {
+            "name": "GetJob",
+            "doc": "GetJob returns the job or a NotFound error."
+          },
+          {
+            "name": "GetJobExecution",
+            "doc": "GetJobExecution returns one execution of the job."
+          },
+          {
+            "name": "ListJobExecutions",
+            "doc": "ListJobExecutions returns the job's executions, newest first."
+          },
+          {
+            "name": "ListJobSecrets",
+            "doc": "ListJobSecrets returns the job's secrets with their values."
+          },
+          {
+            "name": "ListJobsByResourceGroup",
+            "doc": "ListJobsByResourceGroup returns every job in sub/rg by name."
+          },
+          {
+            "name": "ListJobsBySubscription",
+            "doc": "ListJobsBySubscription returns every job in sub by name."
+          },
+          {
+            "name": "StartJob",
+            "doc": "StartJob starts an execution of the job, whatever its trigger type. override,"
+          },
+          {
+            "name": "StopJob",
+            "doc": "StopJob stops every running execution of the job and returns the ones it"
+          },
+          {
+            "name": "StopJobExecution",
+            "doc": "StopJobExecution stops one execution. A finished one keeps its result."
+          },
+          {
+            "name": "UpdateJob",
+            "doc": "UpdateJob changes an existing job. change gets the current job, secret values"
+          }
+        ]
       },
       {
-        "name": "UpdateApp"
-      },
-      {
-        "name": "UpdateEnvironment"
-      },
-      {
-        "name": "UpdateJob"
+        "name": "Revisions",
+        "doc": "Revisions manages the revisions of an app.",
+        "operations": [
+          {
+            "name": "ActivateRevision",
+            "doc": "ActivateRevision marks a revision active. Returns NotFound when the app or the"
+          },
+          {
+            "name": "DeactivateRevision",
+            "doc": "DeactivateRevision marks a revision inactive. Returns NotFound when the app or"
+          },
+          {
+            "name": "GetRevision",
+            "doc": "GetRevision returns one revision of a container app. Returns NotFound when the"
+          },
+          {
+            "name": "ListRevisions",
+            "doc": "ListRevisions returns the revision history of a container app, each with its"
+          },
+          {
+            "name": "RestartRevision",
+            "doc": "RestartRevision restarts a revision's replicas. The emulator holds no live"
+          }
+        ]
       }
     ],
     "providers": {
@@ -10324,6 +10594,10 @@
           {
             "name": "FindZone",
             "doc": "FindZone returns the zone of that name, in any casing, in the resource"
+          },
+          {
+            "name": "UpsertRecordAtomic",
+            "doc": "UpsertRecordAtomic creates or updates a record set in one step. An"
           }
         ]
       },
@@ -18901,6 +19175,10 @@
             "doc": "DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it"
           },
           {
+            "name": "FindAzureApplicationSecurityGroup",
+            "doc": "FindAzureApplicationSecurityGroup is GetAzureApplicationSecurityGroup with NotFound and"
+          },
+          {
             "name": "GetAzureApplicationSecurityGroup",
             "doc": "GetAzureApplicationSecurityGroup returns the ASG identified by"
           },
@@ -18925,6 +19203,40 @@
         ]
       },
       {
+        "name": "AzureIPAvailabilities",
+        "doc": "AzureIPAvailabilities is an OPTIONAL, type-asserted capability next to",
+        "operations": [
+          {
+            "name": "CheckAzureIPAddress",
+            "doc": "CheckAzureIPAddress reports whether an IPv4 address is free in the virtual"
+          }
+        ]
+      },
+      {
+        "name": "AzureNetworkChildLookup",
+        "doc": "AzureNetworkChildLookup is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "FindAzureDefaultNSGRule",
+            "doc": "FindAzureDefaultNSGRule finds a built-in rule. Its name matches in any case."
+          },
+          {
+            "name": "FindAzureNICIPConfig",
+            "doc": "FindAzureNICIPConfig returns the network interface with only the IP"
+          },
+          {
+            "name": "FindAzureNSGRule",
+            "doc": "FindAzureNSGRule finds a rule the caller defined."
+          },
+          {
+            "name": "FindAzureRoute"
+          },
+          {
+            "name": "FindAzureVNetPeering"
+          }
+        ]
+      },
+      {
         "name": "AzureNetworkGateways",
         "doc": "AzureNetworkGateways is the Azure-only site-to-site VPN surface. Each resource",
         "operations": [
@@ -18939,6 +19251,18 @@
           {
             "name": "DeleteAzureVirtualNetworkGatewayConnection",
             "doc": "DeleteAzureVirtualNetworkGatewayConnection removes the connection, reporting whether it existed."
+          },
+          {
+            "name": "FindAzureLocalNetworkGateway",
+            "doc": "FindAzureLocalNetworkGateway is GetAzureLocalNetworkGateway with NotFound and"
+          },
+          {
+            "name": "FindAzureVirtualNetworkGateway",
+            "doc": "FindAzureVirtualNetworkGateway is GetAzureVirtualNetworkGateway with NotFound and"
+          },
+          {
+            "name": "FindAzureVirtualNetworkGatewayConnection",
+            "doc": "FindAzureVirtualNetworkGatewayConnection is GetAzureVirtualNetworkGatewayConnection with NotFound and"
           },
           {
             "name": "GetAzureLocalNetworkGateway",
@@ -19188,6 +19512,14 @@
             "doc": "DeleteAzurePrivateLinkService removes the service, reporting whether it existed."
           },
           {
+            "name": "FindAzurePrivateEndpoint",
+            "doc": "FindAzurePrivateEndpoint is GetAzurePrivateEndpoint with NotFound and"
+          },
+          {
+            "name": "FindAzurePrivateLinkService",
+            "doc": "FindAzurePrivateLinkService is GetAzurePrivateLinkService with NotFound and"
+          },
+          {
             "name": "GetAzurePrivateEndpoint",
             "doc": "GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name)."
           },
@@ -19220,6 +19552,10 @@
           {
             "name": "DeleteAzurePublicIPPrefix",
             "doc": "DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed."
+          },
+          {
+            "name": "FindAzurePublicIPPrefix",
+            "doc": "FindAzurePublicIPPrefix is GetAzurePublicIPPrefix with NotFound and"
           },
           {
             "name": "GetAzurePublicIPPrefix",
@@ -27014,6 +27350,23 @@
           {
             "name": "SetAccountSetting",
             "doc": "SetAccountSetting replaces the account's kind document and stamps its"
+          }
+        ]
+      },
+      {
+        "name": "AzureAccountAttributes",
+        "doc": "AzureAccountAttributes keeps the settings of the storage accounts. Only the",
+        "operations": [
+          {
+            "name": "BucketAttributes"
+          },
+          {
+            "name": "SetBucketAttributes",
+            "doc": "SetBucketAttributes replaces the attributes of an account."
+          },
+          {
+            "name": "UpdateBucketAttributes",
+            "doc": "UpdateBucketAttributes applies fn to the stored attributes in one step, so"
           }
         ]
       },
