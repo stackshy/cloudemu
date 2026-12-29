@@ -806,9 +806,6 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*dbdriver.Fi
 	return pc, true
 }
 
-// readTime is the timestamp reported on reads.
-func (h *Handler) readTime() string { return wireTime(h.docs.ReadTime()) }
-
 // mapToDocument converts a driver-shaped item map into a Firestore document.
 // createTime/updateTime are read from the stored item so repeated reads of an
 // unchanged document return stable commit timestamps (real Firestore behavior),
