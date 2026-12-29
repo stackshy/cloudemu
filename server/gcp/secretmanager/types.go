@@ -1,6 +1,7 @@
 package secretmanager
 
 import (
+	"cmp"
 	"strings"
 
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -350,7 +351,7 @@ func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *se
 		Name:        versionName(project, id, ver.VersionID),
 		CreateTime:  ver.CreatedAt,
 		DestroyTime: ver.DestroyTime,
-		State:       ver.GCPState(),
+		State:       cmp.Or(ver.State, secretsdriver.VersionEnabled),
 		Etag:        ver.Etag,
 
 		ScheduledDestroyTime:           ver.ScheduledDestroyTime,

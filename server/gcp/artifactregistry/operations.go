@@ -23,15 +23,11 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	if err := crdriver.CheckGCPRepositoryFormat(string(body.Format), settableFormats()); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
+	// The provider refuses a create without a format, so an empty one is sent too.
+	tags := reservedTagsFrom(&body)
+	tags[crdriver.GCPFormatTag] = string(body.Format)
 
-	repo, err := h.registry.CreateRepository(r.Context(), crdriver.RepositoryConfig{
-		Name: repoID,
-		Tags: reservedTagsFrom(&body),
-	})
+	repo, err := h.registry.CreateRepository(r.Context(), crdriver.RepositoryConfig{Name: repoID, Tags: tags})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -66,16 +62,12 @@ func reservedTagsFrom(body *repositoryJSON) map[string]string {
 		tags[k] = v
 	}
 
-	if body.Format != "" {
-		tags[crdriver.GCPFormatTag] = string(body.Format)
-	}
-
 	if body.Description != "" {
 		tags[descriptionTag] = body.Description
 	}
 
 	if body.Mode != "" {
-		tags[crdriver.GCPModeTag] = body.Mode
+		tags[modeTag] = body.Mode
 	}
 
 	if body.KmsKeyName != "" {

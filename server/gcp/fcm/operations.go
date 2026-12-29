@@ -70,7 +70,13 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	topic := notifdriver.GCPMessageTopic(body.Message.Topic)
+	topic := body.Message.Topic
+	if topic == "" {
+		// Token- or condition-addressed message: no named topic. Use a
+		// synthetic per-project topic so Publish has a valid target.
+		topic = tokenTopic
+	}
+
 	h.ensureTopic(r, topic)
 
 	subject := ""

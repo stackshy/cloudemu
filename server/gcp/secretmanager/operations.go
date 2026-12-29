@@ -135,9 +135,6 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	// replica); global secrets must carry one.
 	if isRegional(rt.project) {
 		req.Replication = nil
-	} else if err := secretsdriver.CheckGCPReplication(req.Replication != nil); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
 	}
 
 	id := r.URL.Query().Get("secretId")
@@ -159,8 +156,9 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 		Topics:         topicsFromJSON(req.Topics),
 		VersionAliases: req.VersionAliases,
 
-		VersionDestroyTTL: req.VersionDestroyTTL,
-		KMSKeyID:          kmsKey,
+		VersionDestroyTTL:  req.VersionDestroyTTL,
+		KMSKeyID:           kmsKey,
+		RequireReplication: !isRegional(rt.project),
 	}, nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)

@@ -1,6 +1,7 @@
 package artifactregistry
 
 import (
+	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -31,19 +32,6 @@ var formatNames = map[int]string{
 	9:  "KFP",
 	10: "GO",
 	11: "GENERIC",
-}
-
-// settableFormats returns the formats a repository can have.
-func settableFormats() []string {
-	out := make([]string, 0, len(formatNames))
-
-	for _, name := range formatNames {
-		if name != formatUnspecified {
-			out = append(out, name)
-		}
-	}
-
-	return out
 }
 
 // UnmarshalJSON accepts the format as a JSON string or a numeric enum.
@@ -173,7 +161,10 @@ type listFilesResponse struct {
 }
 
 const (
+	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"
+	standardMode      = "STANDARD_REPOSITORY"
+	modeTag           = "cloudemu:gcpArMode"
 	descriptionTag    = "cloudemu:gcpArDescription"
 	kmsKeyTag         = "cloudemu:gcpArKmsKeyName"
 	immutableTagsTag  = crdriver.ImmutableTagsReservedTag
@@ -214,8 +205,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(crdriver.GCPRepositoryFormat(r.Tags)),
-		Mode:        crdriver.GCPRepositoryMode(r.Tags),
+		Format:      repoFormat(cmp.Or(r.Tags[crdriver.GCPFormatTag], dockerFormat)),
+		Mode:        cmp.Or(r.Tags[modeTag], standardMode),
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],

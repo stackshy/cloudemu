@@ -90,10 +90,31 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
+// checkFormat requires the format a create names to be one a repository can have.
+// Artifact Registry has no default.
+func checkFormat(tags map[string]string) error {
+	format, named := tags[driver.GCPFormatTag]
+	if !named {
+		return nil
+	}
+
+	switch format {
+	case "DOCKER", "MAVEN", "NPM", "APT", "YUM", "PYTHON", "KFP", "GO", "GENERIC":
+		return nil
+	default:
+		return errors.NewReason(errors.InvalidArgument, "required",
+			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)")
+	}
+}
+
 // CreateRepository creates a new Artifact Registry repository.
 //
 //cloudemu:operation lro
 func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	if err := checkFormat(cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "repository name is required")
 	}
