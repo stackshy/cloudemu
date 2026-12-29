@@ -24,9 +24,9 @@ type dnsSnapshot struct {
 	ETagSeq uint64 `json:"etagSeq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Azure DNS holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap dnsSnapshot
 
 	dumps := []struct {
@@ -49,15 +49,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.ETagSeq = m.etagSeq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: zone ids,
 // record keys, health check ids, and their nested cross-references survive
 // unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dnsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azuredns: parse snapshot: %w", err)
 	}
 
@@ -80,8 +80,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	// Keep the higher value, so a snapshot without the field (or an older one)
-	// cannot move the sequence back.
+	// Keep the higher value, so loading an earlier snapshot cannot move the
+	// sequence back and hand out an etag a second time.
 	for {
 		cur := m.etagSeq.Load()
 		if cur >= snap.ETagSeq || m.etagSeq.CompareAndSwap(cur, snap.ETagSeq) {

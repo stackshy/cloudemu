@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 func createTestParamGroup(t *testing.T, m *Mock, name, family string) {
@@ -15,14 +17,14 @@ func createTestParamGroup(t *testing.T, m *Mock, name, family string) {
 	require.NoError(t, err)
 }
 
-func findParameter(params []Parameter, name string) (Parameter, bool) {
+func findParameter(params []cachedriver.ElastiCacheParameter, name string) (cachedriver.ElastiCacheParameter, bool) {
 	for _, p := range params {
 		if p.Name == name {
 			return p, true
 		}
 	}
 
-	return Parameter{}, false
+	return cachedriver.ElastiCacheParameter{}, false
 }
 
 func TestDescribeCacheParametersDefaults(t *testing.T) {
@@ -59,7 +61,7 @@ func TestModifyCacheParametersApplied(t *testing.T) {
 	createTestParamGroup(t, m, "pg", "redis7")
 
 	err := m.ModifyCacheParameterGroup(context.Background(), "pg",
-		[]ParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}})
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}})
 	require.NoError(t, err)
 
 	params, err := m.DescribeCacheParameters(context.Background(), "pg", "")
@@ -76,7 +78,7 @@ func TestModifyCacheParametersUnknownRejected(t *testing.T) {
 	createTestParamGroup(t, m, "pg", "redis7")
 
 	err := m.ModifyCacheParameterGroup(context.Background(), "pg",
-		[]ParameterUpdate{{Name: "bogus", Value: "x"}})
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "bogus", Value: "x"}})
 	require.Error(t, err)
 }
 
@@ -85,7 +87,7 @@ func TestModifyCacheParametersNotModifiableRejected(t *testing.T) {
 	createTestParamGroup(t, m, "pg", "redis7")
 
 	err := m.ModifyCacheParameterGroup(context.Background(), "pg",
-		[]ParameterUpdate{{Name: "databases", Value: "32"}})
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "databases", Value: "32"}})
 	require.Error(t, err)
 }
 
@@ -93,7 +95,7 @@ func TestModifyCacheParametersMissingGroup(t *testing.T) {
 	m, _ := newTestMock()
 
 	err := m.ModifyCacheParameterGroup(context.Background(), "nope",
-		[]ParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}})
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}})
 	require.Error(t, err)
 }
 
@@ -102,7 +104,7 @@ func TestDescribeCacheParametersSourceFilter(t *testing.T) {
 	createTestParamGroup(t, m, "pg", "redis7")
 
 	require.NoError(t, m.ModifyCacheParameterGroup(context.Background(), "pg",
-		[]ParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}}))
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}}))
 
 	user, err := m.DescribeCacheParameters(context.Background(), "pg", "user")
 	require.NoError(t, err)
@@ -121,7 +123,7 @@ func TestResetCacheParameterGroupAll(t *testing.T) {
 	createTestParamGroup(t, m, "pg", "redis7")
 
 	require.NoError(t, m.ModifyCacheParameterGroup(context.Background(), "pg",
-		[]ParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}}))
+		[]cachedriver.ElastiCacheParameterUpdate{{Name: "maxmemory-policy", Value: "allkeys-lru"}}))
 
 	require.NoError(t, m.ResetCacheParameterGroup(context.Background(), "pg", true, nil))
 
@@ -138,7 +140,7 @@ func TestResetCacheParameterGroupNamed(t *testing.T) {
 	m, _ := newTestMock()
 	createTestParamGroup(t, m, "pg", "redis7")
 
-	require.NoError(t, m.ModifyCacheParameterGroup(context.Background(), "pg", []ParameterUpdate{
+	require.NoError(t, m.ModifyCacheParameterGroup(context.Background(), "pg", []cachedriver.ElastiCacheParameterUpdate{
 		{Name: "maxmemory-policy", Value: "allkeys-lru"},
 		{Name: "timeout", Value: "60"},
 	}))

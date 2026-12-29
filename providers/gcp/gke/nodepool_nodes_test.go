@@ -11,7 +11,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 const nodeZoneRegion = "us-central1"
@@ -37,7 +41,7 @@ func newNodeMock(t *testing.T) (*Mock, *kubernetes.APIServer) {
 	t.Helper()
 
 	api := kubernetes.NewAPIServer()
-	srv := httptest.NewServer(api)
+	srv := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(srv.Close)
 	api.SetBaseURL(srv.URL)
 
@@ -60,7 +64,7 @@ func TestNodePoolNodesFollowSizeZonesAndDelete(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newNodeMock(t)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: nodeZoneRegion, InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
@@ -71,7 +75,7 @@ func TestNodePoolNodesFollowSizeZonesAndDelete(t *testing.T) {
 		t.Fatalf("after create = %v, want 3 default-pool nodes and no bootstrap node", got)
 	}
 
-	if _, _, err := m.CreateNodePool(ctx, nodeZoneRegion, "c1", &NodePoolSpec{
+	if _, _, err := m.CreateNodePool(ctx, nodeZoneRegion, "c1", &gkedriver.NodePoolSpec{
 		Name: "gpu", InitialNodeCount: int64Ptr(2), MachineType: "n2-standard-8",
 		NodeConfigExtra: map[string]json.RawMessage{
 			taintsKey: json.RawMessage(`[{"key":"dedicated","value":"gpu","effect":"NO_SCHEDULE"}]`),
@@ -95,7 +99,7 @@ func TestNodePoolNodesFollowSizeZonesAndDelete(t *testing.T) {
 	}
 
 	if !strings.HasPrefix(node.Name, "gke-c1-gpu-") || !strings.HasPrefix(node.Spec.ProviderID, "gce://") ||
-		node.Status.NodeInfo.KubeletVersion != "v"+StubMasterVer || node.Labels["team"] != "ml" ||
+		node.Status.NodeInfo.KubeletVersion != "v"+gkedriver.StubMasterVer || node.Labels["team"] != "ml" ||
 		node.Labels["node.kubernetes.io/instance-type"] != "n2-standard-8" || node.Status.Capacity.Cpu().Value() != 8 {
 		t.Fatalf("unexpected node: %s %s %+v %v", node.Name, node.Spec.ProviderID, node.Status.NodeInfo, node.Labels)
 	}
@@ -132,7 +136,7 @@ func TestNodePoolNodesFollowSizeZonesAndDelete(t *testing.T) {
 func TestZeroNodeClusterHasNoNodes(t *testing.T) {
 	m, _ := newNodeMock(t)
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(0),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
@@ -148,19 +152,19 @@ func TestNodeCountLimits(t *testing.T) {
 	m, _ := newNodeMock(t)
 	huge := int64Ptr(200000)
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "c1", Location: nodeZoneRegion, InitialNodeCount: huge})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "c1", Location: nodeZoneRegion, InitialNodeCount: huge})
 	assertInvalid(t, "create", err)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &NodePoolSpec{Name: "p", InitialNodeCount: huge})
+	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &gkedriver.NodePoolSpec{Name: "p", InitialNodeCount: huge})
 	assertInvalid(t, "create pool", err)
 
-	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &NodePoolSpec{Name: "p", AutoscalingOn: true, AutoscalingMax: 1001})
+	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &gkedriver.NodePoolSpec{Name: "p", AutoscalingOn: true, AutoscalingMax: 1001})
 	assertInvalid(t, "autoscaling max", err)
 
 	_, err = m.SetNodePoolSize(ctx, "us-central1-a", "c1", "default-pool", 1001)
@@ -169,8 +173,8 @@ func TestNodeCountLimits(t *testing.T) {
 	_, err = m.SetNodePoolAutoscaling(ctx, "us-central1-a", "c1", "default-pool", true, 1, 1001)
 	assertInvalid(t, "setAutoscaling", err)
 
-	_, err = m.UpdateCluster(ctx, "us-central1-a", "c1", &UpdateClusterInput{
-		Autoscaling: &PoolAutoscaling{Enabled: true, MaxNodeCount: 1001},
+	_, err = m.UpdateCluster(ctx, "us-central1-a", "c1", &gkedriver.UpdateClusterInput{
+		Autoscaling: &gkedriver.PoolAutoscaling{Enabled: true, MaxNodeCount: 1001},
 	})
 	assertInvalid(t, "desired autoscaling", err)
 
@@ -178,13 +182,13 @@ func TestNodeCountLimits(t *testing.T) {
 	assertInvalid(t, "repeated zone", err)
 
 	// 22 full pools over three zones pass the per-cluster limit.
-	pools := make([]NodePool, 22)
+	pools := make([]gkedriver.NodePool, 22)
 	for i := range pools {
-		pools[i] = NodePool{Location: nodeZoneRegion, NodeCount: maxNodesPerPoolZone}
+		pools[i] = gkedriver.NodePool{Location: nodeZoneRegion, NodeCount: maxNodesPerPoolZone}
 	}
 
 	assertInvalid(t, "cluster total", checkClusterTotal(nil, pools))
-	assertInvalid(t, "autopilot total", checkClusterTotal(&Autopilot{Enabled: true}, pools[:2]))
+	assertInvalid(t, "autopilot total", checkClusterTotal(&gkedriver.Autopilot{Enabled: true}, pools[:2]))
 }
 
 func assertInvalid(t *testing.T, what string, err error) {
@@ -199,7 +203,7 @@ func TestThousandNodesPerZoneHaveUniqueNames(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newNodeMock(t)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(maxNodesPerPoolZone),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
@@ -228,18 +232,18 @@ func TestRestoreBuildsMissingNodes(t *testing.T) {
 	ctx := context.Background()
 	m, api := newNodeMock(t)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: nodeZoneRegion, InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
 	state := api.Lookup(m.k8sUIDs[clusterKey(nodeZoneRegion, "c1")])
-	for _, zone := range DefaultLocations(nodeZoneRegion) {
+	for _, zone := range gkedriver.DefaultLocations(nodeZoneRegion) {
 		state.SyncNodePool(kubernetes.NodePool{Name: "default-pool/" + zone})
 	}
 
-	raw, err := api.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, api, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -262,8 +266,8 @@ func TestNodeConfigValidation(t *testing.T) {
 		{kubeletConfigKey: json.RawMessage(`{"cpuManagerPolicy":"dynamic"}`)},
 		{workloadMetadataKey: json.RawMessage(`{"mode":"SECURE"}`)},
 	} {
-		_, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
-			Name: "c1", Location: nodeZoneRegion, NodeConfig: &NodeConfigSpec{Extra: extra},
+		_, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
+			Name: "c1", Location: nodeZoneRegion, NodeConfig: &gkedriver.NodeConfigSpec{Extra: extra},
 		})
 		if !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("%s: err = %v, want InvalidArgument", extra, err)
@@ -302,7 +306,7 @@ func TestNodeSyncIsPerCluster(t *testing.T) {
 	busy.mu.Lock()
 	defer busy.mu.Unlock()
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "other", Location: "us-central1-a", InitialNodeCount: int64Ptr(2),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)

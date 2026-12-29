@@ -122,7 +122,7 @@ func TestSDKGCPL7Chain(t *testing.T) {
 	// 4. target HTTP proxy pointing at the url map (created empty, then setUrlMap).
 	waitOp(ctx, t, "targetHttpProxy Insert", func() (*gcpcompute.Operation, error) {
 		return proxyClient.Insert(ctx, &computepb.InsertTargetHttpProxyRequest{
-			Project:                testProject,
+			Project:                 testProject,
 			TargetHttpProxyResource: &computepb.TargetHttpProxy{Name: ptrStr("web-proxy")},
 		})
 	})
@@ -279,7 +279,7 @@ func TestSDKGCPTargetHTTPSProxyWithCertificate(t *testing.T) {
 
 	waitOp(ctx, t, "targetHttpsProxy SetSslCertificates", func() (*gcpcompute.Operation, error) {
 		return proxyClient.SetSslCertificates(ctx, &computepb.SetSslCertificatesTargetHttpsProxyRequest{
-			Project:         testProject,
+			Project:          testProject,
 			TargetHttpsProxy: "web-https-proxy",
 			TargetHttpsProxiesSetSslCertificatesRequestResource: &computepb.TargetHttpsProxiesSetSslCertificatesRequest{
 				SslCertificates: []string{certLink},

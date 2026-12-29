@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -179,13 +180,13 @@ func (h *Handler) describeVpcPeeringConnections(w http.ResponseWriter, r *http.R
 func peeringFilterMatch(p *netdriver.PeeringConnection, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case "vpc-peering-connection-id":
-		return containsString(f.Values, p.ID), true
+		return ec2filter.Match(f.Values, p.ID), true
 	case "status-code":
-		return containsString(f.Values, p.Status), true
+		return ec2filter.Match(f.Values, p.Status), true
 	case "requester-vpc-info.vpc-id":
-		return containsString(f.Values, p.RequesterVPC), true
+		return ec2filter.Match(f.Values, p.RequesterVPC), true
 	case "accepter-vpc-info.vpc-id":
-		return containsString(f.Values, p.AccepterVPC), true
+		return ec2filter.Match(f.Values, p.AccepterVPC), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, p.Tags)
 	}
@@ -256,5 +257,5 @@ func (h *Handler) peeringStatusMessage(code string) string {
 // a connection that is not pending-acceptance) is InvalidStateTransition, real
 // EC2's code for "not in the correct state", not a dependency violation.
 func writePeeringErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidVpcPeeringConnectionID.NotFound", "InvalidStateTransition")
+	writeErrWithNotFound(w, err, codeVpcPeeringNotFound, "InvalidStateTransition")
 }

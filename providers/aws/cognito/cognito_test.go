@@ -362,8 +362,8 @@ func assertNotFound(t *testing.T, err error) {
 		t.Fatal("expected NotFound error, got nil")
 	}
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("expected ResourceNotFoundException, got %v", err)
 	}
 

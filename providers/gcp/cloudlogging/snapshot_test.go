@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,15 +30,15 @@ func TestSnapshotRoundTripCloudLogging(t *testing.T) {
 		{Timestamp: time.Unix(1700000000, 0).UTC(), Message: "boot"},
 	}))
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.Equal(t, string(data), string(data2), "snapshot must be stable across restore")
+	assert.Equal(t, string(data.State), string(data2.State), "snapshot must be stable across restore")
 
 	// Byte-stable re-snapshot of the restored mock proves the stream and its
 	// event were reinstated into the live store; the group is queryable again.
@@ -49,7 +51,7 @@ func TestSnapshotEmptyCloudLogging(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()

@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -54,27 +54,22 @@ func (h *Handler) getEffectiveFirewalls(w http.ResponseWriter, r *http.Request, 
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, region string) {
-	if _, err := findNetByName(r.Context(), h.net, rp.ResourceName); err != nil {
+	if _, err := h.gce.FindNetworkGCP(r.Context(), rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	infos, err := h.net.DescribeSecurityGroups(r.Context(), nil)
+	rules, err := h.firewalls.ListGCPFirewalls(r.Context())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	host := hostOf(r)
-	out := make([]firewallResponse, 0, len(infos))
+	out := make([]firewallResponse, 0, len(rules))
 
-	for i := range infos {
-		scope := rp
-		scope.ResourceName = tagOr(infos[i].Tags, firewallNameTag, infos[i].ID)
-
-		fw := toFirewallResponse(&infos[i], scope, host)
-		if lastSegment(fw.Network) == rp.ResourceName {
-			out = append(out, fw)
+	for i := range rules {
+		if rules[i].Network == rp.ResourceName {
+			out = append(out, toFirewallResponse(&rules[i], rp.Project, hostOf(r)))
 		}
 	}
 
@@ -88,7 +83,7 @@ func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request
 
 	policies, err := h.effectivePolicies(r, rp, region)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -159,7 +154,7 @@ func (h *Handler) listPeeringRoutes(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	v, err := findNetByName(r.Context(), h.net, rp.ResourceName)
+	v, err := h.gce.FindNetworkGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -201,8 +196,8 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 			continue
 		}
 
-		peerCtx := projectctx.WithProject(ctx, refProject(p.Network, project))
-		if peer, err := findNetByName(peerCtx, h.net, lastSegment(p.Network)); err == nil {
+		peerCtx := scope.WithProject(ctx, refProject(p.Network, project))
+		if peer, err := h.gce.FindNetworkGCP(peerCtx, lastSegment(p.Network)); err == nil {
 			items = append(items, h.subnetPeeringRoutes(peerCtx, peer.ID, true)...)
 		}
 	}
@@ -243,109 +238,4 @@ func (h *Handler) subnetPeeringRoutes(ctx context.Context, vpcID string, importe
 	}
 
 	return out
-}
-
-// switchToCustomMode serves networks.switchToCustomMode: an auto mode network
-// becomes custom mode. Its subnetworks stay, as ordinary subnetworks, so
-// deleting the network no longer removes them.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	v, err := findNetByName(r.Context(), h.net, rp.ResourceName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if v.Tags[autoSubnetTag] != trueValue {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'network': '"+rp.ResourceName+"'. The network is not an auto mode network.")
-
-		return
-	}
-
-	subnets, err := h.net.DescribeSubnets(r.Context(), nil)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	for i := range subnets {
-		if subnets[i].VPCID == v.ID && subnets[i].Tags[autoCreatedSubnetTag] == trueValue {
-			if err := h.net.RemoveSubnetTags(r.Context(), subnets[i].ID, []string{autoCreatedSubnetTag}); err != nil {
-				gcprest.WriteCErr(w, err)
-				return
-			}
-		}
-	}
-
-	if err := h.net.RemoveVPCTags(r.Context(), v.ID, []string{autoSubnetTag}); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
-		gcprest.ScopeGlobal, "", resourceNetworks, rp.ResourceName, switchToCustomModeAction))
-}
-
-// networkUser returns the project-relative path of the first resource that
-// still depends on the network and is not a subnetwork or firewall (those are
-// guarded by the provider): a stored route, a router, a VPN gateway, packet
-// mirroring, firewall policy association or VPC_PEERING address. It returns ""
-// when none does.
-func (h *Handler) networkUser(ctx context.Context, project, netName string) string {
-	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
-		var b routeBody
-		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/global/routes/" + rawName(raw)
-		}
-	}
-
-	if user := h.routerUser(project, netName); user != "" {
-		return user
-	}
-
-	if h.netRes != nil {
-		path := "projects/" + project + "/global/networks/" + netName
-		if user := h.netRes.GCPNetworkUser(ctx, path); user != "" {
-			return user
-		}
-	}
-
-	return h.peeringAddressUser(ctx, project, netName)
-}
-
-// routerUser returns the path of the first router of the project on the network.
-func (h *Handler) routerUser(project, netName string) string {
-	for _, rt := range h.routers.list(project, "") {
-		var b struct {
-			Name    string `json:"name"`
-			Network string `json:"network"`
-			Region  string `json:"region"`
-		}
-
-		if json.Unmarshal(rt, &b) == nil && lastSegment(b.Network) == netName {
-			return "projects/" + project + "/regions/" + lastSegment(b.Region) + "/routers/" + b.Name
-		}
-	}
-
-	return ""
-}
-
-// peeringAddressUser returns the path of the first VPC_PEERING global address
-// reserved on the network.
-func (h *Handler) peeringAddressUser(ctx context.Context, project, netName string) string {
-	for _, raw := range h.addresses.list(ctx, project, gcprest.ScopeGlobal) {
-		var a struct {
-			Name    string `json:"name"`
-			Purpose string `json:"purpose"`
-			Network string `json:"network"`
-		}
-
-		if json.Unmarshal(raw, &a) == nil && a.Purpose == purposeVPCPeering && lastSegment(a.Network) == netName {
-			return "projects/" + project + "/global/addresses/" + a.Name
-		}
-	}
-
-	return ""
 }

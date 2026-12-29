@@ -5,11 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
@@ -108,10 +109,10 @@ func (m *Mock) CreateBranchRule(_ context.Context, cfg *ssmdriver.Config) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,
 ) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "branchRuleId is required")
+		return nil, nil, gcperr.MissingID(branchRulesColl)
 	}
 
-	fields := cloneRawMap(cfg.Fields)
+	fields := maps.Clone(cfg.Fields)
 	if fields == nil {
 		fields = map[string]json.RawMessage{}
 	}
@@ -141,10 +142,14 @@ func (m *Mock) CreateBranchRule(_ context.Context, cfg *ssmdriver.Config) (
 		Project: cfg.Project, Location: cfg.Location, Repository: cfg.Repository, ID: cfg.ID,
 		CreateTime: now, UpdateTime: now, Fields: fields,
 	}
-	m.branchRules.Set(key, res)
+	m.branchRules.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -159,7 +164,7 @@ func (m *Mock) GetBranchRule(_ context.Context, project, location, repo, id stri
 		return nil, branchRuleNotFound(project, location, repo, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -180,7 +185,7 @@ func (m *Mock) ListBranchRules(_ context.Context, project, location, repo string
 
 	for i := range all {
 		if strings.HasPrefix(branchRuleName(all[i].Project, all[i].Location, all[i].Repository, all[i].ID), prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -191,7 +196,7 @@ func (m *Mock) ListBranchRules(_ context.Context, project, location, repo string
 func (m *Mock) PatchBranchRule(_ context.Context, cfg *ssmdriver.Config, mask []string, validateOnly bool) (
 	*ssmdriver.Resource, *ssmdriver.Operation, error,
 ) {
-	desired := cloneRawMap(cfg.Fields)
+	desired := maps.Clone(cfg.Fields)
 	delete(desired, "uid")
 
 	var sentEtag string
@@ -216,14 +221,15 @@ func (m *Mock) PatchBranchRule(_ context.Context, cfg *ssmdriver.Config, mask []
 		return nil, nil, branchRuleNotFound(cfg.Project, cfg.Location, cfg.Repository, cfg.ID)
 	}
 
-	r = cloneResource(&r)
+	r = r.Clone()
 
 	var current string
 
 	_ = json.Unmarshal(r.Fields[etagKey], &current)
 
 	if sentEtag != "" && sentEtag != current {
-		return nil, nil, fmt.Errorf("branch rule %q: %w", key, ssmdriver.ErrBranchRuleEtagMismatch)
+		return nil, nil, cerrors.NewReasonf(cerrors.Aborted, ssmdriver.ErrBranchRuleEtagMismatch.Reason,
+			"branch rule %q: %s", key, ssmdriver.ErrBranchRuleEtagMismatch.Message)
 	}
 
 	applyMask(&r, desired, cleanMask(mask))
@@ -231,11 +237,15 @@ func (m *Mock) PatchBranchRule(_ context.Context, cfg *ssmdriver.Config, mask []
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 
 	if !validateOnly {
-		m.branchRules.Set(key, r)
+		m.branchRules.Set(key, r.Clone())
 	}
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -270,7 +280,7 @@ func (m *Mock) DeleteBranchRule(_ context.Context, project, location, repo, id s
 	key := branchRuleName(project, location, repo, id)
 	if !m.branchRules.Has(key) {
 		if allowMissing {
-			return m.newOp(project, location, "delete", key), nil
+			return m.newOp(project, location, "delete", key, nil)
 		}
 
 		return nil, branchRuleNotFound(project, location, repo, id)
@@ -278,7 +288,7 @@ func (m *Mock) DeleteBranchRule(_ context.Context, project, location, repo, id s
 
 	m.branchRules.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // deleteRulesUnder removes every branch rule of the repository named repoKey.

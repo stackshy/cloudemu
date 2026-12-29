@@ -194,13 +194,15 @@ type RestoreTableConfig struct {
 	CapacitySpecification   *CapacitySpecification
 	EncryptionSpecification *EncryptionSpecification
 	PointInTimeRecovery     string
-	RestoreTimestamp        time.Time
-	Tags                    map[string]string
+	// RestoreTimestamp is the point in time to restore; zero means now.
+	RestoreTimestamp time.Time
+	Tags             map[string]string
 }
 
 // Keyspaces is the core Amazon Keyspaces control plane.
 //
 //nolint:interfacebloat // mirrors the AWS Keyspaces control-plane surface.
+//cloudemu:primary
 type Keyspaces interface {
 	CreateKeyspace(ctx context.Context, cfg CreateKeyspaceConfig) (*Keyspace, error)
 	GetKeyspace(ctx context.Context, name string) (*Keyspace, error)

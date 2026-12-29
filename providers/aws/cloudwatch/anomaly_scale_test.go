@@ -2,12 +2,13 @@ package cloudwatch
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // twoWeeksOfMinutes is a full training window at one point a minute.
@@ -38,8 +39,12 @@ func newScaleMock(tb testing.TB) (*Mock, *config.FakeClock) {
 		}
 	}
 
-	if err := m.PutMetricData(context.Background(), data); err != nil {
-		tb.Fatal(err)
+	const maxEntries = 1_000 // of one PutMetricData call
+
+	for call := range slices.Chunk(data, maxEntries) {
+		if err := m.PutMetricData(context.Background(), call); err != nil {
+			tb.Fatal(err)
+		}
 	}
 
 	fc.Advance(twoWeeksOfMinutes * time.Minute)
@@ -67,7 +72,7 @@ func TestBandScale(t *testing.T) {
 
 	a, _ := m.alarms.Get("band")
 	from := fc.Now().Add(-metricmath.TrainingWindow)
-	ev := metricmath.New(a.Metrics, m.rangeFetcher(from, fc.Now().Add(time.Second)))
+	ev := metricmath.New(a.Metrics, m.rangeFetcher(&sourced{}, from, fc.Now().Add(time.Second)))
 
 	start = time.Now()
 

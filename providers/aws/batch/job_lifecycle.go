@@ -43,9 +43,7 @@ type jobStop struct {
 //
 // Phase is the dwell time in each non-terminal phase except RUNNING, which
 // lasts RunPhase; zero (AsyncSettle off) means the job is SUCCEEDED as soon as
-// its dependencies are. A record restored from a snapshot taken before
-// RunPhase existed has it zero and runs for Phase. Array children
-// are not stored individually: child i's state is derived from the parent
+// its dependencies are. Array children are not stored individually: child i's state is derived from the parent
 // record, with ChildStops (keyed by the decimal index) holding any child that
 // was canceled or terminated.
 type jobRecord struct {
@@ -58,27 +56,6 @@ type jobRecord struct {
 	Stop        *jobStop           `json:"stop,omitempty"`
 	ChildStops  map[string]jobStop `json:"childStops,omitempty"`
 	LastEmitted string             `json:"lastEmitted,omitempty"`
-}
-
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneJobRecord(r jobRecord) jobRecord {
-	r.Job = cloneJob(r.Job)
-
-	if r.Stop != nil {
-		s := *r.Stop
-		r.Stop = &s
-	}
-
-	if r.ChildStops != nil {
-		cs := make(map[string]jobStop, len(r.ChildStops))
-		for k, v := range r.ChildStops {
-			cs[k] = v
-		}
-
-		r.ChildStops = cs
-	}
-
-	return r
 }
 
 //nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
@@ -123,15 +100,6 @@ func cloneJob(j driver.Job) driver.Job {
 	j.Tags = copyTags(j.Tags)
 
 	return j
-}
-
-// runDwell is how long the job stays RUNNING.
-func (r *jobRecord) runDwell() time.Duration {
-	if r.RunPhase > 0 {
-		return r.RunPhase
-	}
-
-	return r.Phase
 }
 
 func (r *jobRecord) arraySize() int {
@@ -395,7 +363,7 @@ func (o *observer) natural(rec *jobRecord, idx int, prev *jobView) jobView {
 		return blocked
 	}
 
-	return o.phaseView(ready, rec.Phase, rec.runDwell())
+	return o.phaseView(ready, rec.Phase, rec.RunPhase)
 }
 
 // readiness folds the job's dependencies (and a SEQUENTIAL predecessor) into

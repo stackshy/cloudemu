@@ -124,7 +124,11 @@ func (m *Mock) UpdateAppProfile(
 	a := appProfileFrom(&cfg, name)
 	m.appProfiles.Set(name, a)
 
-	op := m.newOp("update-appprofile", name)
+	op, err := m.newOp("update-appprofile", name, btdriver.OperationResult{AppProfile: &a})
+	if err != nil {
+		return nil, nil, err
+	}
+
 	out := cloneAppProfile(&a)
 
 	return &out, op, nil

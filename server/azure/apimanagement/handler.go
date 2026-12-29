@@ -27,8 +27,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 const (
@@ -45,19 +46,18 @@ const (
 // satisfies it.
 type Store interface {
 	CreateOrUpdateService(
-		ctx context.Context, sub, rg, name, location string, in *apimanagement.ServiceInput,
-	) (apimanagement.Service, bool, error)
-	UpdateService(ctx context.Context, sub, rg, name string, in *apimanagement.ServiceInput) (apimanagement.Service, error)
-	GetService(ctx context.Context, sub, rg, name string) (apimanagement.Service, error)
+		ctx context.Context, sub, rg, name, location string, in *driver.ServiceInput,
+	) (driver.Service, bool, error)
+	UpdateService(ctx context.Context, sub, rg, name string, in *driver.ServiceInput) (driver.Service, error)
+	GetService(ctx context.Context, sub, rg, name string) (driver.Service, error)
 	DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (bool, error)
-	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]apimanagement.Service, error)
-	ListServicesBySubscription(ctx context.Context, sub string) ([]apimanagement.Service, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-	CheckNameAvailability(ctx context.Context, name string) apimanagement.NameAvailability
+	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Service, error)
+	ListServicesBySubscription(ctx context.Context, sub string) ([]driver.Service, error)
+	CheckNameAvailability(ctx context.Context, name string) driver.NameAvailability
 
-	GetDeletedService(ctx context.Context, sub, location, name string) (apimanagement.DeletedService, error)
-	ListDeletedServices(ctx context.Context, sub string) ([]apimanagement.DeletedService, error)
-	PurgeDeletedService(ctx context.Context, sub, location, name string) (apimanagement.DeletedService, error)
+	GetDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
+	ListDeletedServices(ctx context.Context, sub string) ([]driver.DeletedService, error)
+	PurgeDeletedService(ctx context.Context, sub, location, name string) (driver.DeletedService, error)
 
 	childStore
 }
@@ -72,10 +72,10 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets an API Management ARM URL: a service (and
+// claims reports whether r targets an API Management ARM URL: a service (and
 // its children), a soft-deleted service, or checkNameAvailability. The
 // provider and type are matched case-insensitively.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || !strings.EqualFold(rp.Provider, providerName) {
 		return false
@@ -91,10 +91,20 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		serviceType,
+		typeDeletedServices,
+		typeCheckName,
+		typeLocations+"/"+typeDeletedServices,
+	)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -123,12 +133,6 @@ func (h *Handler) serveServiceTree(w http.ResponseWriter, r *http.Request, rp *a
 	}
 }
 
-// PurgeResourceGroup soft-deletes every service under sub/rg so a
-// resource-group delete cascades into them.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // writeErr maps a provider error onto APIM's ARM error codes: validation
 // failures are 400 ValidationError, a stale If-Match is 412 PreconditionFailed,
 // and the three service conflicts carry their specific 409 codes.
@@ -136,26 +140,22 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
-	case errors.Is(err, apimanagement.ErrLocationMismatch):
-		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", msg)
-	case errors.Is(err, apimanagement.ErrNameNotAvailable):
-		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExists", msg)
-	case errors.Is(err, apimanagement.ErrSoftDeleted):
-		azurearm.WriteError(w, http.StatusConflict, "ServiceAlreadyExistsInSoftDeletedState", msg)
-	case errors.Is(err, apimanagement.ErrTierNotSupported):
-		azurearm.WriteError(w, http.StatusBadRequest, "MethodNotAllowedInPricingTier", msg)
-	case cerrors.IsInvalidArgument(err):
-		azurearm.WriteError(w, http.StatusBadRequest, "ValidationError", msg)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusPreconditionFailed, "PreconditionFailed", msg)
+	case errors.Is(err, driver.ErrLocationMismatch):
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidResourceLocation, msg))
+	case errors.Is(err, driver.ErrNameNotAvailable):
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonServiceAlreadyExists, msg))
+	case errors.Is(err, driver.ErrSoftDeleted):
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonServiceAlreadyExistsInSoftDeletedState, msg))
+	case errors.Is(err, driver.ErrTierNotSupported):
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonMethodNotAllowedInPricingTier, msg))
 	default:
-		azurearm.WriteCErr(w, err)
+		azurearm.WriteCErrFrom(w, errorTable(), err)
 	}
 }
 
 // methodNotAllowed writes the ARM 405.
 func methodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // serveService routes the top-level service CRUD surface.
@@ -176,7 +176,7 @@ func (h *Handler) serveService(w http.ResponseWriter, r *http.Request, rp *azure
 
 func (h *Handler) createService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -262,7 +262,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, rp *azure
 	}
 
 	var (
-		items []apimanagement.Service
+		items []driver.Service
 		err   error
 	)
 
@@ -323,14 +323,14 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 // that name is soft-deleted there.
 func (h *Handler) serveDeletedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.SubResourceName == "" || rp.SubResourceAction != "" {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"unsupported API Management deleted-services path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"unsupported API Management deleted-services path"))
 
 		return
 	}
 
 	var (
-		d   apimanagement.DeletedService
+		d   driver.DeletedService
 		err error
 	)
 

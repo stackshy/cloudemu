@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -195,7 +197,7 @@ func TestAsyncDeleteSettles(t *testing.T) {
 	assertEqual(t, stackStatus(t, m, "s").Status, cfn.StatusDeleteInProgress, "deleting")
 
 	// The serve ticker completes the delete without any read.
-	if !m.Tick(fc.Now().Add(settled)) {
+	if !m.Tick(context.Background(), fc.Now().Add(settled)) {
 		t.Fatal("Tick should settle the delete")
 	}
 
@@ -209,7 +211,7 @@ func TestAsyncDeleteSettles(t *testing.T) {
 		t.Fatal("resource should be deleted")
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("nothing left to settle")
 	}
 }
@@ -226,7 +228,7 @@ func TestAsyncPendingUpdateSurvivesSnapshot(t *testing.T) {
 	_, err = m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: paramRenamed})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored, rfc := newAsyncParamMock(p)
@@ -256,7 +258,7 @@ func TestSyncStacksStaySynchronous(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, st.Status, cfn.StatusUpdateComplete, "update")
 
-	if m.Tick(time.Now()) {
+	if m.Tick(context.Background(), time.Now()) {
 		t.Fatal("a synchronous mock has nothing to settle")
 	}
 }

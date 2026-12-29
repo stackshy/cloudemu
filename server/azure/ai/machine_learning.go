@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mldriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
@@ -101,18 +103,28 @@ func parseMLPath(urlPath string) (mlPath, bool) {
 	return p, true
 }
 
-// Matches claims Microsoft.MachineLearningServices ARM paths.
-func (*MachineLearningHandler) Matches(r *http.Request) bool {
+// claims accepts Microsoft.MachineLearningServices ARM paths.
+func (*MachineLearningHandler) claims(r *http.Request) bool {
 	p, ok := parseMLPath(r.URL.Path)
 
 	return ok && len(p.rest) >= 1
+}
+
+// Routes declares every resource type of the Machine Learning namespace.
+func (h *MachineLearningHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, []server.Route{
+		{
+			Service: mlProvider, Match: server.Match{ARM: &server.ARMType{Namespace: mlProvider}}, Owns: h.claims,
+			APIVersion: server.APIVersionDated,
+		},
+	})
 }
 
 // ServeHTTP routes by the top-level resource type.
 func (h *MachineLearningHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p, ok := parseMLPath(r.URL.Path)
 	if !ok || len(p.rest) == 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 
 		return
 	}
@@ -123,12 +135,12 @@ func (h *MachineLearningHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	case "registries":
 		h.serveRegistries(w, r, &p)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported resource: "+p.rest[0])
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported resource: "+p.rest[0]))
 	}
 }
 
 func writeMLMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // --- Workspaces ---

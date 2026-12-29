@@ -1,0 +1,160 @@
+== a container with a short name
+400 OutOfRangeInput
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>OutOfRangeInput</Code><Message>The specified resource name length is not within the permissible limits.</Message></Error>
+== a container with an invalid name
+400 InvalidResourceName
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidResourceName</Code><Message>The specified resource name contains invalid characters.</Message></Error>
+== a container with an unknown access level
+400 InvalidHeaderValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>x-ms-blob-public-access must be container or blob</Message></Error>
+== setup a container
+201
+== the container again
+409 ContainerAlreadyExists
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerAlreadyExists</Code><Message>The specified container already exists.</Message></Error>
+== properties of a missing container
+404 ContainerNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerNotFound</Code><Message>container ghost not found</Message></Error>
+== get a missing container
+404 ContainerNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ContainerNotFound</Code><Message>container ghost not found</Message></Error>
+== access policy with an unknown level
+400 InvalidHeaderValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>x-ms-blob-public-access must be container or blob</Message></Error>
+== a container without restype
+400 InvalidUri
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidUri</Code><Message>missing restype=container query for container-level op</Message></Error>
+== lease a container without a duration
+400 MissingRequiredHeader
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MissingRequiredHeader</Code><Message>x-ms-lease-duration is required for acquire</Message></Error>
+== setup a blob without a content type
+201
+== the blob
+200 application/octet-stream
+
+== list blobs
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<EnumerationResults ContainerName="docs"><Blobs><Blob><Name>a.txt</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified><Etag>&#34;e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855&#34;</Etag><Content-Length>0</Content-Length><Content-Type>application/octet-stream</Content-Type><BlobType>BlockBlob</BlobType><LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState></Properties></Blob></Blobs><NextMarker></NextMarker></EnumerationResults>
+== stage a block without an id
+400 InvalidQueryParameterValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidQueryParameterValue</Code><Message>missing blockid</Message></Error>
+== commit an empty block list
+400 InvalidBlockList
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlockList</Code><Message>InvalidArgument: block list is empty</Message></Error>
+== commit an empty block list to a missing container
+400 InvalidBlockList
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidBlockList</Code><Message>InvalidArgument: block list is empty</Message></Error>
+== a tier without a header
+400 MissingRequiredHeader
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MissingRequiredHeader</Code><Message>x-ms-access-tier is required</Message></Error>
+== an unknown tier
+400 InvalidHeaderValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>invalid x-ms-access-tier &#34;Warm&#34;: must be one of Hot, Cool, Cold, Archive</Message></Error>
+== a tier of a missing blob
+404 BlobNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobNotFound</Code><Message>blob &#34;ghost&#34; not found in container &#34;docs&#34;</Message></Error>
+== append with a bad condition
+400 InvalidHeaderValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>The value for one of the HTTP headers is not in the correct format.</Message></Error>
+== read when the etag differs
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== read with any etag
+200 application/octet-stream
+
+== read when unmodified since long ago
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== read what any client has
+304 -
+
+== read when modified since the future
+304 -
+
+== read when modified since long ago
+200 application/octet-stream
+
+== create only when absent
+409 BlobAlreadyExists
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobAlreadyExists</Code><Message>the specified blob already exists</Message></Error>
+== write when the etag differs
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== write a missing blob with an etag
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== metadata only when absent
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== delete when unmodified since long ago
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== delete when modified since the future
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== delete when modified since a bad date
+412 ConditionNotMet
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>ConditionNotMet</Code><Message>the condition specified using HTTP conditional header(s) is not met</Message></Error>
+== copy without a source
+400 InvalidInput
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidInput</Code><Message>invalid x-ms-copy-source</Message></Error>
+== copy a missing blob
+404 BlobNotFound
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobNotFound</Code><Message>source blob &#34;ghost&#34; not found</Message></Error>
+== an immutability policy without a date
+400 MissingRequiredHeader
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MissingRequiredHeader</Code><Message>x-ms-immutability-policy-until-date is required</Message></Error>
+== an immutability policy with a bad date
+400 InvalidHeaderValue
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>InvalidHeaderValue</Code><Message>x-ms-immutability-policy-until-date must be an RFC1123 date</Message></Error>
+== an immutability policy without a date on a missing blob
+400 MissingRequiredHeader
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>MissingRequiredHeader</Code><Message>x-ms-immutability-policy-until-date is required</Message></Error>
+== service properties
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<StorageServiceProperties><Logging><Version>1.0</Version><Delete>false</Delete><Read>false</Read><Write>false</Write><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></Logging><HourMetrics><Version>1.0</Version><Enabled>false</Enabled><IncludeAPIs>false</IncludeAPIs><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></HourMetrics><MinuteMetrics><Version>1.0</Version><Enabled>false</Enabled><IncludeAPIs>false</IncludeAPIs><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></MinuteMetrics><Cors></Cors><DeleteRetentionPolicy><Enabled>false</Enabled></DeleteRetentionPolicy></StorageServiceProperties>
+== setup service properties
+202
+== service properties again
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<StorageServiceProperties><Logging><Version>1.0</Version><Delete>false</Delete><Read>false</Read><Write>false</Write><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></Logging><HourMetrics><Version>1.0</Version><Enabled>false</Enabled><IncludeAPIs>false</IncludeAPIs><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></HourMetrics><MinuteMetrics><Version>1.0</Version><Enabled>false</Enabled><IncludeAPIs>false</IncludeAPIs><RetentionPolicy><Enabled>false</Enabled></RetentionPolicy></MinuteMetrics><Cors></Cors><DeleteRetentionPolicy><Enabled>true</Enabled><Days>3</Days></DeleteRetentionPolicy></StorageServiceProperties>
+== list containers
+200 application/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<EnumerationResults><MaxResults>5000</MaxResults><Containers><Container><Name>docs</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified><Etag>&#34;0x5CB9C4B2&#34;</Etag><LeaseStatus>unlocked</LeaseStatus><LeaseState>available</LeaseState><HasImmutabilityPolicy>false</HasImmutabilityPolicy><HasLegalHold>false</HasLegalHold></Properties></Container></Containers><NextMarker></NextMarker></EnumerationResults>
+== delete a container with blobs
+202 -
+

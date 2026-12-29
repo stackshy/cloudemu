@@ -1,0 +1,11 @@
+[pairs]
+## ocirest.WriteError 401 NotAuthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+

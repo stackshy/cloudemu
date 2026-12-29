@@ -26,10 +26,6 @@ const testStateName = "__TestState__"
 // terminal state), and SUCCEEDED/FAILED. A structurally-invalid state is a
 // parse error the caller maps to its own validation surface.
 func TestOne(ctx context.Context, definition string, in *RunInput) (*StateResult, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-
 	var st State
 	if err := json.Unmarshal([]byte(definition), &st); err != nil {
 		return nil, fmt.Errorf("state definition is not valid JSON: %w", err)

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -125,8 +126,7 @@ func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifySubnetAttribute(w http.ResponseWriter, r *http.Request) {
 	attrs, ok := h.vpc.(netdriver.SubnetAttributes)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
-			"this driver does not model subnet attributes")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model subnet attributes"))
 
 		return
 	}
@@ -219,28 +219,28 @@ func subnetMatchesFilters(s *netdriver.SubnetInfo, filters []awsquery.Filter) bo
 func subnetFilterMatch(s *netdriver.SubnetInfo, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterSubnetID:
-		return containsString(f.Values, s.ID), true
+		return ec2filter.Match(f.Values, s.ID), true
 	case filterVPCID:
-		return containsString(f.Values, s.VPCID), true
+		return ec2filter.Match(f.Values, s.VPCID), true
 	case filterCIDR, filterCIDRBlock, "cidrBlock":
-		return containsString(f.Values, s.CIDRBlock), true
+		return ec2filter.Match(f.Values, s.CIDRBlock), true
 	case "availability-zone", "availabilityZone":
-		return containsString(f.Values, s.AvailabilityZone), true
+		return ec2filter.Match(f.Values, s.AvailabilityZone), true
 	case "availability-zone-id":
-		return containsString(f.Values, zoneIDFor(s.AvailabilityZone)), true
+		return ec2filter.Match(f.Values, zoneIDFor(s.AvailabilityZone)), true
 	case filterState:
-		return containsString(f.Values, nonEmpty(s.State, stateAvailable)), true
+		return ec2filter.Match(f.Values, nonEmpty(s.State, stateAvailable)), true
 	case "default-for-az", "defaultForAz":
-		return containsString(f.Values, boolFilterValue(s.IsDefault)), true
+		return ec2filter.Match(f.Values, boolFilterValue(s.IsDefault)), true
 	case "map-public-ip-on-launch":
-		return containsString(f.Values, boolFilterValue(s.MapPublicIPOnLaunch)), true
+		return ec2filter.Match(f.Values, boolFilterValue(s.MapPublicIPOnLaunch)), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, s.Tags)
 	}
 }
 
 func writeSubnetErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidSubnetID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeSubnetNotFound, "DependencyViolation")
 }
 
 // writeCreateSubnetErr adds the CreateSubnet-only codes: InvalidSubnet.Conflict
@@ -255,16 +255,16 @@ func writeCreateSubnetErr(w http.ResponseWriter, err error) {
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSubnet.Conflict",
-			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Conflict: "))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSubnet.Conflict",
+			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Conflict: ")))
 		return
 	}
 
 	// A subnet CIDR outside the VPC's CIDR block is InvalidSubnet.Range, not the
 	// generic InvalidParameterValue the shared mapper would emit.
 	if cerrors.IsInvalidArgument(err) && strings.Contains(err.Error(), "InvalidSubnet.Range:") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSubnet.Range",
-			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Range: "))
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidSubnet.Range",
+			stripCodePrefix(cerrors.Message(err), "InvalidSubnet.Range: ")))
 		return
 	}
 

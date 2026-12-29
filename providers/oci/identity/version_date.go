@@ -26,14 +26,3 @@ func validateVersionDate(v string) error {
 
 	return nil
 }
-
-// restoredVersionDate keeps a snapshot's versionDate only when it is a valid
-// calendar date. Snapshots taken before versionDate became caller-set hold an
-// RFC 3339 creation stamp the caller never chose, which is dropped.
-func restoredVersionDate(v string) string {
-	if validateVersionDate(v) != nil {
-		return ""
-	}
-
-	return v
-}

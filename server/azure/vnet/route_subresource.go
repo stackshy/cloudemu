@@ -9,17 +9,6 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// Microsoft.Network route next-hop types (RouteNextHopType). VirtualApplianceEcmp
-// is intentionally omitted: it requires the nextHop.nextHopIpAddresses ECMP shape
-// that azurerm_route does not model, and is tracked as a build-out gap.
-const (
-	nextHopVirtualNetworkGateway = "VirtualNetworkGateway"
-	nextHopVnetLocal             = "VnetLocal"
-	nextHopInternet              = "Internet"
-	nextHopVirtualAppliance      = "VirtualAppliance"
-	nextHopNone                  = "None"
-)
-
 // routeRoute serves the RoutesClient / azurerm_route sub-resource surface:
 // PUT/GET/DELETE .../routeTables/{rt}/routes/{route} and GET .../routeTables/{rt}/routes
 // (list). Registered from routeRouteTable before any whole-route-table handler
@@ -34,7 +23,7 @@ func (h *Handler) routeRoute(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	if rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -51,7 +40,7 @@ func (h *Handler) routeRoute(w http.ResponseWriter, r *http.Request, rp azurearm
 	case http.MethodDelete:
 		h.deleteRoute(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -85,15 +74,14 @@ func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		}
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "route "+rp.SubResourceName+" not found")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "route "+rp.SubResourceName+" not found"))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) putRoute(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"route tables are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "route tables are not supported by this networking driver"))
 
 		return
 	}
@@ -115,7 +103,7 @@ func (h *Handler) putRoute(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 	rt := toAzureRoutes([]route{body})[0]
 
-	if verr := validateAzureRoute(rt); verr != nil {
+	if verr := rt.Validate(); verr != nil {
 		azurearm.WriteCErr(w, verr)
 		return
 	}
@@ -127,16 +115,14 @@ func (h *Handler) putRoute(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 	rtID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeRouteTable, rp.ResourceName)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "route-create-"+rp.ResourceName+"-"+rp.SubResourceName,
-		fromAzureRoutes(rtID, []netdriver.AzureRoute{rt})[0])
+	writeAcceptedAsync(w, r, fromAzureRoutes(rtID, []netdriver.AzureRoute{rt})[0])
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"route tables are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "route tables are not supported by this networking driver"))
 
 		return
 	}
@@ -152,7 +138,7 @@ func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp azurear
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "route-delete-"+rp.ResourceName+"-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // storedRoutes returns the routes stored for the route table with the given
@@ -170,22 +156,4 @@ func (h *Handler) storedRoutes(ctx context.Context, rtDriverID string) []netdriv
 	}
 
 	return md.Routes
-}
-
-// validateAzureRoute checks a route the way real ARM does before storing it:
-// nextHopType must be one of the RouteNextHopType values, and a nextHopIpAddress
-// is only accepted when nextHopType is VirtualAppliance.
-func validateAzureRoute(rt netdriver.AzureRoute) error {
-	switch rt.NextHopType {
-	case nextHopVirtualNetworkGateway, nextHopVnetLocal, nextHopInternet, nextHopVirtualAppliance, nextHopNone:
-	default:
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid nextHopType %q", rt.NextHopType)
-	}
-
-	if rt.NextHopIPAddress != "" && rt.NextHopType != nextHopVirtualAppliance {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"nextHopIpAddress is only allowed when nextHopType is %s", nextHopVirtualAppliance)
-	}
-
-	return nil
 }

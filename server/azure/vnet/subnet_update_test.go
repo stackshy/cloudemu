@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Finding: a subnet CreateOrUpdate was create-only: re-PUTting an existing
@@ -16,8 +18,8 @@ func TestSDKSubnetUpdateAddressPrefix(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-cidr", "10.0.0.0/16")
 
@@ -59,9 +61,9 @@ func TestSDKSubnetNSGDisassociation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg-disassoc", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),
@@ -119,8 +121,8 @@ func TestSDKPeeringDeleteDisconnectsReciprocal(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-a", "10.0.0.0/16")
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-b", "10.1.0.0/16")
@@ -177,10 +179,10 @@ func TestSDKNICNSGCrossRGRejected(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
-	nics, _ := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	// The NSG lives only in rgB.
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-b", "nsg-x", armnetwork.SecurityGroup{
@@ -237,9 +239,9 @@ func TestSDKSubnetNSGCrossRGRejected(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	nsgP, err := nsgs.BeginCreateOrUpdate(ctx, "rg-b", "nsg-y", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),

@@ -29,7 +29,7 @@ func newRetentionClient(t *testing.T) (context.Context, *storage.Client, *config
 	t.Helper()
 
 	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloudP := cloudemu.NewGCP(config.WithClock(clk))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(e2eProject), config.WithClock(clk))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)

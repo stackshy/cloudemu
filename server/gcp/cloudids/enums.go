@@ -2,9 +2,6 @@ package cloudids
 
 import "encoding/json"
 
-// msgSeverityRequired is the 400 message for a create missing a valid severity.
-const msgSeverityRequired = "severity is required"
-
 // severityNames maps the Endpoint.Severity proto integer value to its canonical
 // name; index 0 (SEVERITY_UNSPECIFIED) maps to no name and is never a valid
 // caller value.
@@ -27,35 +24,6 @@ var endpointStateNames = []string{"", "CREATING", "READY", "DELETING", "UPDATING
 var scalarEnumFields = map[string][]string{
 	"severity": severityNames,
 	"state":    endpointStateNames,
-}
-
-// validateSeverity enforces that a create carries a valid, non-unspecified
-// severity, the one required enum on the resource. The value has already been
-// normalized to its canonical name by decodeBody. A missing or empty severity, or
-// one outside the enum, is a 400 (invalidArgument). The returned message is used
-// only when valid is false.
-func validateSeverity(fields map[string]json.RawMessage) (msg string, valid bool) {
-	raw, has := fields["severity"]
-	if !has {
-		return msgSeverityRequired, false
-	}
-
-	var name string
-	if err := json.Unmarshal(raw, &name); err != nil {
-		return "severity must be a string enum value", false
-	}
-
-	if name == "" || name == "SEVERITY_UNSPECIFIED" {
-		return msgSeverityRequired, false
-	}
-
-	for _, s := range severityNames[1:] {
-		if s == name {
-			return "", true
-		}
-	}
-
-	return "severity must be one of INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL", false
 }
 
 // normalizeEnumNumbers rewrites integer enum values to their canonical names

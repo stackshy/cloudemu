@@ -1,18 +1,13 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// networkWatcherCountLimitCode is ARM's 400 code for a second network watcher
-// in one region of a subscription.
-const networkWatcherCountLimitCode = "NetworkWatcherCountLimitReached"
 
 // Properties every verbatim network resource reports read-only.
 const (
@@ -96,8 +91,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 
 	svc, ok := h.netResourceCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			rp.ResourceType+" are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, rp.ResourceType+" are not supported by this networking driver"))
 
 		return true
 	}
@@ -128,7 +122,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 		err := svc.DeleteAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
 		writeDeleteResult(w, r, rp, err)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 
 	return true
@@ -142,7 +136,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, rp az
 func writeDeleteResult(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, err error) {
 	switch {
 	case err == nil:
-		writeAcceptedAsync(w, r, rp.Subscription, idgen.UUID(), nil)
+		writeAcceptedAsync(w, r, nil)
 	case cerrors.IsNotFound(err):
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -155,7 +149,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 	svc netdriver.AzureNetworkResources,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -174,7 +168,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 		Type:          rp.ResourceType,
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      orDefault(req.Location, defaultLoc),
+		Location:      req.Location,
 		Tags:          req.Tags,
 		Properties:    props,
 	})
@@ -190,7 +184,7 @@ func (*Handler) putNetResource(w http.ResponseWriter, r *http.Request, rp azurea
 // limit has its own ARM code.
 func writeNetResourceErr(w http.ResponseWriter, resourceType string, err error) {
 	if resourceType == netdriver.AzureTypeNetworkWatchers && cerrors.GetCode(err) == cerrors.ResourceExhausted {
-		azurearm.WriteError(w, http.StatusBadRequest, networkWatcherCountLimitCode, cerrors.Message(err))
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNetworkWatcherCountLimitReached))
 		return
 	}
 
@@ -198,38 +192,34 @@ func writeNetResourceErr(w http.ResponseWriter, resourceType string, err error) 
 }
 
 // patchNetResource applies an UpdateTags PATCH: the body's tags replace the
-// stored set, everything else is kept.
+// stored set, everything else is kept. The provider replaces the tags in one
+// step.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchNetResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkResources,
 ) {
-	var req armTagsObject
+	var lookupErr error
 
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, rp.ResourceType,
+		func() (netdriver.AzureNetworkResource, bool) {
+			res, err := svc.GetAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
+			if err != nil {
+				lookupErr = err
+			}
+
+			return res, err == nil
+		},
+		func() {
+			if lookupErr == nil {
+				lookupErr = cerrors.Newf(cerrors.NotFound, "%s %q not found", rp.ResourceType, rp.ResourceName)
+			}
+
+			azurearm.WriteCErr(w, lookupErr)
+		})
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, netResourceResponseFrom(&stored, rp))
 	}
-
-	h.patchMu.Lock()
-	defer h.patchMu.Unlock()
-
-	existing, err := svc.GetAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored, _, err := svc.PutAzureNetworkResource(r.Context(), existing)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, netResourceResponseFrom(&stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -237,7 +227,7 @@ func (*Handler) listNetResources(w http.ResponseWriter, r *http.Request, rp azur
 	svc netdriver.AzureNetworkResources,
 ) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -294,7 +284,7 @@ func netResourceResponseFrom(res *netdriver.AzureNetworkResource, rp azurearm.Re
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + res.Type,
-		Location:   orDefault(res.Location, defaultLoc),
+		Location:   res.Location,
 		Tags:       tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -329,22 +319,4 @@ func stampPolicyDefinitions(policyID string, v any) []any {
 	}
 
 	return out
-}
-
-// purgeNetResources deletes every verbatim network resource of the resource
-// group, part of the PurgeResourceGroup cascade.
-func (h *Handler) purgeNetResources(ctx context.Context, resourceGroup string) {
-	svc, ok := h.netResourceCap()
-	if !ok {
-		return
-	}
-
-	for _, t := range []string{
-		netdriver.AzureTypeNetworkWatchers, netdriver.AzureTypeDdosProtectionPlans, netdriver.AzureTypeVirtualWans,
-		netdriver.AzureTypeIPGroups, netdriver.AzureTypeServiceEndpointPolicies,
-	} {
-		for _, res := range svc.ListAzureNetworkResources(ctx, t, resourceGroup) {
-			_ = svc.DeleteAzureNetworkResource(ctx, t, res.ResourceGroup, res.Name)
-		}
-	}
 }

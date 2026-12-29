@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -38,8 +39,8 @@ func newMIGSDKClient(t *testing.T, ts *httptest.Server) *gcpcompute.InstanceGrou
 // wire shapes are SDK-compatible. targetSize is the load-bearing field: the
 // Terraform google provider reads a GKE node pool's node_count off it.
 func TestSDKInstanceGroupManagerRoundTrip(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -154,8 +155,8 @@ func TestSDKInstanceGroupManagerRoundTrip(t *testing.T) {
 // TestSDKInstanceGroupManagerAggregatedList proves aggregatedList groups MIGs by
 // their zones/{zone} scope.
 func TestSDKInstanceGroupManagerAggregatedList(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

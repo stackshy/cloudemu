@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,17 +34,17 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	src.RegisterActionGroup("/ag/ops", map[string]any{"enabled": true})
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	alarms, err := dst.DescribeAlarms(ctx, []string{"high-cpu"})
@@ -56,14 +59,48 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src, _ := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
 	require.NoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	require.NoError(t, err)
 
-	assert.True(t, bytes.Equal(data, data2))
+	assert.True(t, bytes.Equal(data.State, data2.State))
+}
+
+// TestActivityLogSnapshot restores the Activity Log: the same events with the
+// same ids and times, newest first, and new ones after them.
+func TestActivityLogSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src, clk := newTestMock()
+
+	for _, op := range []string{"first", "second"} {
+		src.RecordActivityLogEvent(&driver.ActivityLogEvent{OperationName: op, ResourceGroup: "rg"})
+		clk.Advance(time.Minute)
+	}
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst, dstClock := newTestMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	want, err := src.ListActivityLogEvents(ctx, driver.ActivityLogQuery{})
+	require.NoError(t, err)
+
+	got, err := dst.ListActivityLogEvents(ctx, driver.ActivityLogQuery{})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	dstClock.Advance(time.Hour)
+	dst.RecordActivityLogEvent(&driver.ActivityLogEvent{OperationName: "third", ResourceGroup: "rg"})
+
+	events, err := dst.ListActivityLogEvents(ctx, driver.ActivityLogQuery{ResourceGroup: "rg"})
+	require.NoError(t, err)
+	require.Len(t, events, 3)
+	assert.Equal(t, "third", events[0].OperationName)
+	assert.Equal(t, "first", events[2].OperationName)
 }

@@ -248,7 +248,7 @@ func expiration(ps []*policy) *policy {
 }
 
 // clonePolicies copies policies, so a new version can change their status
-// without changing an older version.
+// without changing an earlier version.
 func clonePolicies(ps []*policy) []*policy {
 	if len(ps) == 0 {
 		return nil

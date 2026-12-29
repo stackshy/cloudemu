@@ -9,25 +9,23 @@ import (
 
 // CreateEmailIdentityPolicy attaches a resource policy to an identity.
 func (m *Mock) CreateEmailIdentityPolicy(_ context.Context, identity, policyName, policy string) error {
-	d, err := m.getIdentity(identity)
-	if err != nil {
+	if _, err := m.getIdentity(identity); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(identity, func(id *driver.Identity) error {
+		if _, ok := id.Policies[policyName]; ok {
+			return cerrors.Newf(cerrors.AlreadyExists, "policy %q already exists", policyName)
+		}
 
-	if _, ok := d.id.Policies[policyName]; ok {
-		return cerrors.Newf(cerrors.AlreadyExists, "policy %q already exists", policyName)
-	}
+		if id.Policies == nil {
+			id.Policies = make(map[string]string)
+		}
 
-	if d.id.Policies == nil {
-		d.id.Policies = make(map[string]string)
-	}
+		id.Policies[policyName] = policy
 
-	d.id.Policies[policyName] = policy
-
-	return nil
+		return nil
+	})
 }
 
 // GetEmailIdentityPolicies returns all policies on an identity.
@@ -36,9 +34,6 @@ func (m *Mock) GetEmailIdentityPolicies(_ context.Context, identity string) (map
 	if err != nil {
 		return nil, err
 	}
-
-	d.mu.RLock()
-	defer d.mu.RUnlock()
 
 	out := make(map[string]string, len(d.id.Policies))
 	for k, v := range d.id.Policies {
@@ -50,42 +45,37 @@ func (m *Mock) GetEmailIdentityPolicies(_ context.Context, identity string) (map
 
 // UpdateEmailIdentityPolicy replaces a policy on an identity.
 func (m *Mock) UpdateEmailIdentityPolicy(_ context.Context, identity, policyName, policy string) error {
-	d, err := m.getIdentity(identity)
-	if err != nil {
+	if _, err := m.getIdentity(identity); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(identity, func(id *driver.Identity) error {
+		if id.Policies == nil {
+			id.Policies = make(map[string]string)
+		}
 
-	if d.id.Policies == nil {
-		d.id.Policies = make(map[string]string)
-	}
+		id.Policies[policyName] = policy
 
-	d.id.Policies[policyName] = policy
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteEmailIdentityPolicy removes a policy from an identity.
 func (m *Mock) DeleteEmailIdentityPolicy(_ context.Context, identity, policyName string) error {
-	d, err := m.getIdentity(identity)
-	if err != nil {
+	if _, err := m.getIdentity(identity); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(identity, func(id *driver.Identity) error {
+		delete(id.Policies, policyName)
 
-	delete(d.id.Policies, policyName)
-
-	return nil
+		return nil
+	})
 }
 
 // PutEmailIdentityConfigurationSetAttributes sets the identity's config set.
 func (m *Mock) PutEmailIdentityConfigurationSetAttributes(_ context.Context, identity, configSet string) error {
-	d, err := m.getIdentity(identity)
-	if err != nil {
+	if _, err := m.getIdentity(identity); err != nil {
 		return err
 	}
 
@@ -93,46 +83,45 @@ func (m *Mock) PutEmailIdentityConfigurationSetAttributes(_ context.Context, ide
 		return errConfigSetNotFound(configSet)
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(identity, func(id *driver.Identity) error {
+		id.ConfigurationSetName = configSet
 
-	d.id.ConfigurationSetName = configSet
-
-	return nil
+		return nil
+	})
 }
 
 // PutEmailIdentityDkimSigningAttributes sets the DKIM origin and returns tokens.
 func (m *Mock) PutEmailIdentityDkimSigningAttributes(_ context.Context, identity, origin string) ([]string, error) {
-	d, err := m.getIdentity(identity)
-	if err != nil {
-		return nil, err
-	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if origin == "" {
 		origin = driver.DkimOriginAWSSES
 	}
 
-	d.id.DkimSigningOrigin = origin
-	d.id.DkimStatus = driver.StatusSuccess
-	d.id.DkimTokens = dkimTokens(identity)
+	tokens := dkimTokens(identity)
 
-	return append([]string(nil), d.id.DkimTokens...), nil
+	err := m.editIdentity(identity, func(id *driver.Identity) error {
+		id.DkimSigningOrigin = origin
+		id.DkimStatus = driver.StatusSuccess
+
+		id.DkimTokens = append([]string(nil), tokens...)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return tokens, nil
 }
 
 // PutEmailIdentityFeedbackAttributes toggles feedback forwarding.
 func (m *Mock) PutEmailIdentityFeedbackAttributes(_ context.Context, identity string, forwardingEnabled bool) error {
-	d, err := m.getIdentity(identity)
-	if err != nil {
+	if _, err := m.getIdentity(identity); err != nil {
 		return err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	return m.editIdentity(identity, func(id *driver.Identity) error {
+		id.FeedbackForwardingStatus = forwardingEnabled
 
-	d.id.FeedbackForwardingStatus = forwardingEnabled
-
-	return nil
+		return nil
+	})
 }

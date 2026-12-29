@@ -12,6 +12,11 @@ variable "endpoint" {
   description = "CloudEmu AWS endpoint URL"
 }
 
+variable "tag_value" {
+  type        = string
+  description = "Tag value the lifecycle test changes to drive an in-place update"
+}
+
 provider "aws" {
   access_key = "test"
   secret_key = "test"

@@ -1,8 +1,6 @@
 package gcs
 
 import (
-	"net/http"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -38,18 +36,15 @@ func (*Mock) VerifyCustomerKeyGCS(objectSHA256, suppliedSHA256 string) error {
 	case objectSHA256 == suppliedSHA256:
 		return nil
 	case suppliedSHA256 == "":
-		reason = "resourceIsEncryptedWithCustomerEncryptionKey"
+		reason = driver.GCSReasonEncryptedWithCustomerKey
 		message = "The target object is encrypted by a customer-supplied encryption key."
 	case objectSHA256 == "":
-		reason = "resourceNotEncryptedWithCustomerEncryptionKey"
+		reason = driver.GCSReasonNotEncryptedWithCustomerKey
 		message = "The target object is not encrypted by a customer-supplied encryption key."
 	default:
-		reason = "customerEncryptionKeyIsIncorrect"
+		reason = driver.GCSReasonCustomerKeyIncorrect
 		message = "The provided encryption key is incorrect."
 	}
 
-	return &driver.GCSAPIError{
-		Status: http.StatusBadRequest, Reason: reason, Message: message,
-		Cause: cerrors.New(cerrors.InvalidArgument, message),
-	}
+	return cerrors.NewReason(cerrors.InvalidArgument, reason, message)
 }

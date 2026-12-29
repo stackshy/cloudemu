@@ -4,7 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestExtensionsAndAvailabilitySetsSurviveSnapshot(t *testing.T) {
@@ -26,13 +29,14 @@ func TestExtensionsAndAvailabilitySetsSurviveSnapshot(t *testing.T) {
 	}
 
 	set := driver.AzureAvailabilitySet{
-		Name: "as", Subscription: "s1", ResourceGroup: "rg1", PlatformFaultDomainCount: 2, PlatformUpdateDomainCount: 5,
+		Location: "eastus",
+		Name:     "as", Subscription: "s1", ResourceGroup: "rg1", PlatformFaultDomainCount: 2, PlatformUpdateDomainCount: 5,
 	}
 	if _, err := src.PutAvailabilitySet(ctx, set); err != nil {
 		t.Fatal(err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +67,7 @@ func TestExtensionsAndAvailabilitySetsSurviveSnapshot(t *testing.T) {
 		t.Error("extension outlived its VM")
 	}
 
-	if err := dst.PurgeComputeResourceGroup(ctx, "s1", "rg1"); err != nil {
+	if err := dst.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,0 +1,71 @@
+CachePolicyConfig <MinTTL>1</MinTTL>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: Name is required</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><Comment>ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc</Comment>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: Comment cannot be longer than 128 characters</Message></Error></ErrorResponse>
+CachePolicyConfig <Name>n</Name>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: MinTTL is required</Message></Error></ErrorResponse>
+CachePolicyConfig <Name>n</Name><MinTTL>x</MinTTL>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>the XML you provided was not well-formed: strconv.ParseInt: parsing &#34;x&#34;: invalid syntax</Message></Error></ErrorResponse>
+CachePolicyConfig <Name>n</Name><MinTTL>-1</MinTTL>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: TTL values cannot be negative</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><MaxTTL>0</MaxTTL>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: TTLs must satisfy MinTTL &lt;= DefaultTTL &lt;= MaxTTL</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>some</CookieBehavior></CookiesConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: CookieBehavior must be one of none, whitelist, allExcept, all</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>whitelist</CookieBehavior></CookiesConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: CookieBehavior whitelist requires at least one Cookies item</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>whitelist</CookieBehavior><Cookies><Quantity>2</Quantity><Items><Name>a</Name></Items></Cookies></CookiesConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InconsistentQuantities</Code><Message>the value of Quantity and the size of Items do not match</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><HeadersConfig><HeaderBehavior>all</HeaderBehavior></HeadersConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: HeaderBehavior must be one of none, whitelist</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><QueryStringsConfig><QueryStringBehavior>no</QueryStringBehavior></QueryStringsConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: QueryStringBehavior must be one of none, whitelist, allExcept, all</Message></Error></ErrorResponse>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>whitelist</CookieBehavior><Cookies><Items><Name>a&amp;b</Name></Items></Cookies></CookiesConfig></ParametersInCacheKeyAndForwardedToOrigin>
+  201 <CachePolicyConfig><Comment></Comment><DefaultTTL>86400</DefaultTTL><MaxTTL>31536000</MaxTTL><MinTTL>1</MinTTL><Name>n</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>whitelist</CookieBehavior><Cookies><Items><Name>a&amp;b</Name></Items><Quantity>1</Quantity></Cookies></CookiesConfig><EnableAcceptEncodingBrotli>false</EnableAcceptEncodingBrotli><EnableAcceptEncodingGzip>false</EnableAcceptEncodingGzip><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>none</QueryStringBehavior></QueryStringsConfig></ParametersInCacheKeyAndForwardedToOrigin></CachePolicyConfig></CachePolicy>
+CachePolicyConfig <Name>a&lt;b</Name><Comment>&amp;</Comment><MinTTL>99999999</MinTTL>
+  201 <CachePolicyConfig><Comment>&amp;</Comment><DefaultTTL>99999999</DefaultTTL><MaxTTL>99999999</MaxTTL><MinTTL>99999999</MinTTL><Name>a&lt;b</Name><ParametersInCacheKeyAndForwardedToOrigin><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><EnableAcceptEncodingBrotli>false</EnableAcceptEncodingBrotli><EnableAcceptEncodingGzip>false</EnableAcceptEncodingGzip><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>none</QueryStringBehavior></QueryStringsConfig></ParametersInCacheKeyAndForwardedToOrigin></CachePolicyConfig></CachePolicy>
+CachePolicyConfig <MinTTL>1</MinTTL><Name>n</Name><Open>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>the XML you provided was not well-formed: XML syntax error on line 1: element &lt;Open&gt; closed by &lt;/CachePolicyConfig&gt;</Message></Error></ErrorResponse>
+OtherConfig <MinTTL>1</MinTTL><Name>n</Name>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>the XML you provided was not well-formed: expected element type &lt;CachePolicyConfig&gt; but have &lt;OtherConfig&gt;</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: Name is required</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <Name>n</Name><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: CookiesConfig is required</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <Name>n</Name><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: HeadersConfig is required</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <Name>n</Name><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: QueryStringsConfig is required</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <Name>n</Name><CookiesConfig></CookiesConfig><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: CookieBehavior must be one of none, whitelist, all, allExcept</Message></Error></ErrorResponse>
+OriginRequestPolicyConfig <Name>n</Name><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig><Comment>x</Comment>
+  201 <OriginRequestPolicyConfig><Comment>x</Comment><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig><HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig><Name>n</Name><QueryStringsConfig><QueryStringBehavior>all</QueryStringBehavior></QueryStringsConfig></OriginRequestPolicyConfig></OriginRequestPolicy>
+ResponseHeadersPolicyConfig <Comment>x</Comment>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>invalid argument: Name is required</Message></Error></ErrorResponse>
+ResponseHeadersPolicyConfig <Name>n</Name><RemoveHeadersConfig><Quantity>1</Quantity></RemoveHeadersConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>InconsistentQuantities</Code><Message>the value of Quantity and the size of Items do not match</Message></Error></ErrorResponse>
+ResponseHeadersPolicyConfig <Name>n</Name><CorsConfig><AccessControlAllowOrigins><Quantity>x</Quantity></AccessControlAllowOrigins></CorsConfig>
+  400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Error><Type>Sender</Type><Code>MalformedXML</Code><Message>the XML you provided was not well-formed: strconv.ParseInt: parsing &#34;x&#34;: invalid syntax</Message></Error></ErrorResponse>
+ResponseHeadersPolicyConfig <Name>n</Name> <!-- kept --> <Comment>x</Comment>
+  201 <ResponseHeadersPolicyConfig><Name>n</Name> <!-- kept --> <Comment>x</Comment></ResponseHeadersPolicyConfig></ResponseHeadersPolicy>

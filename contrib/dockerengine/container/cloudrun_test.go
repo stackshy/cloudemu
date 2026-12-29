@@ -23,14 +23,12 @@ import (
 // cloud account). succeededCount==1 proves the real container ran to completion
 // with exit 0.
 func TestCloudRunJobE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("my-project"), config.WithContainerEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
 	t.Cleanup(ts.Close)
 

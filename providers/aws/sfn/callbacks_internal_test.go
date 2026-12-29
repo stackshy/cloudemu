@@ -46,7 +46,7 @@ func TestClosedActivityTaskLeavesQueue(t *testing.T) {
 	task := m.newPending(asl.CallbackSpec{ExecArn: "e", ActivityArn: arn, Input: "{}"})
 
 	m.tasksMu.RLock()
-	queued := len(m.activityQueue[arn])
+	queued := len(m.runs.tasks.queued[arn])
 	m.tasksMu.RUnlock()
 
 	if queued != 1 {
@@ -58,7 +58,7 @@ func TestClosedActivityTaskLeavesQueue(t *testing.T) {
 	m.tasksMu.RLock()
 	defer m.tasksMu.RUnlock()
 
-	if _, ok := m.activityQueue[arn]; ok {
-		t.Fatalf("closed task still queued: %v", m.activityQueue[arn])
+	if _, ok := m.runs.tasks.queued[arn]; ok {
+		t.Fatalf("closed task still queued: %v", m.runs.tasks.queued[arn])
 	}
 }

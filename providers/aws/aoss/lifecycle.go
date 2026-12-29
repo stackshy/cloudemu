@@ -184,6 +184,10 @@ func validateLifecycleCommon(name, description string) error {
 
 // CreateLifecyclePolicy creates a retention lifecycle policy.
 func (m *Mock) CreateLifecyclePolicy(_ context.Context, in *driver.CreatePolicyInput) (*driver.Policy, error) {
+	if _, err := compactPolicy(in.Policy); err != nil {
+		return nil, err
+	}
+
 	if err := validateLifecycleCommon(in.Name, in.Description); err != nil {
 		return nil, err
 	}
@@ -283,6 +287,12 @@ func policyCoversAny(p *driver.Policy, resources []string) bool {
 
 // UpdateLifecyclePolicy updates a lifecycle policy, enforcing policyVersion.
 func (m *Mock) UpdateLifecyclePolicy(_ context.Context, in *driver.UpdatePolicyInput) (*driver.Policy, error) {
+	if in.Policy != nil {
+		if _, err := compactPolicy(in.Policy); err != nil {
+			return nil, err
+		}
+	}
+
 	if !validLifecycleTypes[in.Type] {
 		return nil, validation("invalid policy type: %q", in.Type)
 	}

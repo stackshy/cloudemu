@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -68,7 +69,7 @@ func validateClusterSettings(engine string, retention *int, snapshotWindow, main
 
 	backupSet := (retention != nil && *retention != 0) || (snapshotWindow != nil && *snapshotWindow != "")
 	if backupSet && engine == engineMemcached {
-		return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 			"Snapshot retention and snapshot window are not supported for the memcached engine")
 	}
 

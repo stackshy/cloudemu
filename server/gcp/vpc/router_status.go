@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -53,17 +54,17 @@ type vmEndpointNatMappingsList struct {
 func (h *Handler) routerReadAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet || (rp.Action != getRouterStatusAction && rp.Action != getNatMappingInfoAction) {
 		if r.Method == http.MethodGet {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown router action "+rp.Action)
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown router action "+rp.Action))
 		} else {
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
 	}
 
-	body, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "router "+rp.ResourceName+" not found")
+	body, err := h.routers.get(r.Context(), rp.Project, rp.ScopeName, rp.ResourceName)
+	if err != nil {
+		writeLookupError(w, err, kindRouter, rp.ResourceName)
 		return
 	}
 
@@ -115,7 +116,7 @@ func (h *Handler) routerStatusOf(ctx context.Context, rp gcprest.ResourcePath, b
 		}
 
 		if n.AllocateOpt == natAllocateAutoOnly {
-			ns.AutoAllocatedNatIPs = append(ns.AutoAllocatedNatIPs, h.publicIP(ctx, rp, "nat/"+n.Name))
+			ns.AutoAllocatedNatIPs = append(ns.AutoAllocatedNatIPs, h.gce.ExternalIPGCP(ctx, rp.ScopeName, "nat/"+n.Name))
 		}
 
 		status.NatStatus = append(status.NatStatus, ns)
@@ -162,7 +163,12 @@ type routerAggregatedListResponse struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) aggregatedListRouters(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	bodies := h.routers.list(rp.Project, "")
+	bodies, err := h.routers.list(r.Context(), rp.Project, "")
+	if err != nil {
+		writeNetError(w, err)
+		return
+	}
+
 	all := make([]gcplist.Scoped[json.RawMessage], 0, len(bodies))
 
 	for _, body := range bodies {

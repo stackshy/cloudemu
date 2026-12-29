@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -16,7 +18,7 @@ func newTestMock() *Mock {
 	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(clk), config.WithProjectID("test-project"))
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func TestCreateHostedZone(t *testing.T) {
@@ -350,22 +352,53 @@ func TestWeightedRecords(t *testing.T) {
 	assert.NotNil(t, rec.Weight)
 }
 
-func TestDeleteZoneCleansUpRecords(t *testing.T) {
+// TestDeleteZoneRefusesNonEmptyZone: like Cloud DNS, a zone holding a record
+// set besides the apex SOA and NS ones is not deleted (containerNotEmpty);
+// once it is empty the zone goes, apex record sets included.
+func TestDeleteZoneRefusesNonEmptyZone(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "example.com"})
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", DNSName: "example.com."})
 	require.NoError(t, err)
 
-	_, err = m.CreateRecord(ctx, driver.RecordConfig{
-		ZoneID: zone.ID, Name: "www.example.com", Type: "A", Values: []string{"1.2.3.4"},
-	})
-	require.NoError(t, err)
+	for _, cfg := range []driver.RecordConfig{
+		{ZoneID: zone.ID, Name: "example.com.", Type: "NS", TTL: 300, Values: []string{"ns1.example.net."}},
+		{ZoneID: zone.ID, Name: "www.example.com.", Type: "A", Values: []string{"1.2.3.4"}},
+	} {
+		_, err = m.CreateRecord(ctx, cfg)
+		require.NoError(t, err)
+	}
 
+	err = m.DeleteZone(ctx, zone.ID)
+	require.Equal(t, driver.ReasonZoneNotEmpty, cerrors.ReasonOf(err), "DeleteZone with a record: %v", err)
+
+	_, err = m.GetRecord(ctx, zone.ID, "www.example.com.", "A")
+	require.NoError(t, err, "record lost by a refused DeleteZone")
+
+	require.NoError(t, m.DeleteRecord(ctx, zone.ID, "www.example.com.", "A"))
 	require.NoError(t, m.DeleteZone(ctx, zone.ID))
 
-	// Records should also be deleted - zone is gone so GetRecord should fail
-	_, err = m.GetRecord(ctx, zone.ID, "www.example.com", "A")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not found")
+	_, err = m.GetZone(ctx, zone.ID)
+	require.True(t, cerrors.IsNotFound(err))
+	assert.Zero(t, m.records.Len(), "records left after the zone was deleted")
+}
+
+// TestCreateZoneUsesClock: a zone's creation time comes from the provider
+// clock and survives an update.
+func TestCreateZoneUsesClock(t *testing.T) {
+	ctx := context.Background()
+	clk := config.NewFakeClock(time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk), config.WithProjectID("test-project")),
+		operations.New(clk, operations.Limits{}))
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "clock.example.com"})
+	require.NoError(t, err)
+	assert.Equal(t, clk.Now(), zone.CreatedAt)
+
+	clk.Advance(time.Hour)
+
+	got, err := m.GetZone(ctx, zone.ID)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC), got.CreatedAt)
 }

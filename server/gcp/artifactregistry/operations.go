@@ -7,9 +7,10 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -27,8 +28,8 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 	// INVALID_ARGUMENT. Defaulting a missing format to DOCKER (as this handler
 	// once did) masked that client error.
 	if !isKnownFormat(string(body.Format)) {
-		gcprest.WriteError(w, http.StatusBadRequest, "required",
-			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
+			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)"))
 
 		return
 	}
@@ -42,8 +43,7 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt,
-		typedResponse(repositoryTypeURL, toRepositoryJSON(rt.project, rt.location, repo, 0))))
+	gcprest.WriteRecorded(w, r, gcprest.AnyOrNil(toRepositoryJSON(rt.project, rt.location, repo, 0), repositoryTypeURL), operationMetadata)
 }
 
 // repositoryIDParam reads the create-repository id from the request query. The
@@ -125,29 +125,6 @@ func setCleanupPolicies(tags map[string]string, policies map[string]json.RawMess
 	}
 }
 
-// repositoryTypeURL is the protobuf Any type URL a GAPIC client expects in a
-// done LRO's response so CreateRepositoryOperation.Wait() can decode it.
-const repositoryTypeURL = "type.googleapis.com/google.devtools.artifactregistry.v1.Repository"
-
-// typedResponse renders v as the JSON object a google.protobuf.Any expects: the
-// resource's fields plus an "@type" URL. Without @type a GAPIC .Wait() cannot
-// unmarshal the operation response.
-func typedResponse(typeURL string, v any) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	m := map[string]any{}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil
-	}
-
-	m["@type"] = typeURL
-
-	return m
-}
-
 func (h *Handler) getRepository(w http.ResponseWriter, r *http.Request, rt *route) {
 	repo, err := h.registry.GetRepository(r.Context(), rt.repository)
 	if err != nil {
@@ -168,10 +145,12 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request, rt *r
 
 	repos = filterRepositories(rt, repos, r.URL.Query().Get("filter"))
 
-	page, err := pagination.PaginateSorted(repos, repoLess(rt, r.URL.Query().Get("orderBy")),
+	pos, order := repoOrder(rt, r.URL.Query().Get("orderBy"))
+
+	page, err := pagination.KeyedPage(repos, pos, order,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return
 	}
 
@@ -240,26 +219,22 @@ func nameMatches(full, want string) bool {
 	return full == want
 }
 
-// repoLess builds the less func for the v1 List `orderBy` query param. Supported
+// repoOrder returns the order for the v1 List `orderBy` query param. Supported
 // keys are name (default), createTime, updateTime, each with an optional " desc".
 // createTime/updateTime are only second-granular, so equal primary keys fall back
-// to the unique repository name, giving a total order that is stable across calls
-// (m.repos.All() has randomized map iteration order) and safe for offset paging.
-func repoLess(rt *route, orderBy string) func(a, b crdriver.Repository) bool {
+// to the unique repository name.
+func repoOrder(rt *route, orderBy string) (pos func(crdriver.Repository) []string, order func(a, b []string) int) {
 	field, desc := parseOrderBy(orderBy)
 
-	return func(a, b crdriver.Repository) bool {
-		ka, kb := repoSortKey(rt, field, &a), repoSortKey(rt, field, &b)
-		if ka == kb {
-			ka, kb = repoName(a.Name), repoName(b.Name)
-		}
-
-		if desc {
-			return ka > kb
-		}
-
-		return ka < kb
+	pos = func(r crdriver.Repository) []string {
+		return []string{repoSortKey(rt, field, &r), repoName(r.Name)}
 	}
+
+	if desc {
+		return pos, pagination.Descending
+	}
+
+	return pos, pagination.Ascending
 }
 
 // parseOrderBy splits an orderBy clause into its field and descending flag.
@@ -294,7 +269,7 @@ func repoSortKey(rt *route, field string, r *crdriver.Repository) string {
 func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *route) {
 	updater, ok := h.registry.(repositoryUpdater)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "repository patch unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "repository patch unsupported"))
 		return
 	}
 
@@ -419,9 +394,9 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	h.iam.Delete(repositoryResourceName(rt.project, rt.location, rt.repository))
+	gcpiam.DeletePolicies(r.Context(), h.iam, repositoryResourceName(rt.project, rt.location, rt.repository))
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, nil))
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }
 
 func (h *Handler) listDockerImages(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -451,11 +426,11 @@ func (h *Handler) listDockerImages(w http.ResponseWriter, r *http.Request, rt *r
 func paginateImages(
 	w http.ResponseWriter, r *http.Request, images []crdriver.ImageDetail,
 ) (pagination.Page[crdriver.ImageDetail], bool) {
-	page, err := pagination.PaginateSorted(images,
-		func(a, b crdriver.ImageDetail) bool { return a.Digest < b.Digest },
+	page, err := pagination.KeyedPage(images,
+		func(v crdriver.ImageDetail) []string { return []string{v.Digest} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid page token")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid page token"))
 		return page, false
 	}
 
@@ -487,36 +462,4 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
-}
-
-// opMetaTypeURL is the Any type URL of Artifact Registry's (field-less)
-// OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.devtools.artifactregistry.v1.OperationMetadata"
-
-// doneOperation builds a completed long-running operation envelope and records
-// it with the shared LRO poller so a client polling the returned name resolves
-// the same done operation (with its typed response) in the full server. A nil
-// response is a delete, whose result is google.protobuf.Empty. Each call mints
-// a fresh operation id.
-func (h *Handler) doneOperation(rt *route, response any) operationJSON {
-	name := "projects/" + rt.project + "/locations/" + rt.location + "/operations/" + opmeta.NewID(h.clock.Now())
-
-	if response == nil {
-		response = opmeta.Empty()
-	}
-
-	meta := opmeta.Response(struct{}{}, opMetaTypeURL)
-
-	// A standalone package server (New without SetOperationRegistry) has no shared
-	// poller and answers its own /operations/ polls, so only register when wired.
-	if h.ops != nil {
-		h.ops.RegisterWithMetadata(name, response, meta)
-	}
-
-	return operationJSON{
-		Name:     name,
-		Done:     true,
-		Metadata: meta,
-		Response: response,
-	}
 }
