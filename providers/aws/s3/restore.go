@@ -170,6 +170,10 @@ func (m *Mock) nextRestore(sc string, cur restoreState, req driver.RestoreReques
 func (m *Mock) RestoreObject(
 	_ context.Context, bucket, key, versionID string, req driver.RestoreRequest,
 ) (bool, error) {
+	if err := checkRestoreTier(req.Tier); err != nil {
+		return false, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -265,4 +269,15 @@ func restoreTarget(cur *s3Object, ver *s3Version, targetsCurrent bool) (string, 
 	}
 
 	return ver.systemProps.StorageClass, ver.restore
+}
+
+// checkRestoreTier refuses an unknown retrieval tier. "" asks for the default.
+func checkRestoreTier(tier string) error {
+	switch tier {
+	case "", driver.RestoreTierStandard, driver.RestoreTierBulk, driver.RestoreTierExpedited:
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonMalformedXML,
+		"The XML you provided was not well-formed or did not validate against our published schema")
 }

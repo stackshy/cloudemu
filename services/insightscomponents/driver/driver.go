@@ -3,7 +3,11 @@
 // API keys.
 package driver
 
-import "context"
+import (
+	"cmp"
+	"context"
+	"strings"
+)
 
 // ReasonAPIKeyNotFound is the reason of a NotFound error about an API key, not
 // its component.
@@ -41,6 +45,17 @@ type Component struct {
 
 	// APIKeys are the component's API keys, in creation order.
 	APIKeys []APIKey
+}
+
+// ConnectionString returns the connection string Azure derives from the
+// component. The endpoints name the region without spaces.
+func (c *Component) ConnectionString() string {
+	region := cmp.Or(strings.ToLower(strings.ReplaceAll(c.Location, " ", "")), "westus2")
+
+	return "InstrumentationKey=" + c.InstrumentationKey +
+		";IngestionEndpoint=https://" + region + ".in.applicationinsights.azure.com/" +
+		";LiveEndpoint=https://" + region + ".livediagnostics.monitor.azure.com/" +
+		";ApplicationId=" + c.AppID
 }
 
 // APIKey is one API key of a component. Key is the secret, which Azure returns

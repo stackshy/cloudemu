@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -143,7 +144,7 @@ func nameServersFor(zoneID string) []string {
 	out := make([]string, len(nameServerTLDs))
 	for i, tld := range nameServerTLDs {
 		n := (h + uint64(i)*7919) % 4000
-		out[i] = "ns-" + itoa(n) + ".awsdns-" + itoa(n%64) + "." + tld
+		out[i] = "ns-" + strconv.FormatUint(n, 10) + ".awsdns-" + strconv.FormatUint(n%64, 10) + "." + tld
 	}
 
 	return out
@@ -163,22 +164,4 @@ func fnv1a(s string) uint64 {
 	}
 
 	return h
-}
-
-// itoa renders a small unsigned number without pulling strconv into hot paths.
-func itoa(n uint64) string {
-	if n == 0 {
-		return "0"
-	}
-
-	var buf [20]byte
-	i := len(buf)
-
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-
-	return string(buf[i:])
 }

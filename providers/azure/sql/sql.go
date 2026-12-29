@@ -52,6 +52,7 @@ const (
 	// Azure SQL logical-server defaults synthesized when a create omits them, so
 	// a read round-trips like real Azure SQL. minimalTlsVersion defaults to "1.2",
 	// public endpoint access is Enabled, and outbound access is unrestricted.
+	defaultServerVersion           = "12.0"
 	defaultMinimalTLSVersion       = "1.2"
 	defaultPublicNetworkAccess     = "Enabled"
 	defaultRestrictOutboundNetwork = "Disabled"
@@ -539,7 +540,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		ID:                            cfg.ID,
 		ARN:                           idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
 		Engine:                        "SQLServer",
-		EngineVersion:                 cfg.EngineVersion,
+		EngineVersion:                 orDefault(cfg.EngineVersion, defaultServerVersion),
 		MasterUsername:                cfg.MasterUsername,
 		Endpoint:                      cfg.ID + ".database.windows.net",
 		Port:                          defaultPort,

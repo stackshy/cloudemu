@@ -202,11 +202,8 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributes(w, req.Attributes, queueAttrOpCreate, req.Attributes[attrFifoQueue] == attrTrue) {
-		return
-	}
-
 	cfg := mqdriver.QueueConfig{
+		Attributes:                    req.Attributes,
 		Name:                          req.QueueName,
 		FIFO:                          req.Attributes[attrFifoQueue] == attrTrue,
 		Tags:                          req.Tags,
@@ -237,6 +234,12 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
+	getter, ok := h.mq.(mqdriver.QueueURLGetter)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetQueueUrl not supported"))
+		return
+	}
+
 	var req struct {
 		QueueName string `json:"QueueName"`
 	}
@@ -245,20 +248,13 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	queues, err := h.mq.ListQueues(r.Context(), "")
+	url, err := getter.GetQueueURL(r.Context(), req.QueueName)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	for i := range queues {
-		if queues[i].Name == req.QueueName {
-			wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, queues[i].URL)})
-			return
-		}
-	}
-
-	writeErr(w, cerrors.New(cerrors.NotFound, "queue not found: "+req.QueueName))
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, url)})
 }
 
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
@@ -351,11 +347,6 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, reason))
 		return
 	}
 
@@ -533,6 +524,12 @@ func writeReceiptErr(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Request) {
+	changer, ok := h.mq.(mqdriver.BatchVisibilityChanger)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ChangeMessageVisibilityBatch not supported"))
+		return
+	}
+
 	var req struct {
 		QueueURL string `json:"QueueUrl"`
 		Entries  []struct {
@@ -546,33 +543,18 @@ func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
+	entries := make([]mqdriver.BatchVisibilityEntry, len(req.Entries))
+	for i, e := range req.Entries {
+		entries[i] = mqdriver.BatchVisibilityEntry{ID: e.ID, ReceiptHandle: e.ReceiptHandle, VisibilityTimeout: e.VisibilityTimeout}
 	}
 
-	if !validateBatchEntryIDs(w, ids) {
+	res, err := changer.ChangeVisibilityBatch(r.Context(), req.QueueURL, entries)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	successful := make([]map[string]any, 0, len(req.Entries))
-	failed := make([]map[string]any, 0)
-
-	for i := range req.Entries {
-		err := h.mq.ChangeVisibility(r.Context(), req.QueueURL, req.Entries[i].ReceiptHandle, req.Entries[i].VisibilityTimeout)
-		if err != nil {
-			failed = append(failed, map[string]any{
-				"Id": req.Entries[i].ID, "Code": "ReceiptHandleIsInvalid",
-				"Message": cerrors.Message(err), "SenderFault": true,
-			})
-
-			continue
-		}
-
-		successful = append(successful, map[string]any{"Id": req.Entries[i].ID})
-	}
-
-	wire.WriteJSON(w, map[string]any{"Successful": successful, "Failed": failed})
+	writeEntryResults(w, res)
 }
 
 func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Request) {
@@ -631,22 +613,6 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
-	}
-
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
-	for i := range req.Entries {
-		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			writeErr(w, cerrors.New(cerrors.InvalidArgument, reason))
-			return
-		}
 	}
 
 	bodyByID := make(map[string]string, len(req.Entries))
@@ -733,15 +699,6 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
 	entries := make([]mqdriver.BatchDeleteEntry, 0, len(req.Entries))
 	for i := range req.Entries {
 		entries = append(entries, mqdriver.BatchDeleteEntry{
@@ -756,6 +713,12 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeEntryResults(w, res)
+}
+
+// writeEntryResults answers a batch request whose successful entries have only
+// their id.
+func writeEntryResults(w http.ResponseWriter, res *mqdriver.BatchDeleteResult) {
 	successful := make([]map[string]any, 0, len(res.Successful))
 	for i := range res.Successful {
 		successful = append(successful, map[string]any{"Id": res.Successful[i]})
@@ -1188,16 +1151,6 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	info, err := h.mq.GetQueueInfo(r.Context(), req.QueueURL)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if !validateQueueAttributes(w, req.Attributes, queueAttrOpSet, info.FIFO) {
 		return
 	}
 

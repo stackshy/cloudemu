@@ -191,7 +191,7 @@ func (h *Handler) serveScopedSubAction(w http.ResponseWriter, r *http.Request, s
 		sub = &ebdriver.EventGridSubscription{Name: got.Name, Properties: got.Properties}
 	}
 
-	serveGridSubAction(w, r, sp.action, sub, err)
+	h.serveGridSubAction(w, r, sp.action, sub, err)
 }
 
 // patchScopedEventSubscription serves EventSubscriptions.Update (PATCH): the

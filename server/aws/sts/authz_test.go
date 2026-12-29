@@ -86,7 +86,7 @@ func TestIAMChecks(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action=AssumeRole&RoleArn="+role))
 	r.Header.Set("Content-Type", formContentType)
 
-	if got, _ := New("", "", nil, nil).IAMChecks(r, awsauthz.Scope{}); len(got) != 1 || got[0].Resource != "" {
+	if got, _ := New("", "", nil, cloud.STS).IAMChecks(r, awsauthz.Scope{}); len(got) != 1 || got[0].Resource != "" {
 		t.Errorf("no IAM: got %+v, want an unknown resource", got)
 	}
 }

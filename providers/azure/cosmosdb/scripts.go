@@ -78,6 +78,29 @@ func (s *Meta) PutScript(
 	return stored, !existed, nil
 }
 
+// CheckScriptID refuses a replace whose body names another script.
+func (*Meta) CheckScriptID(id, urlID string) error {
+	if id != urlID {
+		return cerrors.New(cerrors.InvalidArgument, "The id in the body must match the id in the request URI.")
+	}
+
+	return nil
+}
+
+// CheckScriptResource refuses an ARM write without a script or with another id
+// than name.
+func (*Meta) CheckScriptResource(sc *driver.CosmosScript, name string) error {
+	if sc == nil {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource is required")
+	}
+
+	if sc.ID != name {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource.id must match the resource name "+name)
+	}
+
+	return nil
+}
+
 func missingProperty(name string) error {
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"The input content is invalid because the required properties - '%s; ' - are missing", name)

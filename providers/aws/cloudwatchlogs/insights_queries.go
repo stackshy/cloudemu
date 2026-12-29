@@ -443,6 +443,10 @@ func (m *Mock) StopQuery(_ context.Context, queryID string) error {
 
 // DescribeQueries lists queries, newest first.
 func (m *Mock) DescribeQueries(_ context.Context, in driver.DescribeQueriesInput) ([]driver.QueryInfo, error) {
+	if err := checkPageSize("maxResults", in.PageSize, maxDescribeQueries); err != nil {
+		return nil, err
+	}
+
 	var out []driver.QueryInfo
 
 	all := m.queries.All()

@@ -55,6 +55,21 @@ func (a *API) CancelLayerUpload(ctx context.Context, repository string, uploadID
 		func(ctx context.Context) error { return a.Mock.CancelLayerUpload(ctx, repository, uploadID) })
 }
 
+func (a *API) CheckLayers(ctx context.Context, repository string, digests []string) ([]driver.LayerAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckLayers(ctx, repository, digests)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "CheckLayers", CanFail: true},
+		func() map[string]any { return map[string]any{"repository": repository, "digests": digests} },
+		func(ctx context.Context) ([]driver.LayerAvailability, error) {
+			return a.Mock.CheckLayers(ctx, repository, digests)
+		})
+}
+
 func (a *API) CompleteLayerUpload(ctx context.Context, repository string, uploadID string, digest string, data []byte) (int64, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -300,6 +315,23 @@ func (a *API) EvaluateLifecyclePolicy(ctx context.Context, repository string) ([
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "EvaluateLifecyclePolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"repository": repository} },
 		func(ctx context.Context) ([]string, error) { return a.Mock.EvaluateLifecyclePolicy(ctx, repository) })
+}
+
+func (a *API) FinishLayerUpload(ctx context.Context, repository string, uploadID string, digests []string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FinishLayerUpload(ctx, repository, uploadID, digests)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "FinishLayerUpload", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"repository": repository, "uploadID": uploadID, "digests": digests}
+		},
+		func(ctx context.Context) (string, error) {
+			return a.Mock.FinishLayerUpload(ctx, repository, uploadID, digests)
+		})
 }
 
 func (a *API) GetAccountSetting(ctx context.Context, name string) (string, string, error) {
@@ -753,6 +785,23 @@ func (a *API) PutReplicationConfiguration(ctx context.Context, cfg driver.Replic
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (driver.ReplicationConfiguration, error) {
 			return a.Mock.PutReplicationConfiguration(ctx, cfg)
+		})
+}
+
+func (a *API) SelectImages(ctx context.Context, repository string, ids []driver.ImageID, tagStatus string) ([]driver.ImageDetail, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SelectImages(ctx, repository, ids, tagStatus)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "SelectImages", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"repository": repository, "ids": ids, "tagStatus": tagStatus}
+		},
+		func(ctx context.Context) ([]driver.ImageDetail, error) {
+			return a.Mock.SelectImages(ctx, repository, ids, tagStatus)
 		})
 }
 

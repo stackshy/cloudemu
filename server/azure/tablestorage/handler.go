@@ -221,12 +221,6 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request, account st
 		return
 	}
 
-	if !storagedriver.ValidAzureTableName(body.TableName) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidResourceName,
-			"The specified resource name contains invalid characters."))
-		return
-	}
-
 	if err := h.ts.CreateTable(r.Context(), tableKey(account, body.TableName)); err != nil {
 		// A duplicate table is TableAlreadyExists, distinct from the generic
 		// EntityAlreadyExists that a duplicate entity insert reports.
@@ -304,8 +298,8 @@ func (h *Handler) tableOp(w http.ResponseWriter, r *http.Request, name string) {
 // the table, or 404 TableNotFound. azurerm uses it to check that a table
 // exists.
 func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, key string) {
-	if !h.tableExists(r, key) {
-		writeErr(w, driver.ErrTableNotFound)
+	if err := h.ts.CheckTable(r.Context(), key); err != nil {
+		writeErr(w, err)
 		return
 	}
 

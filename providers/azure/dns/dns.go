@@ -354,6 +354,10 @@ func (m *Mock) deleteRecordLocked(zoneID, name, recordType, ifMatch string) erro
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", zoneID)
 	}
 
+	if err := checkApex(name, recordType); err != nil {
+		return err
+	}
+
 	key := recordKey(zoneID, name, recordType, "")
 
 	if existing, ok := m.records.Get(key); ok {

@@ -12,17 +12,25 @@ import (
 func newNICMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions())
+	m := New(config.NewOptions())
+
+	for id, cidr := range map[string]string{
+		"subnet-1": "10.0.1.0/24", "subnet-2": "10.0.2.0/24", "subnet-9": "10.9.1.0/24",
+		"subnet-tiny": "10.0.0.0/30", "subnet-small": "10.0.1.0/29",
+	} {
+		m.subnets.Set(id, &subnetData{ID: id, CIDRBlock: cidr})
+	}
+
+	return m
 }
 
-func dynamicConfig(subnetID, cidr string) driver.AzureNICConfig {
+func dynamicConfig(subnetID string) driver.AzureNICConfig {
 	return driver.AzureNICConfig{
 		Location: "eastus",
 		IPConfigs: []driver.AzureIPConfig{{
-			Name:       "ipconfig1",
-			SubnetID:   subnetID,
-			SubnetCIDR: cidr,
-			Primary:    true,
+			Name:     "ipconfig1",
+			SubnetID: subnetID,
+			Primary:  true,
 		}},
 	}
 }
@@ -31,7 +39,7 @@ func TestNICCreateAllocatesPrivateIP(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -53,15 +61,15 @@ func TestNICAllocationIsSequentialAndCollisionFree(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	a, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
-	b, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	a, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
+	b, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig("subnet-1"))
 
 	if a.IPConfigs[0].PrivateIP != "10.0.1.4" || b.IPConfigs[0].PrivateIP != "10.0.1.5" {
 		t.Errorf("IPs = %q, %q; want 10.0.1.4, 10.0.1.5", a.IPConfigs[0].PrivateIP, b.IPConfigs[0].PrivateIP)
 	}
 
 	// A NIC in a different subnet starts its own range.
-	c, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-c", dynamicConfig("subnet-2", "10.0.2.0/24"))
+	c, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-c", dynamicConfig("subnet-2"))
 	if c.IPConfigs[0].PrivateIP != "10.0.2.4" {
 		t.Errorf("subnet-2 IP=%q want 10.0.2.4", c.IPConfigs[0].PrivateIP)
 	}
@@ -71,8 +79,8 @@ func TestNICIdempotentUpdateKeepsIdentityAndIP(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	first, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
-	second, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	first, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
+	second, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
 	if err != nil {
 		t.Fatalf("re-put: %v", err)
 	}
@@ -100,7 +108,6 @@ func TestNICStaticAllocation(t *testing.T) {
 		IPConfigs: []driver.AzureIPConfig{{
 			Name:             "ipconfig1",
 			SubnetID:         "subnet-1",
-			SubnetCIDR:       "10.0.1.0/24",
 			AllocationMethod: "Static",
 			PrivateIP:        "10.0.1.50",
 		}},
@@ -133,8 +140,8 @@ func TestNICResourceGroupScoping(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
-	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-2", "nic-b", dynamicConfig("subnet-9", "10.9.1.0/24"))
+	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
+	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-2", "nic-b", dynamicConfig("subnet-9"))
 
 	rg1, _ := m.ListNetworkInterfaces(ctx, "rg-1")
 	if len(rg1) != 1 || rg1[0].Name != "nic-a" {
@@ -156,8 +163,8 @@ func TestNICDistinctMACAndGUID(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	a, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
-	b, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	a, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
+	b, _ := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig("subnet-1"))
 
 	if a.MACAddress == b.MACAddress {
 		t.Errorf("both NICs got the same MAC %q; each NIC must get a distinct address", a.MACAddress)
@@ -175,7 +182,7 @@ func TestNICSubnetExhaustedIsResourceExhausted(t *testing.T) {
 	// A /30 has hosts .0-.3, all reserved by Azure, so the first assignable
 	// host (.4) is already outside the block: allocation must report exhaustion
 	// (which the wire layer maps to HTTP 400, not 500).
-	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-tight", dynamicConfig("subnet-tiny", "10.0.0.0/30"))
+	_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-tight", dynamicConfig("subnet-tiny"))
 	if cerrors.GetCode(err) != cerrors.ResourceExhausted {
 		t.Errorf("err=%v want ResourceExhausted for a /30 with no assignable host", err)
 	}
@@ -185,7 +192,7 @@ func TestNICDeleteAttachedIsRejected(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1", "10.0.1.0/24"))
+	_, _ = m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-a", dynamicConfig("subnet-1"))
 
 	// Simulate attachment to a VM.
 	nic, _ := m.nics.Get(nicKey("rg-1", "nic-a"))
@@ -203,7 +210,7 @@ func TestNICStaticAddressInUse(t *testing.T) {
 	cfg := driver.AzureNICConfig{
 		Location: "eastus",
 		IPConfigs: []driver.AzureIPConfig{{
-			Name: "ipconfig1", SubnetID: "subnet-1", SubnetCIDR: "10.0.1.0/24",
+			Name: "ipconfig1", SubnetID: "subnet-1",
 			AllocationMethod: "Static", PrivateIP: "10.0.1.50",
 		}},
 	}
@@ -226,11 +233,11 @@ func TestNICUpdateKeepsDynamicIP(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
 
-	const subnet, cidr = "subnet-1", "10.0.1.0/29"
+	const subnet = "subnet-small"
 
 	// The NIC holds the broadcast address, as one restored from a snapshot
 	// taken before the broadcast address was reserved could.
-	held := dynamicConfig(subnet, cidr)
+	held := dynamicConfig(subnet)
 	held.IPConfigs[0].AllocationMethod = "Static"
 	held.IPConfigs[0].PrivateIP = "10.0.1.7"
 
@@ -239,13 +246,13 @@ func TestNICUpdateKeepsDynamicIP(t *testing.T) {
 	}
 
 	for _, n := range []string{"nic-a", "nic-b", "nic-c"} {
-		if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", n, dynamicConfig(subnet, cidr)); err != nil {
+		if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", n, dynamicConfig(subnet)); err != nil {
 			t.Fatalf("fill %s: %v", n, err)
 		}
 	}
 
 	// The subnet is now full; re-putting a dynamic config keeps the held IP.
-	nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", dynamicConfig(subnet, cidr))
+	nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", dynamicConfig(subnet))
 	if err != nil {
 		t.Fatalf("re-put in a full subnet: %v", err)
 	}
@@ -254,12 +261,12 @@ func TestNICUpdateKeepsDynamicIP(t *testing.T) {
 		t.Errorf("privateIP=%q want 10.0.1.7 kept", got)
 	}
 
-	b, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig(subnet, cidr))
+	b, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig(subnet))
 	if err != nil || b.IPConfigs[0].PrivateIP != "10.0.1.5" {
 		t.Errorf("re-put nic-b = %+v, %v; want 10.0.1.5 kept", b, err)
 	}
 
-	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-new", dynamicConfig(subnet, cidr)); cerrors.GetCode(err) != cerrors.ResourceExhausted {
+	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-new", dynamicConfig(subnet)); cerrors.GetCode(err) != cerrors.ResourceExhausted {
 		t.Errorf("new NIC in a full subnet: err=%v, want ResourceExhausted", err)
 	}
 }

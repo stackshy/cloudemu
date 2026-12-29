@@ -23,7 +23,7 @@ func TestResourceManagerReadsAndWritesAreIntercepted(t *testing.T) {
 
 	checkIntercepted(t, log, []loggedOp{
 		{"resourcegroups.CreateOrUpdateResourceGroup", func(ctx context.Context) error {
-			_, err := p.ResourceGroups.CreateOrUpdateResourceGroup(ctx, "s", "rg", map[string]any{"name": "rg"})
+			_, err := p.ResourceGroups.CreateOrUpdateResourceGroup(ctx, "s", "rg", map[string]any{"name": "rg", "location": "eastus"})
 
 			return err
 		}},

@@ -120,7 +120,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 		h.serveNamespaceCollection(w, r, rp)
 	case len(seg) == 1:
 		h.serveNamespace(w, r, rp)
-	case !h.requireParent(w, r, rp, rp.ResourceName, rp.ResourceName):
+	case !h.requireParent(w, r, rp, rp.ResourceName):
 	case len(seg) == 2 && eq(seg[1], actionCheckHubAvail):
 		h.checkHubAvailability(w, r, rp)
 	case len(seg) == 2 && eq(seg[1], subAuthorizationRules):
@@ -147,7 +147,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 func (h *Handler) routeHubSub(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, seg []string) {
 	hub := seg[2]
 
-	if !h.requireParent(w, r, rp, hubKey(rp.ResourceName, hub), rp.ResourceName+"/"+hub) {
+	if !h.requireParent(w, r, rp, hubKey(rp.ResourceName, hub)) {
 		return
 	}
 

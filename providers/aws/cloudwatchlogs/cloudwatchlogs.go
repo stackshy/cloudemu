@@ -4,6 +4,7 @@ package cloudwatchlogs
 import (
 	"context"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -357,6 +358,10 @@ func (m *Mock) FilterAWSLogEvents(
 	input *driver.FilterLogEventsInput,
 	unmask bool,
 ) ([]driver.FilteredLogEvent, error) {
+	if len(input.LogStreamNames) > 0 && input.LogStreamNamePrefix != "" {
+		return nil, errors.New(errors.InvalidArgument, "logStreamNames and logStreamNamePrefix are mutually exclusive")
+	}
+
 	g, ok := m.groups.Get(input.LogGroup)
 	if !ok {
 		return nil, errors.Newf(
@@ -382,6 +387,10 @@ func (m *Mock) FilterAWSLogEvents(
 		results = m.filterStreamEvents(g, input.LogStream, input, pattern, unmask)
 	} else {
 		for name, s := range g.streams.All() {
+			if !streamSelected(name, input) {
+				continue
+			}
+
 			results = append(results, m.matchEvents(s, name, input, pattern, unmask)...)
 		}
 
@@ -409,6 +418,15 @@ func (m *Mock) FilterAWSLogEvents(
 	}
 
 	return results, nil
+}
+
+// streamSelected reports whether a search over all streams reads this one.
+func streamSelected(name string, input *driver.FilterLogEventsInput) bool {
+	if len(input.LogStreamNames) > 0 {
+		return slices.Contains(input.LogStreamNames, name)
+	}
+
+	return strings.HasPrefix(name, input.LogStreamNamePrefix)
 }
 
 func (m *Mock) filterStreamEvents(
@@ -512,4 +530,22 @@ func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*dr
 	}
 
 	return &result, nil
+}
+
+// The largest page of each list operation.
+const (
+	maxListLogGroupsLimit         = 1000
+	maxDescribeMetricFiltersLimit = 50
+	maxDescribeQueries            = 1000
+	maxDescribeExportTasks        = 50
+)
+
+// checkPageSize refuses a page size outside 1 to limit. 0 is the default size.
+func checkPageSize(member string, size, limit int) error {
+	if size >= 0 && size <= limit {
+		return nil
+	}
+
+	return errors.Newf(errors.InvalidArgument, "1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+		"Member must have value between 1 and %d", member, limit)
 }

@@ -1,0 +1,75 @@
+== setup create nsg
+201
+== setup create rt
+201
+== setup create nat
+201
+== setup create pip
+201
+== setup create natpip
+201
+== setup bind natpip
+200
+== setup create the network
+201
+== setup create the interface
+201
+== delete a network in use
+400 application/json
+{"error":{"code":"InUseSubnetCannotBeDeleted","message":"virtual network vn has a subnet in use by a network interface"}}
+== delete a subnet in use
+400 application/json
+{"error":{"code":"InUseSubnetCannotBeDeleted","message":"Subnet s is in use by /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic/ipConfigurations/ipc and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet."}}
+== leave a subnet in use out of its network
+400 application/json
+{"error":{"code":"InUseSubnetCannotBeDeleted","message":"Subnet s is in use by /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic/ipConfigurations/ipc and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet."}}
+== delete nsg in use
+400 application/json
+{"error":{"code":"InUseNetworkSecurityGroupCannotBeDeleted","message":"Network security group nsg cannot be deleted because it is in use by the following resources: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vn/subnets/s, /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic. In order to delete the resource, remove the association with the listed resource(s)."}}
+== delete rt in use
+400 application/json
+{"error":{"code":"InUseRouteTableCannotBeDeleted","message":"Route table rt cannot be deleted because it is in use by the following resources: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vn/subnets/s. In order to delete the resource, remove the association with the listed resource(s)."}}
+== delete nat in use
+400 application/json
+{"error":{"code":"InUseNatGatewayCannotBeDeleted","message":"Nat gateway nat cannot be deleted because it is in use by the following resources: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vn/subnets/s. In order to delete the resource, remove the association with the listed resource(s)."}}
+== delete pip in use
+400 application/json
+{"error":{"code":"PublicIPAddressCannotBeDeleted","message":"Public IP address /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/pip can not be deleted since it is still allocated to a network interface ipConfiguration."}}
+== delete natpip in use
+400 application/json
+{"error":{"code":"PublicIPAddressCannotBeDeleted","message":"Public IP address /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/natpip can not be deleted since it is still allocated to a resource."}}
+== setup delete the interface
+202
+== delete nsg used by a subnet
+400 application/json
+{"error":{"code":"InUseNetworkSecurityGroupCannotBeDeleted","message":"Network security group nsg cannot be deleted because it is in use by the following resources: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vn/subnets/s. In order to delete the resource, remove the association with the listed resource(s)."}}
+== setup delete the network
+202
+== setup delete nsg
+202
+== delete nsg again
+204 application/json
+
+== setup delete rt
+202
+== delete rt again
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"routeTable rt not found"}}
+== setup delete nat
+202
+== delete nat again
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"natGateway nat not found"}}
+== setup delete pip
+202
+== delete pip again
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"publicIPAddress pip not found"}}
+== setup delete natpip
+202
+== delete natpip again
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"publicIPAddress natpip not found"}}
+== delete a missing network
+204 application/json
+

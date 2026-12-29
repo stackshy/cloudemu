@@ -9,9 +9,6 @@ import (
 
 // Deny assignments are created only by Azure itself (Blueprints, Managed
 // Applications, system-protected assignments); no customer API writes them.
-// No wire path creates one here, so List is always empty and Get is always
-// 404, with no store behind either: what a subscription that never had
-// Blueprints or Managed Applications returns.
 const denyAssignmentsSuffix = "denyassignments"
 
 // denyAssignmentList is the ARM list envelope of deny assignments.
@@ -21,7 +18,7 @@ type denyAssignmentList struct {
 
 // serveDenyAssignments answers GET (Get or List). Other verbs are rejected:
 // deny assignments are read-only over the wire.
-func serveDenyAssignments(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) serveDenyAssignments(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
 			"denyAssignments is a read-only surface: "+r.Method+" is not supported"))
@@ -29,9 +26,21 @@ func serveDenyAssignments(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	if id == "" {
-		writeARMJSON(w, http.StatusOK, denyAssignmentList{Value: []struct{}{}})
+		items, err := h.iam.ListDenyAssignments(r.Context())
+		if err != nil {
+			writeCErr(w, err)
+			return
+		}
+
+		writeARMJSON(w, http.StatusOK, denyAssignmentList{Value: make([]struct{}, len(items))})
+
 		return
 	}
 
-	writeCErr(w, cerrors.NewReason(cerrors.NotFound, "DenyAssignmentNotFound", "deny assignment "+id+" not found"))
+	if _, err := h.iam.GetDenyAssignment(r.Context(), id); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	writeARMJSON(w, http.StatusOK, struct{}{})
 }

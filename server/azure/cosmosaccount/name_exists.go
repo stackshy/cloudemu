@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -22,11 +21,6 @@ func checkedName(urlPath string) (string, bool) {
 func (h *Handler) checkNameExists(w http.ResponseWriter, r *http.Request, name string) {
 	if r.Method != http.MethodHead {
 		methodNotAllowed(w)
-		return
-	}
-
-	if h.attrs == nil {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the driver holds no accounts"))
 		return
 	}
 

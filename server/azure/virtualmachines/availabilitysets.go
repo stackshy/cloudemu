@@ -86,20 +86,15 @@ func (h *Handler) serveAvailabilitySet(w http.ResponseWriter, r *http.Request, r
 
 		azurearm.WriteJSON(w, http.StatusOK, h.toAvailabilitySetResponse(r.Context(), set))
 	case http.MethodDelete:
-		id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName,
-			resourceTypeAvailabilitySets, rp.ResourceName)
-		if len(h.availabilitySetMembers(r.Context(), id)) > 0 {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
-				"Availability Set '"+rp.ResourceName+"' cannot be deleted. Before deleting an Availability Set "+
-					"please ensure that it does not contain any VM."))
-
-			return
-		}
-
 		// Deleting an absent set is idempotent in ARM: 204.
 		status := http.StatusOK
-		if store.DeleteAvailabilitySet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName) != nil {
+
+		err := store.DeleteAvailabilitySet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+		if cerrors.IsNotFound(err) {
 			status = http.StatusNoContent
+		} else if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
 		}
 
 		w.WriteHeader(status)
@@ -154,19 +149,6 @@ func (h *Handler) putAvailabilitySet(
 
 	req.applyTo(&set)
 
-	if cur != nil && (set.PlatformFaultDomainCount != cur.PlatformFaultDomainCount ||
-		set.PlatformUpdateDomainCount != cur.PlatformUpdateDomainCount) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed,
-			"Changing property 'platformFaultDomainCount' or 'platformUpdateDomainCount' is not allowed."))
-
-		return
-	}
-
-	if ae := h.checkProximityPlacementGroup(r.Context(), req.Properties.ProximityPlacementGroup, set.Location); ae != nil {
-		azurearm.WriteCErr(w, ae)
-		return
-	}
-
 	stored, err := store.PutAvailabilitySet(r.Context(), set)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -204,11 +186,6 @@ func baseAvailabilitySet(
 		set.Tags = req.Tags
 
 		return set, true
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
-			"The location property is required for this definition."))
-
-		return computedriver.AzureAvailabilitySet{}, false
 	}
 
 	return computedriver.AzureAvailabilitySet{
@@ -280,55 +257,4 @@ func (h *Handler) availabilitySetMembers(ctx context.Context, id string) []subRe
 	}
 
 	return out
-}
-
-// checkAvailabilitySet validates a VM's availabilitySet reference: the set
-// must exist (404) and sit in the VM's subscription, resource group and
-// location (400 InvalidParameter). An empty reference is valid.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) checkAvailabilitySet(
-	ctx context.Context, rp azurearm.ResourcePath, ref *subResource, vmLocation string,
-) *cerrors.Error {
-	if ref == nil || ref.ID == "" {
-		return nil
-	}
-
-	store, ok := h.compute.(computedriver.AzureAvailabilitySets)
-	if !ok {
-		return nil
-	}
-
-	pp, ok := azurearm.ParsePath(ref.ID)
-	if !ok || pp.ResourceName == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Availability set id '"+ref.ID+"' is malformed.")
-	}
-
-	set, err := store.GetAvailabilitySet(ctx, pp.Subscription, pp.ResourceGroup, pp.ResourceName)
-	if err != nil {
-		return cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "The Resource '"+ref.ID+"' was not found.")
-	}
-
-	return availabilitySetScopeError(rp, &pp, ref.ID, set.Location, vmLocation)
-}
-
-// availabilitySetScopeError rejects a set outside the VM's resource group or
-// location.
-//
-//nolint:gocritic // rp is a request-scoped value
-func availabilitySetScopeError(
-	rp azurearm.ResourcePath, setPath *azurearm.ResourcePath, setID, setLocation, vmLocation string,
-) *cerrors.Error {
-	if !strings.EqualFold(setPath.Subscription, rp.Subscription) ||
-		!strings.EqualFold(setPath.ResourceGroup, rp.ResourceGroup) {
-		return cerrors.New(cerrors.InvalidArgument, "Availability set '"+setID+
-			"' must be in the same resource group as virtual machine '"+rp.ResourceName+"'.")
-	}
-
-	if vmLocation != "" && !strings.EqualFold(setLocation, vmLocation) {
-		return cerrors.New(cerrors.InvalidArgument, "Availability set '"+setID+
-			"' is in location '"+setLocation+"', which differs from virtual machine location '"+vmLocation+"'.")
-	}
-
-	return nil
 }

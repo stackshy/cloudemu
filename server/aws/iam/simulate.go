@@ -73,11 +73,6 @@ func (h *Handler) simulatePrincipalPolicy(w http.ResponseWriter, r *http.Request
 	}
 
 	actions := awsquery.ListStrings(r.Form, "ActionNames.member")
-	if len(actions) == 0 {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "ActionNames is required"))
-		return
-	}
-
 	resources := awsquery.ListStrings(r.Form, "ResourceArns.member")
 	extra := awsquery.ListStrings(r.Form, "PolicyInputList.member")
 	condCtx := parseContextEntries(r)
@@ -133,11 +128,6 @@ func (h *Handler) simulateCustomPolicy(w http.ResponseWriter, r *http.Request) {
 
 	actions := awsquery.ListStrings(r.Form, "ActionNames.member")
 	docs := awsquery.ListStrings(r.Form, "PolicyInputList.member")
-
-	if len(actions) == 0 || len(docs) == 0 {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "ActionNames and PolicyInputList are required"))
-		return
-	}
 
 	resources := awsquery.ListStrings(r.Form, "ResourceArns.member")
 	condCtx := parseContextEntries(r)

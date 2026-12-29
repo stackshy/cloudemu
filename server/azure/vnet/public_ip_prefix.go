@@ -125,15 +125,10 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	prefix := netdriver.AzurePublicIPPrefix{
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      loc,
+		Location:      req.Location,
 		Tags:          req.Tags,
 		Zones:         req.Zones,
 		PrefixLength:  req.Properties.PrefixLength,
@@ -218,18 +213,13 @@ func (h *Handler) listPublicIPPrefixes(w http.ResponseWriter, r *http.Request, r
 func (h *Handler) publicIPPrefixResponse(
 	ctx context.Context, prefix netdriver.AzurePublicIPPrefix, rp azurearm.ResourcePath,
 ) publicIPPrefixResponse {
-	loc := prefix.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIPPrefix, rp.ResourceName)
 
 	out := publicIPPrefixResponse{
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typePublicIPPrefix,
-		Location: loc,
+		Location: prefix.Location,
 		Tags:     prefix.Tags,
 		Zones:    prefix.Zones,
 		Etag:     etagOf(id),

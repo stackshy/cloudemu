@@ -103,7 +103,7 @@ func TestIAMChecks(t *testing.T) {
 		{name: "wrong method", method: "PATCH", target: dist + "/" + d.ID, unknown: true},
 	}
 
-	h := New(drv, WithAccount(acct))
+	h := New(drv)
 	s := awsauthz.Scope{AccountID: acct, Region: "eu-west-1"}
 
 	for _, tc := range cases {

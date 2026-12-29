@@ -296,6 +296,19 @@ func (a *API) Query(ctx context.Context, input driver.QueryInput) (*driver.Query
 		func(ctx context.Context) (*driver.QueryResult, error) { return a.Mock.Query(ctx, input) })
 }
 
+func (a *API) RegenerateAccountKey(ctx context.Context, name string, kind string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RegenerateAccountKey(ctx, name, kind)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "RegenerateAccountKey", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "kind": kind} },
+		func(ctx context.Context) error { return a.Mock.RegenerateAccountKey(ctx, name, kind) })
+}
+
 func (a *API) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

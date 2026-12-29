@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 )
 
 func TestStoreIsCaseInsensitiveAndCopies(t *testing.T) {
@@ -91,5 +92,32 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	got, ok := dst.Get("sub", "rg1")
 	if !ok || got["location"] != "westeurope" {
 		t.Fatalf("restored group = %v, %v", got, ok)
+	}
+}
+
+func TestCreateChecksTheGroup(t *testing.T) {
+	ctx := context.Background()
+	m := New(nil)
+
+	for _, tc := range []struct {
+		name, location, reason string
+	}{
+		{"bad.", "eastus", driver.ReasonInvalidName},
+		{"rg", "", driver.ReasonLocationRequired},
+		{"rg", "moon", driver.ReasonLocationNotAvailable},
+	} {
+		_, err := m.CreateOrUpdateResourceGroup(ctx, "sub", tc.name, map[string]any{"location": tc.location})
+		if cerrors.ReasonOf(err) != tc.reason {
+			t.Errorf("create %q in %q = %v, want %s", tc.name, tc.location, err, tc.reason)
+		}
+	}
+
+	if _, err := m.CreateOrUpdateResourceGroup(ctx, "sub", "rg", map[string]any{"location": "East US"}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	body, err := m.GetResourceGroup(ctx, "sub", "rg")
+	if err != nil || body["location"] != "eastus" {
+		t.Errorf("group = %v, %v, want location eastus", body, err)
 	}
 }

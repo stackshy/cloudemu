@@ -392,3 +392,106 @@ func accountExists(name string, owner driver.AzureAccountOwner) error {
 	return cerrors.NewReasonf(cerrors.AlreadyExists, driver.AzureReasonAccountExists,
 		"storage account %q already exists", name).WithDetails(owner)
 }
+
+const (
+	minAccountNameLen = 3
+	maxAccountNameLen = 24
+
+	reasonMissingParameter = "MissingRequiredParameter"
+)
+
+// knownAccountSKU reports whether Azure has a storage account SKU of that name.
+func knownAccountSKU(name string) bool {
+	switch name {
+	case defaultAccountSKU, "Standard_GRS", "Standard_RAGRS", "Standard_ZRS", "Standard_GZRS", "Standard_RAGZRS",
+		"Premium_LRS", "Premium_ZRS",
+		"StandardV2_LRS", "StandardV2_GRS", "StandardV2_ZRS", "StandardV2_GZRS",
+		"PremiumV2_LRS", "PremiumV2_ZRS":
+		return true
+	default:
+		return false
+	}
+}
+
+// StorageAccountInScope returns the account of that name when it lives in the
+// subscription and resource group of ref.
+//
+//cloudemu:nointercept GetStorageAccount is the operation; this judges its scope
+func (m *Mock) StorageAccountInScope(ref *driver.StorageAccountRef) (driver.StorageAccountRef, error) {
+	a, ok := m.accounts.Get(ref.Name)
+	if !ok || !strings.EqualFold(a.ResourceGroup, ref.ResourceGroup) || !strings.EqualFold(a.Subscription, ref.Subscription) {
+		return driver.StorageAccountRef{}, cerrors.New(cerrors.NotFound, "The Resource 'Microsoft.Storage/storageAccounts/"+ref.Name+
+			"' under resource group '"+ref.ResourceGroup+"' was not found.")
+	}
+
+	return a, nil
+}
+
+// CheckStorageAccountName refuses a name that is not 3 to 24 lower-case letters
+// and digits.
+//
+//cloudemu:nointercept a check of the account create; no Azure operation
+func (*Mock) CheckStorageAccountName(name string) error {
+	illegal := func(c rune) bool { return (c < 'a' || c > 'z') && (c < '0' || c > '9') }
+
+	if len(name) < minAccountNameLen || len(name) > maxAccountNameLen || strings.ContainsFunc(name, illegal) {
+		return cerrors.NewReason(cerrors.InvalidArgument, "AccountNameInvalid",
+			name+" is not a valid storage account name. Storage account name must be between 3 and 24 "+
+				"characters in length and use numbers and lower-case letters only.")
+	}
+
+	return nil
+}
+
+// CheckStorageAccountSKU refuses a missing or unknown SKU name.
+//
+//cloudemu:nointercept a check of the account create and update; no Azure operation
+func (*Mock) CheckStorageAccountSKU(sku string) error {
+	if sku == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonMissingParameter, "Required parameter sku is missing (null).")
+	}
+
+	if !knownAccountSKU(sku) {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidSkuName", "The sku name '"+sku+"' is not a valid storage account sku.")
+	}
+
+	return nil
+}
+
+// CheckContainerResource refuses an illegal container name on the ARM plane.
+//
+//cloudemu:nointercept a check of the container create; no Azure operation
+func (*Mock) CheckContainerResource(name string) error {
+	if driver.ValidAzureContainerName(name) {
+		return nil
+	}
+
+	msg := "The specified resource name contains invalid characters."
+	if !driver.AzureStorageNameLengthOK(name) {
+		msg = "The specified resource name length is not within the permissible limits."
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, "ContainerOperationFailure", msg)
+}
+
+// CheckQueueResource refuses an illegal queue name on the ARM plane.
+//
+//cloudemu:nointercept a check of the queue create; no Azure operation
+func (*Mock) CheckQueueResource(name string) error {
+	if driver.ValidAzureQueueName(name) {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, "QueueNameInvalid", "Queue name must be 3-63 lowercase letters, numbers or hyphens.")
+}
+
+// CheckTableResource refuses an illegal table name on the ARM plane.
+//
+//cloudemu:nointercept a check of the table create; no Azure operation
+func (*Mock) CheckTableResource(name string) error {
+	if driver.ValidAzureTableName(name) {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, "OutOfRangeInput", "Table name must be 3-63 letters or numbers and start with a letter.")
+}

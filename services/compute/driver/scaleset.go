@@ -10,6 +10,9 @@ type ScaleSets interface {
 	CreateScaleSet(ctx context.Context, s ScaleSet) (*ScaleSet, error)
 	// ListScaleSets returns every scale set.
 	ListScaleSets(ctx context.Context) ([]ScaleSet, error)
+	// GetScaleSet returns one scale set. A scale set without a recorded
+	// subscription or resource group matches any.
+	GetScaleSet(ctx context.Context, subscription, resourceGroup, name string) (*ScaleSet, error)
 	// UpdateScaleSet changes only the fields the patch sets.
 	UpdateScaleSet(ctx context.Context, subscription, resourceGroup, name string, patch ScaleSetPatch) (*ScaleSet, error)
 	// DeleteScaleSet deletes a scale set and its instances.

@@ -60,7 +60,15 @@ func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver
 
 	m.backups[info.BackupArn] = &backupData{info: info, items: items}
 
-	return info, nil
+	return describedBackup(&info), nil
+}
+
+// describedBackup is a copy of a backup with its source table as described.
+func describedBackup(stored *driver.BackupInfo) driver.BackupInfo {
+	info := *stored
+	info.SourceTable = *describedTable(&stored.SourceTable)
+
+	return info
 }
 
 // DescribeBackup returns the backup identified by backupArn.
@@ -73,7 +81,7 @@ func (m *Mock) DescribeBackup(_ context.Context, backupArn string) (driver.Backu
 		return driver.BackupInfo{}, cerrors.Newf(cerrors.NotFound, "Backup not found: %s", backupArn)
 	}
 
-	return b.info, nil
+	return describedBackup(&b.info), nil
 }
 
 // ListBackups returns every backup (ordered by BackupArn), or only those of
@@ -89,7 +97,7 @@ func (m *Mock) ListBackups(_ context.Context, tableName string) ([]driver.Backup
 			continue
 		}
 
-		out = append(out, b.info)
+		out = append(out, describedBackup(&b.info))
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].BackupArn < out[j].BackupArn })
@@ -110,7 +118,7 @@ func (m *Mock) DeleteBackup(_ context.Context, backupArn string) (driver.BackupI
 
 	delete(m.backups, backupArn)
 
-	return b.info, nil
+	return describedBackup(&b.info), nil
 }
 
 // RestoreTableFromBackup creates targetTable from the backup's schema and item

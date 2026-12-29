@@ -50,6 +50,7 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `GetScopedSubscription`: GetScopedSubscription returns one event subscription.
 - `GetSystemTopic`: GetSystemTopic returns one system topic.
 - `GetSystemTopicSubscription`: GetSystemTopicSubscription returns one event subscription.
+- `GetTopicType`: GetTopicType returns one topic type. The case of its name does not matter.
 - `ListDomainTopics`: ListDomainTopics returns the names of a domain's topics in order.
 - `ListDomains`: ListDomains returns a resource group's domains, or a subscription's when
 - `ListNamespaceSubscriptions`: ListNamespaceSubscriptions returns a topic's event subscriptions ordered
@@ -58,6 +59,7 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `ListScopedSubscriptions`: ListScopedSubscriptions returns the event subscriptions of a resource. For
 - `ListSystemTopicSubscriptions`: ListSystemTopicSubscriptions returns a system topic's event subscriptions,
 - `ListSystemTopics`: ListSystemTopics returns a resource group's system topics, or a
+- `ListTopicTypes`: ListTopicTypes returns the topic types, ordered by name.
 - `MoveScopedSubscriptions`: MoveScopedSubscriptions moves the event subscriptions of a resource that
 - `NamespaceKeys`: NamespaceKeys returns the shared access keys of a namespace.
 - `NamespaceKeysByName`: NamespaceKeysByName returns the keys that authorize a data-plane call.
@@ -69,13 +71,14 @@ EventGrid is what Azure Event Grid adds to the portable driver: the resources
 - `PutNamespaceTopic`: PutNamespaceTopic creates a topic or replaces its properties.
 - `PutScopedSubscription`: PutScopedSubscription creates or replaces an event subscription.
 - `PutSystemTopicSubscription`: PutSystemTopicSubscription creates or replaces an event subscription. From
-- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events.
+- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,
 - `RegenerateDomainKey`: RegenerateDomainKey rotates key1 or key2 and returns both keys.
 - `RegenerateNamespaceKey`: RegenerateNamespaceKey rotates key1 or key2 and returns both keys.
 - `RegenerateTopicKey`: RegenerateTopicKey rotates key1 or key2 and returns both keys.
 - `SetEventBusTags`: SetEventBusTags replaces a topic's tags; an empty map clears them.
 - `SetSystemTopicTags`: SetSystemTopicTags replaces the tags of a system topic.
 - `SettleNamespaceEvents`: SettleNamespaceEvents applies one of the EventGridSettle actions to the
+- `SubscriptionURL`: SubscriptionURL returns the endpoint in the properties of an event
 - `TopicKeys`: TopicKeys returns the shared access keys of a topic.
 - `UpdateDomain`: UpdateDomain changes only the fields the input sets.
 - `UpdateScopedSubscription`: UpdateScopedSubscription merges patch into the properties.
@@ -102,7 +105,7 @@ EventGridNamespaceQueues is the data plane of a namespace, which addresses it
 
 - `NamespaceKeysByName`: NamespaceKeysByName returns the keys that authorize a data-plane call.
 - `PublishToNamespaceTopic`: PublishToNamespaceTopic queues events on every subscription of the topic
-- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events.
+- `ReceiveFromNamespaceSubscription`: ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,
 - `SettleNamespaceEvents`: SettleNamespaceEvents applies one of the EventGridSettle actions to the
 
 ### EventGridNamespaces
@@ -140,6 +143,7 @@ EventGridScopedSubscriptions manages Azure event subscriptions created as an
 - `ListScopedSubscriptions`: ListScopedSubscriptions returns the event subscriptions of a resource. For
 - `MoveScopedSubscriptions`: MoveScopedSubscriptions moves the event subscriptions of a resource that
 - `PutScopedSubscription`: PutScopedSubscription creates or replaces an event subscription.
+- `SubscriptionURL`: SubscriptionURL returns the endpoint in the properties of an event
 - `UpdateScopedSubscription`: UpdateScopedSubscription merges patch into the properties.
 
 ### EventGridSystemTopics
@@ -168,6 +172,13 @@ EventGridTopicKeys reads and rotates the shared access keys of an Azure Event
 EventGridTopicTags replaces the tags of an Azure Event Grid topic. An
 
 - `SetEventBusTags`: SetEventBusTags replaces a topic's tags; an empty map clears them.
+
+### EventGridTopicTypes
+
+EventGridTopicTypes reads the topic types of Azure Event Grid: the Azure
+
+- `GetTopicType`: GetTopicType returns one topic type. The case of its name does not matter.
+- `ListTopicTypes`: ListTopicTypes returns the topic types, ordered by name.
 
 ## Not in scope
 

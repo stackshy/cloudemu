@@ -117,6 +117,10 @@ func (g *logGroup) awsView() driver.AWSLogGroup {
 // ListAWSLogGroups returns every log group matching filter, ordered by name.
 // It backs both DescribeLogGroups (empty filter) and ListLogGroups.
 func (m *Mock) ListAWSLogGroups(_ context.Context, filter driver.ListLogGroupsFilter) ([]driver.AWSLogGroup, error) {
+	if err := checkPageSize("limit", filter.PageSize, maxListLogGroupsLimit); err != nil {
+		return nil, err
+	}
+
 	if filter.NamePattern != "" && !logGroupNamePatternRE.MatchString(filter.NamePattern) {
 		return nil, errors.New(errors.InvalidArgument,
 			"1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: "+

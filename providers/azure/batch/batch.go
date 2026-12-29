@@ -257,12 +257,17 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyName string) (
 	return accountKeys(&updated), nil
 }
 
-// AccountExists reports whether the named account is stored, without cloning it.
-func (m *Mock) AccountExists(_ context.Context, sub, rg, name string) bool {
+// SyncAutoStorageKeys accepts the call of an account that exists. Without a real
+// storage account behind it there is no key to read again.
+func (m *Mock) SyncAutoStorageKeys(_ context.Context, sub, rg, name string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.accounts.Has(accountKey(sub, rg, name))
+	if !m.accounts.Has(accountKey(sub, rg, name)) {
+		return cerrors.Newf(cerrors.NotFound, "batch account %s not found", name)
+	}
+
+	return nil
 }
 
 // Purge deletes every account and pool under sub/rg, so a

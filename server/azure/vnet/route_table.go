@@ -80,14 +80,9 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureRouteTableMetadata(r.Context(), info.ID, netdriver.AzureRouteTableMetadata{
-			Location:                   loc,
+			Location:                   req.Location,
 			Routes:                     azRoutes,
 			Tags:                       req.Tags,
 			DisableBgpRoutePropagation: req.Properties.DisableBgpRoutePropagation,
@@ -182,20 +177,8 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	// Real ARM refuses to delete a route table still associated with any subnet,
-	// answering 400 InUseRouteTableCannotBeDeleted; disassociate the subnet first.
-	//
-	// As with the NSG guard, the subnet reference scan and the route-table delete
-	// touch two independent memstores whose locks cannot span both, so the
-	// check-then-delete is not atomic. The gap mirrors real ARM's consistency
-	// window and closing it would need a cross-store lock the emulator does not
-	// model, so it is accepted here.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeRouteTable, rp.ResourceName)
-
-	if refs := h.routeTableAssociatedSubnets(r.Context(), id); len(refs) > 0 {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInUseRouteTableCannotBeDeleted,
-			inUseMessage("Route table", rp.ResourceName, refs)))
-
+	if err := h.net.DeleteRouteTable(r.Context(), info.ID); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -203,35 +186,7 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		meta.DeleteAzureRouteTableMetadata(r.Context(), info.ID)
 	}
 
-	if err := h.net.DeleteRouteTable(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
 	writeAcceptedAsync(w, r, nil)
-}
-
-// findRouteTableInGroup resolves a route table by both its ARM name and resource
-// group; see findNSGInGroup for the rg semantics.
-func (h *Handler) findRouteTableInGroup(ctx context.Context, rg, name string) (*netdriver.RouteTable, error) {
-	infos, err := h.net.DescribeRouteTables(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armRouteTableTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armRouteTableRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "routeTable %s not found", name)
 }
 
 // Response shaping.
@@ -250,9 +205,7 @@ func (h *Handler) routeTableResponse(ctx context.Context, info *netdriver.RouteT
 
 	if meta, ok := h.azureMeta(); ok {
 		if md, found := meta.GetAzureRouteTableMetadata(ctx, info.ID); found {
-			if md.Location != "" {
-				location = md.Location
-			}
+			location = md.Location
 
 			routes = fromAzureRoutes(id, md.Routes)
 			tags = md.Tags

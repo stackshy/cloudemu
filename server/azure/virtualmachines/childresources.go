@@ -15,7 +15,6 @@ const (
 	expandParam              = "$expand"
 	expandInstanceView       = "instanceView"
 	codeLocationRequired     = "LocationRequired"
-	msgLocationRequired      = "The location property is required for this definition."
 	codeCannotDeleteResource = "CannotDeleteResource"
 )
 

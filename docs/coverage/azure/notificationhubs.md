@@ -23,6 +23,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 
 AzureNotificationHubs is the Azure-only Notification Hubs surface: namespace
 
+- `CheckParent`: CheckParent refuses a request for something below the namespace or hub
 - `CreateRegistration`
 - `DeleteRegistration`
 - `DeleteSASRule`
@@ -30,6 +31,7 @@ AzureNotificationHubs is the Azure-only Notification Hubs surface: namespace
 - `GetPnsCredentials`
 - `GetRegistration`
 - `GetSASRule`
+- `GetTopicInScope`: GetTopicInScope returns the namespace or hub named name when it lives in
 - `ListRegistrations`
 - `ListSASRules`
 - `PutSASRule`

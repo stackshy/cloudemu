@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -192,16 +191,6 @@ func baseDiskEncryptionSet(
 		return computedriver.AzureDiskEncryptionSet{}, false
 	case cur != nil:
 		return *cur, true
-	case req.Location == "":
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
-			"The location property is required for this definition."))
-
-		return computedriver.AzureDiskEncryptionSet{}, false
-	case req.Properties.ActiveKey == nil || req.Properties.ActiveKey.KeyURL == "":
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"The property 'properties.activeKey.keyUrl' is required for a disk encryption set."))
-
-		return computedriver.AzureDiskEncryptionSet{}, false
 	}
 
 	return computedriver.AzureDiskEncryptionSet{

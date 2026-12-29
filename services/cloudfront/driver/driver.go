@@ -115,6 +115,8 @@ var (
 	// ErrInvalidArgument means a request field is missing or holds an unsupported
 	// value (HTTP 400). It is wrapped with the offending field.
 	ErrInvalidArgument = errors.New("invalid argument")
+	// ErrMalformedXML means a config is not the XML the operation expects.
+	ErrMalformedXML = errors.New("the XML you provided was not well-formed")
 )
 
 // Allowed OriginAccessControlConfig values.

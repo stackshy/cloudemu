@@ -287,6 +287,21 @@ func (a *API) DescribeLoadBalancers(ctx context.Context, arns []string) ([]drive
 		func(ctx context.Context) ([]driver.LBInfo, error) { return a.Mock.DescribeLoadBalancers(ctx, arns) })
 }
 
+func (a *API) DescribeLoadBalancersByName(ctx context.Context, arns []string, names []string) ([]driver.LBInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeLoadBalancersByName(ctx, arns, names)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DescribeLoadBalancersByName", CanFail: true},
+		func() map[string]any { return map[string]any{"arns": arns, "names": names} },
+		func(ctx context.Context) ([]driver.LBInfo, error) {
+			return a.Mock.DescribeLoadBalancersByName(ctx, arns, names)
+		})
+}
+
 func (a *API) DescribeRules(ctx context.Context, listenerARN string) ([]driver.RuleInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -327,6 +342,21 @@ func (a *API) DescribeTargetGroups(ctx context.Context, arns []string) ([]driver
 		func() map[string]any { return map[string]any{"arns": arns} },
 		func(ctx context.Context) ([]driver.TargetGroupInfo, error) {
 			return a.Mock.DescribeTargetGroups(ctx, arns)
+		})
+}
+
+func (a *API) DescribeTargetGroupsByName(ctx context.Context, arns []string, names []string) ([]driver.TargetGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeTargetGroupsByName(ctx, arns, names)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "DescribeTargetGroupsByName", CanFail: true},
+		func() map[string]any { return map[string]any{"arns": arns, "names": names} },
+		func(ctx context.Context) ([]driver.TargetGroupInfo, error) {
+			return a.Mock.DescribeTargetGroupsByName(ctx, arns, names)
 		})
 }
 

@@ -144,6 +144,9 @@ type DiagnosticSettings interface {
 	// ListDiagnosticSettingsCategories lists the categories the type of
 	// resourceURI can send.
 	ListDiagnosticSettingsCategories(ctx context.Context, resourceURI string) ([]DiagnosticSettingsCategory, error)
+	// GetDiagnosticSettingsCategory returns the named one of those categories,
+	// in any casing.
+	GetDiagnosticSettingsCategory(ctx context.Context, resourceURI, name string) (*DiagnosticSettingsCategory, error)
 }
 
 // TestNotifications is the action group test-notification surface.

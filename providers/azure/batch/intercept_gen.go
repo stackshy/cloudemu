@@ -26,19 +26,6 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) AccountExists(ctx context.Context, sub string, rg string, name string) bool {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.AccountExists(ctx, sub, rg, name)
-	}
-
-	return intercept.Call1N(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "AccountExists"},
-		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) bool { return a.Mock.AccountExists(ctx, sub, rg, name) })
-}
-
 func (a *API) CreateOrUpdateAccount(ctx context.Context, sub string, rg string, name string, location string, in *driver.AccountInput) (driver.Account, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -47,7 +34,7 @@ func (a *API) CreateOrUpdateAccount(ctx context.Context, sub string, rg string, 
 		return a.Mock.CreateOrUpdateAccount(ctx, sub, rg, name, location, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "CreateOrUpdateAccount", CanFail: true},
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "CreateOrUpdateAccount", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
@@ -64,7 +51,7 @@ func (a *API) CreateOrUpdatePool(ctx context.Context, sub string, rg string, acc
 		return a.Mock.CreateOrUpdatePool(ctx, sub, rg, account, name, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "CreateOrUpdatePool", CanFail: true},
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "CreateOrUpdatePool", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "account": account, "name": name, "in": in}
 		},
@@ -81,7 +68,7 @@ func (a *API) DeleteAccount(ctx context.Context, sub string, rg string, name str
 		return a.Mock.DeleteAccount(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "DeleteAccount", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "DeleteAccount", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteAccount(ctx, sub, rg, name) })
 }
@@ -94,7 +81,7 @@ func (a *API) DeletePool(ctx context.Context, sub string, rg string, account str
 		return a.Mock.DeletePool(ctx, sub, rg, account, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "DeletePool", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "DeletePool", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "account": account, "name": name} },
 		func(ctx context.Context) (bool, error) { return a.Mock.DeletePool(ctx, sub, rg, account, name) })
 }
@@ -107,7 +94,7 @@ func (a *API) DiscoverAccounts(ctx context.Context) ([]driver.Account, error) {
 		return a.Mock.DiscoverAccounts(ctx)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "DiscoverAccounts", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "DiscoverAccounts", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.Account, error) { return a.Mock.DiscoverAccounts(ctx) })
 }
@@ -120,7 +107,7 @@ func (a *API) GetAccount(ctx context.Context, sub string, rg string, name string
 		return a.Mock.GetAccount(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "GetAccount", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "GetAccount", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) (driver.Account, error) { return a.Mock.GetAccount(ctx, sub, rg, name) })
 }
@@ -133,7 +120,7 @@ func (a *API) GetPool(ctx context.Context, sub string, rg string, account string
 		return a.Mock.GetPool(ctx, sub, rg, account, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "GetPool", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "GetPool", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "account": account, "name": name} },
 		func(ctx context.Context) (driver.Pool, error) { return a.Mock.GetPool(ctx, sub, rg, account, name) })
 }
@@ -146,7 +133,7 @@ func (a *API) ListAccountsByResourceGroup(ctx context.Context, sub string, rg st
 		return a.Mock.ListAccountsByResourceGroup(ctx, sub, rg)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "ListAccountsByResourceGroup", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "ListAccountsByResourceGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg} },
 		func(ctx context.Context) ([]driver.Account, error) {
 			return a.Mock.ListAccountsByResourceGroup(ctx, sub, rg)
@@ -161,7 +148,7 @@ func (a *API) ListAccountsBySubscription(ctx context.Context, sub string) ([]dri
 		return a.Mock.ListAccountsBySubscription(ctx, sub)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "ListAccountsBySubscription", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "ListAccountsBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.Account, error) {
 			return a.Mock.ListAccountsBySubscription(ctx, sub)
@@ -176,7 +163,7 @@ func (a *API) ListKeys(ctx context.Context, sub string, rg string, name string) 
 		return a.Mock.ListKeys(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "ListKeys", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "ListKeys", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
 		func(ctx context.Context) (driver.AccountKeys, error) { return a.Mock.ListKeys(ctx, sub, rg, name) })
 }
@@ -189,7 +176,7 @@ func (a *API) ListPoolsByAccount(ctx context.Context, sub string, rg string, acc
 		return a.Mock.ListPoolsByAccount(ctx, sub, rg, account)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "ListPoolsByAccount", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "ListPoolsByAccount", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "account": account} },
 		func(ctx context.Context) ([]driver.Pool, error) {
 			return a.Mock.ListPoolsByAccount(ctx, sub, rg, account)
@@ -204,7 +191,7 @@ func (a *API) RegenerateKey(ctx context.Context, sub string, rg string, name str
 		return a.Mock.RegenerateKey(ctx, sub, rg, name, keyName)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "RegenerateKey", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "RegenerateKey", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name, "keyName": keyName} },
 		func(ctx context.Context) (driver.AccountKeys, error) {
 			return a.Mock.RegenerateKey(ctx, sub, rg, name, keyName)
@@ -219,7 +206,7 @@ func (a *API) Resize(ctx context.Context, sub string, rg string, account string,
 		return a.Mock.Resize(ctx, sub, rg, account, name, targetDedicated, targetLowPriority)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "Resize", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "Resize", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "account": account, "name": name, "targetDedicated": targetDedicated, "targetLowPriority": targetLowPriority}
 		},
@@ -236,7 +223,20 @@ func (a *API) StopResize(ctx context.Context, sub string, rg string, account str
 		return a.Mock.StopResize(ctx, sub, rg, account, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "batch-azure", Native: a.native, Operation: "StopResize", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "StopResize", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "account": account, "name": name} },
 		func(ctx context.Context) (driver.Pool, error) { return a.Mock.StopResize(ctx, sub, rg, account, name) })
+}
+
+func (a *API) SyncAutoStorageKeys(ctx context.Context, sub string, rg string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SyncAutoStorageKeys(ctx, sub, rg, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azurebatch", Native: a.native, Operation: "SyncAutoStorageKeys", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
+		func(ctx context.Context) error { return a.Mock.SyncAutoStorageKeys(ctx, sub, rg, name) })
 }

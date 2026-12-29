@@ -197,13 +197,13 @@ func (h *DiagnosticSettingsHandler) serveCategories(w http.ResponseWriter, r *ht
 
 	uri, name := splitPath(r.URL.Path, diagCatSuffix)
 
-	cats, err := h.settings.ListDiagnosticSettingsCategories(r.Context(), uri)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	if name == "" {
+		cats, err := h.settings.ListDiagnosticSettingsCategories(r.Context(), uri)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		value := make([]extensionJSON, 0, len(cats))
 		for _, c := range cats {
 			value = append(value, categoryJSON(uri, c))
@@ -214,14 +214,13 @@ func (h *DiagnosticSettingsHandler) serveCategories(w http.ResponseWriter, r *ht
 		return
 	}
 
-	for _, c := range cats {
-		if strings.EqualFold(c.Name, name) {
-			azurearm.WriteJSON(w, http.StatusOK, categoryJSON(uri, c))
-			return
-		}
+	cat, err := h.settings.GetDiagnosticSettingsCategory(r.Context(), uri, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The diagnostic settings category '"+name+"' doesn't exist."))
+	azurearm.WriteJSON(w, http.StatusOK, categoryJSON(uri, *cat))
 }
 
 // categoryProps is a diagnostic settings category's properties.

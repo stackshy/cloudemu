@@ -3,6 +3,7 @@ package insightscomponents
 import (
 	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -144,5 +145,18 @@ func TestCreateTimeUsesClock(t *testing.T) {
 
 	if k1.CreatedDate != "2025-01-02T04:04:05+00:00" || k1.ID == k2.ID {
 		t.Fatalf("keys: %q %q / %q", k1.CreatedDate, k1.ID, k2.ID)
+	}
+}
+
+func TestConnectionStringNamesTheRegion(t *testing.T) {
+	for location, region := range map[string]string{"": "westus2", "South Central US": "southcentralus"} {
+		c, err := newTestMock().CreateOrUpdateComponent(t.Context(), testRef, &driver.ComponentInput{Location: location})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := c.ConnectionString(); !strings.Contains(got, "IngestionEndpoint=https://"+region+".in.applicationinsights.azure.com/;") {
+			t.Errorf("location %q: connection string = %s, want region %s", location, got, region)
+		}
 	}
 }

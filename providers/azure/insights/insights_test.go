@@ -424,3 +424,38 @@ func TestPurgeTree(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticSettingsCategory(t *testing.T) {
+	const vault = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.KeyVault/vaults/v"
+
+	m := New(config.NewOptions())
+
+	if cat, err := m.GetDiagnosticSettingsCategory(t.Context(), vault, "allmetrics"); err != nil || cat.Name != allMetrics {
+		t.Errorf("category = %v %v, want AllMetrics", cat, err)
+	}
+
+	_, err := m.GetDiagnosticSettingsCategory(t.Context(), vault, "Nope")
+	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "The diagnostic settings category 'Nope' doesn't exist." {
+		t.Errorf("missing category: err = %v, want NotFound", err)
+	}
+}
+
+func TestResourceWithoutLocationIsGlobal(t *testing.T) {
+	m := New(config.NewOptions())
+
+	group := res(driver.TypeActionGroups, "ag", map[string]any{"groupShortName": "ag"})
+	group.Location = ""
+
+	if stored, _, err := m.CreateOrUpdateResource(t.Context(), group, ""); err != nil || stored.Location != "global" {
+		t.Errorf("stored = %+v %v, want location global", stored, err)
+	}
+
+	seg := snapshot.Segment{State: []byte(`{"resources":{"k":{"Name":"old"}}}`)}
+	if err := m.Restore(t.Context(), seg); err != nil {
+		t.Fatal(err)
+	}
+
+	if old, _ := m.resources.Get("k"); old.Location != "global" || old.Properties == nil {
+		t.Errorf("restored = %+v, want location and properties filled", old)
+	}
+}

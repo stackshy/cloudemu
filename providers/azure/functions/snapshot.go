@@ -229,6 +229,14 @@ func (m *Mock) restoreGenericStores(snap *functionsSnapshot) error {
 		}
 	}
 
+	for _, name := range m.sites.Keys() {
+		_, _ = m.sites.Mutate(name, func(meta **driver.SiteMeta) error {
+			fillSite(*meta)
+
+			return nil
+		})
+	}
+
 	return nil
 }
 

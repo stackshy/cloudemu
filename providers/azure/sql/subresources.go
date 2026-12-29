@@ -707,3 +707,13 @@ func (m *Mock) DeleteAADAdmin(ctx context.Context, server, _ string) (err error)
 
 	return nil
 }
+
+// GetVulnerabilityAssessment returns the setting of a server. It is Disabled:
+// turning it on is not modeled.
+func (m *Mock) GetVulnerabilityAssessment(_ context.Context, server string) (*rdsdriver.VulnerabilityAssessment, error) {
+	if !m.clusters.Has(server) {
+		return nil, cerrors.New(cerrors.NotFound, "server "+server+" not found")
+	}
+
+	return &rdsdriver.VulnerabilityAssessment{Server: server, State: "Disabled"}, nil
+}

@@ -152,3 +152,17 @@ type AzureSecurityGroupLinks interface {
 	SetAzureSubnetNSG(ctx context.Context, subnetID, nsgID string) error
 	ListAzureEffectiveNSGs(ctx context.Context, resourceGroup, name string) ([]AzureEffectiveNSG, error)
 }
+
+// AzureReferenceID returns the id of an optional reference, "" for none. Azure
+// refuses a reference that is given without an id, with the message malformed.
+func AzureReferenceID(id *string, malformed string) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+
+	if *id == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, malformed)
+	}
+
+	return *id, nil
+}

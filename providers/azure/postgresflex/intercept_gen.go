@@ -317,6 +317,21 @@ func (a *API) GetFirewallRule(ctx context.Context, server string, name string) (
 		})
 }
 
+func (a *API) GetInstanceInScope(ctx context.Context, id string, filter scope.Scope) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetInstanceInScope(ctx, id, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "postgresflex", Native: a.native, Operation: "GetInstanceInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.Instance, error) {
+			return a.Mock.GetInstanceInScope(ctx, id, filter)
+		})
+}
+
 func (a *API) ListConfigurations(ctx context.Context, server string) ([]rdsdriver.Configuration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -386,6 +401,24 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) },
 		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
 			return a.Mock.modifyInstanceOperation(ctx, id, input, out)
+		})
+}
+
+func (a *API) ModifyInstanceInScope(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, filter scope.Scope) (*rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyInstanceInScope(ctx, id, input, filter)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "postgresflex", Native: a.native, Operation: "ModifyInstanceInScope", CanFail: true, OpKind: "arm"},
+		func() map[string]any { return map[string]any{"id": id, "input": input, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.Instance, error) {
+			return a.Mock.ModifyInstanceInScope(ctx, id, input, filter)
+		},
+		func(ctx context.Context, out *rdsdriver.Instance) (opdriver.Start, bool) {
+			return a.Mock.modifyInstanceInScopeOperation(ctx, id, input, filter, out)
 		})
 }
 

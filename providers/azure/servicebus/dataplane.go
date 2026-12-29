@@ -1,6 +1,9 @@
 package servicebus
 
-import "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+import (
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
 
 var _ driver.AzureEntityResolver = (*Mock)(nil)
 
@@ -88,4 +91,29 @@ func (m *Mock) ResolveSubscription(namespace, topic, subscription string) (drive
 		TTLSeconds:       ttlSecondsFromISO(s.Settings.DefaultMessageTimeToLive),
 		MaxMessageSizeKB: t.Settings.MaxMessageSizeInKilobytes,
 	}, true
+}
+
+// ResolveSessionEntity finds the queue or subscription a session address names.
+//
+//cloudemu:nointercept a routing lookup on the data plane; no Azure operation
+func (m *Mock) ResolveSessionEntity(namespace, entity, subscription string) (driver.AzureEntityEndpoint, error) {
+	ep, ok := m.ResolveQueue(namespace, entity)
+	if subscription != "" {
+		ep, ok = m.ResolveSubscription(namespace, entity, subscription)
+	}
+
+	if !ok {
+		return driver.AzureEntityEndpoint{}, cerrors.New(cerrors.NotFound, "entity not found: "+entity)
+	}
+
+	return ep, nil
+}
+
+// CheckTopicReceive refuses a receive from a topic: its messages are in its
+// subscriptions.
+//
+//cloudemu:nointercept a routing rule of the data plane; no Azure operation
+func (*Mock) CheckTopicReceive() error {
+	return cerrors.NewReason(cerrors.FailedPrecondition, "InvalidOperation",
+		"cannot receive directly from a topic; address a topic subscription")
 }

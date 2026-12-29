@@ -79,7 +79,7 @@ func TestWhatIfReadErrorIsUnsupported(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	faults.Set(inject.Rule{Native: "vnet", Operation: "DescribeVPCs"}, cerrors.New(cerrors.Internal, "disk offline"), inject.Always{})
+	faults.Set(inject.Rule{Native: "vnet", Operation: "FindAzureVNet"}, cerrors.New(cerrors.Internal, "disk offline"), inject.Always{})
 
 	res, err := e.whatIf(t, props)
 	if err != nil {

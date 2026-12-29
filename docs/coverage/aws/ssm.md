@@ -43,6 +43,15 @@ ManagedNodes is an OPTIONAL capability, discovered by type assertion. Every
 
 - `DescribeInstanceInformation`
 
+### ParameterTags
+
+ParameterTags is an OPTIONAL capability, discovered by type assertion: the
+
+- `CheckTagResourceType`: CheckTagResourceType returns nil for a resource type whose tags the
+- `ListParameterTags`
+- `TagParameter`
+- `UntagParameter`
+
 ### RunCommand
 
 RunCommand is an OPTIONAL capability, discovered by type assertion.

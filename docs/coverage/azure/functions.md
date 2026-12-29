@@ -50,6 +50,8 @@ AppServicePlans is an optional capability: Azure App Service plans.
 
 FunctionApps is an optional capability: the Azure state of a function app
 
+- `CheckSiteName`: CheckSiteName refuses an empty name with ReasonBadRequest.
+- `CheckSiteOwner`: CheckSiteOwner refuses the name, with ReasonConflict, when a site of
 - `CreateSiteFunction`: CreateSiteFunction adds a function to a site or replaces it.
 - `DeleteSiteFunction`: DeleteSiteFunction removes a function from a site.
 - `DeleteSiteMeta`: DeleteSiteMeta deletes the metadata of a site. A missing site is no error.
@@ -63,6 +65,7 @@ FunctionApps is an optional capability: the Azure state of a function app
 - `SetPublishingPolicy`: SetPublishingPolicy allows or refuses basic-auth publishing on "ftp" or "scm".
 - `SetSiteConfigBlob`: SetSiteConfigBlob replaces one config/{kind} document of a site. A nil raw removes it.
 - `SetSiteState`: SetSiteState sets the running state of a site.
+- `SiteConfigDocument`: SiteConfigDocument returns one config/{kind} document of a site, or its
 - `SiteNameOwnedElsewhere`: SiteNameOwnedElsewhere reports whether another resource group has a site of this name.
 - `UpdateAppSettings`: UpdateAppSettings replaces the app settings of a site and nothing else.
 - `UpsertSiteMeta`: UpsertSiteMeta creates the metadata of a site or replaces its settable part.

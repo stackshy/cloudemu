@@ -18,6 +18,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // armAPISpec names the API-specific path segments and ARM resource-type strings
@@ -67,7 +68,7 @@ func serveARMSubtree(
 
 	// Every operation is scoped to a database account; a missing account is
 	// ARM's ParentResourceNotFound.
-	if !h.isAccount(rp.ResourceName) {
+	if err := h.db.CheckAccount(rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound,
 			"database account "+rp.ResourceName+" not found"))
 
@@ -113,7 +114,7 @@ func armDatabaseResource(
 	case http.MethodPut:
 		armCreateOrUpdateDatabase(h, w, r, rp, db, spec)
 	case http.MethodGet:
-		if !h.databaseExists(rp.ResourceName, db) {
+		if err := h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "database "+db+" not found"))
 			return
 		}
@@ -138,15 +139,13 @@ func armCreateOrUpdateDatabase(
 		return
 	}
 
-	if body.Properties == nil || body.Properties.Resource == nil || body.Properties.Resource.ID == "" {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required"))
-		return
+	id := ""
+	if body.Properties != nil && body.Properties.Resource != nil {
+		id = body.Properties.Resource.ID
 	}
 
-	// The stored name is the one in the URL path, so check it as well as the
-	// body id: a client can send a valid body id with an invalid path name.
-	if !validResourceID(body.Properties.Resource.ID) || !validResourceID(db) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, invalidResourceIDMessage))
+	if err := h.db.Meta().CheckResourceNames(id, db); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -266,7 +265,7 @@ func armListChildren(
 		return
 	}
 
-	if !h.databaseExists(rp.ResourceName, db) {
+	if err := h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, notFound))
 		return
 	}
@@ -307,13 +306,14 @@ func armServeThroughput(
 
 	switch r.Method {
 	case http.MethodGet:
-		st, ok := h.getOffer(key)
-		if !ok {
+		if err := h.db.Meta().CheckOffer(key); err != nil {
 			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
 				"resource does not have dedicated throughput (shared or serverless)"))
 
 			return
 		}
+
+		st, _ := h.getOffer(key)
 
 		azurearm.WriteJSON(w, http.StatusOK, renderThroughput(st, key, armThroughputID(rp, t, spec), resType))
 	case http.MethodPut:
@@ -332,20 +332,20 @@ func armUpdateThroughput(
 		return
 	}
 
-	var res *armThroughputResource
-	if body.Properties != nil {
-		res = body.Properties.Resource
+	var (
+		st    offerState
+		offer *dbdriver.CosmosOffer
+	)
+
+	if body.Properties != nil && body.Properties.Resource != nil {
+		res := body.Properties.Resource
+		st, _ = offerFromThroughput(res.Throughput, res.AutoscaleSettings)
+		o := st.toOffer()
+		offer = &o
 	}
 
-	if res == nil {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource is required"))
-		return
-	}
-
-	st, ok := offerFromThroughput(res.Throughput, res.AutoscaleSettings)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "either throughput or autoscaleSettings.maxThroughput is required"))
-
+	if err := h.db.Meta().CheckThroughput(offer); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -366,14 +366,14 @@ func armMigrateThroughput(
 		return
 	}
 
-	st, ok := h.getOffer(key)
-	if !ok {
+	if err := h.db.Meta().CheckOffer(key); err != nil {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
 			"resource does not have dedicated throughput to migrate"))
 
 		return
 	}
 
+	st, _ := h.getOffer(key)
 	migrated := h.setOffer(key, migrateOffer(st, t.migrate == actionMigrateToAutoscale))
 
 	azurearm.WriteJSON(w, http.StatusOK, renderThroughput(migrated, key, armThroughputID(rp, t, spec), resType))
@@ -402,11 +402,9 @@ func armThroughputTarget(
 		return table, spec.childThroughputType, err
 	}
 
-	if !h.databaseExists(rp.ResourceName, t.db) {
-		return "", "", cerrors.Newf(cerrors.NotFound, "database %s not found", t.db)
-	}
+	key = dbNS(rp.ResourceName, t.db)
 
-	return dbNS(rp.ResourceName, t.db), spec.databaseThroughputType, nil
+	return key, spec.databaseThroughputType, h.checkDatabase(key)
 }
 
 // Resource IDs ----------------------------------------------------------------

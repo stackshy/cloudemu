@@ -3,11 +3,13 @@
 
 This page lists what CloudEmu can do for ARMDeployments on Azure. In Go, it is the interface `driver.Deployments` of the `armdeployments` service. See also [all Azure services](./README.md).
 
-## Operations (5)
+## Operations (7)
 
+- `CancelDeployment`: CancelDeployment stops a running deployment. One that has finished is
 - `CreateOrUpdateDeployment`: CreateOrUpdateDeployment stores a finished deployment and reports whether
 - `DeleteDeployment`: DeleteDeployment reports whether the deployment existed.
 - `GetDeployment`
+- `GetDeploymentOperation`: GetDeploymentOperation returns an operation and its deployment. An id the
 - `ListDeployments`: ListDeployments lists the deployments of one scope, newest first.
 - `WhatIf`: WhatIf predicts what a deployment would change, without changing
 
@@ -20,6 +22,13 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 History is what the template engine reads while it runs another operation. It
 
 - `Recorded`: Recorded returns the stored deployment, if there is one.
+
+### Rules
+
+Rules checks a request before the template engine runs it. It takes no
+
+- `DeploymentLocation`: DeploymentLocation returns the region a subscription deployment is stored
+- `DeploymentMode`: DeploymentMode returns the mode in Azure's casing. Complete works for a
 
 ## Not in scope
 

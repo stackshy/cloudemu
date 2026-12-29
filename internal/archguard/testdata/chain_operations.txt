@@ -8,7 +8,6 @@ server/aws/cloudwatch:DeleteAnomalyDetector	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:DeleteCompositeAlarms	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:DeleteDashboards	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:DeleteMetricStream	debt	H1	H1-def-driverless-providers	2
-server/aws/cloudwatch:DescribeAnomalyDetectors	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:GetDashboard	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:GetMetricStream	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:ListDashboards	debt	H1	H1-def-driverless-providers	2
@@ -16,7 +15,6 @@ server/aws/cloudwatch:ListMetricStreams	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:ListMetricsActive	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:ListMetricsDetailed	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:MetricStreamTags	debt	H1	H1-def-driverless-providers
-server/aws/cloudwatch:MetricUnits	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:PutAnomalyDetector	debt	H1	H1-def-driverless-providers
 server/aws/cloudwatch:PutCompositeAlarm	debt	H1	H1-def-driverless-providers	2
 server/aws/cloudwatch:PutDashboard	debt	H1	H1-def-driverless-providers
@@ -54,7 +52,7 @@ server/aws/ec2:TagResource	debt	H1	H1-def-driverless-providers
 server/aws/ec2:UntagResource	debt	H1	H1-def-driverless-providers
 server/aws/ecr:BatchGetRepositoryScanningConfiguration	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CancelLayerUpload	debt	H1	H1-def-driverless-providers
-server/aws/ecr:CompleteLayerUpload	debt	H1	H1-def-driverless-providers	2
+server/aws/ecr:CompleteLayerUpload	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreatePullThroughCacheRule	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreateRepositoryCreationTemplate	debt	H1	H1-def-driverless-providers
 server/aws/ecr:CreateRepositoryFromTemplate	debt	H1	H1-def-driverless-providers
@@ -74,10 +72,10 @@ server/aws/ecr:GetRegistryScanningConfiguration	debt	H1	H1-def-driverless-provid
 server/aws/ecr:GetRepositoryPolicy	debt	H1	H1-def-driverless-providers
 server/aws/ecr:GetSignedBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:ImageScanFindings	debt	H1	H1-def-driverless-providers
-server/aws/ecr:LayerUploadStatus	debt	H1	H1-def-driverless-providers	3
+server/aws/ecr:LayerUploadStatus	debt	H1	H1-def-driverless-providers	2
 server/aws/ecr:ListRepositoryTags	debt	H1	H1-def-driverless-providers
 server/aws/ecr:LookupImage	debt	H1	H1-def-driverless-providers	3
-server/aws/ecr:MissingBlobs	debt	H1	H1-def-driverless-providers	2
+server/aws/ecr:MissingBlobs	debt	H1	H1-def-driverless-providers
 server/aws/ecr:MountBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:PresignBlobDownload	debt	H1	H1-def-driverless-providers
 server/aws/ecr:PresignLayerDownload	debt	H1	H1-def-driverless-providers
@@ -91,7 +89,7 @@ server/aws/ecr:PutReplicationConfiguration	debt	H1	H1-def-driverless-providers
 server/aws/ecr:SetRepositoryPolicy	debt	H1	H1-def-driverless-providers
 server/aws/ecr:StartLayerUpload	debt	H1	H1-def-driverless-providers	2
 server/aws/ecr:StartLifecyclePolicyPreview	debt	H1	H1-def-driverless-providers
-server/aws/ecr:StatBlob	debt	H1	H1-def-driverless-providers	3
+server/aws/ecr:StatBlob	debt	H1	H1-def-driverless-providers
 server/aws/ecr:TagRepository	debt	H1	H1-def-driverless-providers
 server/aws/ecr:UntagRepository	debt	H1	H1-def-driverless-providers
 server/aws/ecr:UpdatePullThroughCacheRule	debt	H1	H1-def-driverless-providers
@@ -221,7 +219,7 @@ server/aws/lambda:GetFunctionEventInvokeConfig	debt	H1	H1-def-driverless-provide
 server/aws/lambda:GetFunctionProvisionedConcurrencyConfig	debt	H1	H1-def-driverless-providers
 server/aws/lambda:GetFunctionURLConfig	debt	H1	H1-def-driverless-providers	2
 server/aws/lambda:GetLayerVersionPolicy	debt	H1	H1-def-driverless-providers
-server/aws/lambda:GetPolicy	debt	H1	H1-def-driverless-providers	2
+server/aws/lambda:GetPolicy	debt	H1	H1-def-driverless-providers
 server/aws/lambda:GetVersionAWSConfig	debt	H1	H1-def-driverless-providers
 server/aws/lambda:ListCodeSigningConfigTags	debt	H1	H1-def-driverless-providers	2
 server/aws/lambda:ListCodeSigningConfigs	debt	H1	H1-def-driverless-providers
@@ -314,9 +312,6 @@ server/aws/sqs:SetQueueAttributesRaw	debt	H1	H1-def-driverless-providers
 server/aws/sqs:StartMessageMoveTask	debt	H1	H1-def-driverless-providers
 server/aws/sqs:TagQueue	debt	H1	H1-def-driverless-providers
 server/aws/sqs:UntagQueue	debt	H1	H1-def-driverless-providers
-server/aws/ssm:ListParameterTags	debt	H1	H1-def-driverless-providers
-server/aws/ssm:TagParameter	debt	H1	H1-def-driverless-providers
-server/aws/ssm:UntagParameter	debt	H1	H1-def-driverless-providers
 server/aws/sts:EvaluateAssumeRoleTrust	debt	H1	H1-def-driverless-providers
 server/azure/aks:CreateOrUpdateAgentPool	debt	H1	H1-def-driverless-providers
 server/azure/aks:CreateOrUpdateCluster	debt	H1	H1-def-driverless-providers
@@ -359,11 +354,6 @@ server/azure/apimanagement:PutResource	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:ResourceSecrets	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:UpdateService	debt	H1	H1-def-driverless-providers
 server/azure/apimanagement:UpdateTenantAccess	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:CreateOrUpdate	debt	H1	H1-def-driverless-providers	2
-server/azure/appconfiguration:Delete	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:Get	debt	H1	H1-def-driverless-providers	4
-server/azure/appconfiguration:ListByResourceGroup	debt	H1	H1-def-driverless-providers
-server/azure/appconfiguration:ListBySubscription	debt	H1	H1-def-driverless-providers
 server/azure/aro:CreateOrUpdateCluster	debt	H1	H1-def-driverless-providers
 server/azure/aro:Credentials	debt	H1	H1-def-driverless-providers
 server/azure/aro:DeleteCluster	debt	H1	H1-def-driverless-providers
@@ -371,20 +361,6 @@ server/azure/aro:GetCluster	debt	H1	H1-def-driverless-providers	3
 server/azure/aro:ListClusters	debt	H1	H1-def-driverless-providers
 server/azure/aro:ListClustersByResourceGroup	debt	H1	H1-def-driverless-providers
 server/azure/aro:UpdateCluster	debt	H1	H1-def-driverless-providers
-server/azure/batch:AccountExists	debt	H1	H1-def-driverless-providers
-server/azure/batch:CreateOrUpdateAccount	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:CreateOrUpdatePool	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:DeleteAccount	debt	H1	H1-def-driverless-providers
-server/azure/batch:DeletePool	debt	H1	H1-def-driverless-providers
-server/azure/batch:GetAccount	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:GetPool	debt	H1	H1-def-driverless-providers	2
-server/azure/batch:ListAccountsByResourceGroup	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListAccountsBySubscription	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListKeys	debt	H1	H1-def-driverless-providers
-server/azure/batch:ListPoolsByAccount	debt	H1	H1-def-driverless-providers
-server/azure/batch:RegenerateKey	debt	H1	H1-def-driverless-providers
-server/azure/batch:Resize	debt	H1	H1-def-driverless-providers
-server/azure/batch:StopResize	debt	H1	H1-def-driverless-providers
 server/azure/chaosstudio:CreateOrUpdate	debt	H1	H1-def-driverless-providers	2
 server/azure/chaosstudio:Delete	debt	H1	H1-def-driverless-providers
 server/azure/chaosstudio:Get	debt	H1	H1-def-driverless-providers	2
@@ -433,19 +409,9 @@ server/azure/containerapps:StopJobExecution	debt	H1	H1-def-driverless-providers
 server/azure/containerapps:UpdateApp	debt	H1	H1-def-driverless-providers
 server/azure/containerapps:UpdateEnvironment	debt	H1	H1-def-driverless-providers
 server/azure/containerapps:UpdateJob	debt	H1	H1-def-driverless-providers
-server/azure/cosmosaccount:AccountNameExists	debt	H1	H1-def-driverless-providers
-server/azure/cosmosaccount:UpdateTableAttributes	debt	H1	H1-def-driverless-providers	2
-server/azure/dns:DeleteRecordAtomic	debt	H1	H1-def-driverless-providers
 server/azure/dns:UpsertRecordAtomic	debt	H1	H1-def-driverless-providers
-server/azure/sshpublickeys:DeleteKeyPairScoped	debt	H1	H1-def-driverless-providers
-server/azure/sshpublickeys:GenerateKeyPairScoped	debt	H1	H1-def-driverless-providers
-server/azure/sshpublickeys:GetKeyPairScoped	debt	H1	H1-def-driverless-providers
-server/azure/sshpublickeys:UpdateKeyPairScoped	debt	H1	H1-def-driverless-providers
 server/azure/storageaccount:UpdateBucketAttributes	debt	H1	H1-def-driverless-providers
-server/azure/virtualmachines:AssessPatches	debt	H1	H1-def-driverless-providers
-server/azure/virtualmachines:Reapply	debt	H1	H1-def-driverless-providers
 server/azure/virtualmachines:RedeployDedicatedHost	debt	H1	H1-def-driverless-providers
-server/azure/virtualmachines:RunCommand	debt	H1	H1-def-driverless-providers
 server/gcp/artifactregistry:CreateTag	debt	H1	H1-def-driverless-providers
 server/gcp/artifactregistry:PatchTag	debt	H1	H1-def-driverless-providers
 server/gcp/artifactregistry:UntagImage	debt	H1	H1-def-driverless-providers

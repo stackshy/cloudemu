@@ -99,7 +99,7 @@ func (m *Mock) CreateConnection(ctx context.Context, cfg *driver.ConnectionConfi
 		SecretName: connectionSecretPrefix + cfg.Name + "/" + id,
 		Info: driver.Connection{
 			Name:              cfg.Name,
-			ARN:               idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "connection/"+cfg.Name+"/"+id),
+			ARN:               idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "connection/"+cfg.Name+"/"+id),
 			Description:       cfg.Description,
 			AuthorizationType: cfg.AuthorizationType,
 			KMSKeyIdentifier:  cfg.KMSKeyIdentifier,
@@ -142,7 +142,7 @@ func (m *Mock) createConnectionSecret(ctx context.Context, cd *connectionData) (
 	}
 
 	info, err := m.secrets.CreateSecret(ctx, secretsdriver.SecretConfig{
-		Name: cd.SecretName, KMSKeyID: cd.Info.KMSKeyIdentifier,
+		Name: cd.SecretName, KMSKeyID: cd.Info.KMSKeyIdentifier, OwningService: serviceName,
 	}, connectionSecretString(&cd.Info.AuthParameters))
 	if err != nil {
 		return "", err

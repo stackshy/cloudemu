@@ -68,7 +68,7 @@ var errTable = []struct {
 	{cfdriver.ErrTestFunctionFailed, http.StatusInternalServerError, "TestFunctionFailed"},
 	{cfdriver.ErrInvalidArgument, http.StatusBadRequest, "InvalidArgument"},
 	{cfdriver.ErrNoSuchResource, http.StatusNotFound, "NoSuchResource"},
-	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},
+	{cfdriver.ErrMalformedXML, http.StatusBadRequest, "MalformedXML"},
 }
 
 // errorTable holds the CloudFront answers: the shared codes, the codes of

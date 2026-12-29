@@ -43,6 +43,16 @@ type CosmosMongoCollectionSettings struct {
 // table).
 type CosmosMeta interface {
 	RegisterDatabase(key string) bool
+	// DatabaseTaken is the refusal of a database that RegisterDatabase found.
+	DatabaseTaken(key string) error
+	// DatabaseMissing is the refusal of a database that DatabaseExists did not find.
+	DatabaseMissing(key string) error
+	// CheckDatabaseID and CheckContainerID refuse a missing or invalid id.
+	CheckDatabaseID(id string) error
+	CheckContainerID(id string) error
+	// CheckResourceNames checks the id in the body of an ARM request and the
+	// name in its path, which is the one stored.
+	CheckResourceNames(id, name string) error
 	PutDatabase(key string)
 	DatabaseUpdatedAt(key string) time.Time
 	DatabaseExists(key string) bool
@@ -51,6 +61,11 @@ type CosmosMeta interface {
 
 	SetOffer(key string, o CosmosOffer) CosmosOffer
 	Offer(key string) (CosmosOffer, bool)
+	// CheckOffer answers not found for a resource without its own throughput.
+	CheckOffer(key string) error
+	// CheckThroughput refuses an update that sets no throughput; o is nil when
+	// the request has none.
+	CheckThroughput(o *CosmosOffer) error
 	OfferKeys() []string
 
 	ContainerUpdatedAt(table string) time.Time
@@ -71,6 +86,11 @@ type CosmosMeta interface {
 	DeleteRoleAssignment(account, id string) error
 
 	PutScript(table string, kind CosmosScriptKind, sc *CosmosScript, mode CosmosScriptWrite) (CosmosScript, bool, error)
+	// CheckScriptID refuses a replace whose body names another script.
+	CheckScriptID(id, urlID string) error
+	// CheckScriptResource refuses an ARM write without a script (nil) or with
+	// another id than name.
+	CheckScriptResource(sc *CosmosScript, name string) error
 	GetScript(table string, kind CosmosScriptKind, id string) (CosmosScript, error)
 	ListScripts(table string, kind CosmosScriptKind) []CosmosScript
 	DeleteScript(table string, kind CosmosScriptKind, id string) error

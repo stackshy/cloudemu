@@ -2,6 +2,7 @@
 package cache
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -23,6 +25,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// What a cache gets when its request names none.
+const (
+	defaultLocation     = "eastus"
+	defaultRedisVersion = "6.0"
 )
 
 // The metrics of a data-plane command.
@@ -128,6 +136,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
 
+	if err := checkClustering(&cfg); err != nil {
+		return nil, err
+	}
+
 	if m.caches.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
 	}
@@ -137,10 +149,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		engine = "redis"
 	}
 
-	nodeType := cfg.NodeType
-	if nodeType == "" {
-		nodeType = "Standard_C1"
-	}
+	nodeType := cmp.Or(requestedNodeType(&cfg), "Standard_C1")
 
 	endpoint := fmt.Sprintf("%s.redis.cache.windows.net:%d", cfg.Name, defaultRedisSSLPort)
 
@@ -166,7 +175,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	info := driver.CacheInfo{
 		Name:                cfg.Name,
 		Scope:               cfg.Scope,
-		Location:            cfg.Location,
+		Location:            cmp.Or(cfg.Location, defaultLocation),
 		NodeType:            nodeType,
 		Engine:              engine,
 		Status:              "Running",
@@ -181,7 +190,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		EnableNonSSLPort:    enableNonSSLPort,
 		MinimumTLSVersion:   cfg.MinimumTLSVersion,
 		PublicNetworkAccess: publicNetworkAccess,
-		RedisVersion:        cfg.RedisVersion,
+		RedisVersion:        cmp.Or(cfg.RedisVersion, defaultRedisVersion),
 		Zones:               slices.Clone(cfg.Zones),
 		Identity:            azureidentity.Resolve(cfg.Identity, cacheResourceID(&cfg.Scope, cfg.Name)),
 		PrimaryKey:          generateAccessKey(),
@@ -204,6 +213,30 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	result := info
 
 	return &result, nil
+}
+
+// requestedNodeType is the node type cfg names, itself or through its SKU:
+// "Standard_C1". A SKU without a family is of family C.
+func requestedNodeType(cfg *driver.CacheConfig) string {
+	if cfg.NodeType != "" || cfg.SKUName == "" {
+		return cfg.NodeType
+	}
+
+	return cfg.SKUName + "_" + cmp.Or(cfg.SKUFamily, "C") + strconv.Itoa(cfg.SKUCapacity)
+}
+
+// checkClustering refuses shards and replicas outside the Premium tier, the
+// only one that has them.
+func checkClustering(cfg *driver.CacheConfig) error {
+	if cfg.ShardCount <= 0 && cfg.ReplicasPerPrimary <= 0 {
+		return nil
+	}
+
+	if strings.HasPrefix(requestedNodeType(cfg), "Premium_") {
+		return nil
+	}
+
+	return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "shardCount/replicasPerPrimary require a Premium SKU")
 }
 
 // DeleteCache deletes an Azure Cache for Redis instance by name.
@@ -250,9 +283,19 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
-	result := cd.info
+	result := withDefaults(cd.info)
 
 	return &result, nil
+}
+
+// withDefaults fills what a cache of an older saved state lacks.
+//
+//nolint:gocritic // hugeParam: a copy of the stored record is what the caller gets
+func withDefaults(info driver.CacheInfo) driver.CacheInfo {
+	info.Location = cmp.Or(info.Location, defaultLocation)
+	info.RedisVersion = cmp.Or(info.RedisVersion, defaultRedisVersion)
+
+	return info
 }
 
 // ListCaches lists all Azure Cache for Redis instances.
@@ -264,7 +307,9 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		if !cd.info.Scope.Matches(filter) {
 			continue
 		}
-		caches = append(caches, cd.info)
+
+		info := withDefaults(cd.info)
+		caches = append(caches, info)
 	}
 
 	return caches, nil
@@ -283,7 +328,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
 		updated := *cd
 		applyCacheConfig(&updated.info, &cfg)
-		result = updated.info
+		result = withDefaults(updated.info)
 
 		return &updated
 	})
@@ -313,9 +358,7 @@ func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
 
 // applyCacheSizing applies the node type, SKU and clustering fields.
 func applyCacheSizing(info *driver.CacheInfo, cfg *driver.CacheConfig) {
-	if cfg.NodeType != "" {
-		info.NodeType = cfg.NodeType
-	}
+	info.NodeType = cmp.Or(requestedNodeType(cfg), info.NodeType)
 
 	// The ARM SKU is atomic: a request carries name+family+capacity together. A
 	// wire update records the family whenever it supplies a SKU, so treat family
@@ -388,11 +431,19 @@ func (m *Mock) ListCacheKeys(_ context.Context, name string) (primary, secondary
 	return cd.info.PrimaryKey, cd.info.SecondaryKey, nil
 }
 
+func checkKeyType(keyType string) error {
+	if keyType == keyPrimary || keyType == keySecondary {
+		return nil
+	}
+
+	return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "keyType must be Primary or Secondary")
+}
+
 // RegenerateCacheKey rotates the requested key ("Primary" or "Secondary") and
 // returns both current keys.
 func (m *Mock) RegenerateCacheKey(_ context.Context, name, keyType string) (primary, secondary string, err error) {
-	if keyType != keyPrimary && keyType != keySecondary {
-		return "", "", errors.Newf(errors.InvalidArgument, "keyType %q must be Primary or Secondary", keyType)
+	if err := checkKeyType(keyType); err != nil {
+		return "", "", err
 	}
 
 	// Mutate a copy and swap it in under the store lock, never the shared

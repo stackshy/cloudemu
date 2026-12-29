@@ -9,6 +9,12 @@ const (
 	ReasonBeingDeleted = "ResourceGroupBeingDeleted"
 	// ReasonInvalidLocation is for a group that exists in another location.
 	ReasonInvalidLocation = "InvalidResourceGroupLocation"
+	// ReasonInvalidName is for a name with characters a group cannot have.
+	ReasonInvalidName = "InvalidResourceGroupName"
+	// ReasonLocationRequired is for a new group without a location.
+	ReasonLocationRequired = "LocationRequired"
+	// ReasonLocationNotAvailable is for a location that is no Azure region.
+	ReasonLocationNotAvailable = "LocationNotAvailableForResourceGroup"
 	// ReasonBeingMoved is for a write to a group, or into one, that a move uses.
 	ReasonBeingMoved = "ResourcesBeingMoved"
 )

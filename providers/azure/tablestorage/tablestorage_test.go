@@ -2,11 +2,13 @@ package tablestorage
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -49,13 +51,13 @@ func queryRowKeys(t *testing.T, m *Mock, table, filter string) []string {
 
 func TestFilterGrammar(t *testing.T) {
 	m := newMock(t)
-	if err := m.CreateTable(context.Background(), "t"); err != nil {
+	if err := m.CreateTable(context.Background(), "tbl"); err != nil {
 		t.Fatalf("CreateTable: %v", err)
 	}
 
-	seed(t, m, "t", "p", "a", driver.Entity{"Age": 30.0, "Active": true, "Created": "2020-06-01T00:00:00Z"})
-	seed(t, m, "t", "p", "b", driver.Entity{"Age": 20.0, "Active": false, "Created": "2019-01-01T00:00:00Z"})
-	seed(t, m, "t", "p", "c", driver.Entity{"Age": 25.0, "Active": true, "Created": "2021-01-01T00:00:00Z"})
+	seed(t, m, "tbl", "p", "a", driver.Entity{"Age": 30.0, "Active": true, "Created": "2020-06-01T00:00:00Z"})
+	seed(t, m, "tbl", "p", "b", driver.Entity{"Age": 20.0, "Active": false, "Created": "2019-01-01T00:00:00Z"})
+	seed(t, m, "tbl", "p", "c", driver.Entity{"Age": 25.0, "Active": true, "Created": "2021-01-01T00:00:00Z"})
 
 	cases := []struct {
 		filter string
@@ -71,7 +73,7 @@ func TestFilterGrammar(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got := queryRowKeys(t, m, "t", tc.filter)
+		got := queryRowKeys(t, m, "tbl", tc.filter)
 		if !sameSet(got, tc.want) {
 			t.Errorf("filter %q = %v, want %v", tc.filter, got, tc.want)
 		}
@@ -80,10 +82,10 @@ func TestFilterGrammar(t *testing.T) {
 
 func TestFilterMalformedRejected(t *testing.T) {
 	m := newMock(t)
-	_ = m.CreateTable(context.Background(), "t")
+	_ = m.CreateTable(context.Background(), "tbl")
 
 	for _, bad := range []string{"Age gt", "Age foo 3", "(Age eq 1", "eq 3"} {
-		if _, err := m.QueryEntities(context.Background(), "t", driver.QueryOptions{Filter: bad}); err == nil {
+		if _, err := m.QueryEntities(context.Background(), "tbl", driver.QueryOptions{Filter: bad}); err == nil {
 			t.Errorf("filter %q accepted, want InvalidArgument", bad)
 		} else if !cerrors.IsInvalidArgument(err) {
 			t.Errorf("filter %q error = %v, want InvalidArgument", bad, err)
@@ -94,10 +96,10 @@ func TestFilterMalformedRejected(t *testing.T) {
 func TestConditionalUpdateIfMatch(t *testing.T) {
 	ctx := context.Background()
 	m := newMock(t)
-	_ = m.CreateTable(ctx, "t")
-	seed(t, m, "t", "p", "r", driver.Entity{"V": 1.0})
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "r", driver.Entity{"V": 1.0})
 
-	ent, err := m.GetEntity(ctx, "t", "p", "r")
+	ent, err := m.GetEntity(ctx, "tbl", "p", "r")
 	if err != nil {
 		t.Fatalf("GetEntity: %v", err)
 	}
@@ -105,13 +107,13 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 	etag := ent["odata.etag"].(string)
 
 	// Stale/incorrect ETag → Aborted.
-	_, err = m.UpdateEntity(ctx, "t", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, "W/\"stale\"")
+	_, err = m.UpdateEntity(ctx, "tbl", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, "W/\"stale\"")
 	if cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale If-Match error = %v, want Aborted", err)
 	}
 
 	// Correct ETag → succeeds and rotates the ETag.
-	newETag, err := m.UpdateEntity(ctx, "t", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, etag)
+	newETag, err := m.UpdateEntity(ctx, "tbl", "p", "r", driver.Entity{"V": 2.0}, driver.UpdateModeReplace, etag)
 	if err != nil {
 		t.Fatalf("conditional update with current ETag: %v", err)
 	}
@@ -124,15 +126,15 @@ func TestConditionalUpdateIfMatch(t *testing.T) {
 func TestApplyBatchAtomicRollback(t *testing.T) {
 	ctx := context.Background()
 	m := newMock(t)
-	_ = m.CreateTable(ctx, "t")
-	seed(t, m, "t", "p", "dup", nil)
+	_ = m.CreateTable(ctx, "tbl")
+	seed(t, m, "tbl", "p", "dup", nil)
 
 	ops := []driver.BatchOp{
 		{Type: driver.BatchInsert, PartitionKey: "p", RowKey: "fresh", Entity: driver.Entity{"PartitionKey": "p", "RowKey": "fresh"}},
 		{Type: driver.BatchInsert, PartitionKey: "p", RowKey: "dup", Entity: driver.Entity{"PartitionKey": "p", "RowKey": "dup"}},
 	}
 
-	_, err := m.ApplyBatch(ctx, "t", ops)
+	_, err := m.ApplyBatch(ctx, "tbl", ops)
 	if err == nil {
 		t.Fatal("ApplyBatch with a conflicting insert succeeded, want an error")
 	}
@@ -142,7 +144,7 @@ func TestApplyBatchAtomicRollback(t *testing.T) {
 	}
 
 	// The first insert must have been rolled back.
-	if _, err := m.GetEntity(ctx, "t", "p", "fresh"); !cerrors.IsNotFound(err) {
+	if _, err := m.GetEntity(ctx, "tbl", "p", "fresh"); !cerrors.IsNotFound(err) {
 		t.Errorf("entity 'fresh' present after rollback (err=%v), want NotFound", err)
 	}
 }
@@ -195,19 +197,19 @@ func sameSet(a, b []string) bool {
 // numerically, and that the companion survives a $select projection.
 func TestInt64TypedStoreFilter(t *testing.T) {
 	m := newMock(t)
-	if err := m.CreateTable(context.Background(), "t"); err != nil {
+	if err := m.CreateTable(context.Background(), "tbl"); err != nil {
 		t.Fatalf("CreateTable: %v", err)
 	}
 
-	seed(t, m, "t", "p", "big", driver.Entity{"Amount": "500", "Amount@odata.type": edmInt64})
-	seed(t, m, "t", "p", "small", driver.Entity{"Amount": "50", "Amount@odata.type": edmInt64})
+	seed(t, m, "tbl", "p", "big", driver.Entity{"Amount": "500", "Amount@odata.type": edmInt64})
+	seed(t, m, "tbl", "p", "small", driver.Entity{"Amount": "50", "Amount@odata.type": edmInt64})
 
-	got := queryRowKeys(t, m, "t", "Amount gt 100")
+	got := queryRowKeys(t, m, "tbl", "Amount gt 100")
 	if !sameSet(got, []string{"big"}) {
 		t.Errorf("Amount gt 100 = %v, want [big]", got)
 	}
 
-	ent, err := m.GetEntity(context.Background(), "t", "p", "big")
+	ent, err := m.GetEntity(context.Background(), "tbl", "p", "big")
 	if err != nil {
 		t.Fatalf("GetEntity: %v", err)
 	}
@@ -216,7 +218,7 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 		t.Errorf("stored Amount = %v (%T), want int64(500)", ent["Amount"], ent["Amount"])
 	}
 
-	res, err := m.QueryEntities(context.Background(), "t", driver.QueryOptions{
+	res, err := m.QueryEntities(context.Background(), "tbl", driver.QueryOptions{
 		Filter: "PartitionKey eq 'p'",
 		Select: "PartitionKey,RowKey,Amount",
 	})
@@ -242,19 +244,19 @@ func TestQueryWithin(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	if err := m.CreateTable(ctx, "t"); err != nil {
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, pk := range []string{"a", "m", "z"} {
-		seed(t, m, "t", pk, "1", driver.Entity{"V": pk + "1"})
-		seed(t, m, "t", pk, "2", driver.Entity{"V": pk + "2"})
+		seed(t, m, "tbl", pk, "1", driver.Entity{"V": pk + "1"})
+		seed(t, m, "tbl", pk, "2", driver.Entity{"V": pk + "2"})
 	}
 
 	opts := driver.QueryOptions{Select: "V", Top: 1, Within: partition("m")}
 
 	for i, want := range []struct{ value, nextPK, nextRK string }{{"m1", "m", "2"}, {"m2", "", ""}} {
-		res, err := m.QueryEntities(ctx, "t", opts)
+		res, err := m.QueryEntities(ctx, "tbl", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,5 +270,49 @@ func TestQueryWithin(t *testing.T) {
 		}
 
 		opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
+	}
+}
+
+func TestTableRefusals(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "people"); err != nil {
+		t.Fatal(err)
+	}
+
+	batch := func(n int) func() error {
+		return func() error {
+			_, err := m.ApplyBatch(ctx, "people", make([]driver.BatchOp, n))
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "table name", Reason: "InvalidResourceName", Message: "The specified resource name contains invalid characters.",
+			Call: func() error { return m.CreateTable(ctx, "acct/a_b") }},
+		{Name: "empty batch", Message: "empty change set", Call: batch(0)},
+		{Name: "large batch", Message: "change set exceeds 100 operations", Call: batch(101)},
+	})
+}
+
+func TestCheckTable(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "people"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := errors.Join(m.CheckTable(ctx, "people"), m.CheckTableACL(ctx, "people")); err != nil {
+		t.Errorf("existing table: %v", err)
+	}
+
+	if err := m.CheckTable(ctx, "ghosts"); !errors.Is(err, driver.ErrTableNotFound) {
+		t.Errorf("missing table: err = %v, want ErrTableNotFound", err)
+	}
+
+	if err := m.CheckTableACL(ctx, "ghosts"); cerrors.ReasonOf(err) != "TableNotFound" {
+		t.Errorf("policies of a missing table: err = %v, want TableNotFound", err)
 	}
 }

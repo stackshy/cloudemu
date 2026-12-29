@@ -50,6 +50,10 @@ var _ driver.AzureBlobExtensions = (*Mock)(nil)
 
 // StageBlock buffers an uncommitted block for a blob under blockID.
 func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, data []byte) error {
+	if blockID == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "missing blockid")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -86,6 +90,10 @@ func (m *Mock) CommitBlockList(
 	ctx context.Context, container, blob string, blocks []driver.BlockListEntry,
 	contentType string, props *driver.BlobProperties, metadata map[string]string,
 ) (*driver.ObjectInfo, error) {
+	if len(blocks) == 0 {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBlockList", "InvalidArgument: block list is empty")
+	}
+
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -260,6 +268,10 @@ func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, prop
 // rather than 200, matching real Azure's status-code table.
 // https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 func (m *Mock) SetBlobTier(_ context.Context, container, blob, tier string) (int, error) {
+	if tier == "" {
+		return 0, cerrors.NewReason(cerrors.InvalidArgument, "MissingRequiredHeader", "x-ms-access-tier is required")
+	}
+
 	if !validAccessTier(tier) {
 		return 0, invalidTierError(tier)
 	}
@@ -335,7 +347,7 @@ func (m *Mock) CreateBlobSnapshot(_ context.Context, container, blob string) (st
 	snap := &blobObject{
 		Key: obj.Key, Data: obj.Data, Size: obj.Size,
 		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
-		Metadata: maps.Clone(obj.Metadata), BlobType: obj.BlobType, AccessTier: obj.AccessTier,
+		Metadata: maps.Clone(obj.Metadata), BlobType: blobTypeOf(obj), AccessTier: obj.AccessTier,
 		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
 		ContentDisposition: obj.ContentDisposition, CacheControl: obj.CacheControl,
 	}
@@ -662,4 +674,67 @@ func (m *Mock) ContainerAccessPolicy(_ context.Context, container string) (strin
 	}
 
 	return ctr.publicAccess, append([]driver.SignedIdentifier(nil), ctr.accessPolicies...), nil
+}
+
+// CheckWriteConditions judges the conditional headers of a write. The ETag
+// conditions come before those on time.
+//
+//cloudemu:nointercept a check before every conditional write; no Azure operation
+func (*Mock) CheckWriteConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo, isCreate bool) error {
+	if blob == nil {
+		if cond.IfMatch != "" {
+			return errConditionNotMet()
+		}
+
+		return nil
+	}
+
+	switch {
+	case cond.IfNoneMatch == "*" && isCreate:
+		return cerrors.NewReason(cerrors.AlreadyExists, "BlobAlreadyExists", "the specified blob already exists")
+	case cond.IfNoneMatch == "*",
+		cond.IfMatch != "" && !sameETag(cond.IfMatch, blob.ETag),
+		cond.IfNoneMatch != "" && sameETag(cond.IfNoneMatch, blob.ETag),
+		cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince),
+		cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince):
+		return errConditionNotMet()
+	}
+
+	return nil
+}
+
+// CheckReadConditions judges the conditional headers of a read. If-Match comes
+// before If-Unmodified-Since, and If-None-Match before If-Modified-Since.
+//
+//cloudemu:nointercept a check before every conditional read; no Azure operation
+func (*Mock) CheckReadConditions(cond *driver.AzureBlobConditions, blob *driver.ObjectInfo) (notModified bool, err error) {
+	matches := func(header string) bool { return strings.TrimSpace(header) == "*" || sameETag(header, blob.ETag) }
+
+	switch {
+	case cond.IfMatch != "" && !matches(cond.IfMatch),
+		cond.IfMatch == "" && cond.IfUnmodifiedSince != nil && modifiedSince(blob, cond.IfUnmodifiedSince):
+		return false, errConditionNotMet()
+	case cond.IfNoneMatch != "":
+		return matches(cond.IfNoneMatch), nil
+	default:
+		return cond.IfModifiedSince != nil && !modifiedSince(blob, cond.IfModifiedSince), nil
+	}
+}
+
+// errConditionNotMet is a request whose condition the blob does not meet.
+func errConditionNotMet() error {
+	return cerrors.New(cerrors.Aborted, "the condition specified using HTTP conditional header(s) is not met")
+}
+
+// sameETag compares the ETag of a header, which may be quoted, with a stored one.
+func sameETag(header, stored string) bool {
+	return strings.Trim(header, `"`) == strings.Trim(stored, `"`)
+}
+
+// modifiedSince reports whether the blob changed after since. It is false when
+// either time is unknown.
+func modifiedSince(blob *driver.ObjectInfo, since *time.Time) bool {
+	modified, err := time.Parse(time.RFC3339, blob.LastModified)
+
+	return err == nil && !since.IsZero() && modified.After(*since)
 }

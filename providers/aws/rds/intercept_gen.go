@@ -362,6 +362,19 @@ func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteClusterSnapshot(ctx, id) })
 }
 
+func (a *API) DeleteClusterWithSnapshot(ctx context.Context, id string, final rdsdriver.FinalSnapshot) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteClusterWithSnapshot(ctx, id, final)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "rds", Native: a.native, Operation: "DeleteClusterWithSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "final": final} },
+		func(ctx context.Context) error { return a.Mock.DeleteClusterWithSnapshot(ctx, id, final) })
+}
+
 func (a *API) DeleteDBClusterEndpoint(ctx context.Context, endpointID string) (*rdsdriver.ClusterEndpoint, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -470,6 +483,19 @@ func (a *API) DeleteInstance(ctx context.Context, id string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "rds", Native: a.native, Operation: "DeleteInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, id) })
+}
+
+func (a *API) DeleteInstanceWithSnapshot(ctx context.Context, id string, final rdsdriver.FinalSnapshot) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteInstanceWithSnapshot(ctx, id, final)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "rds", Native: a.native, Operation: "DeleteInstanceWithSnapshot", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "final": final} },
+		func(ctx context.Context) error { return a.Mock.DeleteInstanceWithSnapshot(ctx, id, final) })
 }
 
 func (a *API) DeleteOptionGroup(ctx context.Context, name string) error {
@@ -853,6 +879,21 @@ func (a *API) FailoverDBCluster(ctx context.Context, clusterID string, targetIns
 		},
 		func(ctx context.Context) (*rdsdriver.Cluster, error) {
 			return a.Mock.FailoverDBCluster(ctx, clusterID, targetInstanceID)
+		})
+}
+
+func (a *API) FindInstances(ctx context.Context, ids []string, filters map[string][]string) ([]rdsdriver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindInstances(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "rds", Native: a.native, Operation: "FindInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]rdsdriver.Instance, error) {
+			return a.Mock.FindInstances(ctx, ids, filters)
 		})
 }
 

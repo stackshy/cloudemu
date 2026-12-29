@@ -103,7 +103,7 @@ func (m *Mock) CreateArchive(_ context.Context, cfg *driver.ArchiveConfig) (*dri
 		busName: busName,
 		info: driver.Archive{
 			Name:             cfg.Name,
-			ARN:              idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "archive/"+cfg.Name),
+			ARN:              idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "archive/"+cfg.Name),
 			EventSourceARN:   cfg.EventSourceARN,
 			Description:      cfg.Description,
 			EventPattern:     compactPattern(cfg.EventPattern),

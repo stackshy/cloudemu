@@ -71,6 +71,19 @@ KinesisStreamer is an OPTIONAL capability, discovered by type assertion (like
 - `EnableKinesisStreamingDestination`: EnableKinesisStreamingDestination attaches streamArn to the table (or
 - `UpdateKinesisStreamingDestination`: UpdateKinesisStreamingDestination changes the precision of the table's
 
+### StreamFinder
+
+StreamFinder is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `FindStream`: FindStream returns the table whose enabled stream has the ARN.
+
+### TableValidator
+
+TableValidator is an OPTIONAL capability, discovered by type assertion: the
+
+- `ValidateTable`: ValidateTable checks a CreateTable request.
+- `ValidateTableUpdate`: ValidateTableUpdate checks an UpdateTable request against the table.
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

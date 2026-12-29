@@ -122,6 +122,10 @@ type TableStorage interface {
 	CreateTable(ctx context.Context, name string) error
 	DeleteTable(ctx context.Context, name string) error
 	ListTables(ctx context.Context) ([]string, error)
+	// CheckTable returns ErrTableNotFound unless the table exists.
+	CheckTable(ctx context.Context, name string) error
+	// CheckTableACL refuses Get and Set Table ACL on a missing table.
+	CheckTableACL(ctx context.Context, name string) error
 
 	InsertEntity(ctx context.Context, table, partitionKey, rowKey string, entity Entity) (etag string, err error)
 	GetEntity(ctx context.Context, table, partitionKey, rowKey string) (Entity, error)

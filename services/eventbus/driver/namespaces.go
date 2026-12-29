@@ -59,7 +59,8 @@ type EventGridNamespaceQueues interface {
 	// PublishToNamespaceTopic queues events on every subscription of the topic
 	// that accepts their type.
 	PublishToNamespaceTopic(ctx context.Context, namespace, topic string, events []EventGridPublishedEvent) error
-	// ReceiveFromNamespaceSubscription locks and returns up to maxEvents events.
+	// ReceiveFromNamespaceSubscription locks and returns up to maxEvents events,
+	// which is 1 to 100.
 	ReceiveFromNamespaceSubscription(ctx context.Context, namespace, topic, name string, maxEvents int) ([]EventGridReceivedEvent, error)
 	// SettleNamespaceEvents applies one of the EventGridSettle actions to the
 	// events holding the lock tokens. Tokens with no live lock come back in
@@ -81,7 +82,8 @@ const (
 )
 
 // EventGridNamespaceInput is the settable part of a namespace. Sku, Identity
-// and Properties are the caller's ARM JSON, kept as sent.
+// and Properties are the caller's ARM JSON. A read adds the defaults of Event
+// Grid to what the caller sent.
 type EventGridNamespaceInput struct {
 	Location   string
 	Tags       map[string]string

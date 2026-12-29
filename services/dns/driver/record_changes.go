@@ -20,6 +20,9 @@ const (
 type RecordChange struct {
 	Action RecordChangeAction
 	Record RecordConfig
+	// TTLSet reports that the change states a TTL, which tells a TTL of 0 from
+	// none.
+	TTLSet bool
 }
 
 // RecordChangeBatcher applies a batch of record changes as one unit.

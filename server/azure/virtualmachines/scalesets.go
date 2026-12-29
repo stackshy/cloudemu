@@ -153,22 +153,13 @@ func createScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.Resource
 //
 //nolint:gocritic // rp is a request-scoped value
 func getScaleSet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
-	sets, err := store.ListScaleSets(r.Context())
+	set, err := store.GetScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	for i := range sets {
-		// ARM resource names are case-insensitive, so a GET with a
-		// differently-cased scale-set name must still resolve it.
-		if strings.EqualFold(sets[i].Name, rp.ResourceName) && inScaleSetScope(&sets[i], rp) {
-			azurearm.WriteJSON(w, http.StatusOK, toVMSSResponse(&sets[i], rp))
-			return
-		}
-	}
-
-	azurearm.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "virtualMachineScaleSet %s not found", rp.ResourceName))
+	azurearm.WriteJSON(w, http.StatusOK, toVMSSResponse(set, rp))
 }
 
 // listScaleSets handles GET virtualMachineScaleSets (collection).
@@ -220,7 +211,7 @@ func toVMSSResponse(s *computedriver.ScaleSet, rp azurearm.ResourcePath) vmssRes
 		ID:       azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceTypeScaleSets, s.Name),
 		Name:     s.Name,
 		Type:     providerName + "/" + resourceTypeScaleSets,
-		Location: defaultIfEmpty(s.Location, "eastus"),
+		Location: s.Location,
 		Tags:     s.Tags,
 		SKU:      &vmssSKU{Name: s.SKUName, Tier: s.SKUTier, Capacity: capacityPtr(s.Capacity)},
 		Properties: vmssResponseProps{

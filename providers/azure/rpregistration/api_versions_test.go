@@ -123,3 +123,15 @@ func TestLatestAPIVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckNamespace(t *testing.T) {
+	m := New()
+
+	if err := m.CheckNamespace("microsoft.compute"); err != nil {
+		t.Errorf("known namespace: %v", err)
+	}
+
+	if err := m.CheckNamespace("Contoso.Nothing"); cerrors.ReasonOf(err) != driver.ReasonInvalidNamespace {
+		t.Errorf("unknown namespace = %v, want %s", err, driver.ReasonInvalidNamespace)
+	}
+}

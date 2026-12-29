@@ -158,6 +158,11 @@ func (m *Mock) GetFirewallPolicy(_ context.Context, rg, name string) (*driver.Fi
 func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies", name)
 
+	if user := m.firewallUsing(rg, name); user != "" {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonPolicyInUse,
+			"Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.", name, user)
+	}
+
 	if !m.policies.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", name)
 	}
@@ -165,6 +170,20 @@ func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err e
 	m.dropGroups(rg, name)
 
 	return nil
+}
+
+// firewallUsing returns the name of a firewall that points at the policy, or "".
+func (m *Mock) firewallUsing(rg, policy string) string {
+	want := strings.ToLower("/resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy)
+
+	all := m.firewalls.SortedValues()
+	for i := range all {
+		if strings.HasSuffix(strings.ToLower(all[i].FirewallPolicyID), want) {
+			return all[i].Name
+		}
+	}
+
+	return ""
 }
 
 // ListFirewallPolicies returns the policies in rg, or all when rg is empty

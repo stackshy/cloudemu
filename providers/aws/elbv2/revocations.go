@@ -46,6 +46,16 @@ func parseCRL(data []byte) (int64, error) {
 func (m *Mock) AddTrustStoreRevocations(
 	ctx context.Context, arn string, srcs []driver.BundleSource,
 ) ([]driver.TrustStoreRevocation, error) {
+	for _, src := range srcs {
+		if src.RevocationType != "" && src.RevocationType != "CRL" {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "RevocationType '%s' must be CRL", src.RevocationType)
+		}
+	}
+
+	if len(srcs) == 0 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "RevocationContents must contain at least one revocation file")
+	}
+
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
 
@@ -125,6 +135,10 @@ func revocationNotFound(id int64) error {
 // RemoveTrustStoreRevocations removes revocation lists by id; if any id is
 // unknown nothing is removed.
 func (m *Mock) RemoveTrustStoreRevocations(_ context.Context, arn string, ids []int64) error {
+	if len(ids) == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "RevocationIds must contain at least one revocation id")
+	}
+
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
 

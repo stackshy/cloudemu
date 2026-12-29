@@ -3,9 +3,11 @@
 
 This page lists what CloudEmu can do for TableStorage on Azure. In Go, it is the interface `driver.TableStorage` of the `tablestorage` service. See also [all Azure services](./README.md).
 
-## Operations (9)
+## Operations (11)
 
 - `ApplyBatch`: ApplyBatch atomically applies an entity group transaction: either every
+- `CheckTable`: CheckTable returns ErrTableNotFound unless the table exists.
+- `CheckTableACL`: CheckTableACL refuses Get and Set Table ACL on a missing table.
 - `CreateTable`
 - `DeleteEntity`
 - `DeleteTable`
