@@ -1,21 +1,6 @@
 package driver
 
-import (
-	"context"
-	"time"
-)
-
-// DetailedMetricLister is an OPTIONAL capability, discovered by type assertion:
-// AWS CloudWatch lists every metric with its namespace and dimensions.
-type DetailedMetricLister interface {
-	ListMetricsDetailed(ctx context.Context) ([]MetricIdentifier, error)
-}
-
-// ActiveMetricLister is an OPTIONAL capability, discovered by type assertion:
-// AWS CloudWatch lists the metrics that got data within a recent span.
-type ActiveMetricLister interface {
-	ListMetricsActive(ctx context.Context, within time.Duration) ([]MetricIdentifier, error)
-}
+import "context"
 
 // RecentMetricLister is an OPTIONAL capability, discovered by type assertion:
 // AWS CloudWatch ListMetrics hides the metrics without recent data.

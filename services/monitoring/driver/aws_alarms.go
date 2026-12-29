@@ -8,7 +8,6 @@ import "context"
 // CompositeAlarms manages alarms that watch other alarms.
 type CompositeAlarms interface {
 	PutCompositeAlarm(ctx context.Context, cfg CompositeAlarmConfig) error
-	DescribeCompositeAlarms(ctx context.Context, names []string) ([]CompositeAlarmInfo, error)
 	DeleteCompositeAlarms(ctx context.Context, names []string) error
 }
 

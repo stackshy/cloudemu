@@ -37,7 +37,8 @@ func (m *Mock) QueryMetricData(ctx context.Context, req *driver.MetricDataReques
 		return nil, req.TokenErr
 	}
 
-	if err = m.validateQueryPeriods(req.Queries); err != nil {
+	err = m.validateQueryPeriods(req.Queries)
+	if err != nil {
 		return nil, err
 	}
 
