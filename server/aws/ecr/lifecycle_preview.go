@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,21 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// lifecyclePreviewer is the AWS-specific StartLifecyclePolicyPreview/
-// GetLifecyclePolicyPreview surface. Azure ACR and GCP Artifact Registry have
-// no lifecycle-preview API, so this is not part of the portable
-// ContainerRegistry driver; the handler reaches it via type assertion, the
-// same pattern used for PutImageTagMutability and PutImageScanningConfiguration.
-// The provider owns the preview state and its IN_PROGRESS to COMPLETE settling.
-type lifecyclePreviewer interface {
-	StartLifecyclePolicyPreview(
-		ctx context.Context, repository string, override *crdriver.LifecyclePolicy,
-	) (text, status string, err error)
-	GetLifecyclePolicyPreview(
-		ctx context.Context, repository string,
-	) (results []crdriver.LifecyclePreviewResult, text, status string, err error)
-}
 
 func (h *Handler) startLifecyclePolicyPreview(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -35,7 +19,7 @@ func (h *Handler) startLifecyclePolicyPreview(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	previewer, ok := assertMgr[lifecyclePreviewer](h, w, "lifecycle policy preview not supported")
+	previewer, ok := assertMgr[crdriver.LifecyclePolicyPreviewer](h, w, "lifecycle policy preview not supported")
 	if !ok {
 		return
 	}
@@ -82,7 +66,7 @@ func (h *Handler) getLifecyclePolicyPreview(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	previewer, ok := assertMgr[lifecyclePreviewer](h, w, "lifecycle policy preview not supported")
+	previewer, ok := assertMgr[crdriver.LifecyclePolicyPreviewer](h, w, "lifecycle policy preview not supported")
 	if !ok {
 		return
 	}

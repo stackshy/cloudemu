@@ -35,8 +35,26 @@ const (
 	encryptionKMSDSSE = "KMS_DSSE"
 )
 
-// Compile-time check that Mock implements driver.ContainerRegistry.
-var _ driver.ContainerRegistry = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.ContainerRegistry           = (*Mock)(nil)
+	_ driver.RepositoryCreationTemplates = (*Mock)(nil)
+	_ driver.TemplateRepositoryCreator   = (*Mock)(nil)
+	_ driver.RepositoryPolicies          = (*Mock)(nil)
+	_ driver.TagMutabilitySetter         = (*Mock)(nil)
+	_ driver.ScanOnPushSetter            = (*Mock)(nil)
+	_ driver.RepositoryTagger            = (*Mock)(nil)
+	_ driver.LifecyclePolicyPreviewer    = (*Mock)(nil)
+	_ driver.ImageScanFindingsReader     = (*Mock)(nil)
+	_ driver.RegistryPolicies            = (*Mock)(nil)
+	_ driver.RegistryReplication         = (*Mock)(nil)
+	_ driver.PullThroughCacheRules       = (*Mock)(nil)
+	_ driver.RegistryScanning            = (*Mock)(nil)
+	_ driver.RegistryStatus              = (*Mock)(nil)
+	_ driver.LayerDownloadPresigner      = (*Mock)(nil)
+	_ driver.LayerAPI                    = (*Mock)(nil)
+	_ driver.RegistryDataPlane           = (*Mock)(nil)
+)
 
 type imageData struct {
 	detail driver.ImageDetail
