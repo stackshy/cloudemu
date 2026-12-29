@@ -224,6 +224,7 @@ func privateLinkServiceAlias(resourceGroup, name, location string) string {
 func clonePrivateLinkService(pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
 	out := pls
 	out.Location = cmp.Or(out.Location, defaultLocation)
+
 	if out.Alias == "" && out.Name != "" {
 		out.Alias = privateLinkServiceAlias(out.ResourceGroup, out.Name, out.Location)
 	}
