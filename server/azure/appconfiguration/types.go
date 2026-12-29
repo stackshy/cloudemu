@@ -128,35 +128,15 @@ func toResponse(s *driver.ConfigurationStore) configStoreResponse {
 	}
 }
 
-const defaultSoftDeleteRetentionInDays = 7
-
 func toPropertiesResponse(s *driver.ConfigurationStore) propertiesResponse {
-	disableLocalAuth := s.DisableLocalAuth
-	if disableLocalAuth == nil {
-		v := false
-		disableLocalAuth = &v
-	}
-
-	enablePurgeProtection := s.EnablePurgeProtection
-	if enablePurgeProtection == nil {
-		v := false
-		enablePurgeProtection = &v
-	}
-
-	softDeleteRetentionInDays := s.SoftDeleteRetentionInDays
-	if softDeleteRetentionInDays == nil {
-		v := defaultSoftDeleteRetentionInDays
-		softDeleteRetentionInDays = &v
-	}
-
 	return propertiesResponse{
 		ProvisioningState:         s.ProvisioningState,
 		CreationDate:              s.CreationDate,
 		Endpoint:                  s.Endpoint,
-		DisableLocalAuth:          disableLocalAuth,
-		EnablePurgeProtection:     enablePurgeProtection,
+		DisableLocalAuth:          s.DisableLocalAuth,
+		EnablePurgeProtection:     s.EnablePurgeProtection,
 		PublicNetworkAccess:       s.PublicNetworkAccess,
-		SoftDeleteRetentionInDays: softDeleteRetentionInDays,
+		SoftDeleteRetentionInDays: s.SoftDeleteRetentionInDays,
 		Encryption:                toEncryptionWire(s.Encryption),
 		DataPlaneProxy:            toDataPlaneProxyWire(s.DataPlaneProxy),
 	}
