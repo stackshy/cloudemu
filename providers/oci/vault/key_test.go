@@ -352,3 +352,18 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckKeyEndpoint(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	own, key := newVaultAndKey(t, m, testCompartment)
+	other, _ := newVaultAndKey(t, m, testCompartment)
+
+	require.NoError(t, m.CheckKeyEndpoint(ctx, key, EndpointLabel(own)))
+	require.NoError(t, m.CheckKeyEndpoint(ctx, "ocid1.key.oc1..none", EndpointLabel(own)), "the call it guards refuses an unknown key")
+
+	for _, label := range []string{EndpointLabel(other), "nosuchvault"} {
+		err := m.CheckKeyEndpoint(ctx, key, label)
+		assert.True(t, cerrors.IsNotFound(err), "%s: %v", label, err)
+	}
+}

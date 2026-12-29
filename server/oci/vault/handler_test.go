@@ -1029,8 +1029,9 @@ func (failingExtras) CancelVaultDeletion(context.Context, string, string) (*secr
 func (failingExtras) ChangeVaultCompartment(context.Context, string, string, string) (string, error) {
 	return "", errDriver
 }
-func (failingExtras) VaultIDByLabel(context.Context, string) (string, bool) { return "", false }
-func (failingExtras) KeyVaultID(context.Context, string) (string, bool)     { return "", false }
+func (failingExtras) VaultIDByLabel(context.Context, string) (string, bool)  { return "", false }
+func (failingExtras) CheckKeyEndpoint(context.Context, string, string) error { return nil }
+func (failingExtras) KeyVaultID(context.Context, string) (string, bool)      { return "", false }
 func (failingExtras) CreateKey(context.Context, *secretsdriver.OCIKeySpec) (*secretsdriver.OCIKeyInfo, error) {
 	return nil, errDriver
 }

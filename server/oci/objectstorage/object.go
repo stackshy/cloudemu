@@ -143,14 +143,15 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, bucket, obje
 // failed if-match is 412 IfMatchFailed; a matching if-none-match is 304, as
 // HTTP and OCI's GetObject and HeadObject define it.
 func readPreconditionsHold(w http.ResponseWriter, r *http.Request, etag string) bool {
-	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" && ifMatch != "*" && ifMatch != etag {
-		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.FailedPrecondition, ocirest.ReasonIfMatchFailed,
-			"the if-match ETag "+strconv.Quote(ifMatch)+" does not match the current ETag"))
+	cond := driver.OCIReadConditions{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")}
 
+	notModified, err := cond.Check(etag)
+	if err != nil {
+		writeDriverError(w, r, err)
 		return false
 	}
 
-	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" && (ifNoneMatch == "*" || ifNoneMatch == etag) {
+	if notModified {
 		stampRequestID(w, r)
 		w.WriteHeader(http.StatusNotModified)
 

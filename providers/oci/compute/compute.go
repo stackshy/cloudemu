@@ -207,6 +207,8 @@ func (m *Mock) Created(id string) string {
 
 // SetTags replaces the freeform tags of any resource this mock owns, which is
 // how OCI's update calls carry them.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
 func (m *Mock) SetTags(id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

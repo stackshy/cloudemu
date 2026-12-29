@@ -255,13 +255,8 @@ func (h *Handler) servesKey(w http.ResponseWriter, r *http.Request, keyID string
 		return true
 	}
 
-	keyVault, found := h.extras.KeyVaultID(r.Context(), keyID)
-	if !found {
-		return true
-	}
-
-	if vaultID, found := h.extras.VaultIDByLabel(r.Context(), label); !found || vaultID != keyVault {
-		writeDriverError(w, r, cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID))
+	if err := h.extras.CheckKeyEndpoint(r.Context(), keyID, label); err != nil {
+		writeDriverError(w, r, err)
 		return false
 	}
 

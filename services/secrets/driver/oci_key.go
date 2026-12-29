@@ -81,3 +81,12 @@ type OCIKeys interface {
 	ScheduleKeyVersionDeletion(ctx context.Context, keyID, versionID, at, ifMatch string) (*OCIKeyVersionInfo, error)
 	CancelKeyVersionDeletion(ctx context.Context, keyID, versionID, ifMatch string) (*OCIKeyVersionInfo, error)
 }
+
+// OCIKeyEndpoints is an optional capability: the keys behind the crypto endpoint
+// of one vault. providers/oci/vault implements it.
+type OCIKeyEndpoints interface {
+	// CheckKeyEndpoint refuses a key that is not in the vault whose
+	// OCIVaultInfo.EndpointLabel is label. It accepts an unknown key, which the
+	// call it guards refuses.
+	CheckKeyEndpoint(ctx context.Context, keyID, label string) error
+}
