@@ -9,7 +9,7 @@ type GCPCatalog interface {
 	GetZoneGCP(ctx context.Context, name string) (*GCPZone, error)
 	GetMachineTypeGCP(ctx context.Context, name string) (*GCPMachineType, error)
 	// ListDiskTypesGCP returns the disk types of a zone or, for the scope
-	// "regions", of a region.
+	// "regions", of a region. No other scope has any.
 	ListDiskTypesGCP(ctx context.Context, scope, location string) ([]GCPDiskType, error)
 	// GetPublicImageGCP returns an image of a public image project.
 	GetPublicImageGCP(ctx context.Context, project, name string) (*GCPPublicImage, error)
