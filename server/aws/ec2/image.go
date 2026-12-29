@@ -232,13 +232,7 @@ func (h *Handler) deregisterImage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "ImageId")
 
-	keep, err := h.computeFilter(r, &computedriver.ImageInfo{})
-	if err != nil {
-		writeImageErr(w, err)
-		return
-	}
-
-	imgs, err := h.compute.DescribeImages(r.Context(), ids)
+	imgs, err := describeCompute(h, r, ids, h.compute.DescribeImages, computedriver.FilteredDescriber.DescribeImagesFiltered)
 	if err != nil {
 		writeImageErr(w, err)
 		return
@@ -247,9 +241,7 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	out := make([]imageXML, 0, len(imgs))
 
 	for i := range imgs {
-		if keep(&imgs[i]) {
-			out = append(out, toImageXML(&imgs[i]))
-		}
+		out = append(out, toImageXML(&imgs[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(im imageXML) string { return im.ImageID })

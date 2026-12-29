@@ -23,14 +23,12 @@ const (
 	filterArchitecture = "architecture"
 )
 
-var _ driver.DescribeFilterer = (*Mock)(nil)
+var _ driver.FilteredDescriber = (*Mock)(nil)
 
-// CheckDescribeFilters implements driver.DescribeFilterer. An unknown filter is
-// refused, as on AWS: matching nothing would tell a caller that a resource is
-// gone, and matching everything would hand it resources it did not ask for.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (*Mock) CheckDescribeFilters(_ context.Context, resource any, filters []driver.DescribeFilter) error {
+// checkDescribeFilters refuses a filter the type of resource does not have, as
+// AWS does: matching nothing would tell a caller that a resource is gone, and
+// matching everything would hand it resources it did not ask for.
+func checkDescribeFilters(resource any, filters []driver.DescribeFilter) error {
 	for _, f := range filters {
 		if _, known := matchDescribeFilter(resource, f); !known {
 			return errInvalidFilter(f.Name)
@@ -40,10 +38,7 @@ func (*Mock) CheckDescribeFilters(_ context.Context, resource any, filters []dri
 	return nil
 }
 
-// MatchDescribeFilters implements driver.DescribeFilterer.
-//
-//cloudemu:nointercept narrows the result of the intercepted call; no AWS operation
-func (*Mock) MatchDescribeFilters(_ context.Context, resource any, filters []driver.DescribeFilter) bool {
+func matchDescribeFilters(resource any, filters []driver.DescribeFilter) bool {
 	for _, f := range filters {
 		if matched, _ := matchDescribeFilter(resource, f); !matched {
 			return false
@@ -51,6 +46,63 @@ func (*Mock) MatchDescribeFilters(_ context.Context, resource any, filters []dri
 	}
 
 	return true
+}
+
+// keepMatching returns the items that satisfy every filter.
+func keepMatching[T any](items []T, filters []driver.DescribeFilter) []T {
+	out := make([]T, 0, len(items))
+
+	for i := range items {
+		if matchDescribeFilters(&items[i], filters) {
+			out = append(out, items[i])
+		}
+	}
+
+	return out
+}
+
+// DescribeVolumesFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeVolumesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VolumeInfo, error) {
+	if err := checkDescribeFilters(&driver.VolumeInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeVolumes(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(items, filters), nil
+}
+
+// DescribeSnapshotsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeSnapshotsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.SnapshotInfo, error) {
+	if err := checkDescribeFilters(&driver.SnapshotInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeSnapshots(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(items, filters), nil
+}
+
+// DescribeImagesFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeImagesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ImageInfo, error) {
+	if err := checkDescribeFilters(&driver.ImageInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeImages(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(items, filters), nil
 }
 
 func errInvalidFilter(name string) error {

@@ -83,6 +83,7 @@ func (h *Handler) runInstances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	applyRunInstancesForm(&cfg, form)
+	cfg.MinCount = minCount
 	cfg.BlockDeviceMappings = h.parseRunBlockDeviceMappings(r.Context(), form, cfg.ImageID)
 
 	instances, err := h.compute.RunInstances(r.Context(), cfg, count)

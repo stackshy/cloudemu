@@ -124,14 +124,7 @@ func (h *Handler) releaseAddress(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "AllocationId")
 
-	eips, err := h.vpc.DescribeAddresses(r.Context(), ids)
-	if err != nil {
-		writeVPCErr(w, err)
-
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.ElasticIP{})
+	eips, err := describeNetwork(h, r, ids, h.vpc.DescribeAddresses, netdriver.FilteredDescriber.DescribeAddressesFiltered)
 	if err != nil {
 		writeVPCErr(w, err)
 
@@ -141,10 +134,6 @@ func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 	out := make([]addressXML, 0, len(eips))
 
 	for i := range eips {
-		if !keep(&eips[i]) {
-			continue
-		}
-
 		addr := addressXML{
 			PublicIP:           eips[i].PublicIP,
 			AllocationID:       eips[i].AllocationID,

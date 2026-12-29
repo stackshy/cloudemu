@@ -26,20 +26,25 @@ func TestDescribeVisiblePrefixLists(t *testing.T) {
 	}
 }
 
-func TestCheckPrefixListVersion(t *testing.T) {
+func TestModifyPrefixListVersion(t *testing.T) {
 	m, ctx := newTestMock(), context.Background()
 	own, err := m.CreateManagedPrefixList(ctx, driver.PrefixListConfig{Name: "p", AddressFamily: "IPv4", MaxEntries: 1})
 	requireNoError(t, err)
 
-	requireNoError(t, m.CheckPrefixListVersion(ctx, own.ID, own.Version))
+	entry := []driver.PrefixListEntry{{CIDR: "10.0.0.0/8"}}
 
-	if err := m.CheckPrefixListVersion(ctx, own.ID, own.Version+1); !errors.IsFailedPrecondition(err) {
+	if _, err = m.ModifyPrefixListVersion(ctx, own.ID, own.Version+1, entry, nil); !errors.IsFailedPrecondition(err) {
 		t.Errorf("other version: err = %v, want FailedPrecondition", err)
 	}
 
-	if err := m.CheckPrefixListVersion(ctx, "pl-gone", 1); !errors.IsNotFound(err) {
+	if _, err = m.ModifyPrefixListVersion(ctx, "pl-gone", 1, entry, nil); !errors.IsNotFound(err) {
 		t.Errorf("unknown list: err = %v, want NotFound", err)
 	}
+
+	changed, err := m.ModifyPrefixListVersion(ctx, own.ID, own.Version, entry, nil)
+	requireNoError(t, err)
+	assertEqual(t, own.Version+1, changed.Version)
+	assertEqual(t, 1, len(changed.Entries))
 }
 
 func TestRequestDefaultsAndRefusals(t *testing.T) {

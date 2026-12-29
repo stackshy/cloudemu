@@ -270,16 +270,17 @@ type ServicePrefixLists interface {
 	DescribeAWSManagedPrefixLists(ctx context.Context, region string, ids []string) ([]PrefixList, error)
 }
 
-// PrefixListReader is an OPTIONAL capability, discovered by type assertion: what
-// AWS EC2 checks on a managed prefix list a request names.
-type PrefixListReader interface {
+// PrefixListVersions is an OPTIONAL capability, discovered by type assertion: how
+// AWS EC2 reads and versions managed prefix lists.
+type PrefixListVersions interface {
 	// DescribeVisiblePrefixLists returns the lists of the account and the
 	// AWS-managed ones of region, narrowed to ids when given. An id of neither
 	// is NotFound.
 	DescribeVisiblePrefixLists(ctx context.Context, region string, ids []string) ([]PrefixList, error)
-	// CheckPrefixListVersion refuses a change that was made for another version
-	// of the list.
-	CheckPrefixListVersion(ctx context.Context, id string, version int) error
+	// ModifyPrefixListVersion is ModifyManagedPrefixList for a change that was
+	// made for one version of the list. It is refused when the list has another.
+	ModifyPrefixListVersion(
+		ctx context.Context, id string, version int, addEntries []PrefixListEntry, removeCIDRs []string) (*PrefixList, error)
 }
 
 // VPCEndpointSetChange is the Add*/Remove* id-set part of ModifyVpcEndpoint.

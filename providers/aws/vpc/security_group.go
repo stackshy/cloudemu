@@ -21,7 +21,7 @@ import (
 //
 //nolint:gocritic // hugeParam: updated mirrors the driver's by-value SecurityRule shape.
 func (m *Mock) ModifySecurityGroupRule(_ context.Context, groupID, ruleID string, updated driver.SecurityRule) error {
-	if err := driver.ValidateAWSSecurityRule(&updated); err != nil {
+	if err := driver.ValidateAWSSecurityRuleUpdate(&updated); err != nil {
 		return err
 	}
 
@@ -161,80 +161,88 @@ func (m *Mock) prefixListCIDRs(id string) []string {
 	return out
 }
 
-var _ driver.SecurityGroupRuleLookup = (*Mock)(nil)
+var _ driver.SecurityGroupRuleModifier = (*Mock)(nil)
 
-// CheckNewSecurityGroupRules implements driver.SecurityGroupRuleLookup. A group
-// that does not exist has no rule yet: adding to it is what fails.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) CheckNewSecurityGroupRules(
-	_ context.Context, groupID string, side driver.SecurityGroupRuleSide, rules []driver.SecurityRule,
-) error {
+// AuthorizeSecurityGroupRules implements driver.SecurityGroupRuleModifier. Every
+// rule is checked on its own before any is compared.
+func (m *Mock) AuthorizeSecurityGroupRules(_ context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
 	for i := range rules {
 		if err := driver.ValidateAWSSecurityRule(&rules[i]); err != nil {
 			return err
 		}
 	}
 
-	current, err := m.rulesOnSide(groupID, side)
-	if err != nil {
-		return nil //nolint:nilerr // see above
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		side := sg.side(egress)
+
+		for i := range rules {
+			if matchingRule(*side, &rules[i]) != nil {
+				return errors.NewReason(errors.AlreadyExists, "InvalidPermission.Duplicate", "the specified rule already exists")
+			}
+		}
+
+		for i := range rules {
+			rule := rules[i]
+			rule.Tags = copyTags(rule.Tags)
+			*side = append(*side, rule)
+		}
+
+		return nil
+	})
+}
+
+// CheckSecurityGroupRuleIDs implements driver.SecurityGroupRuleModifier.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (m *Mock) CheckSecurityGroupRuleIDs(_ context.Context, groupID string, ids []string) error {
+	sg, ok := m.securityGroups.Get(groupID)
+	if !ok {
+		return errors.Newf(errors.NotFound, "security group %q not found", groupID)
 	}
 
-	for i := range rules {
-		if findRule(current, &rules[i]) != nil {
-			return errors.NewReason(errors.AlreadyExists, "InvalidPermission.Duplicate", "the specified rule already exists")
+	for _, id := range ids {
+		if ruleIndex(sg.IngressRules, id) < 0 && ruleIndex(sg.EgressRules, id) < 0 {
+			return errNoRuleID(id)
 		}
 	}
 
 	return nil
 }
 
-// SecurityGroupRulesByID implements driver.SecurityGroupRuleLookup.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) SecurityGroupRulesByID(
-	_ context.Context, groupID string, side driver.SecurityGroupRuleSide, ids []string,
-) ([]driver.SecurityRule, error) {
-	current, err := m.rulesOnSide(groupID, side)
-	if err != nil {
-		return nil, err
-	}
+func errNoRuleID(id string) error {
+	return errors.Newf(errors.NotFound, "security group rule %q not found", id)
+}
 
-	out := make([]driver.SecurityRule, 0, len(ids))
+// SetMatchingRuleDescriptions implements driver.SecurityGroupRuleModifier.
+func (m *Mock) SetMatchingRuleDescriptions(_ context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
+	return m.editSecurityGroup(groupID, func(sg *sgData) error {
+		for i := range rules {
+			rule := matchingRule(*sg.side(egress), &rules[i])
+			if rule == nil {
+				return errors.New(errors.NotFound, "the specified security group rule does not exist")
+			}
 
-	for _, id := range ids {
-		at := slices.IndexFunc(current, func(r driver.SecurityRule) bool { return r.RuleID == id })
-		if at < 0 {
-			return nil, errors.Newf(errors.NotFound, "security group rule %q not found", id)
+			rule.Description = rules[i].Description
 		}
 
-		out = append(out, current[at])
-	}
-
-	return out, nil
+		return nil
+	})
 }
 
-// MatchingSecurityGroupRule implements driver.SecurityGroupRuleLookup.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) MatchingSecurityGroupRule(
-	_ context.Context, groupID string, side driver.SecurityGroupRuleSide, rule *driver.SecurityRule,
-) (*driver.SecurityRule, error) {
-	current, err := m.rulesOnSide(groupID, side)
-	if err != nil {
-		return nil, err
+// side returns the rules of one side of the group.
+func (sg *sgData) side(egress bool) *[]driver.SecurityRule {
+	if egress {
+		return &sg.EgressRules
 	}
 
-	found := findRule(current, rule)
-	if found == nil {
-		return nil, errors.New(errors.NotFound, "the specified security group rule does not exist")
-	}
-
-	return found, nil
+	return &sg.IngressRules
 }
 
-func findRule(rules []driver.SecurityRule, want *driver.SecurityRule) *driver.SecurityRule {
+func ruleIndex(rules []driver.SecurityRule, id string) int {
+	return slices.IndexFunc(rules, func(r driver.SecurityRule) bool { return r.RuleID == id })
+}
+
+func matchingRule(rules []driver.SecurityRule, want *driver.SecurityRule) *driver.SecurityRule {
 	for i := range rules {
 		if rules[i].Matches(want) {
 			return &rules[i]
@@ -242,24 +250,4 @@ func findRule(rules []driver.SecurityRule, want *driver.SecurityRule) *driver.Se
 	}
 
 	return nil
-}
-
-// rulesOnSide returns a copy of the rules on one or both sides of a group.
-func (m *Mock) rulesOnSide(groupID string, side driver.SecurityGroupRuleSide) ([]driver.SecurityRule, error) {
-	sg, ok := m.securityGroups.Get(groupID)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "security group %q not found", groupID)
-	}
-
-	info := toSGInfo(sg)
-
-	switch side {
-	case driver.IngressRules:
-		return info.IngressRules, nil
-	case driver.EgressRules:
-		return info.EgressRules, nil
-	case driver.AnyRules:
-	}
-
-	return append(info.IngressRules, info.EgressRules...), nil
 }

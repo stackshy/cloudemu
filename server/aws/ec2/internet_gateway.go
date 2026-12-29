@@ -127,20 +127,14 @@ func (h *Handler) deleteInternetGateway(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) describeInternetGateways(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "InternetGatewayId")
 
-	igws, err := h.vpc.DescribeInternetGateways(r.Context(), ids)
-	if err != nil {
-		writeIGWErr(w, err)
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.InternetGateway{})
+	igws, err := describeNetwork(h, r, ids, h.vpc.DescribeInternetGateways, netdriver.FilteredDescriber.DescribeInternetGatewaysFiltered)
 	if err != nil {
 		writeIGWErr(w, err)
 		return
 	}
 
 	page, next := pageNetworkingXML(
-		filterXML(igws, keep, h.toInternetGatewayXML), r,
+		mapXML(igws, h.toInternetGatewayXML), r,
 		func(igw internetGatewayXML) string { return igw.InternetGatewayID })
 
 	awsquery.WriteXMLResponse(w, describeInternetGatewaysResponseXML{

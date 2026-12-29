@@ -92,13 +92,7 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "SubnetId")
 
-	subnets, err := h.vpc.DescribeSubnets(r.Context(), ids)
-	if err != nil {
-		writeSubnetErr(w, err)
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.SubnetInfo{})
+	subnets, err := describeNetwork(h, r, ids, h.vpc.DescribeSubnets, netdriver.FilteredDescriber.DescribeSubnetsFiltered)
 	if err != nil {
 		writeSubnetErr(w, err)
 		return
@@ -108,7 +102,7 @@ func (h *Handler) describeSubnets(w http.ResponseWriter, r *http.Request) {
 	toXML := func(s *netdriver.SubnetInfo) subnetXML { return h.toSubnetXML(s, region) }
 
 	page, next := pageNetworkingXML(
-		filterXML(subnets, keep, toXML), r,
+		mapXML(subnets, toXML), r,
 		func(s subnetXML) string { return s.SubnetID })
 
 	awsquery.WriteXMLResponse(w, describeSubnetsResponseXML{

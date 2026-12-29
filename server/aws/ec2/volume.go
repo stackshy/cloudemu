@@ -143,13 +143,7 @@ func (h *Handler) deleteVolume(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeVolumes(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "VolumeId")
 
-	keep, err := h.computeFilter(r, &computedriver.VolumeInfo{})
-	if err != nil {
-		writeVolumeErr(w, err)
-		return
-	}
-
-	vols, err := h.compute.DescribeVolumes(r.Context(), ids)
+	vols, err := describeCompute(h, r, ids, h.compute.DescribeVolumes, computedriver.FilteredDescriber.DescribeVolumesFiltered)
 	if err != nil {
 		writeVolumeErr(w, err)
 		return
@@ -158,9 +152,7 @@ func (h *Handler) describeVolumes(w http.ResponseWriter, r *http.Request) {
 	out := make([]volumeXML, 0, len(vols))
 
 	for i := range vols {
-		if keep(&vols[i]) {
-			out = append(out, toVolumeXML(&vols[i]))
-		}
+		out = append(out, toVolumeXML(&vols[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(v volumeXML) string { return v.VolumeID })

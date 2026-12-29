@@ -2,11 +2,11 @@ package ec2
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"strings"
-	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -82,9 +82,15 @@ func withTags(tags map[string]string, fn func(map[string]string)) map[string]str
 // ID. This backs the EC2 CreateTags API for compute resources (VPC-family IDs
 // are handled by the networking provider). Returns NotFound for an unknown ID.
 func (m *Mock) TagResource(_ context.Context, id string, tags map[string]string) error {
+	if err := ec2tags.Check(tags); err != nil {
+		return err
+	}
+
+	var tooMany error
+
 	apply := func(dst map[string]string) {
-		for k, v := range tags {
-			dst[k] = v
+		if tooMany = ec2tags.CheckCount(dst, tags); tooMany == nil {
+			maps.Copy(dst, tags)
 		}
 	}
 
@@ -92,7 +98,7 @@ func (m *Mock) TagResource(_ context.Context, id string, tags map[string]string)
 		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
 	}
 
-	return nil
+	return tooMany
 }
 
 // UntagResource removes tags by key from an EC2 resource. An empty key list
@@ -138,63 +144,18 @@ func (m *Mock) ResourceTags(_ context.Context, id string) (map[string]string, er
 	return out, nil
 }
 
-// The tag restrictions of EC2. Lengths count Unicode characters. Tags in the
-// reserved namespace are AWS-generated and do not count toward the limit.
-const (
-	maxUserTagsPerResource = 50
-	maxTagKeyLen           = 128
-	maxTagValueLen         = 256
-	reservedTagPrefix      = "aws:"
-)
-
 var _ driver.TagLimiter = (*Mock)(nil)
 
-func errTagLimit() error {
-	return cerrors.NewReason(cerrors.ResourceExhausted, "TagLimitExceeded", "The maximum number of tags per resource is 50")
-}
-
-// CheckUserTags implements driver.TagLimiter. A value may start with "aws:".
+// CheckUserTags implements driver.TagLimiter.
 //
 //cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckUserTags(_ context.Context, tags map[string]string) error {
-	if len(tags) > maxUserTagsPerResource {
-		return errTagLimit()
-	}
-
-	for k, v := range tags {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			return cerrors.NewReason(cerrors.InvalidArgument, "InvalidTagKey.Malformed",
-				"The specified tag key is not valid. Tag keys cannot be empty or null, and cannot start with aws:")
-		}
-
-		if utf8.RuneCountInString(k) > maxTagKeyLen {
-			return cerrors.New(cerrors.InvalidArgument, fmt.Sprintf("Tag key exceeds the maximum length of %d characters", maxTagKeyLen))
-		}
-
-		if utf8.RuneCountInString(v) > maxTagValueLen {
-			return cerrors.New(cerrors.InvalidArgument, fmt.Sprintf("Tag value exceeds the maximum length of %d characters", maxTagValueLen))
-		}
-	}
-
-	return nil
+	return ec2tags.Check(tags)
 }
 
-// CheckTagCount implements driver.TagLimiter. A key existing already has is
-// overwritten, not added.
+// CheckTagCount implements driver.TagLimiter.
 //
 //cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckTagCount(_ context.Context, existing, tags map[string]string) error {
-	n := len(tags)
-
-	for k := range existing {
-		if _, overwritten := tags[k]; !overwritten && !strings.HasPrefix(k, reservedTagPrefix) {
-			n++
-		}
-	}
-
-	if n > maxUserTagsPerResource {
-		return errTagLimit()
-	}
-
-	return nil
+	return ec2tags.CheckCount(existing, tags)
 }

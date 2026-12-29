@@ -139,13 +139,7 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "SnapshotId")
 
-	keep, err := h.computeFilter(r, &computedriver.SnapshotInfo{})
-	if err != nil {
-		writeSnapshotErr(w, err)
-		return
-	}
-
-	snaps, err := h.compute.DescribeSnapshots(r.Context(), ids)
+	snaps, err := describeCompute(h, r, ids, h.compute.DescribeSnapshots, computedriver.FilteredDescriber.DescribeSnapshotsFiltered)
 	if err != nil {
 		writeSnapshotErr(w, err)
 		return
@@ -154,9 +148,7 @@ func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 	out := make([]snapshotXML, 0, len(snaps))
 
 	for i := range snaps {
-		if keep(&snaps[i]) {
-			out = append(out, toSnapshotXML(&snaps[i]))
-		}
+		out = append(out, toSnapshotXML(&snaps[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(s snapshotXML) string { return s.SnapshotID })

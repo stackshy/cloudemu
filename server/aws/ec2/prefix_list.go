@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -99,21 +100,23 @@ func (h *Handler) deletePrefixList(w http.ResponseWriter, r *http.Request, p net
 // returns the AWS-owned service lists (owner AWS) next to the account's own,
 // and an explicitly named id that is neither is InvalidPrefixListID.NotFound.
 func (h *Handler) describePrefixLists(w http.ResponseWriter, r *http.Request) {
-	reader, ok := h.vpc.(netdriver.PrefixListReader)
+	reader, ok := h.vpc.(netdriver.PrefixListVersions)
 	if !ok {
 		writePrefixListErr(w, errNoPrefixListReader())
 		return
 	}
 
-	keep, err := h.networkFilter(r, &netdriver.PrefixList{})
-	if err != nil {
-		writePrefixListErr(w, err)
-		return
-	}
-
 	region := regionFromRequest(r)
 
-	items, err := reader.DescribeVisiblePrefixLists(r.Context(), region, awsquery.ListStrings(r.Form, "PrefixListId"))
+	items, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "PrefixListId"),
+		func(ctx context.Context, ids []string) ([]netdriver.PrefixList, error) {
+			return reader.DescribeVisiblePrefixLists(ctx, region, ids)
+		},
+		func(
+			f netdriver.FilteredDescriber, ctx context.Context, ids []string, filters []netdriver.DescribeFilter,
+		) ([]netdriver.PrefixList, error) {
+			return f.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
+		})
 	if err != nil {
 		writePrefixListErr(w, err)
 		return
@@ -122,9 +125,7 @@ func (h *Handler) describePrefixLists(w http.ResponseWriter, r *http.Request) {
 	out := make([]prefixListXML, 0, len(items))
 
 	for i := range items {
-		if keep(&items[i]) {
-			out = append(out, h.toPrefixListXML(region, &items[i]))
-		}
+		out = append(out, h.toPrefixListXML(region, &items[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(x prefixListXML) string { return x.PrefixListID })
@@ -176,13 +177,7 @@ func (h *Handler) getPrefixListEntries(w http.ResponseWriter, r *http.Request, p
 func (h *Handler) modifyPrefixList(w http.ResponseWriter, r *http.Request, p netdriver.PrefixLists) {
 	id := r.Form.Get("PrefixListId")
 
-	if err := h.checkPrefixListVersion(r, id); err != nil {
-		writePrefixListErr(w, err)
-		return
-	}
-
-	out, err := p.ModifyManagedPrefixList(r.Context(),
-		id, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
+	out, err := h.changePrefixList(r, p, id)
 	if err != nil {
 		writePrefixListErr(w, err)
 		return
@@ -196,25 +191,25 @@ func (h *Handler) modifyPrefixList(w http.ResponseWriter, r *http.Request, p net
 	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, PL: h.toPrefixListXML(regionFromRequest(r), out)})
 }
 
-// checkPrefixListVersion has the provider check the CurrentVersion of the
-// request. Callers that omit it skip the check.
-func (h *Handler) checkPrefixListVersion(r *http.Request, id string) error {
+// changePrefixList applies the change of the request, to the CurrentVersion it
+// names if it names one.
+func (h *Handler) changePrefixList(r *http.Request, p netdriver.PrefixLists, id string) (*netdriver.PrefixList, error) {
 	raw := r.Form.Get("CurrentVersion")
 	if raw == "" {
-		return nil
+		return p.ModifyManagedPrefixList(r.Context(), id, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
 	}
 
 	version, err := strconv.Atoi(raw)
 	if err != nil {
-		return newInvalidParameterErr("CurrentVersion must be an integer")
+		return nil, newInvalidParameterErr("CurrentVersion must be an integer")
 	}
 
-	reader, ok := h.vpc.(netdriver.PrefixListReader)
+	versions, ok := h.vpc.(netdriver.PrefixListVersions)
 	if !ok {
-		return errNoPrefixListReader()
+		return nil, errNoPrefixListReader()
 	}
 
-	return reader.CheckPrefixListVersion(r.Context(), id, version)
+	return versions.ModifyPrefixListVersion(r.Context(), id, version, parseAddPrefixListEntries(r), parseRemovePrefixListCIDRs(r))
 }
 
 func errNoPrefixListReader() error {

@@ -571,6 +571,12 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.New(cerrors.InvalidArgument, "count must be greater than 0")
 	}
 
+	if cfg.MinCount != 0 {
+		if err := m.CheckInstanceCounts(ctx, cfg.MinCount, count); err != nil {
+			return nil, err
+		}
+	}
+
 	// Bound the requested count so an oversized MaxCount can't drive an
 	// unbounded slice allocation (real providers cap instances per call).
 	const maxRunInstances = 1000
@@ -2882,17 +2888,6 @@ func (*Mock) CheckInstanceCounts(_ context.Context, minCount, maxCount int) erro
 	if maxCount < minCount {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"Invalid value '%d' for parameter maxCount is invalid. maxCount must be greater than or equal to minCount %d", maxCount, minCount)
-	}
-
-	return nil
-}
-
-// CheckInstanceExists implements driver.InstanceChecker.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) CheckInstanceExists(ctx context.Context, instanceID string) error {
-	if _, err := m.DescribeInstances(ctx, []string{instanceID}, nil); err != nil {
-		return cerrors.NewReason(cerrors.NotFound, "InvalidInstanceID.NotFound", "instance "+instanceID+" not found")
 	}
 
 	return nil

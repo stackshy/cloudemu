@@ -49,28 +49,70 @@ func TestDescribeFilters(t *testing.T) {
 		{&driver.PrefixList{}, "owner-id", newTestMock().opts.AccountID, "AWS"},
 		{&driver.ServicePrefixList{Name: "s3"}, "prefix-list-name", "s3", "dynamodb"},
 	} {
-		m, ctx := newTestMock(), context.Background()
+		m := newTestMock()
 		filter := func(name, value string) []driver.DescribeFilter {
 			return []driver.DescribeFilter{{Name: name, Values: []string{value}}}
 		}
 
-		requireNoError(t, m.CheckDescribeFilters(ctx, tc.resource, filter(tc.name, "")))
+		requireNoError(t, m.checkDescribeFilters(tc.resource, filter(tc.name, "")))
 
-		if err := m.CheckDescribeFilters(ctx, tc.resource, filter("nope", "")); !errors.IsInvalidArgument(err) {
+		if err := m.checkDescribeFilters(tc.resource, filter("nope", "")); !errors.IsInvalidArgument(err) {
 			t.Errorf("%T: unknown filter err = %v, want InvalidArgument", tc.resource, err)
 		}
 
-		if !m.MatchDescribeFilters(ctx, tc.resource, filter(tc.name, tc.match)) {
+		if !m.matchDescribeFilters(tc.resource, filter(tc.name, tc.match)) {
 			t.Errorf("%T: %s=%s does not match", tc.resource, tc.name, tc.match)
 		}
 
-		if m.MatchDescribeFilters(ctx, tc.resource, filter(tc.name, tc.other)) {
+		if m.matchDescribeFilters(tc.resource, filter(tc.name, tc.other)) {
 			t.Errorf("%T: %s=%s matches", tc.resource, tc.name, tc.other)
 		}
 	}
 }
 
 func TestRouteTablesHaveNoTagFilter(t *testing.T) {
-	err := newTestMock().CheckDescribeFilters(context.Background(), &driver.RouteTable{}, []driver.DescribeFilter{{Name: "tag:env"}})
+	err := newTestMock().checkDescribeFilters(&driver.RouteTable{}, []driver.DescribeFilter{{Name: "tag:env"}})
 	assertError(t, err, true)
+}
+
+// TestFilteredDescribes calls the operations: they narrow the resources and
+// refuse a filter their type does not have.
+func TestFilteredDescribes(t *testing.T) {
+	m, ctx := newTestMock(), context.Background()
+
+	for _, cidr := range []string{"10.0.0.0/16", "10.1.0.0/16"} {
+		_, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: cidr})
+		requireNoError(t, err)
+	}
+
+	vpcs, err := m.DescribeVPCsFiltered(ctx, nil, []driver.DescribeFilter{{Name: "cidr", Values: []string{"10.1.*"}}})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(vpcs))
+	assertEqual(t, "10.1.0.0/16", vpcs[0].CIDRBlock)
+
+	bad := []driver.DescribeFilter{{Name: "nope", Values: []string{"x"}}}
+
+	for name, describe := range map[string]func() error{
+		"vpcs":                 func() error { _, err := m.DescribeVPCsFiltered(ctx, nil, bad); return err },
+		"subnets":              func() error { _, err := m.DescribeSubnetsFiltered(ctx, nil, bad); return err },
+		"internet gateways":    func() error { _, err := m.DescribeInternetGatewaysFiltered(ctx, nil, bad); return err },
+		"nat gateways":         func() error { _, err := m.DescribeNATGatewaysFiltered(ctx, nil, bad); return err },
+		"network acls":         func() error { _, err := m.DescribeNetworkACLsFiltered(ctx, nil, bad); return err },
+		"route tables":         func() error { _, err := m.DescribeRouteTablesFiltered(ctx, nil, bad); return err },
+		"peerings":             func() error { _, err := m.DescribePeeringConnectionsFiltered(ctx, nil, bad); return err },
+		"addresses":            func() error { _, err := m.DescribeAddressesFiltered(ctx, nil, bad); return err },
+		"dhcp options":         func() error { _, err := m.DescribeDHCPOptionsFiltered(ctx, nil, bad); return err },
+		"network interfaces":   func() error { _, err := m.DescribeNetworkInterfacesFiltered(ctx, nil, bad); return err },
+		"security groups":      func() error { _, err := m.DescribeSecurityGroupsFiltered(ctx, nil, bad); return err },
+		"service prefix lists": func() error { _, err := m.DescribePrefixListsFiltered(ctx, "us-east-1", nil, bad); return err },
+		"prefix lists":         func() error { _, err := m.DescribeVisiblePrefixListsFiltered(ctx, "us-east-1", nil, bad); return err },
+	} {
+		if err := describe(); !errors.IsInvalidArgument(err) {
+			t.Errorf("%s: unknown filter err = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	endpoints, err := m.DescribeVPCEndpointsFiltered(ctx, nil, bad)
+	requireNoError(t, err)
+	assertEqual(t, 0, len(endpoints))
 }

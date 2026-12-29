@@ -149,13 +149,7 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeRouteTables(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "RouteTableId")
 
-	rts, err := h.vpc.DescribeRouteTables(r.Context(), ids)
-	if err != nil {
-		writeRouteTableErr(w, err)
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.RouteTable{})
+	rts, err := describeNetwork(h, r, ids, h.vpc.DescribeRouteTables, netdriver.FilteredDescriber.DescribeRouteTablesFiltered)
 	if err != nil {
 		writeRouteTableErr(w, err)
 		return
@@ -163,10 +157,6 @@ func (h *Handler) describeRouteTables(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]routeTableXML, 0, len(rts))
 	for i := range rts {
-		if !keep(&rts[i]) {
-			continue
-		}
-
 		out = append(out, h.toRouteTableXML(&rts[i]))
 	}
 

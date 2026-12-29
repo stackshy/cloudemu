@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -16,13 +17,13 @@ func TestLaunchChecks(t *testing.T) {
 		assertError(t, m.CheckInstanceCounts(ctx, counts[0], counts[1]), !ok)
 	}
 
-	requireNoError(t, m.CheckLaunchSource(ctx, &driver.LaunchSource{MixedInstances: true}))
-	assertEqual(t, "ValidationError", cerrors.ReasonOf(m.CheckLaunchSource(ctx, &driver.LaunchSource{})))
+	cfg := driver.InstanceConfig{ImageID: "ami-1", InstanceType: "t2.micro", MinCount: 3}
+	_, err := m.RunInstances(ctx, cfg, 2)
+	assertError(t, err, true)
 
-	made, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "ami-1", InstanceType: "t2.micro"}, 1)
+	made, err := m.RunInstances(ctx, cfg, 3)
 	requireNoError(t, err)
-	requireNoError(t, m.CheckInstanceExists(ctx, made[0].ID))
-	assertEqual(t, "InvalidInstanceID.NotFound", cerrors.ReasonOf(m.CheckInstanceExists(ctx, "i-gone")))
+	assertEqual(t, 3, len(made))
 }
 
 func TestLaunchTemplateInstanceConfig(t *testing.T) {
@@ -57,28 +58,29 @@ func TestDescribeInstanceTypes(t *testing.T) {
 
 func TestTagLimits(t *testing.T) {
 	m, ctx := newTestMock(), context.Background()
-	many := make(map[string]string)
+	made, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "ami-1", InstanceType: "t2.micro"}, 1)
+	requireNoError(t, err)
 
-	for i := range maxUserTagsPerResource {
+	id, many := made[0].ID, make(map[string]string)
+	for i := range ec2tags.MaxPerResource {
 		many[strings.Repeat("k", i+1)] = "v"
 	}
 
-	requireNoError(t, m.CheckUserTags(ctx, many))
-	requireNoError(t, m.CheckUserTags(ctx, map[string]string{"k": "aws:v"}))
-	requireNoError(t, m.CheckTagCount(ctx, many, map[string]string{"k": "other"}))
-	requireNoError(t, m.CheckTagCount(ctx, map[string]string{"aws:x": "v"}, many))
-	assertEqual(t, "TagLimitExceeded", cerrors.ReasonOf(m.CheckTagCount(ctx, many, map[string]string{"new": "v"})))
+	requireNoError(t, m.TagResource(ctx, id, many))
+	requireNoError(t, m.TagResource(ctx, id, map[string]string{"k": "aws:v"}))
+	assertEqual(t, "InvalidTagKey.Malformed", cerrors.ReasonOf(m.TagResource(ctx, id, map[string]string{"aws:x": "v"})))
+	assertEqual(t, "TagLimitExceeded", cerrors.ReasonOf(m.TagResource(ctx, id, map[string]string{"new": "v"})))
 
-	many["new"] = "v"
-	assertEqual(t, "TagLimitExceeded", cerrors.ReasonOf(m.CheckUserTags(ctx, many)))
+	got, err := m.ResourceTags(ctx, id)
+	requireNoError(t, err)
+	assertEqual(t, len(many), len(got))
+
+	// The checks of a whole request give the same answers.
+	assertEqual(t, "TagLimitExceeded", cerrors.ReasonOf(m.CheckTagCount(ctx, got, map[string]string{"new": "v"})))
 	assertEqual(t, "InvalidTagKey.Malformed", cerrors.ReasonOf(m.CheckUserTags(ctx, map[string]string{"aws:x": "v"})))
-	assertError(t, m.CheckUserTags(ctx, map[string]string{strings.Repeat("é", maxTagKeyLen): strings.Repeat("é", maxTagValueLen)}), false)
-	assertError(t, m.CheckUserTags(ctx, map[string]string{strings.Repeat("k", maxTagKeyLen+1): "v"}), true)
-	assertError(t, m.CheckUserTags(ctx, map[string]string{"k": strings.Repeat("v", maxTagValueLen+1)}), true)
 }
 
 func TestDescribeFilters(t *testing.T) {
-	m, ctx := newTestMock(), context.Background()
 	attached := &driver.VolumeInfo{ID: "vol-1", State: "in-use", Size: 8, AttachedTo: "i-1", DeleteOnTermination: true}
 
 	for _, tc := range []struct {
@@ -97,12 +99,37 @@ func TestDescribeFilters(t *testing.T) {
 			return []driver.DescribeFilter{{Name: name, Values: []string{value}}}
 		}
 
-		requireNoError(t, m.CheckDescribeFilters(ctx, tc.resource, filter(tc.name, "")))
-		assertError(t, m.CheckDescribeFilters(ctx, tc.resource, filter("nope", "")), true)
-		assertEqual(t, true, m.MatchDescribeFilters(ctx, tc.resource, filter(tc.name, tc.match)))
-		assertEqual(t, false, m.MatchDescribeFilters(ctx, tc.resource, filter(tc.name, tc.other)))
+		requireNoError(t, checkDescribeFilters(tc.resource, filter(tc.name, "")))
+		assertError(t, checkDescribeFilters(tc.resource, filter("nope", "")), true)
+		assertEqual(t, true, matchDescribeFilters(tc.resource, filter(tc.name, tc.match)))
+		assertEqual(t, false, matchDescribeFilters(tc.resource, filter(tc.name, tc.other)))
 	}
 
 	unattached := []driver.DescribeFilter{{Name: "attachment.delete-on-termination", Values: []string{"false"}}}
-	assertEqual(t, false, m.MatchDescribeFilters(ctx, &driver.VolumeInfo{}, unattached))
+	assertEqual(t, false, matchDescribeFilters(&driver.VolumeInfo{}, unattached))
+}
+
+// TestFilteredDescribes calls the operations: they narrow the resources and
+// refuse a filter their type does not have.
+func TestFilteredDescribes(t *testing.T) {
+	m, ctx := newTestMock(), context.Background()
+
+	for _, size := range []int{8, 9} {
+		_, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: size, AvailabilityZone: "us-east-1a"})
+		requireNoError(t, err)
+	}
+
+	vols, err := m.DescribeVolumesFiltered(ctx, nil, []driver.DescribeFilter{{Name: "size", Values: []string{"9"}}})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(vols))
+	assertEqual(t, 9, vols[0].Size)
+
+	bad := []driver.DescribeFilter{{Name: "nope", Values: []string{"x"}}}
+
+	_, err = m.DescribeVolumesFiltered(ctx, nil, bad)
+	assertEqual(t, true, cerrors.IsInvalidArgument(err))
+	_, err = m.DescribeSnapshotsFiltered(ctx, nil, bad)
+	assertEqual(t, true, cerrors.IsInvalidArgument(err))
+	_, err = m.DescribeImagesFiltered(ctx, nil, bad)
+	assertEqual(t, true, cerrors.IsInvalidArgument(err))
 }

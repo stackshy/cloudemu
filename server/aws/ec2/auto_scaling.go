@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -121,17 +122,15 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 	ltName := r.Form.Get("LaunchTemplate.LaunchTemplateName")
 	ltID := r.Form.Get("LaunchTemplate.LaunchTemplateId")
 
-	if c, ok := h.compute.(computedriver.LaunchChecker); ok {
-		if err := c.CheckLaunchSource(r.Context(), &computedriver.LaunchSource{
-			LaunchConfigurationName: lcName,
-			LaunchTemplateName:      ltName,
-			LaunchTemplateID:        ltID,
-			InstanceID:              r.Form.Get("InstanceId"),
-			MixedInstances:          asgHasPrefix(r.Form, "MixedInstancesPolicy."),
-		}); err != nil {
-			writeASGErr(w, err)
-			return
-		}
+	// The driver config always holds an instance config, so only the request shows
+	// that no launch source was named.
+	if lcName == "" && ltName == "" && ltID == "" &&
+		r.Form.Get("InstanceId") == "" && !asgHasPrefix(r.Form, "MixedInstancesPolicy.") {
+		writeASGErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeValidationError,
+			"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
+				"InstanceId or MixedInstancesPolicy parameter."))
+
+		return
 	}
 
 	cfg := computedriver.AutoScalingGroupConfig{

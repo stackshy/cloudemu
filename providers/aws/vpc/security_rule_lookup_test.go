@@ -29,64 +29,86 @@ func sshRule(id string) driver.SecurityRule {
 	return driver.SecurityRule{Protocol: "tcp", FromPort: 22, ToPort: 22, CIDR: "10.0.0.0/8", RuleID: id}
 }
 
-func TestCheckNewSecurityGroupRules(t *testing.T) {
+func TestAuthorizeSecurityGroupRules(t *testing.T) {
 	m, id := groupWithRules(t)
-	bad, https := sshRule(""), sshRule("")
+	ctx := context.Background()
+	bad, https := sshRule(""), sshRule("sgr-https")
 	bad.ToPort = 70000
 	https.FromPort, https.ToPort = 443, 443
 
-	check := func(groupID string, rules ...driver.SecurityRule) error {
-		return m.CheckNewSecurityGroupRules(context.Background(), groupID, driver.IngressRules, rules)
-	}
-
-	requireNoError(t, check(id, https))
-	requireNoError(t, check("sg-gone", sshRule("")))
-
-	if err := check(id, https, sshRule("")); errors.ReasonOf(err) != "InvalidPermission.Duplicate" {
-		t.Errorf("duplicate rule: err = %v", err)
+	for _, egress := range []bool{false, true} {
+		err := m.AuthorizeSecurityGroupRules(ctx, id, egress, []driver.SecurityRule{https, sshRule("")})
+		if errors.ReasonOf(err) != "InvalidPermission.Duplicate" {
+			t.Errorf("duplicate rule: err = %v", err)
+		}
 	}
 
 	// Every rule is checked on its own before any is compared.
-	if err := check(id, sshRule(""), bad); !errors.IsInvalidArgument(err) {
+	if err := m.AuthorizeSecurityGroupRules(ctx, id, false, []driver.SecurityRule{sshRule(""), bad}); !errors.IsInvalidArgument(err) {
 		t.Errorf("bad port: err = %v, want InvalidArgument", err)
 	}
+
+	if err := m.AuthorizeSecurityGroupRules(ctx, "sg-gone", false, []driver.SecurityRule{https}); !errors.IsNotFound(err) {
+		t.Errorf("unknown group: err = %v, want NotFound", err)
+	}
+
+	// The refused requests added nothing.
+	assertError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-https"}), true)
+	requireNoError(t, m.AuthorizeSecurityGroupRules(ctx, id, false, []driver.SecurityRule{https}))
+	requireNoError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-https"}))
 }
 
-func TestSecurityGroupRulesByID(t *testing.T) {
+func TestSecurityGroupRuleIDs(t *testing.T) {
 	m, id := groupWithRules(t)
 	ctx := context.Background()
 
-	for _, tc := range []struct {
-		group string
-		side  driver.SecurityGroupRuleSide
-		ids   []string
-		ok    bool
-	}{
-		{id, driver.AnyRules, []string{"sgr-out", "sgr-in"}, true},
-		{id, driver.EgressRules, []string{"sgr-out"}, true},
-		{id, driver.EgressRules, []string{"sgr-in"}, false},
-		{"sg-gone", driver.AnyRules, nil, false},
-	} {
-		got, err := m.SecurityGroupRulesByID(ctx, tc.group, tc.side, tc.ids)
-		assertError(t, err, !tc.ok)
+	requireNoError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-out", "sgr-in"}))
+	assertError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-gone"}), true)
+	assertError(t, m.CheckSecurityGroupRuleIDs(ctx, "sg-gone", nil), true)
 
-		for i := range got {
-			assertEqual(t, tc.ids[i], got[i].RuleID)
+	// One bad id keeps every rule, and an id counts only on its own side.
+	for _, ids := range [][]string{{"sgr-in", "sgr-gone"}, {"sgr-out"}} {
+		if _, err := m.RevokeSecurityGroupRulesByID(ctx, id, false, ids); !errors.IsNotFound(err) {
+			t.Errorf("revoke %v: err = %v, want NotFound", ids, err)
 		}
 	}
+
+	requireNoError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-in"}))
+
+	_, err := m.RevokeSecurityGroupRulesByID(ctx, id, false, []string{"sgr-in"})
+	requireNoError(t, err)
+	assertError(t, m.CheckSecurityGroupRuleIDs(ctx, id, []string{"sgr-in"}), true)
 }
 
-func TestMatchingSecurityGroupRule(t *testing.T) {
+func TestSetMatchingRuleDescriptions(t *testing.T) {
 	m, id := groupWithRules(t)
+	ctx := context.Background()
 	want, other := sshRule(""), sshRule("")
-	other.CIDR = "0.0.0.0/0"
+	want.Description, other.CIDR = "ssh", "0.0.0.0/0"
 
-	got, err := m.MatchingSecurityGroupRule(context.Background(), id, driver.EgressRules, &want)
-	requireNoError(t, err)
-	assertEqual(t, "sgr-out", got.RuleID)
+	description := func() string {
+		rules, err := m.DescribeSecurityGroupRules(ctx, []string{"sgr-out"}, nil)
+		requireNoError(t, err)
 
-	if _, err = m.MatchingSecurityGroupRule(context.Background(), id, driver.EgressRules, &other); !errors.IsNotFound(err) {
+		return rules[0].Rule.Description
+	}
+
+	if err := m.SetMatchingRuleDescriptions(ctx, id, true, []driver.SecurityRule{want, other}); !errors.IsNotFound(err) {
 		t.Errorf("unknown rule: err = %v, want NotFound", err)
+	}
+
+	assertEqual(t, "", description())
+	requireNoError(t, m.SetMatchingRuleDescriptions(ctx, id, true, []driver.SecurityRule{want}))
+	assertEqual(t, "ssh", description())
+}
+
+func TestModifyNeedsOneTarget(t *testing.T) {
+	m, id := groupWithRules(t)
+	none := sshRule("")
+	none.CIDR = ""
+
+	if err := m.ModifySecurityGroupRule(context.Background(), id, "sgr-in", none); !errors.IsInvalidArgument(err) {
+		t.Errorf("no target: err = %v, want InvalidArgument", err)
 	}
 }
 

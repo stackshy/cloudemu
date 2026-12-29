@@ -41,14 +41,12 @@ const (
 	attachmentAttached = "attached"
 )
 
-var _ driver.DescribeFilterer = (*Mock)(nil)
+var _ driver.FilteredDescriber = (*Mock)(nil)
 
-// CheckDescribeFilters implements driver.DescribeFilterer. An unknown filter is
-// refused, as on AWS: matching nothing would tell a caller that a resource is
-// gone, and matching everything would hand it resources it did not ask for.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) CheckDescribeFilters(_ context.Context, resource any, filters []driver.DescribeFilter) error {
+// checkDescribeFilters refuses a filter the type of resource does not have, as
+// AWS does: matching nothing would tell a caller that a resource is gone, and
+// matching everything would hand it resources it did not ask for.
+func (m *Mock) checkDescribeFilters(resource any, filters []driver.DescribeFilter) error {
 	for _, f := range filters {
 		if _, known := m.matchDescribeFilter(resource, f); !known {
 			return errInvalidFilter(f.Name)
@@ -58,10 +56,7 @@ func (m *Mock) CheckDescribeFilters(_ context.Context, resource any, filters []d
 	return nil
 }
 
-// MatchDescribeFilters implements driver.DescribeFilterer.
-//
-//cloudemu:nointercept narrows the result of the intercepted call; no AWS operation
-func (m *Mock) MatchDescribeFilters(_ context.Context, resource any, filters []driver.DescribeFilter) bool {
+func (m *Mock) matchDescribeFilters(resource any, filters []driver.DescribeFilter) bool {
 	for _, f := range filters {
 		if matched, _ := m.matchDescribeFilter(resource, f); !matched {
 			return false
@@ -69,6 +64,234 @@ func (m *Mock) MatchDescribeFilters(_ context.Context, resource any, filters []d
 	}
 
 	return true
+}
+
+// keepMatching returns the items that satisfy every filter.
+func keepMatching[T any](m *Mock, items []T, filters []driver.DescribeFilter) []T {
+	out := make([]T, 0, len(items))
+
+	for i := range items {
+		if m.matchDescribeFilters(&items[i], filters) {
+			out = append(out, items[i])
+		}
+	}
+
+	return out
+}
+
+// DescribeVPCsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeVPCsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VPCInfo, error) {
+	items, err := m.DescribeVPCs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.VPCInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeSubnetsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeSubnetsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.SubnetInfo, error) {
+	items, err := m.DescribeSubnets(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.SubnetInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeInternetGatewaysFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeInternetGatewaysFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.InternetGateway, error) {
+	items, err := m.DescribeInternetGateways(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.InternetGateway{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeNATGatewaysFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeNATGatewaysFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.NATGateway, error) {
+	items, err := m.DescribeNATGateways(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.NATGateway{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeNetworkACLsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeNetworkACLsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.NetworkACL, error) {
+	items, err := m.DescribeNetworkACLs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.NetworkACL{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeRouteTablesFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeRouteTablesFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.RouteTable, error) {
+	items, err := m.DescribeRouteTables(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.RouteTable{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribePeeringConnectionsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribePeeringConnectionsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.PeeringConnection, error) {
+	items, err := m.DescribePeeringConnections(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.PeeringConnection{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeAddressesFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeAddressesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ElasticIP, error) {
+	items, err := m.DescribeAddresses(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.ElasticIP{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeDHCPOptionsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeDHCPOptionsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.DHCPOptions, error) {
+	items, err := m.DescribeDHCPOptions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkDescribeFilters(&driver.DHCPOptions{}, filters); err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeNetworkInterfacesFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeNetworkInterfacesFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.NetworkInterface, error) {
+	if err := m.checkDescribeFilters(&driver.NetworkInterface{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeNetworkInterfaces(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeSecurityGroupsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeSecurityGroupsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.SecurityGroupInfo, error) {
+	if err := m.checkDescribeFilters(&driver.SecurityGroupInfo{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeSecurityGroups(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeVPCEndpointsFiltered implements driver.FilteredDescriber. A filter that
+// endpoints do not have matches none, so it isn't refused.
+func (m *Mock) DescribeVPCEndpointsFiltered(
+	ctx context.Context, ids []string, filters []driver.DescribeFilter,
+) ([]driver.VPCEndpoint, error) {
+	items, err := m.DescribeVPCEndpoints(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribePrefixListsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribePrefixListsFiltered(
+	ctx context.Context, region string, ids []string, filters []driver.DescribeFilter,
+) ([]driver.ServicePrefixList, error) {
+	if err := m.checkDescribeFilters(&driver.ServicePrefixList{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribePrefixLists(ctx, region, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
+}
+
+// DescribeVisiblePrefixListsFiltered implements driver.FilteredDescriber.
+func (m *Mock) DescribeVisiblePrefixListsFiltered(
+	ctx context.Context, region string, ids []string, filters []driver.DescribeFilter,
+) ([]driver.PrefixList, error) {
+	if err := m.checkDescribeFilters(&driver.PrefixList{}, filters); err != nil {
+		return nil, err
+	}
+
+	items, err := m.DescribeVisiblePrefixLists(ctx, region, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	return keepMatching(m, items, filters), nil
 }
 
 func errInvalidFilter(name string) error {

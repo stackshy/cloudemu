@@ -218,13 +218,7 @@ func (h *Handler) deleteSecurityGroup(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "GroupId")
 
-	keep, err := h.networkFilter(r, &netdriver.SecurityGroupInfo{})
-	if err != nil {
-		writeSGErr(w, err)
-		return
-	}
-
-	sgs, err := h.vpc.DescribeSecurityGroups(r.Context(), ids)
+	sgs, err := describeNetwork(h, r, ids, h.vpc.DescribeSecurityGroups, netdriver.FilteredDescriber.DescribeSecurityGroupsFiltered)
 	if err != nil {
 		writeSGErr(w, err)
 		return
@@ -233,10 +227,6 @@ func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request)
 	out := make([]securityGroupXML, 0, len(sgs))
 
 	for i := range sgs {
-		if !keep(&sgs[i]) {
-			continue
-		}
-
 		out = append(out, h.toSecurityGroupXML(&sgs[i]))
 	}
 
@@ -252,7 +242,6 @@ func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) authorizeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        h.vpc.AddIngressRule,
 		responseName: "AuthorizeSecurityGroupIngressResponse",
 	})
 }
@@ -289,7 +278,6 @@ func (h *Handler) describeSecurityGroupRules(w http.ResponseWriter, r *http.Requ
 
 func (h *Handler) authorizeSecurityGroupEgress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        h.vpc.AddEgressRule,
 		responseName: "AuthorizeSecurityGroupEgressResponse",
 		egress:       true,
 	})
@@ -312,12 +300,13 @@ func (h *Handler) revokeSecurityGroupEgress(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// ruleFunc is the common signature of AddIngressRule / AddEgressRule /
-// RemoveIngressRule / RemoveEgressRule on the Networking driver.
+// ruleFunc is the common signature of RemoveIngressRule and RemoveEgressRule on
+// the Networking driver.
 type ruleFunc func(ctx context.Context, groupID string, rule netdriver.SecurityRule) error
 
 // ruleApply parameterizes the shared Authorize/Revoke path.
 type ruleApply struct {
+	// apply revokes one rule on a driver that doesn't take them all at once.
 	apply        ruleFunc
 	responseName string
 	// egress marks the egress side of the group.
@@ -325,21 +314,12 @@ type ruleApply struct {
 	revoke bool
 }
 
-func ruleSide(egress bool) netdriver.SecurityGroupRuleSide {
-	if egress {
-		return netdriver.EgressRules
-	}
-
-	return netdriver.IngressRules
-}
-
 func errNoRuleLookup() error {
 	return newInvalidParameterErr("security group rule lookup is not supported")
 }
 
-// applyRules is the shared Authorize/Revoke path. The driver takes one rule
-// at a time; we unroll the IpPermissions.N.IpRanges.M matrix into a flat
-// list and apply each entry.
+// applyRules is the shared Authorize/Revoke path. It unrolls the
+// IpPermissions.N.IpRanges.M matrix into a flat list of rules.
 func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleApply) {
 	groupID := r.Form.Get("GroupId")
 	if groupID == "" {
@@ -347,25 +327,20 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 		return
 	}
 
-	lookup, ok := h.vpc.(netdriver.SecurityGroupRuleLookup)
+	modifier, ok := h.vpc.(netdriver.SecurityGroupRuleModifier)
 	if !ok {
 		writeSGErr(w, errNoRuleLookup())
 		return
 	}
 
 	rules, err := parseIPPermissions(r.Form)
-	ids := awsquery.ListStrings(r.Form, "SecurityGroupRuleId")
-
-	switch {
-	case err != nil:
-	case !spec.revoke:
-		err = lookup.CheckNewSecurityGroupRules(r.Context(), groupID, ruleSide(spec.egress), rules)
-	case len(rules) == 0 && len(ids) > 0:
-		rules, err = lookup.SecurityGroupRulesByID(r.Context(), groupID, ruleSide(spec.egress), ids)
-	}
-
 	if err != nil {
 		writeSGRuleErr(w, err)
+		return
+	}
+
+	if ids := awsquery.ListStrings(r.Form, "SecurityGroupRuleId"); spec.revoke && len(rules) == 0 && len(ids) > 0 {
+		h.revokeRulesByID(w, r, modifier, &spec, groupID, ids)
 		return
 	}
 
@@ -381,11 +356,9 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 
 	applyRuleTagSpecs(r.Form, rules)
 
-	for i := range rules {
-		if err := spec.apply(r.Context(), groupID, rules[i]); err != nil {
-			writeSGErr(w, err)
-			return
-		}
+	if err := modifier.AuthorizeSecurityGroupRules(r.Context(), groupID, spec.egress, rules); err != nil {
+		writeSGErr(w, err)
+		return
 	}
 
 	h.writeAuthorizeSGResponse(w, spec.responseName, groupID, spec.egress, rules)
@@ -849,7 +822,7 @@ func (h *Handler) modifySecurityGroupRules(w http.ResponseWriter, r *http.Reques
 		ids = append(ids, updates[i].ruleID)
 	}
 
-	if _, err := mutator.SecurityGroupRulesByID(r.Context(), groupID, netdriver.AnyRules, ids); err != nil {
+	if err := mutator.CheckSecurityGroupRuleIDs(r.Context(), groupID, ids); err != nil {
 		writeSGRuleErr(w, err)
 		return
 	}
@@ -959,7 +932,7 @@ func (h *Handler) updateSecurityGroupRuleDescriptions(w http.ResponseWriter, r *
 	}
 
 	if len(perms) > 0 {
-		if err := applyPermissionDescriptions(r.Context(), mutator, groupID, egress, perms); err != nil {
+		if err := mutator.SetMatchingRuleDescriptions(r.Context(), groupID, egress, perms); err != nil {
 			writeSGRuleErr(w, err)
 			return
 		}
@@ -971,30 +944,6 @@ func (h *Handler) updateSecurityGroupRuleDescriptions(w http.ResponseWriter, r *
 	}
 
 	writeSimpleSGResponse(w, name)
-}
-
-// applyPermissionDescriptions resolves each parsed IpPermission to the matching
-// rule id in the selected direction and sets that rule's description, matching
-// how real EC2 accepts the classic (pre-sgr-id) description-update form.
-func applyPermissionDescriptions(
-	ctx context.Context,
-	mutator netdriver.SecurityGroupRuleModifier,
-	groupID string,
-	egress bool,
-	perms []netdriver.SecurityRule,
-) error {
-	for i := range perms {
-		rule, err := mutator.MatchingSecurityGroupRule(ctx, groupID, ruleSide(egress), &perms[i])
-		if err != nil {
-			return err
-		}
-
-		if err := mutator.SetSecurityGroupRuleDescription(ctx, groupID, rule.RuleID, egress, perms[i].Description); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // ruleDescription is one parsed SecurityGroupRuleDescription.N entry.

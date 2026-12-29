@@ -10,7 +10,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -83,25 +82,17 @@ type deleteNetworkInterfaceResponseXML struct {
 func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkInterfaceId")
 
-	keep, err := h.networkFilter(r, &netdriver.NetworkInterface{})
-	if err != nil {
-		writeENIErr(w, err)
-		return
-	}
-
 	store, ok := h.networkInterfaces()
 	if !ok {
 		writeUnsupportedENI(w)
 		return
 	}
 
-	enis, err := store.DescribeNetworkInterfaces(r.Context(), ids)
+	enis, err := describeNetwork(h, r, ids, store.DescribeNetworkInterfaces, netdriver.FilteredDescriber.DescribeNetworkInterfacesFiltered)
 	if err != nil {
 		writeENIErr(w, err)
 		return
 	}
-
-	enis = slices.DeleteFunc(enis, func(e netdriver.NetworkInterface) bool { return !keep(&e) })
 
 	var groups []string
 	for i := range enis {
@@ -181,15 +172,18 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// checkInstanceExists refuses an unknown instance. Without a provider that
-// models instances every id is taken.
+// checkInstanceExists refuses an unknown instance. The networking provider does
+// not model instances and takes any id.
 func (h *Handler) checkInstanceExists(ctx context.Context, instanceID string) error {
-	c, ok := h.compute.(computedriver.InstanceChecker)
-	if !ok {
+	if h.compute == nil {
 		return nil
 	}
 
-	return c.CheckInstanceExists(ctx, instanceID)
+	if insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
+		return cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found")
+	}
+
+	return nil
 }
 
 // writeENIAttachErr maps an already-attached interface to InvalidNetworkInterface.InUse

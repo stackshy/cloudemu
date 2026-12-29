@@ -388,6 +388,21 @@ func (a *API) DescribeImages(ctx context.Context, ids []string) ([]driver.ImageI
 		func(ctx context.Context) ([]driver.ImageInfo, error) { return a.Mock.DescribeImages(ctx, ids) })
 }
 
+func (a *API) DescribeImagesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ImageInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeImagesFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeImagesFiltered", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.ImageInfo, error) {
+			return a.Mock.DescribeImagesFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeInstanceTypes(ctx context.Context, names []string) ([]driver.InstanceTypeSpec, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -536,6 +551,21 @@ func (a *API) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.Sna
 		func(ctx context.Context) ([]driver.SnapshotInfo, error) { return a.Mock.DescribeSnapshots(ctx, ids) })
 }
 
+func (a *API) DescribeSnapshotsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.SnapshotInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeSnapshotsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeSnapshotsFiltered", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.SnapshotInfo, error) {
+			return a.Mock.DescribeSnapshotsFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeSpotRequests(ctx context.Context, requestIDs []string) ([]driver.SpotInstanceRequest, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -562,6 +592,21 @@ func (a *API) DescribeVolumes(ctx context.Context, ids []string) ([]driver.Volum
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumes", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.VolumeInfo, error) { return a.Mock.DescribeVolumes(ctx, ids) })
+}
+
+func (a *API) DescribeVolumesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VolumeInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVolumesFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumesFiltered", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.VolumeInfo, error) {
+			return a.Mock.DescribeVolumesFiltered(ctx, ids, filters)
+		})
 }
 
 func (a *API) DetachVolume(ctx context.Context, volumeID string, instanceID string, device string) error {

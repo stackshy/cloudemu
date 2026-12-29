@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 
@@ -39,13 +40,17 @@ func (h *Handler) routeServicePrefixLists(w http.ResponseWriter, r *http.Request
 // prefix lists for the caller's region. Terraform's aws_vpc_endpoint read
 // looks one up by prefix-list-name to fill prefix_list_id and cidr_blocks.
 func (h *Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Request, p netdriver.ServicePrefixLists) {
-	keep, err := h.networkFilter(r, &netdriver.ServicePrefixList{})
-	if err != nil {
-		writePrefixListErr(w, err)
-		return
-	}
+	region := regionFromRequest(r)
 
-	lists, err := p.DescribePrefixLists(r.Context(), regionFromRequest(r), awsquery.ListStrings(r.Form, "PrefixListId"))
+	lists, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "PrefixListId"),
+		func(ctx context.Context, ids []string) ([]netdriver.ServicePrefixList, error) {
+			return p.DescribePrefixLists(ctx, region, ids)
+		},
+		func(
+			f netdriver.FilteredDescriber, ctx context.Context, ids []string, filters []netdriver.DescribeFilter,
+		) ([]netdriver.ServicePrefixList, error) {
+			return f.DescribePrefixListsFiltered(ctx, region, ids, filters)
+		})
 	if err != nil {
 		writePrefixListErr(w, err)
 		return
@@ -54,11 +59,9 @@ func (h *Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Requ
 	out := make([]servicePrefixListXML, 0, len(lists))
 
 	for i := range lists {
-		if keep(&lists[i]) {
-			out = append(out, servicePrefixListXML{
-				PrefixListID: lists[i].ID, PrefixListName: lists[i].Name, Cidrs: lists[i].CIDRs,
-			})
-		}
+		out = append(out, servicePrefixListXML{
+			PrefixListID: lists[i].ID, PrefixListName: lists[i].Name, Cidrs: lists[i].CIDRs,
+		})
 	}
 
 	page, next := pageNetworkingXML(out, r, func(x servicePrefixListXML) string { return x.PrefixListID })

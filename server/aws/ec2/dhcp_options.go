@@ -82,19 +82,14 @@ func (*Handler) deleteDHCPOptions(w http.ResponseWriter, r *http.Request, d netd
 }
 
 func (h *Handler) describeDHCPOptions(w http.ResponseWriter, r *http.Request, d netdriver.DHCPOptionSets) {
-	items, err := d.DescribeDHCPOptions(r.Context(), awsquery.ListStrings(r.Form, "DhcpOptionsId"))
+	items, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "DhcpOptionsId"),
+		d.DescribeDHCPOptions, netdriver.FilteredDescriber.DescribeDHCPOptionsFiltered)
 	if err != nil {
 		writeDHCPErr(w, err)
 		return
 	}
 
-	keep, err := h.networkFilter(r, &netdriver.DHCPOptions{})
-	if err != nil {
-		writeDHCPErr(w, err)
-		return
-	}
-
-	out := filterXML(items, keep, h.toDHCPOptionsXML)
+	out := mapXML(items, h.toDHCPOptionsXML)
 
 	page, next := pageNetworkingXML(out, r, func(d dhcpOptionsXML) string { return d.DhcpOptionsID })
 

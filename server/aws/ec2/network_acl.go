@@ -121,19 +121,13 @@ func (h *Handler) deleteNetworkACL(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeNetworkACLs(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkAclId")
 
-	acls, err := h.vpc.DescribeNetworkACLs(r.Context(), ids)
+	acls, err := describeNetwork(h, r, ids, h.vpc.DescribeNetworkACLs, netdriver.FilteredDescriber.DescribeNetworkACLsFiltered)
 	if err != nil {
 		writeNetworkACLErr(w, err)
 		return
 	}
 
-	keep, err := h.networkFilter(r, &netdriver.NetworkACL{})
-	if err != nil {
-		writeNetworkACLErr(w, err)
-		return
-	}
-
-	out := filterXML(acls, keep, h.toNetworkACLXML)
+	out := mapXML(acls, h.toNetworkACLXML)
 	page, next := pageNetworkingXML(out, r, func(a networkACLXML) string { return a.NetworkACLID })
 
 	awsquery.WriteXMLResponse(w, describeNetworkACLsResponseXML{

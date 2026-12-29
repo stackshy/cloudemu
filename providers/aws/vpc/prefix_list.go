@@ -93,6 +93,28 @@ func cloneEntries(in []driver.PrefixListEntry) []driver.PrefixListEntry {
 func (m *Mock) ModifyManagedPrefixList(
 	_ context.Context, id string, addEntries []driver.PrefixListEntry, removeCIDRs []string,
 ) (*driver.PrefixList, error) {
+	out, err := m.modifyPrefixList(id, nil, addEntries, removeCIDRs)
+	if errors.IsNotFound(err) {
+		return nil, errors.Newf(errors.NotFound, "prefix list %q not found", id)
+	}
+
+	return out, err
+}
+
+var _ driver.PrefixListVersions = (*Mock)(nil)
+
+// ModifyPrefixListVersion implements driver.PrefixListVersions.
+func (m *Mock) ModifyPrefixListVersion(
+	_ context.Context, id string, version int, addEntries []driver.PrefixListEntry, removeCIDRs []string,
+) (*driver.PrefixList, error) {
+	return m.modifyPrefixList(id, &version, addEntries, removeCIDRs)
+}
+
+// modifyPrefixList changes a list. A version that is not nil must be the one the
+// list has.
+func (m *Mock) modifyPrefixList(
+	id string, version *int, addEntries []driver.PrefixListEntry, removeCIDRs []string,
+) (*driver.PrefixList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -105,6 +127,11 @@ func (m *Mock) ModifyManagedPrefixList(
 
 	found, err := m.prefixLists.Mutate(id, func(p **driver.PrefixList) error {
 		pl := *p
+		if version != nil && pl.Version != *version {
+			return errors.Newf(errors.FailedPrecondition,
+				"prefix list %q has version %d, not the requested %d", id, pl.Version, *version)
+		}
+
 		kept := pl.Entries[:0:0]
 
 		for _, e := range pl.Entries {
@@ -126,7 +153,7 @@ func (m *Mock) ModifyManagedPrefixList(
 		return nil
 	})
 	if !found {
-		return nil, errors.Newf(errors.NotFound, "prefix list %q not found", id)
+		return nil, errors.Newf(errors.NotFound, "managed prefix list %q not found", id)
 	}
 
 	if err != nil {
@@ -134,28 +161,6 @@ func (m *Mock) ModifyManagedPrefixList(
 	}
 
 	return &out, nil
-}
-
-var _ driver.PrefixListReader = (*Mock)(nil)
-
-// CheckPrefixListVersion implements driver.PrefixListReader.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (m *Mock) CheckPrefixListVersion(_ context.Context, id string, version int) error {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	pl, ok := m.prefixLists.Get(id)
-	if !ok {
-		return errors.Newf(errors.NotFound, "managed prefix list %q not found", id)
-	}
-
-	if pl.Version != version {
-		return errors.Newf(errors.FailedPrecondition,
-			"prefix list %q has version %d, not the requested %d", id, pl.Version, version)
-	}
-
-	return nil
 }
 
 func clonePrefixList(x *driver.PrefixList) driver.PrefixList { return *x.Clone() }

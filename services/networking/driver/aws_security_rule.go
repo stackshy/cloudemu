@@ -36,9 +36,19 @@ func ValidateAWSSecurityRule(rule *SecurityRule) error {
 // SecurityGroupRuleModifier is an OPTIONAL capability, discovered by type
 // assertion: AWS names a rule by its "sgr-" id.
 type SecurityGroupRuleModifier interface {
-	SecurityGroupRuleLookup
+	// AuthorizeSecurityGroupRules adds rules to one side of a group, all of them or
+	// none. A rule the side has already is InvalidPermission.Duplicate.
+	AuthorizeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []SecurityRule) error
+	// CheckSecurityGroupRuleIDs refuses an id that no rule of the group has. A
+	// request checks all its ids before ModifySecurityGroupRule changes one.
+	CheckSecurityGroupRuleIDs(ctx context.Context, groupID string, ids []string) error
 	ModifySecurityGroupRule(ctx context.Context, groupID, ruleID string, updated SecurityRule) error
 	SetSecurityGroupRuleDescription(ctx context.Context, groupID, ruleID string, egress bool, description string) error
+	// SetMatchingRuleDescriptions gives each stored rule with the protocol, ports
+	// and target of one of rules its description. All rules must exist.
+	SetMatchingRuleDescriptions(ctx context.Context, groupID string, egress bool, rules []SecurityRule) error
+	// RevokeSecurityGroupRulesByID is SecurityGroupRuleRevoker for rules by id.
+	RevokeSecurityGroupRulesByID(ctx context.Context, groupID string, egress bool, ids []string) (unknown []SecurityRule, err error)
 }
 
 // ValidateAWSSecurityRuleUpdate checks a rule of ModifySecurityGroupRules, which
@@ -58,28 +68,4 @@ func ValidateAWSSecurityRuleUpdate(rule *SecurityRule) error {
 	}
 
 	return ValidateAWSSecurityRule(rule)
-}
-
-// SecurityGroupRuleSide selects the rules of a security group.
-type SecurityGroupRuleSide int
-
-// The sides of a security group.
-const (
-	AnyRules SecurityGroupRuleSide = iota
-	IngressRules
-	EgressRules
-)
-
-// SecurityGroupRuleLookup is an OPTIONAL capability, discovered by type
-// assertion: it checks the rules a request names against those AWS EC2 holds.
-type SecurityGroupRuleLookup interface {
-	// CheckNewSecurityGroupRules checks rules to add to one side of a group: each
-	// on its own, and that the side does not have it yet.
-	CheckNewSecurityGroupRules(ctx context.Context, groupID string, side SecurityGroupRuleSide, rules []SecurityRule) error
-	// SecurityGroupRulesByID returns the rules with the ids, in their order. An
-	// unknown id is NotFound.
-	SecurityGroupRulesByID(ctx context.Context, groupID string, side SecurityGroupRuleSide, ids []string) ([]SecurityRule, error)
-	// MatchingSecurityGroupRule returns the stored rule with the protocol, ports
-	// and target of rule, or NotFound.
-	MatchingSecurityGroupRule(ctx context.Context, groupID string, side SecurityGroupRuleSide, rule *SecurityRule) (*SecurityRule, error)
 }

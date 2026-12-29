@@ -11,21 +11,7 @@ import (
 var (
 	_ driver.LaunchChecker          = (*Mock)(nil)
 	_ driver.LaunchTemplateResolver = (*Mock)(nil)
-	_ driver.InstanceChecker        = (*Mock)(nil)
 )
-
-// CheckLaunchSource implements driver.LaunchChecker.
-//
-//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
-func (*Mock) CheckLaunchSource(_ context.Context, src *driver.LaunchSource) error {
-	if *src == (driver.LaunchSource{}) {
-		return cerrors.NewReason(cerrors.InvalidArgument, "ValidationError",
-			"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
-				"InstanceId or MixedInstancesPolicy parameter.")
-	}
-
-	return nil
-}
 
 // LaunchTemplateInstanceConfig implements driver.LaunchTemplateResolver. The
 // config names the template and the version it came from.

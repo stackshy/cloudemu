@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,35 +10,39 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// keepResource reports whether a resource, given by its pointer, satisfies the
-// filters of the request.
-type keepResource func(resource any) bool
-
-// networkFilter reads the filters of a Describe call for resources of the type of
-// sample. The networking provider knows which ones that type has.
-func (h *Handler) networkFilter(r *http.Request, sample any) (keepResource, error) {
-	filters, f, err := h.networkFilters(r)
-	if err != nil || len(filters) == 0 {
-		return keepAll, err
-	}
-
-	err = f.CheckDescribeFilters(r.Context(), sample, filters)
-	if err != nil {
-		return nil, err
-	}
-
-	return func(resource any) bool { return f.MatchDescribeFilters(r.Context(), resource, filters) }, nil
+// describeNetwork answers a Describe call of the networking provider: with
+// filtered when the request has filters, else with plain.
+func describeNetwork[T any](
+	h *Handler, r *http.Request, ids []string,
+	plain func(context.Context, []string) ([]T, error),
+	filtered func(netdriver.FilteredDescriber, context.Context, []string, []netdriver.DescribeFilter) ([]T, error),
+) ([]T, error) {
+	return describeWith(r, ids, h.vpc, toNetworkFilters(awsquery.Filters(r.Form)), plain, filtered)
 }
 
-func (h *Handler) networkFilters(r *http.Request) ([]netdriver.DescribeFilter, netdriver.DescribeFilterer, error) {
-	filters := toNetworkFilters(awsquery.Filters(r.Form))
+// describeCompute is describeNetwork for the compute provider.
+func describeCompute[T any](
+	h *Handler, r *http.Request, ids []string,
+	plain func(context.Context, []string) ([]T, error),
+	filtered func(computedriver.FilteredDescriber, context.Context, []string, []computedriver.DescribeFilter) ([]T, error),
+) ([]T, error) {
+	return describeWith(r, ids, h.compute, toDriverFilters(awsquery.Filters(r.Form)), plain, filtered)
+}
 
-	f, ok := h.vpc.(netdriver.DescribeFilterer)
-	if !ok && len(filters) > 0 {
-		return nil, nil, errNoFilters()
+func describeWith[T, D, F any](
+	r *http.Request, ids []string, provider any, filters []F,
+	plain func(context.Context, []string) ([]T, error), filtered func(D, context.Context, []string, []F) ([]T, error),
+) ([]T, error) {
+	if len(filters) == 0 {
+		return plain(r.Context(), ids)
 	}
 
-	return filters, f, nil
+	d, ok := provider.(D)
+	if !ok {
+		return nil, errNoFilters()
+	}
+
+	return filtered(d, r.Context(), ids, filters)
 }
 
 func toNetworkFilters(in []awsquery.Filter) []netdriver.DescribeFilter {
@@ -49,39 +54,15 @@ func toNetworkFilters(in []awsquery.Filter) []netdriver.DescribeFilter {
 	return out
 }
 
-// computeFilter is networkFilter for the resources of the compute provider.
-func (h *Handler) computeFilter(r *http.Request, sample any) (keepResource, error) {
-	filters := toDriverFilters(awsquery.Filters(r.Form))
-	if len(filters) == 0 {
-		return keepAll, nil
-	}
-
-	f, ok := h.compute.(computedriver.DescribeFilterer)
-	if !ok {
-		return nil, errNoFilters()
-	}
-
-	if err := f.CheckDescribeFilters(r.Context(), sample, filters); err != nil {
-		return nil, err
-	}
-
-	return func(resource any) bool { return f.MatchDescribeFilters(r.Context(), resource, filters) }, nil
-}
-
-func keepAll(any) bool { return true }
-
 func errNoFilters() error {
 	return cerrors.New(cerrors.Unimplemented, "this driver does not model filters")
 }
 
-// filterXML renders the resources that satisfy the filters.
-func filterXML[T, X any](items []T, keep keepResource, toXML func(*T) X) []X {
+// mapXML renders the items of a Describe call.
+func mapXML[T, X any](items []T, toXML func(*T) X) []X {
 	out := make([]X, 0, len(items))
-
 	for i := range items {
-		if keep(&items[i]) {
-			out = append(out, toXML(&items[i]))
-		}
+		out = append(out, toXML(&items[i]))
 	}
 
 	return out

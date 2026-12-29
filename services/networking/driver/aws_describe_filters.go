@@ -9,15 +9,26 @@ type DescribeFilter struct {
 	Values []string
 }
 
-// DescribeFilterer is an OPTIONAL capability, discovered by type assertion: AWS
-// EC2 defines per resource type which filters its Describe call takes and what
-// they match. A resource is a pointer to one of the types of this package, such
-// as *VPCInfo or *RouteTable.
-type DescribeFilterer interface {
-	// CheckDescribeFilters refuses a filter the type of resource does not have.
-	CheckDescribeFilters(ctx context.Context, resource any, filters []DescribeFilter) error
-	// MatchDescribeFilters reports whether resource satisfies every filter.
-	MatchDescribeFilters(ctx context.Context, resource any, filters []DescribeFilter) bool
+// FilteredDescriber is an OPTIONAL capability, discovered by type assertion: the
+// Describe calls of AWS EC2 with filters. Each resource type has its own filters,
+// and another one is InvalidArgument. Only VPC endpoints take any filter: one
+// they do not have matches none of them.
+type FilteredDescriber interface {
+	DescribeVPCsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]VPCInfo, error)
+	DescribeSubnetsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]SubnetInfo, error)
+	DescribeInternetGatewaysFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]InternetGateway, error)
+	DescribeNATGatewaysFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]NATGateway, error)
+	DescribeNetworkACLsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]NetworkACL, error)
+	DescribeRouteTablesFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]RouteTable, error)
+	DescribePeeringConnectionsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]PeeringConnection, error)
+	DescribeAddressesFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]ElasticIP, error)
+	DescribeDHCPOptionsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]DHCPOptions, error)
+	DescribeNetworkInterfacesFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]NetworkInterface, error)
+	DescribeSecurityGroupsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]SecurityGroupInfo, error)
+	DescribeVPCEndpointsFiltered(ctx context.Context, ids []string, filters []DescribeFilter) ([]VPCEndpoint, error)
+	DescribePrefixListsFiltered(ctx context.Context, region string, ids []string, filters []DescribeFilter) ([]ServicePrefixList, error)
+	// DescribeVisiblePrefixListsFiltered narrows PrefixListVersions.DescribeVisiblePrefixLists.
+	DescribeVisiblePrefixListsFiltered(ctx context.Context, region string, ids []string, filters []DescribeFilter) ([]PrefixList, error)
 }
 
 // SecurityGroupRuleInfo is one rule with the group and the side it is in.

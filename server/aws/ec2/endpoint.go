@@ -88,26 +88,14 @@ func (h *Handler) deleteVPCEndpoints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeVPCEndpoints(w http.ResponseWriter, r *http.Request) {
-	items, err := h.vpc.DescribeVPCEndpoints(r.Context(), awsquery.ListStrings(r.Form, "VpcEndpointId"))
+	items, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "VpcEndpointId"),
+		h.vpc.DescribeVPCEndpoints, netdriver.FilteredDescriber.DescribeVPCEndpointsFiltered)
 	if err != nil {
 		writeVPCEndpointErr(w, err)
 		return
 	}
 
-	// A filter that endpoints do not have matches none, so it isn't checked.
-	filters, f, err := h.networkFilters(r)
-	if err != nil {
-		writeVPCEndpointErr(w, err)
-		return
-	}
-
-	out := make([]vpcEndpointXML, 0, len(items))
-
-	for i := range items {
-		if len(filters) == 0 || f.MatchDescribeFilters(r.Context(), &items[i], filters) {
-			out = append(out, h.toVPCEndpointXML(r.Context(), &items[i]))
-		}
-	}
+	out := mapXML(items, func(e *netdriver.VPCEndpoint) vpcEndpointXML { return h.toVPCEndpointXML(r.Context(), e) })
 
 	page, next := pageNetworkingXML(out, r, func(e vpcEndpointXML) string { return e.VpcEndpointID })
 

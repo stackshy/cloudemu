@@ -140,13 +140,8 @@ func (h *Handler) deleteVpcPeeringConnection(w http.ResponseWriter, r *http.Requ
 func (h *Handler) describeVpcPeeringConnections(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "VpcPeeringConnectionId")
 
-	peerings, err := h.vpc.DescribePeeringConnections(r.Context(), ids)
-	if err != nil {
-		writePeeringErr(w, err)
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.PeeringConnection{})
+	peerings, err := describeNetwork(h, r, ids,
+		h.vpc.DescribePeeringConnections, netdriver.FilteredDescriber.DescribePeeringConnectionsFiltered)
 	if err != nil {
 		writePeeringErr(w, err)
 		return
@@ -155,10 +150,6 @@ func (h *Handler) describeVpcPeeringConnections(w http.ResponseWriter, r *http.R
 	out := make([]peeringConnectionXML, 0, len(peerings))
 
 	for i := range peerings {
-		if !keep(&peerings[i]) {
-			continue
-		}
-
 		out = append(out, h.enrichedPeeringXML(r, &peerings[i]))
 	}
 

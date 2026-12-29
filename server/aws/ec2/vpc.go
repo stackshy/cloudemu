@@ -116,20 +116,14 @@ func (h *Handler) deleteVpc(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeVpcs(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "VpcId")
 
-	vpcs, err := h.vpc.DescribeVPCs(r.Context(), ids)
-	if err != nil {
-		writeVPCErr(w, err)
-		return
-	}
-
-	keep, err := h.networkFilter(r, &netdriver.VPCInfo{})
+	vpcs, err := describeNetwork(h, r, ids, h.vpc.DescribeVPCs, netdriver.FilteredDescriber.DescribeVPCsFiltered)
 	if err != nil {
 		writeVPCErr(w, err)
 		return
 	}
 
 	page, next := pageNetworkingXML(
-		filterXML(vpcs, keep, h.toVpcXML), r,
+		mapXML(vpcs, h.toVpcXML), r,
 		func(v vpcXML) string { return v.VpcID })
 
 	awsquery.WriteXMLResponse(w, describeVpcsResponseXML{

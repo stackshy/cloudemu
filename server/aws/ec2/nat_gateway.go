@@ -88,19 +88,13 @@ func (h *Handler) deleteNatGateway(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeNatGateways(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NatGatewayId")
 
-	nats, err := h.vpc.DescribeNATGateways(r.Context(), ids)
+	nats, err := describeNetwork(h, r, ids, h.vpc.DescribeNATGateways, netdriver.FilteredDescriber.DescribeNATGatewaysFiltered)
 	if err != nil {
 		writeNatErr(w, err)
 		return
 	}
 
-	keep, err := h.networkFilter(r, &netdriver.NATGateway{})
-	if err != nil {
-		writeNatErr(w, err)
-		return
-	}
-
-	out := filterXML(nats, keep, toNatGatewayXML)
+	out := mapXML(nats, toNatGatewayXML)
 	page, next := pageNetworkingXML(out, r, func(n natGatewayXML) string { return n.NatGatewayID })
 
 	awsquery.WriteXMLResponse(w, describeNatGatewaysResponseXML{
