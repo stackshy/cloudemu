@@ -36,6 +36,7 @@ const (
 	collDeployments     = "deployments"
 	collProjects        = "projects"
 	collRaiPolicies     = "raiPolicies"
+	collRaiBlocklists   = "raiBlocklists"
 	collCommitmentPlans = "commitmentPlans"
 	collPEC             = "privateEndpointConnections"
 )
@@ -79,6 +80,12 @@ func (h *CognitiveServicesHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+
+		return
+	}
+
+	if rp.SubResource == collRaiBlocklists {
+		h.serveRaiBlocklists(w, r, &rp)
 
 		return
 	}

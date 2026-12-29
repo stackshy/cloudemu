@@ -211,6 +211,20 @@ type CognitiveServices interface {
 	DeleteRaiPolicy(ctx context.Context, resourceGroup, account, name string) error
 	ListRaiPolicies(ctx context.Context, resourceGroup, account string) ([]RaiPolicy, error)
 
+	// RAI blocklists and items (accounts/raiBlocklists).
+	CreateRaiBlocklist(ctx context.Context, cfg RaiBlocklistConfig) (*RaiBlocklist, error)
+	GetRaiBlocklist(ctx context.Context, resourceGroup, account, name string) (*RaiBlocklist, error)
+	DeleteRaiBlocklist(ctx context.Context, resourceGroup, account, name string) error
+	ListRaiBlocklists(ctx context.Context, resourceGroup, account string) ([]RaiBlocklist, error)
+	CreateRaiBlocklistItem(ctx context.Context, cfg RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
+	GetRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) (*RaiBlocklistItem, error)
+	DeleteRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) error
+	ListRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string) ([]RaiBlocklistItem, error)
+	BatchAddRaiBlocklistItems(
+		ctx context.Context, resourceGroup, account, blocklist string, items []RaiBlocklistItemConfig,
+	) (*RaiBlocklist, error)
+	BatchDeleteRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string, names []string) error
+
 	// Commitment plans (accounts/commitmentPlans).
 	CreateCommitmentPlan(ctx context.Context, cfg CommitmentPlanConfig) (*CommitmentPlan, error)
 	GetCommitmentPlan(ctx context.Context, resourceGroup, account, name string) (*CommitmentPlan, error)

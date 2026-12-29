@@ -2173,6 +2173,12 @@
     "interface": "AzureAI",
     "operations": [
       {
+        "name": "BatchAddRaiBlocklistItems"
+      },
+      {
+        "name": "BatchDeleteRaiBlocklistItems"
+      },
+      {
         "name": "CancelJob"
       },
       {
@@ -2241,6 +2247,13 @@
         "doc": "Projects (accounts/projects)."
       },
       {
+        "name": "CreateRaiBlocklist",
+        "doc": "RAI blocklists and items (accounts/raiBlocklists)."
+      },
+      {
+        "name": "CreateRaiBlocklistItem"
+      },
+      {
         "name": "CreateRaiPolicy",
         "doc": "RAI policies (accounts/raiPolicies)."
       },
@@ -2295,6 +2308,12 @@
       },
       {
         "name": "DeleteProject"
+      },
+      {
+        "name": "DeleteRaiBlocklist"
+      },
+      {
+        "name": "DeleteRaiBlocklistItem"
       },
       {
         "name": "DeleteRaiPolicy"
@@ -2352,6 +2371,12 @@
       },
       {
         "name": "GetProject"
+      },
+      {
+        "name": "GetRaiBlocklist"
+      },
+      {
+        "name": "GetRaiBlocklistItem"
       },
       {
         "name": "GetRaiPolicy"
@@ -2435,6 +2460,12 @@
         "name": "ListProjects"
       },
       {
+        "name": "ListRaiBlocklistItems"
+      },
+      {
+        "name": "ListRaiBlocklists"
+      },
+      {
         "name": "ListRaiPolicies"
       },
       {
@@ -2473,6 +2504,12 @@
         "doc": "CognitiveServices is the Microsoft.CognitiveServices control-plane surface.",
         "operations": [
           {
+            "name": "BatchAddRaiBlocklistItems"
+          },
+          {
+            "name": "BatchDeleteRaiBlocklistItems"
+          },
+          {
             "name": "CreateAccount",
             "doc": "Accounts."
           },
@@ -2487,6 +2524,13 @@
           {
             "name": "CreateProject",
             "doc": "Projects (accounts/projects)."
+          },
+          {
+            "name": "CreateRaiBlocklist",
+            "doc": "RAI blocklists and items (accounts/raiBlocklists)."
+          },
+          {
+            "name": "CreateRaiBlocklistItem"
           },
           {
             "name": "CreateRaiPolicy",
@@ -2508,6 +2552,12 @@
             "name": "DeleteProject"
           },
           {
+            "name": "DeleteRaiBlocklist"
+          },
+          {
+            "name": "DeleteRaiBlocklistItem"
+          },
+          {
             "name": "DeleteRaiPolicy"
           },
           {
@@ -2524,6 +2574,12 @@
           },
           {
             "name": "GetProject"
+          },
+          {
+            "name": "GetRaiBlocklist"
+          },
+          {
+            "name": "GetRaiBlocklistItem"
           },
           {
             "name": "GetRaiPolicy"
@@ -2557,6 +2613,12 @@
           },
           {
             "name": "ListProjects"
+          },
+          {
+            "name": "ListRaiBlocklistItems"
+          },
+          {
+            "name": "ListRaiBlocklists"
           },
           {
             "name": "ListRaiPolicies"
