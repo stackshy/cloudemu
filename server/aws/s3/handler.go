@@ -1678,16 +1678,6 @@ func copySourceRange(header string, total int64) (start, end int64, ok bool) {
 	return start, end, true
 }
 
-// multipartTagger is the AWS-specific capability to carry the create-time
-// x-amz-tagging tag set on a multipart upload (applied to the object on
-// completion). Type-asserted like bucketNotifier; drivers without it ignore
-// create-time multipart tags.
-type multipartTagger interface {
-	CreateMultipartUploadWithTagging(
-		ctx context.Context, bucket, key, contentType string, tags map[string]string,
-	) (*driver.MultipartUpload, error)
-}
-
 func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	contentType := r.Header.Get("Content-Type")
 
@@ -1715,7 +1705,7 @@ func (h *Handler) beginMultipartUpload(r *http.Request, bucket, key, contentType
 	}
 
 	if len(tags) > 0 {
-		if tagger, ok := h.bucket.(multipartTagger); ok {
+		if tagger, ok := h.bucket.(driver.MultipartTagger); ok {
 			return tagger.CreateMultipartUploadWithTagging(r.Context(), bucket, key, contentType, tags)
 		}
 	}

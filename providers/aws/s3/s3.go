@@ -38,13 +38,15 @@ const (
 )
 
 var (
-	_ driver.Bucket            = (*Mock)(nil)
-	_ driver.VersionedBucket   = (*Mock)(nil)
-	_ driver.RawBucketConfig   = (*Mock)(nil)
-	_ driver.ObjectCopier      = (*Mock)(nil)
-	_ driver.RegionalBucket    = (*Mock)(nil)
-	_ driver.SystemPropsBucket = (*Mock)(nil)
-	_ driver.ObjectLockBucket  = (*Mock)(nil)
+	_ driver.Bucket              = (*Mock)(nil)
+	_ driver.VersionedBucket     = (*Mock)(nil)
+	_ driver.RawBucketConfig     = (*Mock)(nil)
+	_ driver.ObjectCopier        = (*Mock)(nil)
+	_ driver.RegionalBucket      = (*Mock)(nil)
+	_ driver.SystemPropsBucket   = (*Mock)(nil)
+	_ driver.ObjectLockBucket    = (*Mock)(nil)
+	_ driver.MultipartTagger     = (*Mock)(nil)
+	_ driver.BucketNotifications = (*Mock)(nil)
 )
 
 // objectLock is the S3 Object Lock state carried by a single object version: a
