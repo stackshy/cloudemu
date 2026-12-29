@@ -14,7 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-func TestCheckManifest(t *testing.T) {
+func TestPutImageChecksRegistryPush(t *testing.T) {
 	const ociManifest = "application/vnd.oci.image.manifest.v1+json"
 
 	m, _ := newTestMock()
@@ -30,15 +30,16 @@ func TestCheckManifest(t *testing.T) {
 	image := func(schema int, layers string) string {
 		return fmt.Sprintf(`{"schemaVersion":%d,"config":{"digest":%q,"size":5},"layers":[%s]}`, schema, config, layers)
 	}
-	check := func(repository, contentType, body string) (*driver.ImageManifest, error) {
-		return m.CheckManifest(ctx, &driver.ManifestPush{Repository: repository, Tag: "v1", ContentType: contentType, Body: []byte(body)})
+	check := func(repository, contentType, body string) (*driver.ImageDetail, error) {
+		return m.PutImage(ctx, &driver.ImageManifest{
+			Repository: repository, Tag: "v1", MediaType: contentType, Manifest: body, RegistryPush: true,
+		})
 	}
 
 	img, err := check("app", ociManifest, image(2, fmt.Sprintf(`{"digest":%q,"size":7},{"digest":%q,"size":1,"urls":["u"]}`, config, absent)))
 	require.NoError(t, err)
 	assert.Equal(t, ociManifest, img.MediaType)
 	assert.EqualValues(t, 8, img.SizeBytes)
-	assert.Len(t, img.Layers, 2)
 
 	img, err = check("app", "application/json", image(2, ""))
 	require.NoError(t, err)

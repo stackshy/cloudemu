@@ -147,15 +147,10 @@ func (d *DataPlane) putManifest(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	img, err := d.reg.CheckManifest(r.Context(), &crdriver.ManifestPush{
-		Repository: rt.name, Tag: tag, Digest: digest, ContentType: r.Header.Get(headerContentType), Body: body,
+	_, err = d.reg.PutImage(r.Context(), &crdriver.ImageManifest{
+		Repository: rt.name, Tag: tag, Digest: digest, MediaType: r.Header.Get(headerContentType),
+		Manifest: string(body), RegistryPush: true,
 	})
-	if err != nil {
-		writeManifestErr(w, err)
-		return
-	}
-
-	_, err = d.reg.PutImage(r.Context(), img)
 	// Re-pushing a manifest under the tag it already carries is a no-op for a
 	// registry client, not the ImageAlreadyExistsException PutImage reports.
 	if err != nil && !isException(err, excImageAlreadyExists) {
@@ -194,7 +189,7 @@ func writePutErr(w http.ResponseWriter, err error, repo, tag string) {
 		return
 	}
 
-	writeBackendErr(w, err)
+	writeManifestErr(w, err)
 }
 
 // pushTag returns the tag a manifest PUT applies ("" for a push by digest),

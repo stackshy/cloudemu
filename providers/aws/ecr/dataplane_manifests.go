@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"context"
 	"encoding/json"
 	"mime"
 	"regexp"
@@ -22,8 +21,6 @@ const (
 
 // manifestDigestPattern is the only digest algorithm ECR accepts.
 var manifestDigestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-
-var _ driver.ManifestChecker = (*Mock)(nil)
 
 // descriptor is an OCI content descriptor: the digest, size and media type of
 // a referenced blob or manifest.
@@ -50,30 +47,30 @@ func (d *manifestDoc) isIndex(mediaType string) bool {
 	return mediaType == mediaTypeOCIIndex || mediaType == mediaTypeDockerList || len(d.Manifests) > 0
 }
 
-// CheckManifest implements driver.ManifestChecker: the manifest must be a schema 2
-// image manifest or index whose blobs (or child manifests) the repository holds.
-//
-//cloudemu:nointercept a check that belongs to the intercepted PutImage after it; no AWS operation
-func (m *Mock) CheckManifest(ctx context.Context, push *driver.ManifestPush) (*driver.ImageManifest, error) {
-	doc, mediaType, err := parseManifest(push.ContentType, push.Body)
+// readPushLocked checks a manifest pushed over the registry v2 protocol: it must
+// be a schema 2 image manifest or index whose blobs (or child manifests) the
+// repository holds. It returns a copy with the fields read from the document.
+// m.mu must be held.
+func (m *Mock) readPushLocked(push *driver.ImageManifest) (*driver.ImageManifest, error) {
+	doc, mediaType, err := parseManifest(push.MediaType, []byte(push.Manifest))
 	if err != nil {
 		return nil, err
 	}
 
 	if doc.isIndex(mediaType) {
-		err = m.checkChildManifests(ctx, push.Repository, doc)
+		err = m.checkChildManifestsLocked(push.Repository, doc)
 	} else {
-		err = m.checkImageBlobs(ctx, push.Repository, doc)
+		err = m.checkImageBlobsLocked(push.Repository, doc)
 	}
 
 	if err != nil {
 		return nil, err
 	}
 
-	return &driver.ImageManifest{
-		Repository: push.Repository, Tag: push.Tag, Digest: push.Digest, MediaType: mediaType,
-		SizeBytes: layerBytes(doc), Layers: layerInfos(doc), Manifest: string(push.Body),
-	}, nil
+	img := *push
+	img.MediaType, img.SizeBytes, img.Layers = mediaType, layerBytes(doc), layerInfos(doc)
+
+	return &img, nil
 }
 
 // parseManifest decodes a pushed manifest and resolves its media type: the
@@ -105,33 +102,36 @@ func parseManifest(contentType string, body []byte) (*manifestDoc, string, error
 	return &doc, mediaType, nil
 }
 
-// checkChildManifests refuses an index whose child manifests were not pushed first.
-func (m *Mock) checkChildManifests(ctx context.Context, repository string, doc *manifestDoc) error {
+// checkChildManifestsLocked refuses an index whose child manifests were not
+// pushed first. m.mu must be held.
+func (m *Mock) checkChildManifestsLocked(repository string, doc *manifestDoc) error {
 	for _, child := range doc.Manifests {
-		// LookupImage also resolves tags; an index names children by digest.
+		// findImage also resolves tags; an index names children by digest.
 		if !manifestDigestPattern.MatchString(child.Digest) {
 			return cerrors.Newf(cerrors.InvalidArgument, "index entry digest %q is not a sha256 digest", child.Digest)
 		}
 
-		if _, err := m.LookupImage(ctx, repository, child.Digest); err != nil {
-			if cerrors.ReasonOf(err) == excImageNotFound {
-				return missingReference("manifest", child.Digest)
-			}
-
+		rd, err := m.repoLocked(repository)
+		if err != nil {
 			return err
+		}
+
+		if findImage(rd, child.Digest) == nil {
+			return missingReference("manifest", child.Digest)
 		}
 	}
 
 	return nil
 }
 
-// checkImageBlobs refuses an image manifest whose config and layers were not uploaded first.
-func (m *Mock) checkImageBlobs(ctx context.Context, repository string, doc *manifestDoc) error {
+// checkImageBlobsLocked refuses an image manifest whose config and layers were
+// not uploaded first. m.mu must be held.
+func (m *Mock) checkImageBlobsLocked(repository string, doc *manifestDoc) error {
 	if doc.Config == nil || doc.Config.Digest == "" {
 		return cerrors.New(cerrors.InvalidArgument, "image manifest has no config descriptor")
 	}
 
-	missing, err := m.MissingBlobs(ctx, repository, blobDigests(doc))
+	missing, err := m.missingBlobsLocked(repository, blobDigests(doc))
 	if err != nil {
 		return err
 	}

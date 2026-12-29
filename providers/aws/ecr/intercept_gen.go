@@ -588,19 +588,6 @@ func (a *API) LookupImage(ctx context.Context, repository string, reference stri
 		})
 }
 
-func (a *API) MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.MissingBlobs(ctx, repository, digests)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "containerregistry", Native: a.native, Operation: "MissingBlobs", CanFail: true},
-		func() map[string]any { return map[string]any{"repository": repository, "digests": digests} },
-		func(ctx context.Context) ([]string, error) { return a.Mock.MissingBlobs(ctx, repository, digests) })
-}
-
 func (a *API) MountBlob(ctx context.Context, repository string, from string, digest string) (int64, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

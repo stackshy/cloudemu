@@ -2,11 +2,11 @@ package ecr
 
 import (
 	"context"
-	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 func (h *Handler) repoPolicyMgr() (crdriver.RepositoryPolicies, bool) {

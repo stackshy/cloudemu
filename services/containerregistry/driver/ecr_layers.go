@@ -69,7 +69,6 @@ type LayerBlobs interface {
 	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
 	PutBlob(ctx context.Context, repository, digest string, data []byte) (int64, error)
 	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
-	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
 	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
 	// GetSignedBlob returns the blob a signed link names, if its signature holds.
 	GetSignedBlob(ctx context.Context, region, accountID, repository, digest string, query url.Values) ([]byte, error)
@@ -82,7 +81,6 @@ type RegistryDataPlane interface {
 	RegistryAccountSettings
 	LayerUploads
 	LayerBlobs
-	ManifestChecker
 	// LookupImage returns an image without counting a pull.
 	LookupImage(ctx context.Context, repository, reference string) (*ImageDetail, error)
 }

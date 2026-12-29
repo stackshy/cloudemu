@@ -427,6 +427,15 @@ func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if manifest.RegistryPush {
+		checked, err := m.readPushLocked(manifest)
+		if err != nil {
+			return nil, err
+		}
+
+		manifest = checked
+	}
+
 	// Allow empty tag for untagged images (digest-only)
 
 	rd, ok := m.repos.Get(manifest.Repository)
