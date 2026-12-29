@@ -30,7 +30,11 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	if err := validateSchema(tbl.Schema); err != nil { return nil, err }; now := m.now()
+		if err := validateSchema(tbl.Schema); err != nil { 
+			return nil, err 
+													 }
+	
+	now := m.now()
 	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
@@ -122,10 +126,18 @@ func (m *Mock) applyTable(
 		tbl := *p
 
 		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
-			return err
+		return err
 		}
+		
 
-		if patch.SchemaSet { if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { return err } }; applyTableFields(tbl, patch, replace)
+		if patch.SchemaSet {
+			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { 
+				return err 
+																				 }
+		
+						   }
+	
+		applyTableFields(tbl, patch, replace)
 		tbl.Type = tableType(tbl)
 		tbl.Etag = newEtag()
 		tbl.LastModifiedTime = m.now()
@@ -308,4 +320,5 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 			return err
 		}
 	}
-return nil}
+return nil
+}
