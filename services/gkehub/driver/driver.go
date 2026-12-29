@@ -68,6 +68,8 @@ type Operation struct {
 
 // GKEHub is the control-plane interface a provider implements. The three
 // resource collections have identical verb/LRO shapes.
+//
+//cloudemu:primary
 type GKEHub interface {
 	CreateMembership(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetMembership(ctx context.Context, project, location, id string) (*Resource, error)

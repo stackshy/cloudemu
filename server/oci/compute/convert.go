@@ -3,9 +3,11 @@ package compute
 import (
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+// sourceTypeImage is the sourceDetails.sourceType of a launch from an image.
+const sourceTypeImage = "image"
 
 // internalTagPrefix marks the tags CloudEmu keeps on a resource to carry OCI
 // attributes the portable projections have no field for. They are stripped
@@ -14,7 +16,7 @@ const internalTagPrefix = "cloudemu:"
 
 // tagDisplayName is the display name of a resource whose portable projection
 // has no name field.
-const tagDisplayName = ocicompute.TagDisplayName
+const tagDisplayName = computedriver.OCITagDisplayName
 
 // sourceBootVolume is the source type of a launch from an existing boot volume.
 const sourceBootVolume = "bootVolume"
@@ -36,36 +38,22 @@ const (
 // launchModeParavirtualized is the launch mode CloudEmu's images report.
 const launchModeParavirtualized = "PARAVIRTUALIZED"
 
-// ocidPrefixParts is the number of dot-separated segments before an OCID's
-// resource type.
-const ocidPrefixParts = 2
-
-// ocidType returns the resource type segment of an OCID.
-func ocidType(id string) string {
-	parts := strings.SplitN(id, ".", ocidPrefixParts+1)
-	if len(parts) <= ocidPrefixParts {
-		return ""
-	}
-
-	return parts[1]
-}
-
 // instanceLifecycle maps a portable instance state onto OCI's.
 func instanceLifecycle(state string) string {
 	switch state {
-	case compute.StatePending:
+	case computedriver.StatePending:
 		return lifecycleProvisioning
-	case compute.StateRunning:
+	case computedriver.StateRunning:
 		return lifecycleRunning
-	case compute.StateRestarting:
+	case computedriver.StateRestarting:
 		return lifecycleStarting
-	case compute.StateStopping:
+	case computedriver.StateStopping:
 		return lifecycleStopping
-	case compute.StateStopped:
+	case computedriver.StateStopped:
 		return lifecycleStopped
-	case compute.StateShuttingDown:
+	case computedriver.StateShuttingDown:
 		return lifecycleTerminating
-	case compute.StateTerminated:
+	case computedriver.StateTerminated:
 		return lifecycleTerminated
 	default:
 		return strings.ToUpper(state)
@@ -129,12 +117,12 @@ func tagOr(tags map[string]string, key, fallback string) string {
 }
 
 // toShapeConfig converts OCI's shape config onto the provider's.
-func toShapeConfig(w *shapeConfigWire) *ocicompute.ShapeConfig {
+func toShapeConfig(w *shapeConfigWire) *computedriver.OCIShapeConfig {
 	if w == nil {
 		return nil
 	}
 
-	return &ocicompute.ShapeConfig{
+	return &computedriver.OCIShapeConfig{
 		OCPUs:                     w.Ocpus,
 		MemoryInGBs:               w.MemoryInGBs,
 		NetworkingBandwidthInGbps: w.NetworkingBandwidthInGbps,
@@ -142,7 +130,7 @@ func toShapeConfig(w *shapeConfigWire) *ocicompute.ShapeConfig {
 }
 
 // toShapeConfigWire is toShapeConfig's inverse.
-func toShapeConfigWire(c *ocicompute.ShapeConfig) *shapeConfigWire {
+func toShapeConfigWire(c *computedriver.OCIShapeConfig) *shapeConfigWire {
 	if c == nil {
 		return nil
 	}
@@ -155,12 +143,12 @@ func toShapeConfigWire(c *ocicompute.ShapeConfig) *shapeConfigWire {
 }
 
 // toAgentConfig converts OCI's agent config onto the provider's.
-func toAgentConfig(w *agentConfigWire) *ocicompute.AgentConfig {
+func toAgentConfig(w *agentConfigWire) *computedriver.OCIAgentConfig {
 	if w == nil {
 		return nil
 	}
 
-	return &ocicompute.AgentConfig{
+	return &computedriver.OCIAgentConfig{
 		IsMonitoringDisabled:  w.IsMonitoringDisabled,
 		IsManagementDisabled:  w.IsManagementDisabled,
 		AreAllPluginsDisabled: w.AreAllPluginsDisabled,
@@ -168,7 +156,7 @@ func toAgentConfig(w *agentConfigWire) *ocicompute.AgentConfig {
 }
 
 // toAgentConfigWire is toAgentConfig's inverse.
-func toAgentConfigWire(c *ocicompute.AgentConfig) *agentConfigWire {
+func toAgentConfigWire(c *computedriver.OCIAgentConfig) *agentConfigWire {
 	if c == nil {
 		return nil
 	}
@@ -182,9 +170,9 @@ func toAgentConfigWire(c *ocicompute.AgentConfig) *agentConfigWire {
 
 // toSourceDetails converts OCI's source block onto the provider's, defaulting
 // the id to whichever typed field carried it.
-func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
+func toSourceDetails(w *sourceDetailsWire) computedriver.OCISourceDetails {
 	if w == nil {
-		return ocicompute.SourceDetails{}
+		return computedriver.OCISourceDetails{}
 	}
 
 	id := w.ID
@@ -192,7 +180,7 @@ func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
 		id = firstNonEmpty(w.ImageID, w.BootVolumeID)
 	}
 
-	return ocicompute.SourceDetails{
+	return computedriver.OCISourceDetails{
 		SourceType:          firstNonEmpty(w.SourceType, w.Type),
 		ID:                  id,
 		BootVolumeSizeInGBs: w.BootVolumeSizeInGBs,
@@ -201,7 +189,7 @@ func toSourceDetails(w *sourceDetailsWire) ocicompute.SourceDetails {
 
 // toVolumeSourceWire renders a volume or boot volume source, which OCI
 // discriminates by type rather than sourceType.
-func toVolumeSourceWire(s ocicompute.SourceDetails) *sourceDetailsWire {
+func toVolumeSourceWire(s computedriver.OCISourceDetails) *sourceDetailsWire {
 	if s.SourceType == "" {
 		return nil
 	}
@@ -210,7 +198,7 @@ func toVolumeSourceWire(s ocicompute.SourceDetails) *sourceDetailsWire {
 }
 
 // toSourceDetailsWire is toSourceDetails' inverse.
-func toSourceDetailsWire(s ocicompute.SourceDetails) *sourceDetailsWire {
+func toSourceDetailsWire(s computedriver.OCISourceDetails) *sourceDetailsWire {
 	if s.SourceType == "" {
 		return nil
 	}
@@ -222,7 +210,7 @@ func toSourceDetailsWire(s ocicompute.SourceDetails) *sourceDetailsWire {
 	}
 
 	switch s.SourceType {
-	case "image":
+	case sourceTypeImage:
 		out.ImageID = s.ID
 	case sourceBootVolume:
 		out.BootVolumeID = s.ID
@@ -249,8 +237,8 @@ func firstNonEmpty(values ...string) string {
 // displayNameUpdate is the partial update an OCI update body carries: a
 // display name and freeform tags, both optional. Tags sent replace the set;
 // tags omitted leave it alone.
-func displayNameUpdate(displayName string, tags map[string]string) ocicompute.Update {
-	upd := ocicompute.Update{DisplayName: optString(displayName)}
+func displayNameUpdate(displayName string, tags map[string]string) computedriver.OCIUpdate {
+	upd := computedriver.OCIUpdate{DisplayName: optString(displayName)}
 	if tags != nil {
 		upd.Tags = freeformOf(tags)
 	}

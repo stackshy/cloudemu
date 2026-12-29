@@ -1,10 +1,13 @@
 package memorystore
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -18,7 +21,7 @@ import (
 func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt route) {
 	instanceID := r.URL.Query().Get("instanceId")
 	if instanceID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instanceId query parameter is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "instanceId query parameter is required"))
 		return
 	}
 
@@ -47,7 +50,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeInstanceOperation(w, &rt, instanceID, "create", info)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, instanceID, info))
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
@@ -66,8 +69,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rt route) 
 // resource name, matching real Memorystore's NOT_FOUND for an id that isn't in
 // the addressed location.
 func writeInstanceNotFound(w http.ResponseWriter, rt route) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"instance "+instanceResourceName(rt.project, rt.location, rt.name)+" not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "instance "+instanceResourceName(rt.project, rt.location, rt.name)+" not found"))
 }
 
 // listInstances handles GET .../instances: List, scoped to the request's
@@ -102,11 +104,11 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 		}
 	}
 
-	page, perr := pagination.PaginateSorted(out,
-		func(a, b instanceJSON) bool { return a.Name < b.Name },
+	page, perr := pagination.KeyedPage(out,
+		func(v instanceJSON) []string { return []string{v.Name} }, pagination.Ascending,
 		q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
 	if perr != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -210,8 +212,14 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 
 	mask := parseFieldMask(r.URL.Query().Get("updateMask"))
 
-	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+	ops, ok := h.cache.(cachedriver.RedisInstanceOps)
+	if !ok {
+		writeUnsupported(w)
+		return
+	}
+
+	if err := ops.CheckInstanceMask(r.Context(), slices.Sorted(maps.Keys(mask))); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -237,7 +245,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeInstanceOperation(w, &rt, rt.name, "update", updated)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
@@ -253,5 +261,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeOperation(w, &rt, rt.name, "delete", emptyResponse)
+	gcprest.WriteRecorded(w, r, gcprest.EmptyAny(), operationMetadata)
 }

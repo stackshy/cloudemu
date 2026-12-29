@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -34,17 +37,21 @@ type memorydbSnapshot struct {
 	Events         []mdbdriver.Event            `json:"events,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. MemoryDB is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. MemoryDB is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap memorydbSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	m.snapshotScalarState(&snap)
+	// The maps are captured by reference, so mu is held until they are encoded.
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	m.snapshotScalarStateLocked(&snap)
+
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *memorydbSnapshot) error {
@@ -74,12 +81,9 @@ func (m *Mock) snapshotStores(snap *memorydbSnapshot) error {
 	return nil
 }
 
-// snapshotScalarState captures the mu-guarded maps and event log beside the
+// snapshotScalarStateLocked captures the mu-guarded maps and event log beside the
 // stores.
-func (m *Mock) snapshotScalarState(snap *memorydbSnapshot) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+func (m *Mock) snapshotScalarStateLocked(snap *memorydbSnapshot) {
 	snap.ParamOverrides = m.paramOverrides
 	snap.Tags = m.tags
 
@@ -91,9 +95,9 @@ func (m *Mock) snapshotScalarState(snap *memorydbSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every cluster,
 // ACL, user, and group name (and the name-string cross-references records hold)
 // is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap memorydbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("memorydb: parse snapshot: %w", err)
 	}
 
@@ -151,4 +155,48 @@ func (m *Mock) restoreScalarState(snap *memorydbSnapshot) {
 	if snap.Events != nil {
 		m.events = snap.Events
 	}
+}
+
+// ReconcileEngines gives every cluster an empty real Redis.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.CacheEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("cluster", m.clusters.Keys(), func(name string) error {
+		c, ok := m.clusters.Get(name)
+		if !ok {
+			return nil
+		}
+
+		host, port, err := m.provisionClusterEngine(ctx, name, c.ClusterEndpoint)
+		if err != nil {
+			return err
+		}
+
+		if !m.moveCluster(name, host, port) {
+			// Deleted meanwhile: nobody would remove this server.
+			return cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cachedriver.CacheInfo{Name: name, Engine: engineRedisFamily})
+		}
+
+		return nil
+	})
+}
+
+// moveCluster points a stored cluster at host:port and reports whether it is
+// still there.
+func (m *Mock) moveCluster(name, host string, port int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.clusters.Get(name)
+	if !ok {
+		return false
+	}
+
+	next := cloneCluster(&stored)
+	setEndpoints(&next, host, port)
+	m.clusters.Set(name, next)
+
+	return true
 }

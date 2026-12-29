@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -19,7 +20,7 @@ const testProject = "demo"
 func newLoggingService(t *testing.T) *logging.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	srv := gcpserver.New(gcpserver.Drivers{CloudLogging: cloud.CloudLogging})
 
 	ts := httptest.NewServer(srv)

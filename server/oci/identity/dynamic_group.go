@@ -2,10 +2,9 @@ package identity
 
 import (
 	"net/http"
-	"strings"
 
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // routeDynamicGroup dispatches the /dynamicGroups surface.
@@ -33,16 +32,7 @@ func (h *Handler) createDynamicGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireBodyCompartment(w, r, body.CompartmentID) {
-		return
-	}
-
-	if strings.TrimSpace(body.MatchingRule) == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "matchingRule is required")
-		return
-	}
-
-	info, err := h.dynamicGroups.CreateOCIDynamicGroup(r.Context(), identityprovider.DynamicGroupSpec{
+	info, err := h.dynamicGroups.CreateOCIDynamicGroup(r.Context(), iamdriver.OCIDynamicGroupSpec{
 		CompartmentID: body.CompartmentID,
 		Name:          body.Name,
 		Description:   body.Description,
@@ -69,7 +59,7 @@ func (h *Handler) listDynamicGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeNamedList(w, r, infos, func(dg *identityprovider.DynamicGroupInfo) string { return dg.Name },
+	writeNamedList(w, r, infos, func(dg *iamdriver.OCIDynamicGroupInfo) string { return dg.Name },
 		toDynamicGroupResource)
 }
 

@@ -24,18 +24,18 @@ func TestCreateFunctionRequiresRuntime(t *testing.T) {
 }
 
 func TestValidateGen1Trigger(t *testing.T) {
-	event := &EventTrigger{EventType: "google.pubsub.topic.publish", Resource: "projects/p/topics/t"}
+	event := &driver.Gen1EventTrigger{EventType: "google.pubsub.topic.publish", Resource: "projects/p/topics/t"}
 
 	for name, tc := range map[string]struct {
-		in      Gen1Trigger
+		in      driver.Gen1Trigger
 		wantErr bool
 	}{
-		"https":        {in: Gen1Trigger{HTTPS: true}},
-		"event":        {in: Gen1Trigger{Event: event}},
-		"none":         {in: Gen1Trigger{}, wantErr: true},
-		"both":         {in: Gen1Trigger{HTTPS: true, Event: event}, wantErr: true},
-		"no eventType": {in: Gen1Trigger{Event: &EventTrigger{Resource: "r"}}, wantErr: true},
-		"no resource":  {in: Gen1Trigger{Event: &EventTrigger{EventType: "e"}}, wantErr: true},
+		"https":        {in: driver.Gen1Trigger{HTTPS: true}},
+		"event":        {in: driver.Gen1Trigger{Event: event}},
+		"none":         {in: driver.Gen1Trigger{}, wantErr: true},
+		"both":         {in: driver.Gen1Trigger{HTTPS: true, Event: event}, wantErr: true},
+		"no eventType": {in: driver.Gen1Trigger{Event: &driver.Gen1EventTrigger{Resource: "r"}}, wantErr: true},
+		"no resource":  {in: driver.Gen1Trigger{Event: &driver.Gen1EventTrigger{EventType: "e"}}, wantErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := ValidateGen1Trigger(tc.in)
@@ -52,7 +52,12 @@ func TestRuntimesStageFollowsClock(t *testing.T) {
 	m := New(config.NewOptions(config.WithClock(clock)))
 
 	stages := map[string]string{}
-	for _, r := range m.Runtimes() {
+	all, err := m.ListRuntimes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range all {
 		stages[r.Environment+"/"+r.Name] = r.Stage
 	}
 
@@ -64,9 +69,35 @@ func TestRuntimesStageFollowsClock(t *testing.T) {
 
 	clock.Set(time.Date(2027, 11, 1, 0, 0, 0, 0, time.UTC))
 
-	for _, r := range m.Runtimes() {
+	all, err = m.ListRuntimes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range all {
 		if r.Name == "nodejs22" {
 			assert.Equal(t, "DECOMMISSIONED", r.Stage)
 		}
+	}
+}
+
+func TestNewGen1Function(t *testing.T) {
+	m := newTestMock()
+	cfg := driver.FunctionConfig{Name: "f"}
+
+	if err := m.NewGen1Function(t.Context(), &cfg, false); err != nil || cfg.Memory != 256 || cfg.Timeout != 60 {
+		t.Errorf("defaults = %d MB, %d s, %v", cfg.Memory, cfg.Timeout, err)
+	}
+
+	if err := m.NewGen1Function(t.Context(), &cfg, true); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("source without an entry point = %v, want InvalidArgument", err)
+	}
+}
+
+func TestCheckGen1Name(t *testing.T) {
+	m := newTestMock()
+
+	if err := m.CheckGen1Name(t.Context(), "projects/p/locations/l/functions/f"); err != nil {
+		t.Errorf("a name no 2nd gen function has: %v", err)
 	}
 }

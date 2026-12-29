@@ -4,8 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func mustRun(t *testing.T, m *Mock, rg string) string {
@@ -53,7 +55,7 @@ func TestPurgeComputeResourceGroup(t *testing.T) {
 	}
 
 	for _, rg := range []string{"Cas1", "cas10"} {
-		if _, err := m.CreateScaleSet(ctx, ScaleSet{Name: "ss-" + rg, ResourceGroup: rg}); err != nil {
+		if _, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "ss-" + rg, ResourceGroup: rg}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -75,7 +77,7 @@ func TestPurgeComputeResourceGroup(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeComputeResourceGroup(ctx, "s1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatalf("PurgeComputeResourceGroup: %v", err)
 	}
 
@@ -122,7 +124,7 @@ func TestPurgeComputeResourceGroupStaysInSubscription(t *testing.T) {
 
 		vms[sub] = insts[0].ID
 
-		if _, err := m.CreateScaleSet(ctx, ScaleSet{Name: "ss-" + sub, ResourceGroup: "shared", Subscription: sub}); err != nil {
+		if _, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "ss-" + sub, ResourceGroup: "shared", Subscription: sub}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -144,7 +146,7 @@ func TestPurgeComputeResourceGroupStaysInSubscription(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeComputeResourceGroup(ctx, "SUB-A", "Shared"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "SUB-A", ResourceGroup: "Shared"}); err != nil {
 		t.Fatalf("PurgeComputeResourceGroup: %v", err)
 	}
 
@@ -182,7 +184,7 @@ func TestRestoreDropsTerminatedVMs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,7 @@ func TestRestoreDropsTerminatedVMs(t *testing.T) {
 		t.Error("terminated VM was restored")
 	}
 
-	if inst, ok := dst.instances.Get(live); !ok || inst.State == compute.StateTerminated {
+	if inst, ok := dst.instances.Get(live); !ok || inst.State == driver.StateTerminated {
 		t.Error("running VM was not restored")
 	}
 }

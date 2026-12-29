@@ -24,9 +24,10 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -38,17 +39,17 @@ const pathPrefix = "/2015-03-31/functions"
 
 // tagsPrefix is the Lambda tagging API prefix (TagResource / UntagResource /
 // ListTags). It's a different version prefix than the function control plane,
-// so it needs its own Matches clause. Otherwise tag requests fall through to
+// so it needs its own route. Otherwise tag requests fall through to
 // the S3 catch-all and return a 405 HTML body the SDK can't deserialize.
 const tagsPrefix = "/2017-03-31/tags"
 
 // esmPrefix is the Lambda event-source-mapping API prefix (SQS/DynamoDB-stream
-// -> Lambda triggers). Its own version prefix, so it needs a Matches clause.
+// -> Lambda triggers). Its own version prefix, so it needs a route.
 const esmPrefix = "/2015-03-31/event-source-mappings"
 
 // Reserved-concurrency prefixes. AWS versions Put/DeleteFunctionConcurrency
 // under 2017-10-31 and GetFunctionConcurrency under 2019-09-30, all on the
-// {name}/concurrency sub-resource. Each needs its own Matches clause.
+// {name}/concurrency sub-resource. Each needs its own route.
 const (
 	concurrencyWritePrefix = "/2017-10-31/functions" // Put + Delete
 	concurrencyReadPrefix  = "/2019-09-30/functions" // Get
@@ -61,7 +62,7 @@ const layersPrefix = "/2018-10-31/layers"
 
 // functionURLPrefix is the Lambda Function URL API prefix. The URL config is a
 // function sub-resource (.../{name}/url and .../{name}/urls) but versioned under
-// 2021-10-31, so it needs its own Matches clause.
+// 2021-10-31, so it needs its own route.
 const functionURLPrefix = "/2021-10-31/functions"
 
 // functionURLHostMarker identifies an inbound request as an invoke through a
@@ -90,7 +91,7 @@ func requestHost(host string) string {
 
 // Function code-signing-config sub-resource (GetFunctionCodeSigningConfig et al).
 // Versioned under 2020-06-30 on the {name}/code-signing-config sub-resource, so
-// it needs its own Matches clause. Otherwise the REST-JSON request falls through
+// it needs its own route. Otherwise the REST-JSON request falls through
 // to the S3 catch-all, which returns XML the Lambda client can't parse. Terraform
 // reads it on every function refresh.
 const (
@@ -127,11 +128,6 @@ const logTypeTail = "Tail"
 // statePending is the State of a function whose creation has not completed.
 const statePending = "Pending"
 
-// stateActive is the State of a function (or published version) ready to be
-// invoked; the fallback for a published version whose backend does not report
-// the version's own lifecycle.
-const stateActive = "Active"
-
 // invocationTypeDryRun validates parameters and permissions without running the
 // function. AWS returns HTTP 204 No Content (nothing is executed).
 const invocationTypeDryRun = "DryRun"
@@ -152,21 +148,8 @@ const (
 // (the /tmp size) to 512 MB.
 const (
 	archX8664                 = "x86_64"
-	archArm64                 = "arm64"
 	defaultEphemeralStorageMB = 512
 )
-
-// EphemeralStorage accepted range: real Lambda rejects a size outside 512 to 10240
-// with InvalidParameterValueException.
-const (
-	minEphemeralStorageMB = 512
-	maxEphemeralStorageMB = 10240
-)
-
-// defaultLayerCodeSize is the CodeSize reported for an imported layer whose
-// content was not published to this emulator (e.g. an S3-sourced layer we did
-// not fetch), so the Layers list still carries a non-zero size.
-const defaultLayerCodeSize int64 = 1024
 
 // policyManager is the AWS-specific resource-policy surface (AddPermission /
 // GetPolicy / RemovePermission). It's not part of the portable Serverless
@@ -245,16 +228,12 @@ type ObjectStore interface {
 // driver.
 type Handler struct {
 	fn sdrv.Serverless
+	// requests checks the requests; nil when fn is not a Lambda backend.
+	requests sdrv.LambdaRequests
 	// objects fetches an S3-sourced deployment package from the in-process S3
 	// backend. Nil when no S3 backend is wired; an S3-sourced deploy then fails
 	// loudly rather than silently falling back to the echo stub.
 	objects ObjectStore
-	// mu guards layerContent.
-	mu sync.Mutex
-	// layerContent stages each published layer version's zip bytes, keyed by
-	// "name:version", so a function importing the layer can have its files
-	// overlaid into the deployment package.
-	layerContent map[string][]byte
 	// enforce is set under EnforceAuth (WithEnforceAuth).
 	enforce bool
 	// accountID and region are the scope the handler serves (WithScope).
@@ -272,7 +251,9 @@ func WithObjectStore(s ObjectStore) Option {
 
 // New returns a Lambda handler backed by fn.
 func New(fn sdrv.Serverless, opts ...Option) *Handler {
-	h := &Handler{fn: fn, layerContent: make(map[string][]byte)}
+	h := &Handler{fn: fn}
+	h.requests, _ = fn.(sdrv.LambdaRequests)
+
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -280,20 +261,50 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	return h
 }
 
-// Matches returns true for any URL under /2015-03-31/functions (the
-// Lambda control-plane prefix the SDK uses for every operation in our MVP),
-// plus a request addressed to a generated Function URL host.
-func (*Handler) Matches(r *http.Request) bool {
-	return isFunctionURLHost(r.Host) ||
-		strings.HasPrefix(r.URL.Path, pathPrefix) ||
-		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
-		strings.HasPrefix(r.URL.Path, esmPrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyWritePrefix) ||
-		strings.HasPrefix(r.URL.Path, concurrencyReadPrefix) ||
-		strings.HasPrefix(r.URL.Path, layersPrefix) ||
-		strings.HasPrefix(r.URL.Path, functionURLPrefix) ||
-		strings.HasPrefix(r.URL.Path, eventInvokeConfigPrefix) ||
-		isCodeSigningOrAccountPath(r.URL.Path)
+// Routes declares the Lambda REST API, one route per versioned prefix,
+// invocations through a function URL host, and layer downloads, whose link
+// carries its own proof that the provider checks.
+func (h *Handler) Routes() []server.Route {
+	prefixes := []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix, layersPrefix,
+		functionURLPrefix, eventInvokeConfigPrefix, codeSigningConfigsPrefix, accountSettingsPath, codeSigningPrefix,
+	}
+
+	routes := make([]server.Route, 0, len(prefixes)+2) //nolint:mnd // the function URL and layer download routes follow
+	for _, p := range prefixes {
+		routes = append(routes, server.Route{Service: serviceName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	routes = append(routes,
+		server.Route{
+			Service: serviceName, Match: server.Match{Hosts: []string{"*" + functionURLHostMarker + "*"}}, Owns: claimsRequest,
+			Public: h.isOpenFunctionURL, Codec: awsjson.REST(errorTable()).WithMessage(functionURLForbidden),
+		},
+		server.Route{
+			Service: serviceName, Match: server.Match{Template: layerLocationTemplate}, Owns: claimsRequest,
+			Public: isLayerDownload,
+		},
+	)
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
+	if _, ok := layerLocationPath(r); ok {
+		return true
+	}
+
+	for _, p := range []string{
+		pathPrefix, tagsPrefix, esmPrefix, concurrencyWritePrefix, concurrencyReadPrefix,
+		layersPrefix, functionURLPrefix, eventInvokeConfigPrefix,
+	} {
+		if strings.HasPrefix(r.URL.Path, p) {
+			return true
+		}
+	}
+
+	return isFunctionURLHost(r.Host) || isCodeSigningOrAccountPath(r.URL.Path)
 }
 
 // isCodeSigningOrAccountPath reports whether path is under the code signing
@@ -311,6 +322,11 @@ func isCodeSigningOrAccountPath(path string) bool {
 //	/2015-03-31/functions/{name}                GET=get, DELETE=delete
 //	/2015-03-31/functions/{name}/invocations    POST=invoke
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.requests == nil {
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "Lambda requests not supported"))
+		return
+	}
+
 	op, a := classify(r)
 
 	switch a.route {
@@ -322,6 +338,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveEventSourceMappings(w, r, op, a.item)
 	case routeLayers:
 		h.serveLayers(w, r, op, &a)
+	case routeLayerLocation:
+		h.serveLayerLocation(w, r, op, &a)
 	case routeFunctionURL:
 		h.serveFunctionURL(w, r, op, &a)
 	case routeEventInvokeConfig:
@@ -409,10 +427,10 @@ func (h *Handler) serveFunctions(w http.ResponseWriter, r *http.Request, op opID
 		case subPolicy:
 			h.serveRemovePermission(w, r, op, name, a.parts[2])
 		default:
-			writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 		}
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 	}
 }
 
@@ -432,7 +450,7 @@ func (h *Handler) serveSubresource(w http.ResponseWriter, r *http.Request, op op
 	case subPolicy:
 		h.servePolicy(w, r, op, name)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 	}
 }
 
@@ -441,7 +459,7 @@ func (h *Handler) serveSubresource(w http.ResponseWriter, r *http.Request, op op
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	tagger, ok := h.fn.(functionTagger)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "tagging not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return
 	}
 
@@ -477,7 +495,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, nam
 
 		writeJSON(w, http.StatusOK, map[string]any{bodyTags: tags})
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -539,7 +557,7 @@ func (*Handler) resolveFunctionRef(w http.ResponseWriter, r *http.Request, raw s
 
 	qualifier, ok := reconcileQualifier(embedded, r.URL.Query().Get("Qualifier"))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "ValidationException", qualifierMismatchMessage)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", qualifierMismatchMessage))
 		return "", false
 	}
 
@@ -580,7 +598,7 @@ func setQualifier(r *http.Request, qualifier string) {
 func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	pm, ok := h.fn.(policyManager)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "resource policies not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "resource policies not supported"))
 		return
 	}
 
@@ -608,7 +626,7 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, op opID, n
 		// Echo the statement exactly as GetPolicy renders it (correct per-type
 		// Principal shape, qualified Resource) rather than re-deriving it here, so
 		// the AddPermission response and a subsequent GetPolicy agree.
-		stmt, err := addedStatement(r.Context(), pm, name, qualifier, req.StatementID)
+		stmt, err := h.requests.GetPermission(r.Context(), name, qualifier, req.StatementID)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -624,50 +642,20 @@ func (h *Handler) servePolicy(w http.ResponseWriter, r *http.Request, op opID, n
 
 		writeJSON(w, http.StatusOK, map[string]string{"Policy": policy, "RevisionId": "1"})
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// addedStatement returns the JSON of the single statement just added, pulled
-// back out of the qualifier-scoped policy so the AddPermission echo matches the
-// GetPolicy rendering (Principal shape, Resource ARN) instead of duplicating it.
-func addedStatement(ctx context.Context, pm policyManager, name, qualifier, statementID string) (string, error) {
-	policy, err := pm.GetPolicy(ctx, name, qualifier)
-	if err != nil {
-		return "", err
-	}
-
-	var doc struct {
-		Statement []json.RawMessage `json:"Statement"`
-	}
-
-	if err := json.Unmarshal([]byte(policy), &doc); err != nil {
-		return "", err
-	}
-
-	for _, raw := range doc.Statement {
-		var peek struct {
-			Sid string `json:"Sid"`
-		}
-
-		if json.Unmarshal(raw, &peek) == nil && peek.Sid == statementID {
-			return string(raw), nil
-		}
-	}
-
-	return "", cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
 }
 
 // serveRemovePermission handles DELETE .../{name}/policy/{statementId}.
 func (h *Handler) serveRemovePermission(w http.ResponseWriter, r *http.Request, op opID, name, statementID string) {
 	if op != opRemovePermission {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	pm, ok := h.fn.(policyManager)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "resource policies not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "resource policies not supported"))
 		return
 	}
 
@@ -697,7 +685,7 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 	}
 
 	if op != opUpdateFunctionConfiguration {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -706,16 +694,9 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		return
 	}
 
-	if !checkModelConstraints(w, req.Role, req.Environment) {
-		return
-	}
-
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := validateEphemeralStorage(req.EphemeralStorage); err != nil {
+	if err := h.requests.CheckFunctionUpdate(r.Context(), &sdrv.LambdaFunction{
+		Role: req.Role, Environment: envVariables(req.Environment), EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
+	}); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -728,6 +709,7 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		Description: req.Description,
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
@@ -744,7 +726,6 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, op 
 		DeadLetterConfig: toDriverDeadLetter(req.DeadLetterConfig),
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}, false)
 
 	writeJSON(w, http.StatusOK, toConfiguration(info, awsCfg))
@@ -768,23 +749,18 @@ func (h *Handler) writePublished(
 
 // serveCode handles PUT .../{name}/code (UpdateFunctionCode). It resolves the
 // new deployment package the same way create does (an inline ZipFile or an
-// S3-sourced artifact fetched from the in-process S3 backend, with any layer
-// content overlaid), then redeploys it to the engine via the provider so
-// update-function-code runs the new real code instead of leaving the stale
-// deployment in place. A request with no usable source is a hard error.
+// S3-sourced artifact fetched from the in-process S3 backend), then redeploys
+// it to the engine via the provider, so update-function-code runs the new real
+// code instead of leaving the stale deployment in place. A request with no
+// usable source is a hard error.
 func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	if op != opUpdateFunctionCode {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var req updateFunctionCodeRequest
 	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	if err := validateArchitectures(req.Architectures); err != nil {
-		writeErr(w, err)
 		return
 	}
 
@@ -796,25 +772,13 @@ func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, nam
 		return
 	}
 
-	code, err = h.overlayLayers(code, req.Layers)
+	info, err := h.requests.UpdateFunctionCode(r.Context(), name, code, req.Architectures)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if len(code) == 0 {
-		writeError(w, http.StatusBadRequest, "InvalidParameterValueException",
-			"UpdateFunctionCode requires a deployment package (ZipFile or S3Bucket/S3Key)")
-		return
-	}
-
-	info, err := h.fn.UpdateFunction(r.Context(), name, sdrv.FunctionConfig{Name: name, Code: code})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	awsCfg := h.codeAWSConfig(r.Context(), name, req.Architectures)
+	awsCfg := h.awsFnConfig(r.Context(), name)
 
 	if req.Publish {
 		h.writePublished(r.Context(), w, http.StatusOK, name, info, awsCfg)
@@ -822,25 +786,6 @@ func (h *Handler) serveCode(w http.ResponseWriter, r *http.Request, op opID, nam
 	}
 
 	writeJSON(w, http.StatusOK, toConfiguration(info, awsCfg))
-}
-
-// codeAWSConfig returns the function's stored AWS-only config, first persisting
-// any Architectures change carried on the UpdateFunctionCode request. That is
-// the API that carries the instruction set (the code must match the target
-// architecture), so without this GetFunction keeps reporting the create-time
-// architecture and Terraform re-plans it forever. It falls back to the current
-// stored config for a non-AWS backend (applyAWSConfig returns nil there).
-func (h *Handler) codeAWSConfig(ctx context.Context, name string, arch []string) *sdrv.AWSFunctionConfig {
-	awsCfg := h.awsFnConfig(ctx, name)
-	if len(arch) == 0 {
-		return awsCfg
-	}
-
-	if applied := h.applyAWSConfig(ctx, name, sdrv.AWSFunctionConfig{Architectures: arch}, false); applied != nil {
-		return applied
-	}
-
-	return awsCfg
 }
 
 // serveVersions handles POST (PublishVersion) and GET (ListVersionsByFunction)
@@ -898,7 +843,7 @@ func (h *Handler) serveVersions(w http.ResponseWriter, r *http.Request, op opID,
 
 		writeJSON(w, http.StatusOK, out)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -944,7 +889,7 @@ func (h *Handler) serveAliases(w http.ResponseWriter, r *http.Request, op opID, 
 
 		writeJSON(w, http.StatusOK, out)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -984,7 +929,7 @@ func (h *Handler) serveAlias(w http.ResponseWriter, r *http.Request, op opID, na
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -1032,7 +977,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, op opI
 	case opCreateFunction:
 		h.create(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -1043,13 +988,13 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, op opID,
 	case opDeleteFunction:
 		h.delete(w, r, name)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) serveInvoke(w http.ResponseWriter, r *http.Request, op opID, name string) {
 	if op != opInvoke {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -1103,19 +1048,23 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // validateCreate runs the CreateFunction checks that precede any state change:
-// model constraints, the request itself, its layers and its code signing
-// config. It writes the error and returns false on the first failure.
+// model constraints, the request itself and its code signing config. It writes
+// the error and returns false on the first failure. The provider checks the
+// layers before it creates anything.
 func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *createFunctionRequest) bool {
-	if !checkModelConstraints(w, req.Role, req.Environment) {
+	name, invalid := createFunctionName(req.FunctionName, h.accountID, h.region)
+	if invalid != "" {
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, invalid))
 		return false
 	}
 
-	if err := h.checkCreateRequest(req); err != nil {
-		writeErr(w, err)
-		return false
-	}
+	req.FunctionName = name
 
-	if err := h.validateLayers(r.Context(), req.Layers); err != nil {
+	if err := h.requests.CheckNewFunction(r.Context(), &sdrv.LambdaFunction{
+		PackageType: req.PackageType, Runtime: req.Runtime, Handler: req.Handler, Role: req.Role,
+		Environment: envVariables(req.Environment), Architectures: req.Architectures,
+		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
+	}); err != nil {
 		writeErr(w, err)
 		return false
 	}
@@ -1124,7 +1073,7 @@ func (h *Handler) validateCreate(w http.ResponseWriter, r *http.Request, req *cr
 }
 
 // createFunctionConfig builds the portable FunctionConfig a CreateFunction
-// request creates, with its code resolved and its layers overlaid.
+// request creates, with its code resolved.
 func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionRequest) (sdrv.FunctionConfig, error) {
 	cfg := sdrv.FunctionConfig{
 		Name:        req.FunctionName,
@@ -1135,17 +1084,13 @@ func (h *Handler) createFunctionConfig(ctx context.Context, req *createFunctionR
 		Memory:      req.MemorySize,
 		Timeout:     req.Timeout,
 		Tags:        req.Tags,
+		Layers:      req.Layers,
 	}
 	if req.Environment != nil {
 		cfg.Environment = req.Environment.Variables
 	}
 
 	code, err := h.resolveCode(ctx, req.Code)
-	if err != nil {
-		return sdrv.FunctionConfig{}, err
-	}
-
-	code, err = h.overlayLayers(code, req.Layers)
 	if err != nil {
 		return sdrv.FunctionConfig{}, err
 	}
@@ -1188,77 +1133,9 @@ func (h *Handler) attachCreateCodeSigningConfig(w http.ResponseWriter, r *http.R
 	return false
 }
 
-// checkCreateRequest resolves the FunctionName of a CreateFunction request to
-// the bare name it creates (createFunctionName, the same rule IAMChecks
-// authorizes), then applies validateCreateRequest.
-func (h *Handler) checkCreateRequest(req *createFunctionRequest) error {
-	name, invalid := createFunctionName(req.FunctionName, h.accountID, h.region)
-	if invalid != "" {
-		return cerrors.New(cerrors.InvalidArgument, invalid)
-	}
-
-	req.FunctionName = name
-
-	return validateCreateRequest(req)
-}
-
-// validateCreateRequest enforces the CreateFunction input rules the emulator
-// checks up front: a .zip package requires Runtime and Handler, and an
-// EphemeralStorage size must be within the accepted range. Each violation is an
-// InvalidArgument error the wire layer maps to InvalidParameterValueException.
-func validateCreateRequest(req *createFunctionRequest) error {
-	if req.PackageType == "" || req.PackageType == packageTypeZip {
-		if req.Runtime == "" {
-			return cerrors.New(cerrors.InvalidArgument,
-				"Runtime is required if the deployment package is a .zip file archive.")
-		}
-
-		if req.Handler == "" {
-			return cerrors.New(cerrors.InvalidArgument,
-				"Handler is required if the deployment package is a .zip file archive.")
-		}
-	}
-
-	if err := validateArchitectures(req.Architectures); err != nil {
-		return err
-	}
-
-	return validateEphemeralStorage(req.EphemeralStorage)
-}
-
-// validateArchitectures rejects an Architectures value outside the AWS enum
-// (x86_64, arm64), matching real Lambda, which fails such a request with
-// InvalidParameterValueException rather than silently accepting it.
-func validateArchitectures(arch []string) error {
-	for _, a := range arch {
-		if a != archX8664 && a != archArm64 {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"value '%s' at 'architectures' failed to satisfy constraint: "+
-					"Member must satisfy enum value set: [%s, %s]", a, archX8664, archArm64)
-		}
-	}
-
-	return nil
-}
-
-// validateEphemeralStorage rejects a /tmp size outside the AWS 512 to 10240 MB range.
-func validateEphemeralStorage(e *ephemeralStorageEnvelope) error {
-	if e == nil {
-		return nil
-	}
-
-	if e.Size < minEphemeralStorageMB || e.Size > maxEphemeralStorageMB {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"'ephemeralStorage.size' value %d must be >= %d and <= %d",
-			e.Size, minEphemeralStorageMB, maxEphemeralStorageMB)
-	}
-
-	return nil
-}
-
 // createAWSConfig assembles the AWS-only settings supplied on a CreateFunction
-// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures,
-// EphemeralStorage and the imported Layers) for applyAWSConfig to store.
+// request (VpcConfig/DeadLetterConfig/TracingConfig plus Architectures and
+// EphemeralStorage) for applyAWSConfig to store.
 func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionConfig {
 	return sdrv.AWSFunctionConfig{
 		VPCConfig:        toDriverVPCConfig(req.VpcConfig),
@@ -1266,7 +1143,6 @@ func (h *Handler) createAWSConfig(req *createFunctionRequest) sdrv.AWSFunctionCo
 		TracingConfig:    toDriverTracing(req.TracingConfig),
 		Architectures:    req.Architectures,
 		EphemeralStorage: toDriverEphemeral(req.EphemeralStorage),
-		Layers:           h.resolveLayers(req.Layers),
 	}
 }
 
@@ -1309,53 +1185,12 @@ func (h *Handler) versionAWSConfig(
 	return &cfg
 }
 
-// validateLayers checks that every layer version ARN a CreateFunction /
-// UpdateFunctionConfiguration request references actually exists, matching
-// real Lambda, which rejects an unknown or malformed layer version ARN with
-// InvalidParameterValueException instead of silently accepting it.
-func (h *Handler) validateLayers(ctx context.Context, arns []string) error {
-	for _, arn := range arns {
-		name, version, ok := parseLayerARN(arn)
-		if !ok {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s is not a valid layer version ARN", arn)
-		}
-
-		if _, err := h.fn.GetLayerVersion(ctx, name, version); err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "Layer version %s does not exist", arn)
-		}
-	}
-
-	return nil
-}
-
-// resolveLayers maps the requested layer ARNs to the echoed Layers list,
-// resolving each layer version's CodeSize from its staged content when the layer
-// was published to this emulator, or a sane default otherwise.
-func (h *Handler) resolveLayers(arns []string) []sdrv.FunctionLayer {
-	if len(arns) == 0 {
-		return nil
-	}
-
-	out := make([]sdrv.FunctionLayer, 0, len(arns))
-
-	for _, arn := range arns {
-		size := int64(len(h.layerContentFor(arn)))
-		if size == 0 {
-			size = defaultLayerCodeSize
-		}
-
-		out = append(out, sdrv.FunctionLayer{ARN: arn, CodeSize: size})
-	}
-
-	return out
-}
-
-// resolveCode returns the deployment-package bytes for a CreateFunction request.
-// An inline Code.ZipFile wins; otherwise an S3Bucket/S3Key pair is fetched from
-// the in-process S3 backend so a function deployed the way Terraform/SAM/CDK
-// deploy it (an uploaded artifact, not an inline zip) runs real code instead of
-// silently falling back to the echo stub. A code that references S3 with no S3
-// backend wired is a hard error rather than a silent stub.
+// resolveCode returns the zip a CreateFunction, UpdateFunctionCode or
+// PublishLayerVersion request carries. An inline ZipFile wins; otherwise an
+// S3Bucket/S3Key pair is fetched from the in-process S3 backend, so an artifact
+// deployed the way Terraform/SAM/CDK do it (uploaded, not inline) runs real code
+// instead of silently falling back to the echo stub. A code that references S3
+// with no S3 backend wired is a hard error rather than a silent stub.
 func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, error) {
 	if code == nil {
 		return nil, nil
@@ -1369,13 +1204,13 @@ func (h *Handler) resolveCode(ctx context.Context, code *functionCode) ([]byte, 
 		return nil, nil
 	}
 
-	if code.S3Bucket == "" || code.S3Key == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "Code.S3Bucket and Code.S3Key must both be set")
+	if err := h.requests.CheckCodeLocation(ctx, code.S3Bucket, code.S3Key); err != nil {
+		return nil, err
 	}
 
 	if h.objects == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument,
-			"function code references S3 but no S3 backend is wired; deploy with an inline Code.ZipFile")
+			"the code references S3 but no S3 backend is wired; send an inline ZipFile")
 	}
 
 	obj, err := h.objects.GetObject(ctx, code.S3Bucket, code.S3Key)
@@ -1432,7 +1267,7 @@ func (h *Handler) resolvedConfiguration(ctx context.Context, name, qualifier str
 	// An alias resolves one hop to its target version's config; the ARN keeps the
 	// alias qualifier rather than the target version number.
 	if a, aerr := h.fn.GetAlias(ctx, name, qualifier); aerr == nil {
-		ver, verr := h.findVersion(ctx, name, a.FunctionVersion)
+		ver, verr := h.requests.GetFunctionVersion(ctx, name, a.FunctionVersion)
 		if verr != nil {
 			return functionConfiguration{}, verr
 		}
@@ -1443,7 +1278,7 @@ func (h *Handler) resolvedConfiguration(ctx context.Context, name, qualifier str
 		return cfg, nil
 	}
 
-	ver, verr := h.findVersion(ctx, name, qualifier)
+	ver, verr := h.requests.GetFunctionVersion(ctx, name, qualifier)
 	if verr != nil {
 		// Real Lambda names the qualified function ARN: "Function not found:
 		// arn:aws:lambda:<region>:<account>:function:<name>:<qualifier>".
@@ -1452,23 +1287,6 @@ func (h *Handler) resolvedConfiguration(ctx context.Context, name, qualifier str
 	}
 
 	return toVersionConfiguration(info, ver, h.versionAWSConfig(ctx, name, ver.Version, awsCfg)), nil
-}
-
-// findVersion returns the published version (or $LATEST) snapshot matching
-// version, or a NotFound error.
-func (h *Handler) findVersion(ctx context.Context, name, version string) (*sdrv.FunctionVersion, error) {
-	vers, err := h.fn.ListVersions(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range vers {
-		if vers[i].Version == version {
-			return &vers[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "version %s not found for %s", version, name)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
@@ -1503,8 +1321,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, name string) {
 	if qualifier := r.URL.Query().Get("Qualifier"); qualifier != "" {
 		vd, ok := h.fn.(versionDeleter)
 		if !ok {
-			writeError(w, http.StatusBadRequest, "InvalidParameterValueException",
-				"version-scoped delete is not supported by this provider")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "version-scoped delete is not supported by this provider"))
 
 			return
 		}
@@ -1533,7 +1350,7 @@ func (h *Handler) invoke(w http.ResponseWriter, r *http.Request, name string) {
 
 	payload, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLargeException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, awsjson.ReasonTooLarge, err.Error()))
 		return
 	}
 
@@ -1547,7 +1364,9 @@ func (h *Handler) invoke(w http.ResponseWriter, r *http.Request, name string) {
 	}
 
 	if msg := h.authorizeInvoke(r, functionName, qualifier); msg != "" {
-		writeAccessDenied(w, msg)
+		// The resource policy refused the call: the answer of the authorize stage.
+		awsjson.REST(errorTable()).WriteError(w, r, cerrors.New(cerrors.PermissionDenied, msg))
+
 		return
 	}
 
@@ -1611,12 +1430,7 @@ func writeInvokeResult(w http.ResponseWriter, r *http.Request, out *sdrv.InvokeO
 	// InvokeOutput.ExecutedVersion: the alias's target version when Qualifier
 	// named an alias, the qualifier itself when it named a version, or $LATEST
 	// for an unqualified invoke.
-	executedVersion := out.ExecutedVersion
-	if executedVersion == "" {
-		executedVersion = latestVersion
-	}
-
-	w.Header().Set("X-Amz-Executed-Version", executedVersion)
+	w.Header().Set("X-Amz-Executed-Version", out.ExecutedVersion)
 
 	// LogType=Tail returns "the last 4 KB of the execution log, which is
 	// base64-encoded" in X-Amz-Log-Result (synchronous invocations only).
@@ -1699,8 +1513,6 @@ func toVersionConfiguration(info *sdrv.FunctionInfo, ver *sdrv.FunctionVersion, 
 // applyVersionLifecycle replaces the $LATEST lifecycle fields toConfiguration
 // copied with a published version's own: its publish time as LastModified and
 // the State/StateReason/LastUpdateStatus the backend reports for the version.
-// A backend that does not report a version lifecycle falls back to
-// Active/Successful, which is what an immutable published version settles to.
 func applyVersionLifecycle(cfg *functionConfiguration, ver *sdrv.FunctionVersion) {
 	if ver.CreatedAt != "" {
 		cfg.LastModified = ver.CreatedAt
@@ -1713,19 +1525,17 @@ func applyVersionLifecycle(cfg *functionConfiguration, ver *sdrv.FunctionVersion
 	// The $LATEST update reason never applies to a published version.
 	cfg.LastUpdateStatusReason = ""
 	cfg.LastUpdateStatusReasonCode = ""
+}
 
-	if cfg.State == "" {
-		cfg.State = stateActive
-		cfg.LastUpdateStatus = lastUpdateStatusSuccessful
+func envVariables(e *envEnvelope) map[string]string {
+	if e == nil {
+		return nil
 	}
+
+	return e.Variables
 }
 
 func toConfiguration(info *sdrv.FunctionInfo, awsCfg *sdrv.AWSFunctionConfig) functionConfiguration {
-	version := info.Version
-	if version == "" {
-		version = latestVersion
-	}
-
 	cfg := functionConfiguration{
 		FunctionName:     info.Name,
 		FunctionArn:      info.ARN,
@@ -1743,7 +1553,7 @@ func toConfiguration(info *sdrv.FunctionInfo, awsCfg *sdrv.AWSFunctionConfig) fu
 		PackageType:      packageTypeZip,
 		CodeSha256:       info.CodeSHA256,
 		CodeSize:         info.CodeSize,
-		Version:          version,
+		Version:          info.Version,
 		RevisionID:       info.RevisionID,
 
 		LastUpdateStatusReason:     info.LastUpdateStatusReason,
@@ -1928,7 +1738,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidRequestContentException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidRequestContentException", err.Error()))
 		return false
 	}
 
@@ -1939,55 +1749,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"Type":    errType,
-		"Message": msg,
-		"message": msg,
-	})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ResourceConflictException", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidParameterValueException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusPreconditionFailed, "PreconditionFailedException", msg)
-	case cerrors.IsThrottled(err):
-		writeThrottle(w, msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "ServiceException", msg)
-	}
-}
-
-// reservedConcurrencyReason is the Reason a reserved-concurrency throttle
-// carries in the TooManyRequestsException body, the value real Lambda returns
-// when a function's ReservedConcurrentExecutions limit is exhausted.
-const reservedConcurrencyReason = "ReservedFunctionConcurrentInvocationLimitExceeded"
-
-// writeThrottle emits the 429 TooManyRequestsException a throttled Invoke
-// returns. The body carries the Reason field the SDK deserializes into
-// TooManyRequestsException.Reason so callers can distinguish a reserved-
-// concurrency throttle from other limits.
-func writeThrottle(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", "TooManyRequestsException")
-	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"Type":    "TooManyRequestsException",
-		"Message": msg,
-		"message": msg,
-		"Reason":  reservedConcurrencyReason,
-	})
 }

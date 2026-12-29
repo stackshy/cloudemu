@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -28,7 +30,7 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	_, err := m.CreateManagedDatabase(ctx, rdsdriver.ManagedDatabaseConfig{Instance: "mi-gone", Name: "db1"})
 	requireNoError(t, err)
 
-	requireNoError(t, m.PurgeResourceGroup(ctx, "S1", "rg1"))
+	requireNoError(t, m.Purge(ctx, scope.Scope{Subscription: "S1", ResourceGroup: "rg1"}))
 
 	tests := []struct {
 		name string
@@ -49,29 +51,29 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	}
 }
 
-// TestRestoreMigratesManagedInstanceScope covers a snapshot taken before
-// managed instances recorded their scope: restore derives it from the subnet,
-// so the restored instance still joins the resource-group cascade.
-func TestRestoreMigratesManagedInstanceScope(t *testing.T) {
+// A restored managed instance keeps its scope, so deleting its resource group
+// still takes it.
+func TestPurgeRestoredManagedInstance(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
+	in := scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}
 
-	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", SubnetID: subnetIn("rg1")})
+	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "mi", SubnetID: subnetIn("rg1"), Scope: in})
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()
-	requireNoError(t, dst.Restore(ctx, data))
+	requireNoError(t, dst.Restore(ctx, seg))
 
-	mi, err := dst.GetManagedInstance(ctx, "legacy")
+	mi, err := dst.GetManagedInstance(ctx, "mi")
 	requireNoError(t, err)
-	assertEqual(t, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}, mi.Scope)
+	assertEqual(t, in, mi.Scope)
 
-	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "rg1"))
+	requireNoError(t, dst.Purge(ctx, in))
 
-	if _, err := dst.GetManagedInstance(ctx, "legacy"); err == nil {
-		t.Error("migrated instance survived its group's purge")
+	if _, err := dst.GetManagedInstance(ctx, "mi"); err == nil {
+		t.Error("restored instance survived its group's purge")
 	}
 }

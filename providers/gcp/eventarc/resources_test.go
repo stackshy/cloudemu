@@ -113,7 +113,7 @@ func TestAdvancedResourceReferences(t *testing.T) {
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	_, err = m.DeleteEventarcResource(ctx, ref(driver.EventarcEnrollment, "e"), "stale", false)
-	assert.True(t, cerrors.IsFailedPrecondition(err))
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
 
 	_, err = m.DeleteEventarcResource(ctx, ref(driver.EventarcEnrollment, "e"), updated.Etag, false)
 	require.NoError(t, err)
@@ -156,11 +156,11 @@ func TestGoogleChannelConfigAndProviders(t *testing.T) {
 
 func TestValidResourceIDAndTransportName(t *testing.T) {
 	for id, want := range map[string]bool{"a": true, "trig-1": true, "1a": false, "a-": false, "a_b": false, "": false} {
-		assert.Equal(t, want, ValidResourceID(id), id)
+		assert.Equal(t, want, driver.ValidEventarcID(id), id)
 	}
 
-	assert.Equal(t, TransportName("x", "u"), TransportName("x", "u"))
-	assert.Regexp(t, `^eventarc-x-\d{3}$`, TransportName("x", "u"))
+	assert.Equal(t, driver.EventarcTransportName("x", "u"), driver.EventarcTransportName("x", "u"))
+	assert.Regexp(t, `^eventarc-x-\d{3}$`, driver.EventarcTransportName("x", "u"))
 }
 
 func TestDeliverToTriggerReportsDestinationResult(t *testing.T) {
@@ -188,6 +188,6 @@ func TestDeliverToTriggerReportsDestinationResult(t *testing.T) {
 	assert.True(t, m.DeliverToTrigger(ctx, "bus", "gone", event()), "an event for a deleted trigger is dropped")
 
 	refs := m.MatchingTriggers(ctx, event())
-	assert.Equal(t, []TriggerRef{{Bus: "bus", Name: "trg"}}, refs)
+	assert.Equal(t, []driver.EventarcTriggerRef{{Bus: "bus", Name: "trg"}}, refs)
 	assert.Empty(t, m.MatchingTriggers(ctx, &driver.Event{DetailType: "other"}))
 }

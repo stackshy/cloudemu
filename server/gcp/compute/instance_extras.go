@@ -2,6 +2,8 @@ package compute
 
 import (
 	"encoding/json"
+
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // instanceExtras are the instance fields the portable driver model has no place
@@ -18,15 +20,9 @@ type displayDevice struct {
 	EnableDisplay bool `json:"enableDisplay"`
 }
 
-// nicExtras are the nic0 settings changed by updateNetworkInterface.
-type nicExtras struct {
-	AliasIPRanges json.RawMessage `json:"aliasIpRanges,omitempty"`
-	StackType     string          `json:"stackType,omitempty"`
-}
-
 const (
 	keyExtras    = "cloudemu:gcp:extras"
-	keyNICExtras = "cloudemu:gcp:nic"
+	keyNICExtras = computedriver.GCPNICTag
 )
 
 func decodeExtras(tags map[string]string) instanceExtras {
@@ -35,18 +31,6 @@ func decodeExtras(tags map[string]string) instanceExtras {
 	if raw := tags[keyExtras]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &e); err != nil {
 			return instanceExtras{}
-		}
-	}
-
-	return e
-}
-
-func decodeNICExtras(tags map[string]string) nicExtras {
-	var e nicExtras
-
-	if raw := tags[keyNICExtras]; raw != "" {
-		if err := json.Unmarshal([]byte(raw), &e); err != nil {
-			return nicExtras{}
 		}
 	}
 

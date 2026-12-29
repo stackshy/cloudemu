@@ -85,8 +85,8 @@ func TestStartRecorderWithoutChannelFails(t *testing.T) {
 
 	err := m.StartConfigurationRecorder(context.Background(), "default")
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoAvailableDeliveryChannel {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoAvailableDeliveryChannel {
 		t.Fatalf("want NoAvailableDeliveryChannelException, got %v", err)
 	}
 }
@@ -99,8 +99,8 @@ func TestSecondDistinctRecorderRejected(t *testing.T) {
 		Name: "other", RoleARN: "arn:aws:iam::123456789012:role/config",
 	})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExMaxNumberOfConfigurationRecordersExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExMaxNumberOfConfigurationRecordersExceeded {
 		t.Fatalf("want MaxNumberOfConfigurationRecordersExceededException, got %v", err)
 	}
 }
@@ -111,8 +111,8 @@ func TestSecondDistinctChannelRejected(t *testing.T) {
 
 	err := m.PutDeliveryChannel(context.Background(), driver.DeliveryChannel{Name: "other", S3BucketName: "b"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExMaxNumberOfDeliveryChannelsExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExMaxNumberOfDeliveryChannelsExceeded {
 		t.Fatalf("want MaxNumberOfDeliveryChannelsExceededException, got %v", err)
 	}
 }
@@ -122,8 +122,8 @@ func TestDescribeMissingRecorder(t *testing.T) {
 
 	_, err := m.DescribeConfigurationRecorders(context.Background(), []string{"nope"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoSuchConfigurationRecorder {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoSuchConfigurationRecorder {
 		t.Fatalf("want NoSuchConfigurationRecorderException, got %v", err)
 	}
 }
@@ -182,8 +182,8 @@ func TestPutEvaluationsUnknownToken(t *testing.T) {
 
 	_, err := m.PutEvaluations(context.Background(), "ghost", nil, false)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidResultToken {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidResultToken {
 		t.Fatalf("want InvalidResultTokenException, got %v", err)
 	}
 }
@@ -194,8 +194,8 @@ func TestInvalidNextToken(t *testing.T) {
 
 	_, _, err := m.ListConfigurationRecorders(context.Background(), driver.Page{NextToken: "not-a-number"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidNextToken {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidNextToken {
 		t.Fatalf("want InvalidNextTokenException, got %v", err)
 	}
 }
@@ -382,8 +382,8 @@ func TestRemediationValidatesBeforeMutate(t *testing.T) {
 		{ConfigRuleName: "ghost", TargetID: "AWS-Doc", TargetType: "SSM_DOCUMENT"},
 	})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExNoSuchConfigRule {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExNoSuchConfigRule {
 		t.Fatalf("want NoSuchConfigRuleException, got %v", err)
 	}
 
@@ -396,12 +396,12 @@ func TestRemediationValidatesBeforeMutate(t *testing.T) {
 func apiException(t *testing.T, err error) string {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("want *driver.APIError, got %v", err)
+		t.Fatalf("want *cerrors.Error, got %v", err)
 	}
 
-	return apiErr.Exception
+	return apiErr.Reason
 }
 
 // TestConcurrentRecorderCreateRaceDistinctNames stresses the single-recorder cap
@@ -889,5 +889,65 @@ func TestConformancePackTemplateValidation(t *testing.T) {
 		ConformancePackName: "bad", TemplateBody: "not-a-template",
 	}); apiException(t, err) != driver.ExInvalidParameterValue {
 		t.Fatalf("expected InvalidParameterValueException for bad template")
+	}
+}
+
+func TestSelectResourceConfigWhereAnd(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	for id, cfg := range map[string]string{
+		"i1": `{"imageId":"ami-1","cores":2,"tags":[{"key":"a"},{"key":"b"}]}`,
+		"i2": `{"imageId":"ami-2","cores":4,"ebsOptimized":true}`,
+	} {
+		if err := m.PutResourceConfig(ctx, driver.ConfigurationItem{
+			ResourceType: "AWS::EC2::Instance", ResourceID: id, Configuration: cfg,
+		}); err != nil {
+			t.Fatalf("PutResourceConfig: %v", err)
+		}
+	}
+
+	const instance = "SELECT resourceId WHERE resourceType = 'AWS::EC2::Instance' AND "
+
+	for where, want := range map[string]string{
+		"resourceId = 'i1'":                                    "i1",
+		"resourceId = 'none'":                                  "",
+		"configuration.imageId = 'ami-2'":                      "i2",
+		"configuration.cores = 2":                              "i1",
+		"configuration.ebsOptimized = true":                    "i2",
+		"configuration.tags.key = 'b'":                         "i1",
+		"configuration.missing = 'x'":                          "",
+		"resourceId IN ('i2', 'i3')":                           "i2",
+		"configuration.imageId LIKE 'ami-_'":                   "i1 i2",
+		"resourceId = 'i1' and resourceId = 'i2'":              "",
+		"resourceType LIKE 'AWS::EC2%'\nAND resourceId = 'i2'": "i2",
+	} {
+		rows, _, err := m.SelectResourceConfig(ctx, instance+where, driver.Page{})
+		if err != nil {
+			t.Fatalf("WHERE %s: %v", where, err)
+		}
+
+		var got []string
+
+		for _, id := range []string{"i1", "i2"} {
+			if strings.Contains(strings.Join(rows, " "), `"`+id+`"`) {
+				got = append(got, id)
+			}
+		}
+
+		if strings.Join(got, " ") != want {
+			t.Errorf("WHERE %s = %v, want %q", where, rows, want)
+		}
+	}
+
+	for _, where := range []string{
+		"", "resourceId", "resourceId =", "resourceId = 'i1' OR resourceId = 'i2'", "NOT resourceId = 'i1'",
+		"resourceId IN ()", "resourceId IN ('i1'", "resourceId LIKE '%1'", "resourceId LIKE 'i1%'", "tags = 'x'",
+		"resourceId = 'i1", "resourceId = 'i1' GROUP BY resourceId",
+	} {
+		_, _, err := m.SelectResourceConfig(ctx, instance+where, driver.Page{})
+		if got := apiException(t, err); got != driver.ExInvalidExpression {
+			t.Errorf("WHERE %q: want InvalidExpressionException, got %q (%v)", where, got, err)
+		}
 	}
 }

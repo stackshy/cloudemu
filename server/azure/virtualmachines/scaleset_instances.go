@@ -1,26 +1,22 @@
 package virtualmachines
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
-	providervm "github.com/stackshy/cloudemu/v2/providers/azure/virtualmachines"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-// defaultVMSSLocation is the location reported for a scale set (and its VMs)
-// whose stored location is unknown.
-const defaultVMSSLocation = "eastus"
 
 // serveScaleSetSubResource dispatches the sub-resource paths of a scale set:
 // the per-instance VM surface (.../virtualMachines[/{instanceId}[/{action}]])
 // and the scale-set-level instanceView.
 //
 //nolint:gocritic // rp is a request-scoped value passed once per request
-func serveScaleSetSubResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func serveScaleSetSubResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	switch strings.ToLower(rp.SubResource) {
 	case "virtualmachines":
 		serveScaleSetVM(w, r, rp, store)
@@ -57,7 +53,7 @@ func serveScaleSetSubResource(w http.ResponseWriter, r *http.Request, rp azurear
 // headers the SDK poller settles as Succeeded.
 //
 //nolint:gocritic // rp is a request-scoped value
-func scaleSetPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func scaleSetPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	ids := decodeScaleSetInstanceIDs(r)
 
 	if err := store.PowerScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource, ids); err != nil {
@@ -65,7 +61,7 @@ func scaleSetPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-"+strings.ToLower(rp.SubResource)+"-"+rp.ResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // decodeScaleSetInstanceIDs best-effort reads the optional {"instanceIds":[...]}
@@ -93,7 +89,7 @@ func decodeScaleSetInstanceIDs(r *http.Request) []string {
 // is the power verb when present.
 //
 //nolint:gocritic // rp is a request-scoped value passed once per request
-func serveScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func serveScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	if rp.SubResourceName == "" {
 		if r.Method == http.MethodGet {
 			listScaleSetVMs(w, r, rp, store)
@@ -142,18 +138,23 @@ func serveScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 // listScaleSetVMs handles GET .../virtualMachineScaleSets/{vmss}/virtualMachines.
 //
 //nolint:gocritic // rp is a request-scoped value
-func listScaleSetVMs(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func listScaleSetVMs(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	vms, err := store.ListScaleSetVMs(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	loc := scaleSetLocation(r.Context(), store, rp)
+	set, err := store.GetScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	out := make([]vmssVMResponse, 0, len(vms))
 
 	for i := range vms {
-		out = append(out, toVMSSVMResponse(rp, vms[i], loc))
+		out = append(out, toVMSSVMResponse(rp, vms[i], set.Location))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, vmssVMListResponse{Value: out})
@@ -162,16 +163,20 @@ func listScaleSetVMs(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 // getScaleSetVM handles GET .../virtualMachines/{instanceId}.
 //
 //nolint:gocritic // rp is a request-scoped value
-func getScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func getScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	vm, err := store.GetScaleSetVM(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	loc := scaleSetLocation(r.Context(), store, rp)
+	set, err := store.GetScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toVMSSVMResponse(rp, *vm, loc))
+	azurearm.WriteJSON(w, http.StatusOK, toVMSSVMResponse(rp, *vm, set.Location))
 }
 
 // deleteScaleSetVM handles DELETE .../virtualMachines/{instanceId}. Returns 202
@@ -179,13 +184,13 @@ func getScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourceP
 // a follow-up list reports one fewer instance.
 //
 //nolint:gocritic // rp is a request-scoped value
-func deleteScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func deleteScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	if err := store.DeleteScaleSetVM(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-vm-delete-"+rp.ResourceName+"-"+rp.SubResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // scaleSetVMPowerAction handles the POST power actions on a single instance
@@ -193,7 +198,7 @@ func deleteScaleSetVM(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 // headers.
 //
 //nolint:gocritic // rp is a request-scoped value
-func scaleSetVMPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func scaleSetVMPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	err := store.PowerScaleSetVM(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
 		rp.SubResourceName, rp.SubResourceAction)
 	if err != nil {
@@ -201,21 +206,21 @@ func scaleSetVMPowerAction(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vmss-vm-"+rp.SubResourceAction+"-"+rp.ResourceName+"-"+rp.SubResourceName)
+	writeAcceptedAsync(w, r)
 }
 
 // scaleSetVMInstanceView handles GET .../virtualMachines/{instanceId}/instanceView,
 // returning the single instance's VirtualMachineScaleSetVMInstanceView statuses.
 //
 //nolint:gocritic // rp is a request-scoped value
-func scaleSetVMInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func scaleSetVMInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	vm, err := store.GetScaleSetVM(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	power := defaultIfEmpty(vm.PowerState, "running")
+	power := vm.PowerState
 
 	azurearm.WriteJSON(w, http.StatusOK, instanceView{
 		Statuses: []instanceViewStatus{
@@ -228,7 +233,7 @@ func scaleSetVMInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.
 // scaleSetInstanceView handles GET .../virtualMachineScaleSets/{name}/instanceView.
 //
 //nolint:gocritic // rp is a request-scoped value
-func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
+func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
 	vms, err := store.ListScaleSetVMs(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -237,7 +242,7 @@ func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 
 	counts := map[string]int{}
 	for i := range vms {
-		counts["ProvisioningState/"+strings.ToLower(defaultIfEmpty(vms[i].ProvisioningState, "succeeded"))]++
+		counts["ProvisioningState/"+strings.ToLower(vms[i].ProvisioningState)]++
 	}
 
 	summary := make([]vmssStatusSummary, 0, len(counts))
@@ -262,51 +267,23 @@ func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 // set is the usual ResourceNotFound, matching GET on the scale set itself.
 //
 //nolint:gocritic // rp is a request-scoped value
-func scaleSetRollingUpgradeLatest(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store scaleSetStore) {
-	sets, err := store.ListScaleSets(r.Context())
-	if err != nil {
+func scaleSetRollingUpgradeLatest(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.ScaleSets) {
+	if _, err := store.GetScaleSet(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	for i := range sets {
-		if strings.EqualFold(sets[i].Name, rp.ResourceName) && inScaleSetScope(&sets[i], rp) {
-			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-				"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName)
-			return
-		}
-	}
-
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"virtualMachineScaleSet "+rp.ResourceName+" not found")
-}
-
-// scaleSetLocation resolves a scale set's location for rendering its VMs'
-// required location field, falling back to eastus when unknown.
-//
-//nolint:gocritic // rp is a request-scoped value
-func scaleSetLocation(ctx context.Context, store scaleSetStore, rp azurearm.ResourcePath) string {
-	sets, err := store.ListScaleSets(ctx)
-	if err != nil {
-		return defaultVMSSLocation
-	}
-
-	for i := range sets {
-		if strings.EqualFold(sets[i].Name, rp.ResourceName) && inScaleSetScope(&sets[i], rp) {
-			return defaultIfEmpty(sets[i].Location, defaultVMSSLocation)
-		}
-	}
-
-	return defaultVMSSLocation
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
+		"no rolling upgrade has been run for virtualMachineScaleSet "+rp.ResourceName))
 }
 
 // toVMSSVMResponse maps a stored ScaleSetVM onto the ARM wire shape. The id is
 // the nested VMSS-VM resource id; the name is Azure's "{vmss}_{instanceId}".
 //
 //nolint:gocritic // rp is a value type passed once per response build
-func toVMSSVMResponse(rp azurearm.ResourcePath, vm providervm.ScaleSetVM, location string) vmssVMResponse {
+func toVMSSVMResponse(rp azurearm.ResourcePath, vm computedriver.ScaleSetVM, location string) vmssVMResponse {
 	base := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceTypeScaleSets, rp.ResourceName)
-	power := defaultIfEmpty(vm.PowerState, "running")
+	power := vm.PowerState
 
 	return vmssVMResponse{
 		ID:         base + "/virtualMachines/" + vm.InstanceID,
@@ -315,7 +292,7 @@ func toVMSSVMResponse(rp azurearm.ResourcePath, vm providervm.ScaleSetVM, locati
 		Location:   location,
 		InstanceID: vm.InstanceID,
 		Properties: vmssVMResponseProps{
-			ProvisioningState: defaultIfEmpty(vm.ProvisioningState, "Succeeded"),
+			ProvisioningState: vm.ProvisioningState,
 			InstanceView: &instanceView{
 				Statuses: []instanceViewStatus{
 					succeededStatus(),

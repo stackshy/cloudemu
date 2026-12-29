@@ -24,12 +24,6 @@ type rgSettingsModifier interface {
 	) (*cachedriver.ReplicationGroup, error)
 }
 
-// rgSecurityGroupChecker validates security group ids up front, so a modify
-// with an unknown one is rejected before any of its changes are applied.
-type rgSecurityGroupChecker interface {
-	CheckSecurityGroups(ctx context.Context, ids []string) error
-}
-
 type logDeliveryXML struct {
 	LogType            string            `xml:"LogType"`
 	DestinationType    string            `xml:"DestinationType"`
@@ -61,7 +55,8 @@ func parseRGSettings(form url.Values, cfg *cachedriver.ReplicationGroupConfig) e
 
 	cfg.AtRestEncryptionEnabled = form.Get("AtRestEncryptionEnabled") == formTrue
 	cfg.TransitEncryptionEnabled = form.Get("TransitEncryptionEnabled") == formTrue
-	cfg.AuthTokenEnabled = form.Get("AuthToken") != ""
+	cfg.AuthToken = form.Get("AuthToken")
+	cfg.AuthTokenEnabled = cfg.AuthToken != ""
 	cfg.KmsKeyID = form.Get("KmsKeyId")
 	cfg.SnapshotWindow = form.Get("SnapshotWindow")
 	cfg.LogDelivery = parseLogDelivery(form)
@@ -69,7 +64,7 @@ func parseRGSettings(form url.Values, cfg *cachedriver.ReplicationGroupConfig) e
 	return nil
 }
 
-// parseRGSettingsChange reads the snapshot and log delivery fields of a
+// parseRGSettingsChange reads the snapshot, log delivery and AUTH fields of a
 // ModifyReplicationGroup request. ok is false when the request changes none.
 func parseRGSettingsChange(form url.Values) (cachedriver.ReplicationGroupSettings, bool, error) {
 	var s cachedriver.ReplicationGroupSettings
@@ -86,11 +81,18 @@ func parseRGSettingsChange(form url.Values) (cachedriver.ReplicationGroupSetting
 		s.SnapshotWindow = &w
 	}
 
+	s.AuthTokenUpdateStrategy = form.Get("AuthTokenUpdateStrategy")
+
+	if form.Has("AuthToken") || s.AuthTokenUpdateStrategy != "" {
+		token := form.Get("AuthToken")
+		s.AuthToken = &token
+	}
+
 	s.LogDelivery = parseLogDelivery(form)
 	s.SecurityGroupIDs = awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId")
 
 	return s, s.SnapshotRetentionLimit != nil || s.SnapshotWindow != nil || len(s.LogDelivery) > 0 ||
-		len(s.SecurityGroupIDs) > 0, nil
+		len(s.SecurityGroupIDs) > 0 || s.AuthToken != nil, nil
 }
 
 func parseOptionalInt(form url.Values, key string) (*int, error) {

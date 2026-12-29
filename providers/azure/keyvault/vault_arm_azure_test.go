@@ -39,12 +39,12 @@ func TestCreateOrUpdateVaultRoundTrip(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	info, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("v1", "sub-1", "rg-1"))
+	info, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault1", "sub-1", "rg-1"))
 	require.NoError(t, err)
-	assert.Equal(t, "v1", info.Name)
-	assert.Equal(t, "https://v1.vault.azure.net/", info.Properties.VaultURI)
+	assert.Equal(t, "vault1", info.Name)
+	assert.Equal(t, "https://vault1.vault.azure.net/", info.Properties.VaultURI)
 
-	got, err := m.GetVault(ctx, "v1")
+	got, err := m.GetVault(ctx, "vault1")
 	require.NoError(t, err)
 	assert.Equal(t, "premium", got.Properties.SKU.Name)
 	assert.Equal(t, "tenant-1", got.Properties.TenantID)
@@ -228,17 +228,17 @@ func TestGetVaultReturnsCopy(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("v1", "sub-1", "rg-1"))
+	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault1", "sub-1", "rg-1"))
 	require.NoError(t, err)
 
-	got, err := m.GetVault(ctx, "v1")
+	got, err := m.GetVault(ctx, "vault1")
 	require.NoError(t, err)
 
 	// Mutating the returned copy must not alter the stored record.
 	got.Tags["env"] = "mutated"
 	got.Properties.AccessPolicies[0].Permissions.Keys[0] = "purge"
 
-	again, err := m.GetVault(ctx, "v1")
+	again, err := m.GetVault(ctx, "vault1")
 	require.NoError(t, err)
 	assert.Equal(t, "test", again.Tags["env"])
 	assert.Equal(t, "get", again.Properties.AccessPolicies[0].Permissions.Keys[0])
@@ -248,15 +248,15 @@ func TestCreateOrUpdateVaultReplaces(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("v1", "sub-1", "rg-1"))
+	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault1", "sub-1", "rg-1"))
 	require.NoError(t, err)
 
-	cfg := sampleVaultConfig("v1", "sub-1", "rg-1")
+	cfg := sampleVaultConfig("vault1", "sub-1", "rg-1")
 	cfg.Properties.SKU.Name = "standard"
 	_, err = m.CreateOrUpdateVault(ctx, cfg)
 	require.NoError(t, err)
 
-	got, err := m.GetVault(ctx, "v1")
+	got, err := m.GetVault(ctx, "vault1")
 	require.NoError(t, err)
 	assert.Equal(t, "standard", got.Properties.SKU.Name)
 
@@ -269,15 +269,15 @@ func TestListVaultsByScope(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("v1", "sub-1", "rg-1"))
+	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault1", "sub-1", "rg-1"))
 	require.NoError(t, err)
-	_, err = m.CreateOrUpdateVault(ctx, sampleVaultConfig("v2", "sub-1", "rg-2"))
+	_, err = m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault2", "sub-1", "rg-2"))
 	require.NoError(t, err)
 
 	byRG, err := m.ListVaults(ctx, scope.Scope{Subscription: "sub-1", ResourceGroup: "rg-1"})
 	require.NoError(t, err)
 	require.Len(t, byRG, 1)
-	assert.Equal(t, "v1", byRG[0].Name)
+	assert.Equal(t, "vault1", byRG[0].Name)
 
 	bySub, err := m.ListVaults(ctx, scope.Scope{Subscription: "sub-1"})
 	require.NoError(t, err)
@@ -313,15 +313,15 @@ func TestDeleteVault(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("v1", "sub-1", "rg-1"))
+	_, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("vault1", "sub-1", "rg-1"))
 	require.NoError(t, err)
 
-	require.NoError(t, m.DeleteVault(ctx, "v1"))
+	require.NoError(t, m.DeleteVault(ctx, "vault1"))
 
-	_, err = m.GetVault(ctx, "v1")
+	_, err = m.GetVault(ctx, "vault1")
 	assert.True(t, errors.IsNotFound(err))
 
-	assert.True(t, errors.IsNotFound(m.DeleteVault(ctx, "v1")))
+	assert.True(t, errors.IsNotFound(m.DeleteVault(ctx, "vault1")))
 }
 
 func TestCreateVaultRequiresName(t *testing.T) {

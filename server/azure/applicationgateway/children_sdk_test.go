@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -58,7 +59,7 @@ func TestGatewayChildReads(t *testing.T) {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, testSub, testRG)
 
-	client, err := armnetwork.NewApplicationGatewaysClient(testSub, fakeCred{}, &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	client, err := armnetwork.NewApplicationGatewaysClient(testSub, sdkconfig.AzureCredential(), &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
 			cloud.ResourceManager: {Endpoint: ts.URL, Audience: "https://management.azure.com"},
 		}},

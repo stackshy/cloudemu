@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // Anomaly detectors are an AWS-local capability. A detector is stored under a
@@ -26,6 +29,7 @@ const (
 	detectorSingleKeyPrefix     = "S|"
 	detectorMathKeyPrefix       = "M|"
 	detectorKeySeparator        = "\x00"
+	maxDetectorTypes            = 2
 	anomalyTrainingSettle       = 2 * time.Second
 )
 
@@ -43,8 +47,8 @@ type anomalyDetectorData struct {
 // keyed by its query list without labels, and by the entry it trains on.
 func detectorKey(d *driver.AnomalyDetector) string {
 	if len(d.Metrics) == 0 {
-		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName +
-			detectorKeySeparator + canonicalDims(d.Dimensions) + detectorKeySeparator + d.Stat
+		return detectorSingleKeyPrefix + d.Namespace + detectorKeySeparator + d.MetricName + detectorKeySeparator +
+			metricstore.KeyOf(d.Namespace, d.MetricName, d.Dimensions).Dims + detectorKeySeparator + d.Stat
 	}
 
 	type keyQuery struct {
@@ -92,11 +96,11 @@ func cloneDetector(d *driver.AnomalyDetector) driver.AnomalyDetector {
 //
 //nolint:gocritic // hugeParam: the value form matches the other store methods.
 func (m *Mock) PutAnomalyDetector(_ context.Context, d driver.AnomalyDetector) error {
-	if len(d.Metrics) == 0 && (d.Namespace == "" || d.MetricName == "" || d.Stat == "") {
-		return errors.Newf(errors.InvalidArgument, "a detector needs a namespace, metric name and stat, or metrics")
+	if err := validateDetector(&d); err != nil {
+		return err
 	}
 
-	if err := validateMetricMath(d.Metrics, metricmath.ValidateOptions{Detector: true}); err != nil {
+	if err := validateDetectorConfiguration(&d); err != nil {
 		return err
 	}
 
@@ -162,6 +166,10 @@ func (m *Mock) markTrainedLocked(key string, old *anomalyDetectorData, at time.T
 //
 //nolint:gocritic // hugeParam: the value form matches the other store methods.
 func (m *Mock) DeleteAnomalyDetector(_ context.Context, d driver.AnomalyDetector) error {
+	if err := validateDetector(&d); err != nil {
+		return err
+	}
+
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 
@@ -172,10 +180,14 @@ func (m *Mock) DeleteAnomalyDetector(_ context.Context, d driver.AnomalyDetector
 	return nil
 }
 
-// DescribeAnomalyDetectors returns every detector with its training state,
-// sorted by key. The state reads metric data, which is done outside alarmMu
+// DescribeAnomalyDetectors returns the matching detectors with their training
+// state, sorted by key. The state reads metric data, which is done outside alarmMu
 // so a long read never blocks alarm evaluation.
-func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDetector, error) {
+func (m *Mock) DescribeAnomalyDetectors(_ context.Context, f *driver.AnomalyDetectorFilter) ([]driver.AnomalyDetector, error) {
+	if err := checkDetectorTypes(f.Types); err != nil {
+		return nil, err
+	}
+
 	m.alarmMu.Lock()
 	recs := m.anomalyDetectors.All()
 	m.alarmMu.Unlock()
@@ -192,6 +204,10 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDete
 
 	for _, k := range keys {
 		rec := recs[k]
+		if !detectorMatches(&rec.Detector, f) {
+			continue
+		}
+
 		state, first := m.detectorState(rec, now)
 
 		if first {
@@ -206,6 +222,43 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context) ([]driver.AnomalyDete
 	}
 
 	return out, nil
+}
+
+func checkDetectorTypes(types []string) error {
+	if len(types) > maxDetectorTypes {
+		return refuse(reasonParameterValue, "AnomalyDetectorTypes can have at most 2 members.")
+	}
+
+	for _, t := range types {
+		if t != driver.DetectorTypeSingleMetric && t != driver.DetectorTypeMetricMath {
+			return refuse(reasonParameterValue, "The value "+t+
+				" for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH.")
+		}
+	}
+
+	return nil
+}
+
+func detectorMatches(d *driver.AnomalyDetector, f *driver.AnomalyDetectorFilter) bool {
+	if len(d.Metrics) > 0 {
+		return slices.Contains(f.Types, driver.DetectorTypeMetricMath)
+	}
+
+	if len(f.Types) > 0 && !slices.Contains(f.Types, driver.DetectorTypeSingleMetric) {
+		return false
+	}
+
+	if !optionalMatch(f.Namespace, d.Namespace) || !optionalMatch(f.MetricName, d.MetricName) {
+		return false
+	}
+
+	for k, v := range f.Dimensions {
+		if have, ok := d.Dimensions[k]; !ok || have != v {
+			return false
+		}
+	}
+
+	return true
 }
 
 // detectorState is the training state at now. first is true when the
@@ -229,7 +282,7 @@ func (m *Mock) detectorState(rec *anomalyDetectorData, now time.Time) (state str
 
 // detectorPoints counts the non-empty periods of the detector's series over
 // the last training window. A single-metric detector has no period, so it is
-// read at one minute.
+// read at one minute. A metric source has no past values to train on.
 func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 	start, end := now.Add(-metricmath.TrainingWindow), now.Add(time.Nanosecond)
 
@@ -237,7 +290,7 @@ func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 		res := m.readMetric(&driver.GetMetricInput{
 			Namespace: d.Namespace, MetricName: d.MetricName, Dimensions: d.Dimensions,
 			StartTime: start, EndTime: end, Period: detectorStatePeriodSeconds, Stat: d.Stat,
-		})
+		}, &sourced{})
 
 		return len(res.Values)
 	}
@@ -247,7 +300,7 @@ func (m *Mock) detectorPoints(d *driver.AnomalyDetector, now time.Time) int {
 		return 0
 	}
 
-	s, err := metricmath.New(d.Metrics, m.rangeFetcher(start, end)).Resolve(watched[0].ID)
+	s, err := metricmath.New(d.Metrics, m.rangeFetcher(&sourced{}, start, end)).Resolve(watched[0].ID)
 	if err != nil {
 		return 0
 	}
@@ -350,4 +403,101 @@ func bandThreshold(a *alarmData) (bandID, inputID string, ok bool) {
 	}
 
 	return "", "", false
+}
+
+// Limits from the API reference.
+const (
+	maxDetectorDimensions   = 30
+	maxExcludedTimeRanges   = 10
+	maxMetricTimezoneLength = 50
+)
+
+// detectorStatPattern is the part of the Stat pattern of the API reference
+// that covers the standard statistics, percentiles and trimmed statistics.
+var detectorStatPattern = regexp.MustCompile(
+	`^((SampleCount|Average|Sum|Minimum|Maximum|IQM|(p|tc|tm|ts|wm)(\d{1,2}(\.\d{0,10})?|100))(_E|_L|_H)?|(TM|TC|TS|WM|PR)\(.+\))$`)
+
+// validateSingleDetector checks a detector on one metric.
+func validateSingleDetector(s *driver.AnomalyDetector) error {
+	for _, f := range []struct{ name, v string }{{keyNamespace, s.Namespace}, {keyMetricName, s.MetricName}, {keyStat, s.Stat}} {
+		if f.v == "" {
+			return refuse(reasonMissingParameter, "The parameter "+f.name+" is required.")
+		}
+	}
+
+	if !detectorStatPattern.MatchString(s.Stat) {
+		return refuse(reasonParameterValue, "The value "+s.Stat+" for parameter Stat is not valid.")
+	}
+
+	if len(s.Dimensions) > maxDetectorDimensions {
+		return refuse(reasonParameterValue, "A detector can have at most 30 dimensions.")
+	}
+
+	return nil
+}
+
+// validateMathDetector checks a metric-math detector's query list the way
+// PutMetricAlarm checks an alarm's.
+func validateMathDetector(queries []driver.MetricDataQuery) error {
+	if err := validateQueryCounts(queries); err != nil {
+		return err
+	}
+
+	ids, err := metricQueryIDs(queries)
+	if err != nil {
+		return err
+	}
+
+	if len(metricmath.Watched(queries, "")) != 1 {
+		return refuse(reasonValidation, "Exactly one element of the metrics list should return data.")
+	}
+
+	for i := range queries {
+		if _, isBand := metricmath.BandInput(queries[i].Expression); isBand {
+			return refuse(reasonValidation,
+				"Error in expression '"+queries[i].ID+"': ANOMALY_DETECTION_BAND cannot be used in an anomaly detector.")
+		}
+	}
+
+	if err := expressionRefsKnown(queries, ids); err != nil {
+		return err
+	}
+
+	if id, ok := metricmath.Cycle(queries); ok {
+		return refuse(reasonValidation, "Error in expression '"+id+"': Circular dependency in the metrics list.")
+	}
+
+	if err := metricmath.Validate(queries, metricmath.ValidateOptions{Detector: true}); err != nil {
+		return refuse(reasonValidation, err.Error())
+	}
+
+	return nil
+}
+
+// validateDetector checks which metric a detector models.
+func validateDetector(d *driver.AnomalyDetector) error {
+	if len(d.Metrics) > 0 {
+		return validateMathDetector(d.Metrics)
+	}
+
+	return validateSingleDetector(d)
+}
+
+// validateDetectorConfiguration checks the training configuration.
+func validateDetectorConfiguration(d *driver.AnomalyDetector) error {
+	if len(d.ExcludedTimeRanges) > maxExcludedTimeRanges {
+		return refuse(reasonLimitExceeded, "You can specify as many as 10 excluded time ranges.")
+	}
+
+	if len(d.MetricTimezone) > maxMetricTimezoneLength {
+		return refuse(reasonParameterValue, "The value for parameter MetricTimezone is too long.")
+	}
+
+	for _, r := range d.ExcludedTimeRanges {
+		if r.StartTime.IsZero() || r.EndTime.IsZero() || !r.StartTime.Before(r.EndTime) {
+			return refuse(reasonParameterValue, "Each excluded time range needs a StartTime before its EndTime.")
+		}
+	}
+
+	return nil
 }

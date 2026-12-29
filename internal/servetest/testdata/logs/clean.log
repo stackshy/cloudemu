@@ -1,0 +1,2 @@
+cloudemu: admin token written to /tmp/x/.cloudemu/admin-token (send it as Authorization: Bearer <token>)
+2026/12/25 10:00:00 persist: saved state to /tmp/x/state.json

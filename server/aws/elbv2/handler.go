@@ -5,20 +5,18 @@
 // against an in-memory loadbalancer driver.
 //
 // ELBv2 shares the AWS query wire shape with EC2 and RDS (POST + form-encoded
-// body, XML response). To keep dispatch unambiguous, this handler's Matches
+// body, XML response). To keep dispatch unambiguous, this handler's route
 // predicate parses the form body once and only claims requests whose Action is
-// one of the known ELBv2 operations. The EC2 handler is the catch-all for all
-// other query-protocol actions, so this handler MUST register before EC2. Its
-// action set is disjoint from RDS/IAM/Redshift, so ordering relative to those
-// is unconstrained.
+// one of the known ELBv2 operations. Its action set is disjoint from
+// RDS/IAM/Redshift, so ordering relative to those is unconstrained.
 package elbv2
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -27,12 +25,7 @@ import (
 // Namespace is the XML namespace for AWS ELBv2 responses.
 const Namespace = "http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
-// elbActions is the set of Action values this handler recognizes. Matches uses
+// elbActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateLoadBalancer":             {},
@@ -110,50 +103,28 @@ var sharedQueryActions = map[string]struct{}{
 	opGetResourcePolicy:           {},
 }
 
-// Matches returns true if the request looks like an AWS ELBv2 query-protocol
-// call (POST + form-encoded body whose Action is one of the known ELBv2
-// operations). Calling ParseForm here caches the parsed form on the request so
-// ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "elasticloadbalancing"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	action := r.Form.Get("Action")
-
-	_, ok := elbActions[action]
-	if !ok {
-		return false
-	}
-
-	// DescribeTags and the capacity reservation verbs (shared with EC2),
-	// DescribeAccountLimits (CloudFormation) and GetResourcePolicy (Redshift) are
-	// query verbs other services use too. Claim them only when the SigV4 credential
-	// scope names elbv2, so the other service's handler gets its own calls. An
-	// unsigned call has no scope and falls through to the other service: real AWS
-	// tells the services apart by endpoint host and rejects unsigned ELBv2 calls
-	// anyway, so on the shared port only the scope can decide.
-	if _, shared := sharedQueryActions[action]; shared {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
-	}
-
-	return true
+// Routes declares ELBv2's query calls.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), server.QueryRoutes(server.QueryAPI{
+		SigningName: signingName, Version: "2015-12-01",
+		// Classic Load Balancing signs with the same name.
+		OtherVersions: []string{"2012-06-01"},
+	}, claimsAction))
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// claimsAction reports whether a query call that names no service, only
+// action, is ELBv2's.
+func claimsAction(action string) bool {
+	_, served := elbActions[action]
+	_, shared := sharedQueryActions[action]
+
+	return served && !shared
+}
+
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo // one case per action; the switch grows with the surface for one-shot dispatch; splitting into sub-routers would be more complex than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -261,37 +232,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeTargetHealth":
 		h.describeTargetHealth(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown ELBv2 action: "+action)
-	}
-}
-
-// writeErr maps cloudemu errors to ELBv2 XML error responses. The <Message> is
-// the human-readable text only: real AWS never leaks an internal error-taxonomy
-// name into it, so cerrors.Message strips the canonical code prefix that
-// err.Error() would otherwise prepend (e.g. "NotFound: load balancer ...").
-func writeErr(w http.ResponseWriter, err error) {
-	var coded *lbdriver.CodedError
-	if errors.As(err, &coded) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, coded.Code, coded.Message)
-		return
-	}
-
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, duplicateNameCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, failedPreconditionCode(err), msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "TooManyCertificates", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown ELBv2 action: "+action))
 	}
 }
 
@@ -351,7 +292,7 @@ func notFoundCode(err error) string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "elasticloadbalancing" }
+func (*Handler) IAMService() string { return signingName }
 
 // IAMChecks names the IAM action of a request from the form Action that
 // ServeHTTP dispatches on. An Action the handler does not know is authorized

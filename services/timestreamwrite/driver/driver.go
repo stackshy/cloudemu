@@ -121,6 +121,8 @@ type UpdateTableInput struct {
 
 // Timestream is the Amazon Timestream Write surface: databases, the tables
 // that belong to them, record ingestion, batch load tasks and resource tags.
+//
+//cloudemu:primary
 type Timestream interface {
 	CreateDatabase(ctx context.Context, in *CreateDatabaseInput) (*Database, error)
 	DescribeDatabase(ctx context.Context, name string) (*Database, error)

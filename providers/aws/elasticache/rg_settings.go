@@ -23,8 +23,8 @@ var snapshotWindowRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-
 // validateRGSettings checks the encryption, backup and log delivery settings
 // of a replication group create.
 func validateRGSettings(cfg *cachedriver.ReplicationGroupConfig) error {
-	if cfg.AuthTokenEnabled && !cfg.TransitEncryptionEnabled {
-		return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination,
+	if (cfg.AuthTokenEnabled || cfg.AuthToken != "") && !cfg.TransitEncryptionEnabled {
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 			"The AUTH token is only supported when encryption-in-transit is enabled")
 	}
 
@@ -112,36 +112,83 @@ func slicesDeleteLogType(in []cachedriver.LogDeliveryConfiguration, logType stri
 	return out
 }
 
-// ValidateReplicationGroupSettings checks a settings change without applying
-// it, so the wire handler can reject a ModifyReplicationGroup before any of
-// its other changes are made.
-func ValidateReplicationGroupSettings(s cachedriver.ReplicationGroupSettings) error {
+// CheckReplicationGroupSettings checks a settings change without applying it,
+// so a ModifyReplicationGroup is refused before any of its changes are made.
+// It calls the networking mock, so the caller must hold no lock.
+func (m *Mock) CheckReplicationGroupSettings(ctx context.Context, s cachedriver.ReplicationGroupSettings) error {
 	if err := validateSnapshotSettings(s.SnapshotRetentionLimit, s.SnapshotWindow); err != nil {
 		return err
 	}
 
-	return validateLogDelivery(s.LogDelivery)
+	if err := validateLogDelivery(s.LogDelivery); err != nil {
+		return err
+	}
+
+	if err := validateAuthTokenChange(&s); err != nil {
+		return err
+	}
+
+	return m.checkSecurityGroups(ctx, s.SecurityGroupIDs)
 }
 
-// CheckSecurityGroups reports whether every security group id exists, so the
-// wire handler can reject a ModifyReplicationGroup before it applies anything.
-// It calls the networking mock, so the caller must hold no lock.
-func (m *Mock) CheckSecurityGroups(ctx context.Context, ids []string) error {
-	return m.checkSecurityGroups(ctx, ids)
+const authTokenDelete = "DELETE"
+
+func validateAuthTokenChange(s *cachedriver.ReplicationGroupSettings) error {
+	if s.AuthToken == nil {
+		return nil
+	}
+
+	switch s.AuthTokenUpdateStrategy {
+	case "", "ROTATE", "SET":
+		if *s.AuthToken == "" {
+			return newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
+				"An AuthToken is required with this AuthTokenUpdateStrategy")
+		}
+	case authTokenDelete:
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid AuthTokenUpdateStrategy %q: must be ROTATE, SET or DELETE", s.AuthTokenUpdateStrategy)
+	}
+
+	return nil
+}
+
+// changeAuthToken gives the group's real engine, if any, the token of s. It
+// returns the token the group has then.
+func (m *Mock) changeAuthToken(ctx context.Context, id string, s *cachedriver.ReplicationGroupSettings) (string, error) {
+	m.mu.Lock()
+	rg, err := m.mutableReplicationGroup(id)
+	m.mu.Unlock()
+
+	if err != nil || s.AuthToken == nil {
+		return rg.AuthToken, err
+	}
+
+	rg.AuthToken = *s.AuthToken
+
+	if s.AuthTokenUpdateStrategy == authTokenDelete {
+		rg.AuthToken = ""
+	} else if !rg.TransitEncryptionEnabled {
+		return "", newFault(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
+			"The AUTH token is only supported when encryption-in-transit is enabled")
+	}
+
+	return rg.AuthToken, m.provisionPrimaryEndpoint(ctx, &rg)
 }
 
 // ModifyReplicationGroupSettings changes a replication group's snapshot
-// retention, snapshot window and log delivery. AWS-only; the wire handler
+// retention, snapshot window, log delivery and AUTH token. AWS-only; the wire handler
 // reaches it by type assertion.
 func (m *Mock) ModifyReplicationGroupSettings(
 	ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, error) {
-	if err := ValidateReplicationGroupSettings(s); err != nil {
+	// Checked before taking mu: the networking mock has its own lock.
+	if err := m.CheckReplicationGroupSettings(ctx, s); err != nil {
 		return nil, err
 	}
 
-	// Resolved before taking mu: the networking mock has its own lock.
-	if err := m.checkSecurityGroups(ctx, s.SecurityGroupIDs); err != nil {
+	token, err := m.changeAuthToken(ctx, id, &s)
+	if err != nil {
 		return nil, err
 	}
 
@@ -151,6 +198,10 @@ func (m *Mock) ModifyReplicationGroupSettings(
 	rg, err := m.mutableReplicationGroup(id)
 	if err != nil {
 		return nil, err
+	}
+
+	if s.AuthToken != nil {
+		rg.AuthToken, rg.AuthTokenEnabled = token, token != ""
 	}
 
 	if s.SnapshotRetentionLimit != nil {
@@ -168,7 +219,7 @@ func (m *Mock) ModifyReplicationGroupSettings(
 	rg.LogDeliveryConfigurations = applyLogDelivery(rg.LogDeliveryConfigurations, s.LogDelivery)
 	m.replicationGroups.Set(id, rg)
 
-	result := cloneReplicationGroup(&rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil

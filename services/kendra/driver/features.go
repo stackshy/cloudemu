@@ -170,7 +170,7 @@ type SuggestionsConfig struct {
 	IncludeQueriesWithoutUserInformation bool
 	MinimumNumberOfQueryingUsers         int32
 	MinimumQueryCount                    int32
-	AttributeSuggestionsConfig           json.RawMessage
+	AttributeSuggestionsConfig           json.RawMessage `json:",omitempty"`
 	LastSuggestionsBuildTime             time.Time
 	LastClearTime                        time.Time
 	TotalSuggestionsCount                int32

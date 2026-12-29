@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -64,18 +63,16 @@ func parseVersionToken(token string) ([]int64, error) {
 	return nums, nil
 }
 
-// registryData is a schema registry plus its own lock.
+// registryData is a schema registry.
 type registryData struct {
 	registry driver.Registry
-	mu       sync.RWMutex
 }
 
-// schemaData is a schema plus its version history and its own lock. Schemas are
+// schemaData is a schema plus its version history. Schemas are
 // keyed "<registryName>/<schemaName>".
 type schemaData struct {
 	schema   driver.Schema
 	versions []driver.SchemaVersion
-	mu       sync.RWMutex
 }
 
 // CreateRegistry creates a schema registry, atomically.
@@ -121,9 +118,6 @@ func (m *Mock) GetRegistry(_ context.Context, name string) (*driver.Registry, er
 		return nil, err
 	}
 
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := rd.registry
 
 	return &out, nil
@@ -131,19 +125,24 @@ func (m *Mock) GetRegistry(_ context.Context, name string) (*driver.Registry, er
 
 // UpdateRegistry updates a registry's description.
 func (m *Mock) UpdateRegistry(_ context.Context, name, description string) (*driver.Registry, error) {
-	rd, err := m.getRegistryData(name)
+	_, err := m.getRegistryData(name)
 	if err != nil {
 		return nil, err
 	}
 
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
+	var result *driver.Registry
 
-	rd.registry.Description = description
-	rd.registry.UpdatedTime = m.now()
-	out := rd.registry
+	err = edit(m.registries, name, func(rd *registryData) error {
+		rd.registry.Description = description
+		rd.registry.UpdatedTime = m.now()
+		out := rd.registry
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteRegistry removes a registry and every schema it contains.
@@ -153,9 +152,7 @@ func (m *Mock) DeleteRegistry(_ context.Context, name string) (*driver.Registry,
 		return nil, err
 	}
 
-	rd.mu.RLock()
 	out := rd.registry
-	rd.mu.RUnlock()
 
 	m.registries.Delete(name)
 
@@ -182,9 +179,7 @@ func (m *Mock) ListRegistries(
 			continue
 		}
 
-		rd.mu.RLock()
 		all = append(all, rd.registry)
-		rd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -236,11 +231,7 @@ func (m *Mock) getSchemaData(registryName, schemaName string) (*schemaData, erro
 		return nil, invalidInput("schema name %q is invalid", schemaName)
 	}
 
-	if registryName == "" {
-		registryName = defaultRegistryName
-	}
-
-	sd, ok := m.schemas.Get(nameKey(registryName, schemaName))
+	sd, ok := m.schemas.Get(schemaKey(registryName, schemaName))
 	if !ok {
 		return nil, entityNotFound("Schema not found: %s", schemaName)
 	}
@@ -255,9 +246,6 @@ func (m *Mock) GetSchema(_ context.Context, registryName, schemaName string) (*d
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := sd.schema
 
 	return &out, nil
@@ -267,26 +255,31 @@ func (m *Mock) GetSchema(_ context.Context, registryName, schemaName string) (*d
 func (m *Mock) UpdateSchema(
 	_ context.Context, registryName, schemaName, compatibility, description string,
 ) (*driver.Schema, error) {
-	sd, err := m.getSchemaData(registryName, schemaName)
+	_, err := m.getSchemaData(registryName, schemaName)
 	if err != nil {
 		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var result *driver.Schema
 
-	if compatibility != "" {
-		sd.schema.Compatibility = compatibility
-	}
+	err = edit(m.schemas, schemaKey(registryName, schemaName), func(sd *schemaData) error {
+		if compatibility != "" {
+			sd.schema.Compatibility = compatibility
+		}
 
-	if description != "" {
-		sd.schema.Description = description
-	}
+		if description != "" {
+			sd.schema.Description = description
+		}
 
-	sd.schema.UpdatedTime = m.now()
-	out := sd.schema
+		sd.schema.UpdatedTime = m.now()
+		out := sd.schema
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteSchema removes a schema and its versions.
@@ -296,9 +289,7 @@ func (m *Mock) DeleteSchema(_ context.Context, registryName, schemaName string) 
 		return nil, err
 	}
 
-	sd.mu.RLock()
 	out := sd.schema
-	sd.mu.RUnlock()
 
 	if registryName == "" {
 		registryName = defaultRegistryName
@@ -331,9 +322,7 @@ func (m *Mock) ListSchemas(
 			continue
 		}
 
-		sd.mu.RLock()
 		all = append(all, sd.schema)
-		sd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -343,7 +332,7 @@ func (m *Mock) ListSchemas(
 func (m *Mock) RegisterSchemaVersion(
 	_ context.Context, registryName, schemaName, definition string,
 ) (*driver.SchemaVersion, error) {
-	sd, err := m.getSchemaData(registryName, schemaName)
+	_, err := m.getSchemaData(registryName, schemaName)
 	if err != nil {
 		return nil, err
 	}
@@ -352,45 +341,52 @@ func (m *Mock) RegisterSchemaVersion(
 		return nil, invalidInput("schema definition must not be empty")
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var result *driver.SchemaVersion
 
-	// Dedup: an identical definition returns the existing version rather than
-	// creating a duplicate, matching real Glue's RegisterSchemaVersion.
-	for i := range sd.versions {
-		if sd.versions[i].Definition == definition {
-			out := sd.versions[i]
+	err = edit(m.schemas, schemaKey(registryName, schemaName), func(sd *schemaData) error {
+		// Dedup: an identical definition returns the existing version rather than
+		// creating a duplicate, matching real Glue's RegisterSchemaVersion.
+		for i := range sd.versions {
+			if sd.versions[i].Definition == definition {
+				out := sd.versions[i]
 
-			return &out, nil
+				result = &out
+
+				return nil
+			}
 		}
-	}
 
-	// Compatibility gate. The emulator applies a pragmatic check rather than
-	// parsing schema grammars: DISABLED rejects any new (non-identical) version;
-	// NONE (or unset) always accepts. Other modes accept, since a structural
-	// diff is out of scope (documented in docs/services.md).
-	if strings.EqualFold(sd.schema.Compatibility, "DISABLED") {
-		return nil, invalidInput(
-			"schema %s has compatibility DISABLED; new versions are not allowed", schemaName,
-		)
-	}
+		// Compatibility gate. The emulator applies a pragmatic check rather than
+		// parsing schema grammars: DISABLED rejects any new (non-identical) version;
+		// NONE (or unset) always accepts. Other modes accept, since a structural
+		// diff is out of scope (documented in docs/services.md).
+		if strings.EqualFold(sd.schema.Compatibility, "DISABLED") {
+			return invalidInput(
+				"schema %s has compatibility DISABLED; new versions are not allowed", schemaName,
+			)
+		}
 
-	next := sd.schema.NextVersion
-	if next == 0 {
-		next = 1
-	}
+		next := sd.schema.NextVersion
+		if next == 0 {
+			next = 1
+		}
 
-	ver := driver.SchemaVersion{
-		SchemaName: sd.schema.Name, RegistryName: sd.schema.RegistryName, VersionID: idgen.GenerateID("sv_"),
-		VersionNumber: next, Definition: definition, Status: driver.SchemaVersionAvailable, CreatedTime: m.now(),
-	}
-	sd.versions = append(sd.versions, ver)
-	sd.schema.LatestVersion = next
-	sd.schema.NextVersion = next + 1
+		ver := driver.SchemaVersion{
+			SchemaName: sd.schema.Name, RegistryName: sd.schema.RegistryName, VersionID: idgen.GenerateID("sv_"),
+			VersionNumber: next, Definition: definition, Status: driver.SchemaVersionAvailable, CreatedTime: m.now(),
+		}
+		sd.versions = append(sd.versions, ver)
+		sd.schema.LatestVersion = next
+		sd.schema.NextVersion = next + 1
 
-	out := ver
+		out := ver
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetSchemaVersion returns a version by ID or by number ("" versionID + 0
@@ -402,9 +398,6 @@ func (m *Mock) GetSchemaVersion(
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	if len(sd.versions) == 0 {
 		return nil, schemaVersionNotFound("no schema versions for %s", schemaName)
@@ -437,9 +430,6 @@ func (m *Mock) GetSchemaByDefinition(
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	for i := range sd.versions {
 		if sd.versions[i].Definition == definition {
 			out := sd.versions[i]
@@ -460,9 +450,7 @@ func (m *Mock) ListSchemaVersions(
 		return nil, "", err
 	}
 
-	sd.mu.RLock()
 	all := append([]driver.SchemaVersion(nil), sd.versions...)
-	sd.mu.RUnlock()
 
 	return paginate(all, page)
 }
@@ -473,7 +461,7 @@ func (m *Mock) ListSchemaVersions(
 func (m *Mock) DeleteSchemaVersions(
 	_ context.Context, registryName, schemaName, versions string,
 ) ([]driver.BatchError, error) {
-	sd, err := m.getSchemaData(registryName, schemaName)
+	_, err := m.getSchemaData(registryName, schemaName)
 	if err != nil {
 		return nil, err
 	}
@@ -483,46 +471,51 @@ func (m *Mock) DeleteSchemaVersions(
 		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out []driver.BatchError
 
-	present := map[int64]bool{}
-	for i := range sd.versions {
-		present[sd.versions[i].VersionNumber] = true
-	}
-
-	del := map[int64]bool{}
-
-	var errs []driver.BatchError
-
-	// Report any requested version number that the schema doesn't have.
-	for _, n := range wanted {
-		if !present[n] {
-			errs = append(errs, driver.BatchError{
-				Values:       []string{strconv.FormatInt(n, 10)},
-				ErrorCode:    driver.ExEntityNotFound,
-				ErrorMessage: fmt.Sprintf("schema version %d not found for %s", n, schemaName),
-			})
-
-			continue
+	err = edit(m.schemas, schemaKey(registryName, schemaName), func(sd *schemaData) error {
+		present := map[int64]bool{}
+		for i := range sd.versions {
+			present[sd.versions[i].VersionNumber] = true
 		}
 
-		del[n] = true
-	}
+		del := map[int64]bool{}
 
-	kept := sd.versions[:0]
+		var errs []driver.BatchError
 
-	for i := range sd.versions {
-		if del[sd.versions[i].VersionNumber] {
-			continue
+		// Report any requested version number that the schema doesn't have.
+		for _, n := range wanted {
+			if !present[n] {
+				errs = append(errs, driver.BatchError{
+					Values:       []string{strconv.FormatInt(n, 10)},
+					ErrorCode:    driver.ExEntityNotFound,
+					ErrorMessage: fmt.Sprintf("schema version %d not found for %s", n, schemaName),
+				})
+
+				continue
+			}
+
+			del[n] = true
 		}
 
-		kept = append(kept, sd.versions[i])
-	}
+		kept := sd.versions[:0]
 
-	sd.versions = kept
+		for i := range sd.versions {
+			if del[sd.versions[i].VersionNumber] {
+				continue
+			}
 
-	return errs, nil
+			kept = append(kept, sd.versions[i])
+		}
+
+		sd.versions = kept
+
+		out = errs
+
+		return nil
+	})
+
+	return out, err
 }
 
 // CheckSchemaVersionValidity reports whether a definition is non-empty for the
@@ -541,4 +534,14 @@ func (*Mock) CheckSchemaVersionValidity(_ context.Context, _, definition string)
 // not compute structural schema diffs.
 func (*Mock) GetSchemaVersionsDiff(_ context.Context, _, _, _, _ string) (string, error) {
 	return "[]", nil
+}
+
+// schemaKey is the store key of a schema; an empty registry is the default
+// registry.
+func schemaKey(registryName, schemaName string) string {
+	if registryName == "" {
+		registryName = defaultRegistryName
+	}
+
+	return nameKey(registryName, schemaName)
 }

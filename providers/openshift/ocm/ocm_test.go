@@ -8,18 +8,23 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 func TestOCM_CreateGetListDelete(t *testing.T) {
 	m := ocm.New(config.NewOptions())
 	ctx := context.Background()
 
-	c, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: "c1", Region: "us-east-1"})
+	c, err := m.CreateCluster(ctx, ocmdriver.ClusterInput{Name: "c1", Region: "us-east-1"})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
@@ -50,7 +55,7 @@ func TestOCM_ErrorPaths(t *testing.T) {
 	m := ocm.New(config.NewOptions())
 	ctx := context.Background()
 
-	if _, err := m.CreateCluster(ctx, ocm.ClusterInput{}); !cerrors.IsInvalidArgument(err) {
+	if _, err := m.CreateCluster(ctx, ocmdriver.ClusterInput{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("empty name: want InvalidArgument, got %v", err)
 	}
 
@@ -58,13 +63,13 @@ func TestOCM_ErrorPaths(t *testing.T) {
 	for _, name := range []string{
 		"Bad Name!!", "UPPER", "1starts-with-digit", "ends-with-dash-", "dot.name", strings.Repeat("a", 55),
 	} {
-		if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: name}); !cerrors.IsInvalidArgument(err) {
+		if _, err := m.CreateCluster(ctx, ocmdriver.ClusterInput{Name: name}); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("name %q: want InvalidArgument, got %v", name, err)
 		}
 	}
 
 	for _, name := range []string{"a", "my-cluster-1", strings.Repeat("a", 54)} {
-		if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: name}); err != nil {
+		if _, err := m.CreateCluster(ctx, ocmdriver.ClusterInput{Name: name}); err != nil {
 			t.Errorf("name %q: %v", name, err)
 		}
 	}
@@ -78,13 +83,13 @@ func TestOCM_ErrorPaths(t *testing.T) {
 	}
 
 	// No data plane wired -> Kubeconfig fails precondition (no api server).
-	c, _ := m.CreateCluster(ctx, ocm.ClusterInput{Name: "c1"})
+	c, _ := m.CreateCluster(ctx, ocmdriver.ClusterInput{Name: "c1"})
 
-	if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: "c1"}); !cerrors.IsAlreadyExists(err) {
+	if _, err := m.CreateCluster(ctx, ocmdriver.ClusterInput{Name: "c1"}); !cerrors.IsAlreadyExists(err) {
 		t.Errorf("duplicate name: want AlreadyExists, got %v", err)
 	}
 
-	if _, err := m.Kubeconfig(c.ID); err == nil || !strings.Contains(err.Error(), "no data plane") {
+	if _, err := m.Kubeconfig(ctx, c.ID); err == nil || !strings.Contains(err.Error(), "no data plane") {
 		t.Errorf("Kubeconfig without data plane: want failure, got %v", err)
 	}
 }
@@ -99,10 +104,13 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	k8s.SetBaseURL("https://127.0.0.1:4566")
 
-	src := ocm.New(config.NewOptions())
+	// Both mocks advertise the CA of the one data plane, as serve sets it.
+	ca := config.WithClusterCA(kubernetes.NewPKI())
+
+	src := ocm.New(config.NewOptions(ca))
 	src.SetK8sAPI(k8s)
 
-	c, err := src.CreateCluster(ctx, ocm.ClusterInput{
+	c, err := src.CreateCluster(ctx, ocmdriver.ClusterInput{
 		Name: "c1", Region: "us-east-1",
 		Properties: map[string]string{"rosa_creator_arn": "arn:aws:iam::123456789012:user/alice"},
 		STSRoleARN: "arn:aws:iam::123456789012:role/Installer", STSSupportRoleARN: "arn:aws:iam::123456789012:role/Support",
@@ -120,17 +128,17 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 
 	c.Properties["rosa_creator_arn"] = "arn:aws:iam::123456789012:user/alice"
 
-	wantKubeconfig, err := src.Kubeconfig(c.ID)
+	wantKubeconfig, err := src.Kubeconfig(ctx, c.ID)
 	if err != nil {
 		t.Fatalf("Kubeconfig: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	dst := ocm.New(config.NewOptions())
+	dst := ocm.New(config.NewOptions(ca))
 	dst.SetK8sAPI(k8s)
 
 	if err := dst.Restore(ctx, data); err != nil {
@@ -146,7 +154,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Errorf("restored cluster differs:\n got  %+v\n want %+v", *got, *c)
 	}
 
-	gotKubeconfig, err := dst.Kubeconfig(c.ID)
+	gotKubeconfig, err := dst.Kubeconfig(ctx, c.ID)
 	if err != nil || string(gotKubeconfig) != string(wantKubeconfig) {
 		t.Errorf("restored kubeconfig differs (err %v):\n got  %s\n want %s", err, gotKubeconfig, wantKubeconfig)
 	}
@@ -164,7 +172,7 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 		t.Error("DeleteCluster after restore left the data-plane cluster behind (k8sUIDs not restored)")
 	}
 
-	if err := dst.Restore(ctx, []byte("{")); err == nil {
+	if err := dst.Restore(ctx, snapshot.Segment{State: []byte("{")}); err == nil {
 		t.Error("Restore of a broken snapshot: want error, got nil")
 	}
 }
@@ -173,14 +181,14 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 // runs on AWS in the cluster's own region.
 func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
 	m := ocm.New(config.NewOptions())
 	m.SetK8sAPI(api)
 
-	c, err := m.CreateCluster(context.Background(), ocm.ClusterInput{Name: "c1", Region: "eu-west-1"})
+	c, err := m.CreateCluster(context.Background(), ocmdriver.ClusterInput{Name: "c1", Region: "eu-west-1"})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
@@ -216,14 +224,14 @@ func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
 // describe and oc get clusterversion agree.
 func TestOCM_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
 	m := ocm.New(config.NewOptions())
 	m.SetK8sAPI(api)
 
-	c, err := m.CreateCluster(context.Background(), ocm.ClusterInput{Name: "c1", Region: "us-east-1", Version: "4.14.16"})
+	c, err := m.CreateCluster(context.Background(), ocmdriver.ClusterInput{Name: "c1", Region: "us-east-1", Version: "4.14.16"})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
@@ -251,5 +259,28 @@ func TestOCM_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 
 	if cv.Status.Desired.Version != "4.14.16" || len(cv.Status.History) != 1 || cv.Status.History[0].Version != "4.14.16" {
 		t.Errorf("clusterversion: desired %q history %+v, want 4.14.16 with one 4.14.16 entry", cv.Status.Desired.Version, cv.Status.History)
+	}
+}
+
+// TestOperationTimeUsesClock: a minted SSO token and a created cluster take
+// their times from the provider clock.
+func TestOperationTimeUsesClock(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	m := ocm.New(config.NewOptions(config.WithClock(fc)))
+
+	tok := m.MintToken()
+	if !tok.IssuedAt.Equal(fc.Now()) || !tok.ExpiresAt.Equal(fc.Now().Add(900*time.Second)) || tok.ID == "" {
+		t.Fatalf("token = %+v, want issued at %v for 900s", tok, fc.Now())
+	}
+
+	fc.Advance(time.Hour)
+
+	c, err := m.CreateCluster(context.Background(), ocmdriver.ClusterInput{Name: "clock", Region: "us-east-1"})
+	if err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	if !c.CreatedAt.Equal(fc.Now()) {
+		t.Fatalf("CreatedAt = %v, want %v", c.CreatedAt, fc.Now())
 	}
 }

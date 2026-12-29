@@ -2,7 +2,6 @@ package cloudlogging
 
 import (
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -67,9 +68,8 @@ func TestWriteEntriesPartialSuccessAndDryRun(t *testing.T) {
 
 	req := &driver.WriteEntriesRequest{LogName: entriesLog, Entries: entries, PartialSuccess: true, DryRun: true}
 
-	var partial *driver.EntryErrors
-
-	require.True(t, stderrors.As(m.WriteEntries(context.Background(), req), &partial))
+	partial, ok := errors.DetailOf[driver.EntryFailures](m.WriteEntries(context.Background(), req))
+	require.True(t, ok)
 	assert.Contains(t, partial.Entries, 1)
 	assert.Empty(t, list(t, m, ""), "dryRun writes nothing")
 
@@ -183,6 +183,24 @@ func TestMetricAndBucketValidation(t *testing.T) {
 
 	_, err := m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "b", RetentionDays: 3651})
 	assert.True(t, errors.IsInvalidArgument(err))
+}
+
+func TestMetricDescriptorDefaultsSurviveRestore(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateLogMetric(ctx, testProject, &driver.LogBasedMetric{Name: "m", Filter: "severity=ERROR"})
+	require.NoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	got, err := dst.GetLogMetric(ctx, testProject, "m")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"DELTA", "INT64", "1"}, []string{got.MetricKind, got.ValueType, got.Unit})
 }
 
 func TestUniqueWriterIdentityUsesProjectNumber(t *testing.T) {

@@ -10,7 +10,7 @@ resource "aws_cloudwatch_log_group" "encrypted" {
   log_group_class   = "STANDARD"
 
   tags = {
-    env = "test"
+    env = var.tag_value
   }
 }
 

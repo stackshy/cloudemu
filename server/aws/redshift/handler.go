@@ -3,13 +3,13 @@
 // handler and Cluster/ClusterSnapshot operations work against an in-memory
 // relationaldb driver.
 //
-// Redshift shares the AWS query wire shape with EC2 and RDS (POST + form-encoded
-// body, XML response). To keep dispatch unambiguous, this handler's Matches
-// predicate parses the form body once and only claims requests whose Action is
-// one of the known Redshift operations. Register order matters: RDS first
-// (DBInstance/DBCluster verbs), then Redshift (Cluster verbs), then EC2 as the
-// catch-all. Verbs shared with other services (tags, DescribeEvents) are
-// claimed only when the request is meant for Redshift.
+// Redshift shares the AWS query wire shape with EC2 and RDS (POST +
+// form-encoded body, XML response). To keep dispatch unambiguous, this
+// handler's route predicate parses the form body once and only claims requests
+// whose Action is one of the known Redshift operations. Register order matters:
+// RDS first (DBInstance/DBCluster verbs), then Redshift (Cluster verbs), then
+// EC2 as the catch-all. Verbs shared with other services (tags, DescribeEvents)
+// are claimed only when the request is meant for Redshift.
 package redshift
 
 import (
@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -29,12 +29,7 @@ const Namespace = "http://redshift.amazonaws.com/doc/2012-12-01/"
 
 const actionModifyClusterIamRoles = "ModifyClusterIamRoles"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
-// redshiftActions is the set of Action values this handler recognizes. Matches
+// redshiftActions is the set of Action values this handler recognizes. The route
 // uses it to decide whether to claim a request.
 var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateCluster":                  {},
@@ -77,20 +72,20 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 type clusterGroupManager interface {
 	CreateClusterParameterGroup(
 		ctx context.Context, name, family, description string, tags map[string]string,
-	) (*redshiftprovider.ParameterGroup, error)
-	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
+	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftParameterGroup, error)
 	DeleteClusterParameterGroup(ctx context.Context, name string) error
 	ModifyClusterParameterGroup(
 		ctx context.Context, name string, params []rdbdriver.Parameter,
-	) (*redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
 	DescribeClusterParameters(ctx context.Context, name string) ([]rdbdriver.Parameter, error)
 	ResetClusterParameterGroup(
 		ctx context.Context, name string, paramNames []string, resetAll bool,
-	) (*redshiftprovider.ParameterGroup, error)
+	) (*rdbdriver.RedshiftParameterGroup, error)
 	CreateClusterSubnetGroup(
 		ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
-	) (*redshiftprovider.SubnetGroup, error)
-	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]redshiftprovider.SubnetGroup, error)
+	) (*rdbdriver.RedshiftSubnetGroup, error)
+	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]rdbdriver.RedshiftSubnetGroup, error)
 	DeleteClusterSubnetGroup(ctx context.Context, name string) error
 }
 
@@ -131,60 +126,21 @@ func New(db rdbdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true if the request looks like an AWS Redshift query-protocol
-// call (POST + form-encoded body whose Action is one of the known Redshift
-// operations). Calling ParseForm here caches the parsed form on the request so
-// ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// Routes declares Redshift's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: scopeRedshift, Version: apiVersion}, claimsAction)
 
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	action := r.Form.Get("Action")
-	if _, ok := redshiftActions[action]; !ok {
-		return false
-	}
-
-	// CreateTags/DeleteTags/DescribeTags are generic tag verbs shared with EC2
-	// and ELBv2 on the same query protocol. Redshift registers before both, so
-	// claim these only when the SigV4 credential scope names "redshift";
-	// otherwise let them fall through to the owning handler.
-	if _, ambiguous := ambiguousTagActions[action]; ambiguous {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == scopeRedshift
-	}
-
-	// The event verbs are also RDS verbs, and DescribeEvents is an ElastiCache
-	// verb too. Pass on a request signed for another service, or one naming
-	// another API version.
-	if _, shared := sharedEventActions[action]; shared {
-		return ownsSharedRequest(r)
-	}
-
-	return true
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), routes)
 }
 
-// sharedEventActions are the event verbs Redshift shares with RDS, and for
-// DescribeEvents also with ElastiCache.
-var sharedEventActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	actionDescribeEvents:         {},
-	"CreateEventSubscription":    {},
-	"DescribeEventSubscriptions": {},
-	"ModifyEventSubscription":    {},
-	"DeleteEventSubscription":    {},
-	"DescribeEventCategories":    {},
+// claimsAction reports whether a query call that names no service, only
+// action, is Redshift's.
+func claimsAction(action string) bool {
+	// EC2 and ELBv2 have the tag verbs too.
+	_, served := redshiftActions[action]
+	_, shared := ambiguousTagActions[action]
+
+	return served && !shared
 }
 
 // ambiguousTagActions are the tag verbs Redshift shares with other
@@ -195,7 +151,7 @@ var ambiguousTagActions = map[string]struct{}{ //nolint:gochecknoglobals // stat
 	"DescribeTags": {},
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := r.Form.Get("Action")
 
@@ -267,28 +223,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeEventCategories":
 		h.describeEventCategories(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown Redshift action: "+action)
-	}
-}
-
-// writeErr maps cloudemu errors to Redshift XML error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, alreadyExistsCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, invalidArgumentCode(err), msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, invalidStateCode(err), msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "TagLimitExceededFault", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Redshift action: "+action))
 	}
 }
 

@@ -3,7 +3,7 @@ package streamanalytics
 import (
 	"encoding/json"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/streamanalytics"
+	"github.com/stackshy/cloudemu/v2/services/streamanalytics/driver"
 )
 
 // jobRequest is the ARM streaming-job PUT/PATCH body. location and tags are
@@ -120,8 +120,8 @@ type testStatusResponse struct {
 // jobInputFromRequest builds a job create/update Input from a request body.
 // Pointer fields are carried through so an absent field falls back to the stored
 // (or default) value in the driver, which makes a PATCH body merge on its own.
-func jobInputFromRequest(req *jobRequest) streamanalytics.JobInput {
-	in := streamanalytics.JobInput{Tags: req.Tags}
+func jobInputFromRequest(req *jobRequest) driver.JobInput {
+	in := driver.JobInput{Tags: req.Tags}
 
 	p := req.Properties
 	if p == nil {
@@ -148,7 +148,7 @@ func jobInputFromRequest(req *jobRequest) streamanalytics.JobInput {
 // toJobResponse projects a stored job and its children onto the ARM wire
 // representation, embedding the transformation (single) and the inputs/outputs/
 // functions collections.
-func toJobResponse(j *streamanalytics.StreamingJob, children []streamanalytics.Child) jobResponse {
+func toJobResponse(j *driver.StreamingJob, children []driver.Child) jobResponse {
 	out := jobResponse{
 		ID:       j.ARMID(),
 		Name:     j.Name,
@@ -181,20 +181,20 @@ func toJobResponse(j *streamanalytics.StreamingJob, children []streamanalytics.C
 
 // embedChildren groups a job's children by kind and attaches them to the job
 // properties block.
-func embedChildren(p *jobPropertiesResp, children []streamanalytics.Child) {
+func embedChildren(p *jobPropertiesResp, children []driver.Child) {
 	for i := range children {
 		c := &children[i]
 		resp := toChildResponse(c)
 
 		switch c.Kind {
-		case streamanalytics.KindTransformations:
+		case driver.KindTransformations:
 			t := resp
 			p.Transformation = &t
-		case streamanalytics.KindInputs:
+		case driver.KindInputs:
 			p.Inputs = append(p.Inputs, resp)
-		case streamanalytics.KindOutputs:
+		case driver.KindOutputs:
 			p.Outputs = append(p.Outputs, resp)
-		case streamanalytics.KindFunctions:
+		case driver.KindFunctions:
 			p.Functions = append(p.Functions, resp)
 		}
 	}
@@ -202,7 +202,7 @@ func embedChildren(p *jobPropertiesResp, children []streamanalytics.Child) {
 
 // toChildResponse projects a stored child onto its ARM wire representation, with
 // the stable etag injected into the properties block.
-func toChildResponse(c *streamanalytics.Child) childResponse {
+func toChildResponse(c *driver.Child) childResponse {
 	return childResponse{
 		ID:         c.ARMID(),
 		Name:       c.Name,

@@ -228,8 +228,8 @@ func (m *Mock) reportFinishedRuns(ctx context.Context, now time.Time) bool {
 // Tick publishes the end of the runs that completed by now. The serve scheduler
 // calls it, so a run nobody polls is still reported; AppFlow calls that read runs
 // publish too, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
-	return m.reportFinishedRuns(context.Background(), now.UTC())
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	return m.reportFinishedRuns(ctx, now.UTC())
 }
 
 // sameSchema reports whether two tasks blocks describe the same data schema: the

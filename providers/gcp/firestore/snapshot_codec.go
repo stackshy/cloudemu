@@ -1,13 +1,11 @@
 package firestore
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
@@ -38,6 +36,49 @@ var errUnknownKind = errors.New("unknown value kind")
 type typedValue struct {
 	Kind  string          `json:"k"`
 	Value json.RawMessage `json:"v,omitempty"`
+}
+
+// documents are the documents of a collection by key. They are saved as typed
+// values.
+type documents map[string]map[string]any
+
+// MarshalJSON writes every value with its kind.
+func (d documents) MarshalJSON() ([]byte, error) {
+	out := make(map[string]map[string]typedValue, len(d))
+
+	for key, item := range d {
+		doc, err := encodeItem(item)
+		if err != nil {
+			return nil, fmt.Errorf("document %q: %w", key, err)
+		}
+
+		out[key] = doc
+	}
+
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON is the inverse of MarshalJSON.
+func (d *documents) UnmarshalJSON(b []byte) error {
+	var in map[string]map[string]typedValue
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+
+	out := make(documents, len(in))
+
+	for key, doc := range in {
+		item, err := decodeItem(doc)
+		if err != nil {
+			return fmt.Errorf("document %q: %w", key, err)
+		}
+
+		out[key] = item
+	}
+
+	*d = out
+
+	return nil
 }
 
 func typed(kind string, v any) (typedValue, error) {
@@ -216,64 +257,4 @@ func decodeArray(raw json.RawMessage) (any, error) {
 	}
 
 	return out, nil
-}
-
-// decodeLegacyItem reads a document from a snapshot written before values
-// carried their kind. The kinds were lost when it was written, so this is best
-// effort: the commit timestamps are parsed back, a whole JSON number becomes an
-// integer and any other a double (so a double such as 2.0 returns as an
-// integer), and timestamps, bytes, references and geo points in fields stay the
-// strings and maps they were saved as.
-func decodeLegacyItem(raw json.RawMessage) (map[string]any, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-
-	var item map[string]any
-	if err := dec.Decode(&item); err != nil {
-		return nil, err
-	}
-
-	item = expr.RetypeItem(item)
-
-	for k, v := range item {
-		item[k] = legacyValue(v)
-
-		// The wire layer's commit timestamps, under its NUL-prefixed keys.
-		if s, ok := v.(string); ok && (k == "\x00createTime" || k == "\x00updateTime") {
-			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				item[k] = t
-			}
-		}
-	}
-
-	return item, nil
-}
-
-func legacyValue(v any) any {
-	switch x := v.(type) {
-	case json.Number:
-		if !strings.ContainsAny(x.String(), ".eE") {
-			if n, err := x.Int64(); err == nil {
-				return n
-			}
-		}
-
-		f, _ := x.Float64()
-
-		return f
-	case []any:
-		for i := range x {
-			x[i] = legacyValue(x[i])
-		}
-
-		return x
-	case map[string]any:
-		for k := range x {
-			x[k] = legacyValue(x[k])
-		}
-
-		return x
-	default:
-		return v
-	}
 }

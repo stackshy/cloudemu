@@ -15,6 +15,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awscbor"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -29,7 +30,7 @@ const (
 // a form-encoded POST (or GET with Action) whose SigV4 credential scope names
 // the "monitoring" service.
 func isQueryRequest(r *http.Request) bool {
-	if r.Header.Get(protocolHeader) == protocolValue {
+	if r.Header.Get(awscbor.ProtocolHeader) == awscbor.Protocol {
 		return false // rpc-v2-cbor, handled elsewhere
 	}
 
@@ -47,7 +48,7 @@ func isQueryRequest(r *http.Request) bool {
 //nolint:gocyclo,funlen // first-match dispatch over many CloudWatch query actions.
 func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action string, parseErr error) {
 	if parseErr != nil {
-		writeQueryError(w, http.StatusBadRequest, "MalformedQueryString", parseErr.Error())
+		writeQueryDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errMalformedQuery, parseErr.Error()))
 		return
 	}
 
@@ -113,7 +114,7 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action stri
 	case opDeleteAnomalyDetector:
 		h.queryDeleteAnomalyDetector(w, r)
 	default:
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "unsupported CloudWatch action: "+action)
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "unsupported CloudWatch action: "+action))
 	}
 }
 
@@ -197,14 +198,14 @@ func queryListMetricsInput(r *http.Request) listMetricsInput {
 func (h *Handler) queryGetMetricStatistics(w http.ResponseWriter, r *http.Request) {
 	in := queryGetMetricStatisticsInput(r)
 
-	res, err := h.getMetricStatisticsCore(r.Context(), &in)
+	stats, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeQueryDriverErr(w, err)
 		return
 	}
 
-	points := make([]datapointXML, 0, len(res.Datapoints))
-	for _, dp := range res.Datapoints {
+	points := make([]datapointXML, 0, len(stats))
+	for _, dp := range stats {
 		points = append(points, datapointXML{
 			Timestamp: dp.Timestamp.Format(time.RFC3339), SampleCount: dp.SampleCount, Average: dp.Average,
 			Sum: dp.Sum, Minimum: dp.Minimum, Maximum: dp.Maximum, Unit: dp.Unit,
@@ -212,7 +213,7 @@ func (h *Handler) queryGetMetricStatistics(w http.ResponseWriter, r *http.Reques
 		})
 	}
 
-	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: res.Label, Datapoints: points})
+	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: in.MetricName, Datapoints: points})
 }
 
 func queryGetMetricStatisticsInput(r *http.Request) getMetricStatisticsInput {
@@ -477,7 +478,7 @@ func (h *Handler) queryDeleteAlarms(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.monitoring.(compositeAlarmStore)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "composite alarms not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
 	}
 
@@ -509,7 +510,7 @@ func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request)
 func (h *Handler) querySetAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
 	toggler, ok := h.monitoring.(alarmActionsToggler)
 	if !ok {
-		writeQueryError(w, http.StatusBadRequest, "InvalidAction", "alarm actions toggle not supported")
+		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return
 	}
 
@@ -833,7 +834,7 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 		// result structs carry their own <ActionResult> XMLName.
 		inner, err := xml.Marshal(result)
 		if err != nil {
-			writeQueryError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+			writeQueryDriverErr(w, cerrors.New(cerrors.Internal, err.Error()))
 			return
 		}
 
@@ -849,38 +850,4 @@ func writeQueryResponse(w http.ResponseWriter, root string, result any) {
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(buf.String()))
-}
-
-func writeQueryError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`<?xml version="1.0"?><ErrorResponse xmlns="` + queryNamespace +
-		`"><Error><Type>Sender</Type><Code>` + code + `</Code><Message>` + xmlEscape(msg) +
-		`</Message></Error><RequestId>` + queryRequestID + `</RequestId></ErrorResponse>`))
-}
-
-func writeQueryDriverErr(w http.ResponseWriter, err error) {
-	if we, ok := asWireError(err); ok {
-		writeQueryError(w, we.status, we.code, we.msg)
-		return
-	}
-
-	code, status := "InternalFailure", http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		code, status = errResourceNotFound, http.StatusNotFound
-	case cerrors.IsInvalidArgument(err):
-		code, status = "InvalidParameterValue", http.StatusBadRequest
-	}
-
-	writeQueryError(w, status, code, err.Error())
-}
-
-func xmlEscape(s string) string {
-	var b strings.Builder
-
-	_ = xml.EscapeText(&b, []byte(s))
-
-	return b.String()
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
@@ -38,14 +39,22 @@ const (
 
 // Mock is an in-memory Data Factory store.
 type Mock struct {
+	containers.Reporter
+
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Data Factory mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		factories: memstore.New[driver.Factory](),
+		writes:    writes,
+		factories: memstore.New[driver.Factory](counted),
 		opts:      opts,
 	}
 }
@@ -142,7 +151,9 @@ func (m *Mock) UpdateFactory(
 }
 
 // DeleteFactory deletes a factory.
-func (m *Mock) DeleteFactory(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
+
 	if !m.factories.Delete(key(resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}

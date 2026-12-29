@@ -26,6 +26,7 @@ func newViewsClient(t *testing.T) *rex.Client {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
 		EKS:               cloud.EKS,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	}))

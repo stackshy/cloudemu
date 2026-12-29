@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -33,7 +34,7 @@ func TestSDKImageFromSnapshot(t *testing.T) {
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 	base := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/"
 
-	dc, _ := armcompute.NewDisksClient("sub-1", fakeCred{}, opts)
+	dc, _ := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	dp, err := dc.BeginCreateOrUpdate(ctx, "rg-1", "os", armcompute.Disk{
 		Location: to.Ptr("eastus"),
@@ -49,7 +50,7 @@ func TestSDKImageFromSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sc, _ := armcompute.NewSnapshotsClient("sub-1", fakeCred{}, opts)
+	sc, _ := armcompute.NewSnapshotsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	sp, err := sc.BeginCreateOrUpdate(ctx, "rg-1", "snap", armcompute.Snapshot{
 		Location: to.Ptr("eastus"),
@@ -65,7 +66,7 @@ func TestSDKImageFromSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ic, _ := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	ic, _ := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	mk := func(name, snap string) error {
 		p, err := ic.BeginCreateOrUpdate(ctx, "rg-1", name, armcompute.Image{

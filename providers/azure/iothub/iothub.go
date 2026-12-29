@@ -31,6 +31,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,16 +39,14 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	// ProviderNamespace is the ARM provider namespace.
-	ProviderNamespace = "Microsoft.Devices"
-	// HubType is the ARM IoT Hub resource type segment.
-	HubType = "IotHubs"
-
 	// stateSucceeded is the terminal provisioningState a synchronous ARM PUT
 	// settles to immediately (real Azure runs this as an LRO).
 	stateSucceeded = "Succeeded"
@@ -73,105 +72,37 @@ const (
 	keyLen = 44
 )
 
-// Sku is the hub's billing SKU: name (F1/B1/S1/S2/S3), computed tier and unit
-// capacity.
-type Sku struct {
-	Name     string `json:"name"`
-	Tier     string `json:"tier"`
-	Capacity int64  `json:"capacity"`
-}
-
-// SharedAccessPolicy is one shared-access (SAS) authorization rule. The
-// primary/secondary keys are minted once at create and stay byte-stable.
-type SharedAccessPolicy struct {
-	KeyName      string `json:"keyName"`
-	PrimaryKey   string `json:"primaryKey"`
-	SecondaryKey string `json:"secondaryKey"`
-	Rights       string `json:"rights"`
-}
-
-// EventHubEndpoint is the built-in Event Hub-compatible ("events") endpoint. Its
-// endpoint / path / partitionIds are computed once and stable.
-type EventHubEndpoint struct {
-	RetentionTimeInDays int64    `json:"retentionTimeInDays"`
-	PartitionCount      int64    `json:"partitionCount"`
-	PartitionIDs        []string `json:"partitionIds"`
-	Path                string   `json:"path"`
-	Endpoint            string   `json:"endpoint"`
-}
-
-// Hub is a stored Microsoft.Devices/IotHubs resource. Subscription, ResourceGroup
-// and Name preserve the caller's casing; the computed fields are minted at create
-// and never regenerated on a read.
-type Hub struct {
-	Subscription  string            `json:"subscription"`
-	ResourceGroup string            `json:"resourceGroup"`
-	Name          string            `json:"name"`
-	Location      string            `json:"location"`
-	Tags          map[string]string `json:"tags,omitempty"`
-	Sku           Sku               `json:"sku"`
-
-	// Input passthrough fields. Pointers round-trip an explicit false/zero.
-	MinTLSVersion                 string          `json:"minTlsVersion,omitempty"`
-	PublicNetworkAccess           string          `json:"publicNetworkAccess,omitempty"`
-	DisableLocalAuth              *bool           `json:"disableLocalAuth,omitempty"`
-	EnableFileUploadNotifications *bool           `json:"enableFileUploadNotifications,omitempty"`
-	Routing                       json.RawMessage `json:"routing,omitempty"`
-
-	// Computed, stable fields.
-	ProvisioningState string               `json:"provisioningState"`
-	State             string               `json:"state"`
-	HostName          string               `json:"hostName"`
-	Etag              string               `json:"etag"`
-	Features          string               `json:"features"`
-	Policies          []SharedAccessPolicy `json:"policies"`
-	Events            EventHubEndpoint     `json:"events"`
-}
-
-// ARMID returns the fully-qualified ARM resource id of the hub.
-func (h *Hub) ARMID() string {
-	return idgen.AzureID(h.Subscription, h.ResourceGroup, ProviderNamespace, HubType, h.Name)
-}
-
-// HubInput carries the mutable fields of a hub create/update request. Pointer
-// fields distinguish "not supplied" (nil, preserve existing) from an explicit
-// value, so a PATCH overlays only what it names while a create seeds defaults.
-type HubInput struct {
-	Tags                          map[string]string
-	SkuName                       *string
-	SkuCapacity                   *int64
-	PartitionCount                *int64
-	RetentionTimeInDays           *int64
-	Features                      *string
-	MinTLSVersion                 *string
-	PublicNetworkAccess           *string
-	DisableLocalAuth              *bool
-	EnableFileUploadNotifications *bool
-	Routing                       json.RawMessage
-	// Policies, when non-nil, adds/overrides caller-supplied authorization
-	// policies on top of the seeded defaults.
-	Policies []SharedAccessPolicy
-}
+// hubName is a name an IoT hub can have.
+// https://learn.microsoft.com/azure/azure-resource-manager/management/resource-name-rules#microsoftdevices
+var hubName = regexp.MustCompile(`^[A-Za-z0-9-]{2,49}[A-Za-z0-9]$`)
 
 // Mock is the in-memory backend for IoT hubs and their consumer groups.
 type Mock struct {
+	containers.Reporter
+
 	mu             sync.RWMutex
-	hubs           *memstore.Store[*Hub]
-	consumerGroups *memstore.Store[*ConsumerGroup]
+	hubs           *memstore.Store[*driver.Hub]
+	consumerGroups *memstore.Store[*driver.ConsumerGroup]
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty IoT Hub mock. opts is accepted for signature parity with
 // the other Azure services; the hub surface stamps no clock-derived fields.
 func New(_ *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hubs:           memstore.New[*Hub](),
-		consumerGroups: memstore.New[*ConsumerGroup](),
+		writes:         writes,
+		hubs:           memstore.New[*driver.Hub](counted),
+		consumerGroups: memstore.New[*driver.ConsumerGroup](counted),
 	}
 }
 
 // hubKey is the case-insensitive store key for a hub.
 func hubKey(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, ProviderNamespace, HubType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.HubType, name))
 }
 
 // CreateOrUpdateHub creates a new hub or updates an existing one. The computed
@@ -182,10 +113,10 @@ func hubKey(sub, rg, name string) string {
 // is rejected with a conflict. It returns the stored hub and whether it was newly
 // created.
 func (m *Mock) CreateOrUpdateHub(
-	_ context.Context, sub, rg, name, location string, in *HubInput,
-) (Hub, bool, error) {
+	_ context.Context, sub, rg, name, location string, in *driver.HubInput,
+) (driver.Hub, bool, error) {
 	if err := validateHub(sub, rg, name, location); err != nil {
-		return Hub{}, false, err
+		return driver.Hub{}, false, err
 	}
 
 	m.mu.Lock()
@@ -198,11 +129,11 @@ func (m *Mock) CreateOrUpdateHub(
 
 	if created {
 		if err := m.checkGlobalName(sub, rg, name); err != nil {
-			return Hub{}, false, err
+			return driver.Hub{}, false, err
 		}
 	}
 
-	var h Hub
+	var h driver.Hub
 	if existed {
 		h = *existing
 	} else {
@@ -234,18 +165,46 @@ func (m *Mock) checkGlobalName(sub, rg, name string) error {
 	return nil
 }
 
+// CheckNameAvailability reports whether a new hub can take the name. Every
+// subscription counts, as in checkGlobalName.
+// https://learn.microsoft.com/rest/api/iothub/iot-hub-resource/check-name-availability
+func (m *Mock) CheckNameAvailability(_ context.Context, name string) (driver.NameAvailability, error) {
+	if name == "" {
+		return driver.NameAvailability{}, cerrors.New(cerrors.InvalidArgument, "hub name is required")
+	}
+
+	if !hubName.MatchString(name) {
+		return driver.NameAvailability{
+			Reason: "Invalid",
+			Message: "IotHub name '" + name + "' is not valid: use 3 to 50 letters, digits and hyphens, " +
+				"and no hyphen at the end",
+		}, nil
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if m.hubs.Any(func(_ string, h *driver.Hub) bool { return strings.EqualFold(h.Name, name) }) {
+		return driver.NameAvailability{
+			Reason: "AlreadyExists", Message: "IotHub name '" + name + "' is not available",
+		}, nil
+	}
+
+	return driver.NameAvailability{Available: true}, nil
+}
+
 // newHub seeds a fresh hub with its immutable identity, ARM defaults and its
 // computed, stable fields: the default shared-access policies with minted keys
 // and the built-in event-hub endpoint.
-func (*Mock) newHub(sub, rg, name, location string) Hub {
+func (*Mock) newHub(sub, rg, name, location string) driver.Hub {
 	id := hubKey(sub, rg, name)
 
-	return Hub{
+	return driver.Hub{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
 		Location:          location,
-		Sku:               Sku{Name: defaultSkuName, Tier: skuTier(defaultSkuName), Capacity: defaultCapacity},
+		Sku:               driver.Sku{Name: defaultSkuName, Tier: skuTier(defaultSkuName), Capacity: defaultCapacity},
 		ProvisioningState: stateSucceeded,
 		State:             stateActive,
 		HostName:          name + hostSuffix,
@@ -258,10 +217,10 @@ func (*Mock) newHub(sub, rg, name, location string) Hub {
 
 // newEventHubEndpoint builds the built-in "events" endpoint with a deterministic
 // service-bus endpoint URL and partition-id list derived from partitionCount.
-func newEventHubEndpoint(id, name string, partitionCount, retentionDays int64) EventHubEndpoint {
+func newEventHubEndpoint(id, name string, partitionCount, retentionDays int64) driver.EventHubEndpoint {
 	ns := "iothub-ns-" + strings.ToLower(name) + "-" + strings.ReplaceAll(idgen.SyntheticGUID("iothub/ns/"+id), "-", "")[:8]
 
-	return EventHubEndpoint{
+	return driver.EventHubEndpoint{
 		RetentionTimeInDays: retentionDays,
 		PartitionCount:      partitionCount,
 		PartitionIDs:        partitionIDs(partitionCount),
@@ -285,13 +244,13 @@ func partitionIDs(n int64) []string {
 }
 
 // GetHub returns the hub, or a NotFound error.
-func (m *Mock) GetHub(_ context.Context, sub, rg, name string) (Hub, error) {
+func (m *Mock) GetHub(_ context.Context, sub, rg, name string) (driver.Hub, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	h, ok := m.hubs.Get(hubKey(sub, rg, name))
 	if !ok {
-		return Hub{}, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", name)
+		return driver.Hub{}, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", name)
 	}
 
 	return cloneHub(h), nil
@@ -299,7 +258,9 @@ func (m *Mock) GetHub(_ context.Context, sub, rg, name string) (Hub, error) {
 
 // DeleteHub removes the hub and cascades to every consumer group under it,
 // reporting whether the hub existed.
-func (m *Mock) DeleteHub(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) DeleteHub(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Devices/IotHubs", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -316,26 +277,26 @@ func (m *Mock) DeleteHub(_ context.Context, sub, rg, name string) (bool, error) 
 }
 
 // ListHubsByResourceGroup returns every hub in the group, sorted by name.
-func (m *Mock) ListHubsByResourceGroup(_ context.Context, sub, rg string) ([]Hub, error) {
-	return m.filterHubs(func(h *Hub) bool {
+func (m *Mock) ListHubsByResourceGroup(_ context.Context, sub, rg string) ([]driver.Hub, error) {
+	return m.filterHubs(func(h *driver.Hub) bool {
 		return strings.EqualFold(h.Subscription, sub) && strings.EqualFold(h.ResourceGroup, rg)
 	}), nil
 }
 
 // ListHubsBySubscription returns every hub in the subscription, sorted by name.
-func (m *Mock) ListHubsBySubscription(_ context.Context, sub string) ([]Hub, error) {
-	return m.filterHubs(func(h *Hub) bool {
+func (m *Mock) ListHubsBySubscription(_ context.Context, sub string) ([]driver.Hub, error) {
+	return m.filterHubs(func(h *driver.Hub) bool {
 		return strings.EqualFold(h.Subscription, sub)
 	}), nil
 }
 
 // DiscoverHubs returns every stored hub, for the inventory walk.
-func (m *Mock) DiscoverHubs(_ context.Context) ([]Hub, error) {
-	return m.filterHubs(func(*Hub) bool { return true }), nil
+func (m *Mock) DiscoverHubs(_ context.Context) ([]driver.Hub, error) {
+	return m.filterHubs(func(*driver.Hub) bool { return true }), nil
 }
 
 // ListKeys returns every shared-access policy of a hub with its stable keys.
-func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) ([]SharedAccessPolicy, error) {
+func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) ([]driver.SharedAccessPolicy, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -348,13 +309,13 @@ func (m *Mock) ListKeys(_ context.Context, sub, rg, name string) ([]SharedAccess
 }
 
 // GetKeysForKeyName returns a single shared-access policy by key name.
-func (m *Mock) GetKeysForKeyName(_ context.Context, sub, rg, name, keyName string) (SharedAccessPolicy, error) {
+func (m *Mock) GetKeysForKeyName(_ context.Context, sub, rg, name, keyName string) (driver.SharedAccessPolicy, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	h, ok := m.hubs.Get(hubKey(sub, rg, name))
 	if !ok {
-		return SharedAccessPolicy{}, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", name)
+		return driver.SharedAccessPolicy{}, cerrors.Newf(cerrors.NotFound, "iot hub %q not found", name)
 	}
 
 	for i := range h.Policies {
@@ -363,23 +324,23 @@ func (m *Mock) GetKeysForKeyName(_ context.Context, sub, rg, name, keyName strin
 		}
 	}
 
-	return SharedAccessPolicy{}, cerrors.Newf(cerrors.NotFound, "shared access policy %q not found", keyName)
+	return driver.SharedAccessPolicy{}, cerrors.Newf(cerrors.NotFound, "shared access policy %q not found", keyName)
 }
 
-// PurgeResourceGroup deletes every hub and consumer group under sub/rg, so a
+// Purge deletes every hub and consumer group under sub/rg, so a
 // resource-group delete cascades into its IoT Hub resources.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, h := range m.hubs.All() {
-		if strings.EqualFold(h.Subscription, sub) && strings.EqualFold(h.ResourceGroup, rg) {
+		if strings.EqualFold(h.Subscription, in.Subscription) && strings.EqualFold(h.ResourceGroup, in.ResourceGroup) {
 			m.hubs.Delete(k)
 		}
 	}
 
 	for k, c := range m.consumerGroups.All() {
-		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
+		if strings.EqualFold(c.Subscription, in.Subscription) && strings.EqualFold(c.ResourceGroup, in.ResourceGroup) {
 			m.consumerGroups.Delete(k)
 		}
 	}
@@ -388,11 +349,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filterHubs returns the hubs matching pred, sorted by name.
-func (m *Mock) filterHubs(pred func(*Hub) bool) []Hub {
+func (m *Mock) filterHubs(pred func(*driver.Hub) bool) []driver.Hub {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Hub
+	var out []driver.Hub
 
 	for _, h := range m.hubs.All() {
 		if pred(h) {
@@ -410,7 +371,7 @@ func (m *Mock) filterHubs(pred func(*Hub) bool) []Hub {
 // what it names. A non-nil tags map replaces the whole set, matching ARM
 // resource-level PATCH tags semantics. Location and the computed fields are left
 // untouched.
-func applyHubInput(h *Hub, in *HubInput) {
+func applyHubInput(h *driver.Hub, in *driver.HubInput) {
 	if in.Tags != nil {
 		h.Tags = maps.Clone(in.Tags)
 	}
@@ -426,7 +387,7 @@ func applyHubInput(h *Hub, in *HubInput) {
 }
 
 // applyHubSku overlays the sku name/capacity and recomputes the derived tier.
-func applyHubSku(h *Hub, in *HubInput) {
+func applyHubSku(h *driver.Hub, in *driver.HubInput) {
 	if in.SkuName != nil && *in.SkuName != "" {
 		h.Sku.Name = *in.SkuName
 		h.Sku.Tier = skuTier(*in.SkuName)
@@ -439,7 +400,7 @@ func applyHubSku(h *Hub, in *HubInput) {
 
 // applyHubEndpoint retunes the built-in event-hub endpoint when a create/update
 // changes the partition count or retention, keeping partitionIds consistent.
-func applyHubEndpoint(h *Hub, in *HubInput) {
+func applyHubEndpoint(h *driver.Hub, in *driver.HubInput) {
 	if in.PartitionCount != nil && *in.PartitionCount > 0 {
 		h.Events.PartitionCount = *in.PartitionCount
 		h.Events.PartitionIDs = partitionIDs(*in.PartitionCount)
@@ -451,7 +412,7 @@ func applyHubEndpoint(h *Hub, in *HubInput) {
 }
 
 // applyHubScalars overlays the scalar passthrough properties onto h.
-func applyHubScalars(h *Hub, in *HubInput) {
+func applyHubScalars(h *driver.Hub, in *driver.HubInput) {
 	if in.Features != nil && *in.Features != "" {
 		h.Features = *in.Features
 	}
@@ -478,7 +439,7 @@ func applyHubScalars(h *Hub, in *HubInput) {
 // mergePolicies adds or overrides caller-supplied authorization policies on top
 // of the seeded defaults. A supplied policy with no key gets one minted from the
 // hub id and its key name so it too stays byte-stable.
-func mergePolicies(h *Hub, supplied []SharedAccessPolicy) {
+func mergePolicies(h *driver.Hub, supplied []driver.SharedAccessPolicy) {
 	id := hubKey(h.Subscription, h.ResourceGroup, h.Name)
 
 	for i := range supplied {
@@ -501,7 +462,7 @@ func mergePolicies(h *Hub, supplied []SharedAccessPolicy) {
 
 // upsertPolicy replaces an existing policy of the same key name or appends a new
 // one.
-func upsertPolicy(h *Hub, p SharedAccessPolicy) {
+func upsertPolicy(h *driver.Hub, p driver.SharedAccessPolicy) {
 	for i := range h.Policies {
 		if strings.EqualFold(h.Policies[i].KeyName, p.KeyName) {
 			h.Policies[i] = p
@@ -514,7 +475,7 @@ func upsertPolicy(h *Hub, p SharedAccessPolicy) {
 
 // defaultPolicies returns the five built-in shared-access policies real Azure
 // seeds at hub create, each with deterministic, stable primary/secondary keys.
-func defaultPolicies(id string) []SharedAccessPolicy {
+func defaultPolicies(id string) []driver.SharedAccessPolicy {
 	specs := []struct{ name, rights string }{
 		{"iothubowner", "RegistryRead, RegistryWrite, ServiceConnect, DeviceConnect"},
 		{"service", "ServiceConnect"},
@@ -523,9 +484,9 @@ func defaultPolicies(id string) []SharedAccessPolicy {
 		{"registryReadWrite", "RegistryRead, RegistryWrite"},
 	}
 
-	out := make([]SharedAccessPolicy, 0, len(specs))
+	out := make([]driver.SharedAccessPolicy, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, SharedAccessPolicy{
+		out = append(out, driver.SharedAccessPolicy{
 			KeyName:      s.name,
 			PrimaryKey:   mintKey("iothub/key/primary/" + id + "/" + s.name),
 			SecondaryKey: mintKey("iothub/key/secondary/" + id + "/" + s.name),
@@ -574,7 +535,7 @@ func validateHub(sub, rg, name, location string) error {
 }
 
 // cloneHub deep-copies a stored hub so callers never alias the backing store.
-func cloneHub(h *Hub) Hub {
+func cloneHub(h *driver.Hub) driver.Hub {
 	out := *h
 	out.Tags = maps.Clone(h.Tags)
 	out.Policies = clonePolicies(h.Policies)
@@ -590,12 +551,12 @@ func cloneHub(h *Hub) Hub {
 }
 
 // clonePolicies deep-copies a policy slice so callers never alias the store.
-func clonePolicies(in []SharedAccessPolicy) []SharedAccessPolicy {
+func clonePolicies(in []driver.SharedAccessPolicy) []driver.SharedAccessPolicy {
 	if in == nil {
 		return nil
 	}
 
-	return append([]SharedAccessPolicy(nil), in...)
+	return append([]driver.SharedAccessPolicy(nil), in...)
 }
 
 // cloneBoolPtr returns a fresh pointer to a copy of *p, or nil.

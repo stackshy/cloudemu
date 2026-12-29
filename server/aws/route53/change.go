@@ -1,53 +1,55 @@
 package route53
 
 import (
-	"crypto/rand"
+	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// changeIDLen is the number of characters after the "C" prefix in a change id.
-const changeIDLen = 14
-
-// changeIDAlphabet is the uppercase-alphanumeric set Route 53 change ids use.
-const changeIDAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
-// newChangeID returns a distinct "/change/C..." id so two changes are
-// distinguishable.
-func newChangeID() string {
-	buf := make([]byte, changeIDLen)
-	if _, err := rand.Read(buf); err != nil {
-		return "/change/C" + itoa(fnv1a(time.Now().String()))
-	}
-
-	for i := range buf {
-		buf[i] = changeIDAlphabet[int(buf[i])%len(changeIDAlphabet)]
-	}
-
-	return "/change/C" + string(buf)
+// changeTracker is the AWS-local capability that issues the ChangeInfo of
+// every mutating call and answers GetChange.
+type changeTracker interface {
+	NewChange(ctx context.Context) dnsdriver.ChangeInfo
+	GetChange(ctx context.Context, id string) dnsdriver.ChangeInfo
 }
 
-// nowRFC3339 is the submitted-at timestamp helper for change responses.
-func nowRFC3339() string {
-	return time.Now().UTC().Format(time.RFC3339)
+// toChangeInfoXML renders a provider change record.
+func toChangeInfoXML(c dnsdriver.ChangeInfo) changeInfoXML {
+	return changeInfoXML{Id: "/change/" + c.ID, Status: c.Status, SubmittedAt: c.SubmittedAt.Format(time.RFC3339)}
 }
 
-// getChange answers GetChange. Every change the mock returns is applied
-// synchronously, so any change id is reported INSYNC. This unblocks the SDK's
+// newChangeInfo returns the ChangeInfo of a mutating call. Real Route 53
+// assigns a fresh id per change.
+func (h *Handler) newChangeInfo(ctx context.Context) changeInfoXML {
+	tracker, ok := h.dns.(changeTracker)
+	if !ok {
+		return changeInfoXML{Status: changeStatusInsync}
+	}
+
+	return toChangeInfoXML(tracker.NewChange(ctx))
+}
+
+// getChange answers GetChange. Every change applies synchronously, so any
+// change id is reported INSYNC. This unblocks the SDK's
 // ResourceRecordSetsChanged waiter and propagation polling.
-func (*Handler) getChange(w http.ResponseWriter, id string) {
+func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, id string) {
+	tracker, ok := h.dns.(changeTracker)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Internal, "GetChange is not supported by this backend"))
+		return
+	}
+
 	wire.WriteXML(w, http.StatusOK, getChangeResponse{
-		Xmlns: xmlns,
-		ChangeInfo: changeInfoXML{
-			Id:          "/change/" + id,
-			Status:      changeStatusInsync,
-			SubmittedAt: nowRFC3339(),
-		},
+		Xmlns:      xmlns,
+		ChangeInfo: toChangeInfoXML(tracker.GetChange(r.Context(), id)),
 	})
 }
 
@@ -142,7 +144,7 @@ func nameServersFor(zoneID string) []string {
 	out := make([]string, len(nameServerTLDs))
 	for i, tld := range nameServerTLDs {
 		n := (h + uint64(i)*7919) % 4000
-		out[i] = "ns-" + itoa(n) + ".awsdns-" + itoa(n%64) + "." + tld
+		out[i] = "ns-" + strconv.FormatUint(n, 10) + ".awsdns-" + strconv.FormatUint(n%64, 10) + "." + tld
 	}
 
 	return out
@@ -162,22 +164,4 @@ func fnv1a(s string) uint64 {
 	}
 
 	return h
-}
-
-// itoa renders a small unsigned number without pulling strconv into hot paths.
-func itoa(n uint64) string {
-	if n == 0 {
-		return "0"
-	}
-
-	var buf [20]byte
-	i := len(buf)
-
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-
-	return string(buf[i:])
 }

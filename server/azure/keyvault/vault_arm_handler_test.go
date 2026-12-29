@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -23,7 +24,7 @@ const (
 func newVaultServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(vaultSub))))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, vaultSub, vaultRG)
@@ -476,7 +477,7 @@ func TestVaultARMUpdateScopeMismatchIs404(t *testing.T) {
 
 // TestVaultARMUnmodeledPropertyPreserved exercises #409 gap #4 through the vault
 // resource: an unmodeled request property under properties survives PUT->GET via
-// the server's echoUnmodeledProperties overlay.
+// the server's unmodeled-property overlay.
 func TestVaultARMUnmodeledPropertyPreserved(t *testing.T) {
 	ts := newVaultServer(t)
 	base := ts.URL

@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -46,7 +48,7 @@ func (h *Handler) isInvocation(r *http.Request) bool {
 func (h *Handler) serveInvocation(w http.ResponseWriter, r *http.Request, failure *driver.AuthFailure) {
 	t, ok := h.invokeTarget(r)
 	if !ok {
-		writeError(w, http.StatusForbidden, "ForbiddenException", "Missing Authentication Token")
+		writeErr(w, cerrors.NewReason(cerrors.PermissionDenied, excForbidden, "Missing Authentication Token"))
 		return
 	}
 
@@ -58,7 +60,7 @@ func (h *Handler) serveInvocation(w http.ResponseWriter, r *http.Request, failur
 func (h *Handler) route(w http.ResponseWriter, r *http.Request, t domainTarget, failure *driver.AuthFailure) {
 	body, err := readBody(w, r)
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLargeException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, awsjson.ReasonTooLarge, err.Error()))
 		return
 	}
 
@@ -80,7 +82,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, t domainTarget, 
 
 	resp, err := h.ag.InvokeRoute(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "ApiGatewayException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.Internal, excAPIGateway, err.Error()))
 		return
 	}
 
@@ -114,6 +116,12 @@ func writeProxyResponse(w http.ResponseWriter, resp *driver.ProxyResponse) {
 		for _, v := range vals {
 			w.Header().Add(k, v)
 		}
+	}
+
+	// API Gateway names JSON when the integration names no type. Without a name
+	// net/http guesses one, and a body that repeats the request can look like HTML.
+	if resp.Body != "" && w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
 	}
 
 	status := resp.StatusCode

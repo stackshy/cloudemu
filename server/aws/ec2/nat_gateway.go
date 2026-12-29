@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -122,13 +123,13 @@ func natMatchesFilters(n *netdriver.NATGateway, filters []awsquery.Filter) bool 
 func natFilterMatch(n *netdriver.NATGateway, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case "nat-gateway-id":
-		return containsString(f.Values, n.ID), true
+		return ec2filter.Match(f.Values, n.ID), true
 	case filterVPCID:
-		return containsString(f.Values, n.VPCID), true
+		return ec2filter.Match(f.Values, n.VPCID), true
 	case filterSubnetID:
-		return containsString(f.Values, n.SubnetID), true
+		return ec2filter.Match(f.Values, n.SubnetID), true
 	case filterState:
-		return containsString(f.Values, nonEmpty(n.State, stateAvailable)), true
+		return ec2filter.Match(f.Values, nonEmpty(n.State, stateAvailable)), true
 	default:
 		return tagFilterMatch(f.Name, f.Values, n.Tags)
 	}
@@ -170,11 +171,11 @@ func writeNatErr(w http.ResponseWriter, err error) {
 func writeCreateNatErr(w http.ResponseWriter, err error) {
 	switch {
 	case cerrors.IsNotFound(err) && strings.Contains(err.Error(), "subnet"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSubnetID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeSubnetNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "InvalidAllocationID.NotFound:"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAllocationID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeAllocationNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "MissingParameter:"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", cerrors.Message(err)))
 	default:
 		writeNatErr(w, err)
 	}

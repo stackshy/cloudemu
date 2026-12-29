@@ -17,15 +17,16 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 func TestSDKCloudAsset(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "my-test-project"
 
 	// Seed inventory across services.
@@ -50,6 +51,8 @@ func TestSDKCloudAsset(t *testing.T) {
 		Firestore:         cloudP.Firestore,
 		Networking:        cloudP.VPC,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -67,6 +70,13 @@ func TestSDKCloudAsset(t *testing.T) {
 		out, err := client.V1.SearchAllResources(scope).Do()
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, len(out.Results), 4, "expect 2 buckets + 1 table + 1 vpc")
+	})
+
+	t.Run("searchAllResources finds the firewall rules", func(t *testing.T) {
+		out, err := client.V1.SearchAllResources(scope).AssetTypes("compute.googleapis.com/Firewall").Do()
+		require.NoError(t, err)
+		require.NotEmpty(t, out.Results, "the rules of the default network")
+		assert.Contains(t, out.Results[0].Name, "/firewalls/")
 	})
 
 	t.Run("searchAllResources filters by service", func(t *testing.T) {
@@ -235,15 +245,17 @@ func TestSDKCloudAsset(t *testing.T) {
 // default project.
 func TestSDKCloudAssetScopeRespected(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 
-	_, _, err := cloudP.GKE.CreateCluster(ctx, &gke.CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, _, err := cloudP.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	require.NoError(t, err)
 
 	// No ProjectID override: the handler's project == the engine account id, so
 	// asset self-links embed that project.
 	srv := gcpserver.New(gcpserver.Drivers{
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -274,7 +286,7 @@ func TestSDKCloudAssetScopeRespected(t *testing.T) {
 // placeholder.
 func TestSDKCloudAssetExportOutputConfig(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "export-proj"
 
 	require.NoError(t, cloudP.GCS.CreateBucket(ctx, "bkt"))
@@ -282,6 +294,8 @@ func TestSDKCloudAssetExportOutputConfig(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -312,16 +326,16 @@ func TestSDKCloudAssetExportOutputConfig(t *testing.T) {
 // assetType filter on the container-service types must actually narrow to them.
 func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "my-test-project"
 
-	_, _, err := cloudP.GKE.CreateCluster(ctx, &gke.CreateClusterInput{
+	_, _, err := cloudP.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "prod", Location: "us-central1",
 	})
 	require.NoError(t, err)
 
 	npCount := int64(1)
-	_, _, err = cloudP.GKE.CreateNodePool(ctx, "us-central1", "prod", &gke.NodePoolSpec{
+	_, _, err = cloudP.GKE.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{
 		Name: "np-1", InitialNodeCount: &npCount,
 	})
 	require.NoError(t, err)
@@ -331,6 +345,8 @@ func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -385,13 +401,15 @@ func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 // project ID, not a silently-empty handler.
 func TestEmptyProjectIDFallsBackToEngine(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 
 	require.NoError(t, cloudP.GCS.CreateBucket(ctx, "bkt"))
 
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		// ProjectID intentionally omitted.
 	})
 	ts := httptest.NewServer(srv)
@@ -414,7 +432,7 @@ func TestEmptyProjectIDFallsBackToEngine(t *testing.T) {
 // PR #198 review so they cannot silently regress.
 func TestSDKCloudAsset_BugFixes(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "my-test-project"
 
 	require.NoError(t, cloudP.GCS.CreateBucket(ctx, "bkt"))
@@ -425,6 +443,8 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 		Storage:           cloudP.GCS,
 		Firestore:         cloudP.Firestore,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -486,7 +506,7 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 // review: the endpoint was implemented but not exercised by any test.
 func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "history-test"
 
 	require.NoError(t, cloudP.GCS.CreateBucket(ctx, "h-bkt"))
@@ -494,6 +514,8 @@ func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 	srv := gcpserver.New(gcpserver.Drivers{
 		Storage:           cloudP.GCS,
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)
@@ -521,11 +543,13 @@ func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 // never prefixes its error messages with an internal error-taxonomy name.
 func TestSDKCloudAssetErrorMessagesOmitCodePrefix(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("errmsg-project", "export-proj", "history-test", "my-test-project"))
 	const projectID = "errmsg-project"
 
 	srv := gcpserver.New(gcpserver.Drivers{
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		CloudAsset:        cloudP.CloudAsset,
+		Operations:        cloudP.Operations,
 		ProjectID:         projectID,
 	})
 	ts := httptest.NewServer(srv)

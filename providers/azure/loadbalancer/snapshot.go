@@ -26,9 +26,9 @@ type lbSnapshot struct {
 	Attrs     map[string]driver.LBAttributes             `json:"attrs,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the Azure LB mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap lbSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -37,7 +37,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotMaps(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *lbSnapshot) error {
@@ -92,14 +92,24 @@ func (m *Mock) snapshotMaps(snap *lbSnapshot) {
 
 // Restore rebuilds the mock's state under the original identities: every ARN and
 // target id round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap lbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure loadbalancer: parse snapshot: %w", err)
 	}
 
 	if err := m.restoreStores(&snap); err != nil {
 		return err
+	}
+
+	// A state can miss the values that a create fills in.
+	for _, key := range m.azureLBs.Keys() {
+		m.azureLBs.Update(key, func(lb driver.AzureLoadBalancer) driver.AzureLoadBalancer {
+			lb = cloneAzureLB(lb)
+			fillAzureLB(&lb)
+
+			return lb
+		})
 	}
 
 	m.restoreMaps(&snap)

@@ -1,7 +1,7 @@
 import boto3
 
 # Plain boto3. The endpoint, credentials and region come from the environment
-# (AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION).
+# (AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION).
 s3 = boto3.client("s3")
 sqs = boto3.client("sqs")
 

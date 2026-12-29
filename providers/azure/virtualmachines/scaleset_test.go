@@ -14,7 +14,7 @@ func TestCreateScaleSetDefaults(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	ss, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-defaults"})
+	ss, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-defaults"})
 	require.NoError(t, err)
 
 	assert.Equal(t, "vmss-defaults", ss.Name)
@@ -31,7 +31,7 @@ func TestCreateScaleSetExplicitZeroCapacityHonored(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	ss, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-zero", Capacity: 0, CapacityZero: true})
+	ss, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-zero", Capacity: 0, CapacityZero: true})
 	require.NoError(t, err)
 	assert.Equal(t, 0, ss.Capacity)
 
@@ -45,7 +45,7 @@ func TestCreateScaleSetRequiresName(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name is required")
 }
@@ -54,7 +54,7 @@ func TestCreateScaleSetExplicitRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	in := ScaleSet{
+	in := driver.ScaleSet{
 		Name:        "vmss-spot",
 		Location:    "westus2",
 		SKUName:     "Standard_F4s_v2",
@@ -91,7 +91,7 @@ func TestScaleSetMaterializesInstances(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-mat", Capacity: 3})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-mat", Capacity: 3})
 	require.NoError(t, err)
 
 	vms, err := m.ListScaleSetVMs(ctx, "", "", "vmss-mat")
@@ -110,7 +110,7 @@ func TestScaleSetPowerAndDeleteInstance(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-ops", Capacity: 3})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-ops", Capacity: 3})
 	require.NoError(t, err)
 
 	require.NoError(t, m.PowerScaleSetVM(ctx, "", "", "vmss-ops", "0", "poweroff"))
@@ -142,7 +142,7 @@ func TestPowerScaleSetWholeSet(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-ws", Capacity: 3})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-ws", Capacity: 3})
 	require.NoError(t, err)
 
 	// Whole-set poweroff transitions every instance to stopped.
@@ -182,7 +182,7 @@ func TestPowerScaleSetErrors(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-err", Capacity: 2})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-err", Capacity: 2})
 	require.NoError(t, err)
 
 	// Missing scale set → NotFound.
@@ -199,7 +199,7 @@ func TestUpdateScaleSetReplacesTagsAndRescales(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{
 		Name:     "vmss-patch",
 		Capacity: 2,
 		Tags:     map[string]string{"env": "dev"},
@@ -208,7 +208,7 @@ func TestUpdateScaleSetReplacesTagsAndRescales(t *testing.T) {
 
 	cap4 := int64(4)
 
-	updated, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", ScaleSetPatch{
+	updated, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", driver.ScaleSetPatch{
 		Tags:     map[string]string{"team": "platform"},
 		Capacity: &cap4,
 	})
@@ -225,17 +225,17 @@ func TestUpdateScaleSetReplacesTagsAndRescales(t *testing.T) {
 	require.Len(t, vms, 4)
 
 	// A PATCH that omits tags (nil map) leaves the current tag set untouched.
-	unchanged, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", ScaleSetPatch{})
+	unchanged, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", driver.ScaleSetPatch{})
 	require.NoError(t, err)
 	assert.Equal(t, "platform", unchanged.Tags["team"])
 
 	// An empty (non-nil) tags map wipes the tag set.
-	wiped, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", ScaleSetPatch{Tags: map[string]string{}})
+	wiped, err := m.UpdateScaleSet(ctx, "", "", "vmss-patch", driver.ScaleSetPatch{Tags: map[string]string{}})
 	require.NoError(t, err)
 	assert.Empty(t, wiped.Tags)
 
 	// Missing scale set → NotFound.
-	_, err = m.UpdateScaleSet(ctx, "", "", "no-such", ScaleSetPatch{})
+	_, err = m.UpdateScaleSet(ctx, "", "", "no-such", driver.ScaleSetPatch{})
 	require.Error(t, err)
 }
 
@@ -243,12 +243,12 @@ func TestUpdateScaleSetExplicitZeroCapacity(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-scalein", Capacity: 3})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-scalein", Capacity: 3})
 	require.NoError(t, err)
 
 	cap0 := int64(0)
 
-	updated, err := m.UpdateScaleSet(ctx, "", "", "vmss-scalein", ScaleSetPatch{Capacity: &cap0})
+	updated, err := m.UpdateScaleSet(ctx, "", "", "vmss-scalein", driver.ScaleSetPatch{Capacity: &cap0})
 	require.NoError(t, err)
 	assert.Equal(t, 0, updated.Capacity)
 
@@ -261,13 +261,13 @@ func TestScaleSetReconcilePreservesStateAcrossCapacityChange(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-rc", Capacity: 2})
+	_, err := m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-rc", Capacity: 2})
 	require.NoError(t, err)
 	require.NoError(t, m.PowerScaleSetVM(ctx, "", "", "vmss-rc", "0", "poweroff"))
 
 	// Scale out to 4: existing instances keep their power state; new instances
 	// get the next monotonic ordinals.
-	_, err = m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-rc", Capacity: 4})
+	_, err = m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-rc", Capacity: 4})
 	require.NoError(t, err)
 
 	vm0, err := m.GetScaleSetVM(ctx, "", "", "vmss-rc", "0")
@@ -280,7 +280,7 @@ func TestScaleSetReconcilePreservesStateAcrossCapacityChange(t *testing.T) {
 	assert.Equal(t, "3", vms[3].InstanceID)
 
 	// Scale in to 1: the highest-ordinal instances are dropped.
-	_, err = m.CreateScaleSet(ctx, ScaleSet{Name: "vmss-rc", Capacity: 1})
+	_, err = m.CreateScaleSet(ctx, driver.ScaleSet{Name: "vmss-rc", Capacity: 1})
 	require.NoError(t, err)
 
 	vms, err = m.ListScaleSetVMs(ctx, "", "", "vmss-rc")

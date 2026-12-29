@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -18,7 +19,7 @@ import (
 func fullServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	srv := gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP()))
+	srv := gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "iam-p", opsProject, "other-p"))))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
