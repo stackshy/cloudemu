@@ -3,10 +3,19 @@ name: Release
 # On a version tag, build cross-platform binaries + checksums and publish a
 # GitHub Release via GoReleaser. Runs alongside docker.yml (which also fires on
 # v* tags to publish the image) as an independent job — they share no state.
+#
+# By hand it publishes a tag that is already out but has no release, because the
+# job was lost on the way: gh workflow run release.yml -f tag=v2.17.0
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish, such as v2.17.0
+        type: string
+        required: true
 
 permissions:
   contents: write # create the Release and upload assets
@@ -22,10 +31,12 @@ jobs:
       checks: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
       - name: the required checks passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"
 
   goreleaser:
     name: GoReleaser
@@ -34,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0 # full history + tags — required for the changelog and version
           fetch-tags: true
       - uses: actions/setup-go@v5
@@ -44,7 +56,9 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          # One platform at a time: four builds at once need more memory than
+          # the machine has, and GitHub shuts it down.
+          args: release --clean --parallelism 1
         env:
           # Author the GitHub Release under a maintainer's identity rather than
           # the github-actions[bot]. Add a repo secret RELEASE_TOKEN — a PAT

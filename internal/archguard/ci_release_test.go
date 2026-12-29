@@ -18,7 +18,7 @@ const (
 	cliPackage     = "./cmd/cloudemu"
 	goreleaserFile = ".goreleaser.yaml"
 	ciPassedScript = ".github/scripts/ci-passed.sh"
-	ciPassedRun    = ciPassedScript + ` "$GITHUB_REPOSITORY" "$GITHUB_SHA"`
+	ciPassedRun    = ciPassedScript + ` "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"`
 )
 
 // releaseWorkflows are the workflows a version tag starts, each with the jobs
@@ -46,7 +46,9 @@ type goreleaserConfig struct {
 // the merge builds them. The images docker.yml pushes come
 // from the context and the Dockerfile of the two images ci.yml tests; and
 // every publishing job of docker.yml and release.yml waits for the job that
-// wants the required checks green on the tagged commit.
+// wants the required checks green on the tagged commit, and checks out the same
+// commit as that job. GoReleaser builds one platform at a time, because four at
+// once need more memory than the machine has.
 func TestGuardReleaseShipsWhatCITested(t *testing.T) {
 	t.Parallel()
 
@@ -240,13 +242,25 @@ func checkWaitsForCI(file string, wf ciWorkflow, free []string) []string {
 		return []string{fmt.Sprintf("%s: no job runs %s without a condition", file, ciPassedRun)}
 	}
 
+	var out []string
+
+	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
+		if ref, want := checkoutRefs(wf.Jobs[id]), checkoutRefs(wf.Jobs[gate]); len(ref) > 0 && !slices.Equal(ref, want) {
+			out = append(out, fmt.Sprintf("%s: job %s checks out %q, %s tested %q", file, id, ref, gate, want))
+		}
+
+		for _, st := range wf.Jobs[id].Steps {
+			if args, _ := st.With["args"].(string); strings.HasPrefix(st.Uses, "goreleaser/") && !strings.HasSuffix(args, " --parallelism 1") {
+				out = append(out, fmt.Sprintf("%s: %q builds several platforms at once, which needs more memory than the machine has", file, args))
+			}
+		}
+	}
+
 	var waits func(id string) bool
 
 	waits = func(id string) bool {
 		return slices.ContainsFunc(wf.Jobs[id].Needs, func(n string) bool { return n == gate || waits(n) })
 	}
-
-	var out []string
 
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		// A condition such as always() would run the job after a red check.
@@ -257,6 +271,22 @@ func checkWaitsForCI(file string, wf ciWorkflow, free []string) []string {
 	}
 
 	return out
+}
+
+// checkoutRefs is what the checkouts of j ask for, "" for the commit of the event.
+func checkoutRefs(j ciJob) []string {
+	var refs []string
+
+	for _, st := range j.Steps {
+		if strings.HasPrefix(st.Uses, "actions/checkout@") {
+			ref, _ := st.With["ref"].(string)
+			refs = append(refs, ref)
+		}
+	}
+
+	slices.Sort(refs)
+
+	return slices.Compact(refs)
 }
 
 // TestCIPassedScript runs the script of the release workflows with a fake gh:
@@ -359,6 +389,16 @@ func TestReleaseShipsWhatCITestedCatches(t *testing.T) {
 			j.Needs = ciList{"newest"}
 			files["docker.yml"].Jobs["publish"] = j
 		}, "docker.yml: job publish publishes without waiting"},
+		"other-commit-tested": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
+			delete(files["release.yml"].Jobs["ci-passed"].Steps[0].With, "ref")
+		}, "release.yml: job goreleaser checks out"},
+		"all-platforms-at-once": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
+			for _, st := range files["release.yml"].Jobs["goreleaser"].Steps {
+				if strings.HasPrefix(st.Uses, "goreleaser/") {
+					st.With["args"] = "release --clean"
+				}
+			}
+		}, "builds several platforms at once"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files, cfg := allWorkflows(t), readGoreleaser(t)

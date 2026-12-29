@@ -100,6 +100,12 @@ A test called `TestGuard...` checks a rule and not a feature. Its message says w
 
 For maintainers. Pushing a tag that starts with `v` builds the binaries, publishes the GitHub release with `checksums.txt`, and updates the Homebrew tap. The Homebrew part needs the secret `HOMEBREW_TAP_TOKEN`, a token that may write to `stackshy/homebrew-tap`. Without it, everything else is still published.
 
+If the release job is lost on the way and there is no release for the tag, start it again for the same tag, and never move or delete a tag that is out:
+
+```sh
+gh workflow run release.yml -f tag=v2.17.0
+```
+
 If you change the release configuration, try it first:
 
 ```sh
