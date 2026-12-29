@@ -68,7 +68,7 @@ GCPCatalog is what Google Cloud offers, which no caller can change. A name it
 
 GCPDisks grows disks and attaches them with their auto-delete flag.
 
-- `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device.
+- `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device. An empty device gets
 - `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
 - `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 
