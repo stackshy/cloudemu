@@ -124,9 +124,11 @@ providers/azure/vnet DetachInternetGateway | FailedPrecondition |  | 409 Conflic
 providers/azure/vnet ListAzureEffectiveRoutes | FailedPrecondition | BadRequest | 400 BadRequest | Effective routes of network interface %s are only available while it is attached to a running virtual machine.
 providers/azure/vnet bindNATGatewayAllocation | FailedPrecondition | PublicIPAddressInUse | 400 PublicIPAddressInUse | public IP %q is already associated
 providers/azure/vnet checkNATGatewayUnused | FailedPrecondition | InUseNatGatewayCannotBeDeleted | 400 InUseNatGatewayCannotBeDeleted | ...
+providers/azure/vnet checkNICPublicIP | FailedPrecondition | PublicIPAddressCannotBeAssignedToMultipleIpConfigs | 400 PublicIPAddressCannotBeAssignedToMultipleIpConfigs | public IP %q is already associated with %s
 providers/azure/vnet checkNSGUnused | FailedPrecondition | InUseNetworkSecurityGroupCannotBeDeleted | 400 InUseNetworkSecurityGroupCannotBeDeleted | ...
 providers/azure/vnet checkRouteTableUnused | FailedPrecondition | InUseRouteTableCannotBeDeleted | 400 InUseRouteTableCannotBeDeleted | ...
 providers/azure/vnet checkVNetUnused | FailedPrecondition | InUseSubnetCannotBeDeleted | 400 InUseSubnetCannotBeDeleted | virtual network %s has a subnet in use by a network interface
+providers/azure/vnet natGatewayAllocation | FailedPrecondition | PublicIPAddressInUse | 400 PublicIPAddressInUse | public IP %q is already associated with %s
 providers/azure/vnet publicIPInUse | FailedPrecondition | PublicIPAddressCannotBeDeleted | 400 PublicIPAddressCannotBeDeleted | Public IP address %s can not be deleted since it is still allocated to %s.
 providers/azure/vnet releaseAddress | FailedPrecondition |  | 409 Conflict | public IP %q is still associated
 providers/azure/vnet transitionPeering | FailedPrecondition |  | 409 Conflict | peering %q is in state %q, expected %q
@@ -134,28 +136,11 @@ server/azure Check | FailedPrecondition | MissingSubscriptionRegistration | 409 
 server/azure Check | FailedPrecondition | ScopeLocked | 409 ScopeLocked | The scope '%s' cannot perform '%s' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
 server/azure/apimanagement writeErr | FailedPrecondition | InvalidResourceLocation | 409 InvalidResourceLocation | ...
 server/azure/apimanagement writeErr | FailedPrecondition | MethodNotAllowedInPricingTier | 400 MethodNotAllowedInPricingTier | ...
-server/azure/deployments cancel | FailedPrecondition | DeploymentCannotBeCancelled | 409 DeploymentCannotBeCancelled | The deployment '...' cannot be canceled because it is in the terminal state '...'.
-server/azure/firewall deletePolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy ... is referenced by Azure Firewall ... and cannot be deleted. Remove the association first.
-server/azure/functions createOrUpdate | FailedPrecondition | Conflict | 409 Conflict | Website with given name ... already exists.
-server/azure/blobstorage emptyContainer | FailedPrecondition |  | table of server/azure/blobstorage | container %q kept receiving blobs during delete
-server/azure/blobstorage errConditionNotMet | Aborted |  | table of server/azure/blobstorage | the condition specified using HTTP conditional header(s) is not met
-server/azure/keyvault createOrUpdateVault | FailedPrecondition | Conflict | table of server/azure/keyvault | vault ... already exists in another resource group
 server/azure/keyvault writeDeletedVaultErr | FailedPrecondition | ConflictError | table of server/azure/keyvault | ...
 server/azure/servicebus serveDeadLetter | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot send to the dead-letter sub-queue
 server/azure/servicebus serveSubscriptionData | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot send to a subscription; send to the parent topic
-server/azure/virtualmachines capture | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | the virtual machine must be generalized before it can be captured
-server/azure/virtualmachines createOrUpdate | FailedPrecondition | PropertyChangeNotAllowed | table of server/azure/virtualmachines | Changing property 'availabilitySet.id' is not allowed.
-server/azure/virtualmachines deleteProximityPlacementGroup | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Proximity Placement Group '...' cannot be deleted because it is in use by virtual machines or availability sets. Remove them from the group first.
-server/azure/virtualmachines generalize | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | the virtual machine must be stopped or deallocated before it can be generalized
-server/azure/virtualmachines putAvailabilitySet | FailedPrecondition | PropertyChangeNotAllowed | table of server/azure/virtualmachines | Changing property 'platformFaultDomainCount' or 'platformUpdateDomainCount' is not allowed.
-server/azure/virtualmachines runningVM | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Virtual machine '...' is not running. This operation requires the VM to be in the running state.
-server/azure/virtualmachines serveAvailabilitySet | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Availability Set '...' cannot be deleted. Before deleting an Availability Set please ensure that it does not contain any VM.
-server/azure/virtualmachines simulateEviction | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Virtual machine '...' is not an Azure Spot virtual machine. Simulate eviction is only supported for Spot VMs.
-server/azure/storageaccount writeCreateError | FailedPrecondition | StorageAccountInAnotherResourceGroup | 409 StorageAccountInAnotherResourceGroup | The account ... is already in another resource group in this subscription.
 server/azure/virtualmachines writeVMPutErr | FailedPrecondition | NicInUse | table of server/azure/virtualmachines | Network Interface ... is used by existing resource .... In order to delete the network interface, it must be dissociated from the resource. To learn more, see aka.ms/deletenic.
-server/azure/vnet buildIPConfigs | FailedPrecondition | PublicIPAddressCannotBeAssignedToMultipleIpConfigs | 400 PublicIPAddressCannotBeAssignedToMultipleIpConfigs | public IP %q is already associated with %s %q
 server/azure/vnet deleteNIC | FailedPrecondition | NicInUse | 400 NicInUse | Network Interface ... is used by existing resource .... In order to delete the network interface, it must be dissociated from the resource. To learn more, see aka.ms/deletenic.
-server/azure/vnet resolveNATGatewayAllocation | FailedPrecondition | PublicIPAddressInUse | 400 PublicIPAddressInUse | public IP %q is already associated with %s %q
 services/compute/driver var | FailedPrecondition | conditionNotMet | 409 Conflict | Supplied fingerprint does not match current fingerprint.
 services/iam/driver StaleRevision | Aborted | staleRevision | 412 PreconditionFailed | role %s was modified since it was read
 services/networking/driver AzureNICInUse | FailedPrecondition | NicInUse | 400 NicInUse | network interface %s is used by existing resource %s
