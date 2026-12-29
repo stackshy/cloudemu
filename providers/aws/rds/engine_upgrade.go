@@ -1,6 +1,8 @@
 package rds
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,8 +13,20 @@ const (
 	enginePostgres       = "postgres"
 	engineAuroraPostgres = "aurora-postgresql"
 	engineAuroraMySQL    = "aurora-mysql"
+	engineMariaDB        = "mariadb"
 	defaultGroupPrefix   = "default."
 	pgSingleMajorFrom    = 10
+	// neptuneMinorFamilyFrom is the Neptune 1.x minor from which the family
+	// carries major.minor (neptune1.2); earlier releases share neptune1.
+	neptuneMinorFamilyFrom = 2
+
+	// Prefixes shared by every edition of the engine (oracle-ee, oracle-se2).
+	engineOraclePrefix    = "oracle-"
+	engineSQLServerPrefix = "sqlserver-"
+	engineDB2Prefix       = "db2-"
+
+	groupTargetInstance = "instance"
+	groupTargetCluster  = "cluster"
 )
 
 // versionNumbers returns the numeric dotted tokens of an engine version,
@@ -63,7 +77,7 @@ func engineMajor(engine, version string) string {
 		}
 
 		return joinInts(firstN(nums, 2)) //nolint:mnd // pre-10 majors are two components
-	case strings.HasPrefix(engine, "sqlserver-") || strings.HasPrefix(engine, "oracle-"):
+	case strings.HasPrefix(engine, engineSQLServerPrefix) || strings.HasPrefix(engine, engineOraclePrefix):
 		return joinInts(nums[:1])
 	case engine == engineAuroraMySQL:
 		key := joinInts(firstN(nums, 2)) //nolint:mnd // MySQL compatibility major
@@ -101,8 +115,14 @@ func isVersionDowngrade(cur, next string) bool {
 }
 
 // familyForVersion returns the parameter-group family of an engine version
-// ("" for engines without a modeled family).
+// ("" for engines without a modeled family), named as RDS reports it in
+// DescribeDBEngineVersions.DBParameterGroupFamily: postgres15, mysql8.0,
+// aurora-mysql8.0, oracle-ee-19, sqlserver-ee-15.0, db2-se-11.5, neptune1.
 func familyForVersion(engine, version string) string {
+	if fam, ok := editionFamily(engine, version); ok {
+		return fam
+	}
+
 	if _, ok := engineFamily[engine]; !ok {
 		return ""
 	}
@@ -117,6 +137,169 @@ func familyForVersion(engine, version string) string {
 	}
 
 	return engine + major
+}
+
+// editionFamily names the families whose spelling differs from <engine><major>:
+// oracle-* is <engine>-<major> (oracle-ee-19), sqlserver-* and db2-* are
+// <engine>-<major>.<minor> (sqlserver-ee-15.0, db2-ae-11.5), and Neptune
+// releases before 1.2 share the neptune1 family. ok is false for every other
+// engine. RDS Custom engines (custom-*) take no parameter group, so they never
+// match.
+//
+// The ("", true) returns are intentional. When an oracle-* version has no
+// number, or a sqlserver-*/db2-* version has no major.minor pair (e.g. "" or
+// "15"), the family cannot be named, so familyForVersion returns "" rather than
+// guessing a <engine><major> spelling. Its callers then skip the family check
+// (checkGroupFamily) and assign no default group (defaultParameterGroupName).
+func editionFamily(engine, version string) (string, bool) {
+	nums := versionNumbers(version)
+
+	switch {
+	case strings.HasPrefix(engine, engineOraclePrefix):
+		if len(nums) == 0 {
+			return "", true
+		}
+
+		return engine + "-" + strconv.Itoa(nums[0]), true
+	case strings.HasPrefix(engine, engineSQLServerPrefix) || strings.HasPrefix(engine, engineDB2Prefix):
+		if len(nums) < 2 { //nolint:mnd // major.minor
+			return "", true
+		}
+
+		return engine + "-" + joinInts(nums[:2]), true
+	case engine == engineNeptune && len(nums) >= 2 && nums[0] == 1 && nums[1] < neptuneMinorFamilyFrom:
+		return engineNeptune + "1", true
+	default:
+		return "", false
+	}
+}
+
+// familyMajors lists, per engine, the major versions RDS has released, spelled
+// as in the parameter-group family name. engineVersionCatalog lists only a
+// representative subset of versions (and no Oracle, SQL Server or Db2), while
+// creates accept any version, so the known families need their own list. The
+// Oracle, SQL Server and Db2 entries apply to every edition of the engine.
+//
+//nolint:gochecknoglobals // static lookup table
+var familyMajors = map[string][]string{
+	enginePostgres: {
+		"9.3", "9.4", "9.5", "9.6", "10", "11", "12", "13", "14", "15", "16", "17", "18",
+	},
+	engineAuroraPostgres: {"9.6", "10", "11", "12", "13", "14", "15", "16", "17", "18"},
+	baseMySQL:            {"5.5", "5.6", "5.7", "8.0", "8.4", "9.7"},
+	engineAuroraMySQL:    {"5.7", "8.0", "8.4"},
+	engineMariaDB: {
+		"10.0", "10.1", "10.2", "10.3", "10.4", "10.5", "10.6", "10.11", "11.4", "11.8", "12.3",
+	},
+	engineDocDB:           {"3.6", "4.0", "5.0", "8.0"},
+	engineNeptune:         {"1", "1.2", "1.3", "1.4"},
+	engineOraclePrefix:    {"11", "12", "18", "19", "21", "26"},
+	engineSQLServerPrefix: {"10.50", "11.0", "12.0", "13.0", "14.0", "15.0", "16.0", "17.0"},
+	engineDB2Prefix:       {"11.5", "12.1"},
+}
+
+// isKnownFamily reports whether family is a parameter-group family of a
+// released major version of some engine (postgres15, mysql8.0, oracle-ee-19,
+// sqlserver-ee-15.0, neptune1). It rejects names such as "bogus",
+// "postgres16.2" or "postgres99", so only real "default.<family>" groups
+// resolve.
+func isKnownFamily(family string) bool {
+	for engine := range validEngines {
+		prefix, majors := engine, familyMajors[engine]
+
+		for _, edition := range []string{engineOraclePrefix, engineSQLServerPrefix, engineDB2Prefix} {
+			if strings.HasPrefix(engine, edition) {
+				prefix, majors = engine+"-", familyMajors[edition]
+			}
+		}
+
+		if major, ok := strings.CutPrefix(family, prefix); ok && slices.Contains(majors, major) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// groupFamilyOf resolves a parameter group's family: the suffix of a
+// "default.<family>" name, else lookup for a stored custom group.
+func groupFamilyOf(name string, lookup func(string) (string, bool)) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+
+	if fam, ok := defaultGroupFamily(name); ok {
+		return fam, true
+	}
+
+	if lookup == nil {
+		return "", false
+	}
+
+	return lookup(name)
+}
+
+// checkGroupFamily rejects a parameter group named on a create or modify
+// request whose family is not the family of the resource's engine version, as
+// RDS does with InvalidParameterCombination. A "default.<family>" name of no
+// known family names no group and is NotFound. Other groups of unknown family
+// and engines with no modeled family are not checked. The caller holds m.mu.
+func checkGroupFamily(group, engine, version, target string, lookup func(string) (string, bool)) error {
+	want := familyForVersion(engine, version)
+	if group == "" || want == "" || group == defaultGroupPrefix+want {
+		return nil
+	}
+
+	fam, ok := groupFamilyOf(group, lookup)
+	if !ok {
+		return missingDefaultGroupErr(group, target)
+	}
+
+	if fam == want {
+		return nil
+	}
+
+	return rdsdriver.NewParameterCombinationError("The parameter group " + group + " with DBParameterGroupFamily " +
+		fam + " can't be used for this " + target + ". Use a parameter group with DBParameterGroupFamily " + want + ".")
+}
+
+// missingDefaultGroupErr is the NotFound error for a "default." group name that
+// did not resolve, and nil for any other name.
+func missingDefaultGroupErr(group, target string) error {
+	if !strings.HasPrefix(group, defaultGroupPrefix) {
+		return nil
+	}
+
+	if target == groupTargetCluster {
+		return errClusterParameterGroupNotFound(group)
+	}
+
+	return errParameterGroupNotFound(group)
+}
+
+// checkModifyInstanceGroup checks the family of a parameter group named on
+// ModifyDBInstance against the engine version the instance has once the request
+// is applied. ApplyImmediately also applies a pending upgrade. The caller holds
+// m.mu.
+func (m *Mock) checkModifyInstanceGroup(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+	pending := ""
+	if input.ApplyImmediately && inst.PendingModifiedValues != nil {
+		pending = inst.PendingModifiedValues.EngineVersion
+	}
+
+	return checkGroupFamily(input.DBParameterGroupName, inst.Engine,
+		cmp.Or(input.EngineVersion, pending, inst.EngineVersion), groupTargetInstance, m.instanceGroupFamily)
+}
+
+// checkModifyClusterGroup is checkModifyInstanceGroup for ModifyDBCluster.
+func (m *Mock) checkModifyClusterGroup(cluster *rdsdriver.Cluster, input *rdsdriver.ModifyInstanceInput) error {
+	pending := ""
+	if input.ApplyImmediately && cluster.PendingModifiedValues != nil {
+		pending = cluster.PendingModifiedValues.EngineVersion
+	}
+
+	return checkGroupFamily(input.DBClusterParameterGroupName, cluster.Engine,
+		cmp.Or(input.EngineVersion, pending, cluster.EngineVersion), groupTargetCluster, m.clusterGroupFamily)
 }
 
 // upgradeCheck carries the inputs of the engine-version change validation.
@@ -186,19 +369,7 @@ func (c *upgradeCheck) validateGroup() error {
 }
 
 func (c *upgradeCheck) groupFamily(name string) (string, bool) {
-	if name == "" {
-		return "", false
-	}
-
-	if strings.HasPrefix(name, defaultGroupPrefix) {
-		return strings.TrimPrefix(name, defaultGroupPrefix), true
-	}
-
-	if c.lookupFamily == nil {
-		return "", false
-	}
-
-	return c.lookupFamily(name)
+	return groupFamilyOf(name, c.lookupFamily)
 }
 
 // upgradedDefaultGroup returns the default parameter group a resource moves to

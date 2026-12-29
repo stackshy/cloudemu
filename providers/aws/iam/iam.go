@@ -515,13 +515,15 @@ func seedInitialVersion(p *policyData, document, createdAt string) {
 
 // CreatePolicyVersion adds a new version to a managed policy, optionally as the default.
 func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
-	p, ok := m.policies.Get(cfg.PolicyARN)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.policies.Get(cfg.PolicyARN)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "policy %q not found", cfg.PolicyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	p := stored.Clone()
 
 	if len(p.versions) >= maxPolicyVersions {
 		return nil, errors.Newf(errors.ResourceExhausted,
@@ -542,9 +544,10 @@ func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionCo
 	}
 
 	p.versions = append(p.versions, v)
-	m.policies.Set(cfg.PolicyARN, p)
 
 	info := toPolicyVersionInfo(v)
+
+	m.policies.Set(cfg.PolicyARN, p)
 
 	return &info, nil
 }
@@ -589,13 +592,13 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 
 // DeletePolicyVersion removes a non-default version of a managed policy.
 func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	p, ok := m.policies.Get(policyARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found", policyARN)
 	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	for idx, v := range p.versions {
 		if v.VersionID != versionID {
@@ -607,8 +610,9 @@ func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID strin
 				"cannot delete the default version %q of policy %q", versionID, policyARN)
 		}
 
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
+		next := p.Clone()
+		next.versions = append(next.versions[:idx], next.versions[idx+1:]...)
+		m.policies.Set(policyARN, next)
 
 		return nil
 	}
@@ -618,13 +622,15 @@ func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID strin
 
 // SetDefaultPolicyVersion marks an existing version as the default for a managed policy.
 func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.policies.Get(policyARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	p := stored.Clone()
 
 	target := findVersion(p.versions, versionID)
 	if target == nil {
@@ -635,6 +641,7 @@ func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID s
 
 	target.IsDefault = true
 	p.PolicyDocument = target.PolicyDocument
+
 	m.policies.Set(policyARN, p)
 
 	return nil
@@ -781,8 +788,23 @@ func (m *Mock) ListAttachedRolePolicies(_ context.Context, roleName string) ([]s
 }
 
 type policyDoc struct {
-	Version   string            `json:"Version"`
-	Statement []policyStatement `json:"Statement"`
+	Version   string        `json:"Version"`
+	Statement statementList `json:"Statement"`
+}
+
+// statementList is the Statement of a policy document: a list, or a single
+// statement without one.
+type statementList []policyStatement
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (l *statementList) UnmarshalJSON(b []byte) error {
+	if !strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+		return json.Unmarshal(b, (*[]policyStatement)(l))
+	}
+
+	*l = make(statementList, 1)
+
+	return json.Unmarshal(b, &(*l)[0])
 }
 
 type policyStatement struct {
@@ -966,6 +988,8 @@ func (m *Mock) permissionsBoundaryDoc(entityType, name string) (string, bool) {
 // (attached, inline, or group-inherited) or a permissions boundary in effect.
 // The authorization gate uses it to leave a principal with no policies defined
 // unrestricted, enforcing CheckPermission only once policies exist.
+//
+//cloudemu:nointercept the auth gate's check before the intercepted call; no IAM operation
 func (m *Mock) PrincipalHasPolicies(_ context.Context, name string) bool {
 	entityType := m.principalEntityType(name)
 
@@ -1366,11 +1390,14 @@ func (m *Mock) ListAccessKeys(
 
 // AccessKeyByID resolves an access key id to its secret and owning principal so
 // the wire layer's SigV4 authentication gate can verify a request signature. It
-// reports ok=false when no such key exists. The secret is returned only to the
+// reports ok=false when no such key exists or the key is Inactive, which cannot
+// sign requests. The secret is returned only to the
 // in-process verifier and never surfaces on any wire response.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no IAM operation
 func (m *Mock) AccessKeyByID(_ context.Context, id string) (driver.AccessKeyAuth, bool) {
 	ak, ok := m.accessKeys.Get(id)
-	if !ok {
+	if !ok || ak.Status == accessKeyStatusInactive {
 		return driver.AccessKeyAuth{}, false
 	}
 
@@ -1434,7 +1461,7 @@ func (m *Mock) CreateInstanceProfile(
 	}
 	m.instanceProfiles.Set(cfg.Name, info)
 
-	return copyProfileInfo(info), nil
+	return info.Clone(), nil
 }
 
 // DeleteInstanceProfile deletes the instance profile with the given name.
@@ -1472,7 +1499,7 @@ func (m *Mock) GetInstanceProfile(
 		)
 	}
 
-	return copyProfileInfo(p), nil
+	return p.Clone(), nil
 }
 
 // ListInstanceProfiles returns all instance profiles.
@@ -1483,7 +1510,7 @@ func (m *Mock) ListInstanceProfiles(
 	result := make([]driver.InstanceProfileInfo, 0, len(all))
 
 	for _, p := range all {
-		result = append(result, *copyProfileInfo(p))
+		result = append(result, *p.Clone())
 	}
 
 	return result, nil
@@ -1493,8 +1520,7 @@ func (m *Mock) ListInstanceProfiles(
 func (m *Mock) AddRoleToInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	if !m.instanceProfiles.Has(profileName) {
 		return errors.Newf(
 			errors.NotFound,
 			"instance profile %q not found", profileName,
@@ -1507,59 +1533,51 @@ func (m *Mock) AddRoleToInstanceProfile(
 		)
 	}
 
-	if p.RoleName != "" {
-		// An instance profile can contain only one role and this quota cannot be
-		// increased, so a second (different) role is a limit breach, not a
-		// duplicate. Real IAM returns LimitExceeded here.
-		return errors.Newf(
-			errors.ResourceExhausted,
-			"instance profile %q already has role %q; an instance profile can contain only one role",
-			profileName, p.RoleName,
-		)
+	found, err := m.instanceProfiles.Mutate(profileName, func(p **driver.InstanceProfileInfo) error {
+		if (*p).RoleName != "" {
+			// An instance profile can contain only one role and this quota cannot be
+			// increased, so a second (different) role is a limit breach, not a
+			// duplicate. Real IAM returns LimitExceeded here.
+			return errors.Newf(
+				errors.ResourceExhausted,
+				"instance profile %q already has role %q; an instance profile can contain only one role",
+				profileName, (*p).RoleName,
+			)
+		}
+
+		(*p).RoleName = roleName
+
+		return nil
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "instance profile %q not found", profileName)
 	}
 
-	p.RoleName = roleName
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
+	return err
 }
 
 // RemoveRoleFromInstanceProfile removes a role from an instance profile.
 func (m *Mock) RemoveRoleFromInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
-		return errors.Newf(
-			errors.NotFound,
-			"instance profile %q not found", profileName,
-		)
+	found, err := m.instanceProfiles.Mutate(profileName, func(p **driver.InstanceProfileInfo) error {
+		if (*p).RoleName != roleName {
+			return errors.Newf(
+				errors.NotFound,
+				"role %q is not associated with instance profile %q",
+				roleName, profileName,
+			)
+		}
+
+		(*p).RoleName = ""
+
+		return nil
+	})
+	if !found {
+		return errors.Newf(errors.NotFound, "instance profile %q not found", profileName)
 	}
 
-	if p.RoleName != roleName {
-		return errors.Newf(
-			errors.NotFound,
-			"role %q is not associated with instance profile %q",
-			roleName, profileName,
-		)
-	}
-
-	p.RoleName = ""
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
-}
-
-func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo {
-	return &driver.InstanceProfileInfo{
-		ID:        p.ID,
-		Name:      p.Name,
-		Path:      p.Path,
-		RoleName:  p.RoleName,
-		ARN:       p.ARN,
-		CreatedAt: p.CreatedAt,
-		Tags:      copyTags(p.Tags),
-	}
+	return err
 }
 
 // copyTags creates a shallow copy of a tags map.

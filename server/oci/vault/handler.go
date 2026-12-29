@@ -12,9 +12,10 @@
 //	POST                 /vaults/{vaultId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
 //	POST/GET             /keys                                — CreateKey, ListKeys
 //	GET/PUT              /keys/{keyId}                        — GetKey, UpdateKey
-//	POST                 /keys/{keyId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
+//	POST                 /keys/{keyId}/actions/{enable,disable,scheduleDeletion,cancelDeletion,changeCompartment}
 //	POST/GET             /keys/{keyId}/keyVersions            — CreateKeyVersion (rotation), ListKeyVersions
 //	GET                  /keys/{keyId}/keyVersions/{id}       — GetKeyVersion
+//	POST                 /keys/{keyId}/keyVersions/{id}/actions/{scheduleDeletion,cancelDeletion}
 //	POST/GET             /secrets                             — CreateSecret, ListSecrets
 //	GET/PUT              /secrets/{secretId}                  — GetSecret, UpdateSecret
 //	POST                 /secrets/{secretId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
@@ -28,22 +29,31 @@
 //	GET /secretbundles/{secretId}/versions   — ListSecretBundleVersions
 //	POST /secretbundles/actions/getByName    — GetSecretBundleByName
 //
-// The KMS crypto endpoint — encrypt, decrypt, sign, verify and
-// generateDataEncryptionKey — shares the /20180608 prefix. CloudEmu stores no
-// key material, so those paths are claimed only to answer 501 naming the gap
-// rather than leaving a caller with a bare 404 (tracked in #1552).
+// The KMS crypto endpoint shares the /20180608 prefix and names its key in the
+// body:
 //
-// Deletion is scheduled, never immediate: a vault, key, secret or secret
-// version moves to PENDING_DELETION and stays there, since nothing reaps it,
+//	POST /encrypt, /decrypt, /generateDataEncryptionKey — AES-GCM, and RSA-OAEP for the first two
+//	POST /sign, /verify                                 — RSA and ECDSA
+//
+// /exportKey is claimed only to answer 501 naming the gap rather than leaving a
+// caller with a bare 404.
+//
+// Single-resource responses carry an etag header, and a mutation carrying an
+// if-match that is not the resource's current etag is 412 NoEtagMatch.
+//
+// Deletion is scheduled, never immediate: a vault, key, key version, secret or
+// secret version moves to PENDING_DELETION and stays there, since nothing reaps it,
 // until the deletion is canceled.
 package vault
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -70,7 +80,8 @@ const (
 	segActions     = "actions"
 )
 
-// Crypto endpoint operations, claimed only to report them as unemulated.
+// Crypto endpoint operations. exportKey is claimed only to report it as
+// unemulated.
 const (
 	segEncrypt   = "encrypt"
 	segDecrypt   = "decrypt"
@@ -86,14 +97,8 @@ const (
 	actionCancelDeletion    = "cancelDeletion"
 	actionChangeCompartment = "changeCompartment"
 	actionGetByName         = "getByName"
-)
-
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
+	actionEnable            = "enable"
+	actionDisable           = "disable"
 )
 
 // maxPathSegments is /{version}/secrets/{id}/versions/{n}/actions/{action}.
@@ -120,10 +125,8 @@ const (
 
 // Handler serves OCI Vault against a secrets driver.
 type Handler struct {
-	extras            Extras
-	work              *workrequest.Store
-	compartmentExists func(id string) bool
-	endpointDomain    string
+	extras         Extras
+	endpointDomain string
 }
 
 // SetEndpointDomain opts in to per-vault endpoint hosts: with a domain such as
@@ -133,33 +136,16 @@ type Handler struct {
 // resolves.
 func (h *Handler) SetEndpointDomain(domain string) { h.endpointDomain = domain }
 
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 and returns false. A nil checker allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
-}
-
 // New returns a Vault handler. The portable driver is taken so registration
 // matches every other service, but OCI addresses vaults, keys and secrets in
 // ways its seven operations cannot express, so the handler serves entirely
 // through Extras and answers 501 when the driver does not satisfy it. work
 // records the mutations real OCI runs asynchronously; a nil store leaves the
 // compartment moves unserved and the rest unstamped.
-func New(s secretsdriver.Secrets, work *workrequest.Store) *Handler {
+func New(s secretsdriver.Secrets) *Handler {
 	extras, _ := s.(Extras)
 
-	return &Handler{extras: extras, work: work}
+	return &Handler{extras: extras}
 }
 
 // route is a parsed Vault path: the API version, and the segments after it.
@@ -182,38 +168,40 @@ func (rt route) count() int {
 	return len(rt.Segments)
 }
 
-// Matches claims the Vault collections under /20180608 and the secret bundles
-// under /20190301, and nothing else sharing either prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
+// Routes declares the Vault collections and crypto endpoints under /20180608
+// and the secret bundles under /20190301, up to maxPathSegments deep.
+func (*Handler) Routes() []server.Route {
+	const nested = "/{a?}/{b?}/{c?}/{d?}/{e?}"
+
+	collections := []string{
+		segVaults, segKeys, segSecrets,
+		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey,
 	}
 
-	if rt.Version == apiVersionBundles {
-		return rt.seg(idxCollection) == segSecretBundles
+	routes := make([]server.Route, 0, len(collections)+1)
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "vault",
+			Match:   server.Match{Template: "/" + apiVersionManagement + "/" + c + nested},
+		})
 	}
 
-	switch rt.seg(idxCollection) {
-	case segVaults, segKeys, segSecrets,
-		segEncrypt, segDecrypt, segGenerate, segSign, segVerify, segExportKey:
-		return true
-	}
-
-	return false
+	return server.WithCodec(ocirest.OCI, append(routes, server.Route{
+		Service: "secrets",
+		Match:   server.Match{Template: "/" + apiVersionBundles + "/" + segSecretBundles + nested},
+	}))
 }
 
 // ServeHTTP routes on API version, then on collection.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed vault path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed vault path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired secrets driver does not implement OCI Vault")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired secrets driver does not implement OCI Vault"))
 
 		return
 	}
@@ -231,16 +219,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segSecrets:
 		h.serveSecrets(w, r, rt)
 	default:
-		unemulatedCrypto(w, r, rt.seg(idxCollection))
+		h.serveCrypto(w, r, rt)
 	}
-}
-
-// unemulatedCrypto reports a crypto endpoint operation. CloudEmu stores no key
-// material — a master encryption key here is a record, not a cipher — so an
-// encrypt or sign call would have to invent a ciphertext.
-func unemulatedCrypto(w http.ResponseWriter, r *http.Request, operation string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		operation+" is not emulated: CloudEmu records master encryption keys but stores no key material")
 }
 
 // parsePath splits /{version}/{segments…}.
@@ -268,35 +248,36 @@ func isAction(rt route) bool {
 	return rt.count() == lenSubID && rt.seg(idxSub) == segActions
 }
 
+// writeDriverError writes a provider error, turning a failed if-match into 412
+// NoEtagMatch.
+func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
+	if cerrors.ReasonOf(err) == secretsdriver.OCINoEtagMatch {
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Aborted, cerrors.Message(err)))
+		return
+	}
+
+	ocirest.WriteDriverError(w, r, err)
+}
+
+// ifMatch is the caller's if-match precondition; empty is unconditional.
+func ifMatch(r *http.Request) string { return r.Header.Get("If-Match") }
+
+// setEtag stamps the etag header the SDK reads a response's Etag from.
+func setEtag(w http.ResponseWriter, etag string) { w.Header().Set("ETag", etag) }
+
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // notFound reports a path shape the handler claims but does not serve.
 func notFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "no such vault resource")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "no such vault resource"))
 }
 
 // unknownAction reports an action a collection does not define.
 func unknownAction(w http.ResponseWriter, r *http.Request, action string) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+action)
-}
-
-// accept records a work request for a mutation real OCI runs asynchronously
-// and stamps the header an SDK waiter polls on.
-func (h *Handler) accept(w http.ResponseWriter, operation, compartmentID, entityType, actionType, id string) {
-	if h.work == nil {
-		return
-	}
-
-	wrID := h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: entityType,
-		ActionType: actionType,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+action))
 }
 
 // decodeDeletion reads a scheduleDeletion body, which OCI allows to be absent.
@@ -317,25 +298,22 @@ func decodeDeletion(w http.ResponseWriter, r *http.Request) (string, bool) {
 // changeCompartment moves a resource between compartments. OCI runs it
 // asynchronously and answers with nothing but the work request a waiter polls.
 func (h *Handler) changeCompartment(
-	w http.ResponseWriter, r *http.Request, id, operation, entity string,
-	move func(id, compartmentID string) error,
+	w http.ResponseWriter, r *http.Request, id string,
+	move func(ctx context.Context, id, compartmentID, ifMatch string) (string, error),
 ) {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	compartmentID, ok := decodeCompartmentMove(w, r)
-	if !ok || !h.requireCompartment(w, r, compartmentID) {
+	if !ok {
 		return
 	}
 
-	if err := move(id, compartmentID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
+	etag, err := move(r.Context(), id, compartmentID, ifMatch(r))
+	if err != nil {
+		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, compartmentID, entity, workrequest.ActionUpdated, id)
+	setEtag(w, etag)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }
 
@@ -347,38 +325,26 @@ func decodeCompartmentMove(w http.ResponseWriter, r *http.Request) (string, bool
 		return "", false
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return "", false
-	}
-
 	return req.CompartmentID, true
 }
 
-// rejectDefinedTags refuses a request carrying defined tags, which CloudEmu
-// does not model. Accepting and dropping them would leave a caller believing a
-// tag namespace had been applied.
-func rejectDefinedTags(w http.ResponseWriter, r *http.Request, tags definedTags) bool {
-	if len(tags) == 0 {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-		"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags")
-
-	return false
+// field is a field of a request and whether the caller sent it.
+type field struct {
+	name string
+	sent bool
 }
 
-// rejectUnmodelled refuses a request naming a field the emulator has no
-// behavior for, naming the field rather than dropping it.
-func rejectUnmodelled(w http.ResponseWriter, r *http.Request, field string, given bool) bool {
-	if !given {
-		return true
+// given returns the names of the fields the caller sent.
+func given(fields ...field) []string {
+	var names []string
+
+	for _, f := range fields {
+		if f.sent {
+			names = append(names, f.name)
+		}
 	}
 
-	ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, field+" is not emulated")
-
-	return false
+	return names
 }
 
 // paginate applies OCI's limit and opaque page cursor, stamping the cursor for
@@ -419,8 +385,7 @@ func writeList[T, R any](w http.ResponseWriter, r *http.Request, items []T, rend
 func versionNumber(w http.ResponseWriter, r *http.Request, raw string) (int64, bool) {
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 1 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"secretVersionNumber "+raw+" is not a version number")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "secretVersionNumber "+raw+" is not a version number"))
 
 		return 0, false
 	}

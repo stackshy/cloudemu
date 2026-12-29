@@ -58,7 +58,7 @@ func (h *Handler) setSecret(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 
-	writeJSON(w, toBundle(r, kv))
+	writeJSON(w, toValueBundle(r, kv))
 }
 
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, name, version string) {
@@ -71,7 +71,7 @@ func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, name, versio
 		return
 	}
 
-	writeJSON(w, toBundle(r, kv))
+	writeJSON(w, toValueBundle(r, kv))
 }
 
 func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, name, version string) {
@@ -118,12 +118,17 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	secrets, next, ok := pageOf(w, r, secrets)
+	if !ok {
+		return
+	}
+
 	items := make([]secretItemJSON, 0, len(secrets))
 	for i := range secrets {
 		items = append(items, toItem(r, &secrets[i]))
 	}
 
-	writeJSON(w, listResponseJSON{Value: items})
+	writeJSON(w, listResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, name string) {
@@ -133,12 +138,17 @@ func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
+
 	items := make([]secretItemJSON, 0, len(versions))
 	for i := range versions {
 		items = append(items, toItem(r, &versions[i]))
 	}
 
-	writeJSON(w, listResponseJSON{Value: items})
+	writeJSON(w, listResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) backupSecret(w http.ResponseWriter, r *http.Request, name string) {
@@ -152,14 +162,8 @@ func (h *Handler) backupSecret(w http.ResponseWriter, r *http.Request, name stri
 }
 
 func (h *Handler) restoreSecret(w http.ResponseWriter, r *http.Request) {
-	var req restoreRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	blob, err := base64.RawURLEncoding.DecodeString(req.Value)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "invalid secret backup blob")
+	blob, ok := decodeRestoreBlob(w, r, "secret")
+	if !ok {
 		return
 	}
 
@@ -179,12 +183,17 @@ func (h *Handler) listDeletedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
+
 	items := make([]deletedSecretItemJSON, 0, len(deleted))
 	for i := range deleted {
 		items = append(items, toDeletedItem(r, &deleted[i]))
 	}
 
-	writeJSON(w, deletedListResponseJSON{Value: items})
+	writeJSON(w, deletedListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) getDeletedSecret(w http.ResponseWriter, r *http.Request, name string) {

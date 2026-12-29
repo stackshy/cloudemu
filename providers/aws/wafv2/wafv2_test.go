@@ -244,7 +244,7 @@ func TestCheckCapacity(t *testing.T) {
 	// Two rules, one with a rate-based statement and one with a managed group.
 	rules := json.RawMessage(`[
 		{"Statement":{"RateBasedStatement":{}}},
-		{"Statement":{"ManagedRuleGroupStatement":{}}}
+		{"Statement":{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}}
 	]`)
 
 	capacity, err := m.CheckCapacity(ctx, driver.ScopeRegional, rules)
@@ -252,9 +252,9 @@ func TestCheckCapacity(t *testing.T) {
 		t.Fatalf("CheckCapacity: %v", err)
 	}
 
-	// 1+2 (rate) + 1+10 (managed) = 14.
-	if capacity != 14 {
-		t.Fatalf("want capacity 14, got %d", capacity)
+	// 2 (rate) + 700 (common rule set) = 702.
+	if capacity != 702 {
+		t.Fatalf("want capacity 702, got %d", capacity)
 	}
 
 	if _, err := m.CheckCapacity(ctx, "", rules); !cerrors.IsInvalidArgument(err) {
@@ -371,15 +371,15 @@ func TestAPIKeyLifecycle(t *testing.T) {
 }
 
 func isOptimisticLock(err error) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return stderrors.As(err, &apiErr) && apiErr.Exception == driver.ExOptimisticLock
+	return stderrors.As(err, &apiErr) && apiErr.Reason == driver.ExOptimisticLock
 }
 
 func isAssociatedItem(err error) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return stderrors.As(err, &apiErr) && apiErr.Exception == driver.ExAssociatedItem
+	return stderrors.As(err, &apiErr) && apiErr.Reason == driver.ExAssociatedItem
 }
 
 func TestARNShape(t *testing.T) {

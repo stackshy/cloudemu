@@ -34,6 +34,7 @@ func TestSDKGlobalAddressAllocatesIP(t *testing.T) {
 			Purpose:      ptrStr("VPC_PEERING"),
 			AddressType:  ptrStr("INTERNAL"),
 			PrefixLength: ptrInt32(16),
+			Network:      ptrStr("projects/" + testProject + "/global/networks/default"),
 		},
 	})
 	if err != nil {

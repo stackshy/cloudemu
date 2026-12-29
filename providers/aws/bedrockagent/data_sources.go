@@ -65,16 +65,8 @@ func (m *Mock) ListDataSources(_ context.Context, kbID string, page driver.Page)
 		return nil, "", errors.Newf(errors.NotFound, "knowledge base %q not found", kbID)
 	}
 
-	all := m.dataSource.SortedValues()
-	out := make([]driver.DataSource, 0, len(all))
-
-	for _, ds := range all {
-		if ds.KnowledgeBaseID == kbID {
-			out = append(out, cloneDataSource(ds))
-		}
-	}
-
-	return paginate(out, page)
+	return listStore(m.dataSource, "", page, func(ds *driver.DataSource) bool { return ds.KnowledgeBaseID == kbID },
+		cloneDataSource)
 }
 
 // UpdateDataSource updates a data source's mutable fields.

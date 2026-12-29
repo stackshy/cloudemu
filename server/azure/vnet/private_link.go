@@ -1,9 +1,10 @@
 package vnet
 
 import (
-	"context"
 	"net/http"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -171,8 +172,7 @@ func (h *Handler) routePrivateLinkResourceType(w http.ResponseWriter, r *http.Re
 func (h *Handler) routePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.privateLinkCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"private link is not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "private link is not supported by this networking driver"))
 
 		return
 	}
@@ -182,7 +182,12 @@ func (h *Handler) routePrivateEndpoint(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "privateDnsZoneGroups") {
+	if strings.EqualFold(rp.SubResource, subResDNSZoneGroups) {
+		h.routeDNSZoneGroup(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -194,7 +199,7 @@ func (h *Handler) routePrivateEndpoint(w http.ResponseWriter, r *http.Request, r
 	case http.MethodDelete:
 		h.deletePrivateEndpoint(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -203,7 +208,7 @@ func (*Handler) createPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 	svc netdriver.AzurePrivateLink,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -213,15 +218,10 @@ func (*Handler) createPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	rec := netdriver.AzurePrivateEndpoint{
 		Name:                          rp.ResourceName,
 		ResourceGroup:                 rp.ResourceGroup,
-		Location:                      loc,
+		Location:                      req.Location,
 		Tags:                          req.Tags,
 		CustomNetworkInterfaceName:    req.Properties.CustomNetworkInterfaceName,
 		PrivateLinkServiceConnections: toRecordConnections(req.Properties.PrivateLinkServiceConnections),
@@ -237,7 +237,7 @@ func (*Handler) createPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 	// Create is a long LRO in real Azure; a sync 200 with a terminal
 	// provisioningState completes the armnetwork poller immediately (the same
 	// convention the vnet/gateway creates use), so the SDK never hangs.
-	writeAcceptedAsync(w, r, rp.Subscription, "pe-create-"+rp.ResourceName, privateEndpointResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, privateEndpointResponseFrom(stored, rp))
 }
 
 // toRecordConnections maps decoded privateLinkServiceConnections to driver
@@ -279,8 +279,7 @@ func (*Handler) getPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp az
 ) {
 	pe, ok := svc.GetAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"private endpoint "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "private endpoint "+rp.ResourceName+" not found"))
 
 		return
 	}
@@ -293,7 +292,7 @@ func (*Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp
 	svc netdriver.AzurePrivateLink,
 ) {
 	svc.DeleteAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pe-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listPrivateLinkServices over a distinct resource type
@@ -316,11 +315,6 @@ func (*Handler) listPrivateEndpoints(w http.ResponseWriter, r *http.Request, rp 
 
 //nolint:gocritic // rp is a request-scoped value
 func privateEndpointResponseFrom(pe netdriver.AzurePrivateEndpoint, rp azurearm.ResourcePath) privateEndpointResponse {
-	loc := pe.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateEndpoint, rp.ResourceName)
 
 	props := privateEndpointResponseProps{
@@ -342,7 +336,7 @@ func privateEndpointResponseFrom(pe netdriver.AzurePrivateEndpoint, rp azurearm.
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typePrivateEndpoint,
-		Location:   loc,
+		Location:   pe.Location,
 		Tags:       pe.Tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -380,8 +374,7 @@ func fromRecordConnections(in []netdriver.AzurePrivateLinkServiceConnection) []p
 func (h *Handler) routePrivateLinkService(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.privateLinkCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"private link is not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "private link is not supported by this networking driver"))
 
 		return
 	}
@@ -403,7 +396,7 @@ func (h *Handler) routePrivateLinkService(w http.ResponseWriter, r *http.Request
 	case http.MethodDelete:
 		h.deletePrivateLinkService(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -412,7 +405,7 @@ func (*Handler) createPrivateLinkService(w http.ResponseWriter, r *http.Request,
 	svc netdriver.AzurePrivateLink,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -422,24 +415,19 @@ func (*Handler) createPrivateLinkService(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
+	stored := svc.PutAzurePrivateLinkService(r.Context(), plsRecord(rp, &req))
 
-	stored := svc.PutAzurePrivateLinkService(r.Context(), plsRecord(rp, loc, &req))
-
-	writeAcceptedAsync(w, r, rp.Subscription, "pls-create-"+rp.ResourceName, privateLinkServiceResponseFrom(stored, rp))
+	writeAcceptedAsync(w, r, privateLinkServiceResponseFrom(stored, rp))
 }
 
 // plsRecord maps a decoded PUT body to the driver record.
 //
 //nolint:gocritic // rp is a request-scoped value
-func plsRecord(rp azurearm.ResourcePath, loc string, req *privateLinkServiceRequest) netdriver.AzurePrivateLinkService {
+func plsRecord(rp azurearm.ResourcePath, req *privateLinkServiceRequest) netdriver.AzurePrivateLinkService {
 	rec := netdriver.AzurePrivateLinkService{
 		Name:                    rp.ResourceName,
 		ResourceGroup:           rp.ResourceGroup,
-		Location:                loc,
+		Location:                req.Location,
 		Tags:                    req.Tags,
 		LoadBalancerFrontendIDs: refIDs(req.Properties.LoadBalancerFrontendIPConfigurations),
 		IPConfigurations:        toRecordPLSIPConfigs(req.Properties.IPConfigurations),
@@ -488,8 +476,7 @@ func (*Handler) getPrivateLinkService(w http.ResponseWriter, r *http.Request, rp
 ) {
 	pls, ok := svc.GetAzurePrivateLinkService(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"private link service "+rp.ResourceName+" not found")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "private link service "+rp.ResourceName+" not found"))
 
 		return
 	}
@@ -502,7 +489,7 @@ func (*Handler) deletePrivateLinkService(w http.ResponseWriter, r *http.Request,
 	svc netdriver.AzurePrivateLink,
 ) {
 	svc.DeleteAzurePrivateLinkService(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pls-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic,dupl // rp is request-scoped; mirrors listPrivateEndpoints over a distinct resource type
@@ -525,16 +512,11 @@ func (*Handler) listPrivateLinkServices(w http.ResponseWriter, r *http.Request, 
 
 //nolint:gocritic // rp is a request-scoped value
 func privateLinkServiceResponseFrom(pls netdriver.AzurePrivateLinkService, rp azurearm.ResourcePath) privateLinkServiceResponse {
-	loc := pls.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePrivateLinkService, rp.ResourceName)
 
 	props := privateLinkServiceResponseProps{
 		ProvisioningState:                    provisioningSucceeded,
-		Alias:                                rp.ResourceName + "." + shortEtag(id) + "." + loc + ".azure.privatelinkservice",
+		Alias:                                rp.ResourceName + "." + shortEtag(id) + "." + pls.Location + ".azure.privatelinkservice",
 		LoadBalancerFrontendIPConfigurations: refsOf(pls.LoadBalancerFrontendIDs),
 		IPConfigurations:                     fromRecordPLSIPConfigs(pls.IPConfigurations),
 		EnableProxyProtocol:                  pls.EnableProxyProtocol,
@@ -553,7 +535,7 @@ func privateLinkServiceResponseFrom(pls netdriver.AzurePrivateLinkService, rp az
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typePrivateLinkService,
-		Location:   loc,
+		Location:   pls.Location,
 		Tags:       pls.Tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -606,24 +588,4 @@ func refsOf(ids []string) []armIDRef {
 	}
 
 	return out
-}
-
-// purgePrivateLink deletes every private endpoint and private link service in
-// the resource group, part of the PurgeResourceGroup cascade. Private endpoints
-// are removed first as they reference the services.
-func (h *Handler) purgePrivateLink(ctx context.Context, resourceGroup string) {
-	svc, ok := h.privateLinkCap()
-	if !ok {
-		return
-	}
-
-	pes := svc.ListAzurePrivateEndpoints(ctx, resourceGroup)
-	for i := range pes {
-		svc.DeleteAzurePrivateEndpoint(ctx, pes[i].ResourceGroup, pes[i].Name)
-	}
-
-	svcs := svc.ListAzurePrivateLinkServices(ctx, resourceGroup)
-	for i := range svcs {
-		svc.DeleteAzurePrivateLinkService(ctx, svcs[i].ResourceGroup, svcs[i].Name)
-	}
 }

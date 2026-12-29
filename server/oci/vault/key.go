@@ -5,25 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-)
-
-// Work request operations the key mutations record.
-const (
-	opCreateKey            = "CREATE_KEY"
-	opUpdateKey            = "UPDATE_KEY"
-	opScheduleKeyDeletion  = "SCHEDULE_KEY_DELETION"
-	opCancelKeyDeletion    = "CANCEL_KEY_DELETION"
-	opChangeKeyCompartment = "CHANGE_KEY_COMPARTMENT"
-	opCreateKeyVersion     = "CREATE_KEY_VERSION"
-)
-
-// Resource kinds a key work request names.
-const (
-	entityKey        = "key"
-	entityKeyVersion = "keyversion"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // serveKeys routes the key collection and its key versions.
@@ -35,10 +18,22 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, rt route) {
 		h.serveKeyResource(w, r, rt.seg(idxID))
 	case isAction(rt):
 		h.keyAction(w, r, rt.seg(idxID), rt.seg(idxSubID))
-	case rt.count() == lenSub && rt.seg(idxSub) == segKeyVersions:
+	default:
+		h.serveKeyVersions(w, r, rt)
+	}
+}
+
+// serveKeyVersions routes the versions of one key.
+func (h *Handler) serveKeyVersions(w http.ResponseWriter, r *http.Request, rt route) {
+	switch {
+	case rt.seg(idxSub) != segKeyVersions:
+		notFound(w, r)
+	case rt.count() == lenSub:
 		h.serveKeyVersionCollection(w, r, rt.seg(idxID))
-	case rt.count() == lenSubID && rt.seg(idxSub) == segKeyVersions:
+	case rt.count() == lenSubID:
 		h.getKeyVersion(w, r, rt.seg(idxID), rt.seg(idxSubID))
+	case rt.count() == lenSubAction && rt.seg(idxSubActions) == segActions:
+		h.keyVersionAction(w, r, rt.seg(idxID), rt.seg(idxSubID), rt.seg(idxSubAction))
 	default:
 		notFound(w, r)
 	}
@@ -85,12 +80,18 @@ func (h *Handler) keyAction(w http.ResponseWriter, r *http.Request, id, action s
 	}
 
 	switch action {
+	case actionEnable:
+		info, err := h.extras.EnableKey(r.Context(), id, ifMatch(r))
+		h.writeKey(w, r, info, err)
+	case actionDisable:
+		info, err := h.extras.DisableKey(r.Context(), id, ifMatch(r))
+		h.writeKey(w, r, info, err)
 	case actionScheduleDeletion:
 		h.scheduleKeyDeletion(w, r, id)
 	case actionCancelDeletion:
 		h.cancelKeyDeletion(w, r, id)
 	case actionChangeCompartment:
-		h.changeCompartment(w, r, id, opChangeKeyCompartment, entityKey, h.extras.ChangeKeyCompartment)
+		h.changeCompartment(w, r, id, h.extras.ChangeKeyCompartment)
 	default:
 		unknownAction(w, r, action)
 	}
@@ -103,42 +104,17 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validKeyRequest(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if req.KeyShape == nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "keyShape is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	info, err := h.extras.CreateKey(&vaultprovider.KeySpec{
+	info, err := h.extras.CreateKey(r.Context(), &secretsdriver.OCIKeySpec{
 		CompartmentID:  req.CompartmentID,
 		VaultID:        h.keyVaultID(r),
 		DisplayName:    deref(req.DisplayName),
-		Shape:          toProviderShape(*req.KeyShape),
+		Shape:          deref(toProviderShape(req.KeyShape)),
 		ProtectionMode: req.ProtectionMode,
+		Unsupported:    req.unsupported(),
 		FreeformTags:   req.FreeformTags,
 	})
 
-	h.writeKey(w, r, info, err, opCreateKey, workrequest.ActionCreated)
-}
-
-// validKeyRequest refuses the key inputs CloudEmu does not model.
-func validKeyRequest(w http.ResponseWriter, r *http.Request, req *keyRequest) bool {
-	return rejectDefinedTags(w, r, req.DefinedTags) &&
-		rejectUnmodelled(w, r, "autoKeyRotationDetails", req.AutoKeyRotationDetails != nil) &&
-		rejectUnmodelled(w, r, "externalKeyReference", req.ExternalKeyReference != nil) &&
-		rejectUnmodelled(w, r, "desiredState", req.DesiredState != "")
+	h.writeKey(w, r, info, err)
 }
 
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
@@ -147,9 +123,9 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos, err := h.extras.ListKeys(compartmentID, h.keyVaultID(r))
+	infos, err := h.extras.ListKeys(r.Context(), compartmentID, h.keyVaultID(r))
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -157,12 +133,13 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.GetKey(id)
+	info, err := h.extras.GetKey(r.Context(), id)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyResponse(info))
 }
 
@@ -173,23 +150,15 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	if !validKeyRequest(w, r, &req) {
-		return
-	}
-
-	if req.KeyShape != nil {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"keyShape cannot be changed after a key is created")
-
-		return
-	}
-
-	info, err := h.extras.UpdateKey(id, vaultprovider.Update{
+	info, err := h.extras.UpdateKey(r.Context(), id, secretsdriver.OCIVaultUpdate{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
+		IfMatch:      ifMatch(r),
+		KeyShape:     toProviderShape(req.KeyShape),
+		Unsupported:  req.unsupported(),
 	})
 
-	h.writeKey(w, r, info, err, opUpdateKey, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 func (h *Handler) scheduleKeyDeletion(w http.ResponseWriter, r *http.Request, id string) {
@@ -198,50 +167,85 @@ func (h *Handler) scheduleKeyDeletion(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	info, err := h.extras.ScheduleKeyDeletion(id, at)
+	info, err := h.extras.ScheduleKeyDeletion(r.Context(), id, at, ifMatch(r))
 
-	h.writeKey(w, r, info, err, opScheduleKeyDeletion, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 func (h *Handler) cancelKeyDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelKeyDeletion(id)
+	info, err := h.extras.CancelKeyDeletion(r.Context(), id, ifMatch(r))
 
-	h.writeKey(w, r, info, err, opCancelKeyDeletion, workrequest.ActionUpdated)
+	h.writeKey(w, r, info, err)
 }
 
 // writeKey records the work request for a key mutation and writes the key it
 // produced.
 func (h *Handler) writeKey(
-	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyInfo, err error, operation, actionType string,
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCIKeyInfo, err error,
 ) {
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, operation, info.CompartmentID, entityKey, actionType, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyResponse(info))
 }
 
 // createKeyVersion rotates a key. OCI has no separate rotate operation: a new
 // key version becomes the key's current one.
 func (h *Handler) createKeyVersion(w http.ResponseWriter, r *http.Request, keyID string) {
-	info, err := h.extras.CreateKeyVersion(keyID)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+	info, err := h.extras.CreateKeyVersion(r.Context(), keyID)
+
+	h.writeKeyVersion(w, r, info, err)
+}
+
+// keyVersionAction serves the scheduled deletion of a single key version.
+func (h *Handler) keyVersionAction(w http.ResponseWriter, r *http.Request, keyID, versionID, action string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r)
 		return
 	}
 
-	h.accept(w, opCreateKeyVersion, info.CompartmentID, entityKeyVersion, workrequest.ActionCreated, info.ID)
+	switch action {
+	case actionScheduleDeletion:
+		at, ok := decodeDeletion(w, r)
+		if !ok {
+			return
+		}
+
+		info, err := h.extras.ScheduleKeyVersionDeletion(r.Context(), keyID, versionID, at, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err)
+	case actionCancelDeletion:
+		info, err := h.extras.CancelKeyVersionDeletion(r.Context(), keyID, versionID, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err)
+	default:
+		unknownAction(w, r, action)
+	}
+}
+
+// writeKeyVersion records the work request for a key version mutation and
+// writes the version it produced.
+func (h *Handler) writeKeyVersion(
+	w http.ResponseWriter, r *http.Request, info *secretsdriver.OCIKeyVersionInfo, err error,
+) {
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyVersionResponse(info))
 }
 
 // listKeyVersions lists a key's versions. Real OCI takes no compartmentId
 // here — the key in the path already names one.
 func (h *Handler) listKeyVersions(w http.ResponseWriter, r *http.Request, keyID string) {
-	infos, err := h.extras.ListKeyVersions(keyID)
+	infos, err := h.extras.ListKeyVersions(r.Context(), keyID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -254,12 +258,13 @@ func (h *Handler) getKeyVersion(w http.ResponseWriter, r *http.Request, keyID, v
 		return
 	}
 
-	info, err := h.extras.GetKeyVersion(keyID, versionID)
+	info, err := h.extras.GetKeyVersion(r.Context(), keyID, versionID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyVersionResponse(info))
 }
 
@@ -275,7 +280,7 @@ func vaultIDOf(r *http.Request) string {
 // ?vaultId=. With neither, the provider falls back to the tenancy's only vault.
 func (h *Handler) keyVaultID(r *http.Request) string {
 	if label, ok := endpointLabelOf(r.Host, h.endpointDomain); ok {
-		if id, found := h.extras.VaultIDByLabel(label); found {
+		if id, found := h.extras.VaultIDByLabel(r.Context(), label); found {
 			return id
 		}
 	}
@@ -308,15 +313,19 @@ func endpointLabelOf(host, domain string) (string, bool) {
 	return "", false
 }
 
-func toProviderShape(shape keyShape) vaultprovider.KeyShape {
-	return vaultprovider.KeyShape{
+func toProviderShape(shape *keyShape) *secretsdriver.OCIKeyShape {
+	if shape == nil {
+		return nil
+	}
+
+	return &secretsdriver.OCIKeyShape{
 		Algorithm: shape.Algorithm,
 		Length:    shape.Length,
 		CurveID:   shape.CurveID,
 	}
 }
 
-func toKeyResponse(info *vaultprovider.KeyInfo) keyResponse {
+func toKeyResponse(info *secretsdriver.OCIKeyInfo) keyResponse {
 	return keyResponse{
 		ID:            info.ID,
 		CompartmentID: info.CompartmentID,
@@ -337,7 +346,7 @@ func toKeyResponse(info *vaultprovider.KeyInfo) keyResponse {
 	}
 }
 
-func toKeyVersionResponse(info *vaultprovider.KeyVersionInfo) keyVersionResponse {
+func toKeyVersionResponse(info *secretsdriver.OCIKeyVersionInfo) keyVersionResponse {
 	return keyVersionResponse{
 		ID:             info.ID,
 		KeyID:          info.KeyID,
@@ -345,5 +354,16 @@ func toKeyVersionResponse(info *vaultprovider.KeyVersionInfo) keyVersionResponse
 		CompartmentID:  info.CompartmentID,
 		LifecycleState: info.LifecycleState,
 		TimeCreated:    info.TimeCreated,
+		TimeOfDeletion: info.TimeOfDeletion,
 	}
+}
+
+// unsupported names the fields of the request that CloudEmu does not model.
+func (req *keyRequest) unsupported() []string {
+	return given(
+		field{fieldDefinedTags, len(req.DefinedTags) > 0},
+		field{"autoKeyRotationDetails", req.AutoKeyRotationDetails != nil},
+		field{"externalKeyReference", req.ExternalKeyReference != nil},
+		field{"desiredState", req.DesiredState != ""},
+	)
 }

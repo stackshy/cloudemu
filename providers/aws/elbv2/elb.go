@@ -2,8 +2,10 @@
 package elbv2
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -31,6 +34,7 @@ var (
 	_ driver.ListenerCertificateStore  = (*Mock)(nil)
 	_ driver.SSLPolicyDescriber        = (*Mock)(nil)
 	_ driver.AccountLimitsDescriber    = (*Mock)(nil)
+	_ driver.NameFilter                = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
@@ -131,6 +135,16 @@ type Mock struct {
 	functionResolver FunctionResolver
 
 	sslPolicies []driver.SSLPolicy
+
+	// tsMu guards trust stores and capacity reservations, and is held across a
+	// listener's mutual-authentication check and store so a trust store cannot be
+	// deleted in between. Lock order: tsMu, then the memstore locks.
+	tsMu        sync.Mutex
+	trustStores map[string]*trustStoreRec // trust store ARN -> record
+	capacity    map[string]*capacityRec   // load balancer ARN -> reservation
+	trustSettle *settle.Set               // trust store CREATING->ACTIVE windows
+	capSettle   *settle.Set               // capacity reservation pending->provisioned windows
+	objects     objstore.Reader           // S3 reader for CA bundles and CRLs; nil until SetObjectStore
 }
 
 // New creates a new ELB mock with the given configuration options.
@@ -152,6 +166,10 @@ func New(opts *config.Options) *Mock {
 		listenerCerts: make(map[string][]string),
 		sampler:       metricsSampler{lastSample: make(map[string]time.Time)},
 		sslPolicies:   loadSSLPolicies(),
+		trustStores:   make(map[string]*trustStoreRec),
+		capacity:      make(map[string]*capacityRec),
+		trustSettle:   settle.NewSet(),
+		capSettle:     settle.NewSet(),
 	}
 }
 
@@ -170,6 +188,9 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "load balancer name is required")
 	}
+
+	cfg.Type = cmp.Or(cfg.Type, "application")
+	cfg.Scheme = cmp.Or(cfg.Scheme, "internet-facing")
 
 	// Real ELBv2 rejects a second load balancer with the same name in the
 	// account/region with DuplicateLoadBalancerName.
@@ -301,6 +322,7 @@ func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 
 	m.lbs.Delete(arn)
 	m.lbSettle.Delete(arn)
+	m.deleteCapacity(arn)
 
 	if existed {
 		defer m.emitLBDeleted(ctx, &deleted, deletedTGs, m.opts.Clock.Now())
@@ -717,6 +739,48 @@ func (m *Mock) DescribeTargetGroups(_ context.Context, arns []string) ([]driver.
 	return describeResources(m.tgs, arns), nil
 }
 
+// DescribeLoadBalancersByName returns the load balancers arns or names select.
+func (m *Mock) DescribeLoadBalancersByName(ctx context.Context, arns, names []string) ([]driver.LBInfo, error) {
+	found, err := byName(m.lbs, "load balancer", arns, names, func(lb *driver.LBInfo) (name, arn string) { return lb.Name, lb.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeLoadBalancers(ctx, found)
+}
+
+// DescribeTargetGroupsByName returns the target groups arns or names select.
+func (m *Mock) DescribeTargetGroupsByName(ctx context.Context, arns, names []string) ([]driver.TargetGroupInfo, error) {
+	found, err := byName(m.tgs, "target group", arns, names, func(tg *driver.TargetGroupInfo) (name, arn string) { return tg.Name, tg.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeTargetGroups(ctx, found)
+}
+
+// byName adds the ARNs of the resources called names to arns. Names that find
+// nothing are not found, because no ARN at all means every resource.
+func byName[T any](store *memstore.Store[T], kind string, arns, names []string, id func(*T) (name, arn string)) ([]string, error) {
+	out := slices.Clone(arns)
+	all := store.All()
+
+	for _, want := range names {
+		for key := range all {
+			item := all[key]
+			if name, arn := id(&item); name == want {
+				out = append(out, arn)
+			}
+		}
+	}
+
+	if len(out) == 0 && len(names) > 0 {
+		return nil, errors.Newf(errors.NotFound, "%s %q not found", kind, names[0])
+	}
+
+	return out, nil
+}
+
 // describeResources is a generic helper for Describe* methods that list or filter by keys.
 func describeResources[T any](store *memstore.Store[T], keys []string) []T {
 	if len(keys) == 0 {
@@ -797,15 +861,57 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 		Tags:           copyStringMap(cfg.Tags),
 	}
 
-	m.listeners.Set(arn, li)
+	if err = m.storeNewListener(&lb, &li, cfg.MutualAuth); err != nil {
+		return nil, err
+	}
 
 	// The listener attaches its target groups to the balancer, which is when
 	// their host-count metrics start.
 	m.emitLB(ctx, cfg.LBARN)
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
+}
+
+// storeNewListener stores li when its port is free. The lock keeps two calls
+// from taking the same port, and a trust store from being deleted between the
+// check that it exists and the listener being stored.
+func (m *Mock) storeNewListener(lb *driver.LBInfo, li *driver.ListenerInfo, ma *driver.MutualAuth) error {
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	if err := m.checkListenerPort(li); err != nil {
+		return err
+	}
+
+	if ma != nil {
+		resolved, err := m.resolveMutualAuth(lb, li.Protocol, li.ARN, ma)
+		if err != nil {
+			return err
+		}
+
+		li.MutualAuth = resolved
+	}
+
+	m.listeners.Set(li.ARN, *li)
+
+	return nil
+}
+
+// checkListenerPort refuses a port another listener of the load balancer has.
+// Callers hold tsMu.
+func (m *Mock) checkListenerPort(li *driver.ListenerInfo) error {
+	taken := m.listeners.Filter(func(arn string, other driver.ListenerInfo) bool {
+		return arn != li.ARN && other.LBARN == li.LBARN && other.Port == li.Port
+	})
+	if len(taken) > 0 {
+		return errors.NewReasonf(errors.AlreadyExists, driver.ELBReasonDuplicateListener,
+			"A listener already exists on this port for this load balancer '%s'", li.LBARN)
+	}
+
+	return nil
 }
 
 // cloneCertificates returns an independent copy of a certificate slice.
@@ -911,6 +1017,7 @@ func (m *Mock) GetListener(_ context.Context, listenerARN string) (*driver.Liste
 	}
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
 }
@@ -921,9 +1028,15 @@ func (m *Mock) DescribeListeners(_ context.Context, lbARN string) ([]driver.List
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
 	}
 
-	return filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
+	out := filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
 		return li.LBARN == lbARN
-	}), nil
+	})
+
+	for i := range out {
+		out[i].MutualAuth = cloneMutualAuth(out[i].MutualAuth)
+	}
+
+	return out, nil
 }
 
 // CreateRule creates a new listener rule.
@@ -1029,6 +1142,11 @@ func (m *Mock) DescribeRules(_ context.Context, listenerARN string) ([]driver.Ru
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInput) error {
+	// Always take tsMu: the listener is read and written back whole, so even a
+	// port-only change must not interleave with DeleteTrustStore's in-use scan.
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
 	li, ok := m.listeners.Get(input.ListenerARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "listener %q not found", input.ListenerARN)
@@ -1065,6 +1183,14 @@ func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInpu
 
 	// Check the merged listener, so a switch to HTTPS without a certificate fails.
 	if err := validateModifiedListener(m.lbType(li.LBARN), &li, len(input.Certificates)); err != nil {
+		return err
+	}
+
+	if err := m.checkListenerPort(&li); err != nil {
+		return err
+	}
+
+	if err := m.applyModifiedMutualAuth(&li, input.MutualAuth); err != nil {
 		return err
 	}
 

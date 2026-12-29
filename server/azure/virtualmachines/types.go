@@ -78,6 +78,8 @@ type vmRequestProps struct {
 	// ProximityPlacementGroup must name an existing proximity placement group
 	// in the VM's location.
 	ProximityPlacementGroup *subResource `json:"proximityPlacementGroup,omitempty"`
+	// VirtualMachineScaleSet makes the VM a Flex scale-set member.
+	VirtualMachineScaleSet *subResource `json:"virtualMachineScaleSet,omitempty"`
 }
 
 // subResource is an ARM {"id": ...} reference.
@@ -145,14 +147,6 @@ type imageReference struct {
 	Version   string `json:"version,omitempty"`
 }
 
-type networkProfile struct {
-	NetworkInterfaces []networkInterfaceRef `json:"networkInterfaces,omitempty"`
-}
-
-type networkInterfaceRef struct {
-	ID string `json:"id,omitempty"`
-}
-
 type osProfile struct {
 	ComputerName  string `json:"computerName,omitempty"`
 	AdminUsername string `json:"adminUsername,omitempty"`
@@ -212,6 +206,7 @@ type instanceViewStatus struct {
 	Code          string `json:"code"`
 	Level         string `json:"level"`
 	DisplayStatus string `json:"displayStatus"`
+	Message       string `json:"message,omitempty"`
 }
 
 // instanceViewResponse is the ARM VirtualMachineInstanceView returned by

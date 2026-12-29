@@ -11,7 +11,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -29,6 +31,7 @@ const (
 	defaultBatchSize = 10
 	stateEnabled     = "Enabled"
 	stateDisabled    = "Disabled"
+	stateActive      = "ACTIVE"
 	timeFormat       = "2006-01-02T15:04:05Z"
 )
 
@@ -44,23 +47,30 @@ type aliasData struct {
 }
 
 type layerData struct {
-	versions *memstore.Store[*driver.LayerVersion]
+	versions *memstore.Store[*driver.LayerVersion] //clonegen:share
 	nextVer  int
 }
 
 type funcData struct {
 	info         driver.FunctionInfo
-	handler      driver.HandlerFunc
 	engineBacked bool // real code deployed to the configured FunctionEngine
-	versions     []*versionData
-	nextVersion  int
-	aliases      *memstore.Store[*aliasData]
-	concurrency  *driver.ConcurrencyConfig
+	// code and framework are the deployed package, kept to deploy it again
+	// after a restore.
+	code        memstore.Body
+	framework   string
+	versions    []*versionData
+	nextVersion int
+	aliases     *memstore.Store[*aliasData] //clonegen:share
+	concurrency *driver.ConcurrencyConfig
 }
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
 	funcs      *memstore.Store[funcData]
+	gen1       *memstore.Store[driver.Gen1Metadata] // by full resource name, like gen2
+	gen2       *memstore.Store[driver.Gen2Function]
+	deploys    idempotency.Keys // short names of the 2nd gen functions being deployed
+	run        RunServices      // optional: Cloud Run, where 2nd gen functions run
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
 	opts       *config.Options
@@ -69,6 +79,7 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	logs       logdriver.Logging // optional: Cloud Logging sink for invocation logs
 	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
+	uploads    sourceUploads
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -115,6 +126,8 @@ func metricUnit(name string) string {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		funcs:    memstore.New[funcData](),
+		gen1:     memstore.New[driver.Gen1Metadata](),
+		gen2:     memstore.New[driver.Gen2Function](),
 		layers:   memstore.New[*layerData](),
 		mappings: memstore.New[*driver.EventSourceMappingInfo](),
 		opts:     opts,
@@ -128,8 +141,16 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 	// duplicate-name case, but does not by itself prevent two concurrent
 	// creates of the same name both passing. That guard is the SetIfAbsent
 	// below, which is the atomic compare-and-set under the store lock.
+	if err := ValidateFunctionName(cfg.Name); err != nil {
+		return nil, err
+	}
+
 	if _, ok := m.funcs.Get(cfg.Name); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
+	}
+
+	if err := ValidateRuntime("function.runtime", cfg.Runtime); err != nil {
+		return nil, err
 	}
 
 	arn := idgen.GCPID(m.opts.ProjectID, "functions", cfg.Name)
@@ -146,17 +167,13 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 
 	info := driver.FunctionInfo{
 		Name: cfg.Name, ARN: arn, Runtime: cfg.Runtime, Handler: cfg.Handler,
-		Memory: cfg.Memory, Timeout: cfg.Timeout, State: "ACTIVE",
+		Memory: cfg.Memory, Timeout: cfg.Timeout, State: stateActive,
 		Environment: env, Tags: tags,
 		LastModified: m.opts.Clock.Now().UTC().Format(time.RFC3339),
 	}
 
-	m.handlersMu.RLock()
-	h := m.handlers[cfg.Name]
-	m.handlersMu.RUnlock()
-
 	fd := funcData{
-		info: info, handler: h,
+		info:        info,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 	}
@@ -185,6 +202,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 
 	if engineBacked && !m.funcs.Update(cfg.Name, func(cur funcData) funcData {
 		cur.engineBacked = true
+		cur.code, cur.framework = memstore.NewBody(cfg.Code), cfg.Framework
 
 		return cur
 	}) {
@@ -194,7 +212,7 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, cfg.Name)
 	}
 
-	result := info
+	result := fd.Clone().info
 
 	return &result, nil
 }
@@ -222,9 +240,7 @@ func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
-	info := fd.info
-	info.Environment = maps.Clone(info.Environment)
-	info.Tags = maps.Clone(info.Tags)
+	info := fd.Clone().info
 
 	return &info, nil
 }
@@ -234,7 +250,7 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 	infos := make([]driver.FunctionInfo, 0, len(all))
 
 	for i := range all {
-		infos = append(infos, all[i].info)
+		infos = append(infos, all[i].Clone().info)
 	}
 
 	return infos, nil
@@ -277,11 +293,22 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 	// write: either the delete lands first and this reports NotFound (below),
 	// leaving the entry gone, or this write lands first and the delete then
 	// removes it cleanly, never a stale resurrection of a deleted entry.
+	var result driver.FunctionInfo
+
 	ok = m.funcs.Update(name, func(cur funcData) funcData {
-		cur.info = info
+		applyConfigUpdates(&cur.info, cfg)
+		cur.info.LastModified = info.LastModified
+
 		if deployed {
 			cur.engineBacked = backed
+			cur.code, cur.framework = memstore.Body{}, ""
+
+			if backed {
+				cur.code, cur.framework = memstore.NewBody(cfg.Code), cfg.Framework
+			}
 		}
+
+		result = cur.Clone().info
 
 		return cur
 	})
@@ -296,8 +323,6 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
 	}
 
-	result := info
-
 	return &result, nil
 }
 
@@ -307,12 +332,9 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", input.FunctionName)
 	}
 
-	h := fd.handler
-	if h == nil {
-		m.handlersMu.RLock()
-		h = m.handlers[input.FunctionName]
-		m.handlersMu.RUnlock()
-	}
+	m.handlersMu.RLock()
+	h := m.handlers[input.FunctionName]
+	m.handlersMu.RUnlock()
 
 	if h == nil && fd.engineBacked {
 		return m.invokeEngine(ctx, input)
@@ -338,7 +360,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 
 	dims := map[string]string{"function_name": input.FunctionName}
 
-	payload, err := h(ctx, input.Payload)
+	payload, err := h(lifecycle.WithoutBoundary(ctx), input.Payload)
 	if err != nil {
 		m.emitMetric(ctx, "function/execution_count", 1, dims)
 		m.emitMetric(ctx, "function/execution_times", 1, dims)
@@ -379,15 +401,11 @@ func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*dri
 	return out, nil
 }
 
+//cloudemu:nointercept installs a Go handler for library users; no Cloud Functions operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	m.handlers[name] = handler
 	m.handlersMu.Unlock()
-
-	if fd, ok := m.funcs.Get(name); ok {
-		fd.handler = handler
-		m.funcs.Set(name, fd)
-	}
 }
 
 // applyConfigUpdates applies non-zero config fields to the function info.

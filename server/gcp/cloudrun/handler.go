@@ -16,6 +16,9 @@
 //	POST   /v2/projects/{p}/locations/{l}/jobs/{job}:run                 : Jobs.Run (LRO)
 //	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions          : Executions.List
 //	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}   : Executions.Get
+//	DELETE /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}   : Executions.Delete (LRO)
+//	POST   /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}:cancel : Executions.Cancel (LRO)
+//	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}/tasks[/{task}] : Tasks.{List,Get}
 //	POST   /v2/projects/{p}/locations/{l}/jobs/{job}:{get,set}IamPolicy  : Jobs IAM
 //	POST   /v2/projects/{p}/locations/{l}/services?serviceId={id}        : Services.Create (LRO)
 //	GET    /v2/projects/{p}/locations/{l}/services/{svc}                 : Services.Get
@@ -26,6 +29,10 @@
 //	DELETE /v2/projects/{p}/locations/{l}/services/{svc}/revisions/{r}   : Revisions.Delete (LRO)
 //	POST   /v2/projects/{p}/locations/{l}/services/{svc}:{get,set}IamPolicy : Services IAM
 //	GET    /v2/projects/{p}/locations/{l}/operations/{op}                : Poll an LRO
+//
+//	GET    /v2/…/operations[/{op}], POST …/operations/{op}:wait         : Operations
+//	       /apis/{serving.knative.dev,run.googleapis.com}/v1/namespaces/…  : Knative v1 (knative.go)
+//	       /v1/projects/{p}/locations[/{l}/services…]                      : v1 lists and IAM
 //
 // All mutating endpoints return google.longrunning.Operation envelopes with
 // done=true so SDK pollers terminate on the first response.
@@ -43,15 +50,16 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -62,6 +70,8 @@ const (
 	servicesSeg        = "services"
 	executionsSeg      = "executions"
 	revisionsSeg       = "revisions"
+	tasksSeg           = "tasks"
+	actionCancel       = "cancel"
 	operationsSeg      = "operations"
 	actionRun          = "run"
 	actionGetIamPolicy = "getIamPolicy"
@@ -72,6 +82,7 @@ const (
 	jobTypeURL         = "type.googleapis.com/google.cloud.run.v2.Job"
 	execTypeURL        = "type.googleapis.com/google.cloud.run.v2.Execution"
 	serviceTypeURL     = "type.googleapis.com/google.cloud.run.v2.Service"
+	taskTypeURL        = "type.googleapis.com/google.cloud.run.v2.Task"
 	revisionTypeURL    = "type.googleapis.com/google.cloud.run.v2.Revision"
 	defaultPageSize    = 100
 )
@@ -81,44 +92,54 @@ type Handler struct {
 	cr driver.CloudRun
 	// iam stores job and service IAM policies keyed by canonical name.
 	iam gcpiam.Store
-	// ops records every operation this handler mints so a poll replays it and
-	// an unknown name is 404 NOT_FOUND, as real Cloud Run answers.
-	ops *lro.Registry
+	// iamRival reports whether another service that shares the v1
+	// services/{s}:verb path shape holds that exact resource.
+	iamRival func(project, location, id string) bool
 }
 
 // New returns a Cloud Run handler backed by cr.
 func New(cr driver.CloudRun) *Handler {
-	return &Handler{cr: cr, iam: resourceiam.New(), ops: lro.NewRegistry()}
+	return &Handler{cr: cr}
 }
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// writeDoneOp mints a completed operation carrying response, records it so a
-// later Operations.Get returns the same result, and writes it.
-func (h *Handler) writeDoneOp(w http.ResponseWriter, p *crPath, response map[string]any) {
-	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + opmeta.NewID(time.Now())
-	h.ops.Register(name, response)
-
-	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Response: response})
+// SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
+// service (Dataproc Metastore) that holds a same-named resource.
+func (h *Handler) SetServiceIAMRival(f func(project, location, id string) bool) {
+	h.iamRival = f
 }
 
-// Matches claims Cloud Run v2 job, service and location-operation paths, plus
+// claims accepts Cloud Run v2 job and service paths, plus
 // any request addressed to a deployed service's generated *.run.app host. The
-// locations+{jobs,services,operations} guard keeps the Admin API paths
+// locations+{jobs,services} guard keeps the Admin API paths
 // disjoint from Cloud Logging's /v2/projects/{p}/logs paths.
-func (*Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if isServiceHost(r.Host) {
 		return true
 	}
 
-	_, ok := parsePath(r.URL.Path)
+	if isKnativePath(r.URL.Path) || h.matchesProjectsV1(r) {
+		return true
+	}
 
-	return ok
+	p, ok := parsePath(r.URL.Path)
+
+	return ok && p.kind != operationsSeg // OperationsHandler
+}
+
+// Routes declares the hosts of the deployed services, the Knative API and,
+// shared, the services, jobs and locations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		{Service: sharedpath.CloudRun, Match: server.Match{Hosts: []string{"*" + serviceHostMarker}}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: servingPrefix}, Owns: h.claims},
+		{Service: sharedpath.CloudRun, Match: server.Match{PathPrefix: runPrefix}, Owns: h.claims},
+		sharedpath.Shared(servicesSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudRun, h.claims),
+		sharedpath.Locations().Choose(sharedpath.CloudRun, h.claims),
+	})
 }
 
 // ServeHTTP routes by URL shape, or to a service invoke when the request
@@ -129,20 +150,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isKnativePath(r.URL.Path) {
+		h.serveKnative(w, r)
+		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, projectsV1Prefix) {
+		h.serveProjectsV1(w, r)
+		return
+	}
+
 	p, ok := parsePath(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported path")
 		return
 	}
 
-	switch p.kind {
-	case operationsSeg:
-		h.serveOperation(w, r, &p)
-	case servicesSeg:
+	if p.kind == servicesSeg {
 		h.serveServices(w, r, &p)
-	default:
-		h.serveJobs(w, r, &p)
+		return
 	}
+
+	h.serveJobs(w, r, &p)
 }
 
 // serveJobs routes the jobs surface.
@@ -150,10 +179,8 @@ func (h *Handler) serveJobs(w http.ResponseWriter, r *http.Request, p *crPath) {
 	switch {
 	case p.action != "":
 		h.serveJobAction(w, r, p)
-	case p.sub == executionsSeg && p.subName != "":
-		h.getExecution(w, r, p)
 	case p.sub == executionsSeg:
-		h.listExecutions(w, r, p)
+		h.serveExecutions(w, r, p)
 	case p.name != "":
 		h.serveJobItem(w, r, p)
 	default:
@@ -212,13 +239,18 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	job, err := h.cr.CreateJob(r.Context(), jobConfigFromWire(name, &body))
+	cfg := jobConfigFromWire(name, &body)
+	cfg.ValidateOnly = validateOnly(r)
+	cfg.Location = p.location
+	cfg.Project = p.project
+
+	job, err := h.cr.CreateJob(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -227,13 +259,16 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	job, err := h.cr.UpdateJob(r.Context(), jobConfigFromWire(p.name, &body))
+	cfg := jobConfigFromWire(p.name, &body)
+	cfg.ValidateOnly = validateOnly(r)
+
+	job, err := h.cr.UpdateJob(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -253,27 +288,32 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageConvert(r, jobs, func(j *driver.Job) jobResource { return toJobResource(j, p) })
+	items, next := pageInLocation(r, p, jobs, func(j *driver.Job) string { return j.Location }, toJobResource)
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
+}
+
+// pageInLocation pages the resources stored in the requested location,
+// addressing each one under its own.
+func pageInLocation[S, W any](
+	r *http.Request, p *crPath, items []S, location func(*S) string, conv func(*S, *crPath) W,
+) (page []W, next string) {
+	items = slices.DeleteFunc(items, func(v S) bool { return !inLocation(location(&v), p.location) })
+
+	return pageConvert(r, items, func(v *S) W { return conv(v, p.at(location(v))) })
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud
 // Run's Jobs.Delete (whose operation resolves to the removed Job, as the GAPIC
 // DeleteJobOperation.Wait expects).
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.GetJob(r.Context(), p.name)
+	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.name, deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.cr.DeleteJob(r.Context(), p.name); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
+	writeDoneOp(w, r, toJobResource(job, p), jobTypeURL)
 }
 
 func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -282,21 +322,148 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.RunJob(r.Context(), p.name)
+	var body runRequest
+	if !decodeOptionalJSON(w, r, &body) {
+		return
+	}
+
+	exec, err := h.cr.RunJobWithOptions(r.Context(), p.name, runOptionsFromWire(&body, validateOnly(r)))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
 }
 
-func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
+// serveExecutions routes the executions sub-collection, its items, their
+// :cancel action and their tasks.
+func (h *Handler) serveExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
+	switch {
+	case p.tasks && p.taskName != "":
+		h.getTask(w, r, p)
+	case p.tasks:
+		h.listTasks(w, r, p)
+	case p.subOp != "":
+		h.serveExecutionAction(w, r, p)
+	case p.subName != "":
+		h.serveExecutionItem(w, r, p)
+	default:
+		h.listExecutions(w, r, p)
+	}
+}
+
+func (h *Handler) serveExecutionItem(w http.ResponseWriter, r *http.Request, p *crPath) {
+	switch r.Method {
+	case http.MethodGet:
+		h.getExecution(w, r, p)
+	case http.MethodDelete:
+		h.deleteExecution(w, r, p)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	}
+}
+
+func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p *crPath) {
+	if p.subOp != actionCancel {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown method: "+p.subOp)
+		return
+	}
+
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		return
+	}
+
+	var body struct {
+		ValidateOnly bool `json:"validateOnly"`
+	}
+
+	if !decodeOptionalJSON(w, r, &body) {
+		return
+	}
+
+	var (
+		exec *driver.Execution
+		err  error
+	)
+
+	if body.ValidateOnly || validateOnly(r) {
+		exec, err = h.cr.GetExecution(r.Context(), p.subName)
+	} else {
+		exec, err = h.cr.CancelExecution(r.Context(), p.subName)
+	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
+}
+
+func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !validateOnly(r) {
+		if exec, err = h.cr.DeleteExecution(r.Context(), p.subName); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	writeDoneOp(w, r, toExecutionResource(exec, p), execTypeURL)
+}
+
+func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
 	}
 
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	t, err := h.cr.GetExecutionTask(r.Context(), p.subName, p.taskName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toTaskResource(t, exec, p))
+}
+
+func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		return
+	}
+
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	tasks, err := h.cr.ListTasks(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	items, next := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+
+	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
+}
+
+func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
 	exec, err := h.cr.GetExecution(r.Context(), p.subName)
 	if err != nil {
 		writeErr(w, err)
@@ -315,17 +482,6 @@ func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPa
 		})
 }
 
-// serveOperation answers GET /v2/…/operations/{op} with the recorded
-// operation, or 404 for a name this handler never minted.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *crPath) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	lro.ServeGet(w, h.ops, "projects/"+p.project+"/locations/"+p.location+"/operations/"+p.name)
-}
-
 // crPath holds the parsed components of a Cloud Run v2 URL.
 type crPath struct {
 	project  string
@@ -334,6 +490,9 @@ type crPath struct {
 	name     string // job / service / operation id
 	sub      string // executions | revisions
 	subName  string // execution / revision id
+	subOp    string // cancel (on an execution)
+	tasks    bool   // .../executions/{e}/tasks
+	taskName string // task id
 	action   string // run | getIamPolicy | setIamPolicy | testIamPermissions
 }
 
@@ -361,11 +520,9 @@ func parsePath(path string) (crPath, bool) {
 
 	switch p.kind {
 	case operationsSeg:
-		if len(parts) <= idxName || parts[idxName] == "" {
-			return crPath{}, false
+		if len(parts) > idxName {
+			p.name, p.action, _ = splitColon(parts[idxName])
 		}
-
-		p.name = parts[idxName]
 
 		return p, true
 	case jobsSeg, servicesSeg:
@@ -404,6 +561,23 @@ func parseTail(parts []string, idxName int, p *crPath) {
 
 	if len(parts) > idxSubName {
 		p.subName = parts[idxSubName]
+
+		if base, op, ok := splitColon(p.subName); ok {
+			p.subName, p.subOp = base, op
+		}
+	}
+
+	const (
+		idxTasks    = 7
+		idxTaskName = 8
+	)
+
+	if len(parts) > idxTasks && parts[idxTasks] == tasksSeg {
+		p.tasks = true
+	}
+
+	if len(parts) > idxTaskName {
+		p.taskName = parts[idxTaskName]
 	}
 }
 
@@ -424,6 +598,21 @@ func lastSegment(name string) string {
 	return name
 }
 
+// at returns p addressed to location, for resources listed across regions.
+func (p *crPath) at(location string) *crPath {
+	cp := *p
+	if location != "" {
+		cp.location = location
+	}
+
+	return &cp
+}
+
+// parent is the location of p.
+func (p *crPath) parent() string {
+	return "projects/" + p.project + "/locations/" + p.location
+}
+
 func (p *crPath) jobName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/jobs/" + id
 }
@@ -432,16 +621,15 @@ func (p *crPath) serviceName(id string) string {
 	return "projects/" + p.project + "/locations/" + p.location + "/services/" + id
 }
 
-// paginate resolves pageSize / pageToken query params into the indices of the
+// paginate resolves pageSize / pageToken query params into the bounds of the
 // requested page over a total-length slice, plus the next page token (empty on
 // the last page). Tokens are 1-based start offsets rendered as decimal strings.
-func paginate(total int, r *http.Request) (indices []int, next string) {
+func paginate(total int, r *http.Request) (start, end int, next string) {
 	size := defaultPageSize
 	if v, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && v > 0 {
 		size = v
 	}
 
-	start := 0
 	if v, err := strconv.Atoi(r.URL.Query().Get("pageToken")); err == nil && v > 0 {
 		start = v
 	}
@@ -450,21 +638,14 @@ func paginate(total int, r *http.Request) (indices []int, next string) {
 		start = total
 	}
 
-	end := start + size
-	if end > total {
-		end = total
+	// Compared with what is left, so a huge pageSize cannot overflow.
+	if size < total-start {
+		end = start + size
+
+		return start, end, strconv.Itoa(end)
 	}
 
-	indices = make([]int, 0, end-start)
-	for i := start; i < end; i++ {
-		indices = append(indices, i)
-	}
-
-	if end < total {
-		next = strconv.Itoa(end)
-	}
-
-	return indices, next
+	return start, total, ""
 }
 
 // listPaged serves a GET sub-collection endpoint (revisions, executions): it
@@ -496,36 +677,15 @@ func listPaged[D, W, R any](
 // pageConvert selects the requested page over items and maps each element to
 // its wire shape, returning the converted page and the next page token.
 func pageConvert[S, W any](r *http.Request, items []S, conv func(*S) W) (page []W, next string) {
-	idx, next := paginate(len(items), r)
+	start, end, next := paginate(len(items), r)
+	items = items[start:end]
 
-	page = make([]W, 0, len(idx))
-	for _, i := range idx {
+	page = make([]W, 0, len(items))
+	for i := range items {
 		page = append(page, conv(&items[i]))
 	}
 
 	return page, next
-}
-
-// asResponse marshals a wire resource into the {@type, ...fields} map an LRO
-// response carries.
-func asResponse(v any, typeURL string) map[string]any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-
-	out := map[string]any{"@type": typeURL}
-
-	var fields map[string]any
-	if err := json.Unmarshal(b, &fields); err != nil {
-		return out
-	}
-
-	for k, val := range fields {
-		out[k] = val
-	}
-
-	return out
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -550,6 +710,32 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// decodeOptionalJSON is decodeJSON for a request whose body may be empty.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	if strings.TrimSpace(string(raw)) == "" {
+		return true
+	}
+
+	if err := json.Unmarshal(raw, v); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
@@ -557,6 +743,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{"code": status, "message": msg, "status": reason},
 	})
@@ -567,18 +754,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // internal code-name prefix (e.g. "NotFound: ") into the message a real
 // client sees, which no real Cloud Run response ever does.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

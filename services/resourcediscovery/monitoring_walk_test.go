@@ -21,6 +21,7 @@ func TestWalkMonitoring(t *testing.T) {
 		MetricName:         "CPUUtilization",
 		ComparisonOperator: "GreaterThanThreshold",
 		Threshold:          80,
+		Stat:               "Average",
 	}
 	if err := cw.CreateAlarm(ctx, cfg); err != nil {
 		t.Fatalf("create alarm: %v", err)

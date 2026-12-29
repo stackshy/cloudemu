@@ -19,24 +19,22 @@ package cloudfunctions
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -47,12 +45,12 @@ const (
 	functionsSeg    = "functions"
 	locationsSeg    = "locations"
 	operationsSeg   = "operations"
+	anyLocation     = "-"
+	runtimesSeg     = "runtimes"
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
 	// maxUploadBytes bounds a source-zip PUT; real gen1 caps uploads at 100 MiB.
 	maxUploadBytes = 100 << 20
-	// uploadTokenBytes is the entropy of an upload token.
-	uploadTokenBytes = 16
 	// frameworkHTTP marks an engine deployment as using the functions-framework
 	// request/response contract (GCP Cloud Functions gen1).
 	frameworkHTTP = "http"
@@ -71,26 +69,6 @@ const (
 	actionSetIamPolicy = "setIamPolicy"
 	// actionTestIamPermissions returns the caller's held permission subset.
 	actionTestIamPermissions = "testIamPermissions"
-	// gen2OpPrefix namespaces the v2 (gen2) long-running-operation ids this
-	// handler mints so its operation polls stay disjoint from Cloud Run's, which
-	// also matches /v2/projects/{p}/locations/{l}/operations/... paths.
-	gen2OpPrefix = "cf2-"
-	// gen1 defaults populated onto a v1 function's output-only metadata.
-	defaultIngress        = "ALLOW_ALL"
-	defaultDockerRegistry = "ARTIFACT_REGISTRY"
-	// gen1DefaultMemoryMb / gen1DefaultTimeoutSeconds are the values real gen1
-	// Cloud Functions assigns when create omits availableMemoryMb / timeout, so a
-	// client's Get reflects them (256MB, 60s) rather than a missing field.
-	gen1DefaultMemoryMb       = 256
-	gen1DefaultTimeoutSeconds = 60
-	// gen2ServiceAccountSuffix / gen1ServiceAccountSuffix are the default runtime
-	// service accounts real GCP assigns (compute default SA for gen2, App Engine
-	// default SA for gen1).
-	gen2DefaultMemory      = "256M"
-	gen2DefaultCPU         = "0.1666"
-	gen2DefaultTimeout     = 60
-	gen2DefaultConcurrency = 1
-	buildIDBytes           = 8
 )
 
 // ObjectStore is the slice of the in-process GCS backend the handler needs to
@@ -103,33 +81,18 @@ type ObjectStore interface {
 // driver.
 type Handler struct {
 	fn sdrv.Serverless
-	// uploads stages source zips between generateUploadUrl (which mints a token)
-	// and create (which consumes the staged bytes into the function's Code). It
-	// is bounded and FIFO-evicting so an abandoned deploy can't grow memory.
-	uploads *uploadStaging
+	// uploads holds source zips between generateUploadUrl and create; nil when
+	// the backend has no upload slots.
+	uploads sdrv.SourceUploads
 	// objects fetches a sourceArchiveUrl (gs://...) deployment package from the
 	// in-process GCS backend. Nil when no GCS backend is wired; an archive deploy
 	// then fails loudly rather than silently falling back to the echo stub.
 	objects ObjectStore
-	// mu guards gen1Meta and gen2.
-	mu sync.RWMutex
 	// iam stores function IAM policies keyed by canonical resource name (the
 	// standard way to grant roles/cloudfunctions.invoker to allUsers).
 	iam gcpiam.Store
-	// gen1Meta holds the GCP-specific gen1 (v1) output-only metadata that has no
-	// portable Serverless-driver equivalent: serviceAccountEmail, ingressSettings,
-	// dockerRegistry, buildId and the monotonically increasing versionId. Keyed by
-	// the function's canonical resource name; populated on create and bumped on
-	// update so a real client's Get reflects the deploy generation.
-	gen1Meta map[string]*gen1Meta
-	// gen2 holds gen2 (v2 API) functions, which are an entirely different resource
-	// shape (buildConfig/serviceConfig/eventTrigger, Cloud Run-backed) with no
-	// portable-driver representation. Keyed by canonical resource name.
-	gen2 map[string]*gen2Function
-	// ops records every operation this handler mints (gen1 and gen2) so a
-	// poll replays it and an unknown name is 404 NOT_FOUND, as real Cloud
-	// Functions answers.
-	ops *lro.Registry
+	// gcp is fn's gen2 functions and gen1 metadata, nil when it has none.
+	gcp sdrv.GCPFunctions
 }
 
 // SetIAMStore wires the shared resource IAM store.
@@ -146,14 +109,14 @@ func WithObjectStore(s ObjectStore) Option {
 
 // New returns a Cloud Functions handler backed by fn.
 func New(fn sdrv.Serverless, opts ...Option) *Handler {
+	uploads, _ := fn.(sdrv.SourceUploads)
+	gcp, _ := fn.(sdrv.GCPFunctions)
 	h := &Handler{
-		fn:       fn,
-		uploads:  newUploadStaging(),
-		iam:      resourceiam.New(),
-		gen1Meta: make(map[string]*gen1Meta),
-		gen2:     make(map[string]*gen2Function),
-		ops:      lro.NewRegistry(),
+		fn:      fn,
+		uploads: uploads,
+		gcp:     gcp,
 	}
+
 	for _, opt := range opts {
 		opt(h)
 	}
@@ -161,37 +124,27 @@ func New(fn sdrv.Serverless, opts ...Option) *Handler {
 	return h
 }
 
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "cloudfunctions"
 
-// writeGen1Op mints a completed gen1 operation (operations/{id}) carrying
-// response, records it so a later Operations.Get replays it, and writes it.
-func (h *Handler) writeGen1Op(w http.ResponseWriter, response map[string]any) {
-	name := "operations/" + opmeta.NewID(time.Now())
-	h.ops.Register(name, response)
-
-	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Response: response})
-}
-
-// Matches accepts paths that look like Cloud Functions v1: either an LRO poll
-// (/v1/operations/...) or a /v1/projects/{p}/locations/{l}/functions[/...]
-// path. The locations+functions segment guards us from shadowing Firestore's
+// claims accepts /v1/projects/{p}/locations/{l}/functions[/...] paths and
+// their v2 counterparts; OperationsHandler serves the operation polls. The
+// locations+functions segment guards us from shadowing Firestore's
 // /v1/projects/{p}/databases/... URLs.
-func (*Handler) Matches(r *http.Request) bool {
-	if strings.HasPrefix(r.URL.Path, "/v1/operations/") {
-		return true
+func (*Handler) claims(r *http.Request) bool {
+	path := canonicalPath(r.URL.Path)
+
+	if strings.HasPrefix(path, v2PathPrefix) {
+		_, ok := parseV2Path(path)
+
+		return ok
 	}
 
-	if strings.HasPrefix(r.URL.Path, v2PathPrefix) {
-		return matchesV2(r.URL.Path)
-	}
-
-	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
+	if !strings.HasPrefix(path, pathPrefix) {
 		return false
 	}
 
-	rest := strings.TrimPrefix(r.URL.Path, pathPrefix)
+	rest := strings.TrimPrefix(path, pathPrefix)
 
 	// rest is "{project}/locations/{location}/functions[/...]"
 	parts := strings.Split(rest, "/")
@@ -200,6 +153,11 @@ func (*Handler) Matches(r *http.Request) bool {
 		idxScope = 1 // locations
 		idxType  = 3 // functions
 	)
+
+	if isLocationsList(parts) {
+		// Cloud Run shares this path: it gets hinted requests and gcloud run.
+		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.")
+	}
 
 	if len(parts) <= idxType {
 		return false
@@ -218,15 +176,57 @@ func (*Handler) Matches(r *http.Request) bool {
 	return typePart == functionsSeg
 }
 
+// Routes declares the functions and runtimes on every API version and,
+// shared, the collection verbs and the locations.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.Routes(serviceLabel, h.claims,
+		"/{version}/projects/{project}/locations/{location}/"+functionsSeg+"/**",
+		"/{version}/projects/{project}/locations/{location}/"+runtimesSeg,
+	),
+		sharedpath.CollectionVerbs().Choose(serviceLabel, h.claims),
+		sharedpath.Locations().Choose(serviceLabel, h.claims),
+	))
+}
+
+// canonicalPath maps the preview API versions onto the version whose resource
+// shape they share: v2alpha and v2beta (gcloud alpha and beta, terraform
+// google-beta) onto v2, and the v1 betas onto v1. Root operation polls stay as
+// sent, since other services serve those under their own beta versions.
+func canonicalPath(path string) string {
+	for _, v := range []string{"/v2alpha/", "/v2beta/"} {
+		if rest, ok := strings.CutPrefix(path, v); ok {
+			return "/v2/" + rest
+		}
+	}
+
+	for _, v := range []string{"/v1beta/", "/v1beta1/", "/v1beta2/"} {
+		if rest, ok := strings.CutPrefix(path, v+"projects/"); ok {
+			return pathPrefix + rest
+		}
+	}
+
+	return path
+}
+
 // ServeHTTP routes requests by URL shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.gcp == nil {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the serverless driver does not serve Cloud Functions")
+		return
+	}
+
+	if path := canonicalPath(r.URL.Path); path != r.URL.Path {
+		r = r.Clone(r.Context())
+		r.URL.Path, r.URL.RawPath = path, ""
+	}
+
 	if strings.HasPrefix(r.URL.Path, v2PathPrefix) {
 		h.serveV2(w, r)
 		return
 	}
 
-	if strings.HasPrefix(r.URL.Path, "/v1/operations/") {
-		h.serveOperation(w, r)
+	if rest := strings.Split(strings.TrimPrefix(r.URL.Path, pathPrefix), "/"); isLocationsList(rest) {
+		h.listLocations(w, r, rest[0])
 		return
 	}
 
@@ -306,93 +306,6 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, p func
 	}
 }
 
-// generateUploadURL answers functions:generateUploadUrl, the first step of a
-// source-upload deploy. Real Cloud Functions returns a signed GCS URL the
-// client PUTs the source zip to; the emulator mints a token, stages a pending
-// slot, and returns a URL that points BACK at this same server's
-// functions:uploadSource action so the PUT lands here.
-func (h *Handler) generateUploadURL(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	token, err := newUploadToken()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "mint upload token: "+err.Error())
-		return
-	}
-
-	// Stage a pending (empty) slot so a token is only ever consumed once and an
-	// upload against an unknown token is rejected.
-	h.uploads.stage(token, nil)
-
-	uploadURL := requestScheme(r) + "://" + r.Host + pathPrefix + p.project + "/" + locationsSeg + "/" + p.location +
-		"/" + functionsSeg + ":" + actionUploadSource + "?token=" + token
-
-	writeJSON(w, http.StatusOK, map[string]string{"uploadUrl": uploadURL})
-}
-
-// requestScheme returns the URL scheme the request arrived on.
-func requestScheme(r *http.Request) string {
-	if r.TLS != nil {
-		return "https"
-	}
-
-	return "http"
-}
-
-// uploadSource accepts the PUT of a source zip to a generated upload URL and
-// stores the raw bytes under the URL's token for create to consume. It mirrors
-// the signed-URL PUT clients make to GCS: no Authorization, content-type
-// application/zip.
-func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	token := r.URL.Query().Get("token")
-	if token == "" || !h.uploads.has(token) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown or expired upload token")
-		return
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxUploadBytes))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "read upload body: "+err.Error())
-		return
-	}
-
-	h.uploads.stage(token, body)
-
-	// GCS answers a signed-URL PUT with 200 and an empty body.
-	w.WriteHeader(http.StatusOK)
-}
-
-// consumeUpload pulls the staged source zip named by uploadURL's token into
-// cfg.Code and marks the deployment as using the http framework, then removes
-// the one-time staging entry. It returns an error when the URL carries no token
-// this server minted, or the token resolves to no staged bytes (unknown, already
-// consumed, or PUT skipped). This lets create reject it rather than silently
-// producing a function that never runs the intended code.
-func (h *Handler) consumeUpload(uploadURL string, cfg *sdrv.FunctionConfig) error {
-	token := uploadToken(uploadURL)
-	if token == "" {
-		return errUnresolvedUpload
-	}
-
-	code, ok := h.uploads.take(token)
-	if !ok || len(code) == 0 {
-		return errUnresolvedUpload
-	}
-
-	cfg.Code = code
-	cfg.Framework = frameworkHTTP
-
-	return nil
-}
-
 // loadSource pulls a source deploy's code into cfg from whichever source the
 // request names: the staged upload (generateUploadUrl → PUT) or a gs:// archive
 // fetched from the in-process GCS backend. It writes the error response and
@@ -400,8 +313,8 @@ func (h *Handler) consumeUpload(uploadURL string, cfg *sdrv.FunctionConfig) erro
 // that never runs the intended code.
 func (h *Handler) loadSource(w http.ResponseWriter, r *http.Request, body *cloudFunction, cfg *sdrv.FunctionConfig) bool {
 	if body.SourceUploadURL != "" {
-		if err := h.consumeUpload(body.SourceUploadURL, cfg); err != nil {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "unknown or already-consumed sourceUploadUrl")
+		if err := h.consumeUpload(r.Context(), body.SourceUploadURL, cfg); err != nil {
+			writeErr(w, err)
 			return false
 		}
 
@@ -465,38 +378,6 @@ func parseGCSURL(raw string) (bucket, object string, ok bool) {
 	return rest[:i], rest[i+1:], true
 }
 
-// uploadToken extracts the ?token= value from a generated upload URL. It returns
-// "" when the URL is not one this server minted.
-func uploadToken(uploadURL string) string {
-	u, err := url.Parse(uploadURL)
-	if err != nil {
-		return ""
-	}
-
-	return u.Query().Get("token")
-}
-
-// newUploadToken returns a random, single-use upload token.
-func newUploadToken() (string, error) {
-	b := make([]byte, uploadTokenBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(b), nil
-}
-
-// serveOperation answers GET /v1/operations/{name} with the recorded
-// operation, or 404 for a name this handler never minted.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	lro.ServeGet(w, h.ops, strings.TrimPrefix(r.URL.Path, "/v1/"))
-}
-
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath) {
 	// Real Cloud Functions accepts the function name in either the body or as a
 	// "?functionId=" query parameter. SDKs use the body.
@@ -515,6 +396,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	if err := h.gcp.ValidateGen1Function(body.Runtime, body.trigger()); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := sdrv.FunctionConfig{
 		Name:        name,
 		Runtime:     body.Runtime,
@@ -525,20 +411,16 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		Timeout:     parseTimeoutSeconds(body.Timeout),
 	}
 
-	applyGen1CreateDefaults(&cfg)
+	// The code of a source deploy comes from the URL, not with the request.
+	fromSource := body.SourceUploadURL != "" || body.SourceArchiveURL != ""
 
-	// A source deploy carries the code out-of-band. gen1 functions run under the
-	// functions-framework request/response contract with a bare entrypoint, which
-	// real Cloud Functions requires. Reject a code deploy that omits it.
-	if body.SourceUploadURL != "" || body.SourceArchiveURL != "" {
-		if body.EntryPoint == "" {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "entryPoint is required")
-			return
-		}
+	if err := h.gcp.NewGen1Function(r.Context(), &cfg, fromSource); err != nil {
+		writeErr(w, err)
+		return
+	}
 
-		if !h.loadSource(w, r, &body, &cfg) {
-			return
-		}
+	if fromSource && !h.loadSource(w, r, &body, &cfg) {
+		return
 	}
 
 	info, err := h.fn.CreateFunction(r.Context(), cfg)
@@ -547,32 +429,26 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
-	scope := p
-	scope.name = name
-	h.putGen1Meta(scope.fullName(), newGen1Meta(&body, p.project))
+	p.name = name
 
-	resource := h.toCloudFunction(info, p)
+	if err = h.gcp.PutGen1Metadata(r.Context(), p.fullName(), body.metadata()); err != nil {
+		_ = h.fn.DeleteFunction(r.Context(), name)
 
-	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+		writeErr(w, err)
+
+		return
+	}
+
+	h.writeGen1Op(w, r, info, p)
 }
 
-// applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
-// real gen1 Cloud Functions assigns (256MB, 60s) when the create omits them, so a
-// client's Get reads the same values it would from cloudfunctions.googleapis.com
-// rather than a missing field that surfaces as drift on a Terraform refresh.
-func applyGen1CreateDefaults(cfg *sdrv.FunctionConfig) {
-	if cfg.Memory == 0 {
-		cfg.Memory = gen1DefaultMemoryMb
-	}
-
-	if cfg.Timeout == 0 {
-		cfg.Timeout = gen1DefaultTimeoutSeconds
-	}
+// trigger returns the trigger the body asks for, for the create rules.
+func (f *cloudFunction) trigger() sdrv.Gen1Trigger {
+	return sdrv.Gen1Trigger{HTTPS: f.HTTPSTrigger != nil, Event: f.metadata().EventTrigger}
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -582,41 +458,149 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, p functionPath) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.toCloudFunction(info, p))
+	cf, err := h.toCloudFunction(r.Context(), info, p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, cf)
+}
+
+// writeGen1Op answers a finished gen1 create or update.
+func (h *Handler) writeGen1Op(w http.ResponseWriter, r *http.Request, info *sdrv.FunctionInfo, p functionPath) {
+	cf, err := h.toCloudFunction(r.Context(), info, p)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	response, err := gcprest.TypedAny(cf, gen1FunctionTypeURL)
+	writeOp(w, r, response, err)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, p functionPath) {
+	filter, ok := compileFilter(w, r)
+	if !ok {
+		return
+	}
+
 	infos, err := h.fn.ListFunctions(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// gen2 functions share the driver store (so the invoke path resolves them)
-	// but are managed only through the v2 API. Drop them from a v1 list.
-	infos = h.excludeGen2(p, infos)
-
 	// Sort by name so pagination over the base64 offset token is stable across
 	// calls (the provider store iterates a map in unspecified order).
 	sort.Slice(infos, func(i, j int) bool { return infos[i].Name < infos[j].Name })
 
-	page, next := paginate(len(infos), r.URL.Query())
-
-	out := listFunctionsResponse{
-		Functions:     make([]cloudFunction, 0, page.end-page.start),
-		NextPageToken: next,
+	matched, err := h.gen1Functions(r.Context(), p, infos)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	for i := page.start; i < page.end; i++ {
-		out.Functions = append(out.Functions, h.toCloudFunction(&infos[i], p))
+	matched = slices.DeleteFunc(matched, func(cf cloudFunction) bool { return !filter.Match(cf) })
+
+	page, next := paginate(len(matched), r.URL.Query())
+
+	writeJSON(w, http.StatusOK, listFunctionsResponse{Functions: matched[page.start:page.end], NextPageToken: next})
+}
+
+// gen1Functions renders the functions a v1 list returns: 1st gen only (gen2
+// functions share the driver store but are managed through the v2 API), in the
+// project and location asked for, where location "-" spans all of them. A
+// function created through the Go library has no recorded location, so it is
+// listed wherever it is asked for.
+func (h *Handler) gen1Functions(ctx context.Context, p functionPath, infos []sdrv.FunctionInfo) ([]cloudFunction, error) {
+	gen2, recorded, err := h.recordedMetadata(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	writeJSON(w, http.StatusOK, out)
+	out := make([]cloudFunction, 0, len(infos))
+
+	for i := range infos {
+		if gen2[infos[i].Name] {
+			continue
+		}
+
+		metas := recorded[infos[i].Name]
+		if len(metas) == 0 {
+			scope := h.unrecordedScope(p)
+			scope.name = infos[i].Name
+
+			meta, err := h.gcp.Gen1Metadata(ctx, scope.fullName())
+			if err != nil {
+				return nil, err
+			}
+
+			metas = []sdrv.Gen1Metadata{*meta}
+		}
+
+		for j := range metas {
+			if scope, ok := gen1ScopeIn(p, metas[j].Name); ok {
+				out = append(out, cloudFunctionOf(&infos[i], scope, &metas[j]))
+				break
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// gen1ScopeIn returns the scope of the gen1 function name, and whether a list of
+// p shows it.
+func gen1ScopeIn(p functionPath, name string) (functionPath, bool) {
+	scope, ok := parseFunctionsPath("/v1/" + name)
+
+	return scope, ok && scope.project == p.project && (p.location == anyLocation || scope.location == p.location)
+}
+
+// recordedMetadata returns, by function id, which functions are gen2 and the
+// metadata of the gen1 ones.
+func (h *Handler) recordedMetadata(ctx context.Context) (gen2 map[string]bool, gen1 map[string][]sdrv.Gen1Metadata, err error) {
+	fns, err := h.gcp.ListGen2Functions(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	gen2 = map[string]bool{}
+	for i := range fns {
+		gen2[lastSegment(fns[i].Name)] = true
+	}
+
+	metas, err := h.gcp.ListGen1Metadata(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	gen1 = map[string][]sdrv.Gen1Metadata{}
+
+	for i := range metas {
+		id := lastSegment(metas[i].Name)
+		gen1[id] = append(gen1[id], metas[i])
+	}
+
+	return gen2, gen1, nil
+}
+
+// unrecordedScope places a function with no recorded location in the location
+// asked for, or the backend's own for "-".
+func (h *Handler) unrecordedScope(p functionPath) functionPath {
+	if p.location == anyLocation {
+		p.location = "us-central1"
+		if backend, ok := h.fn.(locator); ok {
+			p.location = backend.DefaultLocation()
+		}
+	}
+
+	return p
 }
 
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -654,15 +638,16 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, p functionPath)
 	// A deploy bumps versionId and cuts a fresh build, matching real Cloud
 	// Functions, and applies the gen1 metadata carried in the PATCH body under the
 	// request's update mask (so a masked field can be cleared).
-	h.bumpGen1Meta(p.fullName(), &body, p.project, parseUpdateMask(r.URL.Query()))
+	if err = h.gcp.BumpGen1Metadata(r.Context(), p.fullName(), body.metadata(), parseUpdateMask(r.URL.Query())); err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	resource := h.toCloudFunction(info, p)
-	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+	h.writeGen1Op(w, r, info, p)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath) {
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -672,13 +657,14 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, p functionPath)
 	}
 
 	key := p.fullName()
+	gcpiam.DeletePolicies(r.Context(), h.iam, key)
 
-	h.mu.Lock()
-	delete(h.gen1Meta, key)
-	h.mu.Unlock()
-	h.iam.Delete(key)
+	if err := h.gcp.DeleteGen1Metadata(r.Context(), key); err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	h.writeGen1Op(w, emptyResponse())
+	writeOp(w, r, gcprest.EmptyAny(), nil)
 }
 
 func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPath) {
@@ -689,8 +675,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 
 	// The v1 :call invokes gen1 functions only; a gen2 function uses the v2
 	// invoke path even though both share the driver store.
-	if h.isGen2(p.fullName()) {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
+	if !h.checkGen1(w, r, p) {
 		return
 	}
 
@@ -710,7 +695,7 @@ func (h *Handler) serveCall(w http.ResponseWriter, r *http.Request, p functionPa
 	}
 
 	resp := callResponse{
-		ExecutionID: strconv.FormatInt(time.Now().UnixNano(), 10),
+		ExecutionID: idgen.FunctionExecutionID(),
 	}
 
 	if out.Error != "" {
@@ -817,12 +802,20 @@ func parseTimeoutSeconds(t string) int {
 	return n
 }
 
-func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloudFunction {
-	scope := p
-	scope.name = info.Name
+func (h *Handler) toCloudFunction(ctx context.Context, info *sdrv.FunctionInfo, p functionPath) (cloudFunction, error) {
+	p.name = info.Name
 
-	meta := h.gen1MetaFor(scope.fullName(), p.project)
+	meta, err := h.gcp.Gen1Metadata(ctx, p.fullName())
+	if err != nil {
+		return cloudFunction{}, err
+	}
 
+	return cloudFunctionOf(info, p, meta), nil
+}
+
+// cloudFunctionOf renders the v1 resource at scope from the function and its
+// metadata.
+func cloudFunctionOf(info *sdrv.FunctionInfo, scope functionPath, meta *sdrv.Gen1Metadata) cloudFunction {
 	cf := cloudFunction{
 		Name:                       scope.fullName(),
 		Status:                     "ACTIVE",
@@ -832,26 +825,28 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 		Labels:                     info.Tags,
 		EnvVariables:               info.Environment,
 		UpdateTime:                 info.LastModified,
-		VersionID:                  strconv.FormatInt(meta.versionID, 10),
-		ServiceAccountEmail:        meta.serviceAccountEmail,
-		IngressSettings:            meta.ingressSettings,
-		DockerRegistry:             meta.dockerRegistry,
-		BuildID:                    meta.buildID,
-		Description:                meta.description,
-		SourceArchiveURL:           meta.sourceArchiveURL,
-		SourceUploadURL:            meta.sourceUploadURL,
-		SourceRepository:           meta.sourceRepository,
-		MaxInstances:               meta.maxInstances,
-		MinInstances:               meta.minInstances,
-		VPCConnector:               meta.vpcConnector,
-		VPCConnectorEgressSettings: meta.vpcConnectorEgressSettings,
+		VersionID:                  strconv.FormatInt(meta.Version, 10),
+		ServiceAccountEmail:        meta.ServiceAccountEmail,
+		IngressSettings:            meta.IngressSettings,
+		DockerRegistry:             meta.DockerRegistry,
+		BuildID:                    meta.BuildID,
+		Description:                meta.Description,
+		SourceArchiveURL:           meta.SourceArchiveURL,
+		SourceUploadURL:            meta.SourceUploadURL,
+		SourceRepository:           (*sourceRepository)(meta.SourceRepository),
+		MaxInstances:               meta.MaxInstances,
+		MinInstances:               meta.MinInstances,
+		VPCConnector:               meta.VPCConnector,
+		VPCConnectorEgressSettings: meta.VPCConnectorEgressSettings,
 	}
 
 	// gen1 functions carry exactly one trigger: an event-driven function created
 	// with an eventTrigger echoes it (and NO httpsTrigger); otherwise real Cloud
 	// Functions advertises the HTTPS trigger URL clients invoke through.
-	if meta.eventTrigger != nil {
-		cf.EventTrigger = meta.eventTrigger
+	if et := meta.EventTrigger; et != nil {
+		cf.EventTrigger = &eventTrigger{
+			EventType: et.EventType, Resource: et.Resource, Service: et.Service, FailurePolicy: (*failurePolicy)(et.FailurePolicy),
+		}
 	} else {
 		cf.HTTPSTrigger = &httpsTrigger{
 			URL: "https://" + scope.location + "-" + scope.project + ".cloudfunctions.net/" + scope.name,
@@ -863,27 +858,6 @@ func (h *Handler) toCloudFunction(info *sdrv.FunctionInfo, p functionPath) cloud
 	}
 
 	return cf
-}
-
-//nolint:gocritic // cf is the response body shape; one copy per LRO response is fine.
-func resourceAsResponse(cf cloudFunction, kind string) map[string]any {
-	b, err := json.Marshal(cf)
-	if err != nil {
-		return nil
-	}
-
-	out := map[string]any{
-		anyTypeKey: "type.googleapis.com/google.cloud.functions.v1." + kind,
-	}
-
-	var fields map[string]any
-	_ = json.Unmarshal(b, &fields)
-
-	for k, v := range fields {
-		out[k] = v
-	}
-
-	return out
 }
 
 // decodeJSON decodes the request body into v. Numeric enums at the paths in
@@ -919,6 +893,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,
@@ -929,16 +904,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

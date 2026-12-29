@@ -38,6 +38,47 @@ type AzurePrivateEndpoint struct {
 	CustomNetworkInterfaceName    string
 	PrivateLinkServiceConnections []AzurePrivateLinkServiceConnection
 	ManualConnections             []AzurePrivateLinkServiceConnection
+	// DNSZoneGroups are the endpoint's privateDnsZoneGroups children. A
+	// PutAzurePrivateEndpoint keeps the stored groups: they change only through
+	// AzurePrivateDNSZoneGroups.
+	DNSZoneGroups []AzurePrivateDNSZoneGroup
+}
+
+// AzurePrivateDNSZoneConfig is one privateDnsZoneConfigs entry of a DNS zone
+// group: the private DNS zone the endpoint's records go into.
+type AzurePrivateDNSZoneConfig struct {
+	Name             string
+	PrivateDNSZoneID string
+	// RecordSets are the endpoint's records in the zone. They are computed when
+	// a zone group is read and ignored on write.
+	RecordSets []AzurePrivateDNSRecordSet `json:",omitempty"`
+}
+
+// AzurePrivateDNSZoneGroup is one Microsoft.Network/privateEndpoints/
+// privateDnsZoneGroups child.
+type AzurePrivateDNSZoneGroup struct {
+	Name    string
+	Configs []AzurePrivateDNSZoneConfig
+}
+
+// AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a
+// private endpoint, an OPTIONAL capability next to AzurePrivateLink. Each
+// method returns NotFound when the endpoint does not exist.
+type AzurePrivateDNSZoneGroups interface {
+	// PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint,
+	// reporting whether it was created, and writes the endpoint's A record into
+	// each of its zones. A zone that does not exist is refused with the reason
+	// AzureCodeInvalidResourceReference; a record that cannot be written leaves
+	// the old group in place.
+	PutAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint string,
+		group AzurePrivateDNSZoneGroup) (stored AzurePrivateDNSZoneGroup, created bool, err error)
+	// GetAzurePrivateDNSZoneGroup returns one group, or NotFound.
+	GetAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) (AzurePrivateDNSZoneGroup, error)
+	// DeleteAzurePrivateDNSZoneGroup removes one group and its records, or
+	// returns NotFound.
+	DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error
+	// ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order.
+	ListAzurePrivateDNSZoneGroups(ctx context.Context, resourceGroup, endpoint string) ([]AzurePrivateDNSZoneGroup, error)
 }
 
 // AzurePrivateLinkServiceIPConfiguration is one ipConfigurations entry of a
@@ -73,7 +114,8 @@ type AzurePrivateLink interface {
 	PutAzurePrivateEndpoint(ctx context.Context, pe AzurePrivateEndpoint) AzurePrivateEndpoint
 	// GetAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name).
 	GetAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) (AzurePrivateEndpoint, bool)
-	// DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
+	// DeleteAzurePrivateEndpoint removes the endpoint and the records its DNS
+	// zone groups wrote, reporting whether it existed.
 	DeleteAzurePrivateEndpoint(ctx context.Context, resourceGroup, name string) bool
 	// ListAzurePrivateEndpoints returns the endpoints in a resource group, or all
 	// when resourceGroup is empty, ordered by key.

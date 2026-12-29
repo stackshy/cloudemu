@@ -18,9 +18,10 @@ const metricInterval = time.Minute
 // sample, so create followed by an immediate Tick publishes once. It reports
 // whether it published. It has the config.Tickable signature used by the serve
 // scheduler; library mode never calls it, so tests drive it with a FakeClock.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	applied := m.applyDueMaintenance(ctx, now)
 	if m.monitoring == nil {
-		return false
+		return applied
 	}
 
 	type target struct{ id, engine string }
@@ -62,10 +63,10 @@ func (m *Mock) Tick(now time.Time) bool {
 	m.sampleMu.Unlock()
 
 	if len(data) == 0 {
-		return false
+		return applied
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 
 	return true
 }

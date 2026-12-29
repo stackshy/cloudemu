@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -16,7 +17,6 @@ import (
 // Time format and mock constants.
 const (
 	timeFormat                = time.RFC3339
-	maxOctetValue             = 256
 	defaultFlowLogRecordLimit = 10
 )
 
@@ -37,6 +37,8 @@ type subnetData struct {
 	AvailabilityZone string
 	State            string
 	Tags             map[string]string
+	// NetworkSecurityGroupID is the ARM id of the group on the subnet.
+	NetworkSecurityGroupID string `json:",omitempty"`
 }
 
 type sgData struct {
@@ -51,6 +53,8 @@ type sgData struct {
 
 // Mock is an in-memory mock implementation of the Azure Virtual Network service.
 type Mock struct {
+	containers.Reporter
+
 	vpcs           *memstore.Store[*vpcData]
 	subnets        *memstore.Store[*subnetData]
 	securityGroups *memstore.Store[*sgData]
@@ -98,6 +102,15 @@ type Mock struct {
 	// cross-cloud equivalent.
 	azurePrivateEndpoints    *memstore.Store[driver.AzurePrivateEndpoint]
 	azurePrivateLinkServices *memstore.Store[driver.AzurePrivateLinkService]
+	// azureNetResources holds the verbatim Azure network resources (network
+	// watchers, DDoS protection plans, virtual WANs, IP groups, service
+	// endpoint policies), keyed by (type, resourceGroup, name); netResMu makes
+	// a put's per-region network watcher check and its write atomic.
+	azureNetResources *memstore.Store[driver.AzureNetworkResource]
+	netResMu          sync.Mutex
+	// peMu serializes private endpoint writes so a DNS zone group put and an
+	// endpoint put never drop each other's change.
+	peMu sync.Mutex
 	// nicMu serializes network-interface create/update, whose private-IP
 	// allocation is a read-modify-write across the nics store (memstore is
 	// per-op safe but can't make that sequence atomic).
@@ -111,11 +124,13 @@ type Mock struct {
 	// the same address.
 	pipMu sync.Mutex
 	// nextPrefixBlock is the monotonic /24 block index the CIDR allocator hands out.
-	// It is intentionally not serialized: each prefix persists its own synthesized
-	// IPPrefix, so a restore preserves every allocation, and the counter only needs
-	// to be unique within a running process.
 	nextPrefixBlock uint32
 	opts            *config.Options
+	// The services the network rules in links.go read and write; nil until the
+	// provider factory wires them. No lock is held while calling them.
+	loadBalancers LoadBalancers
+	privateDNS    PrivateDNS
+	vmPower       VMPower
 }
 
 // New creates a new Azure Virtual Network mock.
@@ -146,6 +161,7 @@ func New(opts *config.Options) *Mock {
 
 		azurePrivateEndpoints:    memstore.New[driver.AzurePrivateEndpoint](),
 		azurePrivateLinkServices: memstore.New[driver.AzurePrivateLinkService](),
+		azureNetResources:        memstore.New[driver.AzureNetworkResource](),
 
 		opts: opts,
 	}
@@ -183,6 +199,8 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 }
 
 // CreateVPC creates a new virtual network with the given configuration.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	if cfg.CIDRBlock == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
@@ -221,7 +239,19 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 // ARM-only concept the cross-cloud driver does not represent (a NIC stores an
 // opaque ARM subnet id), so it stays in the wire layer where the ARM path is
 // resolvable.
-func (m *Mock) DeleteVPC(_ context.Context, id string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteVPC(ctx context.Context, id string) error {
+	if err := m.checkVNetUnused(id); err != nil {
+		return err
+	}
+
+	return m.deleteVPC(ctx, id)
+}
+
+func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.vnetID(ctx, id))
+
 	if !m.vpcs.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "vnet %q not found", id)
 	}
@@ -243,7 +273,9 @@ func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, 
 }
 
 // CreateSubnet creates a new subnet within a virtual network.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+//
+//cloudemu:operation arm
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VNet ID is required")
 	}
@@ -254,6 +286,10 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 
 	if !m.vpcs.Has(cfg.VPCID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "vnet %q not found", cfg.VPCID)
+	}
+
+	if err := m.checkNamedSubnet(ctx, cfg.VPCID, cfg.Tags, cfg.CIDRBlock); err != nil {
+		return nil, err
 	}
 
 	id := idgen.GenerateID("subnet-")
@@ -267,6 +303,8 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		AvailabilityZone: cfg.AvailabilityZone,
 		State:            "available",
 		Tags:             tags,
+
+		NetworkSecurityGroupID: cfg.NetworkSecurityGroupID,
 	}
 	m.subnets.Set(id, s)
 	info := toSubnetInfo(s)
@@ -275,7 +313,19 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 }
 
 // DeleteSubnet deletes the subnet with the given ID.
-func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteSubnet(ctx context.Context, id string) error {
+	if err := m.CheckSubnetUnused(ctx, id); err != nil {
+		return err
+	}
+
+	return m.deleteSubnet(ctx, id)
+}
+
+func (m *Mock) deleteSubnet(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.subnetID(ctx, id))
+
 	if !m.subnets.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
 	}
@@ -296,6 +346,8 @@ func (m *Mock) DescribeSubnets(_ context.Context, ids []string) ([]driver.Subnet
 }
 
 // CreateSecurityGroup creates a new network security group.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "security group name is required")
@@ -330,7 +382,19 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 }
 
 // DeleteSecurityGroup deletes the network security group with the given ID.
-func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteSecurityGroup(ctx context.Context, id string) error {
+	if err := m.checkNSGUnused(ctx, id); err != nil {
+		return err
+	}
+
+	return m.deleteSecurityGroup(ctx, id)
+}
+
+func (m *Mock) deleteSecurityGroup(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.nsgID(ctx, id))
+
 	if !m.securityGroups.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "network security group %q not found", id)
 	}
@@ -494,9 +558,17 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 // SubnetCIDRUpdater capability (the ARM Subnets.CreateOrUpdate re-PUT path).
 // The change is applied copy-on-write onto a fresh *subnetData under the store
 // lock, never mutating the shared pointer a reader may still hold.
-func (m *Mock) UpdateSubnetCIDR(_ context.Context, id, cidr string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) UpdateSubnetCIDR(ctx context.Context, id, cidr string) error {
 	if cidr == "" {
 		return cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
+	}
+
+	if subnet, ok := m.subnets.Get(id); ok {
+		if err := m.checkNamedSubnet(ctx, subnet.VPCID, subnet.Tags, cidr); err != nil {
+			return err
+		}
 	}
 
 	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
@@ -643,6 +715,8 @@ func toSubnetInfo(s *subnetData) driver.SubnetInfo {
 		AvailabilityZone: s.AvailabilityZone,
 		State:            s.State,
 		Tags:             copyTags(s.Tags),
+
+		NetworkSecurityGroupID: s.NetworkSecurityGroupID,
 	}
 }
 

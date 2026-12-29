@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -32,7 +33,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 
 	opts := clientOpts(ts)
 
-	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
+	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,9 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 	vmPoller, err := vmClient.BeginCreateOrUpdate(ctx, "rg-1", "tag-src-vm",
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
@@ -55,7 +58,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 		t.Fatalf("vm poll: %v", err)
 	}
 
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

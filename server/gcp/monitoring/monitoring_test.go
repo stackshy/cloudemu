@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -30,7 +31,7 @@ func policyID(t *testing.T, created map[string]any) string {
 // cloud.google.com/go/monitoring uses gRPC by default; the REST surface here
 // covers HTTP-level wire-format validation.
 func TestMonitoringAlertPolicyCRUD(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -41,7 +42,8 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 	body := bytes.NewBufferString(`{
 		"displayName": "high-cpu",
 		"combiner": "OR",
-		"enabled": true
+		"enabled": true,
+		"conditions": [{"displayName": "c", "conditionMatchedLog": {"filter": "severity>=ERROR"}}]
 	}`)
 
 	resp, err := ts.Client().Post(ts.URL+collURL, "application/json", body)
@@ -116,7 +118,7 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 // conditions/combiner/enabled/userLabels must round-trip on Get (not be
 // dropped for a hardcoded skeleton), and PATCH must apply.
 func TestMonitoringAlertPolicySemantics(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -129,7 +131,7 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 		"combiner": "AND",
 		"enabled": true,
 		"userLabels": {"team": "sre"},
-		"conditions": [{"displayName": "cpu>80"}]
+		"conditions": [{"displayName": "cpu>80", "conditionThreshold": {"filter": "metric.type=\"compute.googleapis.com/instance/cpu/utilization\" resource.type=\"gce_instance\"", "comparison": "COMPARISON_GT", "duration": "60s"}}]
 	}`)
 
 	resp, err := ts.Client().Post(ts.URL+collURL, "application/json", create)
@@ -172,7 +174,7 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 	// PATCH updates the combiner but omits enabled. A partial patch must not
 	// silently disable the policy (regression guard for the omitted-field bug).
 	patch := bytes.NewBufferString(`{"combiner": "OR"}`)
-	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+collURL+"/"+id, patch)
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+collURL+"/"+id+"?updateMask=combiner", patch)
 	patchReq.Header.Set("Content-Type", "application/json")
 
 	patchResp, err := ts.Client().Do(patchReq)
@@ -196,7 +198,7 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 // TestMonitoringNonThresholdCondition guards that a non-threshold condition
 // (conditionAbsent) round-trips instead of being dropped.
 func TestMonitoringNonThresholdCondition(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -207,7 +209,7 @@ func TestMonitoringNonThresholdCondition(t *testing.T) {
 	create := bytes.NewBufferString(`{
 		"displayName": "absent-alert",
 		"combiner": "OR",
-		"conditions": [{"displayName": "no data", "conditionAbsent": {"duration": "300s"}}]
+		"conditions": [{"displayName": "no data", "conditionAbsent": {"duration": "300s", "filter": "metric.type=\"custom.googleapis.com/x\" resource.type=\"global\""}}]
 	}`)
 
 	resp, err := ts.Client().Post(ts.URL+collURL, "application/json", create)
@@ -244,7 +246,7 @@ func TestMonitoringNonThresholdCondition(t *testing.T) {
 // into the wire error message an SDK caller sees. Real Cloud Monitoring never
 // prefixes its error messages with an internal error-taxonomy name.
 func TestMonitoringErrorMessagesOmitCodePrefix(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)

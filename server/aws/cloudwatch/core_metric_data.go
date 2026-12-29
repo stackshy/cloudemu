@@ -2,13 +2,14 @@ package cloudwatch
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strconv"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricmath"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/metricmath"
 )
 
 // The cores in this file hold the GetMetricData and DescribeAlarmsForMetric
@@ -69,23 +70,14 @@ func (h *Handler) getMetricDataCore(ctx context.Context, in *getMetricDataInput)
 		return getMetricDataResult{}, err
 	}
 
-	eval := h.metricDataEvaluator(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
+	series, err := h.evaluateMetricData(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
+	if err != nil {
+		return getMetricDataResult{}, err
+	}
+
 	rows := make([]metricDataRow, 0, len(in.MetricDataQueries))
-
 	for i := range in.MetricDataQueries {
-		q := &in.MetricDataQueries[i]
-
-		// ReturnData=false rows only feed other queries and are not returned.
-		if !metricmath.ReturnsData(&queries[i]) {
-			continue
-		}
-
-		qrows, err := metricDataRows(eval, q, descending)
-		if err != nil {
-			return getMetricDataResult{}, invalidParameterError(err)
-		}
-
-		rows = append(rows, qrows...)
+		rows = append(rows, metricDataRows(&in.MetricDataQueries[i], series[i], descending)...)
 	}
 
 	page, next := pageMetricData(rows, offset, in.MaxDatapoints, descending)
@@ -140,15 +132,46 @@ func (h *Handler) validateQueryPeriods(queries []metricDataQueryCBR) error {
 				return invalidParameterError(err)
 			}
 		}
+
+		if err := validateSearchPeriods(v, queries[i].Expression); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
+// validateSearchPeriods checks the period argument of each SEARCH call the
+// way GetMetricStatistics checks Period. Reading a found metric already does
+// this, so the check makes a search that finds nothing fail the same way.
+func validateSearchPeriods(v periodValidator, expr string) error {
+	for _, p := range metricmath.SearchPeriods(expr) {
+		if err := v.ValidatePeriod("Period", periodInt(p)); err != nil {
+			return invalidParameterError(err)
+		}
+	}
+
+	return nil
+}
+
+// periodInt converts a period argument to an int, clamping values past the
+// int range so the conversion is the same on every platform.
+func periodInt(p float64) int {
+	switch {
+	case p >= math.MaxInt64:
+		return math.MaxInt64
+	case p <= math.MinInt64:
+		return math.MinInt64
+	default:
+		return int(p)
+	}
+}
+
 // invalidParameterError maps a driver InvalidArgument error to the
-// InvalidParameterValue wire error and passes any other error through.
+// InvalidParameterValue wire error and passes any other error through, also one
+// that names its own code.
 func invalidParameterError(err error) error {
-	if cerrors.IsInvalidArgument(err) {
+	if cerrors.IsInvalidArgument(err) && cerrors.ReasonOf(err) == "" {
 		return newWireError(errInvalidParameterValue, cerrors.Message(err))
 	}
 
@@ -161,11 +184,12 @@ type bandExclusionSource interface {
 	BandExclusions(queries []mondriver.MetricDataQuery, inputID string) []mondriver.TimeRange
 }
 
-// metricDataEvaluator builds the evaluator for one GetMetricData call. A band
-// trains on the two weeks before start as well.
-func (h *Handler) metricDataEvaluator(
+// evaluateMetricData returns the series of each query of one GetMetricData
+// call, none for a query with ReturnData=false. A band trains on the two
+// weeks before start as well.
+func (h *Handler) evaluateMetricData(
 	ctx context.Context, queries []mondriver.MetricDataQuery, start, end time.Time,
-) *metricmath.Evaluator {
+) ([][]metricmath.LabeledSeries, error) {
 	cfg := metricmath.BandConfig{History: h.metricFetcher(ctx, start.Add(-metricmath.TrainingWindow), end)}
 
 	if src, ok := h.monitoring.(bandExclusionSource); ok {
@@ -188,41 +212,27 @@ func (h *Handler) metricDataEvaluator(
 		return listed, lerr
 	}
 
-	return metricmath.New(queries, h.metricFetcher(ctx, start, end)).
-		WithBand(cfg).
-		WithWindow(start, end).
-		WithSearch(search)
+	out, err := metricmath.Evaluate(&metricmath.Input{
+		Queries: queries, Fetch: h.metricFetcher(ctx, start, end), Start: start, End: end, Band: cfg, Search: search,
+	})
+	if err != nil {
+		return nil, invalidParameterError(err)
+	}
+
+	return out, nil
 }
 
 // searchActiveWindow is how recently a metric must have reported data for
 // SEARCH to find it.
 const searchActiveWindow = 14 * 24 * time.Hour
 
-// metricDataRows returns the result rows of one query. A band returns two
-// rows with the query's Id, the lower edge and then the upper edge. An array
-// of series, such as METRICS() or SEARCH(), returns one row per series, all
-// with the query's Id.
-func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descending bool) ([]metricDataRow, error) {
-	band, isBand, err := eval.Band(q.ID)
-	if err != nil {
-		return nil, err
-	}
+// metricDataRows returns the result rows of one query, one per series, all
+// with the query's Id. A band has two, the lower edge and then the upper
+// edge. An array such as METRICS() or SEARCH() has any number.
+func metricDataRows(q *metricDataQueryCBR, series []metricmath.LabeledSeries, descending bool) []metricDataRow {
+	rows := make([]metricDataRow, 0, len(series))
 
-	if isBand {
-		lower := metricmath.Series{Timestamps: band.Timestamps, Values: band.Lower}
-		upper := metricmath.Series{Timestamps: band.Timestamps, Values: band.Upper}
-
-		return []metricDataRow{buildMetricDataRow(q, lower, descending), buildMetricDataRow(q, upper, descending)}, nil
-	}
-
-	all, err := eval.ResolveAll(q.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	rows := make([]metricDataRow, 0, len(all))
-
-	for _, ls := range all {
+	for _, ls := range series {
 		row := buildMetricDataRow(q, ls.Series, descending)
 		if ls.Label != "" {
 			row.Label = ls.Label
@@ -231,7 +241,7 @@ func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descendin
 		rows = append(rows, row)
 	}
 
-	return rows, nil
+	return rows
 }
 
 // metricFetcher reads one metric from the monitoring driver over [start, end).
@@ -269,8 +279,8 @@ func scanByIsDescending(scanBy string) (bool, error) {
 	}
 }
 
-// buildMetricDataRow copies the series in ScanBy order. It copies so the
-// evaluator's cached series, which other queries reuse, stay untouched.
+// buildMetricDataRow copies the series in ScanBy order. It copies because the
+// series of one evaluation may share memory.
 func buildMetricDataRow(q *metricDataQueryCBR, series metricmath.Series, descending bool) metricDataRow {
 	n := len(series.Timestamps)
 
@@ -408,83 +418,4 @@ func pagedRow(src *metricDataRow, idx []int, partial bool) metricDataRow {
 	}
 
 	return row
-}
-
-// describeAlarmsForMetricInput is the shared DescribeAlarmsForMetric request.
-type describeAlarmsForMetricInput struct {
-	Namespace         string         `cbor:"Namespace"`
-	MetricName        string         `cbor:"MetricName"`
-	Dimensions        []dimensionCBR `cbor:"Dimensions,omitempty"`
-	Statistic         string         `cbor:"Statistic,omitempty"`
-	ExtendedStatistic string         `cbor:"ExtendedStatistic,omitempty"`
-	Period            int            `cbor:"Period,omitempty"`
-	Unit              string         `cbor:"Unit,omitempty"`
-}
-
-// describeAlarmsForMetricCore returns the metric alarms on exactly this
-// metric, sorted by name. Dimensions must match the full set.
-func (h *Handler) describeAlarmsForMetricCore(
-	ctx context.Context, in *describeAlarmsForMetricInput,
-) ([]mondriver.AlarmInfo, error) {
-	if in.Namespace == "" {
-		return nil, newWireError(errMissingParameter, "The parameter Namespace is required.")
-	}
-
-	if in.MetricName == "" {
-		return nil, newWireError(errMissingParameter, "The parameter MetricName is required.")
-	}
-
-	alarms, err := h.monitoring.DescribeAlarms(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	wantDims := toDimensionMap(in.Dimensions)
-	out := make([]mondriver.AlarmInfo, 0, len(alarms))
-
-	for i := range alarms {
-		if alarmMatchesMetric(&alarms[i], in, wantDims) {
-			out = append(out, alarms[i])
-		}
-	}
-
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-
-	return out, nil
-}
-
-// alarmMatchesMetric applies the DescribeAlarmsForMetric filters. An empty
-// filter matches any value.
-func alarmMatchesMetric(a *mondriver.AlarmInfo, in *describeAlarmsForMetricInput, wantDims map[string]string) bool {
-	if a.Namespace != in.Namespace || a.MetricName != in.MetricName {
-		return false
-	}
-
-	if in.Period != 0 && a.Period != in.Period {
-		return false
-	}
-
-	return optionalMatch(in.Statistic, a.Statistic) &&
-		optionalMatch(in.ExtendedStatistic, a.ExtendedStatistic) &&
-		optionalMatch(in.Unit, a.Unit) &&
-		dimensionsEqual(a.Dimensions, wantDims)
-}
-
-// optionalMatch reports whether have matches an optional filter.
-func optionalMatch(want, have string) bool {
-	return want == "" || want == have
-}
-
-func dimensionsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-
-	return true
 }

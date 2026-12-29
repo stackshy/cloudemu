@@ -7,14 +7,7 @@
 package gcp
 
 import (
-	"net/http"
-
 	"github.com/stackshy/cloudemu/v2/config"
-	gkeprov "github.com/stackshy/cloudemu/v2/providers/gcp/gke"
-	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
-	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -60,6 +53,7 @@ import (
 	metastoresrv "github.com/stackshy/cloudemu/v2/server/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/monitoring"
 	networkconnectivitysrv "github.com/stackshy/cloudemu/v2/server/gcp/networkconnectivity"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	privatecasrv "github.com/stackshy/cloudemu/v2/server/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server/gcp/resourcemanager"
@@ -68,13 +62,14 @@ import (
 	securesourcemanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/securesourcemanager"
 	servicedirectorysrv "github.com/stackshy/cloudemu/v2/server/gcp/servicedirectory"
 	"github.com/stackshy/cloudemu/v2/server/gcp/servicenetworking"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/gcp/serviceusage"
 	spannersrv "github.com/stackshy/cloudemu/v2/server/gcp/spanner"
 	vertexaisrv "github.com/stackshy/cloudemu/v2/server/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
 	vpcaccesssrv "github.com/stackshy/cloudemu/v2/server/gcp/vpcaccess"
 	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	bigtablegrpc "github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
+	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 	agdriver "github.com/stackshy/cloudemu/v2/services/apigatewaygcp/driver"
@@ -84,6 +79,8 @@ import (
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	certmanagerdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
+	cloudassetdriver "github.com/stackshy/cloudemu/v2/services/cloudasset/driver"
+	billingdriver "github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
 	clouddeploydriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 	cloudidsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 	cloudrundriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -100,27 +97,34 @@ import (
 	datastreamdriver "github.com/stackshy/cloudemu/v2/services/datastream/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	filestoredriver "github.com/stackshy/cloudemu/v2/services/filestore/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	gkebackupdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
 	gkehubdriver "github.com/stackshy/cloudemu/v2/services/gkehub/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
-	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	metastoredriver "github.com/stackshy/cloudemu/v2/services/metastore/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	privatecadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	securesourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
+	sndriver "github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
+	sudriver "github.com/stackshy/cloudemu/v2/services/serviceusage/driver"
 	spannerdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	vertexaidriver "github.com/stackshy/cloudemu/v2/services/vertexai/driver"
@@ -139,13 +143,13 @@ type Drivers struct {
 	// CloudRun serves the Cloud Run Admin API v2 Jobs surface
 	// (/v2/projects/{p}/locations/{l}/jobs…) against the cloudrun driver.
 	CloudRun cloudrundriver.CloudRun
-	PubSub   mqdriver.MessageQueue
+	PubSub   pubsub.Backend
 	Bigtable btdriver.Admin
 	// BigQuery serves the bigquery.googleapis.com v2 dataset + table metadata
 	// control plane against the bigquery driver.
 	BigQuery bqdriver.BigQuery
 	CloudSQL rdbdriver.RelationalDB
-	GKE      *gkeprov.Mock
+	GKE      gkedriver.GKE
 	// AlloyDB serves the alloydb.googleapis.com v1 REST API against a
 	// relationaldb driver that also implements the AlloyDB capability. Its
 	// paths (/v1/projects/{p}/locations/{l}/clusters…) are identical to GKE's,
@@ -153,28 +157,28 @@ type Drivers struct {
 	// DriversFrom and injected by callers that want it instead of GKE.
 	AlloyDB rdbdriver.RelationalDB
 	// Spanner serves the spanner.googleapis.com v1 admin REST API (instance +
-	// database control plane) against the spanner driver. It shares the
-	// /v1/projects/{p}/instances URL space with Cloud SQL; the Spanner handler's
-	// Matches disambiguates by content and instance ownership, and it registers
-	// ahead of Cloud SQL (see New).
+	// database control plane) against the spanner driver.
 	Spanner spannerdriver.Spanner
+	// Operations holds the long-running operation records of the provider. The
+	// shared location-operations poller reads them.
+	Operations opdriver.Operations
 	// ResourceIAM keeps the resource policies the BigQuery, Spanner, Cloud DNS,
-	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
-	// in-memory store.
-	ResourceIAM gcpiam.Store
-	// ResourceManager keeps the Cloud Resource Manager projects, so persist can
-	// snapshot them. Nil gets a fresh in-memory store.
-	ResourceManager *resourcemanagerprov.Mock
+	// Compute, VPC and load-balancing handlers serve. Nil answers their IAM verbs
+	// with 501.
+	ResourceIAM resourceiamdriver.ResourceIAM
+	// ResourceManager serves the cloudresourcemanager.googleapis.com v1 and v3
+	// projects against the resourcemanager driver. Leave nil to omit the handler.
+	ResourceManager resourcemanagerdriver.ResourceManager
 	// Dataproc serves the dataproc.googleapis.com v1 cluster control plane against
 	// the dataproc driver. Its paths live under /v1/projects/{p}/regions/{r}/
-	// {clusters|operations}; the handler's Matches narrows on the regions keyword
+	// {clusters|operations}; the handler's route narrows on the regions keyword
 	// and the resource segment so it is disjoint from every other /v1/projects/
 	// handler, and Compute's regional paths are under the /compute/v1/ prefix.
 	Dataproc dataprocdriver.Dataproc
 	// Datastream serves the datastream.googleapis.com v1 connection-profile and
 	// stream control plane against the datastream driver. Its paths live under
 	// /v1/projects/{p}/locations/{l}/{connectionProfiles|streams}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler, and its location-scoped operation polls
 	// are owned by the shared LRO poller.
 	Datastream datastreamdriver.Datastream
@@ -182,92 +186,82 @@ type Drivers struct {
 	// certificate, certificate-map, and DNS-authorization control plane against
 	// the certificatemanager driver. Its paths live under /v1/projects/{p}/
 	// locations/{l}/{certificates|certificateMaps|dnsAuthorizations}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler, and its location-scoped operation polls
 	// are owned by the shared LRO poller.
 	CertificateManager certmanagerdriver.CertificateManager
 	// AccessContextManager serves the accesscontextmanager.googleapis.com v1 VPC
 	// Service Controls control plane (access policies + access levels + service
-	// perimeters) against the accesscontextmanager driver. Unlike every
-	// /v1/projects/ handler its resources are organization-scoped, rooted at
-	// /v1/accessPolicies, and its long-running operations live at the service
-	// root /v1/operations/{id}; the handler is registered ahead of Cloud
-	// Functions (which also mints root operations) and claims a root operation
-	// path only when it minted that operation.
+	// perimeters) against the accesscontextmanager driver.
 	AccessContextManager acmdriver.AccessContextManager
 	// PrivateCA serves the privateca.googleapis.com v1 Certificate Authority
 	// Service control plane (CA pools, certificate authorities, certificate
 	// templates, certificates) against the privateca driver. Its paths live under
 	// /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler (its certificates are nested under a caPool
 	// and never collide with certificatemanager's location-level certificates), and
 	// its location-scoped operation polls are owned by the shared LRO poller.
 	PrivateCA privatecadriver.PrivateCA
-	// KMS holds Cloud KMS key rings, crypto keys and versions with their key
-	// material. Nil gets a fresh in-memory mock, so the KMS handler is always
-	// registered; the provider-backed one is what serve --persist snapshots.
-	KMS *kmsprov.Mock
+	// KMS serves the cloudkms.googleapis.com v1 key rings, crypto keys and
+	// versions against the Cloud KMS driver. Leave nil to omit the handler.
+	KMS kmsdriver.CloudKMS
 	// GKEBackup serves the gkebackup.googleapis.com v1 backup-plan and
 	// restore-plan control plane against the gkebackup driver. Its paths live
 	// under /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler, and its location-scoped operation polls
 	// are owned by the shared LRO poller.
 	GKEBackup gkebackupdriver.GKEBackup
 	// GKEHub serves the gkehub.googleapis.com v1 membership, feature, and fleet
 	// control plane against the gkehub driver. Its paths live under
 	// /v1/projects/{p}/locations/{l}/{memberships|features|fleets}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler, and its location-scoped operation polls
 	// are owned by the shared LRO poller.
 	GKEHub gkehubdriver.GKEHub
 	// DataFusion serves the datafusion.googleapis.com v1 instance control plane
 	// against the datafusion driver. Its paths live under /v1/projects/{p}/
 	// locations/{l}/instances[/{i}[:restart]], the same grammar Memorystore and
-	// Filestore share, so the handler's Matches claims only genuinely-Data-Fusion
+	// Filestore share, so the handler's route claims only genuinely-Data-Fusion
 	// traffic (a create body with a `type`, the :restart verb, or an item/list it
 	// owns), letting Redis/Filestore requests fall through. Its location-scoped
 	// operation polls are owned by the shared LRO poller.
 	DataFusion datafusiondriver.DataFusion
 	// Dataplex serves the dataplex.googleapis.com v1 lake → zone → asset control
 	// plane against the dataplex driver. Its paths live under /v1/projects/{p}/
-	// locations/{l}/lakes[/{lake}/zones[/{zone}/assets[/…]]]; the handler's Matches
+	// locations/{l}/lakes[/{lake}/zones[/{zone}/assets[/…]]]; the handler's route
 	// narrows on the lakes resource segment, so it is disjoint from every other
 	// /v1/projects/ handler, and its location-scoped operation polls are owned by
 	// the shared LRO poller.
 	Dataplex dataplexdriver.Dataplex
 	// Metastore serves the metastore.googleapis.com v1 Dataproc Metastore service
 	// control plane against the metastore driver. Its paths live under
-	// /v1/projects/{p}/locations/{l}/services[/…]; the handler's Matches narrows on
+	// /v1/projects/{p}/locations/{l}/services[/…]; the handler's route narrows on
 	// the services resource segment, so it is disjoint from every other
 	// /v1/projects/ handler, and its location-scoped operation polls are owned by
 	// the shared LRO poller.
 	Metastore metastoredriver.Metastore
 	// VPCAccess serves the vpcaccess.googleapis.com v1 Serverless VPC Access
 	// connector control plane against the vpcaccess driver. Its paths live under
-	// /v1/projects/{p}/locations/{l}/connectors[/…]; the handler's Matches narrows
+	// /v1/projects/{p}/locations/{l}/connectors[/…]; the handler's route narrows
 	// on the connectors resource segment, so it is disjoint from every other
 	// /v1/projects/ handler, and its location-scoped operation polls are owned by
 	// the shared LRO poller.
 	VPCAccess vpcaccessdriver.VPCAccess
 	// CloudIDS serves the ids.googleapis.com v1 Cloud IDS endpoint control plane
 	// against the cloudids driver. Its paths live under
-	// /v1/projects/{p}/locations/{l}/endpoints[/…]; the handler's Matches narrows
+	// /v1/projects/{p}/locations/{l}/endpoints[/…]; the handler's route narrows
 	// on the endpoints resource segment, so it is disjoint from every other
 	// /v1/projects/ handler, and its location-scoped operation polls are owned by
 	// the shared LRO poller.
 	CloudIDS cloudidsdriver.CloudIDs
 	// ManagedKafka serves the managedkafka.googleapis.com v1 Managed Service for
 	// Apache Kafka cluster + topic control plane against the managedkafka driver.
-	// Its /v1/projects/{p}/locations/{l}/clusters[/…] paths are identical to
-	// GKE's and AlloyDB's, so the handler registers ahead of both and claims only
-	// genuinely-Kafka traffic (content+ownership); its location-scoped operation
-	// polls are owned by the shared LRO poller.
 	ManagedKafka mkdriver.ManagedKafka
 	// BackupDR serves the backupdr.googleapis.com v1 Backup and DR backup vault
 	// control plane against the backupdr driver. Its paths live under
-	// /v1/projects/{p}/locations/{l}/backupVaults[/…]; the handler's Matches
+	// /v1/projects/{p}/locations/{l}/backupVaults[/…]; the handler's route
 	// narrows on the backupVaults resource segment, so it is disjoint from every
 	// other /v1/projects/ handler, and its location-scoped operation polls are
 	// owned by the shared LRO poller.
@@ -277,20 +271,20 @@ type Drivers struct {
 	// Its paths live under /v1/projects/{p}/locations/{l}/{instances|repositories}
 	// [/…]. Both collections collide on the identical path with greedy
 	// fall-through services (instances with Filestore/Memorystore, repositories
-	// with Artifact Registry), so its Matches claims each selectively by content
+	// with Artifact Registry), so its route claims each selectively by content
 	// (create) and ownership (item/list). Its location-scoped operation polls are
 	// owned by the shared LRO poller.
 	SecureSourceManager securesourcemanagerdriver.SecureSourceManager
 	// NetworkConnectivity serves the networkconnectivity.googleapis.com v1 hub +
 	// spoke control plane against the networkconnectivity driver. Its paths live
 	// under /v1/projects/{p}/locations/{l}/{hubs|spokes}[/…] (hubs are global,
-	// spokes regional); the handler's Matches narrows on those resource segments,
+	// spokes regional); the handler's route narrows on those resource segments,
 	// so it is disjoint from every other /v1/projects/ handler, and its
 	// location-scoped operation polls are owned by the shared LRO poller.
 	NetworkConnectivity nccdriver.NetworkConnectivity
 	// Composer serves the composer.googleapis.com v1 environment control plane
 	// against the composer driver. Its paths live under /v1/projects/{p}/
-	// locations/{l}/environments[/…]; the handler's Matches narrows on the
+	// locations/{l}/environments[/…]; the handler's route narrows on the
 	// environments resource segment, so it is disjoint from every other
 	// /v1/projects/ handler, and its location-scoped operation polls are owned by
 	// the shared LRO poller.
@@ -298,13 +292,13 @@ type Drivers struct {
 	// CloudDeploy serves the clouddeploy.googleapis.com v1 delivery-pipeline and
 	// target control plane against the clouddeploy driver. Its paths live under
 	// /v1/projects/{p}/locations/{l}/{deliveryPipelines|targets}[/…]; the
-	// handler's Matches narrows on those resource segments, so it is disjoint from
+	// handler's route narrows on those resource segments, so it is disjoint from
 	// every other /v1/projects/ handler, and its location-scoped operation polls
 	// are owned by the shared LRO poller.
 	CloudDeploy clouddeploydriver.CloudDeploy
 	// Workflows serves the workflows.googleapis.com v1 control plane against the
 	// workflows driver. Its paths live under
-	// /v1/projects/{p}/locations/{l}/workflows[/…]; the handler's Matches narrows
+	// /v1/projects/{p}/locations/{l}/workflows[/…]; the handler's route narrows
 	// on that resource segment, so it is disjoint from every other /v1/projects/
 	// handler, and its location-scoped operation polls are owned by the shared
 	// LRO poller.
@@ -312,21 +306,21 @@ type Drivers struct {
 	// ServiceDirectory serves the servicedirectory.googleapis.com v1 REST API
 	// (namespaces → services → endpoints) against the servicedirectory driver.
 	// Its paths live under /v1/projects/{p}/locations/{l}/namespaces[/…]; the
-	// handler's Matches narrows on the namespaces resource segment, so it is
+	// handler's route narrows on the namespaces resource segment, so it is
 	// disjoint from every other /v1/projects/ handler. CRUD is synchronous REST
 	// (no long-running operations).
 	ServiceDirectory sddriver.ServiceDirectory
 	// DataCatalog serves the datacatalog.googleapis.com v1 REST API (entry groups
 	// → entries → tags, and tag templates → fields) against the datacatalog
 	// driver. Its paths live under /v1/projects/{p}/locations/{l}/{entryGroups|
-	// tagTemplates}[/…]; the handler's Matches narrows on those resource segments,
+	// tagTemplates}[/…]; the handler's route narrows on those resource segments,
 	// so it is disjoint from every other /v1/projects/ handler. CRUD is
 	// synchronous REST (no long-running operations).
 	DataCatalog dcdriver.DataCatalog
 	// Dataform serves the dataform.googleapis.com/v1beta1 REST API (region-scoped
 	// repositories) against the dataform driver. Dataform ships a v1beta1 API only,
 	// so the google-beta google_dataform_repository resource and SDK clients target
-	// /v1beta1/. The handler's Matches narrows on the repositories resource segment,
+	// /v1beta1/. The handler's route narrows on the repositories resource segment,
 	// so it is disjoint from every other /v1beta1/projects/ handler. CRUD is
 	// synchronous REST (no long-running operations).
 	Dataform dataformdriver.Dataform
@@ -335,7 +329,7 @@ type Drivers struct {
 	// exist only in the terraform-provider-google-beta provider, whose default
 	// base path is /v1beta/; the handler serves both /v1beta/ and /v1/. Its paths
 	// live under /{v}/projects/{p}/locations/{l}/{apis|gateways}[/…]; the handler's
-	// Matches narrows on those resource segments, so it is disjoint from every
+	// The route narrows on those resource segments, so it is disjoint from every
 	// other /v1/projects/ handler. The google-beta provider polls operations at
 	// its /v1beta/ base path, a space the shared LRO poller does not own. So the
 	// handler serves its own /v1beta/ operation polls and yields the /v1/ ones to
@@ -379,90 +373,134 @@ type Drivers struct {
 	// shared with awsserver.Drivers.K8sAPI and azureserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
-	K8sAPI *kubernetes.APIServer
+	K8sAPI kubeserver.API
+	// K8sServer is the Kubernetes server mounted at /k8s/, with its own gates
+	// (kubeserver.NewServer). serve gives every cloud the same one. Leave nil to
+	// get one over K8sAPI that follows EnforceAuth, AdminToken and K8sVerifiers.
+	K8sServer *server.Server
+	// K8sVerifiers holds the clouds' adapters of the Kubernetes authenticate
+	// stage. Under EnforceAuth the server registers the GKE token verifier in it,
+	// so a K8sServer built with the same one takes the tokens this server issues.
+	K8sVerifiers *kubeserver.Verifiers
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Cloud Asset Inventory (cloudasset/v1) requests. Leave nil to
 	// omit the handler. ProjectID is used for feed-name validation; if
 	// empty the engine's own AccountID (GCP project ID for GCP engines)
 	// is used as the fallback.
 	ResourceDiscovery *resourcediscovery.Engine
-	ProjectID         string
-	// Clock drives time-stamped request observers (the Cloud Audit Log
-	// recorder). Leave nil to use the real clock; set it to the provider's clock
-	// so a FakeClock makes audit timestamps deterministic in tests.
+	// CloudAsset holds the Cloud Asset feeds and exports. Leave nil to omit the handler.
+	CloudAsset cloudassetdriver.CloudAsset
+	// Filestore, CloudBilling and ServiceNetworking hold those services'
+	// state. Leave one nil to omit its handler.
+	Filestore         filestoredriver.Filestore
+	CloudBilling      billingdriver.CloudBilling
+	ServiceNetworking sndriver.ServiceNetworking
+	// ServiceUsage serves the serviceusage.googleapis.com v1 services of a
+	// project against the serviceusage driver. Leave nil to omit the handler.
+	ServiceUsage sudriver.ServiceUsage
+	// OAuth holds the access tokens of the OAuth2 token endpoint and
+	// generateAccessToken. Leave nil to omit both; the EnforceAuth gate then
+	// takes the admin token and self-signed JWTs only.
+	OAuth     iamdriver.AccessTokens
+	ProjectID string
+	// Clock is the provider's clock: the auth gate follows it. Nil uses the
+	// default clock of config.NewOptions.
 	Clock config.Clock
+	// EnforceAuth turns on GCP request authentication: every request except the
+	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid
+	// bearer token, and the rest are rejected with Google's 401. The OAuth2 token
+	// endpoint is served either way. It needs IAM, which holds the service-account
+	// keys, and OAuth. The gRPC transport is not covered (real *_EMULATOR_HOST clients send
+	// no credentials).
+	EnforceAuth bool
+	// AdminToken is the bearer token that authenticates as the admin bootstrap
+	// identity under EnforceAuth, so the first service account and key can be
+	// created. Empty leaves service-account tokens as the only way in.
+	AdminToken string
 }
 
 // New returns a server that speaks GCP's REST JSON wire protocol for every
 // non-nil driver in d.
 //
-// GCS's Matches() also accepts /{bucket}/{object} for direct-media downloads,
-// which is broad enough to swallow Firestore and Cloud Monitoring traffic if
-// it registers first. Register more-specific handlers (compute, networks,
-// firestore, monitoring) ahead of GCS so first-match-wins keeps each on the
-// correct package.
+// GCS also serves /{bucket}/{object} for direct-media downloads. That route is
+// a catch-all, which the router tries last.
+//
+//nolint:gocritic // Drivers is all interface fields, passed by value like the other clouds'.
+func New(d Drivers) *server.Server {
+	return assemble(d)
+}
+
+// assemble builds the server from d. A nil d.Clock (hand-built Drivers)
+// becomes the default clock here, the only default; every gate and handler
+// takes d.Clock.
+//
+//nolint:gocritic // Drivers is all interface fields, passed by value.
+func assemble(d Drivers) *server.Server {
+	if d.Clock == nil {
+		d.Clock = config.NewOptions().Clock
+	}
+
+	hs, iamH := handlers(d)
+	auth := newAuthenticator(&d, iamH)
+
+	if d.K8sVerifiers == nil {
+		d.K8sVerifiers = &kubeserver.Verifiers{}
+	}
+
+	if d.EnforceAuth {
+		d.K8sVerifiers.Register(k8sdriver.DistributionGKE, gkeTokenVerifier(auth))
+	}
+
+	hs = append(hs, kubeserver.Mounted(d.K8sServer, d.K8sAPI, kubeserver.Access{
+		EnforceAuth: d.EnforceAuth, AdminToken: d.AdminToken, Verifiers: d.K8sVerifiers,
+	})...)
+
+	return server.MustNew(newGates(&d, auth), hs...)
+}
+
+// handlers returns the GCP handlers for every non-nil driver in d, in
+// dispatch order, with the IAM handler the auth gate uses.
 //
 //nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver, grows with the bundle.
-func New(d Drivers) *server.Server {
-	srv := server.New()
+func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
+	var hs []server.Handler
 
-	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
-	// than one service serves (see sharedpath). Any other path is untouched.
-	srv.SetPreDispatch(sharedpath.Rewrite)
-	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
-	})
+	// The token endpoint and the auth gate resolve keys through the IAM handler.
+	var iamH *iam.Handler
 
-	iamStore := d.ResourceIAM
-	if iamStore == nil {
-		iamStore = resourceiam.New()
+	if d.IAM != nil {
+		iamH = iam.New(d.IAM, iam.WithAccessTokens(d.OAuth))
+		iamH.SetIAMStore(d.ResourceIAM)
+
+		if d.OAuth != nil {
+			hs = append(hs, oauth.NewHandler(d.OAuth, iamH, d.Clock))
+		}
 	}
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
-	// project lifecycle plus project/organization IAM policy. It registers
-	// first because it claims /v1/operations/pc.* by prefix, ahead of Cloud
-	// Functions and Access Context Manager, which claim /v1/operations/ too, and
-	// because its single-segment /v1/projects/{p} claim must precede Firestore.
-	// It has no driver (a self-contained store, like cloudbilling), so it is
-	// always registered.
-	crmH := resourcemanager.New()
-	crmH.SetIAMStore(iamStore)
-	crmH.SetProjects(d.ResourceManager)
-	crmH.SetClock(d.Clock)
-	srv.Register(crmH)
+	// project lifecycle plus project/organization IAM policy.
+	if d.ResourceManager != nil {
+		hs = append(hs, resourcemanager.New(d.ResourceManager, d.ResourceIAM))
+	}
 
-	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
-	// grammar with GKE and AlloyDB (all greedy on that collection), so it
-	// registers AHEAD of both and its Matches claims only genuinely-Kafka traffic,
-	// routed by ownership against whichever of GKE / AlloyDB is enabled: a
-	// Kafka-shaped create, an item it owns, a list only where the sibling owns no
-	// cluster, or the Kafka-only clusters/{c}/topics sub-collection. Everything
-	// else falls through. Its registry is wired below, once the shared LRO
-	// poller exists, which also makes it yield location operation polls to that
-	// poller.
 	var kafkaH *managedkafkasrv.Handler
 
 	if d.ManagedKafka != nil {
 		kafkaH = managedkafkasrv.New(d.ManagedKafka)
+		kafkaH.SetSharedPath()
 
 		switch {
 		case d.GKE != nil && d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: alloyDBClusterSibling{db: d.AlloyDB}})
+			kafkaH.SetClusterSibling(kafkaSibling{gke: gkeClusterSibling{m: d.GKE}, alloy: newAlloyDBClusterSibling(d.AlloyDB)})
 		case d.GKE != nil:
 			kafkaH.SetClusterSibling(gkeClusterSibling{m: d.GKE})
 		case d.AlloyDB != nil:
-			kafkaH.SetClusterSibling(alloyDBClusterSibling{db: d.AlloyDB})
+			kafkaH.SetClusterSibling(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
-		srv.Register(kafkaH)
+		hs = append(hs, kafkaH)
 	}
 
-	// GKE registers ahead of the shared LRO poller because it answers a richer
-	// operation shape (operationType/targetLink/selfLink/zone/timestamps) for
-	// its OWN operations. Its Matches claims a named operation poll only when
-	// the op was recorded by the GKE mock, so foreign location operations still
-	// fall through to lro below, no shadowing.
 	if d.GKE != nil {
 		gkeH := gke.New(d.GKE)
 		// Wire the compute-side MIG registrar (the GCE Mock) so node-pool
@@ -474,33 +512,39 @@ func New(d Drivers) *server.Server {
 		}
 
 		if d.AlloyDB != nil {
-			gkeH.SetAlloyDBOwner(alloyDBClusterSibling{db: d.AlloyDB})
+			gkeH.SetAlloyDBOwner(newAlloyDBClusterSibling(d.AlloyDB))
 		}
 
-		srv.Register(gkeH)
+		hs = append(hs, gkeH)
 	}
 
-	// Shared location-operations poller. Registered ahead of the remaining
-	// service handlers so it owns every GET /v1/projects/{p}/locations/{l}/
-	// operations/{op} uniformly, instead of alloydb greedily claiming (and
-	// 404ing) operations created by artifactregistry, eventarc, memorystore,
-	// etc. Each service registers the operations it creates into opsReg so the
-	// poller replays their typed response and 404s an operation name that was
-	// never created (as real GCP does).
-	opsReg := lro.NewRegistry()
-	srv.Register(lro.New(opsReg))
+	// Shared location-operations poller. It reads the provider's operation
+	// records, replays their typed response and 404s an operation name nobody
+	// made (as real GCP does).
+	// A handler that renders its own operations joins below, where it is built.
+	renderers := map[string]gcprest.ResultRenderer{
+		sdrv.FunctionOperationService:   cloudfunctions.OperationRenderer{},
+		cloudrundriver.OperationService: cloudrunsrv.OperationRenderer{},
+
+		filestoredriver.OperationService: filestoresrv.OperationRenderer{},
+
+		crdriver.ArtifactRegistryOperationService: artifactregistry.OperationRenderer{},
+		ebdriver.EventarcOperationService:         eventarc.OperationRenderer{},
+		cachedriver.RedisOperationService:         memorystoresrv.OperationRenderer{},
+		rdbdriver.AlloyDBOperationService:         alloydbsrv.OperationRenderer{},
+		vertexaidriver.OperationService:           vertexaisrv.OperationRenderer{},
+	}
+	hs = append(hs, lro.New(d.Operations, renderers))
 
 	if kafkaH != nil {
-		kafkaH.SetOperationRegistry(opsReg)
+		renderers[mkdriver.OperationService] = kafkaH
 	}
 
-	// Shared compute-operation registry. The compute handler's /operations route
-	// serves every compute#operation poll (its own, plus the networks and load-
-	// balancing handlers', which mint compute operations but have no operations
-	// route of their own). Sharing one registry lets an Insert/Delete poll resolve
-	// a real operation and 404 a name that was never issued, uniformly across the
-	// three handlers.
-	computeOps := gcprest.NewOperationRegistry()
+	// The compute, networking and load balancing providers record compute
+	// operations in one place, and one handler serves their polls.
+	if d.Operations != nil {
+		hs = append(hs, compute.NewOperations(d.Operations))
+	}
 
 	var computeH *compute.Handler
 
@@ -509,84 +553,58 @@ func New(d Drivers) *server.Server {
 	if d.Compute != nil {
 		// d.Networking (may be nil) lets insert allocate the instance's private
 		// networkIP from the referenced subnetwork's CIDR.
-		computeH = compute.New(d.Compute, d.Networking)
-		computeH.SetOperationRegistry(computeOps)
-		computeH.SetIAMStore(iamStore)
-		srv.Register(computeH)
+		computeH = compute.New(d.Compute)
+		computeH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, computeH)
 	}
 
 	if d.Networking != nil {
 		// d.Compute (may be nil) lets the subnetwork delete guard reject removing a
 		// subnet that still has instances.
 		netH = vpc.New(d.Networking, d.Compute)
-		netH.SetOperationRegistry(computeOps)
-		netH.SetIAMStore(iamStore)
-		srv.Register(netH)
+		netH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, netH)
 	}
 
-	// Service Networking has no driver: a private-services connection is a
-	// record, and nothing in the emulator routes the peering it stands for.
-	snH := servicenetworking.New()
-	snH.SetOperationRegistry(opsReg)
-	srv.Register(snH)
+	// Service Networking: a private-services connection is a provider record,
+	// and nothing in the emulator routes the peering it stands for.
+	if d.ServiceNetworking != nil {
+		hs = append(hs, servicenetworking.New(d.ServiceNetworking))
 
-	// Cloud Load Balancing shares the /compute/v1/projects/… URL space with the
-	// compute and networks handlers above but claims a disjoint set of resource
-	// types (backendServices / forwardingRules), whereas compute claims
-	// instances / operations / disks / snapshots / images and networks claims
-	// networks / subnetworks / firewalls. gcprest.ParsePath keys dispatch on the
-	// resource-type segment, so first-match-wins routing is unambiguous and
-	// registration order relative to those two is unconstrained. Mutating LB ops
-	// return operation envelopes the SDK polls via the compute handler's
-	// /global/operations route.
+		if d.Operations != nil {
+			hs = append(hs, servicenetworking.NewOperations(d.Operations))
+		}
+	}
+
+	if d.ServiceUsage != nil {
+		hs = append(hs, serviceusage.New(d.ServiceUsage))
+
+		if d.Operations != nil {
+			hs = append(hs, serviceusage.NewOperations(d.Operations))
+		}
+	}
+
 	if d.LB != nil {
 		lbH := lbsrv.New(d.LB)
-		lbH.SetOperationRegistry(computeOps)
-		lbH.SetIAMStore(iamStore)
-		lbH.SetNetworking(d.Networking, d.Compute)
+		lbH.SetIAMStore(d.ResourceIAM)
+		lbH.SetNetworking(d.Networking)
 
-		if computeH != nil {
-			computeH.SetIPReserver(lbH)
-		}
-
-		if netH != nil {
-			netH.SetIPReserver(lbH)
-		}
-
-		if d.Storage != nil {
-			// backendBuckets reject a bucketName naming no existing GCS bucket.
-			lbH.SetBucketLister(d.Storage)
-		}
-
-		srv.Register(lbH)
+		hs = append(hs, lbH)
 	}
 
-	// Compute-space catch-all. Registered AFTER the compute, networks and load-
-	// balancing handlers so first-match-wins keeps every implemented /compute/v1
-	// path on its real handler; this only claims the leftovers, answering with a
-	// GCP JSON error envelope instead of the dispatcher's bare-text 501.
 	if d.Compute != nil || d.Networking != nil || d.LB != nil {
-		srv.Register(compute.NewFallback())
+		hs = append(hs, compute.NewFallback())
 	}
 
-	// Access Context Manager owns /v1/accessPolicies[/…] and, at the service
-	// root, /v1/operations/{id}. Cloud Functions gen1 also mints root
-	// /v1/operations/{id} names, so this handler is registered AHEAD of Cloud
-	// Functions and claims a root operation path only when it minted that
-	// operation (its Matches consults HasOperation); every other root operation
-	// falls through to Cloud Functions. Its accessPolicies grammar never
-	// collides with a /v1/projects/ handler.
+	// Access Context Manager owns /v1/accessPolicies[/…] and, at the service root,
+	// /v1/operations/{id}.
 	if d.AccessContextManager != nil {
-		acmH := acmsrv.New(d.AccessContextManager)
-		acmH.SetOperationRegistry(opsReg)
-		srv.Register(acmH)
+		hs = append(hs, acmsrv.New(d.AccessContextManager))
 	}
 
 	// CloudFunctions matches /v1/projects/{p}/locations/{l}/functions paths
 	// before Firestore so the locations+functions guard wins over Firestore's
 	// /v1/projects/ prefix match.
-	var cfHandler *cloudfunctions.Handler
-
 	if d.CloudFunctions != nil {
 		var cfOpts []cloudfunctions.Option
 		if d.Storage != nil {
@@ -596,364 +614,251 @@ func New(d Drivers) *server.Server {
 			cfOpts = append(cfOpts, cloudfunctions.WithObjectStore(d.Storage))
 		}
 
-		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
-		cfHandler.SetOperationRegistry(opsReg)
-		cfHandler.SetIAMStore(iamStore)
-		srv.Register(cfHandler)
+		cfHandler := cloudfunctions.New(d.CloudFunctions, cfOpts...)
+		cfHandler.SetIAMStore(d.ResourceIAM)
+
+		hs = append(hs, cfHandler)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudfunctions.NewOperations(d.Operations))
+		}
 	}
 
-	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|operations}[/…].
-	// Its locations+jobs guard keeps it disjoint from Cloud Logging's
-	// /v2/projects/{p}/logs paths, so registration order between the two is
-	// unconstrained; registered here alongside the other /v2 handlers.
+	// Cloud Run matches /v2/projects/{p}/locations/{l}/{jobs|services}[/…], and
+	// its operations handler the operations Cloud Functions did not claim above.
 	if d.CloudRun != nil {
 		crH := cloudrunsrv.New(d.CloudRun)
-		crH.SetOperationRegistry(opsReg)
-		crH.SetIAMStore(iamStore)
-		srv.Register(crH)
+		crH.SetIAMStore(d.ResourceIAM)
+
+		if ms := d.Metastore; ms != nil {
+			crH.SetServiceIAMRival(ms.OwnsService)
+		}
+
+		hs = append(hs, crH)
+
+		if d.Operations != nil {
+			hs = append(hs, cloudrunsrv.NewOperations(d.Operations))
+		}
 	}
 
-	// PubSub matches /v1/projects/{p}/{topics|subscriptions}/...; register
-	// before Firestore so its more-specific resource-type guard wins over
-	// Firestore's permissive /v1/projects/ prefix.
 	var pubsubHandler *pubsub.Handler
 
 	if d.PubSub != nil {
 		pubsubHandler = pubsub.New(d.PubSub, d.ProjectID)
-		// PubSub -> Cloud Functions: a publish invokes every function whose
-		// eventTrigger targets the topic (gen1 resource / gen2 pubsubTopic),
-		// mirroring the AWS S3/DynamoDB -> Lambda event-delivery wiring. Push
-		// subscription HTTP delivery is self-contained in the PubSub handler.
-		if cfHandler != nil {
-			pubsubHandler.SetFunctionInvoker(cfHandler)
-		}
 
-		// Monitoring -> PubSub: an alert-policy breach publishes the incident to
-		// each pubsub notification channel's topic. Topic fanout is wire-only, so
-		// the publisher is wired here (not providers/gcp/gcp.go) as an adapter over
-		// the PubSub handler, the same layer #803 wired the function-invoker at.
-		if setter, ok := d.Monitoring.(interface {
-			SetPubSubPublisher(gcpmon.PubSubPublisher)
-		}); ok {
-			setter.SetPubSubPublisher(monitoringPubSubAdapter{h: pubsubHandler})
-		}
-
-		srv.Register(pubsubHandler)
+		hs = append(hs, pubsubHandler)
 	}
 
-	// Cloud SQL matches /v1/projects/{p}/{instances|operations}/...; same
-	// /v1/projects/ space as Firestore, so register first.
 	if d.Bigtable != nil {
-		srv.Register(bigtableserver.New(d.Bigtable))
+		hs = append(hs, bigtableserver.New(d.Bigtable), bigtablegrpc.NewHandler())
 	}
 
-	// BigQuery matches /bigquery/v2/projects/{p}/datasets[...], its own
-	// /bigquery/v2/ URL space, disjoint from the /v1/projects/ family,
-	// /compute/v1/, and /dns/v1/, so registration order relative to every other
-	// handler is unconstrained.
 	if d.BigQuery != nil {
 		bqH := bigqueryserver.New(d.BigQuery)
-		bqH.SetIAMStore(iamStore)
-		srv.Register(bqH)
+		bqH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, bqH)
 	}
 
-	// Spanner shares the /v1/projects/{p}/instances URL space with Cloud SQL, so
-	// it must register BEFORE Cloud SQL: its Matches claims only genuinely-Spanner
-	// traffic (create-by-body, item/sub-resource-by-instance-ownership, and the
-	// instance list), letting every other /v1/projects/{p}/instances request fall
-	// through to Cloud SQL below.
 	if d.Spanner != nil {
 		spannerH := spannersrv.New(d.Spanner)
-		spannerH.SetIAMStore(iamStore)
+		spannerH.SetIAMStore(d.ResourceIAM)
 		if d.CloudSQL != nil {
 			spannerH.SetSharedPath()
 		}
 
-		srv.Register(spannerH)
+		hs = append(hs, spannerH)
+	}
+
+	// The polls of Cloud Asset exports, /v1/{scope}/operations/cloudemu-export-{id}.
+	// Cloud SQL below serves every other operation of a project.
+	if d.CloudAsset != nil && d.Operations != nil {
+		hs = append(hs, cloudasset.NewOperations(d.Operations))
 	}
 
 	if d.CloudSQL != nil {
-		srv.Register(cloudsql.New(d.CloudSQL))
+		hs = append(hs, cloudsql.New(d.CloudSQL))
+
+		if d.Operations != nil {
+			hs = append(hs, cloudsql.NewOperations(d.Operations))
+		}
 	}
 
-	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]. Its
-	// Matches narrows on the "regions" keyword and the clusters/operations
-	// resource segment, so it is disjoint from every other /v1/projects/ handler
-	// and must simply register before Firestore's permissive /v1/projects/ prefix.
-	// It serves its own region-scoped operation polls (the shared LRO poller owns
-	// only the /locations/ space), and Compute's regional paths are under the
-	// separate /compute/v1/ prefix, so the two never collide.
+	// Dataproc matches /v1/projects/{p}/regions/{r}/{clusters|operations}[/…].
 	if d.Dataproc != nil {
-		srv.Register(dataprocsrv.New(d.Dataproc))
+		hs = append(hs, dataprocsrv.New(d.Dataproc))
 	}
 
-	// Composer matches /v1/projects/{p}/locations/{l}/environments[/…]. Its
-	// environments resource-type guard is disjoint from every other /v1/projects/
-	// handler (Memorystore/Filestore's instances, GKE's clusters, Cloud
-	// Functions' functions, Eventarc's triggers, …), so registration order among
-	// them is unconstrained; registered before Firestore's permissive prefix.
-	// Its location-scoped operation polls are owned by the shared LRO poller
-	// (registered above), which the handler's Matches yields to.
+	// Composer matches /v1/projects/{p}/locations/{l}/environments[/…].
 	if d.Composer != nil {
 		composerH := composersrv.New(d.Composer)
-		composerH.SetOperationRegistry(opsReg)
-		srv.Register(composerH)
+		renderers[composerdriver.OperationService] = composerH
+		hs = append(hs, composerH)
 	}
 
 	// Cloud Deploy matches /v1/projects/{p}/locations/{l}/{deliveryPipelines|
-	// targets}[/…]. Its resource-segment guard is disjoint from every other
-	// /v1/projects/ handler (Composer's environments, Memorystore/Filestore's
-	// instances, GKE's clusters, Scheduler's jobs, …), so registration order among
-	// them is unconstrained; registered before Firestore's permissive prefix. Its
-	// location-scoped operation polls are owned by the shared LRO poller, which the
-	// handler's Matches yields to.
+	// targets}[/…].
 	if d.CloudDeploy != nil {
 		clouddeployH := clouddeploysrv.New(d.CloudDeploy)
-		clouddeployH.SetOperationRegistry(opsReg)
-		srv.Register(clouddeployH)
+		renderers[clouddeploydriver.OperationService] = clouddeployH
+		hs = append(hs, clouddeployH)
 	}
 
 	// Datastream matches /v1/projects/{p}/locations/{l}/{connectionProfiles|
-	// streams}[/…]. Its resource-segment guard is disjoint from every other
-	// /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines/
-	// targets, Scheduler's jobs, …), so registration order among them is
-	// unconstrained; registered before Firestore's permissive prefix. Its
-	// location-scoped operation polls are owned by the shared LRO poller, which the
-	// handler's Matches yields to.
+	// streams}[/…].
 	if d.Datastream != nil {
 		datastreamH := datastreamsrv.New(d.Datastream)
-		datastreamH.SetOperationRegistry(opsReg)
-		srv.Register(datastreamH)
+		renderers[datastreamdriver.OperationService] = datastreamH
+		hs = append(hs, datastreamH)
 	}
 
 	// CertificateManager matches /v1/projects/{p}/locations/{l}/{certificates|
-	// certificateMaps|dnsAuthorizations}[/…]. Its resource-segment guard is
-	// disjoint from every other /v1/projects/ handler (Composer's environments,
-	// Cloud Deploy's pipelines/targets, Datastream's connectionProfiles/streams,
-	// …), so registration order among them is unconstrained; registered before
-	// Firestore's permissive prefix. Its location-scoped operation polls are owned
-	// by the shared LRO poller, which the handler's Matches yields to.
+	// certificateMaps|dnsAuthorizations}[/…].
 	if d.CertificateManager != nil {
 		certmanagerH := certmanagersrv.New(d.CertificateManager)
-		certmanagerH.SetOperationRegistry(opsReg)
-		srv.Register(certmanagerH)
+		renderers[certmanagerdriver.OperationService] = certmanagerH
+		hs = append(hs, certmanagerH)
 	}
 
-	// PrivateCA matches /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
+	// PrivateCA matches
+	// /v1/projects/{p}/locations/{l}/{caPools|certificateTemplates|
 	// operations}[/…], including the certificateAuthorities and certificates
-	// collections nested under a caPool. Its resource-segment guard is disjoint from
-	// every other /v1/projects/ handler, notably certificatemanager, whose
-	// certificates live at the location level, not nested under a caPool, so
-	// registration order among them is unconstrained; registered before Firestore's
-	// permissive prefix. Its location-scoped operation polls are owned by the shared
-	// LRO poller, which the handler's Matches yields to.
+	// collections nested under a caPool.
 	if d.PrivateCA != nil {
 		privatecaH := privatecasrv.New(d.PrivateCA)
-		privatecaH.SetOperationRegistry(opsReg)
-		privatecaH.SetIAMStore(iamStore)
-		srv.Register(privatecaH)
+		renderers[privatecadriver.OperationService] = privatecaH
+		privatecaH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, privatecaH)
 	}
 
 	// GKEBackup matches /v1/projects/{p}/locations/{l}/{backupPlans|restorePlans}
-	// [/…]. Its resource-segment guard is disjoint from every other /v1/projects/
-	// handler (Composer's environments, Cloud Deploy's pipelines/targets,
-	// Certificate Manager's certificates, Datastream's streams, …), so
-	// registration order among them is unconstrained; registered before
-	// Firestore's permissive prefix. Its location-scoped operation polls are owned
-	// by the shared LRO poller, which the handler's Matches yields to.
+	// [/…].
 	if d.GKEBackup != nil {
 		gkebackupH := gkebackupsrv.New(d.GKEBackup)
-		gkebackupH.SetOperationRegistry(opsReg)
+		renderers[gkebackupdriver.OperationService] = gkebackupH
 
 		if d.BackupDR != nil {
 			gkebackupH.SetSharedPath()
 		}
-		srv.Register(gkebackupH)
+
+		hs = append(hs, gkebackupH)
 	}
 
 	// GKEHub matches /v1/projects/{p}/locations/{l}/{memberships|features|fleets}
-	// [/…]. Its resource-segment guard is disjoint from every other /v1/projects/
-	// handler, so registration order among them is unconstrained; registered
-	// before Firestore's permissive prefix. Its location-scoped operation polls
-	// are owned by the shared LRO poller, which the handler's Matches yields to.
+	// [/…].
 	if d.GKEHub != nil {
 		gkehubH := gkehubsrv.New(d.GKEHub)
-		gkehubH.SetOperationRegistry(opsReg)
-		srv.Register(gkehubH)
+		renderers[gkehubdriver.OperationService] = gkehubH
+		hs = append(hs, gkehubH)
 	}
 
 	// Dataplex matches /v1/projects/{p}/locations/{l}/lakes[/{lake}/zones[/{zone}/
-	// assets[/…]]]. Its lakes resource-segment guard is disjoint from every other
-	// /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines,
-	// Datastream's streams, Certificate Manager's certificates, Metastore's
-	// services, …), so registration order among them is unconstrained; registered
-	// before Firestore's permissive prefix. Its location-scoped operation polls are
-	// owned by the shared LRO poller, which the handler's Matches yields to.
+	// assets[/…]]].
 	if d.Dataplex != nil {
 		dataplexH := dataplexsrv.New(d.Dataplex)
-		dataplexH.SetOperationRegistry(opsReg)
-		srv.Register(dataplexH)
+		renderers[dataplexdriver.OperationService] = dataplexH
+		hs = append(hs, dataplexH)
 	}
 
-	// Metastore matches /v1/projects/{p}/locations/{l}/services[/…]. Its services
-	// resource-segment guard is disjoint from every other /v1/projects/ handler
-	// (Composer's environments, Cloud Deploy's pipelines/targets, Datastream's
-	// connectionProfiles/streams, Certificate Manager's certificates, VPC Access's
-	// connectors, …), so registration order among them is unconstrained; registered
-	// before Firestore's permissive prefix. Its location-scoped operation polls are
-	// owned by the shared LRO poller, which the handler's Matches yields to.
+	// Metastore matches /v1/projects/{p}/locations/{l}/services[/…].
 	if d.Metastore != nil {
 		metastoreH := metastoresrv.New(d.Metastore)
-		metastoreH.SetOperationRegistry(opsReg)
-		srv.Register(metastoreH)
+		renderers[metastoredriver.OperationService] = metastoreH
+		hs = append(hs, metastoreH)
 	}
 
-	// VPCAccess matches /v1/projects/{p}/locations/{l}/connectors[/…]. Its
-	// connectors resource-segment guard is disjoint from every other
-	// /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines/
-	// targets, Datastream's connectionProfiles/streams, Certificate Manager's
-	// certificates, …), so registration order among them is unconstrained;
-	// registered before Firestore's permissive prefix. Its location-scoped
-	// operation polls are owned by the shared LRO poller, which the handler's
-	// Matches yields to.
+	// VPCAccess matches /v1/projects/{p}/locations/{l}/connectors[/…].
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
-		vpcaccessH.SetOperationRegistry(opsReg)
-		srv.Register(vpcaccessH)
+		renderers[vpcaccessdriver.OperationService] = vpcaccessH
+
+		if d.Networking != nil {
+			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
+		}
+
+		hs = append(hs, vpcaccessH)
 	}
 
-	// CloudIDS matches /v1/projects/{p}/locations/{l}/endpoints[/…]. Its endpoints
-	// resource-segment guard is disjoint from every other /v1/projects/ handler
-	// (Composer's environments, Cloud Deploy's pipelines/targets, Datastream's
-	// connectionProfiles/streams, Certificate Manager's certificates, VPC Access's
-	// connectors, …), so registration order among them is unconstrained; registered
-	// before Firestore's permissive prefix. Its location-scoped operation polls are
-	// owned by the shared LRO poller, which the handler's Matches yields to.
+	// CloudIDS matches /v1/projects/{p}/locations/{l}/endpoints[/…].
 	if d.CloudIDS != nil {
 		cloudidsH := cloudidssrv.New(d.CloudIDS)
-		cloudidsH.SetOperationRegistry(opsReg)
+		renderers[cloudidsdriver.OperationService] = cloudidsH
 
 		if d.VertexAI != nil {
 			cloudidsH.SetSharedPath()
 		}
-		srv.Register(cloudidsH)
+
+		hs = append(hs, cloudidsH)
 	}
 
-	// BackupDR matches /v1/projects/{p}/locations/{l}/backupVaults[/…]. Its
-	// backupVaults resource-segment guard is disjoint from every other
-	// /v1/projects/ handler, so registration order among them is unconstrained;
-	// registered after the shared LRO poller (which owns its operation polls, and
-	// which the handler's Matches yields to) and before Firestore's permissive
-	// prefix.
+	// BackupDR matches /v1/projects/{p}/locations/{l}/backupVaults[/…].
 	if d.BackupDR != nil {
 		backupdrH := backupdrsrv.New(d.BackupDR)
-		backupdrH.SetOperationRegistry(opsReg)
-		srv.Register(backupdrH)
+		renderers[backupdrdriver.OperationService] = backupdrH
+		hs = append(hs, backupdrH)
 	}
 
 	// Data Fusion (datafusion.googleapis.com) shares the EXACT same instances path
-	// grammar as Secure Source Manager (below), Memorystore, and Filestore. It
-	// registers BEFORE all of them so its narrow Matches wins: it claims only
-	// genuinely-Data-Fusion traffic: a create body carrying a `type`
-	// (BASIC/ENTERPRISE/DEVELOPER, which the sibling instance bodies lack), the
-	// Data-Fusion-only :restart verb, or an item/list it owns, letting Secure
-	// Source Manager / Redis / Filestore requests fall through. Its location-
-	// scoped operation polls are owned by the shared LRO poller, which the
-	// handler's Matches yields to.
+	// grammar as Secure Source Manager (below), Memorystore, and Filestore.
 	if d.DataFusion != nil {
 		datafusionH := datafusionsrv.New(d.DataFusion)
-		datafusionH.SetOperationRegistry(opsReg)
-		srv.Register(datafusionH)
+		renderers[datafusiondriver.OperationService] = datafusionH
+		hs = append(hs, datafusionH)
 	}
 
 	// SecureSourceManager matches /v1/projects/{p}/locations/{l}/{instances|
-	// repositories}[/…]. Both collections collide on the identical path with
-	// greedy fall-through services registered AFTER it (instances with Filestore/
-	// Memorystore, repositories with Artifact Registry), so its Matches claims
-	// each only for genuinely-Secure-Source-Manager traffic: a create body with
-	// no Filestore/Redis signal / carrying the required repository `instance`
-	// reference, and item/list only for resources it owns, letting the sibling
-	// services' requests fall through. This is the same content/ownership pattern
-	// Filestore uses; being registered first is therefore safe. Its
-	// location-scoped operation polls are owned by the shared LRO poller, which
-	// the handler's Matches yields to.
+	// repositories}[/…].
 	if d.SecureSourceManager != nil {
 		ssmH := securesourcemanagersrv.New(d.SecureSourceManager)
-		ssmH.SetOperationRegistry(opsReg)
-		ssmH.SetIAMStore(iamStore)
-		srv.Register(ssmH)
+		renderers[securesourcemanagerdriver.OperationService] = ssmH
+		ssmH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, ssmH)
 	}
 
 	// NetworkConnectivity matches /v1/projects/{p}/locations/{l}/{hubs|spokes}
-	// [/…] (hubs global, spokes regional). Its resource-segment guard is disjoint
-	// from every other /v1/projects/ handler (Composer's environments, Cloud
-	// Deploy's pipelines/targets, Datastream's connectionProfiles/streams, …), so
-	// registration order among them is unconstrained; registered before
-	// Firestore's permissive prefix. Its location-scoped operation polls are owned
-	// by the shared LRO poller, which the handler's Matches yields to.
+	// [/…] (hubs global, spokes regional).
 	if d.NetworkConnectivity != nil {
 		nccH := networkconnectivitysrv.New(d.NetworkConnectivity)
-		nccH.SetOperationRegistry(opsReg)
-		srv.Register(nccH)
+		renderers[nccdriver.OperationService] = nccH
+		hs = append(hs, nccH)
 	}
 
-	// Workflows matches /v1/projects/{p}/locations/{l}/workflows[/…]. Its
-	// workflows resource-segment guard is disjoint from every other /v1/projects/
-	// handler (Composer's environments, Cloud Deploy's pipelines/targets,
-	// Scheduler's jobs, …), so registration order among them is unconstrained;
-	// registered before Firestore's permissive prefix. Its location-scoped
-	// operation polls are owned by the shared LRO poller, which the handler's
-	// Matches yields to.
+	// Workflows matches /v1/projects/{p}/locations/{l}/workflows[/…].
 	if d.Workflows != nil {
 		workflowsH := workflowssrv.New(d.Workflows)
-		workflowsH.SetOperationRegistry(opsReg)
-		srv.Register(workflowsH)
+		renderers[workflowsdriver.OperationService] = workflowsH
+		hs = append(hs, workflowsH)
 	}
 
-	// ServiceDirectory matches /v1/projects/{p}/locations/{l}/namespaces[/…]. Its
-	// namespaces resource-segment guard is disjoint from every other
-	// /v1/projects/ handler, so registration order among them is unconstrained;
-	// registered before Firestore's permissive prefix. CRUD is synchronous REST:
-	// no operation registry is wired.
+	// ServiceDirectory matches /v1/projects/{p}/locations/{l}/namespaces[/…]. CRUD
+	// is synchronous REST: no operation registry is wired.
 	if d.ServiceDirectory != nil {
-		srv.Register(servicedirectorysrv.New(d.ServiceDirectory))
+		hs = append(hs, servicedirectorysrv.New(d.ServiceDirectory))
 	}
 
-	// DataCatalog matches /v1/projects/{p}/locations/{l}/{entryGroups|tagTemplates}
-	// [/…]. Its entryGroups/tagTemplates resource-segment guard is disjoint from
-	// every other /v1/projects/ handler, so registration order among them is
-	// unconstrained; registered before Firestore's permissive prefix. CRUD is
+	// DataCatalog matches
+	// /v1/projects/{p}/locations/{l}/{entryGroups|tagTemplates}[/…]. CRUD is
 	// synchronous REST: no operation registry is wired.
 	if d.DataCatalog != nil {
-		srv.Register(datacatalogsrv.New(d.DataCatalog))
+		hs = append(hs, datacatalogsrv.New(d.DataCatalog))
 	}
 
-	// Dataform matches /v1beta1/projects/{p}/locations/{l}/repositories[/…]. Its
-	// repositories resource-segment guard is disjoint from every other
-	// /v1beta1/projects/ handler, so registration order among them is
-	// unconstrained; registered before Firestore's permissive prefix. CRUD is
-	// synchronous REST: no operation registry is wired.
+	// Dataform matches /v1beta1/projects/{p}/locations/{l}/repositories[/…]. CRUD
+	// is synchronous REST: no operation registry is wired.
 	if d.Dataform != nil {
 		dataformH := dataformsrv.New(d.Dataform)
 		if d.ArtifactRegistry != nil {
 			dataformH.SetSharedPath()
 		}
 
-		srv.Register(dataformH)
+		hs = append(hs, dataformH)
 	}
 
 	// API Gateway matches /{v1beta,v1}/projects/{p}/locations/{l}/{apis|gateways}
-	// [/…]. Its apis/gateways resource-segment guard is disjoint from every other
-	// /v1/projects/ handler, so registration order among them is unconstrained;
-	// registered before Firestore's permissive prefix. It serves its own /v1beta/
-	// operation polls (the shared LRO poller, registered above, owns only the /v1/
-	// operations space, which the handler yields to it); the handler still
-	// registers created operations into the shared poller so a /v1/ SDK poll
-	// resolves their typed response.
+	// [/…].
 	if d.APIGateway != nil {
 		apigatewayH := apigatewaysrv.New(d.APIGateway)
-		apigatewayH.SetOperationRegistry(opsReg)
-		srv.Register(apigatewayH)
+		renderers[agdriver.OperationService] = apigatewayH
+		hs = append(hs, apigatewayH)
 	}
 
 	// AlloyDB matches /v1/projects/{p}/locations/{l}/{clusters|backups|
@@ -963,68 +868,45 @@ func New(d Drivers) *server.Server {
 	// owns (see alloydb/shared.go and gke/shared.go).
 	if d.AlloyDB != nil {
 		alloyH := alloydbsrv.New(d.AlloyDB)
-		alloyH.SetOperationRegistry(opsReg)
 
 		if d.GKE != nil {
-			alloyH.SetSharedPath(gkeNamer{m: d.GKE})
+			alloyH.SetSharedPath(d.GKE)
 		}
 
-		srv.Register(alloyH)
+		hs = append(hs, alloyH)
 	}
-
-	// GKE is registered ahead of the LRO poller above (see the top of New) so
-	// its richer operation shape wins for its own operations.
 
 	// Vertex AI matches /v1/projects/{p}/locations/{l}/{models|endpoints|datasets|
 	// customJobs|batchPredictionJobs}/... and /v1/publishers/...:generateContent.
-	// Disjoint from GKE/functions/instances; registered before Firestore's
-	// permissive /v1/projects/ prefix.
 	if d.VertexAI != nil {
-		srv.Register(vertexaisrv.New(d.VertexAI))
+		hs = append(hs, vertexaisrv.New(d.VertexAI))
 	}
 
 	// Cloud Asset Inventory matches /v1/{scope}:method and /v1/{parent}/
-	// {assets,feeds} paths. Register before Firestore: Firestore's Matches
-	// is /v1/projects/ broadly, which would otherwise swallow the colon-
-	// suffix custom methods that share the same prefix.
-	if d.ResourceDiscovery != nil {
-		srv.Register(cloudasset.New(d.ResourceDiscovery, d.ProjectID))
+	// {assets,feeds} paths.
+	if d.ResourceDiscovery != nil && d.CloudAsset != nil {
+		hs = append(hs, cloudasset.New(d.ResourceDiscovery, d.CloudAsset, d.ProjectID, d.Clock))
 	}
 
-	// IAM matches /v1/projects/{p}/{serviceAccounts|roles}[/…]; its
-	// resource-type guard is disjoint from Firestore (which serves
-	// /v1/projects/{p}/databases/…) and from CloudFunctions / PubSub /
-	// CloudSQL / GKE / CloudAsset, so registration order is unconstrained
-	// among the /v1/projects/ family. Registered before Firestore for
-	// consistency with the pattern above.
-	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM))
+	if iamH != nil {
+		hs = append(hs, iamH)
 	}
 
-	// Artifact Registry matches /v1/projects/{p}/locations/{l}/repositories[/…],
-	// disjoint from IAM (serviceAccounts|roles) and Cloud Asset. Registered
-	// among the /v1/projects/ family, before Firestore's catch-all.
 	if d.ArtifactRegistry != nil {
 		arH := artifactregistry.New(d.ArtifactRegistry)
-		arH.SetOperationRegistry(opsReg)
-		arH.SetIAMStore(iamStore)
-		srv.Register(arH)
+		arH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, arH)
 	}
 
-	// Secret Manager matches /v1/projects/{p}/secrets[/…], disjoint from IAM
-	// (serviceAccounts|roles), Artifact Registry (locations/…), and the rest
-	// of the /v1/projects/ family. Registered before Firestore's catch-all.
 	if d.SecretManager != nil {
-		srv.Register(secretmanagersrv.New(d.SecretManager))
+		hs = append(hs, secretmanagersrv.New(d.SecretManager))
 	}
 
-	// Eventarc matches /v1/projects/{p}/locations/{l}/triggers[/…], a
-	// resource-type guard disjoint from IAM, Artifact Registry, Secret Manager,
-	// GKE, and the rest of the /v1/projects/ family. Registered before
-	// Firestore's catch-all.
+	// Eventarc matches /v1/projects/{p}/locations/{l}/{triggers|channels|
+	// messageBuses|…}, collections no other /v1/projects/ handler serves.
 	if d.Eventarc != nil {
-		eaH := eventarc.New(d.Eventarc)
-		eaH.SetOperationRegistry(opsReg)
+		eaH := eventarc.New(d.Eventarc, d.Clock)
+		eaH.SetIAMStore(d.ResourceIAM)
 
 		// Destination validation: a trigger create/patch is rejected when it
 		// names a Cloud Function / Cloud Run service that doesn't exist,
@@ -1039,192 +921,102 @@ func New(d Drivers) *server.Server {
 			eaH.SetCloudRunResolver(d.CloudRun)
 		}
 
-		srv.Register(eaH)
+		if d.Workflows != nil {
+			eaH.SetWorkflowResolver(d.Workflows)
+		}
+
+		// Pub/Sub carries trigger events: triggers get real topics and
+		// subscriptions.
+		if pubsubHandler != nil {
+			eaH.SetTransport(pubsubHandler)
+		}
+
+		hs = append(hs, eaH)
 	}
 
-	// Cloud DNS matches /dns/v1/projects/{p}/managedZones[...], a distinct
-	// URL space from the /v1/projects/ family, so registration order is
-	// unconstrained relative to Firestore and the rest. Registered before the
-	// GCS fallback for consistency with the other handlers.
 	if d.CloudDNS != nil {
 		dnsH := clouddns.New(d.CloudDNS)
-		dnsH.SetIAMStore(iamStore)
-		srv.Register(dnsH)
+		dnsH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, dnsH)
 	}
 
-	// Cloud Logging matches /v2/entries:{write,list} and /v2/projects/{p}/logs,
-	// the logging.googleapis.com v2 URL space, disjoint from the /v1/projects/
-	// family, /compute/v1/, and /dns/v1/, so registration order relative to them
-	// is unconstrained. Registered before the GCS fallback for consistency.
 	if d.CloudLogging != nil {
-		srv.Register(cloudloggingsrv.New(d.CloudLogging))
+		hs = append(hs, cloudloggingsrv.New(d.CloudLogging))
 	}
 
 	// Filestore (file.googleapis.com) shares the exact same path grammar as
-	// Memorystore (/v1/projects/{p}/locations/{l}/instances[/{i}]) on a
-	// different real host, and a custom-endpoint client sends the emulator's own
-	// Host, so the two cannot be told apart by URL or Host. Filestore registers
-	// BEFORE Memorystore and its Matches claims only genuinely-Filestore traffic
-	// (a create body carrying fileShares/networks, or an item/list this store
-	// owns), letting every Memorystore request fall through, the Spanner/Cloud
-	// SQL content+ownership pattern. It has no portable driver (the emulator
-	// models no NFS data plane); like Cloud KMS the handler owns its own store,
-	// so it is always registered. d.Clock (may be nil) makes createTime
-	// deterministic under a FakeClock. Registered before Firestore's permissive
-	// /v1/projects/ prefix.
-	filestoreH := filestoresrv.New(d.Clock)
-	filestoreH.SetOperationRegistry(opsReg)
+	// Memorystore (/v1/projects/{p}/locations/{l}/instances[/{i}]) on a different
+	// real host, and a custom-endpoint client sends the emulator's own Host, so
+	// the two cannot be told apart by URL or Host. The instances live in the
+	// provider (d.Filestore).
+	if d.Filestore != nil {
+		filestoreH := filestoresrv.New(d.Filestore)
 
-	if d.Memorystore != nil {
-		filestoreH.SetSharedPath()
+		if d.Memorystore != nil {
+			filestoreH.SetSharedPath()
+		}
+
+		hs = append(hs, filestoreH)
 	}
-	srv.Register(filestoreH)
 
-	// Memorystore matches /v1/projects/{p}/locations/{l}/{instances|operations},
-	// its resource-type guard is disjoint from GKE (clusters), Cloud Functions
-	// (functions), Vertex AI, and the rest of the /v1/projects/ family, so
-	// registration order among them is unconstrained. Registered before
-	// Firestore's permissive /v1/projects/ prefix so its paths aren't swallowed.
-	// Filestore (above) shares this exact instances path and is registered ahead
-	// of it; its selective Matches lets Memorystore traffic fall through here.
 	if d.Memorystore != nil {
 		msH := memorystoresrv.New(d.Memorystore)
 		msH.SetSharedPath()
-		msH.SetOperationRegistry(opsReg)
-		srv.Register(msH)
+		hs = append(hs, msH)
 	}
 
-	// Cloud Scheduler matches /v1/projects/{p}/locations/{l}/jobs[/…]; its jobs
-	// resource-type guard is disjoint from Memorystore (instances|operations),
-	// Eventarc (triggers), GKE (clusters), and the rest of the /v1/projects/
-	// family; Cloud Run's jobs are under the /v2/ prefix. All eight methods are
-	// synchronous (no LRO). Registered before Firestore's permissive prefix.
+	// All eight methods are synchronous (no LRO).
 	if d.Scheduler != nil {
-		srv.Register(schedulersrv.New(d.Scheduler))
+		hs = append(hs, schedulersrv.New(d.Scheduler))
 	}
 
-	// Cloud Tasks matches /v2/projects/{p}/locations/{l}/queues[/…]; its queues
-	// resource-type guard on the /v2/ prefix keeps it disjoint from Cloud Run
-	// (jobs|services, also /v2/) and from the entire /v1/projects/ family
-	// (including Firestore's permissive prefix), so registration order is
-	// unconstrained. All eleven methods are synchronous (no LRO).
+	// All eleven methods are synchronous (no LRO).
 	if d.CloudTasks != nil {
-		srv.Register(cloudtaskssrv.New(d.CloudTasks))
+		hs = append(hs, cloudtaskssrv.New(d.CloudTasks))
 	}
 
-	// Binary Authorization matches /v1/projects/{p}/policy and
-	// /v1/projects/{p}/attestors[/…]; its policy|attestors resource-type guard
-	// keeps it disjoint from every other /v1/projects/ handler, and it never
-	// claims operations. All ten methods are synchronous (no LRO). Registered
-	// before Firestore's permissive /v1/projects/ prefix.
+	// All ten methods are synchronous (no LRO).
 	if d.BinaryAuthorization != nil {
-		srv.Register(binauthzsrv.New(d.BinaryAuthorization))
+		hs = append(hs, binauthzsrv.New(d.BinaryAuthorization))
 	}
 
-	// FCM matches /v1/projects/{p}/messages:send, disjoint from every other
-	// /v1/projects/ handler (none use the messages:send suffix). Registered
-	// before Firestore's permissive /v1/projects/ prefix match.
 	if d.FCM != nil {
-		srv.Register(fcmsrv.New(d.FCM))
+		hs = append(hs, fcmsrv.New(d.FCM))
 	}
 
 	// Cloud Billing (cloudbilling.googleapis.com) + Budget API
-	// (billingbudgets.googleapis.com) share the /v1/billingAccounts URL space and
-	// have no driver. The control plane is a self-contained store seeded with a
-	// default account and catalog, so the handler is always registered (like
-	// servicenetworking). Its /v1/projects/{p}/billingInfo route overlaps the
-	// /v1/projects/ family, so it registers before Firestore; the billingInfo-
-	// suffix guard keeps it disjoint from Firestore's /v1/projects/{p}/databases.
-	billingH := cloudbilling.New()
-	billingH.SetIAMStore(iamStore)
-	srv.Register(billingH)
-
-	// Project-level IAM policy (cloudresourcemanager.googleapis.com):
-	// POST /v1/projects/{p}:{get,set}IamPolicy / :testIamPermissions. This is
-	// the surface google_project_iam_member/_binding/_policy/_audit_config drive
-	// via etag read-modify-write. It has no driver (the project policy is a
-	// wire-only store) so it is always registered, like cloudbilling above; the
-	// colon-verb single-segment guard keeps it disjoint from every other
-	// /v1/projects/ handler, but it must precede Firestore's permissive prefix.
-	// Cloud KMS (cloudkms.googleapis.com) matches /v1/projects/{p}/locations/{l}/
-	// keyRings[/…]. Its keyRings resource-type guard is disjoint from every other
-	// /v1/projects/ handler (Memorystore's instances, GKE's clusters, Cloud
-	// Functions' functions, Eventarc's triggers, Scheduler's jobs, Vertex AI,
-	// Artifact Registry's repositories), so registration order among them is
-	// unconstrained. It has no portable driver. The control-plane state is a
-	// self-contained store (like Cloud Billing and project IAM above) so the
-	// handler is always registered; it must precede Firestore's permissive
-	// /v1/projects/ prefix. d.Clock (may be nil) makes create/destroy timestamps
-	// deterministic under a FakeClock.
-	kmsMock := d.KMS
-	if kmsMock == nil {
-		kmsMock = kmsprov.New(&config.Options{Clock: d.Clock})
+	// (billingbudgets.googleapis.com) share the /v1/billingAccounts URL space;
+	// accounts, links and budgets live in the provider (d.CloudBilling), seeded
+	// with a default account.
+	if d.CloudBilling != nil {
+		billingH := cloudbilling.New(d.CloudBilling)
+		billingH.SetIAMStore(d.ResourceIAM)
+		hs = append(hs, billingH)
 	}
 
-	srv.Register(kmssrv.New(kmsMock, iamStore))
+	// Cloud KMS (cloudkms.googleapis.com) matches
+	// /v1/projects/{p}/locations/{l}/keyRings[/…].
+	if d.KMS != nil {
+		hs = append(hs, kmssrv.New(d.KMS, d.ResourceIAM))
+	}
 
 	if d.Firestore != nil {
-		// The Firestore Admin API (projects.databases[.collectionGroups.indexes])
-		// registers BEFORE the document data-plane handler: the data-plane's
-		// Matches greedily claims every /v1/projects/ path, while the admin
-		// handler's Matches claims only the databases/indexes/operations shapes
-		// and defers .../documents to the data plane. First-match-wins keeps the
-		// two disjoint on one server (google_firestore_database provisions via the
-		// admin handler; app document reads/writes hit the data plane).
-		srv.Register(firestore.NewAdmin())
-		srv.Register(firestore.New(d.Firestore))
+		if d.Operations != nil {
+			hs = append(hs, firestore.NewOperations(d.Operations))
+		}
+
+		data := firestore.New(d.Firestore)
+		hs = append(hs, firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
+		hs = append(hs, data)
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring, d.ProjectID))
-	}
-
-	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
-	// other GCP path. Registered before the GCS fallback.
-	if d.K8sAPI != nil {
-		srv.Register(d.K8sAPI)
+		hs = append(hs, monitoring.New(d.Monitoring))
 	}
 
 	if d.Storage != nil {
-		gcsHandler := gcs.New(d.Storage)
-		// GCS -> Pub/Sub: an object finalize/delete emits an event to each
-		// matching bucket notificationConfig's topic, completing the
-		// GCS -> Pub/Sub -> Cloud Functions chain.
-		if pubsubHandler != nil {
-			gcsHandler.SetPublisher(pubsubHandler)
-		}
-
-		// GCS -> Cloud Functions: an object finalize/delete also invokes any gen2
-		// function whose storage eventTrigger is bound directly to the bucket,
-		// the Eventarc-backed delivery a real gen2 storage trigger uses, separate
-		// from (and requiring no) notificationConfig/topic.
-		if cfHandler != nil {
-			gcsHandler.SetFunctionInvoker(cfHandler)
-		}
-
-		srv.Register(gcsHandler)
+		hs = append(hs, gcs.New(d.Storage))
 	}
 
-	// When Cloud Logging is present, observe every served request and write a
-	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
-	// trail reflects real API activity. This is the GCP analog of the AWS
-	// CloudTrail observer.
-	installAuditObserver(srv, d.CloudLogging, d.Clock)
-
-	return srv
-}
-
-// installAuditObserver wires the Cloud Audit Log observer when Cloud Logging is
-// present. A nil sink leaves the server's request path unchanged; a nil clock
-// falls back to the real clock.
-func installAuditObserver(srv *server.Server, logs logdriver.Logging, clock config.Clock) {
-	if logs == nil {
-		return
-	}
-
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	srv.SetObserver(func(r *http.Request) { recordAuditLogEvent(logs, r, clock) })
+	return hs, iamH
 }

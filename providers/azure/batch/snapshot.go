@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: both the account and pool stores keyed by
 // their (lowercased) resource ids.
@@ -17,9 +17,12 @@ type snapshotState struct {
 	Pools    json.RawMessage `json:"pools,omitempty"`
 }
 
-// Snapshot captures every batch account and pool. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every batch account and pool. IncludeBodies is unused:
 // these resources hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -33,7 +36,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("batch: snapshot pools: %w", err)
 	}
 
-	data, err := json.Marshal(snapshotState{Accounts: accounts, Pools: pools})
+	data, err := snapshot.Encoded(snapshotState{Accounts: accounts, Pools: pools})
 	if err != nil {
 		return nil, fmt.Errorf("batch: marshal snapshot: %w", err)
 	}
@@ -42,16 +45,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every batch account and pool under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var state snapshotState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if err := json.Unmarshal(seg.State, &state); err != nil {
 		return fmt.Errorf("batch: unmarshal snapshot: %w", err)
 	}
 

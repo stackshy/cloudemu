@@ -262,21 +262,6 @@ func (h *Handler) cancelRotateSecret(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, rotateSecretResponse{ARN: info.ResourceID, Name: info.Name, VersionID: versionID})
 }
 
-func (*Handler) getRandomPassword(w http.ResponseWriter, r *http.Request) {
-	var req getRandomPasswordRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	pw, err := randomPassword(req)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, getRandomPasswordResponse{RandomPassword: pw})
-}
-
 func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 	var req listSecretsRequest
 	if !wire.DecodeJSON(w, r, &req) {
@@ -407,24 +392,15 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real Secrets Manager requires exactly one of SecretString/SecretBinary;
-	// PutSecretValue exists only to add a new version's content.
-	if req.SecretString == "" && len(req.SecretBinary) == 0 {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"InvalidParameterException", "You must provide a value for either SecretString or SecretBinary")
-
-		return
-	}
-
 	name := resolveSecretID(req.SecretID)
 
-	info, err := h.secrets.GetSecret(r.Context(), name)
+	ver, err := h.putSecretVersion(r, name, &req)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	ver, err := h.putSecretVersion(r, name, &req)
+	info, err := h.secrets.GetSecret(r.Context(), name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -480,7 +456,7 @@ func (h *Handler) listSecretVersionIDs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Only the current version carries AWSCURRENT and only the immediately
-	// superseded one carries AWSPREVIOUS; older versions are deprecated (no
+	// superseded one carries AWSPREVIOUS; earlier versions are deprecated (no
 	// staging labels) and are omitted unless IncludeDeprecated is set.
 	stageMap := h.versionStages(r, name)
 

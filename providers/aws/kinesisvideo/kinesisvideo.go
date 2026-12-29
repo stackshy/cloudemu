@@ -32,6 +32,10 @@ const (
 	// defaultMaxResults caps a page when the caller requests none.
 	defaultMaxResults = 100
 
+	// maxTagsPerResource caps the tags of a stream or channel, and the keys of
+	// one untag request.
+	maxTagsPerResource = 50
+
 	// versionBytes is the number of random bytes rendered into a Version token
 	// (16 hex characters), matching real Kinesis Video's opaque version string.
 	versionBytes = 8
@@ -51,13 +55,19 @@ type Mock struct {
 	streams  *memstore.Store[driver.StreamInfo]
 	channels *memstore.Store[driver.ChannelInfo]
 	opts     *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Kinesis Video mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		streams:  memstore.New[driver.StreamInfo](),
-		channels: memstore.New[driver.ChannelInfo](),
+		writes:   writes,
+		streams:  memstore.New[driver.StreamInfo](counted),
+		channels: memstore.New[driver.ChannelInfo](counted),
 		opts:     opts,
 	}
 }

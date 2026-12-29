@@ -2,7 +2,8 @@ package secretmanager
 
 import (
 	"context"
-	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -13,7 +14,6 @@ import (
 var _ driver.GCPSecrets = (*Mock)(nil)
 
 // findVersion returns a pointer to the stored version with the given id.
-// Caller must hold sd.mu.
 func findVersion(sd *secretData, versionID string) (*driver.SecretVersion, bool) {
 	for i := range sd.versions {
 		v := &sd.versions[i]
@@ -30,39 +30,38 @@ func findVersion(sd *secretData, versionID string) (*driver.SecretVersion, bool)
 }
 
 // mutateVersion loads a live secret, locates a version, checks its etag
-// precondition, and applies fn to it, all under the secret's write lock, so
+// precondition, and applies fn to it, all in one store mutation, so
 // the etag comparison and the mutation happen in one atomic step (a separate
 // check-then-write pair would let two concurrent callers starting from the
 // same etag both pass the check before either wrote). It centralizes the
 // not-found/precondition checks shared by enable/disable/destroy.
 func (m *Mock) mutateVersion(ctx context.Context, name, versionID, etag string,
-	fn func(v *driver.SecretVersion) error,
+	fn func(sd *secretData, v *driver.SecretVersion) error,
 ) (*driver.SecretVersion, error) {
-	sd, ok := m.secrets.Get(m.key(ctx, name))
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
-	}
+	var result driver.SecretVersion
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	v, ok := findVersion(sd, versionID)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "version %q not found for secret %q", versionID, name)
-	}
-
-	if etagMismatch(etag, v.Etag) {
-		return nil, &driver.GCPSecretPreconditionError{
-			Message: fmt.Sprintf("etag mismatch for version %q of secret %q", v.VersionID, name),
+	if err := m.edit(ctx, name, func(sd *secretData) error {
+		v, ok := findVersion(sd, versionID)
+		if !ok {
+			return errors.Newf(errors.NotFound, "version %q not found for secret %q", versionID, name)
 		}
-	}
 
-	if err := fn(v); err != nil {
+		if etagMismatch(etag, v.Etag) {
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch,
+				"etag mismatch for version %q of secret %q", v.VersionID, name)
+		}
+
+		if err := fn(sd, v); err != nil {
+			return err
+		}
+
+		result = *v
+		result.Value = nil // lifecycle responses carry metadata only
+
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-
-	result := *v
-	result.Value = nil // lifecycle responses carry metadata only
 
 	return &result, nil
 }
@@ -74,99 +73,264 @@ func etagMismatch(want, got string) bool {
 	return want != "" && want != got
 }
 
-// EnableSecretVersion moves a version to ENABLED.
+// EnableSecretVersion moves a version to ENABLED, canceling a pending
+// delayed destruction.
 func (m *Mock) EnableSecretVersion(ctx context.Context, name, versionID, etag string) (*driver.SecretVersion, error) {
-	return m.mutateVersion(ctx, name, versionID, etag, func(v *driver.SecretVersion) error {
-		if v.State == driver.VersionDestroyed {
-			return errors.Newf(errors.FailedPrecondition, "version %q is destroyed", versionID)
-		}
-
-		v.State = driver.VersionEnabled
-		v.Etag = newEtag()
-
-		return nil
-	})
+	return m.mutateVersion(ctx, name, versionID, etag, setState(driver.VersionEnabled))
 }
 
-// DisableSecretVersion moves a version to DISABLED.
+// DisableSecretVersion moves a version to DISABLED, canceling a pending
+// delayed destruction.
 func (m *Mock) DisableSecretVersion(ctx context.Context, name, versionID, etag string) (*driver.SecretVersion, error) {
-	return m.mutateVersion(ctx, name, versionID, etag, func(v *driver.SecretVersion) error {
+	return m.mutateVersion(ctx, name, versionID, etag, setState(driver.VersionDisabled))
+}
+
+func setState(state string) func(*secretData, *driver.SecretVersion) error {
+	return func(_ *secretData, v *driver.SecretVersion) error {
 		if v.State == driver.VersionDestroyed {
-			return errors.Newf(errors.FailedPrecondition, "version %q is destroyed", versionID)
+			return errors.Newf(errors.FailedPrecondition, "version %q is destroyed", v.VersionID)
 		}
 
-		v.State = driver.VersionDisabled
+		v.State = state
+		v.ScheduledDestroyTime = ""
 		v.Etag = newEtag()
+
+		return nil
+	}
+}
+
+// DestroySecretVersion moves a version to DESTROYED, wiping its payload. When
+// the secret has a versionDestroyTtl the version is disabled and destroyed once
+// that window passes.
+func (m *Mock) DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*driver.SecretVersion, error) {
+	return m.mutateVersion(ctx, name, versionID, etag, func(sd *secretData, v *driver.SecretVersion) error {
+		if v.State == driver.VersionDestroyed {
+			return errors.Newf(errors.FailedPrecondition, "version %q is already destroyed", v.VersionID)
+		}
+
+		now := m.opts.Clock.Now().UTC()
+
+		if ttl := sd.info.VersionDestroyTTL; ttl != "" {
+			d, err := parseProtoDuration(ttl)
+			if err != nil {
+				return err
+			}
+
+			if v.ScheduledDestroyTime == "" {
+				v.State = driver.VersionDisabled
+				v.ScheduledDestroyTime = now.Add(d).Format(time.RFC3339Nano)
+				v.Etag = newEtag()
+			}
+
+			return nil
+		}
+
+		destroy(v, now)
 
 		return nil
 	})
 }
 
-// DestroySecretVersion moves a version to DESTROYED, wiping its payload.
-func (m *Mock) DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*driver.SecretVersion, error) {
-	return m.mutateVersion(ctx, name, versionID, etag, func(v *driver.SecretVersion) error {
-		if v.State == driver.VersionDestroyed {
-			return errors.Newf(errors.FailedPrecondition, "version %q is already destroyed", versionID)
+func destroy(v *driver.SecretVersion, at time.Time) {
+	v.State = driver.VersionDestroyed
+	v.Value = nil
+	v.ScheduledDestroyTime = ""
+	v.DestroyTime = at.Format(time.RFC3339Nano)
+	v.Etag = newEtag()
+}
+
+// transitionDue reports whether sd has a time-driven transition to apply at
+// now: its expiry, a delayed version destruction or a rotation.
+func transitionDue(sd *secretData, now time.Time) bool {
+	rot := sd.info.Rotation
+	if passed(sd.info.ExpireTime, now) || (rot != nil && rot.RotationPeriod != "" && passed(rot.NextRotationTime, now)) {
+		return true
+	}
+
+	return slices.ContainsFunc(sd.versions, func(v driver.SecretVersion) bool { return passed(v.ScheduledDestroyTime, now) })
+}
+
+// applyTransitions applies the time-driven transitions due at now and reports
+// whether the secret still exists (false once its expireTime has passed). The
+// caller owns sd.
+func (sd *secretData) applyTransitions(now time.Time) bool {
+	if passed(sd.info.ExpireTime, now) {
+		return false
+	}
+
+	for i := range sd.versions {
+		if due := sd.versions[i].ScheduledDestroyTime; passed(due, now) {
+			at, err := time.Parse(time.RFC3339Nano, due)
+			if err == nil {
+				destroy(&sd.versions[i], at)
+			}
 		}
+	}
 
-		v.State = driver.VersionDestroyed
-		v.Value = nil
-		v.DestroyTime = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-		v.Etag = newEtag()
+	sd.info.Rotation = advanceRotation(sd.info.Rotation, now)
 
-		return nil
-	})
+	return true
+}
+
+// advanceRotation moves a passed nextRotationTime forward by whole rotation
+// periods.
+func advanceRotation(rot *driver.GCPRotation, now time.Time) *driver.GCPRotation {
+	if rot == nil || rot.RotationPeriod == "" || !passed(rot.NextRotationTime, now) {
+		return rot
+	}
+
+	period, perr := parseProtoDuration(rot.RotationPeriod)
+	next, nerr := time.Parse(time.RFC3339Nano, rot.NextRotationTime)
+
+	if perr != nil || nerr != nil || period <= 0 {
+		return rot
+	}
+
+	next = next.Add((now.Sub(next)/period + 1) * period)
+
+	return &driver.GCPRotation{RotationPeriod: rot.RotationPeriod, NextRotationTime: next.Format(time.RFC3339Nano)}
+}
+
+// passed reports whether the RFC3339 stamp is set and not after now.
+func passed(stamp string, now time.Time) bool {
+	if stamp == "" {
+		return false
+	}
+
+	t, err := time.Parse(time.RFC3339Nano, stamp)
+
+	return err == nil && !now.Before(t)
 }
 
 // PatchSecret applies a partial update to a secret's metadata.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) PatchSecret(ctx context.Context, name string, patch driver.GCPSecretPatch) (*driver.SecretInfo, error) {
-	sd, ok := m.secrets.Get(m.key(ctx, name))
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
+	var result driver.SecretInfo
+
+	if err := m.edit(ctx, name, func(sd *secretData) error {
+		if etagMismatch(patch.Etag, sd.info.Etag) {
+			return errors.NewReasonf(errors.FailedPrecondition, driver.GCPReasonEtagMismatch, "etag mismatch for secret %q", name)
+		}
+
+		if err := patchInfo(&sd.info, &patch, m.opts.Clock.Now().UTC()); err != nil {
+			return err
+		}
+
+		result = sd.info.Clone()
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return &result, nil
+}
 
-	if etagMismatch(patch.Etag, sd.info.Etag) {
-		return nil, &driver.GCPSecretPreconditionError{Message: fmt.Sprintf("etag mismatch for secret %q", name)}
+// patchInfo applies patch to info, checks the result and stamps the change.
+func patchInfo(info *driver.SecretInfo, patch *driver.GCPSecretPatch, now time.Time) error {
+	applyMaps(info, patch)
+	applySettings(info, patch)
+	applyRotation(info, patch)
+
+	if patch.SetExpireTime {
+		expireTime, err := resolveExpiry(now, patch.TTL, patch.ExpireTime)
+		if err != nil {
+			return err
+		}
+
+		info.ExpireTime = expireTime
 	}
 
+	if err := validatePatched(now, info, patch); err != nil {
+		return err
+	}
+
+	info.UpdatedAt = now.Format(time.RFC3339Nano)
+	info.Etag = newEtag()
+
+	return nil
+}
+
+func applyMaps(info *driver.SecretInfo, patch *driver.GCPSecretPatch) {
 	if patch.SetLabels {
-		sd.info.Tags = copyMap(patch.Labels)
+		info.Tags = maps.Clone(patch.Labels)
 	}
 
 	if patch.SetAnnotations {
-		sd.info.Annotations = copyMap(patch.Annotations)
-	}
-
-	if patch.SetTopics {
-		sd.info.Topics = copySlice(patch.Topics)
+		info.Annotations = maps.Clone(patch.Annotations)
 	}
 
 	if patch.SetVersionAliases {
-		sd.info.VersionAliases = copyMap(patch.VersionAliases)
+		info.VersionAliases = maps.Clone(patch.VersionAliases)
+	}
+}
+
+func applySettings(info *driver.SecretInfo, patch *driver.GCPSecretPatch) {
+	if patch.SetTopics {
+		info.Topics = slices.Clone(patch.Topics)
 	}
 
+	if patch.SetVersionDestroyTTL {
+		info.VersionDestroyTTL = patch.VersionDestroyTTL
+	}
+
+	if patch.SetKMSKeyName {
+		info.KMSKeyID = patch.KMSKeyName
+	}
+}
+
+func applyRotation(info *driver.SecretInfo, patch *driver.GCPSecretPatch) {
 	if patch.SetRotation {
-		sd.info.Rotation = cloneRotation(patch.Rotation)
+		info.Rotation = patch.Rotation.Clone()
+		return
 	}
 
-	if patch.SetExpireTime {
-		expireTime, err := resolveExpiry(m.opts.Clock.Now().UTC(), patch.TTL, patch.ExpireTime)
-		if err != nil {
-			return nil, err
-		}
-
-		sd.info.ExpireTime = expireTime
+	if !patch.SetRotationPeriod && !patch.SetNextRotationTime {
+		return
 	}
 
-	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	sd.info.Etag = newEtag()
+	rot := driver.GCPRotation{}
+	if info.Rotation != nil {
+		rot = *info.Rotation
+	}
 
-	result := sd.info
+	var from driver.GCPRotation
+	if patch.Rotation != nil {
+		from = *patch.Rotation
+	}
 
-	return &result, nil
+	if patch.SetRotationPeriod {
+		rot.RotationPeriod = from.RotationPeriod
+	}
+
+	if patch.SetNextRotationTime {
+		rot.NextRotationTime = from.NextRotationTime
+	}
+
+	info.Rotation = &rot
+}
+
+// validatePatched checks the resulting metadata. Rotation is only rechecked
+// when the patch touches it or the topics: an untouched nextRotationTime that
+// has since passed must not block unrelated updates.
+func validatePatched(now time.Time, info *driver.SecretInfo, patch *driver.GCPSecretPatch) error {
+	if err := validateMetadata(info); err != nil {
+		return err
+	}
+
+	if patch.SetRotation || patch.SetNextRotationTime {
+		return validateRotation(now, info.Rotation, info.Topics)
+	}
+
+	// A period-only change leaves the scheduled time alone, however near it is.
+	if patch.SetRotationPeriod && info.Rotation != nil {
+		return validateRotationPeriod(info.Rotation, info.Topics)
+	}
+
+	if patch.SetTopics && info.Rotation != nil && len(info.Topics) == 0 {
+		return errors.New(errors.InvalidArgument, "topics must be set to configure rotation")
+	}
+
+	return nil
 }

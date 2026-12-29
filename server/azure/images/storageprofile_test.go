@@ -62,7 +62,12 @@ func TestImageGetHasStorageProfileAndSource(t *testing.T) {
 		"location":"eastus",
 		"properties":{
 			"hardwareProfile":{"vmSize":"Standard_D2s_v3"},
-			"storageProfile":{"osDisk":{"osType":"Linux"}}
+			"storageProfile":{
+				"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"22.04-LTS","version":"latest"},
+				"osDisk":{"osType":"Linux"}
+			},
+			"osProfile":{"computerName":"vm-src","adminUsername":"azureuser"},
+			"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/vm-src-nic"}]}
 		}
 	}`)
 

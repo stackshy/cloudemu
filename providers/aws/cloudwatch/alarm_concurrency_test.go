@@ -8,11 +8,13 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Writers and readers of alarm state run at once. Run with -race.
-func TestAlarmEvaluationConcurrency(t *testing.T) {
+func TestConcurrentAlarmEvaluation(t *testing.T) {
 	ctx := context.Background()
 	m, fc, _ := newClockMock()
 
@@ -40,7 +42,7 @@ func TestAlarmEvaluationConcurrency(t *testing.T) {
 				_ = m.AddAlarmTags(ctx, names[g%3], map[string]string{"k": "v"})
 				_, _ = m.AlarmTags(ctx, names[g%3])
 				_ = m.SetAlarmState(ctx, names[i%3], stateAlarm, "race")
-				_, _ = m.Snapshot(ctx, false)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 
 				fc.Advance(time.Second)
 			}

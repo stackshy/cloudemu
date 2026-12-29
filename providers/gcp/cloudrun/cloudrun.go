@@ -58,17 +58,28 @@ type Mock struct {
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	opts       *config.Options
+	// secrets resolves secret env refs for engine-backed executions; nil
+	// leaves them empty.
+	secrets SecretSource
+	// functions runs function-backed services; nil leaves them on the stub.
+	functions FunctionInvoker
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
 // when set, backs job executions with real containers.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		jobs:          memstore.New[*driver.Job](),
-		executions:    memstore.New[*driver.Execution](),
-		services:      memstore.New[*driver.Service](),
-		revisions:     memstore.New[*driver.Revision](),
-		engineHandles: memstore.New[[]string](),
+		writes:        writes,
+		jobs:          memstore.New[*driver.Job](counted),
+		executions:    memstore.New[*driver.Execution](counted),
+		services:      memstore.New[*driver.Service](counted),
+		revisions:     memstore.New[*driver.Revision](counted),
+		engineHandles: memstore.New[[]string](counted),
 		handlers:      make(map[string]driver.HandlerFunc),
 		opts:          opts,
 	}
@@ -76,6 +87,7 @@ func New(opts *config.Options) *Mock {
 
 // CreateJob stores a job spec without running it.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
@@ -83,21 +95,34 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
+	if err := validateJobID(name); err != nil {
+		return nil, err
+	}
+
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	taskCount := cfg.TaskCount
 	if taskCount <= 0 {
 		taskCount = defaultTaskCount
 	}
 
+	applyJobDefaults(&cfg)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.jobs.Has(name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "job %q already exists", name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
 	}
 
 	now := m.opts.Clock.Now()
 	job := &driver.Job{
 		Name:                 name,
+		Location:             regionOrDefault(cfg.Location),
+		LocationDefaulted:    cfg.Location == "",
+		Project:              cfg.Project,
 		UID:                  newID(uidBytes),
 		Generation:           1,
 		ObservedGeneration:   1,
@@ -119,14 +144,17 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		Etag:                 newEtag(now, 1),
 	}
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // UpdateJob applies an in-place update to an existing job, bumping its
 // generation, and returns the mutated job.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
@@ -144,8 +172,21 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 
 	job, ok := m.jobs.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
+		return nil, notFound("job", name)
 	}
+
+	if err := checkEtag(cfg.Etag, job.Etag); err != nil {
+		return nil, err
+	}
+
+	applyJobDefaults(&cfg)
+
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
+	// Work on a copy so a validate-only update persists nothing.
+	job = job.Clone()
 
 	now := m.opts.Clock.Now()
 	job.Generation++
@@ -163,9 +204,11 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job.Annotations = cloneMap(cfg.Annotations)
 	job.Etag = newEtag(now, job.Generation)
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListExecutions returns every stored execution of the named job.
@@ -180,7 +223,7 @@ func (m *Mock) ListExecutions(_ context.Context, jobName string) ([]driver.Execu
 	}
 
 	return collectByParent(m.executions.SortedValues(), id,
-		func(e *driver.Execution) string { return e.JobName }, cloneExecution), nil
+		func(e *driver.Execution) string { return e.JobName }, (*driver.Execution).Clone), nil
 }
 
 // collectByParent returns clones of every value whose parent id matches.
@@ -206,7 +249,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListJobs returns every stored job.
@@ -218,7 +261,7 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 	out := make([]driver.Job, 0, len(jobs))
 
 	for _, j := range jobs {
-		out = append(out, *cloneJob(j))
+		out = append(out, *j.Clone())
 	}
 
 	return out, nil
@@ -227,14 +270,40 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 // DeleteJob removes a job, its executions, and stops any real containers those
 // executions started on a configured ContainerEngine.
 func (m *Mock) DeleteJob(ctx context.Context, name string) error {
+	_, err := m.DeleteJobWithOptions(ctx, name, driver.DeleteOptions{})
+
+	return err
+}
+
+// DeleteJobWithOptions is DeleteJob with an etag precondition and validateOnly.
+//
+//cloudemu:operation lro
+func (m *Mock) DeleteJobWithOptions(
+	ctx context.Context, name string, opts driver.DeleteOptions,
+) (*driver.Job, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 
-	if !m.jobs.Has(id) {
+	job, ok := m.jobs.Get(id)
+	if !ok {
 		m.mu.Unlock()
 
-		return cerrors.Newf(cerrors.NotFound, "job %q not found", id)
+		return nil, notFound("job", id)
+	}
+
+	if err := checkEtag(opts.Etag, job.Etag); err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
+	removed := job.Clone()
+
+	if opts.ValidateOnly {
+		m.mu.Unlock()
+
+		return removed, nil
 	}
 
 	handles, _ := m.engineHandles.Get(id)
@@ -252,7 +321,7 @@ func (m *Mock) DeleteJob(ctx context.Context, name string) error {
 
 	m.stopHandles(ctx, handles)
 
-	return nil
+	return removed, nil
 }
 
 // GetExecution returns an execution by id or fully qualified name.
@@ -265,7 +334,7 @@ func (m *Mock) GetExecution(_ context.Context, name string) (*driver.Execution, 
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
-	return cloneExecution(exec), nil
+	return exec.Clone(), nil
 }
 
 // lastSegment returns the trailing path segment of a resource name, so callers
@@ -343,27 +412,6 @@ func cloneMap(in map[string]string) map[string]string {
 	return out
 }
 
-func cloneJob(j *driver.Job) *driver.Job {
-	cp := *j
-	cp.Containers = cloneContainers(j.Containers)
-	cp.Labels = cloneMap(j.Labels)
-	cp.Annotations = cloneMap(j.Annotations)
-	cp.Conditions = append([]driver.Condition(nil), j.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(j.VPCAccess)
-
-	if j.TerminalCondition != nil {
-		tc := *j.TerminalCondition
-		cp.TerminalCondition = &tc
-	}
-
-	if j.LatestCreatedExecution != nil {
-		ref := *j.LatestCreatedExecution
-		cp.LatestCreatedExecution = &ref
-	}
-
-	return &cp
-}
-
 // cloneVPCAccess deep-copies a VPC access config, or returns nil.
 func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 	if in == nil {
@@ -385,18 +433,4 @@ func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 // newEtag returns a stable, opaque etag for a resource state.
 func newEtag(t time.Time, generation int64) string {
 	return `"` + strconv.FormatInt(t.UnixNano(), 36) + "-" + strconv.FormatInt(generation, 10) + `"`
-}
-
-func cloneExecution(e *driver.Execution) *driver.Execution {
-	cp := *e
-	cp.Containers = cloneContainers(e.Containers)
-	cp.Conditions = append([]driver.Condition(nil), e.Conditions...)
-	cp.Tasks = make([]driver.Task, len(e.Tasks))
-
-	for i := range e.Tasks {
-		cp.Tasks[i] = e.Tasks[i]
-		cp.Tasks[i].Containers = append([]driver.ContainerStatus(nil), e.Tasks[i].Containers...)
-	}
-
-	return &cp
 }

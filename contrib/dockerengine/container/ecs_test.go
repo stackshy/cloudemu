@@ -28,9 +28,7 @@ import (
 // real container ran to completion (its exit code reaches the wire) and its real
 // stdout was captured and surfaced through the awslogs driver.
 func TestContainerECSRunTaskE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })

@@ -4,7 +4,7 @@
 // real engines live in contrib and are composed here in their own module.
 //
 // Assembly (provider construction, listener binding, the shutdown/snapshot
-// lifecycle, engine teardown) is delegated to the shared server/serverkit
+// lifecycle, engine reset and close) is delegated to the shared server/serverkit
 // package, so this binary and `cloudemu serve` don't drift; this module only adds
 // the real-engine selection and its startup MODE banner. The common flags are
 // registered from the shared server/serveflags package (the same source
@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -48,6 +49,10 @@ func main() {
 // serverkit owns the serve/shutdown lifecycle and the endpoint banner.
 func run(args []string, stdout, stderr io.Writer) error {
 	cfg, err := parseFlags(args, os.Getenv, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
@@ -99,7 +104,17 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 	registerEngineFlags(fs, &cfg.engines, &allReal, getenv)
 	serveflags.RegisterCommon(fs, &cfg.CommonConfig, getenv)
 
+	// The plain image runs `cloudemu serve <flags>`. Accept the same command here,
+	// so a docker run line works on both images.
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
+
 	if err := fs.Parse(args); err != nil {
+		return appConfig{}, err
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
 		return appConfig{}, err
 	}
 
@@ -118,7 +133,12 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 		return appConfig{}, err
 	}
 
+	if err := serveflags.CheckStorage(cfg.engines.storage, cfg.engines.storageDir, cfg.Persist); err != nil {
+		return appConfig{}, err
+	}
+
 	warnPersistFlagsWithoutPersist(fs, &cfg, out)
+	warnLocalFSWithoutPersist(&cfg, out)
 
 	return cfg, nil
 }
@@ -135,7 +155,8 @@ func registerEngineFlags(fs *flag.FlagSet, engines *engineSelection, allReal *bo
 	fs.StringVar(&engines.containers, "containers", engineEnvOr(getenv, "CLOUDEMU_CONTAINERS"), "container engine: off|docker")
 	fs.StringVar(&engines.storage, "storage", engineEnvOr(getenv, "CLOUDEMU_STORAGE"), "storage engine: off|localfs")
 	fs.StringVar(&engines.storageDir, "storage-dir", "",
-		"root directory for --storage=localfs (default: a temporary directory)")
+		"root directory for --storage=localfs object bytes (default: a temporary directory); "+
+			"required with --persist, which keeps buckets and objects across restarts")
 	fs.BoolVar(allReal, serveflags.EngineAllReal, false,
 		"shorthand: postgres + redis + subprocess + docker compute + docker containers + localfs storage")
 }
@@ -168,6 +189,18 @@ func warnPersistFlagsWithoutPersist(fs *flag.FlagSet, cfg *appConfig, stderr io.
 	}
 }
 
+// warnLocalFSWithoutPersist notes that --storage-dir alone does not keep data
+// across restarts: localfs holds only object bytes, while buckets and object
+// metadata live in memory unless --persist snapshots them.
+func warnLocalFSWithoutPersist(cfg *appConfig, stderr io.Writer) {
+	if cfg.Persist || cfg.engines.storage != storageLocalFS || cfg.engines.storageDir == "" {
+		return
+	}
+
+	fmt.Fprintln(stderr, "note: --storage=localfs keeps object bytes on disk, but buckets and object metadata "+
+		"are in memory; add --persist --state-file=<path> to keep them across restarts")
+}
+
 // printEngineModes prints the resolved per-capability engine MODE table.
 // serverkit prints the endpoint banner and SDK hints itself once the listeners
 // are bound.
@@ -187,9 +220,19 @@ func printEngineModes(w io.Writer, modes []engineMode) {
 // warnDegraded emits one stderr line per capability that fell back to in-memory,
 // so the degrade is visible even under --quiet (which suppresses the table).
 func warnDegraded(stderr io.Writer, modes []engineMode) {
+	hint := false
+
 	for _, m := range modes {
 		if m.status == modeMemory {
 			fmt.Fprintf(stderr, "warning: %s engine fell back to in-memory (%s)\n", m.capability, m.detail)
+
+			if m.detail == reasonNoDocker {
+				hint = true
+			}
 		}
+	}
+
+	if hint {
+		fmt.Fprintln(stderr, dockerSocketHint)
 	}
 }

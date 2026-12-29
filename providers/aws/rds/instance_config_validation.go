@@ -114,3 +114,16 @@ func instanceClassIsValid(class string) bool {
 
 	return ok
 }
+
+const maxBackupRetentionPeriod = 35
+
+// validateBackupRetentionPeriod enforces the documented RDS retention bounds
+// (0..35 days). Real RDS rejects out-of-range values with InvalidParameterValue.
+func validateBackupRetentionPeriod(days int) error {
+	if days < 0 || days > maxBackupRetentionPeriod {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"BackupRetentionPeriod must be between 0 and %d", maxBackupRetentionPeriod)
+	}
+
+	return nil
+}

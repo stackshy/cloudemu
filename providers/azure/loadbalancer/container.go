@@ -1,0 +1,44 @@
+package loadbalancer
+
+import (
+	"context"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// PurgePhase implements scope.PurgePhaser.
+func (*Mock) PurgePhase() int { return scope.PurgePhaseNetworkUsers }
+
+// Holds returns the id of a load balancer in the resource group in, or "".
+func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
+	return containers.HeldValue(m.azureLBs, in, "Microsoft.Network", "loadBalancers",
+		func(v *driver.AzureLoadBalancer) (scope.Scope, string) {
+			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+		}), nil
+}
+
+// Purge deletes every load balancer in the resource group in, also one a NIC
+// still refers to, with the portable record of the same name.
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	if in.ResourceGroup == "" {
+		return nil
+	}
+
+	all, err := m.ListAzureLoadBalancers(ctx, in.ResourceGroup)
+	if err != nil {
+		return err
+	}
+
+	return containers.DeleteEach(all, func(v *driver.AzureLoadBalancer) error {
+		for arn, lb := range m.lbs.All() { //nolint:gocritic // rangeValCopy: a map of a few load balancers
+			if strings.EqualFold(lb.Name, v.Name) {
+				_ = m.DeleteLoadBalancer(ctx, arn)
+			}
+		}
+
+		return m.PurgeAzureLoadBalancer(ctx, v.ResourceGroup, v.Name)
+	})
+}

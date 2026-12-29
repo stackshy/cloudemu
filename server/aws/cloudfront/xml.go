@@ -2,12 +2,10 @@ package cloudfront
 
 import (
 	"encoding/xml"
-	"errors"
 	"net/http"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // xmlns is the CloudFront 2020-05-31 XML namespace stamped on response roots.
@@ -106,6 +104,7 @@ type distributionListResponse struct {
 	XMLName     xml.Name                 `xml:"DistributionList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -158,6 +157,7 @@ type invalidationListResponse struct {
 	XMLName     xml.Name                 `xml:"InvalidationList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -177,25 +177,6 @@ type tagsResponse struct {
 	Items   []tagXML `xml:"Items>Tag"`
 }
 
-// errorResponse is the CloudFront XML error envelope.
-type errorResponse struct {
-	XMLName xml.Name `xml:"ErrorResponse"`
-	Xmlns   string   `xml:"xmlns,attr"`
-	Error   errorXML `xml:"Error"`
-}
-
-type errorXML struct {
-	Type    string `xml:"Type"`
-	Code    string `xml:"Code"`
-	Message string `xml:"Message"`
-}
-
-// codeIllegalUpdate is the XML code of an update the API does not allow.
-const codeIllegalUpdate = "IllegalUpdate"
-
-// errMalformedXML marks a request body that is not the XML the operation expects.
-var errMalformedXML = errors.New("the XML you provided was not well-formed")
-
 // isoTime formats a timestamp the way CloudFront renders LastModifiedTime /
 // CreateTime: ISO8601 / RFC3339 in UTC.
 func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -204,78 +185,9 @@ func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "the XML you provided was not well-formed: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "the XML you provided was not well-formed: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// writeError writes a CloudFront XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorResponse{
-		Xmlns: xmlns,
-		Error: errorXML{Type: "Sender", Code: code, Message: msg},
-	})
-}
-
-// errCode maps a driver sentinel error to its CloudFront XML code and HTTP status.
-type errCode struct {
-	status int
-	code   string
-}
-
-// errTable maps each driver sentinel error to its CloudFront XML code and HTTP
-// status, in match order.
-//
-//nolint:gochecknoglobals // static lookup table
-var errTable = []struct {
-	err    error
-	status int
-	code   string
-}{
-	{cfdriver.ErrNoSuchDistribution, http.StatusNotFound, "NoSuchDistribution"},
-	{cfdriver.ErrNoSuchInvalidation, http.StatusNotFound, "NoSuchInvalidation"},
-	{cfdriver.ErrDistributionAlreadyExists, http.StatusConflict, "DistributionAlreadyExists"},
-	{cfdriver.ErrInvalidIfMatchVersion, http.StatusBadRequest, "InvalidIfMatchVersion"},
-	{cfdriver.ErrPreconditionFailed, http.StatusPreconditionFailed, "PreconditionFailed"},
-	{cfdriver.ErrDistributionNotDisabled, http.StatusConflict, "DistributionNotDisabled"},
-	{cfdriver.ErrCallerReferenceImmutable, http.StatusBadRequest, codeIllegalUpdate},
-	{cfdriver.ErrIllegalUpdate, http.StatusBadRequest, codeIllegalUpdate},
-	{cfdriver.ErrIllegalDelete, http.StatusBadRequest, "IllegalDelete"},
-	{cfdriver.ErrInconsistentQuantities, http.StatusBadRequest, "InconsistentQuantities"},
-	{cfdriver.ErrNoSuchOriginAccessControl, http.StatusNotFound, "NoSuchOriginAccessControl"},
-	{cfdriver.ErrOriginAccessControlAlreadyExists, http.StatusConflict, "OriginAccessControlAlreadyExists"},
-	{cfdriver.ErrOriginAccessControlInUse, http.StatusConflict, "OriginAccessControlInUse"},
-	{cfdriver.ErrInvalidOriginAccessControl, http.StatusBadRequest, "InvalidOriginAccessControl"},
-	{cfdriver.ErrNoSuchCachePolicy, http.StatusNotFound, "NoSuchCachePolicy"},
-	{cfdriver.ErrCachePolicyAlreadyExists, http.StatusConflict, "CachePolicyAlreadyExists"},
-	{cfdriver.ErrCachePolicyInUse, http.StatusConflict, "CachePolicyInUse"},
-	{cfdriver.ErrNoSuchOriginRequestPolicy, http.StatusNotFound, "NoSuchOriginRequestPolicy"},
-	{cfdriver.ErrOriginRequestPolicyAlreadyExists, http.StatusConflict, "OriginRequestPolicyAlreadyExists"},
-	{cfdriver.ErrOriginRequestPolicyInUse, http.StatusConflict, "OriginRequestPolicyInUse"},
-	{cfdriver.ErrNoSuchResponseHeadersPolicy, http.StatusNotFound, "NoSuchResponseHeadersPolicy"},
-	{cfdriver.ErrResponseHeadersPolicyAlreadyExists, http.StatusConflict, "ResponseHeadersPolicyAlreadyExists"},
-	{cfdriver.ErrResponseHeadersPolicyInUse, http.StatusConflict, "ResponseHeadersPolicyInUse"},
-	{cfdriver.ErrInvalidArgument, http.StatusBadRequest, "InvalidArgument"},
-	{cfdriver.ErrNoSuchResource, http.StatusNotFound, "NoSuchResource"},
-	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},
-}
-
-// codeFor returns the CloudFront error code and HTTP status for a driver error,
-// falling back to a 500 InternalFailure for anything unrecognized.
-func codeFor(err error) errCode {
-	for _, e := range errTable {
-		if errors.Is(err, e.err) {
-			return errCode{e.status, e.code}
-		}
-	}
-
-	return errCode{http.StatusInternalServerError, "InternalFailure"}
-}
-
-// writeErr maps a driver error to its CloudFront XML error response.
-func writeErr(w http.ResponseWriter, err error) {
-	ec := codeFor(err)
-	writeError(w, ec.status, ec.code, err.Error())
 }

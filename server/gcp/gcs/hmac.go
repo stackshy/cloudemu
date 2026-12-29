@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // hmacKeyStore is the optional capability that persists project-scoped
@@ -56,7 +59,7 @@ type hmacKeysListResponse struct {
 func (h *Handler) projectRoute(w http.ResponseWriter, r *http.Request, parts []string) {
 	// parts is ["projects", project, "hmacKeys", accessId?].
 	if len(parts) < pathBO || parts[2] != subresHMACKeys {
-		writeError(w, http.StatusNotFound, "notFound", "unknown project resource")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown project resource"))
 		return
 	}
 
@@ -68,7 +71,7 @@ func (h *Handler) projectRoute(w http.ResponseWriter, r *http.Request, parts []s
 	case pathBOObj:
 		h.hmacResource(w, r, project, parts[3])
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown hmacKeys resource")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unknown hmacKeys resource"))
 	}
 }
 
@@ -76,7 +79,7 @@ func (h *Handler) projectRoute(w http.ResponseWriter, r *http.Request, parts []s
 // lists keys.
 func (h *Handler) hmacCollection(w http.ResponseWriter, r *http.Request, project string) {
 	if h.hmac == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "HMAC keys not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "HMAC keys not supported"))
 		return
 	}
 
@@ -86,7 +89,7 @@ func (h *Handler) hmacCollection(w http.ResponseWriter, r *http.Request, project
 	case http.MethodGet:
 		h.listHMACKeys(w, r, project)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -94,7 +97,7 @@ func (h *Handler) hmacCollection(w http.ResponseWriter, r *http.Request, project
 // PUT state update, DELETE.
 func (h *Handler) hmacResource(w http.ResponseWriter, r *http.Request, project, accessID string) {
 	if h.hmac == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "HMAC keys not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "HMAC keys not supported"))
 		return
 	}
 
@@ -106,16 +109,12 @@ func (h *Handler) hmacResource(w http.ResponseWriter, r *http.Request, project, 
 	case http.MethodDelete:
 		h.deleteHMACKey(w, r, project, accessID)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) createHMACKey(w http.ResponseWriter, r *http.Request, project string) {
 	email := r.URL.Query().Get("serviceAccountEmail")
-	if email == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "serviceAccountEmail query parameter required")
-		return
-	}
 
 	metaRaw, secret, err := h.hmac.CreateHMACKeyGCS(r.Context(), project, email)
 	if err != nil {

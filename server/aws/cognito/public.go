@@ -48,10 +48,10 @@ var publicOps = map[string]struct{}{
 	"VerifyUserAttribute":              {},
 }
 
-// PublicRequest reports whether r is a noAuth cognito-idp operation on the
+// isPublicOp reports whether r is a noAuth cognito-idp operation on the
 // normal JSON-RPC route (POST / with the operation's X-Amz-Target). Every other
 // request this handler claims, whatever its Host or path, needs SigV4.
-func (*Handler) PublicRequest(r *http.Request) bool {
+func isPublicOp(r *http.Request) bool {
 	if r.Method != http.MethodPost || r.URL.Path != "/" {
 		return false
 	}

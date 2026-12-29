@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -218,7 +219,23 @@ func (h *Handler) collectListenerAndRuleTags(
 		if hasRules {
 			if rule, err := rg.GetRule(r.Context(), arn); err == nil {
 				out[arn] = rule.Tags
+				continue
 			}
 		}
+
+		h.collectTrustStoreTags(r, arn, out)
+	}
+}
+
+// collectTrustStoreTags resolves a trust store ARN, when the backend has trust
+// stores.
+func (h *Handler) collectTrustStoreTags(r *http.Request, arn string, out map[string]map[string]string) {
+	ts, ok := h.lb.(lbdriver.TrustStoreManager)
+	if !ok || !strings.Contains(arn, ":truststore/") {
+		return
+	}
+
+	if stores, err := ts.DescribeTrustStores(r.Context(), []string{arn}, nil); err == nil && len(stores) == 1 {
+		out[arn] = stores[0].Tags
 	}
 }

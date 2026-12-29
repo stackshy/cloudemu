@@ -202,3 +202,21 @@ func TestListRecordSetsByType(t *testing.T) {
 		t.Errorf("all records = %d, want 2 (SOA + A)", len(all))
 	}
 }
+
+type noNetworks struct{}
+
+func (noNetworks) HasVirtualNetwork(string) bool { return false }
+
+func TestLinkNeedsTheNetwork(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	m.SetNetworks(noNetworks{})
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, "rg", "z.test", driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, "rg", "z.test", "l", driver.VirtualNetworkLink{VirtualNetworkID: "/x/ghost"})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Errorf("link to a missing network = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -37,20 +38,8 @@ const (
 	msgMalformedDetail    = "Detail is malformed."
 )
 
-// legacySizeLimitRegion reports whether region is one where the 1 MB PutEvents
-// payload increase is not available: Malaysia, New Zealand, Thailand, Taipei and
-// Mexico (Central).
-func legacySizeLimitRegion(region string) bool {
-	switch region {
-	case "ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ap-east-2", "mx-central-1":
-		return true
-	default:
-		return false
-	}
-}
-
 func sizeLimitFor(region string) int {
-	if legacySizeLimitRegion(region) {
+	if awsregions.EventBridgeLegacySizeLimit(region) {
 		return legacyPutEventsSizeLimit
 	}
 
@@ -183,12 +172,11 @@ func (m *Mock) publishEvent(ctx context.Context, event *driver.Event, index int)
 		busName = defaultBusName
 	}
 
-	bd, ok := m.buses.Get(busName)
-	if !ok {
+	if !m.buses.Has(busName) {
 		return event.ID
 	}
 
-	m.storeEvent(bd, event)
+	m.storeEvent(busName, event)
 	m.captureToArchives(busName, event)
 	matched := m.MatchedRules(event)
 	m.deliverToTargets(ctx, matched, event)

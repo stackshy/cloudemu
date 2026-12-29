@@ -1,6 +1,7 @@
 // Package sqs implements the AWS SQS JSON-RPC protocol as a server.Handler.
 // Modern aws-sdk-go-v2 SQS uses AwsJson1_0 with X-Amz-Target headers (since
-// SQS migrated off the legacy Query protocol in 2023).
+// SQS migrated off the legacy Query protocol in 2023). The handler also serves
+// that query protocol (query.go) for the clients that still send it.
 //
 // Coverage: queue lifecycle, the synchronous send/receive/delete loop, batch
 // send/delete, ChangeMessageVisibility, queue attributes (GetQueueAttributes
@@ -10,13 +11,14 @@ package sqs
 
 import (
 	"context"
-	"errors"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -40,11 +42,18 @@ const iamService = "sqs"
 // code they actually check. See errQueryCodeNonExistentQueue.
 const errNonExistentQueue = "QueueDoesNotExist"
 
+const errInvalidParameterValue = "InvalidParameterValue"
+
 // SQS's awsQueryCompatible legacy Query-protocol error codes, carried in the
 // X-Amzn-Query-Error response header alongside each JSON __type (see
 // errNonExistentQueue). Sourced from the SQS service model's per-shape
 // "error.code" (botocore sqs/2012-11-05/service-2.json); "Sender" marks a
 // client-fault error, matching every code below.
+const (
+	keyMD5OfMessageBody = "MD5OfMessageBody"
+	keyMessageID        = "MessageId"
+)
+
 const (
 	errQueryCodeNonExistentQueue     = "AWS.SimpleQueueService.NonExistentQueue;Sender"
 	errQueryCodeQueueAlreadyExists   = "QueueAlreadyExists;Sender"
@@ -83,17 +92,51 @@ func (h *Handler) senderID(r *http.Request) string {
 	return h.identities.Resolve(r).UserID
 }
 
-// Matches identifies SQS requests by their X-Amz-Target header. SQS shares
-// the same content-type as DynamoDB (application/x-amz-json-1.0) so the
-// header prefix is the only reliable discriminator.
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the JSON protocol, the calls of
+// the query protocol, and the queue URL path, where older clients send a
+// query call for that queue.
+func (*Handler) Routes() []server.Route {
+	routes := append(server.QueryRoutes(server.QueryAPI{SigningName: iamService, Version: "2012-11-05"}, claimsAction),
+		server.Route{Service: iamService, Match: server.Match{TargetPrefix: targetPrefix}},
+		server.Route{Service: iamService, Match: server.Match{Template: "/{account}/{queue}"}, Owns: func(r *http.Request) bool {
+			return server.IsUnsignedQuery(r) && queuePath.MatchString(r.URL.Path)
+		}},
+	)
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
 }
 
-// ServeHTTP dispatches SQS operations based on X-Amz-Target.
+// queuePath is the path of a queue URL (/<account>/<queue>).
+var queuePath = regexp.MustCompile(`^/\d{12}/[A-Za-z0-9_-]{1,80}(\.fifo)?/?$`)
+
+// claimsAction reports whether a query call that names no service, only
+// action, is SQS's.
+func claimsAction(action string) bool {
+	switch action {
+	case "AddPermission", "RemovePermission": //nolint:goconst // SNS has the permission verbs too
+		return false
+	}
+
+	_, served := queueOps[action]
+
+	return served
+}
+
+// ServeHTTP serves an SQS request in the JSON protocol, or in the query
+// protocol when it has no X-Amz-Target.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Amz-Target") == "" {
+		h.serveQuery(w, r)
+		return
+	}
+
+	h.serveJSON(w, r)
+}
+
+// serveJSON dispatches SQS operations based on X-Amz-Target.
 //
 //nolint:gocyclo // flat dispatch: one branch per SQS operation
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
 
 	switch op {
@@ -144,8 +187,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListMessageMoveTasks":
 		h.listMessageMoveTasks(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeUnknownOperation, "unknown operation: "+op))
 	}
 }
 
@@ -160,29 +202,26 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributeRanges(w, req.Attributes) {
-		return
-	}
-
 	cfg := mqdriver.QueueConfig{
+		Attributes:                    req.Attributes,
 		Name:                          req.QueueName,
-		FIFO:                          req.Attributes["FifoQueue"] == attrTrue,
+		FIFO:                          req.Attributes[attrFifoQueue] == attrTrue,
 		Tags:                          req.Tags,
-		DelaySeconds:                  atoiAttr(req.Attributes, "DelaySeconds"),
-		VisibilityTimeout:             atoiAttr(req.Attributes, "VisibilityTimeout"),
-		VisibilityTimeoutSet:          attrPresent(req.Attributes, "VisibilityTimeout"),
-		MaxMessageSize:                atoiAttr(req.Attributes, "MaximumMessageSize"),
-		MessageRetention:              atoiAttr(req.Attributes, "MessageRetentionPeriod"),
-		ReceiveMessageWaitTimeSeconds: atoiAttr(req.Attributes, "ReceiveMessageWaitTimeSeconds"),
-		ContentBasedDeduplication:     req.Attributes["ContentBasedDeduplication"] == attrTrue,
-		RedrivePolicy:                 req.Attributes["RedrivePolicy"],
-		RedriveAllowPolicy:            req.Attributes["RedriveAllowPolicy"],
-		Policy:                        req.Attributes["Policy"],
-		KmsMasterKeyID:                req.Attributes["KmsMasterKeyId"],
-		KmsDataKeyReusePeriodSeconds:  atoiAttr(req.Attributes, "KmsDataKeyReusePeriodSeconds"),
-		SqsManagedSseEnabled:          req.Attributes["SqsManagedSseEnabled"] == attrTrue,
-		DeduplicationScope:            req.Attributes["DeduplicationScope"],
-		FifoThroughputLimit:           req.Attributes["FifoThroughputLimit"],
+		DelaySeconds:                  atoiAttr(req.Attributes, attrDelaySeconds),
+		VisibilityTimeout:             atoiAttr(req.Attributes, attrVisibilityTimeout),
+		VisibilityTimeoutSet:          attrPresent(req.Attributes, attrVisibilityTimeout),
+		MaxMessageSize:                atoiAttr(req.Attributes, attrMaximumMessageSize),
+		MessageRetention:              atoiAttr(req.Attributes, attrMessageRetentionPeriod),
+		ReceiveMessageWaitTimeSeconds: atoiAttr(req.Attributes, attrReceiveMessageWaitTimeSeconds),
+		ContentBasedDeduplication:     req.Attributes[attrContentBasedDeduplication] == attrTrue,
+		RedrivePolicy:                 req.Attributes[attrRedrivePolicy],
+		RedriveAllowPolicy:            req.Attributes[attrRedriveAllowPolicy],
+		Policy:                        req.Attributes[attrPolicy],
+		KmsMasterKeyID:                req.Attributes[attrKmsMasterKeyID],
+		KmsDataKeyReusePeriodSeconds:  atoiAttr(req.Attributes, attrKmsDataKeyReusePeriodSeconds),
+		SqsManagedSseEnabled:          req.Attributes[attrSqsManagedSseEnabled] == attrTrue,
+		DeduplicationScope:            req.Attributes[attrDeduplicationScope],
+		FifoThroughputLimit:           req.Attributes[attrFifoThroughputLimit],
 	}
 
 	info, err := h.mq.CreateQueue(r.Context(), cfg)
@@ -191,10 +230,16 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"QueueUrl": info.URL})
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, info.URL)})
 }
 
 func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
+	getter, ok := h.mq.(mqdriver.QueueURLGetter)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetQueueUrl not supported"))
+		return
+	}
+
 	var req struct {
 		QueueName string `json:"QueueName"`
 	}
@@ -203,21 +248,13 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	queues, err := h.mq.ListQueues(r.Context(), "")
+	url, err := getter.GetQueueURL(r.Context(), req.QueueName)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	for i := range queues {
-		if queues[i].Name == req.QueueName {
-			wire.WriteJSON(w, map[string]any{"QueueUrl": queues[i].URL})
-			return
-		}
-	}
-
-	wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
-		errNonExistentQueue, errQueryCodeNonExistentQueue, "queue not found: "+req.QueueName)
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, url)})
 }
 
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +276,7 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
 
 	urls := make([]string, 0, len(queues))
 	for i := range queues {
-		urls = append(urls, queues[i].URL)
+		urls = append(urls, localURL(r, queues[i].URL))
 	}
 
 	sort.Strings(urls)
@@ -313,11 +350,6 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if reason := validateSystemAttributes(req.SystemAttributes); reason != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
-		return
-	}
-
 	msgAttrs := toDriverMessageAttributes(req.MessageAttributes)
 	sysAttrs := toDriverMessageAttributes(req.SystemAttributes)
 
@@ -338,14 +370,14 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"MessageId":        out.MessageID,
-		"MD5OfMessageBody": md5OfBody(req.MessageBody),
+		keyMessageID:        out.MessageID,
+		keyMD5OfMessageBody: mqdriver.MD5OfBody(req.MessageBody),
 	}
-	if md5Attrs := md5OfMessageAttributes(msgAttrs); md5Attrs != "" {
+	if md5Attrs := mqdriver.MD5OfMessageAttributes(msgAttrs); md5Attrs != "" {
 		resp["MD5OfMessageAttributes"] = md5Attrs
 	}
 
-	if md5Sys := md5OfMessageAttributes(sysAttrs); md5Sys != "" {
+	if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrs); md5Sys != "" {
 		resp["MD5OfMessageSystemAttributes"] = md5Sys
 	}
 
@@ -372,7 +404,7 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pointers let the provider tell an explicit 0 from an omitted field.
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{
+	msgs, err := h.receive(r.Context(), mqdriver.ReceiveMessageInput{
 		QueueURL:             req.QueueURL,
 		MaxMessages:          derefInt(req.MaxNumberOfMessages),
 		MaxMessagesSet:       req.MaxNumberOfMessages != nil,
@@ -405,15 +437,29 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, map[string]any{"Messages": out})
 }
 
+// receive receives messages. A long poll that a shutdown ends answers without
+// messages, as one whose wait time is over: the client polls again.
+func (h *Handler) receive(ctx context.Context, input mqdriver.ReceiveMessageInput) ([]mqdriver.Message, error) {
+	waiting, cancel := wire.UntilShutdown(ctx)
+	defer cancel()
+
+	msgs, err := h.mq.ReceiveMessages(waiting, input)
+	if err != nil && waiting.Err() != nil && ctx.Err() == nil {
+		return nil, nil
+	}
+
+	return msgs, err
+}
+
 // buildReceiveEntry shapes one received message into the SQS wire response,
 // applying the requested system-attribute and message-attribute filters and
 // emitting the MD5 checksums real clients validate.
 func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) map[string]any {
 	entry := map[string]any{
-		"MessageId":     msg.MessageID,
+		keyMessageID:    msg.MessageID,
 		"ReceiptHandle": msg.ReceiptHandle,
 		"Body":          msg.Body,
-		"MD5OfBody":     md5OfBody(msg.Body),
+		"MD5OfBody":     mqdriver.MD5OfBody(msg.Body),
 	}
 
 	if sys := selectSystemAttributes(msg.SystemAttributes, sysNames); len(sys) > 0 {
@@ -422,7 +468,7 @@ func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) m
 
 	if attrs := fromDriverMessageAttributes(msg.MessageAttributes, msgAttrNames); len(attrs) > 0 {
 		entry["MessageAttributes"] = attrs
-		entry["MD5OfMessageAttributes"] = md5OfMessageAttributes(msg.MessageAttributes)
+		entry["MD5OfMessageAttributes"] = mqdriver.MD5OfMessageAttributes(msg.MessageAttributes)
 	}
 
 	return entry
@@ -470,7 +516,7 @@ func (h *Handler) changeMessageVisibility(w http.ResponseWriter, r *http.Request
 // missing queue keeps the standard QueueDoesNotExist mapping.
 func writeReceiptErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ReceiptHandleIsInvalid", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, codeInvalidReceiptHandle))
 		return
 	}
 
@@ -478,6 +524,12 @@ func writeReceiptErr(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Request) {
+	changer, ok := h.mq.(mqdriver.BatchVisibilityChanger)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ChangeMessageVisibilityBatch not supported"))
+		return
+	}
+
 	var req struct {
 		QueueURL string `json:"QueueUrl"`
 		Entries  []struct {
@@ -491,33 +543,18 @@ func (h *Handler) changeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
+	entries := make([]mqdriver.BatchVisibilityEntry, len(req.Entries))
+	for i, e := range req.Entries {
+		entries[i] = mqdriver.BatchVisibilityEntry{ID: e.ID, ReceiptHandle: e.ReceiptHandle, VisibilityTimeout: e.VisibilityTimeout}
 	}
 
-	if !validateBatchEntryIDs(w, ids) {
+	res, err := changer.ChangeVisibilityBatch(r.Context(), req.QueueURL, entries)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	successful := make([]map[string]any, 0, len(req.Entries))
-	failed := make([]map[string]any, 0)
-
-	for i := range req.Entries {
-		err := h.mq.ChangeVisibility(r.Context(), req.QueueURL, req.Entries[i].ReceiptHandle, req.Entries[i].VisibilityTimeout)
-		if err != nil {
-			failed = append(failed, map[string]any{
-				"Id": req.Entries[i].ID, "Code": "ReceiptHandleIsInvalid",
-				"Message": cerrors.Message(err), "SenderFault": true,
-			})
-
-			continue
-		}
-
-		successful = append(successful, map[string]any{"Id": req.Entries[i].ID})
-	}
-
-	wire.WriteJSON(w, map[string]any{"Successful": successful, "Failed": failed})
+	writeEntryResults(w, res)
 }
 
 func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Request) {
@@ -543,13 +580,14 @@ func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if sources == nil {
-		sources = []string{}
+	urls := make([]string, 0, len(sources))
+	for _, source := range sources {
+		urls = append(urls, localURL(r, source))
 	}
 
-	sort.Strings(sources)
+	sort.Strings(urls)
 
-	page, next := paginateURLs(sources, req.MaxResults, req.NextToken)
+	page, next := paginateURLs(urls, req.MaxResults, req.NextToken)
 
 	resp := map[string]any{"queueUrls": page}
 	if next != "" {
@@ -575,22 +613,6 @@ func (h *Handler) sendMessageBatch(w http.ResponseWriter, r *http.Request) {
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
-	}
-
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
-	for i := range req.Entries {
-		if reason := validateSystemAttributes(req.Entries[i].SystemAttributes); reason != "" {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", reason)
-			return
-		}
 	}
 
 	bodyByID := make(map[string]string, len(req.Entries))
@@ -642,15 +664,15 @@ func buildSendBatchSuccess(
 
 	for i := range entries {
 		entry := map[string]any{
-			"Id":               entries[i].ID,
-			"MessageId":        entries[i].MessageID,
-			"MD5OfMessageBody": md5OfBody(bodyByID[entries[i].ID]),
+			"Id":                entries[i].ID,
+			keyMessageID:        entries[i].MessageID,
+			keyMD5OfMessageBody: mqdriver.MD5OfBody(bodyByID[entries[i].ID]),
 		}
-		if md5Attrs := md5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
+		if md5Attrs := mqdriver.MD5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
 			entry["MD5OfMessageAttributes"] = md5Attrs
 		}
 
-		if md5Sys := md5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
+		if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
 			entry["MD5OfMessageSystemAttributes"] = md5Sys
 		}
 
@@ -677,15 +699,6 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids := make([]string, len(req.Entries))
-	for i := range req.Entries {
-		ids[i] = req.Entries[i].ID
-	}
-
-	if !validateBatchEntryIDs(w, ids) {
-		return
-	}
-
 	entries := make([]mqdriver.BatchDeleteEntry, 0, len(req.Entries))
 	for i := range req.Entries {
 		entries = append(entries, mqdriver.BatchDeleteEntry{
@@ -700,6 +713,12 @@ func (h *Handler) deleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeEntryResults(w, res)
+}
+
+// writeEntryResults answers a batch request whose successful entries have only
+// their id.
+func writeEntryResults(w http.ResponseWriter, res *mqdriver.BatchDeleteResult) {
 	successful := make([]map[string]any, 0, len(res.Successful))
 	for i := range res.Successful {
 		successful = append(successful, map[string]any{"Id": res.Successful[i]})
@@ -961,21 +980,6 @@ func moveTaskResult(t *mqdriver.MessageMoveTask) map[string]any {
 	return entry
 }
 
-// writeMoveTaskErr maps canonical errors to the SQS message-move error codes.
-func writeMoveTaskErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest,
-			"UnsupportedOperation", errQueryCodeUnsupportedOperation, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
-}
-
 func (h *Handler) addPermission(w http.ResponseWriter, r *http.Request) {
 	perm, ok := h.mq.(queuePermissioner)
 	if !ok {
@@ -1072,45 +1076,45 @@ func (h *Handler) getQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		"ApproximateNumberOfMessages":           strconv.Itoa(attrs.ApproximateMessageCount),
 		"ApproximateNumberOfMessagesNotVisible": strconv.Itoa(attrs.ApproximateNotVisibleCount),
 		"ApproximateNumberOfMessagesDelayed":    strconv.Itoa(attrs.ApproximateDelayedCount),
-		"VisibilityTimeout":                     strconv.Itoa(attrs.VisibilityTimeout),
-		"DelaySeconds":                          strconv.Itoa(attrs.DelaySeconds),
-		"MaximumMessageSize":                    strconv.Itoa(attrs.MaximumMessageSize),
-		"MessageRetentionPeriod":                strconv.Itoa(attrs.MessageRetentionPeriod),
-		"ReceiveMessageWaitTimeSeconds":         strconv.Itoa(attrs.ReceiveMessageWaitTimeSeconds),
+		attrVisibilityTimeout:                   strconv.Itoa(attrs.VisibilityTimeout),
+		attrDelaySeconds:                        strconv.Itoa(attrs.DelaySeconds),
+		attrMaximumMessageSize:                  strconv.Itoa(attrs.MaximumMessageSize),
+		attrMessageRetentionPeriod:              strconv.Itoa(attrs.MessageRetentionPeriod),
+		attrReceiveMessageWaitTimeSeconds:       strconv.Itoa(attrs.ReceiveMessageWaitTimeSeconds),
 		"CreatedTimestamp":                      strconv.FormatInt(attrs.CreatedAt.Unix(), 10),
 		"LastModifiedTimestamp":                 strconv.FormatInt(attrs.LastModifiedAt.Unix(), 10),
-		"SqsManagedSseEnabled":                  strconv.FormatBool(attrs.SqsManagedSseEnabled),
+		attrSqsManagedSseEnabled:                strconv.FormatBool(attrs.SqsManagedSseEnabled),
 	}
 
 	// SQS returns FifoQueue/ContentBasedDeduplication and the high-throughput
 	// attributes only for FIFO queues.
 	if attrs.FifoQueue {
-		all["FifoQueue"] = attrTrue
-		all["ContentBasedDeduplication"] = strconv.FormatBool(attrs.ContentBasedDeduplication)
-		all["DeduplicationScope"] = attrs.DeduplicationScope
-		all["FifoThroughputLimit"] = attrs.FifoThroughputLimit
+		all[attrFifoQueue] = attrTrue
+		all[attrContentBasedDeduplication] = strconv.FormatBool(attrs.ContentBasedDeduplication)
+		all[attrDeduplicationScope] = attrs.DeduplicationScope
+		all[attrFifoThroughputLimit] = attrs.FifoThroughputLimit
 	}
 
 	// SSE-KMS attributes appear only when a KMS key is configured, matching real
 	// SQS (a plain or SSE-SQS queue omits them).
 	if attrs.KmsMasterKeyID != "" {
-		all["KmsDataKeyReusePeriodSeconds"] = strconv.Itoa(attrs.KmsDataKeyReusePeriodSeconds)
+		all[attrKmsDataKeyReusePeriodSeconds] = strconv.Itoa(attrs.KmsDataKeyReusePeriodSeconds)
 	}
 
 	if attrs.RedrivePolicy != "" {
-		all["RedrivePolicy"] = attrs.RedrivePolicy
+		all[attrRedrivePolicy] = attrs.RedrivePolicy
 	}
 
 	if attrs.RedriveAllowPolicy != "" {
-		all["RedriveAllowPolicy"] = attrs.RedriveAllowPolicy
+		all[attrRedriveAllowPolicy] = attrs.RedriveAllowPolicy
 	}
 
 	if attrs.Policy != "" {
-		all["Policy"] = attrs.Policy
+		all[attrPolicy] = attrs.Policy
 	}
 
 	if attrs.KmsMasterKeyID != "" {
-		all["KmsMasterKeyId"] = attrs.KmsMasterKeyID
+		all[attrKmsMasterKeyID] = attrs.KmsMasterKeyID
 	}
 
 	wire.WriteJSON(w, map[string]any{"Attributes": selectAttributes(all, req.AttributeNames)})
@@ -1150,10 +1154,6 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributeRanges(w, req.Attributes) {
-		return
-	}
-
 	// Prefer the richer AWS-specific setter so RedrivePolicy/ContentBasedDeduplication/
 	// Policy/KmsMasterKeyId are applied (DLQ redrive wiring depends on this).
 	if cfg, ok := h.mq.(attrConfigurator); ok {
@@ -1168,8 +1168,8 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	numericAttrKeys := []string{
-		"DelaySeconds", "VisibilityTimeout", "MaximumMessageSize",
-		"MessageRetentionPeriod", "ReceiveMessageWaitTimeSeconds",
+		attrDelaySeconds, attrVisibilityTimeout, attrMaximumMessageSize,
+		attrMessageRetentionPeriod, attrReceiveMessageWaitTimeSeconds,
 	}
 
 	attrs := make(map[string]int, len(numericAttrKeys))
@@ -1214,24 +1214,6 @@ func derefInt(p *int) int {
 	}
 
 	return *p
-}
-
-// writeErr maps CloudEmu canonical errors to SQS-shaped HTTP error responses.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, mqdriver.ErrMissingParameter), errors.Is(err, mqdriver.ErrMissingMessageGroupID):
-		wire.WriteJSONError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
-	case errors.Is(err, mqdriver.ErrInvalidMessageContents):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidMessageContents", cerrors.Message(err))
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, errNonExistentQueue, errQueryCodeNonExistentQueue, cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONErrorQueryCompat(w, http.StatusBadRequest, "QueueNameExists", errQueryCodeQueueAlreadyExists, cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

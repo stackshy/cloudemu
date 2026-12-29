@@ -12,8 +12,12 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	pubsubprov "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 const (
@@ -22,15 +26,15 @@ const (
 )
 
 // newScopedService serves a Pub/Sub handler whose default project is p-a and
-// returns a client plus the handler, so tests can drive the in-process
+// returns a client plus the provider, so tests can drive the in-process
 // cross-service publish path too.
-func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
+func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsubprov.API) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, projA, projB))
 	h := pubsub.New(cloud.PubSub, projA)
 
-	ts := httptest.NewServer(server.New(h))
+	ts := httptest.NewServer(server.MustNew(servetest.OpenGates("gcp"), h))
 	t.Cleanup(ts.Close)
 
 	svc, err := pubsubv1.NewService(context.Background(),
@@ -39,7 +43,7 @@ func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
 		t.Fatalf("NewService: %v", err)
 	}
 
-	return svc, h
+	return svc, cloud.PubSub
 }
 
 func topicPath(project, name string) string { return "projects/" + project + "/topics/" + name }
@@ -73,27 +77,27 @@ func mustCreateSub(t *testing.T, svc *pubsubv1.Service, project, name, topic str
 func TestPubSubSameNameTwoProjects(t *testing.T) {
 	svc, _ := newScopedService(t)
 
-	mustCreateTopic(t, svc, projA, "t9", map[string]string{"owner": "a"})
-	mustCreateTopic(t, svc, projB, "t9", map[string]string{"owner": "b"})
-	mustCreateSub(t, svc, projA, "s9", topicPath(projA, "t9"))
-	mustCreateSub(t, svc, projB, "s9", topicPath(projB, "t9"))
+	mustCreateTopic(t, svc, projA, "t9-id", map[string]string{"owner": "a"})
+	mustCreateTopic(t, svc, projB, "t9-id", map[string]string{"owner": "b"})
+	mustCreateSub(t, svc, projA, "s9-id", topicPath(projA, "t9-id"))
+	mustCreateSub(t, svc, projB, "s9-id", topicPath(projB, "t9-id"))
 
 	for _, p := range []string{projA, projB} {
-		got, err := svc.Projects.Topics.Get(topicPath(p, "t9")).Do()
+		got, err := svc.Projects.Topics.Get(topicPath(p, "t9-id")).Do()
 		if err != nil {
 			t.Fatalf("get %s topic: %v", p, err)
 		}
 
-		if got.Name != topicPath(p, "t9") || got.Labels["owner"] != p[2:] {
+		if got.Name != topicPath(p, "t9-id") || got.Labels["owner"] != p[2:] {
 			t.Fatalf("%s topic = %q labels %v", p, got.Name, got.Labels)
 		}
 
-		sub, err := svc.Projects.Subscriptions.Get(subPath(p, "s9")).Do()
+		sub, err := svc.Projects.Subscriptions.Get(subPath(p, "s9-id")).Do()
 		if err != nil {
 			t.Fatalf("get %s sub: %v", p, err)
 		}
 
-		if sub.Topic != topicPath(p, "t9") {
+		if sub.Topic != topicPath(p, "t9-id") {
 			t.Fatalf("%s sub topic = %q", p, sub.Topic)
 		}
 	}
@@ -103,10 +107,10 @@ func TestPubSubIsolatedGetListDelete(t *testing.T) {
 	svc, _ := newScopedService(t)
 
 	mustCreateTopic(t, svc, projA, "only-a", nil)
-	mustCreateTopic(t, svc, projA, "t9", nil)
-	mustCreateTopic(t, svc, projB, "t9", nil)
-	mustCreateSub(t, svc, projA, "s9", topicPath(projA, "t9"))
-	mustCreateSub(t, svc, projB, "s9", topicPath(projB, "t9"))
+	mustCreateTopic(t, svc, projA, "t9-id", nil)
+	mustCreateTopic(t, svc, projB, "t9-id", nil)
+	mustCreateSub(t, svc, projA, "s9-id", topicPath(projA, "t9-id"))
+	mustCreateSub(t, svc, projB, "s9-id", topicPath(projB, "t9-id"))
 
 	if _, err := svc.Projects.Topics.Get(topicPath(projB, "only-a")).Do(); !isStatus(err, http.StatusNotFound) {
 		t.Fatalf("get p-a topic under p-b: err = %v, want 404", err)
@@ -117,7 +121,7 @@ func TestPubSubIsolatedGetListDelete(t *testing.T) {
 		t.Fatalf("list topics: %v", err)
 	}
 
-	if len(topics.Topics) != 1 || topics.Topics[0].Name != topicPath(projB, "t9") {
+	if len(topics.Topics) != 1 || topics.Topics[0].Name != topicPath(projB, "t9-id") {
 		t.Fatalf("p-b topics = %+v, want only p-b/t9", topics.Topics)
 	}
 
@@ -126,28 +130,28 @@ func TestPubSubIsolatedGetListDelete(t *testing.T) {
 		t.Fatalf("list subs: %v", err)
 	}
 
-	if len(subs.Subscriptions) != 1 || subs.Subscriptions[0].Name != subPath(projB, "s9") {
+	if len(subs.Subscriptions) != 1 || subs.Subscriptions[0].Name != subPath(projB, "s9-id") {
 		t.Fatalf("p-b subs = %+v, want only p-b/s9", subs.Subscriptions)
 	}
 
-	if _, err := svc.Projects.Subscriptions.Delete(subPath(projB, "s9")).Do(); err != nil {
+	if _, err := svc.Projects.Subscriptions.Delete(subPath(projB, "s9-id")).Do(); err != nil {
 		t.Fatalf("delete p-b sub: %v", err)
 	}
 
-	if _, err := svc.Projects.Topics.Delete(topicPath(projB, "t9")).Do(); err != nil {
+	if _, err := svc.Projects.Topics.Delete(topicPath(projB, "t9-id")).Do(); err != nil {
 		t.Fatalf("delete p-b topic: %v", err)
 	}
 
-	if _, err := svc.Projects.Topics.Get(topicPath(projA, "t9")).Do(); err != nil {
+	if _, err := svc.Projects.Topics.Get(topicPath(projA, "t9-id")).Do(); err != nil {
 		t.Fatalf("p-a topic after p-b delete: %v", err)
 	}
 
-	sub, err := svc.Projects.Subscriptions.Get(subPath(projA, "s9")).Do()
+	sub, err := svc.Projects.Subscriptions.Get(subPath(projA, "s9-id")).Do()
 	if err != nil {
 		t.Fatalf("p-a sub after p-b delete: %v", err)
 	}
 
-	if sub.Topic != topicPath(projA, "t9") {
+	if sub.Topic != topicPath(projA, "t9-id") {
 		t.Fatalf("p-a sub topic = %q, want it still attached", sub.Topic)
 	}
 }
@@ -190,19 +194,19 @@ func TestPubSubCrossProjectSubscription(t *testing.T) {
 // GCS notification and Monitoring channel path) reaches only the named
 // project's topic.
 func TestPubSubCrossServicePublishProject(t *testing.T) {
-	svc, h := newScopedService(t)
+	svc, ps := newScopedService(t)
 
 	for _, p := range []string{projA, projB} {
-		mustCreateTopic(t, svc, p, "t", nil)
-		mustCreateSub(t, svc, p, "s", topicPath(p, "t"))
+		mustCreateTopic(t, svc, p, "t-id", nil)
+		mustCreateSub(t, svc, p, "s-id", topicPath(p, "t-id"))
 	}
 
-	h.PublishToTopic(context.Background(), projB, "t", []byte("to-b"), nil)
-	h.PublishMessage(context.Background(), projB, "t", []byte("to-b-2"), nil)
+	ps.PublishEvent(t.Context(), projB, "t-id", &mqdriver.PubSubMessage{Data: "to-b"})
+	ps.PublishIncident(t.Context(), topicPath(projB, "t-id"), []byte("to-b-2"))
 
 	want := map[string]int{projA: 0, projB: 2}
 	for p, n := range want {
-		pulled, err := svc.Projects.Subscriptions.Pull(subPath(p, "s"),
+		pulled, err := svc.Projects.Subscriptions.Pull(subPath(p, "s-id"),
 			&pubsubv1.PullRequest{MaxMessages: 10}).Do()
 		if err != nil {
 			t.Fatalf("pull %s: %v", p, err)

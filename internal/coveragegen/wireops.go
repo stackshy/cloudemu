@@ -36,38 +36,12 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"aws/resourcegroupstaggingapi": {
 		"GetResources", "GetTagKeys", "GetTagValues", "TagResources", "UntagResources",
 	},
-	"aws/resourceexplorer2": {
-		"AssociateDefaultView", "CreateIndex", "CreateView", "DeleteIndex", "DeleteView", "DisassociateDefaultView",
-		"GetDefaultView", "GetIndex", opListTagsForResource, opTagResource, opUntagResource, "UpdateView",
-		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
-	},
 	"aws/costexplorer": {
 		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
 		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
-	"aws/servicequotas": {
-		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
-		"ListRequestedServiceQuotaChangeHistory", "ListServiceQuotas",
-		"RequestServiceQuotaIncrease",
-	},
-	"aws/emr": {
-		"AddInstanceGroups", "AddJobFlowSteps", "AddTags", "CancelSteps",
-		"CreateSecurityConfiguration", "DeleteSecurityConfiguration", "DescribeCluster",
-		"DescribeSecurityConfiguration", "DescribeStep", "GetAutoTerminationPolicy",
-		"ListBootstrapActions", "ListClusters", "ListInstanceGroups", "ListInstances",
-		"ListSecurityConfigurations", "ListSteps", "ModifyInstanceGroups",
-		"PutAutoTerminationPolicy", "RemoveAutoTerminationPolicy", "RemoveTags", "RunJobFlow",
-		"SetKeepJobFlowAliveWhenNoSteps", "SetTerminationProtection", "SetUnhealthyNodeReplacement",
-		"SetVisibleToAllUsers", "TerminateJobFlows",
-	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
-	},
-	"aws/savingsplans": {
-		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
-		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
-		"DescribeSavingsPlansOfferings", opListTagsForResource, opTagResource,
-		opUntagResource,
 	},
 
 	// Azure: ARM handlers, routed on HTTP method + resource path shape.
@@ -94,12 +68,6 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/sshpublickeys": {
 		"Create", "Delete", "GenerateKeyPair", "Get", "List", "ListByResourceGroup", "Update",
 	},
-	"azure/resourcegroups": {
-		"CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get", "List", "Update",
-	},
-	"azure/subscriptions": {
-		"Get", "List", "ListLocations",
-	},
 	"azure/tenants": {
 		"List",
 	},
@@ -112,8 +80,8 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/resourcegraph": {
 		"Operations", "Resources", "ResourcesHistory",
 	},
-	"azure/costmanagement": {
-		"Usage",
+	"azure/operations": {
+		"GetOperationResult", "GetOperationStatus",
 	},
 	"azure/locks": {
 		"CreateOrUpdate", "Delete", "Get", "List",
@@ -122,53 +90,16 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"Cancel", "CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get",
 		"GetDeploymentOperation", "List", "ListDeploymentOperations", "Validate", "WhatIf",
 	},
-	"azure/appinsights": {
-		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "UpdateTags",
-	},
-	"azure/eventhub": {
-		"CheckNameAvailability", "CreateOrUpdate", "CreateOrUpdateAuthorizationRule",
-		"Delete", "DeleteAuthorizationRule", "Get", "GetAuthorizationRule",
-		"List", "ListAuthorizationRules", "ListByEventHub", "ListByNamespace",
-		"ListByResourceGroup", "ListKeys", "RegenerateKeys",
-	},
 	"azure/queue": {
 		"Create", "Delete", "DeleteMessage", "DequeueMessages", "EnqueueMessage", "List",
 	},
-	"azure/kusto": {
-		"CreateOrUpdate", "Delete", "Get", "List", "ListByCluster",
-		"ListByResourceGroup", "Start", "Stop",
-		"CreateTable", "CreateMergeTable", "DropTable",
-		"ShowTables", "ShowTableSchema", "ShowDatabaseSchema",
-	},
-	"azure/synapse": {
-		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "ListByWorkspace",
-		"Pause", "Resume", "Start", "Stop", "Update",
-	},
 
 	// GCP: REST handlers, routed on method + resource path / custom verb.
-	"gcp/cloudasset": {
-		"BatchGetAssetsHistory", "CreateFeed", "DeleteFeed", "ExportAssets", "GetFeed",
-		"GetOperation", "ListAssets", "ListFeeds", "SearchAllIamPolicies", "SearchAllResources", "UpdateFeed",
-	},
-	"gcp/filestore": {
-		"CreateInstance", "DeleteInstance", "GetInstance", "ListInstances", "UpdateInstance",
-	},
 	"gcp/lro": {
 		"GetOperation",
 	},
-	"gcp/servicenetworking": {
-		"CreateConnection", "DeleteConnection", "ListConnections",
-	},
-	"gcp/resourcemanager": {
-		"CreateProject", "DeleteProject", "GetAncestry", "GetIamPolicy", "GetOperation", "GetProject",
-		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
-		"UndeleteProject", "UpdateProject",
-	},
-	"gcp/cloudbilling": {
-		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",
-		"GetBudget", "GetProjectBillingInfo", "ListBillingAccounts", "ListBudgets",
-		"ListProjectBillingInfo", "ListServices", "ListSkus", "PatchBillingAccount",
-		"PatchBudget", "UpdateProjectBillingInfo",
+	"gcp/oauth": {
+		"Token",
 	},
 
 	// OCI: REST work-request envelope.

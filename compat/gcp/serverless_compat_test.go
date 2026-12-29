@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -20,7 +21,7 @@ import (
 // map onto the portable "serverless" driver, so operation names match AWS
 // Lambda's in docs/coverage/coverage.json.
 func TestCloudFunctionsCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{CloudFunctions: provider.CloudFunctions})
 	ctx := context.Background()
 
@@ -48,6 +49,7 @@ func TestCloudFunctionsCompat(t *testing.T) {
 		op, err := svcClient.Projects.Locations.Functions.Create(parent, &cf.CloudFunction{
 			Name:              name,
 			Runtime:           runtime,
+			HttpsTrigger:      &cf.HttpsTrigger{},
 			EntryPoint:        "Hello",
 			AvailableMemoryMb: memoryA,
 			Timeout:           "60s",
@@ -148,7 +150,7 @@ func TestCloudFunctionsCompat(t *testing.T) {
 // method returns a downloadUrl for an existing function, rather than 404
 // ("unknown method"). generateUploadUrl already worked; download was the gap.
 func TestGen2GenerateDownloadURL(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{CloudFunctions: provider.CloudFunctions})
 	ctx := context.Background()
 

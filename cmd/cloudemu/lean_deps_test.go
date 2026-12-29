@@ -89,3 +89,43 @@ func TestLeanBinaryHasNoServicePB(t *testing.T) {
 		}
 	}
 }
+
+// testSupportPackages are the packages only tests may import. The shipped
+// builds (the lean binary, the library root package and the engines server in
+// contrib/server) must never link them.
+//
+//nolint:gochecknoglobals // test fixture: the test-only package paths
+var testSupportPackages = []string{
+	"github.com/stackshy/cloudemu/v2/internal/servetest",
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig",
+	"github.com/stackshy/cloudemu/v2/internal/compat",
+	"github.com/stackshy/cloudemu/v2/internal/drivertest",
+	"github.com/stackshy/cloudemu/v2/internal/archguard",
+}
+
+// TestGuardLeanBuildsHaveNoTestSupport fails when a shipped build links a
+// test-support package, so the harness, the SDK builders and the guards stay
+// out of what users run.
+func TestGuardLeanBuildsHaveNoTestSupport(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"cmd/cloudemu", []string{"list", "-deps", "."}},
+		{"root package", []string{"list", "-deps", "../.."}},
+		{"contrib/server", []string{"-C", "../../contrib/server", "list", "-deps", "./..."}},
+	} {
+		out, err := exec.Command("go", tc.args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: go %s: %v\n%s", tc.name, strings.Join(tc.args, " "), err, out)
+		}
+
+		for _, dep := range strings.Fields(string(out)) {
+			for _, p := range testSupportPackages {
+				if dep == p || strings.HasPrefix(dep, p+"/") {
+					t.Errorf("%s links test-support package %s", tc.name, dep)
+				}
+			}
+		}
+	}
+}

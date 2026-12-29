@@ -11,12 +11,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssns "github.com/aws/aws-sdk-go-v2/service/sns"
 	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	snspkg "github.com/stackshy/cloudemu/v2/server/aws/sns"
@@ -49,21 +49,13 @@ func newSDKServer(t *testing.T) (*awssns.Client, *snsprovider.Mock) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	client := awssns.NewFromConfig(cfg, func(o *awssns.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud.SNS
+	return client, cloud.SNS.Mock
 }
 
 func TestSDKSNSTopicLifecycle(t *testing.T) {
@@ -278,11 +270,11 @@ func TestSNSMatchesScopeGatesListTags(t *testing.T) {
 		return r
 	}
 
-	if !h.Matches(req("sns")) {
+	if !servetest.Claims(h, req("sns")) {
 		t.Error("sns-scoped ListTagsForResource should be claimed by SNS")
 	}
 
-	if h.Matches(req("rds")) {
+	if servetest.Claims(h, req("rds")) {
 		t.Error("rds-scoped ListTagsForResource must NOT be claimed by SNS")
 	}
 }

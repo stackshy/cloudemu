@@ -5,6 +5,7 @@
 package vault
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -13,13 +14,21 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// Compile-time check that Mock implements the portable driver. The OCI-shaped
-// capabilities live in server/oci/vault and are checked there.
-var _ driver.Secrets = (*Mock)(nil)
+// Compile-time checks that Mock implements the portable driver and the
+// OCI-shaped capabilities the portable interface has no room for.
+var (
+	_ driver.Secrets    = (*Mock)(nil)
+	_ driver.OCIVaults  = (*Mock)(nil)
+	_ driver.OCIKeys    = (*Mock)(nil)
+	_ driver.OCICrypto  = (*Mock)(nil)
+	_ driver.OCISecrets = (*Mock)(nil)
+)
 
 const timeFormat = time.RFC3339
 
@@ -31,12 +40,13 @@ const day = 24 * time.Hour
 // KeyLifecycleStateEnum a key or key version is ENABLED, never ACTIVE, while
 // VaultLifecycleStateEnum and SecretLifecycleStateEnum both use ACTIVE.
 // terraform-provider-oci's oci_kms_key waits on ENABLED, so the distinction is
-// load-bearing. The rest of KeyLifecycleStateEnum — ENABLING, DISABLING,
-// DISABLED — arrives with the enableKey/disableKey operations, which this
-// handler does not serve.
+// load-bearing. ENABLING and DISABLING are reported only under AsyncSettle.
 const (
 	StateActive          = "ACTIVE"
+	StateEnabling        = "ENABLING"
 	StateEnabled         = "ENABLED"
+	StateDisabling       = "DISABLING"
+	StateDisabled        = "DISABLED"
 	StatePendingDeletion = "PENDING_DELETION"
 )
 
@@ -69,42 +79,6 @@ const (
 	defaultKeyName   = "cloudemu-default-key"
 )
 
-// VaultSpec describes a vault to create.
-//
-//nolint:revive // Spec alone would not distinguish it from KeySpec and SecretSpec.
-type VaultSpec struct {
-	CompartmentID string
-	DisplayName   string
-	// VaultType is DEFAULT or VIRTUAL_PRIVATE; empty means DEFAULT.
-	VaultType    string
-	FreeformTags map[string]string
-}
-
-// Update carries the mutable fields of a vault or a key. A nil field leaves
-// the stored value alone.
-type Update struct {
-	DisplayName  *string
-	FreeformTags map[string]string
-}
-
-// VaultInfo describes a vault.
-//
-//nolint:revive // Info alone would not distinguish it from KeyInfo and SecretInfo.
-type VaultInfo struct {
-	ID            string
-	CompartmentID string
-	DisplayName   string
-	VaultType     string
-	WrappingKeyID string
-	// EndpointLabel is the short host label a vault's endpoints can lead
-	// with. The wire layer renders the endpoints against its own address.
-	EndpointLabel  string
-	LifecycleState string
-	TimeCreated    string
-	TimeOfDeletion string
-	FreeformTags   map[string]string
-}
-
 type vaultData struct {
 	ID             string
 	DisplayName    string
@@ -113,23 +87,25 @@ type vaultData struct {
 	LifecycleState string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
 	Scope          scope.Scope
 	FreeformTags   map[string]string
 }
 
 // Mock is an in-memory mock implementation of the OCI Vault service.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores. Each store locks its own map, but
-	// the pointers it hands back are mutated in place, and checks such as
-	// "does this secret's vault still exist" read one store before writing
-	// another.
+	// mu spans the reads and writes a single operation makes across stores:
+	// checks such as "does this secret's vault still exist" read one store
+	// before writing another.
 	mu sync.RWMutex
 
 	vaults      *memstore.Store[*vaultData]
 	keys        *memstore.Store[*keyData]
 	keyVersions *memstore.Store[*keyVersionData]
 	secrets     *memstore.Store[*secretData]
+
+	// keySettle holds the ENABLING and DISABLING windows, keyed by key OCID.
+	keySettle *settle.Set
 
 	// The vault and key the portable driver puts its secrets in, created on
 	// the first portable CreateSecret. OCI has no secret outside a vault.
@@ -146,6 +122,7 @@ func New(opts *config.Options) *Mock {
 		keys:        memstore.New[*keyData](),
 		keyVersions: memstore.New[*keyVersionData](),
 		secrets:     memstore.New[*secretData](),
+		keySettle:   settle.NewSet(),
 		opts:        opts,
 	}
 }
@@ -163,7 +140,17 @@ func (m *Mock) now() string {
 
 // CreateVault creates a vault. Real OCI runs this asynchronously; CloudEmu
 // completes it before returning and the wire layer records the work request.
-func (m *Mock) CreateVault(spec *VaultSpec) (*VaultInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateVault(_ context.Context, spec *driver.OCIVaultSpec) (*driver.OCIVaultInfo, error) {
+	if err := checkSupported(spec.Unsupported); err != nil {
+		return nil, err
+	}
+
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -189,7 +176,7 @@ func (m *Mock) CreateVault(spec *VaultSpec) (*VaultInfo, error) {
 }
 
 // newVaultLocked stores a vault built from spec.
-func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
+func (m *Mock) newVaultLocked(spec *driver.OCIVaultSpec, vaultType string) *vaultData {
 	id := m.newOCID(typeVault)
 	v := &vaultData{
 		ID:             id,
@@ -198,6 +185,7 @@ func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
 		WrappingKeyID:  m.newOCID(typeKey),
 		LifecycleState: StateActive,
 		TimeCreated:    m.now(),
+		Etag:           newEtag(),
 		Scope:          scope.Scope{Compartment: m.compartmentOr(spec.CompartmentID)},
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
@@ -208,7 +196,7 @@ func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
 }
 
 // GetVault returns a vault by OCID.
-func (m *Mock) GetVault(id string) (*VaultInfo, error) {
+func (m *Mock) GetVault(_ context.Context, id string) (*driver.OCIVaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -223,12 +211,12 @@ func (m *Mock) GetVault(id string) (*VaultInfo, error) {
 }
 
 // ListVaults returns the vaults in a compartment, ordered by OCID.
-func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
+func (m *Mock) ListVaults(_ context.Context, compartmentID string) ([]driver.OCIVaultInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
-	out := make([]VaultInfo, 0, m.vaults.Len())
+	out := make([]driver.OCIVaultInfo, 0, m.vaults.Len())
 
 	for _, v := range m.vaults.SortedValues() {
 		if !v.Scope.Matches(filter) {
@@ -242,26 +230,45 @@ func (m *Mock) ListVaults(compartmentID string) ([]VaultInfo, error) {
 }
 
 // UpdateVault replaces a vault's display name and freeform tags.
-func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	v, err := m.vaultLocked(id)
-	if err != nil {
+//
+//cloudemu:operation workrequest
+func (m *Mock) UpdateVault(_ context.Context, id string, upd driver.OCIVaultUpdate) (*driver.OCIVaultInfo, error) {
+	if err := checkSupported(upd.Unsupported); err != nil {
 		return nil, err
 	}
 
-	if upd.DisplayName != nil {
-		v.DisplayName = *upd.DisplayName
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, err := m.vaultMatchLocked(id, upd.IfMatch); err != nil {
+		return nil, err
 	}
 
-	if upd.FreeformTags != nil {
-		v.FreeformTags = copyTags(upd.FreeformTags)
-	}
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		if upd.DisplayName != nil {
+			v.DisplayName = *upd.DisplayName
+		}
 
-	info := m.toVaultInfo(v)
+		if upd.FreeformTags != nil {
+			v.FreeformTags = copyTags(upd.FreeformTags)
+		}
+	}), nil
+}
 
-	return &info, nil
+// changeVaultLocked edits the vault stored under id, gives it a new etag and
+// returns it. Callers hold mu and have found the vault.
+func (m *Mock) changeVaultLocked(id string, fn func(*vaultData)) *driver.OCIVaultInfo {
+	var info driver.OCIVaultInfo
+
+	m.vaults.Update(id, func(v *vaultData) *vaultData {
+		fn(v)
+		v.Etag = newEtag()
+		info = m.toVaultInfo(v)
+
+		return v
+	})
+
+	return &info
 }
 
 // ScheduleVaultDeletion marks a vault for deletion at the given time, which
@@ -269,11 +276,13 @@ func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 // real OCI does. Every key in the vault not already pending deletion follows
 // it; a key already due after the vault is refused. Nothing reaps the vault:
 // it stays PENDING_DELETION until the deletion is canceled.
-func (m *Mock) ScheduleVaultDeletion(id, at string) (*VaultInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleVaultDeletion(_ context.Context, id, at, ifMatch string) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultLocked(id)
+	v, err := m.vaultMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -301,26 +310,24 @@ func (m *Mock) ScheduleVaultDeletion(id, at string) (*VaultInfo, error) {
 			continue
 		}
 
-		k.LifecycleState = StatePendingDeletion
-		k.TimeOfDeletion = when
-		k.PendingWithVault = true
+		m.markKeyPendingLocked(k.ID, when, true)
 	}
 
-	v.LifecycleState = StatePendingDeletion
-	v.TimeOfDeletion = when
-
-	info := m.toVaultInfo(v)
-
-	return &info, nil
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		v.LifecycleState = StatePendingDeletion
+		v.TimeOfDeletion = when
+	}), nil
 }
 
 // CancelVaultDeletion returns a vault scheduled for deletion to ACTIVE, and
-// restores the keys its scheduling moved.
-func (m *Mock) CancelVaultDeletion(id string) (*VaultInfo, error) {
+// restores the keys its scheduling moved to the states they were in.
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelVaultDeletion(_ context.Context, id, ifMatch string) (*driver.OCIVaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultLocked(id)
+	v, err := m.vaultMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -331,38 +338,40 @@ func (m *Mock) CancelVaultDeletion(id string) (*VaultInfo, error) {
 
 	for _, k := range m.vaultKeysLocked(id) {
 		if k.PendingWithVault {
-			k.LifecycleState = StateEnabled
-			k.TimeOfDeletion = ""
-			k.PendingWithVault = false
+			m.changeKeyLocked(k.ID, restoreKey)
 		}
 	}
 
-	v.LifecycleState = StateActive
-	v.TimeOfDeletion = ""
-
-	info := m.toVaultInfo(v)
-
-	return &info, nil
+	return m.changeVaultLocked(id, func(v *vaultData) {
+		v.LifecycleState = StateActive
+		v.TimeOfDeletion = ""
+	}), nil
 }
 
 // ChangeVaultCompartment moves a vault to another compartment. The keys and
 // secrets it holds keep the compartment they were created in, as in real OCI.
-func (m *Mock) ChangeVaultCompartment(id, compartmentID string) error {
+// It returns the vault's new etag.
+//
+//cloudemu:operation workrequest
+//nolint:dupl // keys and vaults move alike but are records of different types.
+func (m *Mock) ChangeVaultCompartment(_ context.Context, id, compartmentID, ifMatch string) (string, error) {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
-	}
-
 	v, err := m.vaultLocked(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	v.Scope = scope.Scope{Compartment: compartmentID}
+	if err := checkEtag(v.Etag, ifMatch); err != nil {
+		return "", err
+	}
 
-	return nil
+	return m.changeVaultLocked(id, func(v *vaultData) { v.Scope = scope.Scope{Compartment: compartmentID} }).Etag, nil
 }
 
 // vaultLocked reads a vault, reporting OCI's not-found for an unknown OCID.
@@ -478,7 +487,9 @@ func EndpointLabel(vaultID string) string {
 }
 
 // VaultIDByLabel resolves an endpoint label back to its vault.
-func (m *Mock) VaultIDByLabel(label string) (string, bool) {
+//
+//cloudemu:nointercept a routing lookup on a vault's endpoint host; no OCI operation
+func (m *Mock) VaultIDByLabel(_ context.Context, label string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -492,8 +503,8 @@ func (m *Mock) VaultIDByLabel(label string) (string, bool) {
 }
 
 // toVaultInfo projects stored vault state.
-func (*Mock) toVaultInfo(v *vaultData) VaultInfo {
-	return VaultInfo{
+func (*Mock) toVaultInfo(v *vaultData) driver.OCIVaultInfo {
+	return driver.OCIVaultInfo{
 		ID:             v.ID,
 		CompartmentID:  v.Scope.Compartment,
 		DisplayName:    v.DisplayName,
@@ -503,6 +514,7 @@ func (*Mock) toVaultInfo(v *vaultData) VaultInfo {
 		LifecycleState: v.LifecycleState,
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 		FreeformTags:   copyTags(v.FreeformTags),
 	}
 }
@@ -515,4 +527,32 @@ func copyTags(tags map[string]string) map[string]string {
 	}
 
 	return out
+}
+
+// contentTypeBase64 is the only type a secret's content has.
+const contentTypeBase64 = "BASE64"
+
+func required(field string) error { return ocierr.Required(field, "") }
+
+// checkSupported refuses a request that names a field CloudEmu does not model.
+// Dropping the field would leave the caller believing it had been applied.
+func checkSupported(unsupported []string) error {
+	switch {
+	case len(unsupported) == 0:
+		return nil
+	case unsupported[0] == "definedTags":
+		return cerrors.New(cerrors.InvalidArgument,
+			"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags")
+	}
+
+	return cerrors.New(cerrors.InvalidArgument, unsupported[0]+" is not emulated")
+}
+
+func checkContentType(contentType string) error {
+	if contentType == "" || contentType == contentTypeBase64 {
+		return nil
+	}
+
+	return cerrors.New(cerrors.InvalidArgument,
+		"secretContent.contentType "+contentType+" is not supported; only "+contentTypeBase64+" is")
 }

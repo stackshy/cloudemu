@@ -1,9 +1,11 @@
 package vault
 
 import (
+	"context"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Secret version stages. A version carries several at once: the newest is
@@ -22,36 +24,6 @@ const (
 //nolint:gochecknoglobals // a lookup table, read-only after init.
 var stageOrder = []string{StageCurrent, StagePending, StageLatest, StagePrevious, StageDeprecated}
 
-// SecretVersionInfo describes one version of a secret, without its content.
-type SecretVersionInfo struct {
-	SecretID       string
-	VersionNumber  int64
-	Name           string
-	Stages         []string
-	TimeCreated    string
-	TimeOfDeletion string
-}
-
-// SecretBundle is a secret version together with its content, which is what
-// the secret-retrieval data plane serves.
-type SecretBundle struct {
-	SecretID       string
-	VersionNumber  int64
-	VersionName    string
-	Stages         []string
-	Content        []byte
-	TimeCreated    string
-	TimeOfDeletion string
-}
-
-// BundleSelector picks the version a bundle read returns. At most one field
-// may be set; none means the CURRENT version.
-type BundleSelector struct {
-	VersionNumber *int64
-	VersionName   string
-	Stage         string
-}
-
 type versionData struct {
 	Number         int64
 	Name           string
@@ -59,11 +31,22 @@ type versionData struct {
 	Stages         []string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
+}
+
+// setStages replaces a version's stages, giving it a new etag when they change.
+func (v *versionData) setStages(stages []string) {
+	if slices.Equal(v.Stages, stages) {
+		return
+	}
+
+	v.Stages = stages
+	v.Etag = newEtag()
 }
 
 // ListOCISecretVersions returns every version of a secret, oldest first. Real
 // OCI takes no compartmentId here — the secret already names one.
-func (m *Mock) ListOCISecretVersions(secretID string) ([]SecretVersionInfo, error) {
+func (m *Mock) ListOCISecretVersions(_ context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -72,16 +55,16 @@ func (m *Mock) ListOCISecretVersions(secretID string) ([]SecretVersionInfo, erro
 		return nil, err
 	}
 
-	out := make([]SecretVersionInfo, 0, len(s.Versions))
+	out := make([]driver.OCISecretVersionInfo, 0, len(s.Versions))
 	for _, v := range s.Versions {
-		out = append(out, toVersionInfo(s.ID, v))
+		out = append(out, toVersionInfo(s, v))
 	}
 
 	return out, nil
 }
 
 // GetOCISecretVersion returns one version of a secret, without its content.
-func (m *Mock) GetOCISecretVersion(secretID string, number int64) (*SecretVersionInfo, error) {
+func (m *Mock) GetOCISecretVersion(_ context.Context, secretID string, number int64) (*driver.OCISecretVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -95,14 +78,18 @@ func (m *Mock) GetOCISecretVersion(secretID string, number int64) (*SecretVersio
 		return nil, err
 	}
 
-	info := toVersionInfo(s.ID, v)
+	info := toVersionInfo(s, v)
 
 	return &info, nil
 }
 
 // ScheduleSecretVersionDeletion marks one version for deletion. OCI refuses to
 // schedule the CURRENT version, which would leave the secret unreadable.
-func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at string) (*SecretVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) ScheduleSecretVersionDeletion(
+	_ context.Context, secretID string, number int64, at, ifMatch string,
+) (*driver.OCISecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -111,7 +98,7 @@ func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at s
 		return nil, err
 	}
 
-	v, err := versionByNumber(s, number)
+	v, err := versionMatching(s, number, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -131,15 +118,40 @@ func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at s
 		return nil, err
 	}
 
-	v.TimeOfDeletion = when
+	return m.setSecretVersionDeletionLocked(secretID, number, when)
+}
 
-	info := toVersionInfo(s.ID, v)
+// setSecretVersionDeletionLocked stores when a secret version is deleted, ""
+// for never, and returns it with its new etag. Callers hold mu and have found
+// the version.
+func (m *Mock) setSecretVersionDeletionLocked(secretID string, number int64, when string) (*driver.OCISecretVersionInfo, error) {
+	var info driver.OCISecretVersionInfo
+
+	_, err := m.secrets.Mutate(secretID, func(p **secretData) error {
+		v, err := versionByNumber(*p, number)
+		if err != nil {
+			return err
+		}
+
+		v.TimeOfDeletion = when
+		v.Etag = newEtag()
+		info = toVersionInfo(*p, v)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &info, nil
 }
 
 // CancelSecretVersionDeletion clears a version's scheduled deletion.
-func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*SecretVersionInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CancelSecretVersionDeletion(
+	_ context.Context, secretID string, number int64, ifMatch string,
+) (*driver.OCISecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -148,7 +160,7 @@ func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*Secr
 		return nil, err
 	}
 
-	v, err := versionByNumber(s, number)
+	v, err := versionMatching(s, number, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -158,15 +170,13 @@ func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*Secr
 			"version %d of secret %s is not scheduled for deletion", number, secretID)
 	}
 
-	v.TimeOfDeletion = ""
-
-	info := toVersionInfo(s.ID, v)
-
-	return &info, nil
+	return m.setSecretVersionDeletionLocked(secretID, number, "")
 }
 
 // GetSecretBundle returns the content of the version sel picks.
-func (m *Mock) GetSecretBundle(secretID string, sel BundleSelector) (*SecretBundle, error) {
+func (m *Mock) GetSecretBundle(
+	_ context.Context, secretID string, sel driver.OCIBundleSelector,
+) (*driver.OCISecretBundle, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -180,7 +190,9 @@ func (m *Mock) GetSecretBundle(secretID string, sel BundleSelector) (*SecretBund
 
 // GetSecretBundleByName returns a bundle addressed by vault and secret name,
 // which is how the data plane's getByName action addresses a secret.
-func (m *Mock) GetSecretBundleByName(vaultID, name string, sel BundleSelector) (*SecretBundle, error) {
+func (m *Mock) GetSecretBundleByName(
+	_ context.Context, vaultID, name string, sel driver.OCIBundleSelector,
+) (*driver.OCISecretBundle, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -194,13 +206,13 @@ func (m *Mock) GetSecretBundleByName(vaultID, name string, sel BundleSelector) (
 
 // ListSecretBundleVersions returns the versions the data plane can serve,
 // oldest first.
-func (m *Mock) ListSecretBundleVersions(secretID string) ([]SecretVersionInfo, error) {
-	return m.ListOCISecretVersions(secretID)
+func (m *Mock) ListSecretBundleVersions(ctx context.Context, secretID string) ([]driver.OCISecretVersionInfo, error) {
+	return m.ListOCISecretVersions(ctx, secretID)
 }
 
 // readableBundle refuses a secret pending deletion, which real OCI makes
 // inaccessible at once, and otherwise resolves sel.
-func readableBundle(s *secretData, sel BundleSelector) (*SecretBundle, error) {
+func readableBundle(s *secretData, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
 	if s.LifecycleState != StateActive {
 		return nil, cerrors.Newf(cerrors.NotFound, "secret %s is %s", s.ID, s.LifecycleState)
 	}
@@ -209,13 +221,13 @@ func readableBundle(s *secretData, sel BundleSelector) (*SecretBundle, error) {
 }
 
 // selectBundle resolves sel against a secret's versions.
-func selectBundle(s *secretData, sel BundleSelector) (*SecretBundle, error) {
+func selectBundle(s *secretData, sel driver.OCIBundleSelector) (*driver.OCISecretBundle, error) {
 	v, err := selectVersion(s, sel)
 	if err != nil {
 		return nil, err
 	}
 
-	return &SecretBundle{
+	return &driver.OCISecretBundle{
 		SecretID:       s.ID,
 		VersionNumber:  v.Number,
 		VersionName:    v.Name,
@@ -223,12 +235,13 @@ func selectBundle(s *secretData, sel BundleSelector) (*SecretBundle, error) {
 		Content:        slices.Clone(v.Content),
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 	}, nil
 }
 
 // selectVersion picks the version a selector names, rejecting a selector that
 // names more than one way to find it.
-func selectVersion(s *secretData, sel BundleSelector) (*versionData, error) {
+func selectVersion(s *secretData, sel driver.OCIBundleSelector) (*versionData, error) {
 	given := 0
 	if sel.VersionNumber != nil {
 		given++
@@ -293,19 +306,21 @@ func versionByStage(s *secretData, stage string) (*versionData, error) {
 	return nil, cerrors.Newf(cerrors.NotFound, "secret %s has no version in stage %s", s.ID, stage)
 }
 
-// addVersionLocked appends a version and restages the ones already there.
+// addVersionLocked appends a version to s and restages the ones already there.
+// s is a secret not stored yet or the clone a store edit hands out.
 func (m *Mock) addVersionLocked(s *secretData, content []byte, name, stage string) *versionData {
 	v := &versionData{
 		Number:      s.NextVersion,
 		Name:        name,
 		Content:     slices.Clone(content),
 		TimeCreated: m.now(),
+		Etag:        newEtag(),
 	}
 	s.NextVersion++
 
 	// LATEST always follows the newest version.
 	for _, ex := range s.Versions {
-		ex.Stages = withoutStage(ex.Stages, StageLatest)
+		ex.setStages(withoutStage(ex.Stages, StageLatest))
 	}
 
 	if stage == StagePending {
@@ -321,6 +336,7 @@ func (m *Mock) addVersionLocked(s *secretData, content []byte, name, stage strin
 
 	s.Versions = append(s.Versions, v)
 	s.TimeUpdated = v.TimeCreated
+	s.Etag = newEtag()
 
 	return v
 }
@@ -346,10 +362,12 @@ func promoteVersion(s *secretData, number int64) error {
 
 	demoteCurrent(s)
 
-	v.Stages = []string{StageCurrent}
+	stages := []string{StageCurrent}
 	if latest {
-		v.Stages = append(v.Stages, StageLatest)
+		stages = append(stages, StageLatest)
 	}
+
+	v.setStages(stages)
 
 	s.CurrentVersion = number
 
@@ -362,9 +380,9 @@ func demoteCurrent(s *secretData) {
 	for _, ex := range s.Versions {
 		switch {
 		case slices.Contains(ex.Stages, StageCurrent):
-			ex.Stages = restage(ex.Stages, StageCurrent, StagePrevious)
+			ex.setStages(restage(ex.Stages, StageCurrent, StagePrevious))
 		case slices.Contains(ex.Stages, StagePrevious):
-			ex.Stages = restage(ex.Stages, StagePrevious, StageDeprecated)
+			ex.setStages(restage(ex.Stages, StagePrevious, StageDeprecated))
 		}
 	}
 }
@@ -374,7 +392,7 @@ func demoteCurrent(s *secretData) {
 func demotePending(s *secretData) {
 	for _, ex := range s.Versions {
 		if slices.Contains(ex.Stages, StagePending) {
-			ex.Stages = restage(ex.Stages, StagePending, StageDeprecated)
+			ex.setStages(restage(ex.Stages, StagePending, StageDeprecated))
 		}
 	}
 }
@@ -442,13 +460,15 @@ func sortStages(stages []string) []string {
 	return out
 }
 
-func toVersionInfo(secretID string, v *versionData) SecretVersionInfo {
-	return SecretVersionInfo{
-		SecretID:       secretID,
+func toVersionInfo(s *secretData, v *versionData) driver.OCISecretVersionInfo {
+	return driver.OCISecretVersionInfo{
+		SecretID:       s.ID,
+		CompartmentID:  s.Scope.Compartment,
 		VersionNumber:  v.Number,
 		Name:           v.Name,
 		Stages:         slices.Clone(v.Stages),
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"time"
@@ -20,13 +20,24 @@ import (
 const (
 	headerContentType = "Content-Type"
 	headerLambdaStub  = "X-Cloudemu-Lambda-Stub"
+	headerUnsupported = "X-Cloudemu-Unsupported"
 	contentTypeJSON   = "application/json"
 )
+
+// invokeFailureText is the message of the default response to a function that
+// failed or timed out.
+func invokeFailureText(status int) string {
+	if status == driver.StatusGatewayTimeout {
+		return "Gateway Timeout"
+	}
+
+	return "Internal Server Error"
+}
 
 // serveLambda invokes an AWS_PROXY integration and maps the function's response
 // by payload format version.
 func (m *Mock) serveLambda(ctx context.Context, in *driver.InvokeInput, t *target, jwt *jwtContext) *driver.InvokeOutput {
-	serverError := messageResponse(http.StatusInternalServerError, "Internal Server Error")
+	serverError := messageResponse(driver.StatusInternalError, "Internal Server Error")
 
 	if m.lambda == nil {
 		return serverError
@@ -45,12 +56,15 @@ func (m *Mock) serveLambda(ctx context.Context, in *driver.InvokeInput, t *targe
 	}
 
 	if len(event) > maxRequestBytes {
-		return messageResponse(http.StatusRequestEntityTooLarge, "Request Entity Too Large")
+		return messageResponse(driver.StatusPayloadTooLarge, "Request Entity Too Large")
 	}
 
+	invokeStart := m.opts.Clock.Now()
 	out, status := m.invokeFunction(ctx, apigwcommon.ExtractLambdaTarget(uri), event, t.integration.TimeoutInMillis)
+	t.integrationLatency = m.opts.Clock.Since(invokeStart)
+
 	if status != 0 {
-		return messageResponse(status, http.StatusText(status))
+		return messageResponse(status, invokeFailureText(status))
 	}
 
 	resp := mapLambdaResponse(out, format)
@@ -81,11 +95,11 @@ func (m *Mock) invokeFunction(ctx context.Context, target string, event []byte, 
 
 	out, fnErr, invErr := m.lambda.InvokeSync(ctx, target, event)
 	if errors.Is(invErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, http.StatusGatewayTimeout
+		return nil, driver.StatusGatewayTimeout
 	}
 
 	if invErr != nil || fnErr != "" {
-		return nil, http.StatusInternalServerError
+		return nil, driver.StatusInternalError
 	}
 
 	return out, 0
@@ -100,7 +114,7 @@ func (m *Mock) buildEvent(in *driver.InvokeInput, t *target, format string, jwt 
 	stageVars := nilIfEmpty(t.stage.StageVariables)
 	host := in.Host
 	prefix, _, _ := strings.Cut(host, ".")
-	reqID := idgen.UUID()
+	reqID := orDefault(t.requestID, idgen.UUID())
 
 	if format == payloadFormatV1 {
 		return json.Marshal(eventV1{
@@ -325,7 +339,7 @@ type lambdaResponse struct {
 // response from valid JSON that has no statusCode; format 1.0 requires the full
 // shape. Anything else is the 500 API Gateway returns.
 func mapLambdaResponse(out []byte, format string) *driver.InvokeOutput {
-	serverError := messageResponse(http.StatusInternalServerError, "Internal Server Error")
+	serverError := messageResponse(driver.StatusInternalError, "Internal Server Error")
 
 	if !json.Valid(out) {
 		return serverError
@@ -362,7 +376,7 @@ func inferredResponse(out []byte) *driver.InvokeOutput {
 	}
 
 	return &driver.InvokeOutput{
-		StatusCode: http.StatusOK,
+		StatusCode: driver.StatusOK,
 		Headers:    map[string][]string{headerContentType: {contentTypeJSON}},
 		Body:       body,
 	}
@@ -374,18 +388,18 @@ func explicitResponse(lr *lambdaResponse, status int, format string) *driver.Inv
 	if lr.IsBase64Encoded {
 		raw, err := base64.StdEncoding.DecodeString(lr.Body)
 		if err != nil {
-			return messageResponse(http.StatusInternalServerError, "Internal Server Error")
+			return messageResponse(driver.StatusInternalError, "Internal Server Error")
 		}
 
 		resp.Body = raw
 	}
 
 	for k, v := range lr.Headers {
-		resp.Headers[http.CanonicalHeaderKey(k)] = []string{v}
+		resp.Headers[textproto.CanonicalMIMEHeaderKey(k)] = []string{v}
 	}
 
 	for k, vs := range lr.MultiValueHeaders {
-		resp.Headers[http.CanonicalHeaderKey(k)] = vs
+		resp.Headers[textproto.CanonicalMIMEHeaderKey(k)] = vs
 	}
 
 	if format == payloadFormatV2 {

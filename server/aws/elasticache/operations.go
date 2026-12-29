@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -95,6 +96,7 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		NodeType:                form.Get("CacheNodeType"),
 		Engine:                  form.Get("Engine"),
 		EngineVersion:           form.Get("EngineVersion"),
+		AuthToken:               form.Get("AuthToken"),
 		NumCacheNodes:           nodes,
 		Port:                    port,
 		SubnetGroupName:         form.Get("CacheSubnetGroupName"),
@@ -154,6 +156,7 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 		EngineVersion:           r.Form.Get("EngineVersion"),
 		NumCacheNodes:           nodes,
 		AutoMinorVersionUpgrade: optionalBool(r.Form, "AutoMinorVersionUpgrade"),
+		CacheNodeIDsToRemove:    awsquery.ListStrings(r.Form, "CacheNodeIdsToRemove.CacheNodeId"),
 
 		SecurityGroupIDs:           awsquery.ListStrings(r.Form, "SecurityGroupIds.SecurityGroupId"),
 		SnapshotRetentionLimit:     retention,
@@ -176,7 +179,7 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 // ModifyCache it is not part of the portable Cache driver, so the handler
 // type-asserts for it.
 type cacheRebooter interface {
-	RebootCache(ctx context.Context, name string) (*cachedriver.CacheInfo, error)
+	RebootCache(ctx context.Context, name string, nodeIDs ...string) (*cachedriver.CacheInfo, error)
 }
 
 func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +189,17 @@ func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"))
+	// CacheNodeIdsToReboot is required on the wire; the Go API treats an empty
+	// list as every node.
+	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
+	if len(nodeIDs) == 0 {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMissingParameter,
+			"The request must contain the parameter CacheNodeIdsToReboot"))
+
+		return
+	}
+
+	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"), nodeIDs...)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -228,14 +241,29 @@ func (h *Handler) describeCacheClusters(w http.ResponseWriter, r *http.Request) 
 		infos = all
 	}
 
+	if flag := optionalBool(r.Form, "ShowCacheClustersNotInReplicationGroups"); flag != nil && *flag {
+		infos = slices.DeleteFunc(infos, func(c cachedriver.CacheInfo) bool { return c.ReplicationGroupID != "" })
+	}
+
+	infos, marker, err := pageOf(r.Form, infos)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := cacheClustersXML{CacheCluster: make([]cacheClusterXML, 0, len(infos))}
 	for i := range infos {
-		out.CacheCluster = append(out.CacheCluster, toCacheClusterXML(&infos[i]))
+		cluster := toCacheClusterXML(&infos[i])
+		if flag := optionalBool(r.Form, "ShowCacheNodeInfo"); flag == nil || !*flag {
+			cluster.CacheNodes = nil
+		}
+
+		out.CacheCluster = append(out.CacheCluster, cluster)
 	}
 
 	awsquery.WriteXMLResponse(w, describeCacheClustersResponse{
 		Xmlns:    Namespace,
-		Result:   describeCacheClustersResult{CacheClusters: out},
+		Result:   describeCacheClustersResult{CacheClusters: out, Marker: marker},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

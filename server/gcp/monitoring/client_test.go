@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpmonitoring "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -34,11 +35,35 @@ func newClient(t *testing.T, ts *httptest.Server) *monitoring.Service {
 	return svc
 }
 
+func newChannel(t *testing.T, svc *monitoring.Service, email string) string {
+	t.Helper()
+
+	ch, err := svc.Projects.NotificationChannels.Create("projects/p1", &monitoring.NotificationChannel{
+		Type: "email", Labels: map[string]string{"email_address": email},
+	}).Do()
+	if err != nil {
+		t.Fatalf("channel create: %v", err)
+	}
+
+	return ch.Name
+}
+
+// testCondition is a minimal valid threshold condition.
+func testCondition() *monitoring.Condition {
+	return &monitoring.Condition{
+		DisplayName: "cpu>80",
+		ConditionThreshold: &monitoring.MetricThreshold{
+			Filter:     `metric.type="compute.googleapis.com/instance/cpu/utilization" AND resource.type="gce_instance"`,
+			Comparison: "COMPARISON_GT", ThresholdValue: 0.8, Duration: "60s",
+		},
+	}
+}
+
 // TestTimeSeriesListAutoMetrics guards the BLOCKER: GCE auto-metrics emitted on
 // RunInstances must be readable via timeSeries.list (was 501: the only wire
 // read path for every metric).
 func TestTimeSeriesListAutoMetrics(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	if _, err := cloudP.GCE.RunInstances(context.Background(),
 		computedriver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-medium"}, 1); err != nil {
@@ -89,7 +114,7 @@ func TestTimeSeriesListAutoMetrics(t *testing.T) {
 // TestTimeSeriesCreate guards the BLOCKER: custom-metric ingestion via
 // timeSeries.create (was 501), and that the ingested point reads back.
 func TestTimeSeriesCreate(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -135,7 +160,7 @@ func TestTimeSeriesCreate(t *testing.T) {
 // TestMetricDescriptors guards the HIGH finding: metricDescriptors list/get/
 // create (was 501).
 func TestMetricDescriptors(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -187,7 +212,7 @@ func TestMetricDescriptors(t *testing.T) {
 // TestNotificationChannels guards the HIGH finding: notificationChannels
 // create/list/get (was 501) so alert policies can reference real channels.
 func TestNotificationChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -227,6 +252,7 @@ func TestNotificationChannels(t *testing.T) {
 
 	// A policy may now reference the channel that actually exists.
 	if _, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:           []*monitoring.Condition{testCondition()},
 		DisplayName:          "cpu",
 		Combiner:             "OR",
 		NotificationChannels: []string{created.Name},
@@ -239,7 +265,7 @@ func TestNotificationChannels(t *testing.T) {
 // two policies with the same displayName must not collapse (opaque numeric id),
 // and creationRecord / condition names must be populated.
 func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -250,7 +276,7 @@ func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
 		return &monitoring.AlertPolicy{
 			DisplayName: "high-cpu",
 			Combiner:    "OR",
-			Conditions:  []*monitoring.Condition{{DisplayName: "cpu>80"}},
+			Conditions:  []*monitoring.Condition{testCondition()},
 		}
 	}
 
@@ -289,7 +315,7 @@ func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
 // TestAlertPolicyPatch guards the patch finding: alertPolicies.patch edits a
 // policy (was POST/GET/DELETE only), applying only the masked field.
 func TestAlertPolicyPatch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -297,6 +323,7 @@ func TestAlertPolicyPatch(t *testing.T) {
 	svc := newClient(t, ts)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "editable",
 		Combiner:    "AND",
 		Enabled:     true,
@@ -327,7 +354,7 @@ func TestAlertPolicyPatch(t *testing.T) {
 // preserving the alarm's current state/history; an unrelated patch (displayName)
 // must leave the channels untouched.
 func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -335,10 +362,12 @@ func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
 	svc := newClient(t, ts)
 	ctx := context.Background()
 
-	const chanA = "projects/p1/notificationChannels/chanA"
-	const chanB = "projects/p1/notificationChannels/chanB"
+	chanA := newChannel(t, svc, "a@example.com")
+	chanB := newChannel(t, svc, "b@example.com")
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:           []*monitoring.Condition{testCondition()},
+		Combiner:             "OR",
 		DisplayName:          "editable",
 		NotificationChannels: []string{chanA},
 	}).Do()
@@ -406,7 +435,7 @@ func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
 }
 
 // alarmActions returns the backing alarm's AlarmActions for the given policy id.
-func alarmActions(t *testing.T, mon *gcpmonitoring.Mock, id string) []string {
+func alarmActions(t *testing.T, mon *gcpmonitoring.API, id string) []string {
 	t.Helper()
 
 	alarms, err := mon.DescribeAlarms(context.Background(), []string{id})
@@ -435,7 +464,7 @@ func equalStrings(a, b []string) bool {
 func newMonServer(t *testing.T) (*monitoring.Service, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -452,6 +481,7 @@ func TestAlertPolicyEnabledDefaultsToTrue(t *testing.T) {
 	svc, _ := newMonServer(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "no-enabled",
 		Combiner:    "OR",
 	}).Do()
@@ -480,6 +510,7 @@ func TestAlertPolicyEnabledFalseRoundTrips(t *testing.T) {
 	svc, ts := newMonServer(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:      []*monitoring.Condition{testCondition()},
 		DisplayName:     "disabled",
 		Combiner:        "OR",
 		Enabled:         false,
@@ -530,6 +561,7 @@ func TestAlertPoliciesListDeterministicOrder(t *testing.T) {
 
 	for i := 0; i < n; i++ {
 		pol, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+			Conditions:  []*monitoring.Condition{testCondition()},
 			DisplayName: "p",
 			Combiner:    "OR",
 		}).Do()

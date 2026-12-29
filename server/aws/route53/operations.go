@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -73,7 +72,7 @@ func (h *Handler) createHostedZone(w http.ResponseWriter, r *http.Request) {
 	resp := createHostedZoneResponse{
 		Xmlns:         xmlns,
 		HostedZone:    hz,
-		ChangeInfo:    newChangeInfo(),
+		ChangeInfo:    h.newChangeInfo(r.Context()),
 		DelegationSet: delegationSetXML{NameServers: delegationSetNameServers(nameServers, info.Private)},
 	}
 
@@ -159,7 +158,7 @@ func (h *Handler) updateHostedZoneComment(w http.ResponseWriter, r *http.Request
 
 	updater, ok := h.dns.(zoneCommentUpdater)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "InternalError", "UpdateHostedZoneComment is not supported by this backend")
+		writeErr(w, cerrors.New(cerrors.Internal, "UpdateHostedZoneComment is not supported by this backend"))
 		return
 	}
 
@@ -229,76 +228,31 @@ func markerPage[T any](items []T, marker string, maxItems int, id func(T) string
 }
 
 func (h *Handler) deleteHostedZone(w http.ResponseWriter, r *http.Request, id string) {
-	zoneID := trimZonePrefix(id)
+	// The provider refuses a zone that still holds record sets besides the
+	// apex SOA and NS ones, checking and deleting in one step.
+	if err := h.dns.DeleteZone(r.Context(), trimZonePrefix(id)); err != nil {
+		if cerrors.IsFailedPrecondition(err) {
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "HostedZoneNotEmpty", cerrors.Message(err)))
+			return
+		}
 
-	// Hold the zone lock across the empty-check and the delete: without it, a
-	// concurrent ChangeResourceRecordSets could add a record to this zone
-	// between the check below and DeleteZone, silently discarding a record the
-	// caller believed it had just created.
-	h.zoneMu.Lock()
-	defer h.zoneMu.Unlock()
-
-	zone, err := h.dns.GetZone(r.Context(), zoneID)
-	if err != nil {
 		writeErr(w, err)
-		return
-	}
 
-	// Real Route 53 deletes a hosted zone only when it holds nothing but the
-	// default SOA and apex NS records; any other record set returns a 400
-	// HostedZoneNotEmpty and deletes nothing.
-	records, err := h.dns.ListRecords(r.Context(), zoneID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if extra := extraRecordName(zone.Name, records); extra != "" {
-		writeError(w, http.StatusBadRequest, "HostedZoneNotEmpty",
-			"The hosted zone contains resource records that are not SOA or NS records, or a custom NS record: "+extra)
-
-		return
-	}
-
-	if err := h.dns.DeleteZone(r.Context(), zoneID); err != nil {
-		writeErr(w, err)
 		return
 	}
 
 	wire.WriteXML(w, http.StatusOK, changeResourceRecordSetsResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
 }
 
-// extraRecordName returns the name of the first record set that blocks deletion
-// (any record beyond the default apex SOA and apex NS), or "" when the zone is
-// empty enough to delete. Matching is case-insensitive and trailing-dot
-// insensitive so an apex name written either way is recognized.
-func extraRecordName(zoneName string, records []dnsdriver.RecordInfo) string {
-	apex := strings.ToLower(strings.TrimSuffix(zoneName, "."))
-
-	for i := range records {
-		rec := &records[i]
-		name := strings.ToLower(strings.TrimSuffix(rec.Name, "."))
-		isApex := name == apex
-
-		if isApex && (rec.Type == "SOA" || rec.Type == "NS") {
-			continue
-		}
-
-		return rec.Name
-	}
-
-	return ""
-}
-
 // changeResourceRecordSets applies a CREATE/UPSERT/DELETE batch against the
-// zone. Route 53 validates the whole batch and applies nothing if any change is
-// invalid (InvalidChangeBatch), so we validate every change against the zone's
-// current state before mutating anything, tracking intra-batch effects so a
-// DELETE followed by a CREATE of the same record set is allowed. The batch then
-// shares one INSYNC ChangeInfo for the SDK's change poller.
+// zone. Each change's own fields are checked here; the provider checks the
+// batch against the zone's record sets and applies all of it or none, so an
+// invalid batch is InvalidChangeBatch with nothing applied, however many
+// regions' endpoints send batches at once. The batch shares one INSYNC
+// ChangeInfo for the SDK's change poller.
 func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Request, id string) {
 	var req changeResourceRecordSetsRequest
 	if !decodeXML(w, r, &req) {
@@ -307,303 +261,36 @@ func (h *Handler) changeResourceRecordSets(w http.ResponseWriter, r *http.Reques
 
 	zoneID := trimZonePrefix(id)
 
-	// Route 53 stores and returns record names as FQDNs (with a trailing dot).
-	// Normalize once here so validation, create, delete, and upsert all agree on
-	// the stored name whether the client sent the dot or not.
-	for i := range req.ChangeBatch.Changes {
-		rr := &req.ChangeBatch.Changes[i].ResourceRecordSet
-		rr.Name = ensureTrailingDot(rr.Name)
-	}
-
-	// Hold the zone lock across validation and apply: two concurrent batches
-	// against the same zone must not interleave between "validated against
-	// current records" and "applied". That would let a batch that was valid
-	// against a stale snapshot partially apply alongside another writer,
-	// breaking the all-or-nothing guarantee this handler documents. It also
-	// serializes against DeleteHostedZone's own check-then-delete.
-	h.zoneMu.Lock()
-	defer h.zoneMu.Unlock()
-
 	// The hosted zone must exist before the change batch is validated: a change
 	// against a missing zone is NoSuchHostedZone (404), not the batch-level
-	// InvalidChangeBatch (400). Only record-level errors from batch validation
-	// map to InvalidChangeBatch.
-	zone, err := h.dns.GetZone(r.Context(), zoneID)
-	if err != nil {
+	// InvalidChangeBatch (400).
+	if _, err := h.dns.GetZone(r.Context(), zoneID); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.validateChangeBatch(r, zone, req.ChangeBatch.Changes); err != nil {
-		writeChangeErr(w, err)
+	batcher, ok := h.dns.(dnsdriver.RecordChangeBatcher)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "the DNS backend does not apply change batches"))
 		return
 	}
 
-	for i := range req.ChangeBatch.Changes {
-		if err := h.applyChange(r, zoneID, &req.ChangeBatch.Changes[i]); err != nil {
-			writeChangeErr(w, err)
+	if err := batcher.ApplyRecordChanges(r.Context(), zoneID, recordChanges(zoneID, req.ChangeBatch.Changes)); err != nil {
+		// A zone deleted after the check above is still NoSuchHostedZone.
+		if _, zerr := h.dns.GetZone(r.Context(), zoneID); zerr != nil {
+			writeErr(w, zerr)
 			return
 		}
+
+		writeChangeErr(w, err)
+
+		return
 	}
 
 	wire.WriteXML(w, http.StatusOK, changeResourceRecordSetsResponse{
 		Xmlns:      xmlns,
-		ChangeInfo: newChangeInfo(),
+		ChangeInfo: h.newChangeInfo(r.Context()),
 	})
-}
-
-// rrSetKey identifies a record set for batch validation, matching the driver's
-// identity (name is case-insensitive, type is case-insensitive, set ID
-// distinguishes weighted records at the same name+type).
-func rrSetKey(name, rtype, setID string) string {
-	return strings.ToLower(name) + "|" + strings.ToUpper(rtype) + "|" + setID
-}
-
-// validateRecordSet checks a single record set's fields are self-consistent,
-// independent of the zone's current state. Real Route 53 rejects these as part
-// of change-batch validation before any change is applied. apex is the zone's
-// FQDN, used to reject a CNAME at the zone apex.
-func validateRecordSet(rr *resourceRecordSetXML, apex string) error {
-	if rr.Name == "" || rr.Type == "" {
-		return cerrors.New(cerrors.InvalidArgument, "record set name and type are required")
-	}
-
-	if err := validateRecordType(rr.Type); err != nil {
-		return err
-	}
-
-	if err := validateRecordShape(rr); err != nil {
-		return err
-	}
-
-	// A CNAME is not permitted at the zone apex. The apex must carry the SOA and
-	// NS records, so it can only use an A/AAAA or an ALIAS. Real Route 53 rejects
-	// an apex CNAME as an InvalidChangeBatch (FailedPrecondition maps to that).
-	if strings.EqualFold(rr.Type, "CNAME") && sameDNSName(rr.Name, apex) {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"RRSet of type CNAME with DNS name %s is not permitted at apex in zone %s",
-			ensureTrailingDot(rr.Name), ensureTrailingDot(apex))
-	}
-
-	// Weighted routing record sets require a non-empty SetIdentifier that
-	// distinguishes them from their siblings at the same name+type. Real Route 53
-	// rejects a weighted record set with a missing SetIdentifier as an
-	// InvalidChangeBatch (FailedPrecondition maps to that code).
-	if rr.Weight != nil && rr.SetIdentifier == "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"record set %q %s: SetIdentifier is required for weighted routing", rr.Name, rr.Type)
-	}
-
-	return validateRecordValues(rr)
-}
-
-// sameDNSName reports whether two DNS names are equal, case- and
-// trailing-dot-insensitively.
-func sameDNSName(a, b string) bool {
-	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
-}
-
-// deleteMatchesRecord reports whether a DELETE request's TTL and values exactly
-// match the stored record set, per Route 53's rule that a DELETE must repeat the
-// record's current values. Alias records match on their alias target instead of
-// a TTL and resource records.
-func deleteMatchesRecord(cur *dnsdriver.RecordInfo, rr *resourceRecordSetXML) bool {
-	if cur.AliasTarget != nil || rr.AliasTarget != nil {
-		if cur.AliasTarget == nil || rr.AliasTarget == nil {
-			return false
-		}
-
-		return sameDNSName(cur.AliasTarget.DNSName, rr.AliasTarget.DNSName) &&
-			cur.AliasTarget.HostedZoneID == rr.AliasTarget.HostedZoneId
-	}
-
-	reqTTL := 0
-	if rr.TTL != nil {
-		reqTTL = int(*rr.TTL)
-	}
-
-	if cur.TTL != reqTTL {
-		return false
-	}
-
-	reqValues := make([]string, 0, len(rr.ResourceRecords))
-	for _, v := range rr.ResourceRecords {
-		reqValues = append(reqValues, v.Value)
-	}
-
-	return sameValueSet(cur.Values, reqValues)
-}
-
-// sameValueSet reports whether two resource-record value lists are equal as
-// sets (order-independent), matching how Route 53 compares a DELETE's values.
-func sameValueSet(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-
-	as := append([]string(nil), a...)
-	sort.Strings(as)
-
-	bs := append([]string(nil), b...)
-	sort.Strings(bs)
-
-	for i := range as {
-		if as[i] != bs[i] {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validateChangeBatch checks every change would apply cleanly before any is
-// applied, so an invalid batch is rejected whole (nothing half-applied). It
-// simulates the batch against the zone's current record sets, folding in each
-// change's effect so ordering within the batch is respected.
-func (h *Handler) validateChangeBatch(r *http.Request, zone *dnsdriver.ZoneInfo, changes []changeItem) error {
-	existing, err := h.dns.ListRecords(r.Context(), zone.ID)
-	if err != nil {
-		return err
-	}
-
-	present := make(map[string]bool, len(existing))
-	byKey := make(map[string]*dnsdriver.RecordInfo, len(existing))
-	for i := range existing {
-		key := rrSetKey(existing[i].Name, existing[i].Type, existing[i].SetID)
-		present[key] = true
-		byKey[key] = &existing[i]
-	}
-
-	for i := range changes {
-		if err := validateChange(&changes[i], zone.Name, present, byKey); err != nil {
-			return err
-		}
-	}
-
-	return validateApexRecordsSurvive(zone.Name, present)
-}
-
-// validateApexRecordsSurvive checks the batch's net effect (present, folded by
-// validateChange over every change) still leaves the zone's mandatory apex SOA
-// and NS record sets standing. Real Route 53 rejects a batch that would delete
-// either outright ("A HostedZone must contain exactly one SOA record" and "...
-// must contain at least one NS record for the zone itself") while still
-// allowing a DELETE+CREATE (or UPSERT) of either within the same batch, since
-// that nets to present. present only holds keys touched by CreateZone's seeded
-// SOA/NS or by this batch, so an apex key absent from present means it was
-// never seeded (a pre-existing edge case this guard does not apply to) and is
-// left alone.
-func validateApexRecordsSurvive(zoneName string, present map[string]bool) error {
-	soaKey := rrSetKey(zoneName, "SOA", "")
-	if seeded, touched := present[soaKey]; touched && !seeded {
-		return cerrors.New(cerrors.FailedPrecondition, "A HostedZone must contain exactly one SOA record")
-	}
-
-	nsKey := rrSetKey(zoneName, "NS", "")
-	if seeded, touched := present[nsKey]; touched && !seeded {
-		return cerrors.New(cerrors.FailedPrecondition, "A HostedZone must contain at least one NS record for the zone itself")
-	}
-
-	return nil
-}
-
-// validateChange checks one change against the batch's simulated presence set
-// (present) and the zone's pre-batch record sets (byKey), folding the change's
-// effect back into present so later changes in the batch see it.
-func validateChange(
-	ch *changeItem, apex string, present map[string]bool, byKey map[string]*dnsdriver.RecordInfo,
-) error {
-	rr := &ch.ResourceRecordSet
-
-	if err := validateRecordSet(rr, apex); err != nil {
-		return err
-	}
-
-	key := rrSetKey(rr.Name, rr.Type, rr.SetIdentifier)
-
-	switch ch.Action {
-	case actionCreate:
-		if present[key] {
-			return cerrors.Newf(cerrors.AlreadyExists, "record set %q %s already exists", rr.Name, rr.Type)
-		}
-
-		present[key] = true
-	case actionDelete:
-		if !present[key] {
-			return cerrors.Newf(cerrors.NotFound, "record set %q %s not found", rr.Name, rr.Type)
-		}
-		// Route 53 requires a DELETE to specify the exact TTL and values of the
-		// existing record set. Enforce it only against a record that was already
-		// present before this batch (byKey); one created earlier in the same
-		// batch has no pre-existing values to match against.
-		if cur, ok := byKey[key]; ok && !deleteMatchesRecord(cur, rr) {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"Tried to delete resource record set [name=%s, type=%s] but the values provided do not match the current values",
-				ensureTrailingDot(rr.Name), rr.Type)
-		}
-
-		present[key] = false
-	case actionUpsert:
-		present[key] = true
-	default:
-		return cerrors.Newf(cerrors.InvalidArgument, "unsupported change action %q", ch.Action)
-	}
-
-	return nil
-}
-
-// applyChange executes a single record change against the driver.
-func (h *Handler) applyChange(r *http.Request, zoneID string, ch *changeItem) error {
-	rr := &ch.ResourceRecordSet
-	cfg := recordConfig(zoneID, rr)
-
-	switch ch.Action {
-	case actionDelete:
-		return h.deleteRecordSet(r, zoneID, rr)
-	case actionCreate:
-		_, err := h.dns.CreateRecord(r.Context(), cfg)
-		return err
-	case actionUpsert:
-		return h.upsertRecord(r, cfg)
-	default:
-		return cerrors.Newf(cerrors.InvalidArgument, "unsupported change action %q", ch.Action)
-	}
-}
-
-// recordSetDeleter is the AWS-only extension a Route 53 backend implements to
-// delete one record set addressed by SetIdentifier, leaving weighted/latency/
-// failover/geo siblings at the same name+type untouched. Backends without it
-// fall back to the SetIdentifier-less DeleteRecord.
-type recordSetDeleter interface {
-	DeleteRecordSet(ctx context.Context, zoneID, name, recordType, setID string) error
-}
-
-// deleteRecordSet removes exactly the record set identified by name+type+
-// SetIdentifier. A weighted/latency/failover/geo DELETE must not disturb its
-// siblings, so the SetIdentifier is honored when the backend supports it.
-func (h *Handler) deleteRecordSet(r *http.Request, zoneID string, rr *resourceRecordSetXML) error {
-	if d, ok := h.dns.(recordSetDeleter); ok {
-		return d.DeleteRecordSet(r.Context(), zoneID, rr.Name, rr.Type, rr.SetIdentifier)
-	}
-
-	return h.dns.DeleteRecord(r.Context(), zoneID, rr.Name, rr.Type)
-}
-
-// upsertRecord creates the record set, and on an exact-key conflict updates it
-// instead, following Route 53's UPSERT semantics keyed by name+type+SetIdentifier. Going
-// through CreateRecord first keeps a new weighted/geo sibling from being
-// misrouted into an update of a different SetIdentifier's record.
-func (h *Handler) upsertRecord(r *http.Request, cfg dnsdriver.RecordConfig) error {
-	_, err := h.dns.CreateRecord(r.Context(), cfg)
-	switch {
-	case err == nil:
-		return nil
-	case cerrors.IsAlreadyExists(err):
-		_, uerr := h.dns.UpdateRecord(r.Context(), cfg)
-		return uerr
-	default:
-		return err
-	}
 }
 
 func (h *Handler) listResourceRecordSets(w http.ResponseWriter, r *http.Request, id string) {
@@ -755,6 +442,23 @@ func ensureTrailingDot(name string) string {
 	return name + "."
 }
 
+// recordChanges turns the batch into the provider's changes. Route 53 stores
+// and returns record names as FQDNs, so every name gets its trailing dot first.
+func recordChanges(zoneID string, items []changeItem) []dnsdriver.RecordChange {
+	out := make([]dnsdriver.RecordChange, len(items))
+
+	for i := range items {
+		rr := &items[i].ResourceRecordSet
+		rr.Name = ensureTrailingDot(rr.Name)
+
+		out[i] = dnsdriver.RecordChange{
+			Action: dnsdriver.RecordChangeAction(items[i].Action), Record: recordConfig(zoneID, rr), TTLSet: rr.TTL != nil,
+		}
+	}
+
+	return out
+}
+
 // recordConfig builds a driver RecordConfig from a parsed record set element.
 func recordConfig(zoneID string, rr *resourceRecordSetXML) dnsdriver.RecordConfig {
 	values := make([]string, 0, len(rr.ResourceRecords))
@@ -802,102 +506,13 @@ func recordConfig(zoneID string, rr *resourceRecordSetXML) dnsdriver.RecordConfi
 	return cfg
 }
 
-// newChangeInfo returns a synthetic INSYNC ChangeInfo for a mutating op. Each
-// call gets a distinct change id so two changes are distinguishable (real
-// Route 53 assigns a fresh id per change); GetChange reports INSYNC for any id.
-func newChangeInfo() changeInfoXML {
-	return changeInfoXML{
-		Id:          newChangeID(),
-		Status:      changeStatusInsync,
-		SubmittedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-}
-
-// cleanMsg returns a cloudemu error's message without the leading canonical
-// "Code: " prefix its Error() string carries, so the wire message doesn't leak
-// an internal code (e.g. "NotFound:") alongside the AWS error code element.
-func cleanMsg(err error) string {
-	msg := err.Error()
-	if i := strings.Index(msg, ": "); i >= 0 {
-		return msg[i+2:]
-	}
-
-	return msg
-}
-
 // decodeXML reads an XML request body into v, writing an InvalidInput error and
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "invalid XML: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid XML: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// writeError writes a Route 53 XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorResponse{
-		Xmlns: xmlns,
-		Error: errorXML{Code: code, Message: msg},
-	})
-}
-
-// invalidDomainNamePrefix marks a zone name the provider rejected. It must
-// match the prefix the Route 53 provider puts on that error.
-const invalidDomainNamePrefix = "InvalidDomainName: "
-
-// writeInvalidArgument writes a 400 InvalidInput, or InvalidDomainName when the
-// provider rejected a zone name.
-func writeInvalidArgument(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-	if rest, ok := strings.CutPrefix(msg, invalidDomainNamePrefix); ok {
-		writeError(w, http.StatusBadRequest, "InvalidDomainName", rest)
-		return
-	}
-
-	writeError(w, http.StatusBadRequest, "InvalidInput", msg)
-}
-
-// writeInvalidChangeBatch writes a 400 InvalidChangeBatch in the shape real
-// Route 53 uses, with the reason in Messages.
-func writeInvalidChangeBatch(w http.ResponseWriter, msg string) {
-	wire.WriteXML(w, http.StatusBadRequest, invalidChangeBatchResponse{
-		Xmlns:    xmlns,
-		Messages: []string{msg},
-	})
-}
-
-// writeErr maps a canonical cloudemu error to a Route 53 XML error response.
-// It is for zone-level operations (Get/Delete/CreateHostedZone), where a
-// missing or duplicate resource is the zone itself.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchHostedZone", cleanMsg(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "HostedZoneAlreadyExists", cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeInvalidArgument(w, err)
-	case cerrors.IsFailedPrecondition(err):
-		writeInvalidChangeBatch(w, cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
-	}
-}
-
-// writeChangeErr maps a driver error from a ChangeResourceRecordSets batch. The
-// zone is known to exist here, so a missing/duplicate *record* is a bad change
-// batch. Real Route 53 returns InvalidChangeBatch (400), not the zone-level
-// NoSuchHostedZone/HostedZoneAlreadyExists codes.
-func writeChangeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		writeInvalidChangeBatch(w, cleanMsg(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cleanMsg(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cleanMsg(err))
-	}
 }

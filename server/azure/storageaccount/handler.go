@@ -36,13 +36,13 @@ package storageaccount
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -57,9 +57,6 @@ const (
 
 	skuStandardPrefix = "Standard"
 	skuPremiumPrefix  = "Premium"
-
-	minAccountNameLen = 3
-	maxAccountNameLen = 24
 
 	// Real-Azure defaults reported for a new account that omits these toggles:
 	// minimum TLS 1.2, public network access enabled, HTTPS-only on, blob public
@@ -154,11 +151,11 @@ func New(b storagedriver.Bucket) *Handler {
 	return h
 }
 
-// Matches claims the ARM management path for storage accounts plus the
+// claims accepts the ARM management path for storage accounts plus the
 // subscription-scoped checkNameAvailability action. It never claims the blob
 // data-plane path (blob.core.windows.net-style URLs never start with
 // /subscriptions/), so blob routing is undisturbed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -172,11 +169,16 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, checkNameActionType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType, checkNameActionType)
+}
+
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -194,7 +196,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.deleteAccount(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -251,7 +253,7 @@ func (h *Handler) serveNonAccountRoute(w http.ResponseWriter, r *http.Request, r
 func deferredAccountChildren() []string {
 	return []string{
 		"inventoryPolicies", "objectReplicationPolicies", "privateEndpointConnections",
-		"privateLinkResources", "encryptionScopes", "localUsers",
+		"privateLinkResources", "localUsers",
 		"networkSecurityPerimeterConfigurations", "storageTaskAssignments",
 	}
 }
@@ -260,8 +262,7 @@ func deferredAccountChildren() []string {
 // action real Azure has that cloudemu does not model.
 func isDeferredAccountAction(action string) bool {
 	for _, a := range []string{
-		"failover", "listAccountSas", "listServiceSas", "restoreBlobRanges",
-		"revokeUserDelegationKeys", "hnsonmigration", "aborthnsonmigration", "startAccountMigration",
+		"failover", "restoreBlobRanges", "hnsonmigration", "aborthnsonmigration", "startAccountMigration",
 	} {
 		if strings.EqualFold(a, action) {
 			return true
@@ -282,6 +283,7 @@ func (h *Handler) subResourceRoutes() map[string]func(http.ResponseWriter, *http
 		kindFileServices:     h.serveServiceSettings,
 		"managementpolicies": h.serveManagementPolicy,
 		"accountmigrations":  h.serveAccountMigrations,
+		"encryptionscopes":   h.serveEncryptionScopes,
 	}
 }
 
@@ -307,8 +309,7 @@ func (h *Handler) serveBlobServiceRoute(w http.ResponseWriter, r *http.Request, 
 	case strings.EqualFold(tail[2], "containers") && len(tail) == containerItemDepth:
 		h.serveContainer(w, r, rp, tail[3])
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"the sub-resource '"+strings.Join(tail[2:], "/")+"' is not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "the sub-resource '"+strings.Join(tail[2:], "/")+"' is not supported"))
 	}
 }
 
@@ -333,7 +334,8 @@ func accountTail(urlPath string) []string {
 	return nil
 }
 
-// serveAction routes the POST action sub-resources (listKeys, regenerateKey).
+// serveAction routes the POST action sub-resources (listKeys, regenerateKey,
+// ListAccountSas, ListServiceSas, revokeUserDelegationKeys).
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if _, ok := h.lookup(w, r, rp); !ok {
 		return
@@ -344,6 +346,12 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 		h.listKeys(w, r, rp)
 	case "regeneratekey":
 		h.regenerateKey(w, r, rp)
+	case "listaccountsas":
+		h.listAccountSas(w, r, rp)
+	case "listservicesas":
+		h.listServiceSas(w, r, rp)
+	case "revokeuserdelegationkeys":
+		h.revokeUserDelegationKeys(w, r, rp)
 	default:
 		if isDeferredAccountAction(rp.SubResource) {
 			azurearm.WriteChildNotImplemented(w, rp)
@@ -357,7 +365,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 // listKeys serves POST .../storageAccounts/{name}/listKeys.
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if h.keys == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "key management not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "key management not supported"))
 		return
 	}
 
@@ -373,7 +381,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 // regenerateKey serves POST .../storageAccounts/{name}/regenerateKey.
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if h.keys == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "key management not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "key management not supported"))
 		return
 	}
 
@@ -399,7 +407,7 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 // account of that name already exists here.
 func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -408,9 +416,13 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if msg, ok := accountNameError(body.Name); !ok {
+	if !h.requireAccounts(w) {
+		return
+	}
+
+	if err := h.accounts.CheckStorageAccountName(body.Name); err != nil {
 		azurearm.WriteJSON(w, http.StatusOK, armCheckNameAvailabilityResult{
-			NameAvailable: false, Reason: "AccountNameInvalid", Message: msg,
+			NameAvailable: false, Reason: cerrors.ReasonOf(err), Message: cerrors.Message(err),
 		})
 
 		return
@@ -428,55 +440,16 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 	azurearm.WriteJSON(w, http.StatusOK, armCheckNameAvailabilityResult{NameAvailable: true})
 }
 
-// accountNameError reports whether name satisfies real Azure's storage
-// account naming rule (3-24 characters, lower-case letters and numbers only),
-// returning ok=false and the exact real-Azure AccountNameInvalid message
-// otherwise.
-func accountNameError(name string) (msg string, ok bool) {
-	if len(name) < minAccountNameLen || len(name) > maxAccountNameLen || !isLowerAlnum(name) {
-		return name + " is not a valid storage account name. Storage account name must be between 3 and 24 " +
-			"characters in length and use numbers and lower-case letters only.", false
-	}
-
-	return "", true
-}
-
 // skuStandardLRS is the default storage account SKU.
 const skuStandardLRS = "Standard_LRS"
 
-// validSKUNames are the storage account SKU names Azure accepts.
-var validSKUNames = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
-	skuStandardLRS: true, "Standard_GRS": true, "Standard_RAGRS": true, "Standard_ZRS": true,
-	"Standard_GZRS": true, "Standard_RAGZRS": true, "Premium_LRS": true, "Premium_ZRS": true,
-	"StandardV2_LRS": true, "StandardV2_GRS": true, "StandardV2_ZRS": true, "StandardV2_GZRS": true,
-	"PremiumV2_LRS": true, "PremiumV2_ZRS": true,
-}
-
-// skuError validates the sku of a storage account create-or-update: the sku
-// is required, and its name must be one Azure knows. It returns an empty code
-// when the sku is acceptable.
-func skuError(sku *armSKU) (code, msg string) {
-	if sku == nil || sku.Name == "" {
-		return "MissingRequiredParameter", "Required parameter sku is missing (null)."
+// skuName returns the name of a SKU block, empty without one.
+func skuName(sku *armSKU) string {
+	if sku == nil {
+		return ""
 	}
 
-	if !validSKUNames[sku.Name] {
-		return "InvalidSkuName", "The sku name '" + sku.Name + "' is not a valid storage account sku."
-	}
-
-	return "", ""
-}
-
-// isLowerAlnum reports whether s consists only of lower-case ASCII letters and
-// digits: the character set real Azure enforces for a storage account name.
-func isLowerAlnum(s string) bool {
-	for _, c := range s {
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-			return false
-		}
-	}
-
-	return true
+	return sku.Name
 }
 
 // toARMKeyList maps driver keys to the ARM StorageAccountListKeysResult shape.
@@ -498,7 +471,7 @@ func toARMKeyList(keys []storagedriver.AccountKey) armKeyList {
 // containers are never listed here.
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -516,7 +489,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp *az
 
 	for i := range accounts {
 		a := &accounts[i]
-		if !subscriptionMatches(a.Subscription, rp.Subscription) {
+		if !strings.EqualFold(a.Subscription, rp.Subscription) {
 			continue
 		}
 
@@ -542,17 +515,17 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 
 	name := rp.ResourceName
 
-	if msg, ok := accountNameError(name); !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "AccountNameInvalid", msg)
-		return
-	}
-
-	if code, msg := skuError(body.SKU); code != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, code, msg)
-		return
-	}
-
 	if !h.requireAccounts(w) {
+		return
+	}
+
+	if err := h.accounts.CheckStorageAccountName(name); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if err := h.accounts.CheckStorageAccountSKU(skuName(body.SKU)); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -633,8 +606,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	}
 
 	if body.SKU != nil && body.SKU.Name != "" {
-		if code, msg := skuError(body.SKU); code != "" {
-			azurearm.WriteError(w, http.StatusBadRequest, code, msg)
+		if err := h.accounts.CheckStorageAccountSKU(body.SKU.Name); err != nil {
+			azurearm.WriteCErr(w, err)
 			return
 		}
 	}
@@ -823,8 +796,8 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	a, err := h.accounts.GetStorageAccount(r.Context(), rp.ResourceName)
-	if cerrors.IsNotFound(err) || (err == nil && !inScope(&a, rp)) {
+	a, err := h.accountOf(r.Context(), rp)
+	if cerrors.IsNotFound(err) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -853,35 +826,6 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 	w.WriteHeader(http.StatusOK)
 }
 
-// PurgeResourceGroup deletes every storage account created under the given
-// resource group, with all of their containers and data, backing the
-// resource-group cascade delete. A driver that does not model accounts holds
-// none, so nothing matches.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	if h.accounts == nil {
-		return nil
-	}
-
-	accounts, err := h.accounts.ListStorageAccounts(ctx)
-	if err != nil {
-		return err
-	}
-
-	rp := azurearm.ResourcePath{Subscription: subscription, ResourceGroup: resourceGroup}
-
-	for i := range accounts {
-		if !inScope(&accounts[i], &rp) {
-			continue
-		}
-
-		if err := h.purgeQueuesAndTables(ctx, accounts[i].Name); err != nil {
-			return err
-		}
-	}
-
-	return h.accounts.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
 // requireAccounts writes 501 and reports false when the driver does not model
 // storage accounts.
 func (h *Handler) requireAccounts(w http.ResponseWriter) bool {
@@ -889,7 +833,7 @@ func (h *Handler) requireAccounts(w http.ResponseWriter) bool {
 		return true
 	}
 
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "storage accounts not supported")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "storage accounts not supported"))
 
 	return false
 }
@@ -902,34 +846,25 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return storagedriver.StorageAccountRef{}, false
 	}
 
-	a, err := h.accounts.GetStorageAccount(r.Context(), rp.ResourceName)
-	if err != nil && !cerrors.IsNotFound(err) {
+	a, err := h.accountOf(r.Context(), rp)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return storagedriver.StorageAccountRef{}, false
-	}
-
-	if err != nil || !inScope(&a, rp) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"The Resource '"+providerName+"/"+resourceType+"/"+rp.ResourceName+
-				"' under resource group '"+rp.ResourceGroup+"' was not found.")
-
 		return storagedriver.StorageAccountRef{}, false
 	}
 
 	return a, true
 }
 
-// inScope reports whether account a lives in the request's subscription and
-// resource group.
-func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && subscriptionMatches(a.Subscription, rp.Subscription)
-}
+// accountOf returns the account rp addresses in its subscription and resource
+// group.
+func (h *Handler) accountOf(ctx context.Context, rp *azurearm.ResourcePath) (storagedriver.StorageAccountRef, error) {
+	if _, err := h.accounts.GetStorageAccount(ctx, rp.ResourceName); err != nil && !cerrors.IsNotFound(err) {
+		return storagedriver.StorageAccountRef{}, err
+	}
 
-// subscriptionMatches reports whether an account recorded under recorded
-// belongs to the caller's subscription. An account with no recorded
-// subscription (migrated from an older snapshot) matches any caller.
-func subscriptionMatches(recorded, caller string) bool {
-	return recorded == "" || strings.EqualFold(recorded, caller)
+	return h.accounts.StorageAccountInScope(&storagedriver.StorageAccountRef{
+		Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
+	})
 }
 
 // writeCreateError maps a CreateStorageAccount failure to the real ARM error.
@@ -937,24 +872,11 @@ func subscriptionMatches(recorded, caller string) bool {
 // owned by another resource group of the same subscription is
 // StorageAccountInAnotherResourceGroup.
 func writeCreateError(w http.ResponseWriter, err error, name, subscription string) {
-	var exists *storagedriver.AccountExistsError
-	if !errors.As(err, &exists) {
-		azurearm.WriteCErr(w, err)
-		return
+	if owner, taken := cerrors.DetailOf[storagedriver.AzureAccountOwner](err); taken {
+		err = owner.Refusal(name, subscription)
 	}
 
-	// An owner with no resource group is the reserved default account, which
-	// no caller owns.
-	if exists.ResourceGroup == "" ||
-		(exists.Subscription != "" && subscription != "" && !strings.EqualFold(exists.Subscription, subscription)) {
-		azurearm.WriteError(w, http.StatusConflict, "StorageAccountAlreadyTaken",
-			"The storage account named "+name+" is already taken.")
-
-		return
-	}
-
-	azurearm.WriteError(w, http.StatusConflict, "StorageAccountInAnotherResourceGroup",
-		"The account "+name+" is already in another resource group in this subscription.")
+	azurearm.WriteCErr(w, err)
 }
 
 // accountNameTaken reports whether a storage account of that name exists.
@@ -976,7 +898,7 @@ func (h *Handler) accountNameTaken(ctx context.Context, name string) bool {
 // attributes (SKU / kind / access tier / location / tags) back through the
 // driver.
 func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) armAccount {
-	attrs := storagedriver.AccountAttributes{SKU: skuStandardLRS, Kind: "StorageV2", AccessTier: "Hot"}
+	attrs := storagedriver.AccountAttributes{SKU: skuStandardLRS, Kind: "StorageV2", AccessTier: "Hot", Location: defaultLocation}
 	if h.attrs != nil {
 		if a, err := h.attrs.BucketAttributes(ctx, rp.ResourceName); err == nil {
 			attrs = a
@@ -984,9 +906,6 @@ func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) a
 	}
 
 	location := attrs.Location
-	if location == "" {
-		location = defaultLocation
-	}
 
 	var encryption storagedriver.AccountEncryption
 	if h.encryption != nil {
@@ -996,7 +915,7 @@ func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) a
 	}
 
 	props := &armAccountProps{
-		AccessTier:               attrs.AccessTier,
+		AccessTier:               reportedAccessTier(attrs.Kind, attrs.AccessTier),
 		ProvisioningState:        "Succeeded",
 		PrimaryLocation:          location,
 		StatusOfPrimary:          "available",
@@ -1178,6 +1097,22 @@ func (h *Handler) accountCreatedAt(ctx context.Context, name string) string {
 	}
 
 	return a.CreatedAt
+}
+
+// reportedAccessTier is the accessTier an account reports. Premium file and
+// block blob accounts (FileStorage, BlockBlobStorage) report none: azurerm
+// rejects a planned access_tier on a BlockBlobStorage account, so reporting
+// Premium there breaks the next terraform plan.
+func reportedAccessTier(kind, tier string) *string {
+	if strings.EqualFold(kind, "FileStorage") || strings.EqualFold(kind, "BlockBlobStorage") {
+		return nil
+	}
+
+	if tier == "" {
+		return nil
+	}
+
+	return &tier
 }
 
 // strOr returns v when non-empty, else the real-Azure default def.

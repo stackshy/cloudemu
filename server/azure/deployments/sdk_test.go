@@ -21,6 +21,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -29,12 +31,6 @@ const (
 	testRG  = "rg-deploy"
 )
 
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 type env struct {
 	ts   *httptest.Server
 	opts *arm.ClientOptions
@@ -42,14 +38,14 @@ type env struct {
 	ctx  context.Context
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...config.Option) *env {
 	t.Helper()
 
-	provider := cloudemu.NewAzure()
+	provider := cloudemu.NewAzure(append([]config.Option{config.WithAzureSubscriptions(testSub)}, opts...)...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
 
-	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
 			ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 			Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
@@ -60,14 +56,14 @@ func newEnv(t *testing.T) *env {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	deps, err := armresources.NewDeploymentsClient(testSub, fakeCred{}, opts)
+	deps, err := armresources.NewDeploymentsClient(testSub, sdkconfig.AzureCredential(), clientOpts)
 	if err != nil {
 		t.Fatalf("deployments client: %v", err)
 	}
 
-	e := &env{ts: ts, opts: opts, deps: deps, ctx: context.Background()}
+	e := &env{ts: ts, opts: clientOpts, deps: deps, ctx: context.Background()}
 
-	rgs, err := armresources.NewResourceGroupsClient(testSub, fakeCred{}, opts)
+	rgs, err := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), clientOpts)
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}
@@ -120,6 +116,7 @@ const storageVNetTemplate = `{
     "location": {"type": "string", "defaultValue": "[resourceGroup().location]"},
     "storagePrefix": {"type": "string", "minLength": 2, "maxLength": 11},
     "addressPrefix": {"type": "string", "defaultValue": "10.10.0.0/16"},
+    "subnetPrefix": {"type": "string", "defaultValue": "10.10.1.0/24"},
     "sku": {"type": "string", "defaultValue": "Standard_LRS", "allowedValues": ["Standard_LRS", "Standard_GRS"]}
   },
   "variables": {
@@ -135,7 +132,7 @@ const storageVNetTemplate = `{
       "dependsOn": ["[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"],
       "properties": {
         "addressSpace": {"addressPrefixes": ["[parameters('addressPrefix')]"]},
-        "subnets": [{"name": "default", "properties": {"addressPrefix": "10.10.1.0/24"}}]
+        "subnets": [{"name": "default", "properties": {"addressPrefix": "[parameters('subnetPrefix')]"}}]
       }
     },
     {
@@ -213,7 +210,7 @@ func TestDeployStorageAndVNetWithParametersVariablesAndOutputs(t *testing.T) {
 	}
 
 	// The resources are real: read them through their own clients.
-	sa, err := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, err := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +224,7 @@ func TestDeployStorageAndVNetWithParametersVariablesAndOutputs(t *testing.T) {
 		t.Errorf("storage account = %+v", acct.Account)
 	}
 
-	vn, err := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, err := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +309,7 @@ func TestGetListExistenceExportAndOperations(t *testing.T) {
 
 	var ops []*armresources.DeploymentOperation
 
-	opsClient, err := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	opsClient, err := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +348,9 @@ func TestRedeployUpdatesTheDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := e.deploy(t, "app", incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu", "addressPrefix": "10.20.0.0/16"}))
+	res, err := e.deploy(t, "app", incremental(storageVNetTemplate, map[string]any{
+		"storagePrefix": "cemu", "addressPrefix": "10.20.0.0/16", "subnetPrefix": "10.20.1.0/24",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +359,7 @@ func TestRedeployUpdatesTheDeployment(t *testing.T) {
 		t.Fatalf("redeploy state = %s", *res.Properties.ProvisioningState)
 	}
 
-	vn, err := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, err := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,17 +413,17 @@ func TestUnsupportedResourceTypeFailsTheDeployment(t *testing.T) {
 	}
 
 	// The independent resource deployed; the dependent one was skipped.
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = sa.GetProperties(e.ctx, testRG, "okaccount1", nil); err != nil {
 		t.Errorf("independent storage account was not created: %v", err)
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = vn.Get(e.ctx, testRG, "after", nil); err == nil {
 		t.Errorf("a resource that depends on the failed one was created")
 	}
 
-	opsClient, _ := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	opsClient, _ := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	list := opsClient.NewListPager(testRG, "bad", nil)
 
 	page, err := list.NextPage(e.ctx)
@@ -472,7 +471,7 @@ func TestDeleteRemovesTheDeploymentButNotItsResources(t *testing.T) {
 		t.Errorf("CheckExistence after delete = true")
 	}
 
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = sa.GetProperties(e.ctx, testRG, storageName, nil); err != nil {
 		t.Errorf("deleting the deployment deleted its storage account: %v", err)
 	}
@@ -530,11 +529,6 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		wantCode string
 		wantHTTP int
 	}{
-		"complete mode": {
-			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeComplete),
-				Template: map[string]any{"$schema": "s", "contentVersion": "1", "resources": []any{}}},
-			wantCode: "NotImplemented", wantHTTP: http.StatusNotImplemented,
-		},
 		"template link": {
 			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeIncremental),
 				TemplateLink: &armresources.TemplateLink{URI: to.Ptr("https://example.invalid/t.json")}},
@@ -554,6 +548,11 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		},
 		"parameter not allowed": {
 			props:    incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu", "sku": "Premium_ZRS"}),
+			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
+		},
+		"object as a resource name": {
+			props: incremental(`{"$schema":"s","contentVersion":"1","resources":[
+				{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[createObject('a','b')]"}]}`, nil),
 			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
 		},
 		"bad expression": {
@@ -623,14 +622,14 @@ func TestCopyLoopsConditionsAndNestedDeployment(t *testing.T) {
 		t.Errorf("outputResources = %d, want 3 storage accounts and the nested deployment", len(res.Properties.OutputResources))
 	}
 
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	for _, n := range []string{"loopsa1", "loopsa2", "loopsa3"} {
 		if _, err = sa.GetProperties(e.ctx, testRG, n, nil); err != nil {
 			t.Errorf("copy instance %s missing: %v", n, err)
 		}
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = vn.Get(e.ctx, testRG, "never", nil); err == nil {
 		t.Errorf("a resource whose condition is false was deployed")
 	}
@@ -700,9 +699,20 @@ func TestWhatIf(t *testing.T) {
 		t.Fatalf("whatIf after deploy: %v", err)
 	}
 
+	// The same template again changes nothing but the storage account's
+	// deployedBy tag, which reads deployment().name ("wi" then "preview").
 	for _, c := range after.Properties.Changes {
-		if *c.ChangeType != armresources.ChangeTypeModify {
-			t.Errorf("after deploy: %s is %s, want Modify", *c.ResourceID, *c.ChangeType)
+		want := armresources.ChangeTypeNoChange
+		if strings.Contains(*c.ResourceID, "storageAccounts") {
+			want = armresources.ChangeTypeModify
+
+			if len(c.Delta) != 1 || *c.Delta[0].Path != "tags.deployedBy" {
+				t.Errorf("storage delta = %+v, want only tags.deployedBy", c.Delta)
+			}
+		}
+
+		if *c.ChangeType != want {
+			t.Errorf("after deploy: %s is %s, want %s", *c.ResourceID, *c.ChangeType, want)
 		}
 	}
 }
@@ -749,7 +759,7 @@ func TestDeletingTheResourceGroupDropsItsDeployments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rgs, _ := armresources.NewResourceGroupsClient(testSub, fakeCred{}, e.opts)
+	rgs, _ := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 
 	del, err := rgs.BeginDelete(e.ctx, testRG, nil)
 	if err != nil {
@@ -806,7 +816,7 @@ func TestReferenceToLaterResourceIsAnImplicitDependency(t *testing.T) {
 		t.Fatalf("deploy: %v", err)
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 
 	got, err := vn.Get(e.ctx, testRG, "tagged", nil)
 	if err != nil || !strings.Contains(*got.Tags["blob"], "sa1000x") {

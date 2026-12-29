@@ -14,13 +14,12 @@ import (
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
 // glueSnapshot is the full serialized state of the Glue mock. Every store wraps
-// its driver record in an unexported *xData holding a per-record mutex that
-// json.Marshal cannot see, so the exported driver value (or, for tables and
+// its driver record in an unexported *xData that json.Marshal cannot see, so the exported driver value (or, for tables and
 // schemas, a small promotion struct that also carries their version history) is
 // lifted out of each wrapper keyed by its resource id. The composite keys are
 // opaque strings and survive unchanged. The tag/policy/encryption side-maps are
-// captured under their locks; the scope locks, the per-record mutexes, and the
-// wired *config.Options are intentionally not serialized.
+// captured under their locks; the scope locks and the wired *config.Options
+// are intentionally not serialized.
 type glueSnapshot struct {
 	Databases     map[string]driver.Database              `json:"databases,omitempty"`
 	Tables        map[string]tableDataSnapshot            `json:"tables,omitempty"`
@@ -55,8 +54,7 @@ type tableDataSnapshot struct {
 }
 
 // crawlerDataSnapshot promotes crawlerData: the crawler (embedded, so its
-// fields stay flat and a snapshot taken before cancelableUntil existed still
-// restores) plus the end of the most recent run's StopCrawler cancel window, so
+// fields stay flat) plus the end of the most recent run's StopCrawler cancel window, so
 // a just-started crawl is still cancelable after a restore.
 type crawlerDataSnapshot struct {
 	driver.Crawler
@@ -74,8 +72,8 @@ type schemaDataSnapshot struct {
 	Versions []driver.SchemaVersion `json:"versions,omitempty"`
 }
 
-// snapshotWrapped promotes a store of mutex-guarded *D wrappers to a plain
-// map[id]V, reading each record through get (which locks the record's mutex).
+// snapshotWrapped promotes a store of *D wrappers to a plain map[id]V,
+// reading each record through get.
 func snapshotWrapped[D, V any](s *memstore.Store[*D], get func(*D) V) map[string]V {
 	if s.Len() == 0 {
 		return nil
@@ -98,13 +96,13 @@ func restoreWrapped[D, V any](s *memstore.Store[*D], in map[string]V, build func
 	}
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Glue holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Glue holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := m.snapshotStores()
 	m.snapshotSideMaps(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores() glueSnapshot {
@@ -148,9 +146,9 @@ func (m *Mock) snapshotSideMaps(snap *glueSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every catalog
 // resource, ETL job, workflow, and registry schema is reinstated under its
 // stored (composite) key.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap glueSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("glue: parse snapshot: %w", err)
 	}
 

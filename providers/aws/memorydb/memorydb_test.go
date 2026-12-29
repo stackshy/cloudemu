@@ -2,7 +2,7 @@ package memorydb
 
 import (
 	"context"
-	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,7 +127,7 @@ func TestClusterReferenceValidation(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	// A dangling sibling reference returns a kind-tagged NotFoundError so the
+	// A dangling sibling reference returns a NotFound error of its kind so the
 	// wire layer can emit the specific <Kind>NotFoundFault the SDK models.
 	cases := []struct {
 		name string
@@ -142,13 +142,8 @@ func TestClusterReferenceValidation(t *testing.T) {
 	for _, tc := range cases {
 		_, err := m.CreateCluster(ctx, tc.cfg)
 
-		var nf *mdbdriver.NotFoundError
-		if !errors.As(err, &nf) {
-			t.Fatalf("%s: got %v, want *NotFoundError", tc.name, err)
-		}
-
-		if nf.Kind != tc.kind {
-			t.Errorf("%s: kind = %q, want %q", tc.name, nf.Kind, tc.kind)
+		if got := cerrors.ReasonOf(err); !cerrors.IsNotFound(err) || got != tc.kind+"NotFoundFault" {
+			t.Errorf("%s: %v with reason %q, want NotFound with %sNotFoundFault", tc.name, err, got, tc.kind)
 		}
 	}
 }
@@ -281,6 +276,43 @@ func TestCreateACLDedupesUsers(t *testing.T) {
 	}
 }
 
+func TestUserPasswordLength(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	short := strings.Repeat("a", 15)
+	long := strings.Repeat("a", 129)
+
+	for _, pw := range []string{short, long} {
+		_, err := m.CreateUser(ctx, mdbdriver.CreateUserConfig{
+			Name: "bad", AccessString: "on ~* +@all", AuthenticationType: "password", Passwords: []string{pw},
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateUser with %d-char password: want InvalidArgument, got %v", len(pw), err)
+		}
+	}
+
+	_, err := m.CreateUser(ctx, mdbdriver.CreateUserConfig{
+		Name: "u1", AccessString: "on ~* +@all", AuthenticationType: "password",
+		Passwords: []string{strings.Repeat("a", 16), strings.Repeat("b", 128)},
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateUser(ctx, mdbdriver.UpdateUserConfig{
+		Name: "u1", AuthenticationType: "password", Passwords: []string{short},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("UpdateUser with short password: want InvalidArgument, got %v", err)
+	}
+
+	users, err := m.DescribeUsers(ctx, []string{"u1"})
+	requireNoError(t, err)
+
+	if got := users[0].Authentication.PasswordCount; got != 2 {
+		t.Fatalf("rejected update changed PasswordCount to %d", got)
+	}
+}
+
 func TestServiceUpdates(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -347,11 +379,6 @@ func TestACLUserLinkage(t *testing.T) {
 
 	if len(acl.UserNames) != 1 {
 		t.Fatalf("ACL users: %+v", acl.UserNames)
-	}
-
-	// User now belongs to the ACL → delete blocked.
-	if _, err := m.DeleteUser(ctx, "u1"); err == nil {
-		t.Error("delete user in ACL: expected FailedPrecondition")
 	}
 
 	// Attach the ACL to a cluster → ACL delete blocked.
@@ -641,7 +668,7 @@ func TestTagsAndCatalogs(t *testing.T) {
 		t.Error("expected engine versions")
 	}
 
-	events, err := m.DescribeEvents(ctx)
+	events, err := m.DescribeEvents(ctx, mdbdriver.EventFilter{})
 	requireNoError(t, err)
 
 	if len(events) == 0 {

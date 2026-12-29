@@ -42,15 +42,15 @@ type storageLayout struct {
 func TestBucketStorageLayout(t *testing.T) {
 	base, hc := newRawServer(t)
 
-	mkBucket(t, base, hc, "b1")
+	mkBucket(t, base, hc, "bucket1")
 
 	var got storageLayout
-	if code := getJSON(t, hc, base+"/storage/v1/b/b1/storageLayout?alt=json", &got); code != http.StatusOK {
+	if code := getJSON(t, hc, base+"/storage/v1/b/bucket1/storageLayout?alt=json", &got); code != http.StatusOK {
 		t.Fatalf("storageLayout status = %d, want 200", code)
 	}
 
-	if got.Kind != "storage#storageLayout" || got.Bucket != "b1" {
-		t.Errorf("kind/bucket = %q/%q, want storage#storageLayout/b1", got.Kind, got.Bucket)
+	if got.Kind != "storage#storageLayout" || got.Bucket != "bucket1" {
+		t.Errorf("kind/bucket = %q/%q, want storage#storageLayout/bucket1", got.Kind, got.Bucket)
 	}
 
 	if got.Location != "US" || got.LocationType != "multi-region" {
@@ -71,7 +71,7 @@ func TestBucketStorageLayout(t *testing.T) {
 func TestBucketStorageLayoutRegional(t *testing.T) {
 	base, hc := newRawServer(t)
 
-	body := `{"name":"b2","location":"us-central1"}`
+	body := `{"name":"bucket2","location":"us-central1"}`
 
 	resp, err := hc.Post(base+"/storage/v1/b?project="+e2eProject, "application/json", bytes.NewReader([]byte(body)))
 	if err != nil {
@@ -87,12 +87,12 @@ func TestBucketStorageLayoutRegional(t *testing.T) {
 		Location     string `json:"location"`
 		LocationType string `json:"locationType"`
 	}
-	if code := getJSON(t, hc, base+"/storage/v1/b/b2", &bucket); code != http.StatusOK {
+	if code := getJSON(t, hc, base+"/storage/v1/b/bucket2", &bucket); code != http.StatusOK {
 		t.Fatalf("get bucket status = %d", code)
 	}
 
 	var got storageLayout
-	if code := getJSON(t, hc, base+"/storage/v1/b/b2/storageLayout", &got); code != http.StatusOK {
+	if code := getJSON(t, hc, base+"/storage/v1/b/bucket2/storageLayout", &got); code != http.StatusOK {
 		t.Fatalf("storageLayout status = %d, want 200", code)
 	}
 

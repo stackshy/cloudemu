@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	acmprovider "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 func newHandler() *Handler {
-	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	return New(mock)
 }
@@ -43,8 +45,8 @@ func TestMatchesNarrowing(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(http.MethodGet, tc.path)); got != tc.want {
-				t.Fatalf("Matches(%s) = %v, want %v", tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(http.MethodGet, tc.path)); got != tc.want {
+				t.Fatalf("claims(%s) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
@@ -54,11 +56,11 @@ func TestMatchesNarrowing(t *testing.T) {
 // /v1/operations/{id} poll only for an operation it actually minted, so a
 // sibling handler's root operations (Cloud Functions gen1) fall through.
 func TestMatchesClaimsOnlyOwnRootOperations(t *testing.T) {
-	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := acmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 	h := New(mock)
 
 	// Foreign root operation: not minted here -> yield to a sibling.
-	if h.Matches(request(http.MethodGet, "/v1/operations/cf-op-created-elsewhere")) {
+	if servetest.Claims(h, request(http.MethodGet, "/v1/operations/cf-op-created-elsewhere")) {
 		t.Fatalf("handler must not claim a root operation it did not mint")
 	}
 
@@ -66,7 +68,7 @@ func TestMatchesClaimsOnlyOwnRootOperations(t *testing.T) {
 	rec := doCreatePolicy(t, h, "organizations/1", "t")
 	opName := decodeOpName(t, rec)
 
-	if !h.Matches(request(http.MethodGet, "/v1/"+opName)) {
+	if !servetest.Claims(h, request(http.MethodGet, "/v1/"+opName)) {
 		t.Fatalf("handler must claim its own root operation poll: %s", opName)
 	}
 }

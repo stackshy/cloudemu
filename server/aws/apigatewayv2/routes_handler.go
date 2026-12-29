@@ -31,6 +31,10 @@ func (h *Handler) createRoute(w http.ResponseWriter, r *http.Request, apiID stri
 		AuthorizationType: req.AuthorizationType, APIKeyRequired: req.APIKeyRequired,
 		AuthorizerID: req.AuthorizerID, AuthorizationScopes: req.AuthorizationScopes,
 		OperationName: req.OperationName,
+
+		RouteResponseSelectionExpression: req.RouteResponseSelectionExpression,
+		ModelSelectionExpression:         req.ModelSelectionExpression,
+		RequestModels:                    req.RequestModels, RequestParameters: paramsToDriver(req.RequestParameters),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -61,6 +65,10 @@ func (h *Handler) updateRoute(w http.ResponseWriter, r *http.Request, apiID, rou
 		AuthorizationType: req.AuthorizationType, APIKeyRequired: req.APIKeyRequired,
 		AuthorizerID: req.AuthorizerID, OperationName: req.OperationName,
 		AuthorizationScopes: req.AuthorizationScopes,
+
+		RouteResponseSelectionExpression: req.RouteResponseSelectionExpression,
+		ModelSelectionExpression:         req.ModelSelectionExpression,
+		RequestModels:                    req.RequestModels, RequestParameters: paramsToDriver(req.RequestParameters),
 	})
 	if err != nil {
 		writeErr(w, err)

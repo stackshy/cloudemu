@@ -10,14 +10,16 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
 const (
-	casSub   = "sub-cas"
-	casAPI   = "?api-version=2023-01-01"
+	casSub = "sub-cas"
+	// Newer than any known version: every resource type takes it.
+	casAPI   = "?api-version=2099-01-01"
 	casSSHPK = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 cas@example"
 )
 
@@ -30,7 +32,7 @@ type casClient struct {
 func newCasClient(t *testing.T) *casClient {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub, mvOtherSub, "sub-a", "sub-b"))
 	ts := httptest.NewServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
@@ -39,6 +41,11 @@ func newCasClient(t *testing.T) *casClient {
 
 func (c *casClient) do(method, path, body string) (int, map[string]any) {
 	c.t.Helper()
+
+	if strings.Contains(body, nicPlaceholder) {
+		nicID := c.ensureVMNIC(path)
+		body = strings.ReplaceAll(body, nicPlaceholder, nicID)
+	}
 
 	if !strings.Contains(path, "?") {
 		path += casAPI
@@ -63,6 +70,29 @@ func (c *casClient) do(method, path, body string) (int, map[string]any) {
 	_ = json.Unmarshal(data, &out)
 
 	return resp.StatusCode, out
+}
+
+// nicPlaceholder stands for the network interface a VM body references; do
+// swaps in a real NIC created next to the VM, as real Compute requires.
+const nicPlaceholder = "{{NIC}}"
+
+// ensureVMNIC creates the NIC "nic-<vm>" beside the VM at vmPath and returns its id.
+func (c *casClient) ensureVMNIC(vmPath string) string {
+	c.t.Helper()
+
+	i := strings.LastIndex(vmPath, "/Microsoft.Compute/virtualMachines/")
+	if i < 0 {
+		c.t.Fatalf("not a VM path: %s", vmPath)
+	}
+
+	name := strings.SplitN(vmPath[i+len("/Microsoft.Compute/virtualMachines/"):], "?", 2)[0]
+	nic := vmPath[:i] + "/Microsoft.Network/networkInterfaces/nic-" + name
+
+	if code, _ := c.do(http.MethodGet, nic, ""); code == http.StatusNotFound {
+		c.mustPut(nic, `{"location":"eastus","properties":{"ipConfigurations":[{"name":"ip","properties":{"primary":true}}]}}`)
+	}
+
+	return nic
 }
 
 func (c *casClient) mustPut(path, body string) {
@@ -107,7 +137,7 @@ func seedAzureRMFamilies(c *casClient, rg string) []string {
 	c.mustPut(key, `{"location":"eastus","properties":{"publicKey":"`+casSSHPK+`"}}`)
 
 	vm := resPath(rg, "Microsoft.Compute/virtualMachines", "vm1")
-	c.mustPut(vm, `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`)
+	c.mustPut(vm, `{"location":"eastus","properties":{`+vmCore+`}}`)
 
 	zone := resPath(rg, "Microsoft.Network/dnsZones", "cas.example.com")
 	c.mustPut(zone, `{"location":"global"}`)
@@ -198,9 +228,11 @@ func TestVMDeleteRemovesInventoryRow(t *testing.T) {
 	c.mustPut(rgPath("v1"), `{"location":"eastus"}`)
 
 	vm := resPath("v1", "Microsoft.Compute/virtualMachines", "ghost")
-	c.mustPut(vm, `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`)
+	c.mustPut(vm, `{"location":"eastus","properties":{`+vmCore+`}}`)
 	c.wantStatus(http.MethodDelete, vm, http.StatusAccepted)
 	c.wantStatus(http.MethodGet, vm, http.StatusNotFound)
+	// The VM's NIC is a separate resource and outlives it, as in real Azure.
+	c.wantStatus(http.MethodDelete, resPath("v1", "Microsoft.Network/networkInterfaces", "nic-ghost"), http.StatusAccepted)
 
 	if _, out := c.do(http.MethodGet, rgPath("v1")+"/resources", ""); len(asList(out["value"])) != 0 {
 		t.Errorf("deleted VM still listed in the group's resources: %v", out["value"])
@@ -273,12 +305,11 @@ func TestResourceGroupDeleteEvictsOverlay(t *testing.T) {
 	}
 }
 
-// TestResourceGroupDeleteNetworkOrder covers the network phases: an
-// application gateway and a load balancer holding public IPs and a subnet are
-// purged before the virtual network, so everything in the group is gone.
-func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
-	c := newCasClient(t)
-	rg := "net1"
+// seedNetworkFamilies creates an application gateway and a load balancer that
+// hold public IPs and a subnet, and returns the paths, the holders first.
+func seedNetworkFamilies(c *casClient, rg string) []string {
+	c.t.Helper()
+
 	net := "Microsoft.Network"
 
 	c.mustPut(rgPath(rg), `{"location":"eastus"}`)
@@ -303,9 +334,19 @@ func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
 	gw := resPath(rg, net+"/applicationGateways", "gw")
 	c.mustPut(gw, appGatewayBody(gw, subnet, pip))
 
-	c.wantStatus(http.MethodDelete, rgPath(rg), http.StatusAccepted)
+	return []string{gw, lb, pip, lbPIP, subnet, vnet}
+}
 
-	for _, p := range []string{gw, lb, pip, lbPIP, subnet, vnet} {
+// TestResourceGroupDeleteNetworkOrder covers the network phases: an
+// application gateway and a load balancer holding public IPs and a subnet are
+// purged before the virtual network, so everything in the group is gone.
+func TestResourceGroupDeleteNetworkOrder(t *testing.T) {
+	c := newCasClient(t)
+	paths := seedNetworkFamilies(c, "net1")
+
+	c.wantStatus(http.MethodDelete, rgPath("net1"), http.StatusAccepted)
+
+	for _, p := range paths {
 		c.wantStatus(http.MethodGet, p, http.StatusNotFound)
 	}
 }
@@ -332,7 +373,7 @@ type dnsWithoutPurge struct{ dnsdriver.DNS }
 // TestResourceGroupDeleteSurvivesDriverWithoutPurge pins that a driver that
 // cannot purge does not fail the group delete or stop the other purgers.
 func TestResourceGroupDeleteSurvivesDriverWithoutPurge(t *testing.T) {
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(casSub))
 	ts := httptest.NewServer(azureserver.New(azureserver.Drivers{
 		DNS:                dnsWithoutPurge{p.DNS},
 		ContainerInstances: p.ContainerInstances,

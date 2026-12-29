@@ -7,13 +7,16 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/accesscontextmanager/driver"
 )
 
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
@@ -196,7 +199,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		Fields: map[string]json.RawMessage{"status": raw(`{"restrictedServices":["s.googleapis.com"]}`)},
 	})
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

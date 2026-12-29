@@ -3,14 +3,13 @@ package secretmanager
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 // getIamPolicy serves secrets/{id}:getIamPolicy. CloudEmu does not enforce IAM;
 // it stores the policy so Terraform's google_secret_manager_secret_iam_* round-
 // trips (setIamPolicy followed by a getIamPolicy read).
-func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -26,7 +25,7 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // setIamPolicy serves secrets/{id}:setIamPolicy.
-func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -39,7 +38,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 
 	pol, err := h.gcp.SetSecretIAMPolicy(r.Context(), rt.secret, fromPolicyJSON(req.Policy))
 	if err != nil {
-		gcpiam.WriteErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -47,7 +46,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // testIamPermissions serves secrets/{id}:testIamPermissions.
-func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return

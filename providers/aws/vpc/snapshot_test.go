@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -57,7 +59,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	src := newTestMock()
 	vpcID, subnetID, sgID, eniID := seedNetworking(t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()
@@ -65,11 +67,11 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// Re-snapshotting the restored mock must reproduce the exact bytes: any store
 	// the snapshot missed (or restored under a different key) would diverge here.
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	// Spot-check that the seeded resources resolve under their original ids.
@@ -114,16 +116,16 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()
 	requireNoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	requireNoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("empty snapshot not stable: %s vs %s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("empty snapshot not stable: %s vs %s", data.State, data2.State)
 	}
 }

@@ -42,12 +42,11 @@ func invalidParam(format string, args ...any) error {
 }
 
 func cksNotFound(ref string) error {
-	return driver.NewAPIError(driver.ExCustomKeyStoreNotFound, errors.NotFound,
-		"Custom key store %s does not exist", ref)
+	return errors.NewReasonf(errors.NotFound, driver.ExCustomKeyStoreNotFound, "Custom key store %s does not exist", ref)
 }
 
 func cksInvalidState(format string, args ...any) error {
-	return driver.NewAPIError(driver.ExCustomKeyStoreInvalidState, errors.FailedPrecondition, format, args...)
+	return errors.NewReasonf(errors.FailedPrecondition, driver.ExCustomKeyStoreInvalidState, format, args...)
 }
 
 func isCustomKeyStoreOrigin(origin string) bool {
@@ -64,7 +63,7 @@ func (m *Mock) customKeyStoreConnected(id string) bool {
 // keyUnavailable reports whether a key is in the Unavailable state: it lives in
 // a custom key store that is not CONNECTED. A PendingDeletion key keeps that
 // state while its store is disconnected, so its deletion can still be
-// canceled. Caller holds kd.mu.
+// canceled.
 func (m *Mock) keyUnavailable(kd *keyData) bool {
 	return kd.meta.CustomKeyStoreID != "" && kd.meta.KeyState != driver.StatePendingDeletion &&
 		!m.customKeyStoreConnected(kd.meta.CustomKeyStoreID)
@@ -73,7 +72,7 @@ func (m *Mock) keyUnavailable(kd *keyData) bool {
 // keyMetadata returns the key's metadata as KMS reports it. The stored state
 // is kept as is (EnableKey/DisableKey on an Unavailable key take effect once
 // the store reconnects); only the reported state is Unavailable while the
-// key's store is not connected. Caller holds kd.mu.
+// key's store is not connected.
 func (m *Mock) keyMetadata(kd *keyData) driver.KeyMetadata {
 	out := kd.meta
 
@@ -152,12 +151,10 @@ func (m *Mock) customKeyStoreForNewKey(in *driver.CreateKeyInput, origin, spec, 
 	}
 
 	for _, kd := range m.keys.All() {
-		kd.mu.RLock()
 		inUse := kd.meta.CustomKeyStoreID == store.CustomKeyStoreID && kd.meta.XksKeyID == in.XksKeyID && !m.keyGone(kd)
-		kd.mu.RUnlock()
 
 		if inUse {
-			return nil, driver.NewAPIError(driver.ExXksKeyAlreadyInUse, errors.AlreadyExists,
+			return nil, errors.NewReasonf(errors.AlreadyExists, driver.ExXksKeyAlreadyInUse,
 				"External key %s is already associated with a KMS key in this external key store", in.XksKeyID)
 		}
 	}
@@ -349,12 +346,12 @@ func (m *Mock) checkStoreUniqueness(s *driver.CustomKeyStore) error {
 		}
 
 		if other.CustomKeyStoreName == s.CustomKeyStoreName {
-			return driver.NewAPIError(driver.ExCustomKeyStoreNameInUse, errors.AlreadyExists,
+			return errors.NewReasonf(errors.AlreadyExists, driver.ExCustomKeyStoreNameInUse,
 				"Custom key store name %s is already in use", s.CustomKeyStoreName)
 		}
 
 		if s.CloudHsmClusterID != "" && other.CloudHsmClusterID == s.CloudHsmClusterID {
-			return driver.NewAPIError(driver.ExCloudHsmClusterInUse, errors.AlreadyExists,
+			return errors.NewReasonf(errors.AlreadyExists, driver.ExCloudHsmClusterInUse,
 				"CloudHSM cluster %s is already associated with custom key store %s", s.CloudHsmClusterID, id)
 		}
 
@@ -376,20 +373,19 @@ func xksConflict(mine, other *driver.XksProxyConfiguration) error {
 	}
 
 	if mine.URIEndpoint == other.URIEndpoint && mine.URIPath == other.URIPath {
-		return driver.NewAPIError(driver.ExXksProxyURIInUse, errors.AlreadyExists,
-			"XksProxyUriEndpoint and XksProxyUriPath %s%s are already associated with another external key store",
-			mine.URIEndpoint, mine.URIPath)
+		return errors.NewReasonf(errors.AlreadyExists, driver.ExXksProxyURIInUse,
+			"XksProxyUriEndpoint and XksProxyUriPath %s%s are already associated with another external key store", mine.URIEndpoint, mine.URIPath)
 	}
 
 	vpc := mine.Connectivity == driver.XksConnectivityVpcEndpointService ||
 		other.Connectivity == driver.XksConnectivityVpcEndpointService
 	if vpc && mine.URIEndpoint == other.URIEndpoint {
-		return driver.NewAPIError(driver.ExXksProxyURIEndpointInUse, errors.AlreadyExists,
+		return errors.NewReasonf(errors.AlreadyExists, driver.ExXksProxyURIEndpointInUse,
 			"XksProxyUriEndpoint %s is already associated with another external key store", mine.URIEndpoint)
 	}
 
 	if mine.VpcEndpointServiceName != "" && mine.VpcEndpointServiceName == other.VpcEndpointServiceName {
-		return driver.NewAPIError(driver.ExXksProxyVpcEndpointServiceInUse, errors.AlreadyExists,
+		return errors.NewReasonf(errors.AlreadyExists, driver.ExXksProxyVpcEndpointServiceInUse,
 			"VPC endpoint service %s is already associated with another external key store", mine.VpcEndpointServiceName)
 	}
 
@@ -644,12 +640,10 @@ func (m *Mock) DeleteCustomKeyStore(_ context.Context, id string) error {
 	}
 
 	for _, kd := range m.keys.All() {
-		kd.mu.RLock()
 		holds := kd.meta.CustomKeyStoreID == id && !m.keyGone(kd)
-		kd.mu.RUnlock()
 
 		if holds {
-			return driver.NewAPIError(driver.ExCustomKeyStoreHasCMKs, errors.FailedPrecondition,
+			return errors.NewReasonf(errors.FailedPrecondition, driver.ExCustomKeyStoreHasCMKs,
 				"Custom key store %s contains KMS keys; delete them before deleting the key store", id)
 		}
 	}

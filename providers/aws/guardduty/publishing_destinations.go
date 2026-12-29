@@ -88,15 +88,17 @@ func (m *Mock) CreatePublishingDestination(_ context.Context, detectorID string,
 	now := m.now()
 	destID := idgen.GenerateID("")
 
-	dd.mu.Lock()
-	dd.publishDests[destID] = destData{
-		destinationID: destID, destinationType: dtype,
-		destinationARN: req.DestinationProperties.DestinationArn,
-		kmsKeyARN:      req.DestinationProperties.KmsKeyArn,
-		status:         pubStatusPendingVerification,
-		tags:           copyTags(req.Tags), createdAt: now, updatedAt: now,
-	}
-	dd.mu.Unlock()
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		dd.publishDests[destID] = destData{
+			destinationID: destID, destinationType: dtype,
+			destinationARN: req.DestinationProperties.DestinationArn,
+			kmsKeyARN:      req.DestinationProperties.KmsKeyArn,
+			status:         pubStatusPendingVerification,
+			tags:           copyTags(req.Tags), createdAt: now, updatedAt: now,
+		}
+
+		return nil
+	})
 
 	return json.Marshal(map[string]any{"destinationId": destID})
 }
@@ -110,22 +112,26 @@ func (m *Mock) DescribePublishingDestination(_ context.Context, detectorID, dest
 		return nil, err
 	}
 
-	dd.mu.Lock()
+	var d destData
 
-	stored, ok := dd.publishDests[destinationID]
-	if !ok {
-		dd.mu.Unlock()
+	err = m.editDetector(dd, func(dd *detectorData) error {
+		stored, ok := dd.publishDests[destinationID]
+		if !ok {
+			return badRequest("publishing destination not found: %s", destinationID)
+		}
 
-		return nil, badRequest("publishing destination not found: %s", destinationID)
+		if stored.status == pubStatusPendingVerification {
+			stored.status = pubStatusPublishing
+			dd.publishDests[destinationID] = stored
+		}
+
+		d = copyDest(stored)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	if stored.status == pubStatusPendingVerification {
-		stored.status = pubStatusPublishing
-		dd.publishDests[destinationID] = stored
-	}
-
-	d := copyDest(stored)
-	dd.mu.Unlock()
 
 	out := map[string]any{
 		"destinationId":   d.destinationID,
@@ -158,26 +164,29 @@ func (m *Mock) UpdatePublishingDestination(
 		return nil, uerr
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
-
-	stored, ok := dd.publishDests[destinationID]
-	if !ok {
-		return nil, badRequest("publishing destination not found: %s", destinationID)
-	}
-
-	if req.DestinationProperties != nil {
-		if req.DestinationProperties.DestinationArn != "" {
-			stored.destinationARN = req.DestinationProperties.DestinationArn
+	if err := m.editDetector(dd, func(dd *detectorData) error {
+		stored, ok := dd.publishDests[destinationID]
+		if !ok {
+			return badRequest("publishing destination not found: %s", destinationID)
 		}
 
-		if req.DestinationProperties.KmsKeyArn != "" {
-			stored.kmsKeyARN = req.DestinationProperties.KmsKeyArn
-		}
-	}
+		if req.DestinationProperties != nil {
+			if req.DestinationProperties.DestinationArn != "" {
+				stored.destinationARN = req.DestinationProperties.DestinationArn
+			}
 
-	stored.updatedAt = m.now()
-	dd.publishDests[destinationID] = stored
+			if req.DestinationProperties.KmsKeyArn != "" {
+				stored.kmsKeyARN = req.DestinationProperties.KmsKeyArn
+			}
+		}
+
+		stored.updatedAt = m.now()
+		dd.publishDests[destinationID] = stored
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 
 	return json.Marshal(map[string]any{})
 }
@@ -189,14 +198,17 @@ func (m *Mock) DeletePublishingDestination(_ context.Context, detectorID, destin
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	if err := m.editDetector(dd, func(dd *detectorData) error {
+		if _, ok := dd.publishDests[destinationID]; !ok {
+			return badRequest("publishing destination not found: %s", destinationID)
+		}
 
-	if _, ok := dd.publishDests[destinationID]; !ok {
-		return nil, badRequest("publishing destination not found: %s", destinationID)
+		delete(dd.publishDests, destinationID)
+
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-
-	delete(dd.publishDests, destinationID)
 
 	return json.Marshal(map[string]any{})
 }
@@ -208,8 +220,6 @@ func (m *Mock) ListPublishingDestinations(_ context.Context, detectorID string, 
 		return nil, err
 	}
 
-	dd.mu.RLock()
-
 	ids := make([]string, 0, len(dd.publishDests))
 	for id := range dd.publishDests {
 		ids = append(ids, id)
@@ -219,8 +229,6 @@ func (m *Mock) ListPublishingDestinations(_ context.Context, detectorID string, 
 
 	pageIDs, next, perr := paginateIDs(ids, page)
 	if perr != nil {
-		dd.mu.RUnlock()
-
 		return nil, perr
 	}
 
@@ -234,7 +242,6 @@ func (m *Mock) ListPublishingDestinations(_ context.Context, detectorID string, 
 			"status":          d.status,
 		})
 	}
-	dd.mu.RUnlock()
 
 	return json.Marshal(withNextToken(map[string]any{"destinations": dests}, next))
 }

@@ -11,7 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -114,11 +120,25 @@ func (f *deliveryFixture) put(t *testing.T, detail string) {
 	f.settle(t)
 }
 
-// settle waits until no API destination delivery holds a slot.
+// settle waits until every queued API destination delivery has finished. It
+// queues one blocking job per worker: the queue is first in, first out, so
+// once all of them run at once every earlier job is done.
 func (f *deliveryFixture) settle(t *testing.T) {
 	t.Helper()
 
-	require.Eventually(t, func() bool { return len(f.m.apiDestSlots) == 0 }, 10*time.Second, 5*time.Millisecond)
+	var running atomic.Int32
+
+	release := make(chan struct{})
+	defer close(release)
+
+	for range maxAPIDestinationDeliveries {
+		require.True(t, f.m.deliveries.Submit(func(context.Context) {
+			running.Add(1)
+			<-release
+		}))
+	}
+
+	require.Eventually(t, func() bool { return running.Load() == maxAPIDestinationDeliveries }, 10*time.Second, 5*time.Millisecond)
 }
 
 func apiKeyConnection() *driver.ConnectionConfig {
@@ -334,7 +354,7 @@ func TestAPIDestinationTimeoutIsRetried(t *testing.T) {
 	f := newDeliveryFixture(t, apiKeyConnection(), slow.URL, "POST", driver.Target{
 		RetryPolicy: `{"MaximumRetryAttempts":1}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
 	})
-	f.m.SetHTTPClient(&http.Client{Timeout: 50 * time.Millisecond})
+	f.m.SetHTTPClient(outbound.New(50 * time.Millisecond))
 
 	f.put(t, `{}`)
 
@@ -403,13 +423,99 @@ func TestAPIDestinationRateLimitDelaysCalls(t *testing.T) {
 	_, err := f.m.UpdateAPIDestination(context.Background(), &driver.APIDestinationUpdate{Name: "dest", InvocationRateLimitPerSecond: &rate})
 	require.NoError(t, err)
 
-	start := time.Now()
+	clock := &waitClock{Clock: f.m.opts.Clock}
+	f.m.opts.Clock = clock
 
 	f.put(t, `{}`)
 	f.put(t, `{}`)
 
 	assert.Len(t, e.requests(), 2)
-	assert.GreaterOrEqual(t, time.Since(start), 900*time.Millisecond, "the second call waits for the next one-second window")
+	assert.Equal(t, []time.Duration{time.Second}, clock.waited(), "the second call waits for the next one-second window")
+}
+
+// waitClock records the waits asked of a clock.
+type waitClock struct {
+	config.Clock
+
+	mu    sync.Mutex
+	waits []time.Duration
+}
+
+func (c *waitClock) After(d time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	c.waits = append(c.waits, d)
+	c.mu.Unlock()
+
+	return c.Clock.After(d)
+}
+
+func (c *waitClock) waited() []time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return append([]time.Duration(nil), c.waits...)
+}
+
+// TestAPIDestinationWaitsOnTheClock: retries back off, and give up at the end
+// of the retry window, on the provider's clock and not on wall-clock time.
+func TestAPIDestinationWaitsOnTheClock(t *testing.T) {
+	e := newRecordingEndpoint(t, http.StatusInternalServerError)
+	f := newDeliveryFixture(t, apiKeyConnection(), e.URL, "POST", driver.Target{
+		RetryPolicy: `{"MaximumRetryAttempts":185,"MaximumEventAgeInSeconds":60}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
+	})
+
+	clock := &steppingClock{FakeClock: config.NewFakeClock(f.m.opts.Clock.Now())}
+	f.m.opts.Clock = clock
+
+	start, wall := clock.Now(), time.Now()
+
+	f.put(t, `{}`)
+
+	assert.Less(t, time.Since(wall), maxRetryWindow/2, "the waits take no wall-clock time")
+	assert.LessOrEqual(t, clock.Now().Sub(start), maxRetryWindow, "no retry starts after the retry window")
+	assert.Greater(t, clock.Now().Sub(start), maxRetryWindow-2*retryMaxDelay, "retries use the whole window")
+	assert.Len(t, f.sqs.got(queueA), 1)
+}
+
+// steppingClock is a FakeClock on which a wait passes at once and moves the
+// time by as much.
+type steppingClock struct{ *config.FakeClock }
+
+func (c *steppingClock) After(d time.Duration) <-chan time.Time {
+	c.Advance(d)
+
+	return c.FakeClock.After(d)
+}
+
+// TestAPIDestinationRestoreStopsDeliveries: a Restore stops the calls of the
+// state it replaces, which count as no failure in the new one, and the
+// restored provider delivers.
+func TestAPIDestinationRestoreStopsDeliveries(t *testing.T) {
+	srv, calls := hangingEndpoint(t)
+	f := newDeliveryFixture(t, apiKeyConnection(), srv.URL, "POST", driver.Target{DeadLetterConfig: `{"Arn":"` + queueA + `"}`})
+	ctx := context.Background()
+
+	state, err := snapshottest.Take(ctx, f.m, snapshot.Options{})
+	require.NoError(t, err)
+
+	for range 2 * maxAPIDestinationDeliveries {
+		_, err := f.m.PutEvents(ctx, []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+		require.NoError(t, err)
+	}
+
+	require.Eventually(t, func() bool { return calls.Load() == maxAPIDestinationDeliveries }, 10*time.Second, 5*time.Millisecond)
+
+	old := f.m.deliveries.Context()
+
+	require.NoError(t, f.m.Restore(ctx, state))
+	require.Error(t, old.Err(), "Restore ends the calls in flight")
+	assert.Equal(t, int32(maxAPIDestinationDeliveries), calls.Load(), "no queued call is made")
+	assert.Empty(t, f.sqs.got(queueA), "a call Restore cancels is not a failed delivery")
+
+	_, err = f.m.PutEvents(ctx, []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return calls.Load() == maxAPIDestinationDeliveries+1 }, 10*time.Second, 5*time.Millisecond)
+	require.NoError(t, f.m.Close())
 }
 
 // TestAPIDestinationDeliveryDoesNotBlockPutEvents checks PutEvents returns at
@@ -452,4 +558,150 @@ func TestRetryLimitsCapTheRetryWindow(t *testing.T) {
 
 	_, deadline = retryLimits(`{"MaximumEventAgeInSeconds":10}`, start)
 	assert.Equal(t, start.Add(10*time.Second), deadline, "a shorter event age is kept")
+}
+
+// hangingEndpoint holds every call until the caller gives up and counts the
+// calls that arrived.
+func hangingEndpoint(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+
+	var calls atomic.Int32
+
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		select {
+		case <-r.Context().Done():
+		case <-done:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+
+	t.Cleanup(func() {
+		close(done)
+		srv.Close()
+	})
+
+	return srv, &calls
+}
+
+func TestAPIDestinationCloseStopsDeliveries(t *testing.T) {
+	srv, calls := hangingEndpoint(t)
+	f := newDeliveryFixture(t, apiKeyConnection(), srv.URL, "POST", driver.Target{
+		RetryPolicy: `{"MaximumRetryAttempts":5}`, DeadLetterConfig: `{"Arn":"` + queueA + `"}`,
+	})
+
+	for range 100 {
+		_, err := f.m.PutEvents(context.Background(), []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+		require.NoError(t, err)
+	}
+
+	require.Eventually(t, func() bool { return calls.Load() == maxAPIDestinationDeliveries }, 10*time.Second, 5*time.Millisecond)
+
+	closed := make(chan struct{})
+
+	go func() {
+		_ = f.m.Close()
+
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return: a delivery outlived it")
+	}
+
+	got := calls.Load()
+
+	time.Sleep(200 * time.Millisecond)
+
+	assert.Equal(t, got, calls.Load(), "no delivery is made after Close")
+	assert.Empty(t, f.sqs.got(queueA), "a delivery Close cancels is not a failed delivery")
+	assert.False(t, f.m.deliveries.Submit(func(context.Context) {}), "a closed provider takes no new delivery")
+}
+
+func TestAPIDestinationFullQueueFailsTheEvent(t *testing.T) {
+	srv, calls := hangingEndpoint(t)
+	f := newDeliveryFixture(t, apiKeyConnection(), srv.URL, "POST", driver.Target{DeadLetterConfig: `{"Arn":"` + queueA + `"}`})
+
+	f.m.deliveries = lifecycle.NewPool(f.m.opts, "test", 1, 1)
+	t.Cleanup(func() { _ = f.m.deliveries.Close() })
+
+	failures := &failureMetrics{}
+	f.m.SetMonitoring(failures)
+
+	put := func() {
+		_, err := f.m.PutEvents(context.Background(), []driver.Event{{Source: "app", DetailType: "t", Detail: `{}`}})
+		require.NoError(t, err)
+	}
+
+	put()
+	require.Eventually(t, func() bool { return calls.Load() == 1 }, 10*time.Second, 5*time.Millisecond)
+
+	put() // waits in the queue
+	put() // the queue is full
+
+	assert.Len(t, f.sqs.got(queueA), 1, "the event that found the queue full goes to the dead-letter queue")
+	assert.Equal(t, []string{"FailedInvocations", "InvocationsSentToDlq"}, failures.names(), "and counts as a failed invocation")
+}
+
+// failureMetrics records the names of the metrics a failed delivery emits.
+type failureMetrics struct {
+	mondriver.Monitoring
+
+	mu   sync.Mutex
+	list []string
+}
+
+func (r *failureMetrics) PutMetricData(_ context.Context, data []mondriver.MetricDatum) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, d := range data {
+		if d.MetricName == "FailedInvocations" || d.MetricName == "InvocationsSentToDlq" {
+			r.list = append(r.list, d.MetricName)
+		}
+	}
+
+	return nil
+}
+
+func (r *failureMetrics) names() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]string(nil), r.list...)
+}
+
+func TestRetrySpacingUsesClock(t *testing.T) {
+	e := newRecordingEndpoint(t, http.StatusInternalServerError)
+	f := newDeliveryFixture(t, apiKeyConnection(), e.URL, "POST", driver.Target{RetryPolicy: `{"MaximumRetryAttempts":2}`})
+	c := &waitClock{Clock: config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))}
+	f.m.opts.Clock = c
+
+	f.put(t, `{}`)
+
+	assert.Len(t, e.requests(), 3)
+	assert.Len(t, c.waited(), 2, "one wait on the clock before each retry")
+}
+
+// TestOAuthTokenExpiryUsesClock: a cached token is used until its expires_in
+// has passed on the provider clock.
+func TestOAuthTokenExpiryUsesClock(t *testing.T) {
+	tokens, calls := oauthServer(t, http.StatusOK)
+	e := newRecordingEndpoint(t, http.StatusOK)
+	f := newDeliveryFixture(t, oauthConnection(tokens.URL), e.URL, "POST", driver.Target{})
+	fc := config.NewFakeClock(time.Date(2023, 3, 4, 5, 6, 7, 0, time.UTC))
+	f.m.opts.Clock = fc
+
+	f.put(t, `{}`)
+	fc.Advance(59 * time.Minute)
+	f.put(t, `{}`)
+	assert.Equal(t, int32(1), calls.Load(), "the token is still valid")
+
+	fc.Advance(time.Minute)
+	f.put(t, `{}`)
+	assert.Equal(t, int32(2), calls.Load(), "the token expired after an hour")
 }

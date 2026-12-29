@@ -3,7 +3,6 @@ package dynamodb
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -18,7 +17,7 @@ import (
 const (
 	maxBatchWriteItems = 25  // BatchWriteItem: total put/delete requests per call
 	maxBatchGetItems   = 100 // BatchGetItem: total keys per call
-	maxTransactItems   = 100 // TransactWriteItems / TransactGetItems: operations per call
+	maxTransactItems   = 100 // TransactGetItems: operations per call
 )
 
 // updateItem handles UpdateItem. Supports the common cases:
@@ -37,6 +36,9 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
 
 		ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
+
+		AttributeUpdates map[string]attributeUpdate `json:"AttributeUpdates"`
+		legacyExpected
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -54,6 +56,8 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		Expression: req.ConditionExpression,
 		Names:      req.ExpressionAttributeNames,
 		Values:     vals,
+
+		Expected: req.toDriver(), ConditionalOperator: req.ConditionalOperator,
 	}
 
 	// The raw UpdateExpression flows to the driver, which parses and evaluates
@@ -66,6 +70,7 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		UpdateExpression: req.UpdateExpression,
 		ExprNames:        req.ExpressionAttributeNames,
 		ExprValues:       vals,
+		AttributeUpdates: legacyUpdates(req.AttributeUpdates),
 	}
 
 	updated, old, err := h.writer().UpdateItemConditional(r.Context(), input, cond)
@@ -142,77 +147,6 @@ func equalAttr(a, b any) bool {
 	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
 }
 
-// scan handles Scan (full-table read with optional filters).
-func (h *Handler) scan(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		TableName                 string            `json:"TableName"`
-		IndexName                 string            `json:"IndexName"`
-		FilterExpression          string            `json:"FilterExpression"`
-		ProjectionExpression      string            `json:"ProjectionExpression"`
-		ExpressionAttributeValues map[string]any    `json:"ExpressionAttributeValues"`
-		ExpressionAttributeNames  map[string]string `json:"ExpressionAttributeNames"`
-		Limit                     int               `json:"Limit"`
-		ExclusiveStartKey         map[string]any    `json:"ExclusiveStartKey"`
-		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
-		Select                    string            `json:"Select"`
-		Segment                   *int32            `json:"Segment"`
-		TotalSegments             *int32            `json:"TotalSegments"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if serr := validateSelect(req.Select, req.ProjectionExpression, req.IndexName); serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
-	vals := fromWireItem(req.ExpressionAttributeValues)
-
-	// Flow the raw FilterExpression to the driver, which parses and evaluates
-	// it with full grammar fidelity.
-	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{
-		Table:               req.TableName,
-		IndexName:           req.IndexName,
-		FilterExpression:    req.FilterExpression,
-		ExprNames:           req.ExpressionAttributeNames,
-		ExprValues:          vals,
-		Limit:               req.Limit,
-		ExclusiveStartKey:   fromWireItem(req.ExclusiveStartKey),
-		ProjectionRequested: req.ProjectionExpression != "",
-		Segment:             req.Segment,
-		TotalSegments:       req.TotalSegments,
-	})
-	if err != nil {
-		h.writeIndexedReadErr(r.Context(), w, err, req.TableName, req.IndexName)
-		return
-	}
-
-	paths, perr := expr.ParseProjection(req.ProjectionExpression, req.ExpressionAttributeNames)
-	if perr != nil {
-		writeErr(w, perr)
-		return
-	}
-
-	items := make([]map[string]any, 0, len(result.Items))
-	for _, item := range result.Items {
-		items = append(items, toWireItem(expr.Project(item, paths)))
-	}
-
-	resp := map[string]any{
-		"Items":        selectItems(req.Select, items),
-		"Count":        len(items),
-		"ScannedCount": result.ScannedCount,
-	}
-	if result.LastEvaluatedKey != nil {
-		resp["LastEvaluatedKey"] = toWireItem(result.LastEvaluatedKey)
-	}
-
-	addConsumedCapacity(resp, req.ReturnConsumedCapacity, req.TableName)
-	wire.WriteJSON(w, resp)
-}
-
 // batchWriteItem handles BatchWriteItem (puts/deletes across one or more
 // tables in a single request).
 func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
@@ -230,14 +164,18 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchWriteItems {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
-				"Member must have length less than or equal to 25")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
+			"Member must have length less than or equal to 25"))
 
 		return
 	}
 
 	for table, requests := range req.RequestItems {
+		if err := h.validateBatch(r.Context(), table, requests); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		if err := h.checkBatchDuplicates(r.Context(), table, requests); err != nil {
 			writeErr(w, err)
 			return
@@ -259,6 +197,22 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 
 	finish()
 	wire.WriteJSON(w, map[string]any{"UnprocessedItems": map[string]any{}})
+}
+
+// validateBatch has the provider check one table's entries before any write.
+func (h *Handler) validateBatch(ctx context.Context, table string, requests []batchWriteRequest) error {
+	var puts, deletes []map[string]any
+
+	for i := range requests {
+		switch {
+		case requests[i].PutRequest != nil:
+			puts = append(puts, fromWireItem(requests[i].PutRequest.Item))
+		case requests[i].DeleteRequest != nil:
+			deletes = append(deletes, fromWireItem(requests[i].DeleteRequest.Key))
+		}
+	}
+
+	return h.writer().ValidateBatchWrite(ctx, table, puts, deletes)
 }
 
 // checkBatchDuplicates rejects a BatchWriteItem table whose request list targets
@@ -361,8 +315,7 @@ func (h *Handler) batchGetItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if total > maxBatchGetItems {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Too many items requested for the BatchGetItem call")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Too many items requested for the BatchGetItem call"))
 
 		return
 	}
@@ -422,7 +375,9 @@ func (h *Handler) transactGetItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.TransactItems) > maxTransactItems {
-		writeTransactItemsTooLong(w)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' "+
+			"failed to satisfy constraint: Member must have length less than or equal to 100"))
+
 		return
 	}
 
@@ -531,18 +486,8 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.TransactItems) > maxTransactItems {
-		writeTransactItemsTooLong(w)
-		return
-	}
-
 	ctx := r.Context()
 	ops := normalizeTransactItems(req.TransactItems)
-
-	if err := h.checkTransactDuplicates(ctx, ops); err != nil {
-		writeErr(w, err)
-		return
-	}
 
 	// The whole transaction (every ConditionExpression check and every write)
 	// runs under a single hold of the provider's table lock, so it is atomic
@@ -553,14 +498,7 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 	// idempotent: a replay short-circuits instead of applying the writes again.
 	err := h.writer().TransactWrite(ctx, toDriverTransactOps(ops), req.ClientRequestToken)
 
-	var mismatch *dbdriver.IdempotentParameterMismatch
-	if errors.As(err, &mismatch) {
-		wire.WriteJSONError(w, http.StatusBadRequest, "IdempotentParameterMismatchException", mismatch.Error())
-		return
-	}
-
-	var canceled *dbdriver.TransactionCanceled
-	if errors.As(err, &canceled) {
+	if canceled, ok := cerrors.DetailOf[dbdriver.CancellationReasons](err); ok {
 		writeTransactionCancelled(w, buildCancelReasons(len(ops), canceled.FailedConditions))
 		return
 	}
@@ -571,14 +509,6 @@ func (h *Handler) transactWriteItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{})
-}
-
-// writeTransactItemsTooLong rejects a transaction whose TransactItems array
-// exceeds the 100-operation limit, matching real DynamoDB's ValidationException.
-func writeTransactItemsTooLong(w http.ResponseWriter) {
-	wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-		"1 validation error detected: Value at 'transactItems' failed to satisfy constraint: "+
-			"Member must have length less than or equal to 100")
 }
 
 // toDriverTransactOps maps the decoded wire operations onto the provider's
@@ -675,47 +605,19 @@ func buildKeyedOp(kind string, o *transactOpJSON) txOp {
 	}
 }
 
-// checkTransactDuplicates rejects a transaction that targets the same item more
-// than once, matching DynamoDB's "Transaction request cannot include multiple
-// operations on one item" ValidationException.
-func (h *Handler) checkTransactDuplicates(ctx context.Context, ops []txOp) error {
-	cfgs := map[string]*dbdriver.TableConfig{}
-	seen := make(map[string]struct{}, len(ops))
-
-	for i := range ops {
-		cfg, ok := cfgs[ops[i].table]
-		if !ok {
-			c, err := h.db.DescribeTable(ctx, ops[i].table)
-			if err != nil {
-				return err
-			}
-
-			cfg, cfgs[ops[i].table] = c, c
-		}
-
-		id := ops[i].table + "\x00" + keyIdentity(cfg, ops[i].keySrc)
-		if _, dup := seen[id]; dup {
-			return cerrors.New(cerrors.InvalidArgument,
-				"Transaction request cannot include multiple operations on one item")
-		}
-
-		seen[id] = struct{}{}
-	}
-
-	return nil
-}
-
 // writeTransactionCancelled emits the TransactionCanceledException carrying the
 // per-operation CancellationReasons array, which SDK clients read to learn which
 // condition failed.
 func writeTransactionCancelled(w http.ResponseWriter, reasons []map[string]any) {
+	e := errorTable().Reasons[codeTransactionCanceled]
+
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(e.Status)
 
 	// "cancelled" is DynamoDB's exact message spelling; keep it verbatim.
 	//nolint:errcheck,misspell // best-effort response; verbatim AWS message
 	json.NewEncoder(w).Encode(map[string]any{
-		"__type":              "com.amazonaws.dynamodb.v20120810#TransactionCanceledException",
+		"__type":              e.Type,
 		"Message":             "Transaction cancelled, please refer cancellation reasons for specific reasons",
 		"CancellationReasons": reasons,
 	})

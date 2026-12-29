@@ -85,6 +85,8 @@ func (m *Mock) discardDeleted(name string) {
 
 // IsVaultSoftDeleted reports whether name is a soft-deleted vault, whose
 // data plane no longer exists.
+//
+//cloudemu:nointercept a state lookup for the disk encryption set handler; no Azure operation
 func (m *Mock) IsVaultSoftDeleted(name string) bool {
 	m.expireDeletedVaults()
 
@@ -142,6 +144,8 @@ func (m *Mock) ListDeletedVaults(_ context.Context, subscription string) ([]driv
 
 // PurgeDeletedVault permanently removes a soft-deleted vault. A vault with purge
 // protection cannot be purged before its scheduled purge date.
+//
+//cloudemu:operation arm
 func (m *Mock) PurgeDeletedVault(_ context.Context, subscription, location, name string) error {
 	dv, err := m.findDeleted(subscription, location, name)
 	if err != nil {
@@ -157,4 +161,52 @@ func (m *Mock) PurgeDeletedVault(_ context.Context, subscription, location, name
 	m.discardDeleted(name)
 
 	return nil
+}
+
+const (
+	nameReasonInvalid       = "AccountNameInvalid"
+	nameReasonAlreadyExists = "AlreadyExists"
+)
+
+// CheckVaultNameAvailability reports whether name can be used for a new vault.
+// A malformed name is AccountNameInvalid; a live vault, or a soft-deleted one
+// that still holds the name, is AlreadyExists.
+func (m *Mock) CheckVaultNameAvailability(_ context.Context, name string) driver.KVNameAvailability {
+	if !validVaultName(name) {
+		return driver.KVNameAvailability{
+			Reason: nameReasonInvalid,
+			Message: "Vault name must be between 3-24 alphanumeric characters. The name must begin with a letter, " +
+				"end with a letter or digit, and not contain consecutive hyphens.",
+		}
+	}
+
+	m.expireDeletedVaults()
+
+	if m.armVaults.Has(name) || m.deletedVaults.Has(name) {
+		return driver.KVNameAvailability{
+			Reason: nameReasonAlreadyExists,
+			Message: "The vault name '" + name + "' is already in use. Vault names are globally unique so it is " +
+				"possible that the name is already taken. If you are sure that the vault name was not taken then " +
+				"it is possible that a vault with the same name was recently deleted but not purged after being " +
+				"placed in a recoverable state. If the vault is in a recoverable state then the vault will need to " +
+				"be purged before reusing the name. For more information on soft delete and purge protection see " +
+				"https://docs.microsoft.com/azure/key-vault/general/soft-delete-overview",
+		}
+	}
+
+	return driver.KVNameAvailability{Available: true}
+}
+
+// CheckManagedHSMNameAvailability reports a Managed HSM name as available when
+// it is well formed; no Managed HSM exists to conflict with.
+func (*Mock) CheckManagedHSMNameAvailability(_ context.Context, name string) driver.KVNameAvailability {
+	if !validVaultName(name) {
+		return driver.KVNameAvailability{
+			Reason: nameReasonInvalid,
+			Message: "Managed HSM name must be between 3-24 alphanumeric characters. The name must begin with a letter, " +
+				"end with a letter or digit, and not contain consecutive hyphens.",
+		}
+	}
+
+	return driver.KVNameAvailability{Available: true}
 }

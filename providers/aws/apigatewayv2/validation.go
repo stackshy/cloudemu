@@ -58,8 +58,8 @@ var integrationTypes = map[string]bool{
 //
 //nolint:gochecknoglobals // read-only lookup table
 var authorizationTypes = map[string]map[string]bool{
-	driver.ProtocolHTTP:      {"NONE": true, "AWS_IAM": true, "CUSTOM": true, "JWT": true},
-	driver.ProtocolWebSocket: {"NONE": true, "AWS_IAM": true, "CUSTOM": true},
+	driver.ProtocolHTTP:      {defaultAuthorizationType: true, authTypeIAM: true, routeAuthCustom: true, routeAuthJWT: true},
+	driver.ProtocolWebSocket: {defaultAuthorizationType: true, authTypeIAM: true, routeAuthCustom: true},
 }
 
 func badRequest(format string, args ...any) error {
@@ -130,7 +130,7 @@ func validateRouteKey(protocol, key string) error {
 }
 
 // validateRouteTarget checks that a route target names an integration on the
-// API. ad must be held.
+// API.
 func validateRouteTarget(ad *apiData, target string) error {
 	if target == "" {
 		return nil
@@ -159,7 +159,7 @@ func validateAuthorizationType(protocol, authType string) error {
 }
 
 // checkRouteKeyFree returns a Conflict error when another route on the API
-// already uses key. ad must be held.
+// already uses key.
 func checkRouteKeyFree(ad *apiData, key, selfID string) error {
 	for id, rt := range ad.routes {
 		if id != selfID && rt.RouteKey == key {

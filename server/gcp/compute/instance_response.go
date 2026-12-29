@@ -13,7 +13,7 @@ const defaultCPUPlatform = "Intel Broadwell"
 
 // toInstanceResponse maps a driver Instance back to GCP's REST shape, resolving
 // the GCP-specific state carried in the instance's internal tags (disks,
-// network tags, metadata, network self-link) and filling realistic defaults.
+// metadata) and filling realistic defaults.
 // ctx/h are used to resolve each attached disk's CURRENT size from the disk
 // store (see resolveDisks), so a read reflects a disks.resize that happened
 // after the instance was created, matching real GCP, where instances.get's
@@ -22,10 +22,10 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 	name := tagOr(inst.Tags, gcpNameTag, "")
 	zone := tagOr(inst.Tags, keyZone, "")
 	labels := userLabels(inst.Tags)
-	netTags := decodeNetTags(inst.Tags)
 	metaItems := decodeMetadata(inst.Tags)
 
 	resp := instanceResponse{
+		instanceExtras:     decodeExtras(inst.Tags),
 		Kind:               "compute#instance",
 		ID:                 numericID(inst.ID),
 		Name:               name,
@@ -34,25 +34,25 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 		Zone:               host + "/compute/v1/projects/" + project + "/zones/" + zone,
 		SelfLink:           zoneLink(host, project, zone, "instances", name),
 		CreationTimestamp:  inst.LaunchTime,
-		CPUPlatform:        defaultCPUPlatform,
+		CPUPlatform:        cpuPlatform(decodeExtras(inst.Tags).MinCPUPlatform),
 		DeletionProtection: deletionProtection(inst.Tags),
 		Disks:              h.resolveDisks(ctx, inst, host, project, zone, name),
 		NetworkInterfaces:  instanceNICs(inst, host, project, zone),
 		Labels:             labels,
 		LabelFingerprint:   labelFingerprintFor(labels),
-		Fingerprint:        fingerprint(inst.ID, inst.InstanceType, inst.State),
+		Fingerprint:        instanceFingerprint(inst),
 		Tags: &tagsBlock{
-			Items:       netTags,
-			Fingerprint: fingerprint(strings.Join(netTags, ",")),
+			Items:       inst.NetworkTags,
+			Fingerprint: fingerprint(strings.Join(inst.NetworkTags, ",")),
 		},
 		Metadata:   metadataResponse(metaItems),
-		Scheduling: decodeScheduling(inst.Tags),
+		Scheduling: computedriver.GCPSchedulingOf(inst.Tags),
 		// The client's serviceAccounts[] round-trip exactly. An instance inserted
 		// without them has none: the compute API attaches no default account
 		// (gcloud and the console add one client-side), so Terraform with no
 		// service_account block must read back an empty list.
-		ServiceAccounts:        decodeServiceAccounts(inst.Tags),
-		ShieldedInstanceConfig: decodeShieldedConfig(inst.Tags),
+		ServiceAccounts:        serviceAccounts(inst),
+		ShieldedInstanceConfig: computedriver.GCPShieldedConfigOf(inst.Tags),
 	}
 
 	if resp.Status == statusRunning {
@@ -77,7 +77,7 @@ func zoneLink(host, project, zone, resourceType, name string) string {
 // materializeInsertDisks), so a disks.resize after instance creation is
 // reflected on the next instances.get rather than the stale insert-time value.
 func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance, host, project, zone, instanceName string) []attachedDisk {
-	disks := decodeDisks(inst.Tags)
+	disks := computedriver.GCPDisksOf(inst.Tags)
 	if len(disks) == 0 {
 		return nil
 	}
@@ -93,14 +93,6 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 			d.DeviceName = deviceNameFor(d.Boot, instanceName, i)
 		}
 
-		if d.Type == "" {
-			d.Type = "PERSISTENT"
-		}
-
-		if d.Mode == "" {
-			d.Mode = "READ_WRITE"
-		}
-
 		if d.DiskSizeGb == "" {
 			d.DiskSizeGb = diskSizeFor(&d)
 		}
@@ -112,6 +104,9 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 		if size, ok := h.currentDiskSizeGb(ctx, d.Source, zone); ok {
 			d.DiskSizeGb = size
 		}
+
+		// initializeParams is input only.
+		d.InitializeParams = nil
 
 		out = append(out, d)
 	}
@@ -130,7 +125,7 @@ func (h *Handler) currentDiskSizeGb(ctx context.Context, source, zone string) (s
 		return "", false
 	}
 
-	vol, err := findDiskByName(ctx, h.compute, name, zone)
+	vol, err := h.gce.FindDiskGCP(ctx, name, zone)
 	if err != nil {
 		return "", false
 	}
@@ -157,9 +152,9 @@ func diskSizeFor(d *attachedDisk) string {
 // instanceNICs echoes the instance's network interface with fully-qualified
 // network and subnetwork self-links (real GCP resolves both to absolute URLs).
 func instanceNICs(inst *computedriver.Instance, host, project, zone string) []networkInterface {
-	network := qualifyNetwork(host, project, tagOr(inst.Tags, keyNetwork, ""))
-	subnet := qualifySubnetwork(host, project, zone, inst.SubnetID)
-	accessConfigs := decodeAccessConfigs(inst.Tags)
+	network := qualifyNetwork(host, project, inst.NetworkID)
+	subnet := qualifySubnetwork(host, project, zone, inst.SubnetworkID)
+	accessConfigs := computedriver.GCPAccessConfigsOf(inst.Tags)
 
 	if network == "" && subnet == "" && inst.PrivateIP == "" && len(accessConfigs) == 0 {
 		return nil
@@ -169,14 +164,27 @@ func instanceNICs(inst *computedriver.Instance, host, project, zone string) []ne
 		accessConfigs[i].Kind = "compute#accessConfig"
 	}
 
+	extras := computedriver.GCPNICSettingsOf(inst.Tags)
+
 	return []networkInterface{{
-		Name:          "nic0",
+		Name:          nicName,
 		Network:       network,
 		Subnetwork:    subnet,
 		NetworkIP:     inst.PrivateIP,
-		StackType:     "IPV4_ONLY",
+		StackType:     extras.StackType,
+		AliasIPRanges: extras.AliasIPRanges,
 		AccessConfigs: accessConfigs,
+		// Changes with the interface, so updateNetworkInterface can detect a
+		// stale read. Host independent: only the resource names are hashed.
+		Fingerprint: fingerprint(lastSegment(network), lastSegment(subnet), inst.PrivateIP, extras.StackType,
+			string(extras.AliasIPRanges), encodeJSON(accessConfigs)),
 	}}
+}
+
+// isAPIPath reports whether raw is the path of a resource of collection, whose
+// project can be the host project of a Shared VPC.
+func isAPIPath(raw, collection string) bool {
+	return strings.HasPrefix(raw, "projects/") && strings.Contains(raw, collection)
 }
 
 // qualifyNetwork resolves a raw network reference to a global self-link.
@@ -186,6 +194,10 @@ func qualifyNetwork(host, project, raw string) string {
 	}
 
 	host = strings.TrimSuffix(host, "/")
+
+	if isAPIPath(raw, "/global/networks/") {
+		return host + "/compute/v1/" + raw
+	}
 
 	return host + "/compute/v1/projects/" + project + "/global/networks/" + lastSegment(raw)
 }
@@ -198,6 +210,11 @@ func qualifySubnetwork(host, project, zone, raw string) string {
 	}
 
 	host = strings.TrimSuffix(host, "/")
+
+	if isAPIPath(raw, "/subnetworks/") && strings.Contains(raw, "/regions/") {
+		return host + "/compute/v1/" + raw
+	}
+
 	region, name := parseSubnetRef(raw, zone)
 
 	return host + "/compute/v1/projects/" + project + "/regions/" + region + "/subnetworks/" + name
@@ -236,8 +253,29 @@ func metadataResponse(items []metadataItem) *metadataBlock {
 	}
 
 	return &metadataBlock{
-		Kind:        "compute#metadata",
+		Kind:        kindMetadata,
 		Items:       items,
 		Fingerprint: fingerprint(joined...),
 	}
+}
+
+// serviceAccounts renders the instance's service accounts with their scopes.
+func serviceAccounts(inst *computedriver.Instance) []serviceAccount {
+	out := make([]serviceAccount, 0, len(inst.ServiceAccounts))
+	for _, email := range inst.ServiceAccounts {
+		out = append(out, serviceAccount{Email: email, Scopes: inst.ServiceAccountScopes})
+	}
+
+	return out
+}
+
+// accountFields splits a request's service accounts into emails and scopes.
+// Compute Engine takes at most one account.
+func accountFields(accounts []serviceAccount) (emails, scopes []string) {
+	for i := range accounts {
+		emails = append(emails, accounts[i].Email)
+		scopes = accounts[i].Scopes
+	}
+
+	return emails, scopes
 }

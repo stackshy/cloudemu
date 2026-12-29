@@ -9,13 +9,14 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // streamsTargetPrefix identifies the DynamoDB Streams data-plane API. It shares
-// the DynamoDB host/port but uses a distinct X-Amz-Target prefix, so its Matches
+// the DynamoDB host/port but uses a distinct X-Amz-Target prefix, so its route
 // predicate is disjoint from the control-plane DynamoDB_20120810.* handler.
 const streamsTargetPrefix = "DynamoDBStreams_20120810."
 
@@ -23,7 +24,7 @@ const streamsTargetPrefix = "DynamoDBStreams_20120810."
 // wire layer's advertised ShardId and the provider's own driver.StreamIterator
 // ShardID can never silently desync into two different values.
 const (
-	streamShardID     = ddbprovider.StreamShardID
+	streamShardID     = dbdriver.StreamShardID
 	streamEventSource = "aws:dynamodb"
 	streamEventVer    = "1.1"
 	defaultAWSRegion  = "us-east-1"
@@ -53,11 +54,11 @@ func NewStreams(db dbdriver.Database) *StreamsHandler {
 	return &StreamsHandler{db: db}
 }
 
-// Matches returns true for DynamoDB Streams requests, identified by an
-// X-Amz-Target header of "DynamoDBStreams_20120810.<Operation>". This prefix is
-// disjoint from DynamoDB_20120810.* (control plane) and AmazonSQS.*.
-func (*StreamsHandler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), streamsTargetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*StreamsHandler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: iamServicePrefix, Match: server.Match{TargetPrefix: streamsTargetPrefix}},
+	})
 }
 
 // ServeHTTP dispatches DynamoDB Streams operations based on X-Amz-Target.
@@ -74,34 +75,17 @@ func (h *StreamsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GetRecords":
 		h.getRecords(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
-// resolveStream maps a stream ARN back to the owning table's config by scanning
-// the tables and matching StreamArn. DynamoDB has no ARN-lookup driver method
-// and a table carries at most one active stream, so an O(n) scan is acceptable.
-// It returns a ResourceNotFoundException-mapped error when no enabled stream
-// matches, matching real DynamoDB.
-func (h *StreamsHandler) resolveStream(ctx context.Context, streamArn string) (*dbdriver.TableConfig, error) {
-	tables, err := h.db.ListTables(ctx)
-	if err != nil {
-		return nil, err
+func (h *StreamsHandler) findStream(ctx context.Context, streamArn string) (*dbdriver.TableConfig, error) {
+	finder, ok := h.db.(dbdriver.StreamFinder)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "DynamoDB Streams not supported")
 	}
 
-	for _, name := range tables {
-		cfg, derr := h.db.DescribeTable(ctx, name)
-		if derr != nil {
-			continue
-		}
-
-		if cfg.StreamEnabled && cfg.StreamArn == streamArn {
-			return cfg, nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "stream %s not found", streamArn)
+	return finder.FindStream(ctx, streamArn)
 }
 
 func (h *StreamsHandler) listStreams(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +134,7 @@ func (h *StreamsHandler) describeStream(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	cfg, err := h.resolveStream(r.Context(), req.StreamArn)
+	cfg, err := h.findStream(r.Context(), req.StreamArn)
 	if err != nil {
 		writeStreamsErr(w, err)
 		return
@@ -208,7 +192,7 @@ func (h *StreamsHandler) getShardIterator(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	cfg, err := h.resolveStream(r.Context(), req.StreamArn)
+	cfg, err := h.findStream(r.Context(), req.StreamArn)
 	if err != nil {
 		writeStreamsErr(w, err)
 		return
@@ -302,8 +286,7 @@ func (h *StreamsHandler) getRecords(w http.ResponseWriter, r *http.Request) {
 
 	cur, err := decodeIterator(req.ShardIterator)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"ExpiredIteratorException", "invalid shard iterator")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeExpiredIterator, "invalid shard iterator"))
 
 		return
 	}
@@ -454,24 +437,6 @@ func decodeIterator(token string) (streamCursor, error) {
 	}
 
 	return c, nil
-}
-
-// writeStreamsErr maps CloudEmu errors to DynamoDB Streams HTTP error responses.
-// A missing table/stream and a disabled stream both surface as
-// ResourceNotFoundException, matching real DynamoDB Streams.
-func writeStreamsErr(w http.ResponseWriter, err error) {
-	msg := errMessage(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServerError", msg)
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

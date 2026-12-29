@@ -1,7 +1,10 @@
 // Package driver defines the interface for serverless function service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // FunctionVersion represents a published version of a function.
 type FunctionVersion struct {
@@ -72,6 +75,14 @@ type FunctionURLConfig struct {
 	Cors         *FunctionURLCors
 	CreationTime string
 	LastModified string
+}
+
+// FunctionURLRequest is a Function URL resolved for one inbound invoke request.
+type FunctionURLRequest struct {
+	Config FunctionURLConfig
+	// Time is when the request arrived, on the provider clock. The invoke
+	// event's requestContext carries it.
+	Time time.Time
 }
 
 // FunctionURLCors is the CORS configuration of a Function URL.
@@ -152,6 +163,9 @@ type LayerVersion struct {
 	LicenseInfo string
 	CreatedAt   string
 	ARN         string
+	// Location is a new link to the zip on every PublishLayerVersion and
+	// GetLayerVersion. It is never stored, and only AWS Lambda sets it.
+	Location LayerLocation `json:"-"`
 }
 
 // LayerPermissionStatement is one statement of a layer version's resource-based
@@ -303,8 +317,8 @@ type AWSFunctionConfig struct {
 	Architectures []string
 	// EphemeralStorage is the /tmp size; nil means the handler emits the default 512.
 	EphemeralStorage *EphemeralStorage
-	// Layers is the ordered list of imported layer versions echoed back on the
-	// function configuration.
+	// Layers is the ordered list of imported layer versions. It is read-only:
+	// FunctionConfig.Layers sets it, on create and update.
 	Layers []FunctionLayer
 }
 
@@ -320,6 +334,10 @@ type FunctionConfig struct {
 	Environment map[string]string
 	Tags        map[string]string
 	Code        []byte // deployment package (.zip); deployed to a FunctionEngine (if configured) on create/update to run real code
+	// Layers is the ordered list of layer version ARNs the function imports
+	// (AWS Lambda only). In an update nil keeps the current layers and an empty
+	// list removes them.
+	Layers []string
 	// Framework selects the FunctionEngine invocation contract. "" (default) is
 	// the event contract fn(event, context) used by AWS Lambda / Azure
 	// Functions; "http" is the functions-framework request/response contract
@@ -362,6 +380,12 @@ type FunctionInfo struct {
 	// Successful when creation completes). A backend that does not model the
 	// update lifecycle leaves it empty.
 	LastUpdateStatus string
+	// LastUpdateStatusReason / LastUpdateStatusReasonCode explain a
+	// LastUpdateStatus that is not Successful (AWS Lambda reports "The function
+	// is being created." / "Creating" while an update is InProgress). Empty
+	// otherwise.
+	LastUpdateStatusReason     string
+	LastUpdateStatusReasonCode string
 }
 
 // InvokeInput configures a function invocation.
@@ -375,11 +399,40 @@ type InvokeInput struct {
 	Qualifier string
 }
 
+// HTTPRequest describes the HTTP request behind an invocation of an HTTP
+// function, whose body is the InvokeInput payload. A registered handler or a
+// FunctionEngine reads it from the invocation's context.
+type HTTPRequest struct {
+	Method   string              `json:"method"`
+	Path     string              `json:"path"`
+	RawQuery string              `json:"rawQuery"`
+	Headers  map[string][]string `json:"headers"`
+}
+
+type httpRequestKey struct{}
+
+// WithHTTPRequest returns ctx carrying req.
+func WithHTTPRequest(ctx context.Context, req *HTTPRequest) context.Context {
+	return context.WithValue(ctx, httpRequestKey{}, req)
+}
+
+// HTTPRequestFrom returns the HTTP request of an invocation, if it came over
+// HTTP.
+func HTTPRequestFrom(ctx context.Context) (*HTTPRequest, bool) {
+	req, ok := ctx.Value(httpRequestKey{}).(*HTTPRequest)
+
+	return req, ok
+}
+
 // InvokeOutput is the result of a function invocation.
 type InvokeOutput struct {
 	StatusCode int
 	Payload    []byte
 	Error      string
+	// ErrorType is the raised exception's type (e.g. "ValueError") when the
+	// function ran on a real engine and failed. Lambda reports it as the
+	// errorType of the error payload.
+	ErrorType string
 	// ExecutedVersion is the version that actually ran: the alias's target
 	// version when Qualifier names an alias, the Qualifier itself when it
 	// names a version, or "$LATEST" for an unqualified invoke. Mirrors the
@@ -426,6 +479,8 @@ type EventSourceMappingInfo struct {
 }
 
 // Serverless is the interface that serverless provider implementations must satisfy.
+//
+//cloudemu:primary
 type Serverless interface {
 	CreateFunction(ctx context.Context, config FunctionConfig) (*FunctionInfo, error)
 	DeleteFunction(ctx context.Context, name string) error
