@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"encoding/xml"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"net/http"
 	"sort"
 
@@ -34,8 +35,8 @@ type describeTagsResponse struct {
 	Metadata  responseMetadata    `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) resourceTagger() (resourceTagger, bool) {
-	t, ok := h.db.(resourceTagger)
+func (h *Handler) resourceTagger() (rdbdriver.RedshiftTagger, bool) {
+	t, ok := h.db.(rdbdriver.RedshiftTagger)
 
 	return t, ok
 }
