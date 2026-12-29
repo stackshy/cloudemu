@@ -129,9 +129,15 @@ func builtinConnectors() []driver.ConnectorConfiguration {
 // under the CustomConnector type. Users name them by label and never
 // register them, so a profile for one needs no RegisterConnector first.
 // AWS does not publish the labels; these are the ones its own connector
-// descriptions and CLI examples use (the application name, no spaces).
+// descriptions and CLI examples use (the application name, no spaces),
+// plus the custom connectors in its cdk-appflow library.
 func awsCustomConnectorLabels() []string {
-	return []string{"GitHub", "HubSpot", "SalesforceMarketingCloud"}
+	return []string{
+		"AmazonRDSPostgreSQL", "Asana", "GitHub", "GoogleAds",
+		"GoogleAnalytics4", "GoogleBigQuery", "HubSpot", "JDBCsmall",
+		"Mailchimp", "MicrosoftDynamics365", "MicrosoftSharePointOnline",
+		"SalesforceMarketingCloud",
+	}
 }
 
 // isAWSCustomConnector reports whether label names a connector AWS

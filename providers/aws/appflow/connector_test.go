@@ -352,11 +352,12 @@ func TestCreateConnectorProfileRequiresRegisteredCustomConnector(t *testing.T) {
 	ctx := context.Background()
 	m, _ := withConnector(t)
 
-	// A label that was never registered is refused, and no profile is stored.
+	// A label that was never registered is refused the way AWS refuses it,
+	// and no profile is stored.
 	_, err := m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
 		ConnectorProfileName: "ghost", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "never-registered",
 	})
-	requireException(t, err, driver.ExValidation)
+	requireException(t, err, driver.ExResourceNotFound)
 
 	profiles, _, err := m.DescribeConnectorProfiles(ctx, []string{"ghost"}, "", driver.Page{})
 	requireNoError(t, err)
@@ -375,6 +376,13 @@ func TestCreateConnectorProfileRequiresRegisteredCustomConnector(t *testing.T) {
 	// its label alone creates the profile.
 	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
 		ConnectorProfileName: "hubspot", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "HubSpot",
+	})
+	requireNoError(t, err)
+
+	// The same holds for the custom connectors in AWS's cdk-appflow library.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "sharepoint", ConnectorType: driver.ConnectorTypeCustom,
+		ConnectorLabel: "MicrosoftSharePointOnline",
 	})
 	requireNoError(t, err)
 

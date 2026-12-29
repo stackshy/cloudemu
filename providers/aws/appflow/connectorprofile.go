@@ -10,8 +10,8 @@ import (
 // connectorProfileArn, a derived credentialsArn, and create/update timestamps.
 // A profile name already in use yields a ConflictException. A CustomConnector
 // profile must name a registered connector or one AWS provides under
-// that type: CreateConnectorProfile has no ResourceNotFoundException, so
-// a missing or unknown label is a ValidationException.
+// that type: a missing label is a ValidationException, and AWS answers an
+// unknown label with a 404 saying the connector is not registered.
 func (m *Mock) CreateConnectorProfile(_ context.Context,
 	in *driver.CreateConnectorProfileInput) (*driver.ConnectorProfile, error) {
 	if in.ConnectorProfileName == "" {
@@ -28,7 +28,8 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 		}
 
 		if !isAWSCustomConnector(in.ConnectorLabel) && !m.connectors.Has(in.ConnectorLabel) {
-			return nil, validation("connector %s not found", in.ConnectorLabel)
+			return nil, notFound("Connector:%s is not registered. "+
+				"Please register it first before creating ConnectorProfile.", in.ConnectorLabel)
 		}
 	}
 
