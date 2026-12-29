@@ -2,6 +2,7 @@ package vpc
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -233,6 +234,41 @@ func (m *Mock) DeleteRoute(_ context.Context, routeTableID, destinationCIDR stri
 	})
 	if !found {
 		return errors.Newf(errors.NotFound, "route table %q not found", routeTableID)
+	}
+
+	return err
+}
+
+// ReplaceRoute points the route for destinationCIDR at another target. It
+// changes nothing when the table, the route or the target does not exist, which
+// is also the order they are checked in.
+func (m *Mock) ReplaceRoute(_ context.Context, routeTableID, destinationCIDR, targetID, targetType string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	found, err := m.routeTables.Mutate(routeTableID, func(p **routeTableData) error {
+		rt := *p
+
+		at := slices.IndexFunc(rt.Routes, func(r driver.Route) bool {
+			return r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR
+		})
+		if at < 0 {
+			return errors.Newf(errors.NotFound, "route %q not found in route table %q", destinationCIDR, routeTableID)
+		}
+
+		if err := m.validateRouteTarget(targetID); err != nil {
+			return err
+		}
+
+		rt.Routes = append(slices.Delete(rt.Routes, at, at+1), driver.Route{
+			DestinationCIDR: destinationCIDR, TargetID: targetID, TargetType: targetType, State: routeStateActive,
+		})
+
+		return nil
+	})
+	if !found {
+		return errors.NewReason(errors.NotFound, "InvalidRouteTableID.NotFound",
+			"The route table ID '"+routeTableID+"' does not exist")
 	}
 
 	return err

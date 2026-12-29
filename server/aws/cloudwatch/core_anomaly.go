@@ -2,7 +2,6 @@ package cloudwatch
 
 import (
 	"context"
-	"strconv"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -11,14 +10,6 @@ import (
 
 // The cores in this file hold the PutAnomalyDetector, DescribeAnomalyDetectors
 // and DeleteAnomalyDetector logic. The query and the CBOR codecs both call them.
-
-// anomalyDetectorStore is the AWS-local capability behind the anomaly
-// detector operations.
-type anomalyDetectorStore interface {
-	PutAnomalyDetector(ctx context.Context, d mondriver.AnomalyDetector) error
-	mondriver.AnomalyDetectorFinder
-	DeleteAnomalyDetector(ctx context.Context, d mondriver.AnomalyDetector) error
-}
 
 // Limits from the API reference.
 const (
@@ -82,8 +73,8 @@ type describeAnomalyDetectorsResult struct {
 	NextToken string
 }
 
-func (h *Handler) anomalyStore() (anomalyDetectorStore, error) {
-	store, ok := h.monitoring.(anomalyDetectorStore)
+func (h *Handler) anomalyStore() (mondriver.AnomalyDetectors, error) {
+	store, ok := h.monitoring.(mondriver.AnomalyDetectors)
 	if !ok {
 		return nil, newWireError(errUnknownOperation, "anomaly detectors are not supported")
 	}
@@ -139,6 +130,7 @@ func (h *Handler) describeAnomalyDetectorsCore(
 
 	matched, err := store.DescribeAnomalyDetectors(ctx, &mondriver.AnomalyDetectorFilter{
 		Types: in.AnomalyDetectorTypes, Namespace: in.Namespace, MetricName: in.MetricName, Dimensions: toDimensionMap(in.Dimensions),
+		MaxResults: in.MaxResults,
 	})
 	if err != nil {
 		return describeAnomalyDetectorsResult{}, err
@@ -164,10 +156,6 @@ func detectorPage(in *describeAnomalyDetectorsInput) (size, offset int, err erro
 
 	if in.MaxResults != nil {
 		size = *in.MaxResults
-		if size < 1 || size > maxDetectorPageSize {
-			return 0, 0, newWireError(errInvalidParameterValue, "The value "+strconv.Itoa(size)+
-				" for parameter MaxResults is not valid. It must be between 1 and 100.")
-		}
 	}
 
 	offset, err = offsetFromToken(in.NextToken, errInvalidNextToken)

@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -30,4 +31,41 @@ func ValidateAWSSecurityRule(rule *SecurityRule) error {
 	}
 
 	return nil
+}
+
+// SecurityGroupRuleModifier is an OPTIONAL capability, discovered by type
+// assertion: AWS names a rule by its "sgr-" id.
+type SecurityGroupRuleModifier interface {
+	// AuthorizeSecurityGroupRules adds rules to one side of a group, all of them or
+	// none. A rule the side has already is InvalidPermission.Duplicate.
+	AuthorizeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []SecurityRule) error
+	// CheckSecurityGroupRuleIDs refuses an id that no rule of the group has. A
+	// request checks all its ids before ModifySecurityGroupRule changes one.
+	CheckSecurityGroupRuleIDs(ctx context.Context, groupID string, ids []string) error
+	ModifySecurityGroupRule(ctx context.Context, groupID, ruleID string, updated SecurityRule) error
+	SetSecurityGroupRuleDescription(ctx context.Context, groupID, ruleID string, egress bool, description string) error
+	// SetMatchingRuleDescriptions gives each stored rule with the protocol, ports
+	// and target of one of rules its description. All rules must exist.
+	SetMatchingRuleDescriptions(ctx context.Context, groupID string, egress bool, rules []SecurityRule) error
+	// RevokeSecurityGroupRulesByID is SecurityGroupRuleRevoker for rules by id.
+	RevokeSecurityGroupRulesByID(ctx context.Context, groupID string, egress bool, ids []string) (unknown []SecurityRule, err error)
+}
+
+// ValidateAWSSecurityRuleUpdate checks a rule of ModifySecurityGroupRules, which
+// replaces a whole rule and so names exactly one target.
+func ValidateAWSSecurityRuleUpdate(rule *SecurityRule) error {
+	targets := 0
+
+	for _, t := range []string{rule.CIDR, rule.IPv6CIDR, rule.PrefixListID, rule.ReferencedGroupID} {
+		if t != "" {
+			targets++
+		}
+	}
+
+	if targets != 1 {
+		return cerrors.New(cerrors.InvalidArgument,
+			"exactly one of CidrIpv4, CidrIpv6, PrefixListId or ReferencedGroupId must be specified")
+	}
+
+	return ValidateAWSSecurityRule(rule)
 }

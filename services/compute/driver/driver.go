@@ -52,6 +52,9 @@ type InstanceConfig struct {
 	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
 	LaunchTemplateID      string
 	LaunchTemplateVersion string
+	// MinCount is the least number of instances the caller takes (AWS). Zero is
+	// the count of the call.
+	MinCount int
 	// TagSpecifications are the tags by resource type, in the order given (AWS).
 	// A launch template shows them all, with the ones of the instance, which
 	// Tags holds too. A launch gives the volumes theirs.

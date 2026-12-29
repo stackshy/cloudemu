@@ -69,6 +69,10 @@ func TestMarkersGoldenShape(t *testing.T) {
 		"return a.Mock.updateOperation(ctx, id) })",
 		"return intercept.Call1(ctx, a.chain",
 		`Operation: "Get", CanFail: true}`,
+		// A method with a name marker calls itself and is recorded as the other.
+		`Native: a.native, Operation: "Get", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) (*Item, error) { return a.Mock.GetFiltered(ctx, id, filter) })`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("golden lacks %q", want)
@@ -83,8 +87,8 @@ func TestMarkersGoldenCompiles(t *testing.T) {
 	}
 }
 
-// TestMarkersRejected lists the //cloudemu:operation markers generation
-// refuses.
+// TestMarkersRejected lists the //cloudemu:operation and //cloudemu:name markers
+// generation refuses.
 func TestMarkersRejected(t *testing.T) {
 	for _, tc := range []struct {
 		fixture string
@@ -96,6 +100,10 @@ func TestMarkersRejected(t *testing.T) {
 		{"badsignature", errNoDescribe, "createOperation(context.Context, string, int) (opdriver.Start, bool)"},
 		{"pathp", errPathP, "Mock.Create"},
 		{"unwrapped", errOpUnused, "Mock.Create"},
+		{"nameunwrapped", errNameUnused, "Mock.GetFiltered"},
+		{"nameown", errNameOwn, "mock.go:14: Mock.GetFiltered"},
+		{"namegone", errNameGone, `not "Fetch"`},
+		{"namechain", errNameGone, `Mock.GetSorted: //cloudemu:name needs the name of another operation of the package, not "GetFiltered"`},
 		{"badarity", errOpArity, "Mock.Create (int, int, int, error)"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {

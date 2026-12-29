@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -188,6 +189,11 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context, f *driver.AnomalyDete
 		return nil, err
 	}
 
+	if n := f.MaxResults; n != nil && (*n < 1 || *n > maxDetectorResults) {
+		return nil, refuse(reasonParameterValue, "The value "+strconv.Itoa(*n)+
+			" for parameter MaxResults is not valid. It must be between 1 and 100.")
+	}
+
 	m.alarmMu.Lock()
 	recs := m.anomalyDetectors.All()
 	m.alarmMu.Unlock()
@@ -223,6 +229,9 @@ func (m *Mock) DescribeAnomalyDetectors(_ context.Context, f *driver.AnomalyDete
 
 	return out, nil
 }
+
+// maxDetectorResults is the largest page of DescribeAnomalyDetectors.
+const maxDetectorResults = 100
 
 func checkDetectorTypes(types []string) error {
 	if len(types) > maxDetectorTypes {

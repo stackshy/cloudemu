@@ -62,7 +62,7 @@ func (h *Handler) monitorInstances(w http.ResponseWriter, r *http.Request, enabl
 		stored, echo = monitorStateEnabled, monitorStatePending
 	}
 
-	if attributer, ok := h.compute.(instanceAttributer); ok {
+	if attributer, ok := h.compute.(computedriver.InstanceAttributer); ok {
 		for _, id := range ids {
 			if err := attributer.SetInstanceAttribute(r.Context(), id, attrMonitoring, stored); err != nil {
 				writeErr(w, err)
