@@ -25,6 +25,8 @@ const (
 	maxListStepIDs = 10
 )
 
+var _ driver.StepCanceler = (*Mock)(nil)
+
 // newStep builds a PENDING step and records its event.
 func (s *Mock) newStep(ctx context.Context, c *driver.Cluster, sc *driver.StepConfig, now time.Time) *driver.Step {
 	st := &driver.Step{
@@ -123,6 +125,20 @@ func validateSteps(steps []driver.StepConfig, active int, concurrency int32) err
 // step is canceled at once and a RUNNING one goes through CANCEL_PENDING; both
 // report SUBMITTED. A step already in a terminal state reports FAILED.
 func (s *Mock) CancelSteps(ctx context.Context, clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
+	return s.CancelStepsWithOption(ctx, clusterID, stepIDs, "")
+}
+
+// CancelStepsWithOption is CancelSteps with a StepCancellationOption. Both
+// options end the same way: a step here has no process to interrupt or kill.
+//
+//cloudemu:name CancelSteps
+func (s *Mock) CancelStepsWithOption(
+	ctx context.Context, clusterID string, stepIDs []string, option string,
+) ([]driver.CancelStepsInfo, error) {
+	if err := validateEnum("stepCancellationOption", option, "SEND_INTERRUPT", "TERMINATE_PROCESS"); err != nil {
+		return nil, err
+	}
+
 	if len(stepIDs) == 0 {
 		return nil, nullMember("stepIds")
 	}

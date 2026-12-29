@@ -149,6 +149,11 @@ func TestSDKAsyncStepsAndCancel(t *testing.T) {
 		t.Fatalf("running steps: %+v", running)
 	}
 
+	_, err := c.CancelSteps(ctx, &emr.CancelStepsInput{
+		ClusterId: run.JobFlowId, StepIds: []string{*running[0].Id}, StepCancellationOption: "KILL",
+	})
+	wantCode(t, "StepCancellationOption KILL", err, "ValidationException")
+
 	cancel := must[*emr.CancelStepsOutput](t, "CancelSteps")(c.CancelSteps(ctx, &emr.CancelStepsInput{
 		ClusterId: run.JobFlowId, StepIds: []string{*running[0].Id},
 		StepCancellationOption: emrtypes.StepCancellationOptionTerminateProcess,

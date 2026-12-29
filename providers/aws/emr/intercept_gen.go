@@ -98,6 +98,23 @@ func (a *API) CancelSteps(ctx context.Context, clusterID string, stepIDs []strin
 		})
 }
 
+func (a *API) CancelStepsWithOption(ctx context.Context, clusterID string, stepIDs []string, option string) ([]driver.CancelStepsInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CancelStepsWithOption(ctx, clusterID, stepIDs, option)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "CancelSteps", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "stepIDs": stepIDs, "option": option}
+		},
+		func(ctx context.Context) ([]driver.CancelStepsInfo, error) {
+			return a.Mock.CancelStepsWithOption(ctx, clusterID, stepIDs, option)
+		})
+}
+
 func (a *API) CreateSecurityConfiguration(ctx context.Context, name string, arg2 string) (time.Time, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -53,20 +53,26 @@ func (h *Handler) describeStep(w http.ResponseWriter, r *http.Request) {
 // cancelSteps handles CancelSteps.
 func (h *Handler) cancelSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *cancelStepsInput) (any, error) {
-		// Both options end the same way here: a canceled step runs no process to
-		// interrupt or kill.
-		switch in.StepCancellationOption {
-		case "", "SEND_INTERRUPT", "TERMINATE_PROCESS":
-		default:
-			return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation,
-				"StepCancellationOption must be SEND_INTERRUPT or TERMINATE_PROCESS.")
-		}
-
-		info, err := h.store.CancelSteps(ctx, deref(in.ClusterID), in.StepIDs)
+		info, err := h.cancel(ctx, in)
 		if err != nil {
 			return nil, err
 		}
 
 		return cancelStepsOutput{CancelStepsInfoList: info}, nil
 	})
+}
+
+// cancel hands the request to the driver. A driver without StepCanceler can
+// only cancel with the default option.
+func (h *Handler) cancel(ctx context.Context, in *cancelStepsInput) ([]cancelStepsInfoWire, error) {
+	if in.StepCancellationOption == "" {
+		return h.store.CancelSteps(ctx, deref(in.ClusterID), in.StepIDs)
+	}
+
+	c, ok := h.store.(driver.StepCanceler)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "this driver does not support StepCancellationOption")
+	}
+
+	return c.CancelStepsWithOption(ctx, deref(in.ClusterID), in.StepIDs, in.StepCancellationOption)
 }

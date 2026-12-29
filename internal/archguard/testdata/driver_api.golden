@@ -2595,6 +2595,7 @@ services/emr/driver.ListPager.ListInstanceGroupsPage(context.Context, string, st
 services/emr/driver.ListPager.ListInstancesPage(context.Context, string, InstanceFilter, string) ([]*Instance, string, error)
 services/emr/driver.ListPager.ListSecurityConfigurationsPage(context.Context, string) ([]SecurityConfigurationSummary, string, error)
 services/emr/driver.ListPager.ListStepsPage(context.Context, string, StepFilter, string) ([]*Step, string, error)
+services/emr/driver.StepCanceler.CancelStepsWithOption(context.Context, string, []string, string) ([]CancelStepsInfo, error)
 services/eventbridgescheduler/driver.Scheduler.CreateSchedule(context.Context, *ScheduleInput) (*Schedule, error)
 services/eventbridgescheduler/driver.Scheduler.CreateScheduleGroup(context.Context, string, map[string]string) (*ScheduleGroup, error)
 services/eventbridgescheduler/driver.Scheduler.DeleteSchedule(context.Context, string, string) error
