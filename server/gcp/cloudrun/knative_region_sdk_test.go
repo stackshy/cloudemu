@@ -75,6 +75,10 @@ func TestSDKRegionalEndpointServesItsRegionOnly(t *testing.T) {
 				_, err := c.Revisions.Get(ns + "/revisions/" + created.Status.LatestReadyRevisionName).Do()
 				return err
 			}},
+			{"dry run of delete revision", func() error {
+				_, err := c.Revisions.Delete(ns + "/revisions/" + created.Status.LatestReadyRevisionName).DryRun("all").Do()
+				return err
+			}},
 			{"replace service", func() error { _, err := c.Services.ReplaceService(svc, knSpec("img:v2")).Do(); return err }},
 			{"get job", func() error { _, err := c.Jobs.Get(job).Do(); return err }},
 			{"replace job", func() error { _, err := c.Jobs.ReplaceJob(job, knJobBody()).Do(); return err }},

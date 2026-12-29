@@ -185,13 +185,15 @@ func (h *Handler) knGetRevision(w http.ResponseWriter, r *http.Request, k *knReq
 }
 
 func (h *Handler) knDeleteRevision(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	if _, err := h.cr.GetRevision(r.Context(), k.name); err != nil {
+	name := k.named(kindRevisions, k.name)
+
+	if _, err := h.cr.GetRevision(r.Context(), name); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !knDryRun(r) {
-		if err := h.cr.DeleteRevision(r.Context(), k.name); err != nil {
+		if err := h.cr.DeleteRevision(r.Context(), name); err != nil {
 			writeErr(w, err)
 			return
 		}
