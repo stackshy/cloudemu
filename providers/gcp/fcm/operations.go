@@ -9,8 +9,8 @@ import (
 
 var _ driver.GCPMessages = (*Mock)(nil)
 
-// tokenTopic holds the messages sent to a token or a condition.
-const tokenTopic = "_fcm_token_target"
+// directTopic holds the messages sent to a token or a condition.
+const directTopic = "_fcm_token_target"
 
 // CheckMessageTarget implements driver.GCPMessages.
 func (*Mock) CheckMessageTarget(_ context.Context, token, topic, condition string) error {
@@ -43,7 +43,7 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.GCPMessage) (*drive
 
 	topic := input.Topic
 	if topic == "" {
-		topic = tokenTopic
+		topic = directTopic
 	}
 
 	if _, err := m.CreateTopic(ctx, driver.TopicConfig{Name: topic}); err != nil && !errors.IsAlreadyExists(err) {

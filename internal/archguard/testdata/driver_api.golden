@@ -4641,6 +4641,7 @@ services/notification/driver.AzureNotificationHubs.RegenerateSASKey(context.Cont
 services/notification/driver.AzureNotificationHubs.SetNamespaceMeta(context.Context, string, AzureNamespaceMeta) error
 services/notification/driver.AzureNotificationHubs.SetPnsCredentials(context.Context, string, string) error
 services/notification/driver.GCPMessages.CheckMessageTarget(context.Context, string, string, string) error
+services/notification/driver.GCPMessages.SendMessage(context.Context, GCPMessage) (*PublishOutput, error)
 services/notification/driver.Notification.CreateTopic(context.Context, TopicConfig) (*TopicInfo, error)
 services/notification/driver.Notification.DeleteTopic(context.Context, string) error
 services/notification/driver.Notification.GetTopic(context.Context, string) (*TopicInfo, error)

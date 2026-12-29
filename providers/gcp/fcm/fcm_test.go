@@ -524,8 +524,8 @@ func TestSendMessage(t *testing.T) {
 	}{
 		{driver.GCPMessage{Topic: "news", Title: "t", Body: "hello"}, "news", "hello"},
 		{driver.GCPMessage{Topic: "news", Data: map[string]string{"k": "v"}}, "news", "data"},
-		{driver.GCPMessage{Token: "device"}, tokenTopic, "message"},
-		{driver.GCPMessage{Condition: "'a' in topics"}, tokenTopic, "message"},
+		{driver.GCPMessage{Token: "device"}, directTopic, "message"},
+		{driver.GCPMessage{Condition: "'a' in topics"}, directTopic, "message"},
 	} {
 		out, err := m.SendMessage(ctx, tc.msg)
 		require.NoError(t, err)
