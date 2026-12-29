@@ -489,6 +489,11 @@ func validateDetector(d *driver.AnomalyDetector) error {
 		return validateMathDetector(d.Metrics)
 	}
 
+	// A list that is there but empty, and no single metric to fall back to.
+	if d.Metrics != nil && d.Namespace == "" && d.MetricName == "" {
+		return refuse(reasonMissingParameter, "The parameter MetricDataQueries is required.")
+	}
+
 	return validateSingleDetector(d)
 }
 
