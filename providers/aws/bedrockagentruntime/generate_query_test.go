@@ -1,20 +1,23 @@
 package bedrockagentruntime
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-func TestCheckQueryTransformationMode(t *testing.T) {
+func TestTransformQuery(t *testing.T) {
 	m := New(config.NewOptions())
 
-	if err := m.CheckQueryTransformationMode(t.Context(), "TEXT_TO_SQL"); err != nil {
-		t.Fatal(err)
+	queries, err := m.TransformQuery(t.Context(), "TEXT_TO_SQL", "how many", "arn:aws:bedrock:us-east-1:123456789012:knowledge-base/KB")
+	if err != nil || len(queries) != 1 {
+		t.Fatalf("queries = %v, err = %v, want one query", queries, err)
 	}
 
-	if err := m.CheckQueryTransformationMode(t.Context(), "SPEECH"); !cerrors.IsInvalidArgument(err) {
-		t.Fatalf("unknown mode: err = %v, want InvalidArgument", err)
+	// The mode is checked before the text.
+	if _, err := m.TransformQuery(t.Context(), "SPEECH", "", ""); !cerrors.IsInvalidArgument(err) || !strings.Contains(err.Error(), "SPEECH") {
+		t.Fatalf("unknown mode: err = %v, want InvalidArgument for the mode", err)
 	}
 }

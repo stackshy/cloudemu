@@ -24,18 +24,10 @@ type generateQueryRequest struct {
 
 // serveGenerateQuery handles GenerateQuery: POST /generateQuery.
 func serveGenerateQuery(h *Handler, w http.ResponseWriter, r *http.Request, _ []string) {
-	withCapability(h, w, "GenerateQuery", func(c driver.QueryGenerator) {
+	withCapability(h, w, "GenerateQuery", func(c driver.QueryTransformer) {
 		var in generateQueryRequest
 		if !decodeJSON(w, r, &in) {
 			return
-		}
-
-		if modes, ok := c.(driver.QueryTransformationModes); ok {
-			if err := modes.CheckQueryTransformationMode(r.Context(), in.TransformationConfiguration.Mode); err != nil {
-				writeErr(w, err)
-
-				return
-			}
 		}
 
 		arn := ""
@@ -43,7 +35,7 @@ func serveGenerateQuery(h *Handler, w http.ResponseWriter, r *http.Request, _ []
 			arn = t.KnowledgeBaseConfiguration.KnowledgeBaseArn
 		}
 
-		queries, err := c.GenerateQuery(r.Context(), in.QueryGenerationInput.Text, arn)
+		queries, err := c.TransformQuery(r.Context(), in.TransformationConfiguration.Mode, in.QueryGenerationInput.Text, arn)
 		if err != nil {
 			writeErr(w, err)
 
