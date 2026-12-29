@@ -90,7 +90,7 @@ func undeferredWireCodes(t *testing.T, s *source) []string {
 		for _, code := range wireCodeConsts(f) {
 			if !deferralNames(deferrals, file, code) {
 				out = append(out, file+": wire error name "+strconv.Quote(code)+" is in no F3 row of the Deferrals table in "+
-					servetest.ArchitectureDoc+" that cites the file; name it in that row (`"+code+"`) so WS3-10 or WS3-11 moves it into the codec")
+					servetest.RulesDoc+" that cites the file; name it in that row (`"+code+"`), or move it into the codec")
 			}
 		}
 	}

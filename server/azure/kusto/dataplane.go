@@ -5,72 +5,78 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Kusto query data-plane wire paths. Real clients POST to the cluster host
-// (<cluster>.<region>.kusto.windows.net); these paths are globally unique and
-// claimed by no other handler, so the data-plane handler slots into the
-// dispatcher in any registration order.
+// Kusto query data-plane wire paths.
 const (
 	pathMgmt    = "/v1/rest/mgmt"
 	pathQueryV1 = "/v1/rest/query"
 	pathQueryV2 = "/v2/rest/query"
 
-	// defaultCluster is the cluster namespace used when the request Host is not a
-	// Kusto cluster DNS name: the httptest / bare-IP case, and cloudemu serve on
-	// its HTTPS port, where every request lands on the same server regardless of
-	// host. This keeps the SDK/CLI pointed at a plain endpoint working.
-	defaultCluster = "cloudemu"
-
-	// kustoDNSSuffix is the DNS suffix a Kusto cluster query host carries; the
-	// leftmost label is the cluster name.
-	kustoDNSSuffix = ".kusto.windows.net"
-	// ingestLabelPrefix is stripped from the cluster label of an ingestion host.
-	ingestLabelPrefix = "ingest-"
-
 	dataMaxBodyBytes = 1 << 20
 )
 
-// DataPlaneHandler serves the Kusto query data plane: control commands
-// (/v1/rest/mgmt) and, once the KQL engine lands, queries (/v1|v2/rest/query).
-// It owns the ingested table state, scoped per (cluster, database), and is
-// driverless like the ARM control-plane Handler.
+// DataPlaneHandler serves the query endpoint of every cluster.
 type DataPlaneHandler struct {
-	data *dataStore
+	tables driver.Tables
 }
 
-// NewDataPlane returns a Kusto data-plane handler with an empty table store.
-func NewDataPlane() *DataPlaneHandler {
-	return &DataPlaneHandler{data: newDataStore()}
+// NewDataPlane returns a query endpoint handler over tables.
+func NewDataPlane(tables driver.Tables) *DataPlaneHandler {
+	return &DataPlaneHandler{tables: tables}
 }
 
-// Matches accepts the Kusto data-plane wire paths. Query is allowed over GET and
+// claims accepts the Kusto data-plane wire paths. Query is allowed over GET and
 // POST (as the SDK permits); mgmt is POST-only. Matching is case-insensitive and
 // tolerant of a trailing slash.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	switch dataPath(r.URL.Path) {
 	case pathMgmt:
 		return r.Method == http.MethodPost
 	case pathQueryV1, pathQueryV2:
 		return r.Method == http.MethodPost || r.Method == http.MethodGet
 	default:
-		return false
+		return isAuthMetadataRequest(r)
 	}
 }
+
+// Routes declares the management, query and sign-in settings endpoints.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	routes := make([]server.Route, 0, len(dataPaths)+1)
+	routes = append(routes, server.Route{Service: providerName, DataPlane: scope.DataPlaneKusto,
+		Match: server.Match{Template: pathAuthMetadata, Methods: []string{http.MethodGet}}, Owns: h.claims, Public: server.Always})
+
+	for _, p := range dataPaths {
+		routes = append(routes, server.Route{Service: providerName, DataPlane: scope.DataPlaneKusto,
+			Match: server.Match{Template: p}, Owns: h.claims})
+	}
+
+	return server.WithCodec(azurearm.DataPlane(mgmtErrors()), routes)
+}
+
+// dataPaths are the management and query endpoints, as clients write them.
+//
+//nolint:gochecknoglobals // read-only route table
+var dataPaths = []string{pathMgmt, pathQueryV1, pathQueryV2}
 
 // dataPath canonicalises a request path to one of the known data-plane paths, or
 // "" when it is none of them.
 func dataPath(p string) string {
 	p = strings.ToLower(strings.TrimRight(p, "/"))
 	switch p {
-	case pathMgmt, pathQueryV1, pathQueryV2:
+	case pathMgmt, pathQueryV1, pathQueryV2, pathAuthMetadata:
 		return p
 	default:
 		return ""
 	}
 }
 
-// dataRequest is the request body shared by all three endpoints. Properties
+// dataRequest is the request body shared by the management and query endpoints. Properties
 // (Options / Parameters) is accepted but ignored in this increment.
 type dataRequest struct {
 	DB         string          `json:"db"`
@@ -80,18 +86,21 @@ type dataRequest struct {
 
 // ServeHTTP decodes the request body and routes by canonical path.
 func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isAuthMetadataRequest(r) {
+		serveAuthMetadata(w, r)
+		return
+	}
+
 	req, ok := decodeDataRequest(w, r)
 	if !ok {
 		return
 	}
 
-	cluster := clusterFromHost(r.Host)
-
 	switch dataPath(r.URL.Path) {
 	case pathMgmt:
-		h.serveMgmt(w, cluster, req)
+		h.serveMgmt(w, r, req)
 	case pathQueryV1, pathQueryV2:
-		serveQueryNotImplemented(w)
+		h.serveQuery(w, r, req)
 	default:
 		writeDataError(w, http.StatusNotFound, "PathNotFound", "unknown Kusto data-plane path")
 	}
@@ -109,38 +118,9 @@ func decodeDataRequest(w http.ResponseWriter, r *http.Request) (dataRequest, boo
 	return req, true
 }
 
-// serveQueryNotImplemented answers the query endpoints while the KQL engine is
-// not yet wired. The paths are registered so the query evaluator slots in later;
-// until then a clean 501 is returned rather than a broken partial frame.
-func serveQueryNotImplemented(w http.ResponseWriter) {
-	writeDataError(w, http.StatusNotImplemented, "NotImplemented",
-		"KQL query execution is not yet implemented; only control commands (/v1/rest/mgmt) are served")
-}
+// queryDatabase names the database db of the cluster the request belongs to.
+func queryDatabase(r *http.Request, db string) driver.QueryDatabase {
+	req, _ := scope.FromContext(r.Context())
 
-// clusterFromHost resolves the cluster namespace from the request Host. A Kusto
-// cluster host (<cluster>[.region].kusto.windows.net) yields its labels before
-// the DNS suffix, with any ingest- prefix stripped, so the query and ingestion
-// hosts of one cluster share tables while same-named clusters in two regions
-// (names are unique per location) stay apart. Any other host (bare httptest
-// IP, cloudemu serve port) falls back to the single default cluster.
-func clusterFromHost(host string) string {
-	if host == "" {
-		return defaultCluster
-	}
-
-	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.Contains(host[i:], "]") {
-		host = host[:i]
-	}
-
-	host = strings.ToLower(host)
-	if !strings.HasSuffix(host, kustoDNSSuffix) {
-		return defaultCluster
-	}
-
-	label := strings.TrimPrefix(host[:len(host)-len(kustoDNSSuffix)], ingestLabelPrefix)
-	if label == "" || strings.HasPrefix(label, ".") {
-		return defaultCluster
-	}
-
-	return label
+	return driver.QueryDatabase{Cluster: req.DataPlane.ID, Name: db}
 }

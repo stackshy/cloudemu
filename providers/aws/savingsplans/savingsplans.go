@@ -7,9 +7,10 @@ package savingsplans
 
 import (
 	"context"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 // Savings Plan lifecycle states (a subset of the SavingsPlanState enum). A plan
@@ -32,172 +34,46 @@ const (
 	stateRetired       = "retired"
 )
 
-// Savings Plan types (SavingsPlanType enum).
-const (
-	planTypeCompute     = "Compute"
-	planTypeEC2Instance = "EC2Instance"
-	planTypeSageMaker   = "SageMaker"
-)
+// reportRetentionMonths is how far back a Cost Explorer report may start.
+const reportRetentionMonths = 13
 
-// Payment options (SavingsPlanPaymentOption enum).
-const (
-	paymentAllUpfront     = "All Upfront"
-	paymentPartialUpfront = "Partial Upfront"
-	paymentNoUpfront      = "No Upfront"
-)
+const dayDuration = 24 * time.Hour
 
-// CurrencyUSD is the only currency the seeded catalog prices in.
-const CurrencyUSD = "USD"
+var _ driver.SavingsPlans = (*Mock)(nil)
 
-// Catalog values shared by the Compute offerings.
-const (
-	serviceCodeComputeSP = "ComputeSavingsPlans"
-	operationHourly      = "Hourly"
-	productEC2           = "EC2"
-)
-
-// Term durations in seconds: a one-year and a three-year commitment.
-const (
-	termOneYear   = int64(365 * 24 * 60 * 60)
-	termThreeYear = 3 * termOneYear
-)
-
-// Plan is one purchased Savings Plan.
-type Plan struct {
-	ID            string            `json:"id"`
-	ARN           string            `json:"arn"`
-	OfferingID    string            `json:"offeringId"`
-	Commitment    string            `json:"commitment"` // hourly commitment, e.g. "1.000"
-	Currency      string            `json:"currency"`
-	EC2Family     string            `json:"ec2InstanceFamily,omitempty"`
-	PlanType      string            `json:"planType"`
-	PaymentOption string            `json:"paymentOption"`
-	ProductTypes  []string          `json:"productTypes,omitempty"`
-	Region        string            `json:"region"`
-	Upfront       string            `json:"upfront,omitempty"`
-	Recurring     string            `json:"recurring,omitempty"`
-	Description   string            `json:"description,omitempty"`
-	TermSeconds   int64             `json:"termSeconds"`
-	Start         time.Time         `json:"start"`
-	End           time.Time         `json:"end"`
-	State         string            `json:"state"`
-	Tags          map[string]string `json:"tags,omitempty"`
-}
-
-// Offering is one entry in the seeded DescribeSavingsPlansOfferings catalog. A
-// CreateSavingsPlan request names an offering by id; the plan inherits the
-// offering's type, term, payment option and product mix.
-type Offering struct {
-	ID            string
-	Description   string
-	DurationSecs  int64
-	PaymentOption string
-	PlanType      string
-	ProductTypes  []string
-	ServiceCode   string
-	UsageType     string
-	Operation     string
-	EC2Family     string
-	// Region is the region an EC2Instance offering is scoped to. Compute and
-	// SageMaker offerings span regions and carry no region property.
-	Region string
-}
-
-// Mock is the account's Savings Plans state. The plan set is a memstore.Store
-// and the client-token index makes CreateSavingsPlan idempotent; both are
-// saved by Snapshot. The offering catalog is static, seeded at New.
+// Mock is the account's Savings Plans state: the plans and the client-token
+// index, both saved by Snapshot, and the offering catalog, which never changes.
 type Mock struct {
 	mu        sync.Mutex
 	clock     config.Clock
 	accountID string
 	region    string
 
-	plans     *memstore.Store[*Plan]
-	offerings []Offering
-	byToken   map[string]string // clientToken -> savingsPlanId, for idempotency
+	plans     *memstore.Store[driver.Plan]
+	offerings []driver.Offering
+	byToken   map[string]string // client token -> plan id
 }
 
-// New returns the Savings Plans state with the offering catalog seeded for
-// opts' region.
+// New returns an account with no plans and the offering catalog of opts'
+// region.
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		clock:     opts.Clock,
 		accountID: opts.AccountID,
 		region:    opts.Region,
-		plans:     memstore.New[*Plan](),
+		plans:     memstore.New[driver.Plan](),
 		offerings: seedOfferings(opts.Region),
 		byToken:   map[string]string{},
 	}
 }
 
-// computeProducts are the products a Compute Savings Plan covers.
-func computeProducts() []string { return []string{productEC2, "Fargate", "Lambda"} }
-
-// seedOfferings returns a representative Savings Plans offering catalog spanning
-// the Compute / EC2Instance / SageMaker plan types, both term lengths and all
-// three payment options. The EC2Instance offering is scoped to region (an EC2
-// Instance Savings Plan is bought per instance family per region), which is what
-// its region / instanceFamily offering properties report.
-func seedOfferings(region string) []Offering {
-	return []Offering{
-		{
-			ID: "sp-offering-compute-1yr-no", Description: "Compute Savings Plan, 1 year, No Upfront",
-			DurationSecs: termOneYear, PaymentOption: paymentNoUpfront, PlanType: planTypeCompute,
-			ProductTypes: computeProducts(), ServiceCode: serviceCodeComputeSP,
-			UsageType: "ComputeSP:1yrNoUpfront", Operation: operationHourly,
-		},
-		{
-			ID: "sp-offering-compute-3yr-all", Description: "Compute Savings Plan, 3 year, All Upfront",
-			DurationSecs: termThreeYear, PaymentOption: paymentAllUpfront, PlanType: planTypeCompute,
-			ProductTypes: computeProducts(), ServiceCode: serviceCodeComputeSP,
-			UsageType: "ComputeSP:3yrAllUpfront", Operation: operationHourly,
-		},
-		{
-			ID: "sp-offering-ec2-1yr-partial", Description: "EC2 Instance Savings Plan, 1 year, Partial Upfront",
-			DurationSecs: termOneYear, PaymentOption: paymentPartialUpfront, PlanType: planTypeEC2Instance,
-			ProductTypes: []string{productEC2}, ServiceCode: "AmazonEC2", UsageType: "EC2SP:1yrPartialUpfront",
-			Operation: "RunInstances", EC2Family: "m5", Region: region,
-		},
-		{
-			ID: "sp-offering-sagemaker-1yr-no", Description: "SageMaker Savings Plan, 1 year, No Upfront",
-			DurationSecs: termOneYear, PaymentOption: paymentNoUpfront, PlanType: planTypeSageMaker,
-			ProductTypes: []string{"SageMaker"}, ServiceCode: "AmazonSageMaker",
-			UsageType: "SageMakerSP:1yrNoUpfront", Operation: "RunTrainingJob",
-		},
-	}
-}
-
-// findOffering returns the seeded offering with the given id.
-func (s *Mock) findOffering(id string) (*Offering, bool) {
-	for i := range s.offerings {
-		if s.offerings[i].ID == id {
-			return &s.offerings[i], true
-		}
-	}
-
-	return nil, false
-}
-
-// CreateInput is a normalized CreateSavingsPlan request.
-type CreateInput struct {
-	OfferingID           string
-	Commitment           string
-	ClientToken          string
-	PurchaseTime         time.Time
-	UpfrontPaymentAmount string
-	Tags                 map[string]string
-}
-
-// Create purchases a Savings Plan against a seeded offering. A future
-// purchaseTime queues the plan (state queued, effective from that time);
-// otherwise it is immediately active. clientToken makes the call idempotent: a
-// repeated token returns the plan already created for it. The commitment is the
-// caller's hourly dollar commitment; upfront is echoed back when supplied.
-func (s *Mock) Create(in *CreateInput) (string, error) {
+// CreateSavingsPlan buys a plan and returns its id. A purchase time in the
+// future queues the plan. A repeated client token returns the first plan.
+func (s *Mock) CreateSavingsPlan(_ context.Context, in *driver.CreateInput) (string, error) {
 	off, ok := s.findOffering(in.OfferingID)
 	if !ok {
 		// CreateSavingsPlan documents ResourceNotFoundException (not
-		// ValidationException) for an unknown PlanOfferingId.
+		// ValidationException) for an unknown offering.
 		return "", cerrors.Newf(cerrors.NotFound, "offering not found: %s", in.OfferingID)
 	}
 
@@ -228,12 +104,13 @@ func (s *Mock) Create(in *CreateInput) (string, error) {
 	}
 
 	id := idgen.UUID()
-	plan := &Plan{
+
+	s.plans.Set(id, driver.Plan{
 		ID:            id,
 		ARN:           s.planARN(id),
 		OfferingID:    off.ID,
 		Commitment:    in.Commitment,
-		Currency:      CurrencyUSD,
+		Currency:      driver.CurrencyUSD,
 		EC2Family:     off.EC2Family,
 		PlanType:      off.PlanType,
 		PaymentOption: off.PaymentOption,
@@ -246,10 +123,8 @@ func (s *Mock) Create(in *CreateInput) (string, error) {
 		Start:         start,
 		End:           start.Add(time.Duration(off.DurationSecs) * time.Second),
 		State:         state,
-		Tags:          copyTags(in.Tags),
-	}
-
-	s.plans.Set(id, plan)
+		Tags:          maps.Clone(in.Tags),
+	})
 
 	if in.ClientToken != "" {
 		s.byToken[in.ClientToken] = id
@@ -264,7 +139,7 @@ func (s *Mock) Create(in *CreateInput) (string, error) {
 // terminal and sticky (a plan deleted while queued stays queued-deleted and
 // never becomes active), so it (and any other stored non-time state such as a
 // payment-pending/failed marker, were one modeled) short-circuits the time rule.
-func effectiveState(p *Plan, now time.Time) string {
+func effectiveState(p *driver.Plan, now time.Time) string {
 	if p.State == stateQueuedDeleted {
 		return stateQueuedDeleted
 	}
@@ -291,154 +166,114 @@ func recurringFor(paymentOption string) string {
 	return ""
 }
 
-// DeleteQueued moves a queued plan to queued-deleted. A plan that is not queued
-// cannot be deleted this way, matching DeleteQueuedSavingsPlan.
-func (s *Mock) DeleteQueued(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// DeleteQueuedSavingsPlan cancels a plan that has not started yet.
+func (s *Mock) DeleteQueuedSavingsPlan(_ context.Context, id string) error {
+	now := s.clock.Now().UTC()
 
-	plan, ok := s.plans.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", id)
+	found, err := s.plans.Mutate(id, func(p *driver.Plan) error {
+		if state := effectiveState(p, now); state != stateQueued {
+			return cerrors.Newf(cerrors.FailedPrecondition, "savings plan %s is %s, not queued", id, state)
+		}
+
+		p.State = stateQueuedDeleted
+
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	if state := effectiveState(plan, s.clock.Now().UTC()); state != stateQueued {
-		return cerrors.Newf(cerrors.FailedPrecondition, "savings plan %s is %s, not queued", id, state)
+	if !found {
+		return planNotFound(id)
 	}
-
-	updated := plan.clone()
-	updated.State = stateQueuedDeleted
-	s.plans.Set(id, updated)
 
 	return nil
 }
 
-// Describe returns the plans matching the filter, in ascending id order for
-// deterministic output. Each returned plan is a copy whose State is the
-// clock-derived effective state (queued/active/retired unless terminally
-// queued-deleted), so DescribeSavingsPlans reflects lifecycle transitions
-// without any stored state ever being mutated on a read.
-func (s *Mock) Describe(f *PlanFilter) []*Plan {
-	all := s.plans.All()
+// DescribeSavingsPlans returns the matching plans, ordered by id. The state
+// of each comes from the clock; a read never changes a stored plan.
+func (s *Mock) DescribeSavingsPlans(_ context.Context, f *driver.PlanFilter) ([]driver.Plan, error) {
+	all := s.plans.SortedValues()
 	now := s.clock.Now().UTC()
-	out := make([]*Plan, 0, len(all))
+	out := make([]driver.Plan, 0, len(all))
 
-	for _, p := range all {
-		state := effectiveState(p, now)
-		if !f.matches(p, state) {
+	for i := range all {
+		state := effectiveState(&all[i], now)
+		if !planMatches(f, &all[i], state) {
 			continue
 		}
 
-		view := p.clone()
+		view := all[i].Clone()
 		view.State = state
 		out = append(out, view)
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	return out
-}
-
-// DescribeOfferings returns the seeded catalog offerings matching the filter, in
-// ascending offering-id order (the key the nextToken cursor pages on). A filter
-// name outside the documented enum is a ValidationException.
-func (s *Mock) DescribeOfferings(f *OfferingFilter) ([]*Offering, error) {
-	if err := f.validate(); err != nil {
-		return nil, err
-	}
-
-	out := make([]*Offering, 0, len(s.offerings))
-
-	for i := range s.offerings {
-		if f.matches(&s.offerings[i]) {
-			o := s.offerings[i].clone()
-			out = append(out, &o)
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
 	return out, nil
 }
 
-// Offerings returns a copy of the seeded catalog.
-func (s *Mock) Offerings() []Offering {
-	out := make([]Offering, len(s.offerings))
-	for i := range s.offerings {
-		out[i] = s.offerings[i].clone()
+// ListTagsForResource returns the tags of the plan with this ARN.
+func (s *Mock) ListTagsForResource(_ context.Context, arn string) (map[string]string, error) {
+	p, err := s.byARN(arn)
+	if err != nil {
+		return nil, err
 	}
 
-	return out
+	tags := make(map[string]string, len(p.Tags))
+	maps.Copy(tags, p.Tags)
+
+	return tags, nil
 }
 
-// Tags returns a copy of a plan's tags; ok is false when the plan is unknown.
-func (s *Mock) Tags(arn string) (map[string]string, bool) {
-	p, ok := s.byARN(arn)
-	if !ok {
-		return nil, false
-	}
-
-	return copyTags(p.Tags), true
-}
-
-// Tag merges tags onto the plan named by arn.
-func (s *Mock) Tag(arn string, tags map[string]string) error {
+// TagResource adds tags to a plan, replacing the values of keys it has.
+func (s *Mock) TagResource(_ context.Context, arn string, tags map[string]string) error {
 	if err := validateTags(tags); err != nil {
 		return err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	p, ok := s.byARN(arn)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", arn)
-	}
-
-	updated := p.clone()
-	if updated.Tags == nil {
-		updated.Tags = map[string]string{}
-	}
-
-	for k, v := range tags {
-		updated.Tags[k] = v
-	}
-
-	s.plans.Set(p.ID, updated)
-
-	return nil
+	return s.updateTags(arn, func(stored map[string]string) { maps.Copy(stored, tags) })
 }
 
-// Untag removes the named tag keys from the plan named by arn.
-func (s *Mock) Untag(arn string, keys []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	p, ok := s.byARN(arn)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", arn)
-	}
-
-	updated := p.clone()
-	for _, k := range keys {
-		delete(updated.Tags, k)
-	}
-
-	s.plans.Set(p.ID, updated)
-
-	return nil
-}
-
-// byARN finds a plan by its ARN. Callers never change the returned plan; they
-// store a changed copy.
-func (s *Mock) byARN(arn string) (*Plan, bool) {
-	for _, p := range s.plans.All() {
-		if p.ARN == arn {
-			return p, true
+// UntagResource removes tag keys from a plan. A key it lacks is ignored.
+func (s *Mock) UntagResource(_ context.Context, arn string, keys []string) error {
+	return s.updateTags(arn, func(stored map[string]string) {
+		for _, k := range keys {
+			delete(stored, k)
 		}
+	})
+}
+
+func (s *Mock) updateTags(arn string, edit func(stored map[string]string)) error {
+	p, err := s.byARN(arn)
+	if err != nil {
+		return err
 	}
 
-	return nil, false
+	// A plan is never removed, so the one just found is still there.
+	_, err = s.plans.Mutate(p.ID, func(stored *driver.Plan) error {
+		if stored.Tags == nil {
+			stored.Tags = map[string]string{}
+		}
+
+		edit(stored.Tags)
+
+		return nil
+	})
+
+	return err
+}
+
+func planNotFound(ref string) error {
+	return cerrors.Newf(cerrors.NotFound, "savings plan not found: %s", ref)
+}
+
+// byARN returns the plan with this ARN, whose last part is the plan's id.
+func (s *Mock) byARN(arn string) (driver.Plan, error) {
+	p, ok := s.plans.Get(arn[strings.LastIndex(arn, "/")+1:])
+	if !ok || p.ARN != arn {
+		return driver.Plan{}, planNotFound(arn)
+	}
+
+	return p, nil
 }
 
 func (s *Mock) planARN(id string) string {
@@ -447,59 +282,66 @@ func (s *Mock) planARN(id string) string {
 	return idgen.AWSARN("savingsplans", "", s.accountID, "savingsplan/"+id)
 }
 
-// ListActive satisfies cost.Commitments: it returns every Savings Plan whose
-// clock-derived effective state at instant at is active, normalized to the
-// provider-agnostic cost.Commitment shape the billing engine amortizes. State is
-// resolved from at (not creation), so a plan bought with a future purchaseTime
-// starts feeding commitments once at reaches its Start, and an expired plan drops
-// out at its End. A later Cost Explorer coverage/utilization handler
-// (billing-parity step 3) reads real purchased commitments through this.
+// ListActive satisfies cost.Commitments: it returns the plans active at one
+// instant, in the shape the billing engine amortizes.
 func (s *Mock) ListActive(_ context.Context, at time.Time) ([]cost.Commitment, error) {
-	all := s.plans.All()
+	return s.commitments(func(p *driver.Plan) bool { return effectiveState(p, at) == stateActive }), nil
+}
+
+// ListReportCommitments returns the plans in force at any time in
+// [start, end), so a report over a past window sees the plans that started or
+// ended inside it. A plan deleted while queued never took effect.
+func (s *Mock) ListReportCommitments(_ context.Context, start, end time.Time) ([]cost.Commitment, error) {
+	if err := s.validateReportWindow(start, end); err != nil {
+		return nil, err
+	}
+
+	return s.commitments(func(p *driver.Plan) bool {
+		return p.State != stateQueuedDeleted && p.Start.Before(end) && p.End.After(start)
+	}), nil
+}
+
+// validateReportWindow applies the limits of a Cost Explorer TimePeriod: it
+// is not empty, does not reach into the future and starts within the 13
+// months of data Cost Explorer keeps.
+// https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_GetSavingsPlansCoverage.html
+func (s *Mock) validateReportWindow(start, end time.Time) error {
+	now := s.clock.Now().UTC()
+
+	switch {
+	case !end.After(start):
+		return cerrors.New(cerrors.InvalidArgument, "TimePeriod End must be after Start")
+	case end.After(now):
+		return cerrors.New(cerrors.InvalidArgument, "TimePeriod End must be before the current date")
+	case start.Before(now.AddDate(0, -reportRetentionMonths, 0).Truncate(dayDuration)):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"TimePeriod Start must be within %d months of the current date", reportRetentionMonths)
+	default:
+		return nil
+	}
+}
+
+// commitments returns the plans keep accepts, ordered by id.
+func (s *Mock) commitments(keep func(*driver.Plan) bool) []cost.Commitment {
+	all := s.plans.SortedValues()
 	out := make([]cost.Commitment, 0, len(all))
 
-	for _, p := range all {
-		if effectiveState(p, at) != stateActive {
+	for i := range all {
+		if !keep(&all[i]) {
 			continue
 		}
 
-		if c, ok := p.commitment(); ok {
+		if c, ok := commitmentOf(&all[i]); ok {
 			out = append(out, c)
 		}
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	return out, nil
+	return out
 }
 
-// ListOverlapping satisfies cost.RangeCommitments: it returns every purchased
-// plan whose term [Start, End) intersects [start, end), whatever its state at any
-// single instant, so a Cost Explorer report over a past window sees plans bought
-// or expired inside it. A plan deleted while still queued never took effect and
-// is excluded.
-func (s *Mock) ListOverlapping(_ context.Context, start, end time.Time) ([]cost.Commitment, error) {
-	all := s.plans.All()
-	out := make([]cost.Commitment, 0, len(all))
-
-	for _, p := range all {
-		if p.State == stateQueuedDeleted || !p.Start.Before(end) || !p.End.After(start) {
-			continue
-		}
-
-		if c, ok := p.commitment(); ok {
-			out = append(out, c)
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-
-	return out, nil
-}
-
-// commitment normalizes the plan to the provider-agnostic cost.Commitment. It
+// commitmentOf normalizes a plan to the provider-agnostic cost.Commitment. It
 // reports false when the stored hourly commitment is not a number.
-func (p *Plan) commitment() (cost.Commitment, bool) {
+func commitmentOf(p *driver.Plan) (cost.Commitment, bool) {
 	hourly, err := strconv.ParseFloat(p.Commitment, 64)
 	if err != nil {
 		return cost.Commitment{}, false
@@ -561,32 +403,4 @@ func cePaymentOption(option string) string {
 	default:
 		return "NO_UPFRONT"
 	}
-}
-
-func (p *Plan) clone() *Plan {
-	out := *p
-	out.ProductTypes = slices.Clone(p.ProductTypes)
-	out.Tags = copyTags(p.Tags)
-
-	return &out
-}
-
-func (o *Offering) clone() Offering {
-	out := *o
-	out.ProductTypes = slices.Clone(o.ProductTypes)
-
-	return out
-}
-
-func copyTags(m map[string]string) map[string]string {
-	if len(m) == 0 {
-		return nil
-	}
-
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-
-	return out
 }

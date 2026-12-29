@@ -3,7 +3,6 @@ package aro_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +11,13 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	"github.com/stackshy/cloudemu/v2/services/aro/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -43,7 +47,7 @@ func serverURLFromKubeconfig(t *testing.T, kubeconfig []byte) string {
 // kubeconfig reaches the OpenShift API; deleting it tears the data plane down.
 func TestARO_CreateGetDelete_WithDataPlane(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	api.SetBaseURL(ts.URL)
@@ -53,7 +57,7 @@ func TestARO_CreateGetDelete_WithDataPlane(t *testing.T) {
 
 	ctx := context.Background()
 
-	cluster, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+	cluster, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
 	})
 	if err != nil {
@@ -126,7 +130,7 @@ func TestARO_ListAndFallbackKubeconfig(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{"a", "b"} {
-		if _, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+		if _, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 			Subscription: testSub, ResourceGroup: testRG, Name: name, Location: "eastus",
 		}); err != nil {
 			t.Fatalf("create %s: %v", name, err)
@@ -167,7 +171,7 @@ func TestARO_PurgeResourceGroup(t *testing.T) {
 	m := aro.New(config.NewOptions())
 	m.SetK8sAPI(k8s)
 
-	for _, in := range []aro.ClusterInput{
+	for _, in := range []driver.ClusterInput{
 		{Subscription: testSub, ResourceGroup: testRG, Name: "gone-1", Location: "eastus"},
 		{Subscription: testSub, ResourceGroup: testRG, Name: "gone-2", Location: "eastus"},
 		{Subscription: "sub-2", ResourceGroup: testRG, Name: "kept", Location: "eastus"},
@@ -180,7 +184,7 @@ func TestARO_PurgeResourceGroup(t *testing.T) {
 	goneURL := serverURLFromKubeconfig(t, m.Kubeconfig(testSub, testRG, "gone-1"))
 	goneUID := goneURL[strings.LastIndex(goneURL, "/")+1:]
 
-	if err := m.PurgeResourceGroup(ctx, testSub, strings.ToUpper(testRG)); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: testSub, ResourceGroup: strings.ToUpper(testRG)}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -209,13 +213,13 @@ func TestARO_SnapshotRoundTrip(t *testing.T) {
 	src := aro.New(config.NewOptions())
 	src.SetK8sAPI(k8s)
 
-	in := aro.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "snap", Location: "eastus",
+	in := driver.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "snap", Location: "eastus",
 		Tags: map[string]string{"env": "dev"}}
 	if _, err := src.CreateOrUpdateCluster(ctx, in); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -242,6 +246,42 @@ func TestARO_SnapshotRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSnapshotKeepsAPIServerVisibility: a private cluster stays private across
+// a restore, and one created without a visibility is public.
+func TestSnapshotKeepsAPIServerVisibility(t *testing.T) {
+	ctx := context.Background()
+	src := aro.New(config.NewOptions())
+
+	for name, visibility := range map[string]string{"private": "Private", "default": ""} {
+		if _, err := src.CreateOrUpdateCluster(ctx, driver.ClusterInput{
+			Subscription: testSub, ResourceGroup: testRG, Name: name, Location: "eastus", APIServerVisibility: visibility,
+		}); err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+	}
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := aro.New(config.NewOptions())
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	for name, want := range map[string]string{"private": "Private", "default": "Public"} {
+		got, err := dst.GetCluster(ctx, testSub, testRG, name)
+		if err != nil {
+			t.Fatalf("GetCluster %s: %v", name, err)
+		}
+
+		if got.APIServerVisibility != want {
+			t.Errorf("%s: visibility = %q, want %q", name, got.APIServerVisibility, want)
+		}
+	}
+}
+
 // TestARO_APIServerURLIsDataPlane: `oc login $(az aro show --query
 // apiserverProfile.url -o tsv)` must reach the data plane, so with a data plane
 // wired the apiserver URL is the same server the admin kubeconfig names.
@@ -252,7 +292,7 @@ func TestARO_APIServerURLIsDataPlane(t *testing.T) {
 	m := aro.New(config.NewOptions())
 	m.SetK8sAPI(api)
 
-	c, err := m.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+	c, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
 	})
 	if err != nil {
@@ -266,7 +306,7 @@ func TestARO_APIServerURLIsDataPlane(t *testing.T) {
 	// Without a data plane the URL stays a synthetic ARO host.
 	bare := aro.New(config.NewOptions())
 
-	c2, err := bare.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+	c2, err := bare.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp2", Location: "eastus",
 	})
 	if err != nil || !strings.Contains(c2.APIServerURL, "ocp2") {
@@ -280,7 +320,7 @@ func TestARO_UpdateSemantics(t *testing.T) {
 	ctx := context.Background()
 	m := aro.New(config.NewOptions())
 
-	in := aro.ClusterInput{
+	in := driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
 		Version: "4.14.16", Tags: map[string]string{"env": "dev"},
 	}
@@ -289,7 +329,7 @@ func TestARO_UpdateSemantics(t *testing.T) {
 	}
 
 	// Re-PUT without a version keeps the stored one.
-	again, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+	again, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
 	})
 	if err != nil || again.Version != "4.14.16" {
@@ -297,27 +337,27 @@ func TestARO_UpdateSemantics(t *testing.T) {
 	}
 
 	// Location is immutable, whatever the case.
-	if _, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "westus",
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("PUT with a new location: want InvalidArgument, got %v", err)
 	}
 
-	if _, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+	if _, err := m.CreateOrUpdateCluster(ctx, driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "EastUS",
 	}); err != nil {
 		t.Errorf("PUT with the same location in another case: %v", err)
 	}
 
 	// PATCH: tags replaced; the same version is accepted; name and location untouched.
-	patched, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{
+	patched, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", driver.ClusterUpdate{
 		Tags: map[string]string{"env": "prod"}, Version: "4.14.16",
 	})
 	if err != nil || patched.Version != "4.14.16" || patched.Tags["env"] != "prod" || patched.Location != "eastus" {
 		t.Fatalf("UpdateCluster: %+v err %v", patched, err)
 	}
 
-	if _, err := m.UpdateCluster(ctx, testSub, testRG, "nope", aro.ClusterUpdate{}); !cerrors.IsNotFound(err) {
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "nope", driver.ClusterUpdate{}); !cerrors.IsNotFound(err) {
 		t.Errorf("UpdateCluster on a missing cluster: want NotFound, got %v", err)
 	}
 
@@ -332,7 +372,7 @@ func TestARO_UpdateSemantics(t *testing.T) {
 	}
 }
 
-func versionOf(c *aro.OpenShiftCluster) string {
+func versionOf(c *driver.OpenShiftCluster) string {
 	if c == nil {
 		return ""
 	}
@@ -344,14 +384,14 @@ func versionOf(c *aro.OpenShiftCluster) string {
 // runs on Azure.
 func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
 	m := aro.New(config.NewOptions())
 	m.SetK8sAPI(api)
 
-	c, err := m.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+	c, err := m.CreateOrUpdateCluster(context.Background(), driver.ClusterInput{
 		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
 	})
 	if err != nil {
@@ -376,7 +416,7 @@ func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
 // in history, newest first.
 func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -384,7 +424,7 @@ func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 	m.SetK8sAPI(api)
 
 	ctx := context.Background()
-	in := aro.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus", Version: "4.14.16"}
+	in := driver.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus", Version: "4.14.16"}
 
 	c, err := m.CreateOrUpdateCluster(ctx, in)
 	if err != nil {
@@ -397,15 +437,14 @@ func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 
 	// ARM cannot change the version: the ARO RP update policy rejects it with
 	// PropertyChangeNotAllowed, on PATCH and on re-PUT alike.
-	var pc *aro.PropertyChangeError
-
-	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.12.1"}); !errors.As(err, &pc) {
-		t.Fatalf("PATCH to another version: err = %v, want PropertyChangeError", err)
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", driver.ClusterUpdate{Version: "4.12.1"}); cerrors.ReasonOf(err) != driver.ReasonPropertyChangeNotAllowed {
+		t.Fatalf("PATCH to another version: err = %v, want PropertyChangeNotAllowed", err)
 	}
 
 	in.Version = "4.16.1"
-	if _, err := m.CreateOrUpdateCluster(ctx, in); !errors.As(err, &pc) || pc.Property != "properties.clusterProfile.version" {
-		t.Fatalf("re-PUT with another version: err = %v, want PropertyChangeError on the version", err)
+	if _, err := m.CreateOrUpdateCluster(ctx, in); cerrors.ReasonOf(err) != driver.ReasonPropertyChangeNotAllowed ||
+		!strings.Contains(err.Error(), "'properties.clusterProfile.version'") {
+		t.Fatalf("re-PUT with another version: err = %v, want PropertyChangeNotAllowed on the version", err)
 	}
 
 	// The same version, an omitted version and a tags-only PATCH are accepted.
@@ -414,7 +453,7 @@ func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 		t.Fatalf("re-PUT with the same version: %v", err)
 	}
 
-	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Tags: map[string]string{"a": "b"}}); err != nil {
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", driver.ClusterUpdate{Tags: map[string]string{"a": "b"}}); err != nil {
 		t.Fatalf("UpdateCluster tags: %v", err)
 	}
 

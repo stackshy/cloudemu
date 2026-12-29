@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -14,7 +16,7 @@ import (
 func (h *Handler) leaseContainer(w http.ResponseWriter, r *http.Request, container string) {
 	ls, ok := h.bucket.(storagedriver.AzureLeases)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "container leases not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "container leases not supported"))
 		return
 	}
 
@@ -47,7 +49,7 @@ func (h *Handler) leaseContainer(w http.ResponseWriter, r *http.Request, contain
 		h.breakContainerLease(w, r, ls, container)
 		return
 	default:
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "missing or invalid x-ms-lease-action")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, "missing or invalid x-ms-lease-action"))
 		return
 	}
 
@@ -87,13 +89,14 @@ func (h *Handler) breakContainerLease(w http.ResponseWriter, r *http.Request, ls
 func leaseDuration(w http.ResponseWriter, r *http.Request) (int32, bool) {
 	v := r.Header.Get("X-Ms-Lease-Duration")
 	if v == "" {
-		writeError(w, http.StatusBadRequest, "MissingRequiredHeader", "x-ms-lease-duration is required for acquire")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonMissingRequiredHeader,
+			"x-ms-lease-duration is required for acquire"))
 		return 0, false
 	}
 
 	n, err := strconv.ParseInt(v, 10, 32)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "invalid x-ms-lease-duration")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, "invalid x-ms-lease-duration"))
 		return 0, false
 	}
 
@@ -109,7 +112,7 @@ func breakPeriod(w http.ResponseWriter, r *http.Request) (*int32, bool) {
 
 	n, err := strconv.ParseInt(v, 10, 32)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "invalid x-ms-lease-break-period")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidHeaderValue, "invalid x-ms-lease-break-period"))
 		return nil, false
 	}
 
@@ -140,7 +143,7 @@ func (h *Handler) checkContainerLease(w http.ResponseWriter, r *http.Request, co
 func (h *Handler) writeContainerETag(w http.ResponseWriter, r *http.Request, container string) {
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 }
 
 // writeLeaseHeaders emits x-ms-lease-status/state/duration on Get Blob and Get
@@ -188,18 +191,3 @@ func (h *Handler) fillBlobLeases(r *http.Request, container string, blobs []blob
 }
 
 // x-ms-blob-public-access levels; an empty value means private.
-const (
-	publicAccessContainer = "container"
-	publicAccessBlob      = "blob"
-)
-
-// validPublicAccess reports whether v is a legal x-ms-blob-public-access
-// value: empty (private), "container" or "blob".
-func validPublicAccess(v string) bool {
-	switch v {
-	case "", publicAccessContainer, publicAccessBlob:
-		return true
-	default:
-		return false
-	}
-}

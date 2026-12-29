@@ -3,13 +3,11 @@ package cloudwatch
 import (
 	"context"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // The cores in this file hold the ListMetrics and GetMetricStatistics logic.
@@ -73,22 +71,9 @@ func (h *Handler) listMetricsCore(ctx context.Context, in listMetricsInput) (lis
 		return listMetricsResult{}, err
 	}
 
-	var rows []mondriver.MetricIdentifier
-
-	// An exact AWS/IPAM request returns only the synthetic IPAM metrics.
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		rows = h.ipamMetricRows(ctx)
-	} else {
-		all, err := h.allMetricRows(ctx, within)
-		if err != nil {
-			return listMetricsResult{}, err
-		}
-
-		rows = all
-
-		if h.ipam != nil && in.Namespace == "" {
-			rows = append(rows, h.ipamMetricRows(ctx)...)
-		}
+	rows, err := h.allMetricRows(ctx, within)
+	if err != nil {
+		return listMetricsResult{}, err
 	}
 
 	matched := filterMetricRows(rows, in)
@@ -196,21 +181,6 @@ func (h *Handler) allMetricRows(ctx context.Context, within time.Duration) ([]mo
 	return out, nil
 }
 
-func (h *Handler) ipamMetricRows(ctx context.Context) []mondriver.MetricIdentifier {
-	metrics := h.ipam.IpamMetrics(ctx)
-	out := make([]mondriver.MetricIdentifier, 0, len(metrics))
-
-	for _, mtr := range metrics {
-		out = append(out, mondriver.MetricIdentifier{
-			Namespace:  netdriver.IpamMetricNamespace,
-			MetricName: mtr.MetricName,
-			Dimensions: mtr.Dimensions,
-		})
-	}
-
-	return out
-}
-
 // getMetricStatisticsInput is the shared GetMetricStatistics request. The
 // CBOR codec decodes straight into it and the query codec fills it from the form.
 type getMetricStatisticsInput struct {
@@ -226,312 +196,48 @@ type getMetricStatisticsInput struct {
 	ExtendedStatistics []string `cbor:"ExtendedStatistics,omitempty"`
 }
 
-// datapoint is one GetMetricStatistics datapoint. A nil statistic was not
-// requested and must be left off the wire. A requested 0 must still be sent.
-type datapoint struct {
-	Timestamp   time.Time
-	SampleCount *float64
-	Average     *float64
-	Sum         *float64
-	Minimum     *float64
-	Maximum     *float64
-	Unit        string
-	// ExtendedStatistics maps each requested percentile to its value.
-	ExtendedStatistics map[string]float64
-}
-
-type getMetricStatisticsResult struct {
-	Label      string
-	Datapoints []datapoint
-}
-
-// metricUnitLister is the AWS-local capability that lists the units a
-// metric's data was stored under.
-type metricUnitLister interface {
-	MetricUnits(ctx context.Context, in *mondriver.GetMetricInput) []string
-}
-
-// maxExtendedStatistics is the most ExtendedStatistics one request may ask for.
-const maxExtendedStatistics = 10
-
-// validateStatistics applies the GetMetricStatistics rule: "you must specify
-// either Statistics or ExtendedStatistics, but not both". ExtendedStatistics
-// holds percentiles from p0.0 to p100 only.
-func validateStatistics(in *getMetricStatisticsInput) error {
-	switch {
-	case len(in.Statistics) > 0 && len(in.ExtendedStatistics) > 0:
-		return newWireError(errInvalidParameterCombo,
-			"Must specify either Statistics or ExtendedStatistics, but not both.")
-	case len(in.Statistics) == 0 && len(in.ExtendedStatistics) == 0:
-		return newWireError(errMissingParameter, "Must specify either Statistics or ExtendedStatistics.")
-	case len(in.ExtendedStatistics) > maxExtendedStatistics:
-		return newWireError(errInvalidParameterValue, "The collection ExtendedStatistics must not have more than "+
-			strconv.Itoa(maxExtendedStatistics)+" members.")
-	}
-
-	for _, s := range in.ExtendedStatistics {
-		if !alarmeval.IsPercentile(s) {
-			return newWireError(errInvalidParameterValue, "The value "+s+
-				" for parameter ExtendedStatistics is not supported. Specify a percentile between p0.0 and p100.")
-		}
-	}
-
-	return nil
-}
-
-// requestedStat is one statistic a GetMetricStatistics request asks for.
-type requestedStat struct {
-	name     string
-	extended bool
-}
-
-func requestedStats(in *getMetricStatisticsInput) []requestedStat {
-	out := make([]requestedStat, 0, len(in.Statistics)+len(in.ExtendedStatistics))
-
-	for _, s := range in.Statistics {
-		out = append(out, requestedStat{name: s})
-	}
-
-	for _, s := range in.ExtendedStatistics {
-		out = append(out, requestedStat{name: s, extended: true})
-	}
-
-	return out
-}
-
 func (h *Handler) getMetricStatisticsCore(
 	ctx context.Context, in *getMetricStatisticsInput,
-) (getMetricStatisticsResult, error) {
-	if err := validateStatistics(in); err != nil {
-		return getMetricStatisticsResult{}, err
+) ([]mondriver.MetricStatistics, error) {
+	reader, ok := h.monitoring.(mondriver.MetricStatisticsReader)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "GetMetricStatistics is not supported")
 	}
 
-	// Period is required, so zero is out of range here.
-	if v, ok := h.monitoring.(periodValidator); ok {
-		if err := v.ValidatePeriod("Period", in.Period); err != nil {
-			return getMetricStatisticsResult{}, invalidParameterError(err)
-		}
-	}
-
-	// Callers often ask for several statistics at once and expect all of them
-	// on each datapoint.
-	stats := requestedStats(in)
-	dims := toDimensionMap(in.Dimensions)
-
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		return h.ipamMetricStatistics(ctx, in.MetricName, dims, in.Unit, stats), nil
-	}
-
-	q := mondriver.GetMetricInput{
-		Namespace:  in.Namespace,
-		MetricName: in.MetricName,
-		Dimensions: dims,
-		StartTime:  timeOrZero(in.StartTime),
-		EndTime:    timeOrZero(in.EndTime),
-		Period:     in.Period,
-		Unit:       in.Unit,
-	}
-
-	acc := newDatapointAcc()
-
-	for _, unit := range h.statisticUnits(ctx, &q) {
-		q.Unit = unit
-
-		for _, stat := range stats {
-			q.Stat = stat.name
-
-			res, err := h.monitoring.GetMetricData(ctx, q)
-			if err != nil {
-				return getMetricStatisticsResult{}, invalidParameterError(err)
-			}
-
-			acc.add(res, stat, unit)
-		}
-	}
-
-	return getMetricStatisticsResult{Label: in.MetricName, Datapoints: acc.datapoints()}, nil
-}
-
-// statisticUnits returns the units to read one at a time. AWS keeps data put
-// with different units apart, so an omitted Unit gives one datapoint per unit.
-// A provider that cannot list its units is read once for any unit.
-func (h *Handler) statisticUnits(ctx context.Context, q *mondriver.GetMetricInput) []string {
-	if q.Unit != "" {
-		return []string{q.Unit}
-	}
-
-	if l, ok := h.monitoring.(metricUnitLister); ok {
-		return l.MetricUnits(ctx, q)
-	}
-
-	return []string{""}
-}
-
-// ipamMetricStatistics returns one datapoint for a derived AWS/IPAM metric.
-// IPAM metrics are point-in-time values, so every statistic equals the value.
-func (h *Handler) ipamMetricStatistics(
-	ctx context.Context, name string, dims map[string]string, unit string, stats []requestedStat,
-) getMetricStatisticsResult {
-	for _, mtr := range h.ipam.IpamMetrics(ctx) {
-		if mtr.MetricName != name || !dimensionsMatch(mtr.Dimensions, dims) || !alarmeval.MatchUnit(mtr.Unit, unit) {
-			continue
-		}
-
-		dp := datapoint{Timestamp: time.Unix(0, 0).UTC(), Unit: alarmeval.EffectiveUnit(mtr.Unit)}
-		for _, stat := range stats {
-			setStat(&dp, stat, mtr.Value)
-		}
-
-		return getMetricStatisticsResult{Label: name, Datapoints: []datapoint{dp}}
-	}
-
-	return getMetricStatisticsResult{Label: name}
-}
-
-// dimensionsMatch reports whether every requested dimension is present in have.
-func dimensionsMatch(have, want map[string]string) bool {
-	for k, v := range want {
-		if have[k] != v {
-			return false
-		}
-	}
-
-	return true
-}
-
-// datapointKey is one datapoint slot. Data with different units at the same
-// timestamp are separate datapoints.
-type datapointKey struct {
-	ts   int64
-	unit string
-}
-
-// datapointAcc merges one result per statistic into one datapoint per
-// timestamp and unit, so each datapoint carries every requested statistic.
-type datapointAcc struct {
-	byKey map[datapointKey]*datapoint
-	order []datapointKey
-}
-
-func newDatapointAcc() *datapointAcc {
-	return &datapointAcc{byKey: map[datapointKey]*datapoint{}}
-}
-
-// add merges one statistic's result. unit is the unit that was asked for. When
-// it is empty the result's own unit is used.
-func (a *datapointAcc) add(res *mondriver.MetricDataResult, stat requestedStat, unit string) {
-	if res == nil {
-		return
-	}
-
-	if unit == "" {
-		unit = alarmeval.EffectiveUnit(res.Unit)
-	}
-
-	for i := range res.Timestamps {
-		ts := res.Timestamps[i].UTC()
-		key := datapointKey{ts: ts.UnixNano(), unit: unit}
-
-		dp, ok := a.byKey[key]
-		if !ok {
-			dp = &datapoint{Timestamp: ts, Unit: unit}
-			a.byKey[key] = dp
-			a.order = append(a.order, key)
-		}
-
-		setStat(dp, stat, res.Values[i])
-	}
-}
-
-// datapoints returns the merged datapoints oldest first, then by unit.
-func (a *datapointAcc) datapoints() []datapoint {
-	sort.Slice(a.order, func(i, j int) bool {
-		if a.order[i].ts != a.order[j].ts {
-			return a.order[i].ts < a.order[j].ts
-		}
-
-		return a.order[i].unit < a.order[j].unit
+	points, err := reader.GetMetricStatistics(ctx, &mondriver.MetricStatisticsInput{
+		Namespace: in.Namespace, MetricName: in.MetricName, Dimensions: toDimensionMap(in.Dimensions),
+		StartTime: timeOrZero(in.StartTime), EndTime: timeOrZero(in.EndTime), Period: in.Period, Unit: in.Unit,
+		Statistics: in.Statistics, ExtendedStatistics: in.ExtendedStatistics,
 	})
 
-	out := make([]datapoint, 0, len(a.order))
-	for _, key := range a.order {
-		out = append(out, *a.byKey[key])
-	}
-
-	return out
+	return points, invalidParameterError(err)
 }
 
-func setStat(dp *datapoint, stat requestedStat, value float64) {
-	v := value
-
-	if stat.extended {
-		if dp.ExtendedStatistics == nil {
-			dp.ExtendedStatistics = map[string]float64{}
-		}
-
-		dp.ExtendedStatistics[stat.name] = v
-
-		return
-	}
-
-	switch stat.name {
-	case statSum:
-		dp.Sum = &v
-	case statMinimum:
-		dp.Minimum = &v
-	case statMaximum:
-		dp.Maximum = &v
-	case statSampleCount:
-		dp.SampleCount = &v
-	default:
-		dp.Average = &v
-	}
-}
-
-// maxDatumDimensions is the most dimensions one metric can have.
-const maxDatumDimensions = 30
-
-// putMetricDataCore validates every datum and then stores them. One bad
-// datum rejects the whole request, so nothing is stored.
 func (h *Handler) putMetricDataCore(ctx context.Context, in *putMetricDataInput) error {
 	data := make([]mondriver.MetricDatum, 0, len(in.MetricData))
 
 	for i := range in.MetricData {
-		d := &in.MetricData[i]
-
-		if len(d.Dimensions) > maxDatumDimensions {
-			return newWireError(errInvalidParameterValue, "The collection MetricData.member."+strconv.Itoa(i+1)+
-				".Dimensions must not have a size greater than "+strconv.Itoa(maxDatumDimensions)+".")
-		}
-
-		if d.Unit != "" && !alarmeval.ValidUnit(d.Unit) {
-			return newWireError(errInvalidParameterValue, "The parameter MetricData.member."+strconv.Itoa(i+1)+
-				".Unit must be a value in the set ["+strings.Join(alarmeval.Units(), ", ")+"]")
-		}
-
-		data = append(data, toMetricDatum(in.Namespace, d))
+		data = append(data, toMetricDatum(in.Namespace, &in.MetricData[i]))
 	}
 
-	return h.monitoring.PutMetricData(ctx, data)
+	return invalidParameterError(h.monitoring.PutMetricData(ctx, data))
 }
 
+// toMetricDatum leaves Timestamp zero when the request has none; the provider
+// stamps the receive time.
 func toMetricDatum(namespace string, d *putMetricDatumCBR) mondriver.MetricDatum {
-	// AWS stamps a datum without a timestamp with the time it was received.
-	// The Go zero time would put it outside every query and alarm window.
-	ts := time.Now().UTC()
-	if d.Timestamp != nil {
-		ts = *d.Timestamp
-	}
-
 	datum := mondriver.MetricDatum{
 		Namespace:  namespace,
 		MetricName: d.MetricName,
 		Value:      d.Value,
 		Unit:       d.Unit,
 		Dimensions: toDimensionMap(d.Dimensions),
-		Timestamp:  ts,
 		Values:     d.Values,
 		Counts:     d.Counts,
+	}
+
+	if d.Timestamp != nil {
+		datum.Timestamp = *d.Timestamp
 	}
 
 	if s := d.StatisticValues; s != nil {

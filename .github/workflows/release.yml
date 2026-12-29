@@ -12,8 +12,24 @@ permissions:
   contents: write # create the Release and upload assets
 
 jobs:
+  # A release ships only a commit whose required checks passed.
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: the required checks passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+
   goreleaser:
     name: GoReleaser
+    needs: ci-passed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +39,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-          cache: true
+          cache: false
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser

@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -50,21 +52,29 @@ func (h *Handler) reader(r *http.Request) template.ReferenceReader {
 	}
 }
 
+// apiVersionParam is the query parameter every ARM call carries.
+const apiVersionParam = "api-version"
+
 // call sends method to an ARM resource id through the router, keeping the
-// caller's host and credentials.
+// caller. The audit stage records each write, as ARM logs every resource a
+// deployment touches.
 func (h *Handler) call(r *http.Request, method, id, apiVersion string, body []byte) *httptest.ResponseRecorder {
+	return h.callQuery(r, method, id, url.Values{apiVersionParam: {apiVersion}}, body)
+}
+
+func (h *Handler) callQuery(r *http.Request, method, id string, q url.Values, body []byte) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 
 	if h.router == nil {
-		azurearm.WriteError(rec, http.StatusNotImplemented, codeNotImplemented, "the deployments handler has no ARM router")
+		azurearm.WriteCErr(rec, cerrors.New(cerrors.Unimplemented, "the deployments handler has no ARM router"))
 		return rec
 	}
 
-	req := r.Clone(r.Context())
+	req := r.Clone(server.WithInnerAudit(r.Context(), true))
 	req.Method = method
 	req.URL.Path = id
 	req.URL.RawPath = ""
-	req.URL.RawQuery = url.Values{"api-version": {apiVersion}}.Encode()
+	req.URL.RawQuery = q.Encode()
 	req.RequestURI = ""
 	req.Body = http.NoBody
 	req.ContentLength = int64(len(body))
@@ -126,28 +136,4 @@ func operationID(rt *route, resourceID string) string {
 	_, _ = h.Write([]byte(strings.ToLower(rt.sub + "/" + rt.rg + "/" + rt.name + "/" + resourceID)))
 
 	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
-}
-
-// absoluteURL returns scheme://host for the request.
-func absoluteURL(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	return scheme + "://" + r.Host
-}
-
-// statusURL is the poll URL for operation opID on a deployment.
-func statusURL(r *http.Request, rt *route, opID string) string {
-	return absoluteURL(r) + rt.base("resourcegroups") + "/operationStatuses/" + opID +
-		"?api-version=" + apiVersion(r)
-}
-
-func apiVersion(r *http.Request) string {
-	if v := r.URL.Query().Get("api-version"); v != "" {
-		return v
-	}
-
-	return groupAPIVersion
 }

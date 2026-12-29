@@ -84,8 +84,8 @@ func splitTFLeg(v string) (string, backend, bool) {
 	return leg, backend(b), slices.Contains(allBackends(), backend(b))
 }
 
-// copyFixture copies the .tf files and the committed dependency lock file of
-// fixtures/<name> into a fresh temp workdir.
+// copyFixture copies the .tf files, the packages (.zip) and the committed
+// dependency lock file of fixtures/<name> into a fresh temp workdir.
 func copyFixture(t *testing.T, name string) string {
 	t.Helper()
 
@@ -96,7 +96,7 @@ func copyFixture(t *testing.T, name string) string {
 	require.NoError(t, err)
 
 	for _, e := range entries {
-		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".tf") && e.Name() != lockFile) {
+		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".tf") && !strings.HasSuffix(e.Name(), ".zip") && e.Name() != lockFile) {
 			continue
 		}
 

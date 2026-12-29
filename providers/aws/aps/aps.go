@@ -61,12 +61,18 @@ type Mock struct {
 	rgTokens        *idempotency.Store
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new APS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		workspaces:      memstore.New[driver.Workspace](),
+		writes:          writes,
+		workspaces:      memstore.New[driver.Workspace](counted),
 		workspaceTokens: idempotency.New(idempotency.DefaultTTL),
 		rgTokens:        idempotency.New(idempotency.DefaultTTL),
 		opts:            opts,

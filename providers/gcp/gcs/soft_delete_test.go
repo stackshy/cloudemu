@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -24,7 +26,7 @@ func TestSoftDeleteExpiryAndSnapshot(t *testing.T) {
 	assertEqual(t, 1, len(list.Objects))
 
 	// State survives a snapshot round trip.
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored := New(config.NewOptions(config.WithClock(clock)))

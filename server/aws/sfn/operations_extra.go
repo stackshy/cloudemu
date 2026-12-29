@@ -3,6 +3,8 @@ package sfn
 import (
 	"context"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 func (h *Handler) publishStateMachineVersion(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +170,10 @@ func (h *Handler) listActivities(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) getActivityTask(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getActivityTaskRequest) (any, error) {
+		// A poll that a shutdown ends answers without a task, as after 60 s.
+		ctx, cancel := wire.UntilShutdown(ctx)
+		defer cancel()
+
 		token, input, err := h.sfn.GetActivityTask(ctx, req.ActivityArn, req.WorkerName)
 		if err != nil {
 			return nil, err

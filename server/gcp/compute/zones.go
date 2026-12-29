@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // zoneResponse is compute#zone. Terraform's google_compute_instance calls
@@ -75,101 +77,6 @@ const (
 	avgZonesPerRegion = 3
 )
 
-// Zone letter sets shared by most regions.
-const (
-	lettersABC = "abc"
-	lettersBCD = "bcd"
-)
-
-// regionSpec is one region in the catalog with the zone letters GCP publishes.
-type regionSpec struct {
-	name    string
-	letters string
-}
-
-// regionCatalog is the set of real GCP regions and their zones. zones.get /
-// regions.get 404 for anything outside it, as the real API does.
-var regionCatalog = []regionSpec{ //nolint:gochecknoglobals // static lookup table
-	{"africa-south1", lettersABC},
-	{"asia-east1", lettersABC},
-	{"asia-east2", lettersABC},
-	{"asia-northeast1", lettersABC},
-	{"asia-northeast2", lettersABC},
-	{"asia-northeast3", lettersABC},
-	{"asia-south1", lettersABC},
-	{"asia-south2", lettersABC},
-	{"asia-southeast1", lettersABC},
-	{"asia-southeast2", lettersABC},
-	{"asia-southeast3", lettersABC},
-	{"australia-southeast1", lettersABC},
-	{"australia-southeast2", lettersABC},
-	{"europe-central2", lettersABC},
-	{"europe-north1", lettersABC},
-	{"europe-north2", lettersABC},
-	{"europe-southwest1", lettersABC},
-	{"europe-west1", lettersBCD},
-	{"europe-west10", lettersABC},
-	{"europe-west12", lettersABC},
-	{"europe-west2", lettersABC},
-	{"europe-west3", lettersABC},
-	{"europe-west4", lettersABC},
-	{"europe-west6", lettersABC},
-	{"europe-west8", lettersABC},
-	{"europe-west9", lettersABC},
-	{"me-central1", lettersABC},
-	{"me-central2", lettersABC},
-	{"me-west1", lettersABC},
-	{"northamerica-northeast1", lettersABC},
-	{"northamerica-northeast2", lettersABC},
-	{"northamerica-south1", lettersABC},
-	{"southamerica-east1", lettersABC},
-	{"southamerica-west1", lettersABC},
-	{"us-central1", "abcf"},
-	{"us-east1", lettersBCD},
-	{"us-east4", lettersABC},
-	{"us-east5", lettersABC},
-	{"us-south1", lettersABC},
-	{"us-west1", lettersABC},
-	{"us-west2", lettersABC},
-	{"us-west3", lettersABC},
-	{"us-west4", lettersABC},
-}
-
-func findRegion(name string) (regionSpec, bool) {
-	for _, r := range regionCatalog {
-		if r.name == name {
-			return r, true
-		}
-	}
-
-	return regionSpec{}, false
-}
-
-// zoneNames returns the region's zone names, e.g. "us-central1-a".
-func (r regionSpec) zoneNames() []string {
-	out := make([]string, 0, len(r.letters))
-	for _, l := range r.letters {
-		out = append(out, r.name+"-"+string(l))
-	}
-
-	return out
-}
-
-func zoneKnown(zone string) bool {
-	region, ok := findRegion(regionFromZone(zone))
-	if !ok {
-		return false
-	}
-
-	for _, z := range region.zoneNames() {
-		if z == zone {
-			return true
-		}
-	}
-
-	return false
-}
-
 // isScopeList reports whether urlPath is the bare zones.list / regions.list
 // collection (".../projects/{p}/zones" or ".../regions"), which ParsePath does
 // not model because it has no scope name.
@@ -207,9 +114,9 @@ func serveScopeList(w http.ResponseWriter, r *http.Request, project, scope strin
 
 func listRegions(w http.ResponseWriter, r *http.Request, project string) {
 	host := hostFromRequest(r)
-	items := make([]regionResponse, 0, len(regionCatalog))
+	items := make([]regionResponse, 0, len(computedriver.GCPRegions()))
 
-	for _, spec := range regionCatalog {
+	for _, spec := range computedriver.GCPRegions() {
 		items = append(items, toRegionResponse(spec, project, host))
 	}
 
@@ -229,10 +136,10 @@ func listRegions(w http.ResponseWriter, r *http.Request, project string) {
 
 func listZones(w http.ResponseWriter, r *http.Request, project string) {
 	host := hostFromRequest(r)
-	items := make([]zoneResponse, 0, len(regionCatalog)*avgZonesPerRegion)
+	items := make([]zoneResponse, 0, len(computedriver.GCPRegions())*avgZonesPerRegion)
 
-	for _, spec := range regionCatalog {
-		for _, z := range spec.zoneNames() {
+	for _, spec := range computedriver.GCPRegions() {
+		for _, z := range spec.ZoneNames() {
 			items = append(items, toZoneResponse(z, project, host))
 		}
 	}
@@ -264,7 +171,7 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		spec, ok := findRegion(rp.ScopeName)
+		spec, ok := computedriver.FindGCPRegion(rp.ScopeName)
 		if !ok {
 			scopeNotFound(w, rp)
 			return
@@ -275,7 +182,7 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 		return
 	}
 
-	if !zoneKnown(rp.ScopeName) {
+	if !computedriver.KnownGCPZone(rp.ScopeName) {
 		scopeNotFound(w, rp)
 		return
 	}
@@ -285,8 +192,7 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 
 //nolint:gocritic // rp is a request-scoped value
 func scopeNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound",
-		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found"))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {
@@ -305,22 +211,22 @@ func toZoneResponse(zone, project, host string) zoneResponse {
 	}
 }
 
-func toRegionResponse(spec regionSpec, project, host string) regionResponse {
+func toRegionResponse(spec computedriver.GCPRegion, project, host string) regionResponse {
 	base := host + "/compute/v1/projects/" + project
 
-	zones := spec.zoneNames()
+	zones := spec.ZoneNames()
 	for i := range zones {
 		zones[i] = base + "/zones/" + zones[i]
 	}
 
 	return regionResponse{
 		Kind:              "compute#region",
-		ID:                numericID("region/" + spec.name),
+		ID:                numericID("region/" + spec.Name),
 		CreationTimestamp: scopeCreationTimestamp,
-		Name:              spec.name,
-		Description:       spec.name,
+		Name:              spec.Name,
+		Description:       spec.Name,
 		Status:            statusUp,
-		SelfLink:          base + "/regions/" + spec.name,
+		SelfLink:          base + "/regions/" + spec.Name,
 		Zones:             zones,
 		Quotas: []regionQuota{
 			{Metric: "CPUS", Limit: 24},

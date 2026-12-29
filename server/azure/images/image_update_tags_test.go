@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -32,7 +33,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 
 	opts := clientOpts(ts)
 
-	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
+	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 		t.Fatalf("vm poll: %v", err)
 	}
 
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

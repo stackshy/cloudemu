@@ -3,12 +3,14 @@
 package servetest
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -266,6 +268,28 @@ func (i *Instance) containerPID(ctx context.Context) (int, error) {
 	}
 
 	return strconv.Atoi(strings.TrimSpace(string(out)))
+}
+
+// containerFile returns the trimmed content of a file in the current container.
+// The image user of a named-volume instance writes its admin token 0600, so on
+// Linux only the Docker daemon can read it for the host user.
+func (i *Instance) containerFile(name string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
+	defer cancel()
+
+	out, err := dockerCmd(ctx, "cp", i.docker.current+":"+name, "-")
+	if err != nil {
+		return "", err
+	}
+
+	tr := tar.NewReader(bytes.NewReader(out))
+	if _, err = tr.Next(); err != nil {
+		return "", fmt.Errorf("%w cp %s: %w", ErrDocker, name, err)
+	}
+
+	b, err := io.ReadAll(tr)
+
+	return strings.TrimSpace(string(b)), err
 }
 
 // dockerEnv is the environment of the docker client that runs the container:

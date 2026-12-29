@@ -96,6 +96,7 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		NodeType:                form.Get("CacheNodeType"),
 		Engine:                  form.Get("Engine"),
 		EngineVersion:           form.Get("EngineVersion"),
+		AuthToken:               form.Get("AuthToken"),
 		NumCacheNodes:           nodes,
 		Port:                    port,
 		SubnetGroupName:         form.Get("CacheSubnetGroupName"),
@@ -192,8 +193,8 @@ func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
 	// list as every node.
 	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
 	if len(nodeIDs) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter",
-			"The request must contain the parameter CacheNodeIdsToReboot")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMissingParameter,
+			"The request must contain the parameter CacheNodeIdsToReboot"))
 
 		return
 	}

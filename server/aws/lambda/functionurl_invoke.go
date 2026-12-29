@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -89,17 +91,19 @@ type functionURLInvokeResponse struct {
 func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request) {
 	resolver, ok := h.fn.(functionURLResolver)
 	if !ok {
-		http.Error(w, "function urls not supported", http.StatusNotImplemented)
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "function urls not supported"))
 		return
 	}
 
 	host := requestHost(r.Host)
 
-	cfg, err := resolver.ResolveFunctionURL(r.Context(), host)
+	req, err := resolver.ResolveFunctionURLRequest(r.Context(), host)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "no function is configured for this url")
+		writeErr(w, cerrors.New(cerrors.NotFound, "no function is configured for this url"))
 		return
 	}
+
+	cfg := &req.Config
 
 	if !h.authorizeURLInvoke(r, cfg) {
 		writeFunctionURLForbidden(w)
@@ -110,13 +114,13 @@ func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request)
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLargeException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, awsjson.ReasonTooLarge, err.Error()))
 		return
 	}
 
-	payload, err := json.Marshal(buildFunctionURLEvent(r, host, body))
+	payload, err := json.Marshal(buildFunctionURLEvent(r, host, body, req.Time))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "ServiceException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -134,13 +138,12 @@ func (h *Handler) serveFunctionURLInvoke(w http.ResponseWriter, r *http.Request)
 	writeFunctionURLInvokeResponse(w, out)
 }
 
-// buildFunctionURLEvent translates an inbound HTTP request into the payload-
-// format-2.0 Function URL invoke event.
-func buildFunctionURLEvent(r *http.Request, host string, body []byte) functionURLRequestEvent {
+// buildFunctionURLEvent translates an inbound HTTP request, received at now,
+// into the payload-format-2.0 Function URL invoke event.
+func buildFunctionURLEvent(r *http.Request, host string, body []byte, now time.Time) functionURLRequestEvent {
 	headers, cookies := extractCookies(canonicalHeaders(r.Header))
 	bodyStr, isBase64 := encodeFunctionURLBody(body)
 	urlID, _, _ := strings.Cut(host, functionURLHostMarker)
-	now := time.Now().UTC()
 	path := r.URL.EscapedPath()
 
 	return functionURLRequestEvent{
@@ -269,7 +272,7 @@ func newFunctionURLRequestID() string {
 func writeFunctionURLInvokeResponse(w http.ResponseWriter, out *sdrv.InvokeOutput) {
 	if out.Error != "" {
 		w.Header().Set("Content-Type", contentTypeJSON)
-		w.WriteHeader(http.StatusBadGateway)
+		w.WriteHeader(errorTable().Reasons[reasonHandlerError].Status)
 		_, _ = w.Write([]byte(`{"message":"Internal Server Error"}`))
 
 		return

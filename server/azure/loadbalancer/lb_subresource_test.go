@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // lbSubClients bundles every load-balancer sub-resource client used below,
@@ -32,27 +34,27 @@ func newLBSubClients(t *testing.T) lbSubClients {
 	srv := newLBServer(t)
 	opts := srv.Opts
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancersClient: %v", err)
 	}
 
-	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, fakeCred{}, opts)
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
 	}
 
-	nat, err := armnetwork.NewInboundNatRulesClient(testSub, fakeCred{}, opts)
+	nat, err := armnetwork.NewInboundNatRulesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewInboundNatRulesClient: %v", err)
 	}
 
-	rules, err := armnetwork.NewLoadBalancerLoadBalancingRulesClient(testSub, fakeCred{}, opts)
+	rules, err := armnetwork.NewLoadBalancerLoadBalancingRulesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerLoadBalancingRulesClient: %v", err)
 	}
 
-	probe, err := armnetwork.NewLoadBalancerProbesClient(testSub, fakeCred{}, opts)
+	probe, err := armnetwork.NewLoadBalancerProbesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerProbesClient: %v", err)
 	}

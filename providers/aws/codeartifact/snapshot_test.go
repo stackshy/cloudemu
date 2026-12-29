@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/codeartifact"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
@@ -81,7 +83,7 @@ func TestSnapshotRoundTripAllState(t *testing.T) {
 	ctx := context.Background()
 	before := observe(t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -116,7 +118,7 @@ func TestSnapshotWithoutAssetsKeepsMetadata(t *testing.T) {
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -140,25 +142,27 @@ func TestSnapshotWithoutAssetsKeepsMetadata(t *testing.T) {
 	}
 }
 
-func TestSnapshotFromBeforePackagesLoads(t *testing.T) {
-	legacy := []byte(`{"domains":{"dom":{"Name":"dom","Owner":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:domain/dom","Status":"Active"}},` +
+// A snapshot with domains and repositories but no packages or groups loads,
+// and the repository accepts a publish.
+func TestSnapshotWithoutPackagesLoads(t *testing.T) {
+	raw := []byte(`{"domains":{"dom":{"Name":"dom","Owner":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:domain/dom","Status":"Active"}},` +
 		`"repositories":{"dom/repo":{"Name":"repo","DomainName":"dom","DomainOwner":"123456789012","AdministratorAccount":"123456789012","Arn":"arn:aws:codeartifact:us-east-1:123456789012:repository/dom/repo"}}}`)
 
 	m := newMock()
-	requireNoError(t, m.Restore(context.Background(), legacy))
+	requireNoError(t, m.Restore(context.Background(), snapshot.Segment{State: raw}))
 
 	d, err := m.DescribeDomain(context.Background(), "dom", "")
 	requireNoError(t, err)
 
 	if d.RepositoryCount != 1 || d.AssetSizeBytes != 0 {
-		t.Fatalf("legacy domain = %+v", d)
+		t.Fatalf("restored domain = %+v", d)
 	}
 
 	pkgs, _, err := m.ListPackages(context.Background(), &driver.ListPackagesInput{Repository: driver.RepositoryRef{Domain: "dom", Repository: "repo"}})
 	requireNoError(t, err)
 
 	if len(pkgs) != 0 {
-		t.Fatalf("legacy snapshot restored %d packages", len(pkgs))
+		t.Fatalf("snapshot restored %d packages", len(pkgs))
 	}
 
 	publishAsset(t, m, pkgRef("repo", "pkg"), "1", "f", []byte("x"), false)
@@ -170,7 +174,7 @@ func TestRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) {
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()
@@ -194,7 +198,7 @@ func TestUnfinishedRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) 
 	src := richState(t)
 	ctx := context.Background()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()

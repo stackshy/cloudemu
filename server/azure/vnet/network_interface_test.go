@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -35,7 +36,7 @@ func TestSDKNetworkInterfaceRoundTrip(t *testing.T) {
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 
 	// Seed a vnet + subnet the NIC will bind to.
-	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestSDKNetworkInterfaceRoundTrip(t *testing.T) {
 		t.Fatalf("vnet poll: %v", err)
 	}
 
-	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestSDKNetworkInterfaceRoundTrip(t *testing.T) {
 	subnetID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/" +
 		"virtualNetworks/vnet-1/subnets/subnet-1"
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,12 +196,12 @@ func TestSDKNetworkInterfaceCrossVnetSubnetScoping(t *testing.T) {
 	opts := clientOpts(ts)
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 
-	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnetClient, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	subnetClient, err := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestSDKNetworkInterfaceCrossVnetSubnetScoping(t *testing.T) {
 		}
 	}
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +284,7 @@ func TestSDKNetworkInterfaceUnknownSubnet(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +325,7 @@ func TestSDKNetworkInterfacePublicIPDoubleAttachRejected(t *testing.T) {
 	opts := clientOpts(ts)
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +347,7 @@ func TestSDKNetworkInterfacePublicIPDoubleAttachRejected(t *testing.T) {
 
 	pipID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip-double"
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +414,7 @@ func TestSDKNetworkInterfaceSoleIPConfigForcedPrimary(t *testing.T) {
 	opts := clientOpts(ts)
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,9 +1,12 @@
 package config
 
 import (
+	"encoding/base64"
+	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
 // Defaults applied when a caller sets no corresponding option.
@@ -23,6 +26,13 @@ const (
 	DefaultTenancyOCID = "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
 )
 
+// ClusterCA is the certificate authority the Kubernetes data plane is served
+// with and every managed cluster advertises.
+type ClusterCA interface {
+	// CertPEM returns the CA certificate in PEM.
+	CertPEM() []byte
+}
+
 // Options holds configuration for cloudemu services.
 type Options struct {
 	Clock     Clock
@@ -30,6 +40,12 @@ type Options struct {
 	Latency   time.Duration
 	AccountID string
 	ProjectID string
+	// AzureSubscriptions are Azure subscriptions that exist next to AccountID,
+	// the provider's own.
+	AzureSubscriptions []string
+	// GCPProjects are GCP projects that exist next to ProjectID, the provider's
+	// own.
+	GCPProjects []string
 	// OCI identity. TenancyOCID is the root compartment; CompartmentID is
 	// where resources land when a caller names none, and defaults to it.
 	TenancyOCID   string
@@ -83,6 +99,23 @@ type Options struct {
 	// data plane the token issued for the cluster. See WithEnforceAuth for the exact scope and limitations. Default false,
 	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
+
+	// StateGate is the serve process's writer gate. Background work that
+	// changes state outside a request enters it, so a snapshot sees one
+	// instant. Nil (the default, and the library) makes entering a no-op.
+	StateGate *snapshot.Gate
+
+	// ClusterCA is the CA the clusters of EKS, AKS, ARO, ROSA and GKE
+	// advertise. Without WithClusterCA the first of these services makes one
+	// for its provider.
+	ClusterCA ClusterCA
+
+	// Interceptors wrap every driver call (see WithInterceptors). Nil runs
+	// each call straight on the provider.
+	Interceptors []Interceptor
+
+	// teardownFailures counts the calls of EngineTeardownFailed.
+	teardownFailures atomic.Int64
 }
 
 // SettleDuration returns d when asynchronous state settling is enabled and 0
@@ -95,6 +128,16 @@ func (o *Options) SettleDuration(d time.Duration) time.Duration {
 	}
 
 	return 0
+}
+
+// ClusterCAData returns the cluster CA the way the cloud APIs and kubeconfigs
+// carry it: base64 of the PEM certificate. It is empty without a ClusterCA.
+func (o *Options) ClusterCAData() string {
+	if o == nil || o.ClusterCA == nil {
+		return ""
+	}
+
+	return base64.StdEncoding.EncodeToString(o.ClusterCA.CertPEM())
 }
 
 // OCIRegion returns the region OCI services should use, substituting an OCI
@@ -185,6 +228,22 @@ func WithStorageEngine(e StorageEngine) Option {
 func WithClock(c Clock) Option {
 	return func(o *Options) {
 		o.Clock = c
+	}
+}
+
+// WithStateGate sets the writer gate background work enters. Serve sets the
+// App's Gate; the library leaves it nil.
+func WithStateGate(g *snapshot.Gate) Option {
+	return func(o *Options) {
+		o.StateGate = g
+	}
+}
+
+// WithClusterCA sets the CA managed Kubernetes clusters advertise. Without it
+// each provider makes a CA of its own.
+func WithClusterCA(ca ClusterCA) Option {
+	return func(o *Options) {
+		o.ClusterCA = ca
 	}
 }
 
@@ -281,10 +340,28 @@ func WithAccountID(id string) Option {
 	}
 }
 
+// WithAzureSubscriptions adds Azure subscriptions that exist from the start,
+// next to the one of WithAccountID. A request in any other is refused with
+// SubscriptionNotFound.
+func WithAzureSubscriptions(ids ...string) Option {
+	return func(o *Options) {
+		o.AzureSubscriptions = append(o.AzureSubscriptions, ids...)
+	}
+}
+
 // WithProjectID sets the cloud project ID.
 func WithProjectID(id string) Option {
 	return func(o *Options) {
 		o.ProjectID = id
+	}
+}
+
+// WithGCPProjects adds GCP projects that exist from the start, next to the one of
+// WithProjectID. A call in any other project is refused until Resource Manager
+// creates it.
+func WithGCPProjects(ids ...string) Option {
+	return func(o *Options) {
+		o.GCPProjects = append(o.GCPProjects, ids...)
 	}
 }
 

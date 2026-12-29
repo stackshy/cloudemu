@@ -51,13 +51,19 @@ type Mock struct {
 	// reference documents no token lifetime, so it uses
 	// idempotency.DefaultTTL.
 	scheduleTokens *idempotency.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Scheduler mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	m := &Mock{
-		schedules:      memstore.New[driver.Schedule](),
-		groups:         memstore.New[driver.ScheduleGroup](),
+		writes:         writes,
+		schedules:      memstore.New[driver.Schedule](counted),
+		groups:         memstore.New[driver.ScheduleGroup](counted),
 		opts:           opts,
 		scheduleTokens: idempotency.New(idempotency.DefaultTTL),
 	}

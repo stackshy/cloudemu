@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/mq"
 	"github.com/stackshy/cloudemu/v2/services/mq/driver"
 )
@@ -123,8 +124,8 @@ func TestDuplicateBrokerNameConflict(t *testing.T) {
 		Users:      []driver.User{{Username: "admin", Password: "SuperSecret1234"}},
 	})
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExConflict {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExConflict {
 		t.Fatalf("duplicate name: got %v, want ConflictException", err)
 	}
 }
@@ -161,8 +162,8 @@ func TestDeleteBroker(t *testing.T) {
 
 	_, err := m.DescribeBroker(context.Background(), b.BrokerID)
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExNotFound {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExNotFound {
 		t.Fatalf("describe after delete: got %v, want NotFoundException", err)
 	}
 }
@@ -307,9 +308,9 @@ func TestTagsBrokerAndConfiguration(t *testing.T) {
 
 // asAPIError is a local errors.As helper avoiding a direct errors import name
 // clash with the driver package.
-func asAPIError(err error, target **driver.APIError) bool {
+func asAPIError(err error, target **cerrors.Error) bool {
 	for err != nil {
-		if e, ok := err.(*driver.APIError); ok {
+		if e, ok := err.(*cerrors.Error); ok {
 			*target = e
 
 			return true
@@ -372,8 +373,8 @@ func TestCreateBrokerValidation(t *testing.T) {
 
 			_, err := newMock().CreateBroker(context.Background(), in)
 
-			var apiErr *driver.APIError
-			if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+			var apiErr *cerrors.Error
+			if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 				t.Fatalf("got %v, want BadRequestException", err)
 			}
 		})
@@ -406,22 +407,22 @@ func TestUserPasswordValidation(t *testing.T) {
 	b := createBroker(t, m)
 	ctx := context.Background()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
 	err := m.CreateUser(ctx, b.BrokerID, &driver.User{Username: "ops", Password: "short"})
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("CreateUser short password: got %v, want BadRequestException", err)
 	}
 
 	err = m.CreateUser(ctx, b.BrokerID, &driver.User{Username: "o!ps", Password: "AnotherSecret99"})
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("CreateUser bad username: got %v, want BadRequestException", err)
 	}
 
 	requireNoError(t, m.CreateUser(ctx, b.BrokerID, &driver.User{Username: "ops", Password: "AnotherSecret99"}))
 
 	err = m.UpdateUser(ctx, b.BrokerID, &driver.User{Username: "ops", Password: "a:b=c,d"})
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExBadRequest {
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExBadRequest {
 		t.Fatalf("UpdateUser bad password: got %v, want BadRequestException", err)
 	}
 

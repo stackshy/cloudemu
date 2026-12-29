@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -24,7 +25,7 @@ import (
 // Unsubscribe, ListSubscriptions) are not routed by the handler and stay amber
 // in the matrix rather than being asserted here.
 func TestFCMCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{FCM: provider.FCM})
 	ctx := context.Background()
 

@@ -2,11 +2,13 @@ package spanner
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -40,7 +42,7 @@ func TestBackupLifecycleAndRestore(t *testing.T) {
 	}
 
 	_, op, err := m.CreateBackup(ctx, &spdriver.CreateBackupConfig{Name: name, Database: db, ExpireTime: expire})
-	if err != nil || op.Name != name+"/operations/spanner-create-backup-3" {
+	if err != nil || !strings.HasPrefix(op.Name, name+"/operations/spanner-create-backup-") {
 		t.Fatalf("CreateBackup: %v op=%+v", err, op)
 	}
 
@@ -164,19 +166,27 @@ func TestCapacityLimits(t *testing.T) {
 }
 
 func TestOperationsBounded(t *testing.T) {
-	m := newTestMock()
+	const maxOperations = 20
+
+	opts := config.NewOptions(config.WithAccountID(proj))
+	m := New(opts, operations.New(opts.Clock, operations.Limits{PerParent: maxOperations}))
 	ctx := context.Background()
 
 	mustInstance(t, m, "main", 1, 0)
 
+	var last *spdriver.Operation
+
 	for range maxOperations + 5 {
-		if _, _, err := m.UpdateInstance(ctx, instName("main"), spdriver.UpdateInstanceConfig{DisplayName: "Renamed"}); err != nil {
+		_, op, err := m.UpdateInstance(ctx, instName("main"), spdriver.UpdateInstanceConfig{DisplayName: "Renamed"})
+		if err != nil {
 			t.Fatalf("UpdateInstance: %v", err)
 		}
+
+		last = op
 	}
 
 	ops, err := m.ListOperations(ctx, instName("main"))
-	if err != nil || len(ops) > maxOperations || ops[0].Seq != m.opSeq.Load() {
+	if err != nil || len(ops) != maxOperations || ops[0].Name != last.Name {
 		t.Fatalf("ListOperations: %d ops (%v)", len(ops), err)
 	}
 }

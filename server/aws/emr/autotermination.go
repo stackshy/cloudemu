@@ -19,8 +19,8 @@ type getAutoTerminationPolicyOutput struct {
 }
 
 func (h *Handler) getAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		p, err := h.store.GetAutoTerminationPolicy(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		p, err := h.store.GetAutoTerminationPolicy(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -34,13 +34,13 @@ func (h *Handler) getAutoTerminationPolicy(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) putAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *putAutoTerminationPolicyInput) (any, error) {
-		return struct{}{}, h.store.PutAutoTerminationPolicy(deref(in.ClusterID), in.AutoTerminationPolicy)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putAutoTerminationPolicyInput) (any, error) {
+		return struct{}{}, h.store.PutAutoTerminationPolicy(ctx, deref(in.ClusterID), in.AutoTerminationPolicy)
 	})
 }
 
 func (h *Handler) removeAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		return struct{}{}, h.store.RemoveAutoTerminationPolicy(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		return struct{}{}, h.store.RemoveAutoTerminationPolicy(ctx, deref(in.ClusterID))
 	})
 }

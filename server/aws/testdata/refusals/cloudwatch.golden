@@ -1,0 +1,268 @@
+== alarm name
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"alarm name is required"}
+== alarm operator
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid ComparisonOperator: Above"}
+== alarm unit
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value 'Miles' at 'unit' failed to satisfy constraint: Member must satisfy enum value set: [Bits, Bits/Second, Bytes, Bytes/Second, Count, Count/Second, Gigabits, Gigabits/Second, Gigabytes, Gigabytes/Second, Kilobits, Kilobits/Second, Kilobytes, Kilobytes/Second, Megabits, Megabits/Second, Megabytes, Megabytes/Second, Microseconds, Milliseconds, None, Percent, Seconds, Terabits, Terabits/Second, Terabytes, Terabytes/Second]"}
+== alarm both statistics
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterCombination;Sender
+{"__type":"InvalidParameterCombinationException","message":"Exactly one of Statistic or ExtendedStatistic must be specified."}
+== alarm no statistic
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Exactly one of Statistic or ExtendedStatistic must be specified."}
+== alarm statistic
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value 'Median' at 'statistic' failed to satisfy constraint: Member must satisfy enum value set: [Maximum, SampleCount, Sum, Minimum, Average]"}
+== alarm extended statistic
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"The value p900 for parameter ExtendedStatistic is not supported."}
+== alarm datapoints
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"DatapointsToAlarm must be less than or equal to EvaluationPeriods."}
+== alarm period
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Period must be 10, 20, 30 or a multiple of 60"}
+== alarm more than a day
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Metrics cannot be checked across more than a day (EvaluationPeriods * Period must be \u003c= 86400)"}
+== alarm more than a week
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Metrics cannot be checked across more than a week (EvaluationPeriods * Period must be \u003c= 604800)"}
+== alarm low sample
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value 'skip' at 'evaluateLowSampleCountPercentile' failed to satisfy constraint: Member must satisfy enum value set: [evaluate, ignore]"}
+== alarm wall clock period
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>The period 120 is not supported with a WallClockWindow. Supported periods are 60, 300, 3600, 86400 and 604800 seconds.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== alarm time zone
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>Invalid WallClockWindow Timezone &#39;Mars&#39;. Specify an IANA time zone or a UTC offset that is a multiple of 5 minutes.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== alarm empty window
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://monitoring.amazonaws.com/doc/2010-08-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>EvaluationWindow must specify exactly one of SlidingWindow or WallClockWindow.</Message></Error><RequestId><request id></RequestId></ErrorResponse>
+== alarm band without id
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"ComparisonOperator GreaterThanUpperThreshold can only be used with ThresholdMetricId."}
+== alarm threshold id without metrics
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"ThresholdMetricId can only be used with Metrics."}
+== alarm no metric
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"For each PutMetricAlarm operation, you must specify either MetricName, a Metrics array, or an EvaluationCriteria."}
+== alarm math with metric name
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Metrics cannot be used with MetricName, Namespace, Dimensions, Period, Unit, Statistic or ExtendedStatistic."}
+== alarm math too many metrics
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"The metrics list can contain at most 10 MetricStat elements."}
+== alarm math too many expressions
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"The metrics list can contain at most 10 Expression elements."}
+== alarm math id
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the id 'M1' must start with a lowercase letter and contain only letters, numbers and underscores."}
+== alarm math id twice
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the id 'm1' is used more than once."}
+== alarm math empty entry
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the element 'm1' must specify exactly one of MetricStat and Expression."}
+== alarm math entry period
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the element 'm1' must have a MetricStat Period of 10, 20, 30 or a multiple of 60."}
+== alarm math entry statistic
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the element 'm1' must have a MetricStat Stat."}
+== alarm math expression period
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the element 'e1' must have a Period of 10, 20, 30 or a multiple of 60."}
+== alarm math no data returned
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Exactly one element of the metrics list should return data."}
+== alarm math threshold id
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"ThresholdMetricId e1 does not match any Id in the metrics list."}
+== alarm math reference
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': Unrecognized metric 'm2'."}
+== alarm math cycle
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': Circular dependency in the metrics list."}
+== alarm math type
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': SUM takes 1 argument(s)"}
+== alarm math operator without band
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"ThresholdMetricId can only be used with the LessThanLowerOrGreaterThanUpperThreshold, LessThanLowerThreshold or GreaterThanUpperThreshold comparison operators."}
+== alarm math band and threshold
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Threshold cannot be used with ThresholdMetricId."}
+== alarm math no band
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"ThresholdMetricId e1 must name an ANOMALY_DETECTION_BAND expression."}
+== alarm state no reason
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value null at 'stateReason' failed to satisfy constraint: Member must not be null"}
+== alarm state value
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value 'FINE' at 'stateValue' failed to satisfy constraint: Member must satisfy enum value set: [INSUFFICIENT_DATA, ALARM, OK]"}
+== alarm state reason length
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value at 'stateReason' failed to satisfy constraint: Member must have length less than or equal to 1023"}
+== alarm state data length
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"1 validation error detected: Value at 'stateReasonData' failed to satisfy constraint: Member must have length less than or equal to 4000"}
+== alarm state data
+400 application/cbor
+X-Amzn-Query-Error: InvalidFormat;Sender
+{"__type":"InvalidFormatFault","message":"Data was not syntactically valid JSON"}
+== alarm state alarm
+404 application/cbor
+X-Amzn-Query-Error: ResourceNotFound;Sender
+{"__type":"ResourceNotFound","message":"alarm \"none\" not found"}
+== detector empty
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"You must specify either SingleMetricAnomalyDetector or MetricMathAnomalyDetector."}
+== detector two forms
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterCombination;Sender
+{"__type":"InvalidParameterCombinationException","message":"Use only one of SingleMetricAnomalyDetector, MetricMathAnomalyDetector, or the Namespace, MetricName, Dimensions and Stat parameters."}
+== detector namespace
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter Namespace is required."}
+== detector statistic
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The value Median for parameter Stat is not valid."}
+== detector dimensions
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"A detector can have at most 30 dimensions."}
+== detector math empty
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter MetricDataQueries is required."}
+== detector math id
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Invalid metrics list: the id 'M1' must start with a lowercase letter and contain only letters, numbers and underscores."}
+== detector math two series
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Exactly one element of the metrics list should return data."}
+== detector math band
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': ANOMALY_DETECTION_BAND cannot be used in an anomaly detector."}
+== detector math reference
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': Unrecognized metric 'm2'."}
+== detector math cycle
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': Circular dependency in the metrics list."}
+== detector math type
+400 application/cbor
+X-Amzn-Query-Error: ValidationError;Sender
+{"__type":"ValidationException","message":"Error in expression 'e1': METRICS cannot be used in an anomaly detector"}
+== detector excluded ranges
+400 application/cbor
+X-Amzn-Query-Error: LimitExceededException;Sender
+{"Message":"You can specify as many as 10 excluded time ranges.","__type":"LimitExceededException","message":"You can specify as many as 10 excluded time ranges."}
+== detector time zone
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The value for parameter MetricTimezone is too long."}
+== detector range without end
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"Each excluded time range needs a StartTime before its EndTime."}
+== detector range backwards
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"Each excluded time range needs a StartTime before its EndTime."}
+== alarms for no namespace
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter Namespace is required."}
+== alarms for no metric
+400 application/cbor
+X-Amzn-Query-Error: MissingParameter;Sender
+{"__type":"MissingRequiredParameterException","message":"The parameter MetricName is required."}
+== detector type
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The value X for parameter AnomalyDetectorTypes is not valid. Valid values are SINGLE_METRIC and METRIC_MATH."}
+== detector types
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"AnomalyDetectorTypes can have at most 2 members."}
+== detector delete
+404 application/cbor
+X-Amzn-Query-Error: ResourceNotFoundException;Sender
+{"Message":"The anomaly detector does not exist.","__type":"ResourceNotFoundException","message":"The anomaly detector does not exist."}
+== detector delete statistic
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The value Median for parameter Stat is not valid."}
+== metric data unit
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterValue;Sender
+{"__type":"InvalidParameterValueException","message":"The parameter MetricData.member.2.Unit must be a value in the set [Bits, Bits/Second, Bytes, Bytes/Second, Count, Count/Second, Gigabits, Gigabits/Second, Gigabytes, Gigabytes/Second, Kilobits, Kilobits/Second, Kilobytes, Kilobytes/Second, Megabits, Megabits/Second, Megabytes, Megabytes/Second, Microseconds, Milliseconds, None, Percent, Seconds, Terabits, Terabits/Second, Terabytes, Terabytes/Second]"}
+== dashboard json
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterInput;Sender
+{"__type":"DashboardInvalidInputError","message":"The field DashboardBody must be a valid JSON object"}
+== dashboard array
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterInput;Sender
+{"__type":"DashboardInvalidInputError","message":"The field DashboardBody must be a valid JSON object"}
+== dashboard null
+400 application/cbor
+X-Amzn-Query-Error: InvalidParameterInput;Sender
+{"__type":"DashboardInvalidInputError","message":"The field DashboardBody must be a valid JSON object"}

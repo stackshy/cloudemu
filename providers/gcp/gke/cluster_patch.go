@@ -6,23 +6,17 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
-// FieldPatch replaces the cluster field at Path, named by its API JSON keys,
-// e.g. ["nodePoolAutoConfig", "networkTags"].
-type FieldPatch struct {
-	Path  []string
-	Value json.RawMessage
-}
-
 // applyPatches writes every patch onto the cluster.
-func applyPatches(c *Cluster, patches []FieldPatch) {
+func applyPatches(c *gkedriver.Cluster, patches []gkedriver.FieldPatch) {
 	for _, p := range patches {
 		applyPatch(c, p.Path, p.Value)
 	}
 }
 
-func applyPatch(c *Cluster, path []string, value json.RawMessage) {
+func applyPatch(c *gkedriver.Cluster, path []string, value json.RawMessage) {
 	head, rest := path[0], path[1:]
 
 	switch {
@@ -114,7 +108,7 @@ func patchStruct[T any](block *T, path []string, value json.RawMessage) *T {
 
 // removePodRanges drops the named secondary ranges from the cluster's
 // additional pod ranges.
-func removePodRanges(c *Cluster, remove []string) {
+func removePodRanges(c *gkedriver.Cluster, remove []string) {
 	if len(remove) == 0 || c.IPAllocationPolicy == nil {
 		return
 	}
@@ -156,7 +150,7 @@ func (m *Mock) checkAutoscalingLimit(location, cluster, pool string, maxNodes in
 		}
 	}
 
-	if pool != "" && !slices.ContainsFunc(pools, func(p NodePool) bool { return p.Name == pool }) {
+	if pool != "" && !slices.ContainsFunc(pools, func(p gkedriver.NodePool) bool { return p.Name == pool }) {
 		return cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", pool, cluster)
 	}
 
@@ -165,7 +159,7 @@ func (m *Mock) checkAutoscalingLimit(location, cluster, pool string, maxNodes in
 
 // updatePools applies the pool-level fields of a cluster update to the targeted
 // pool, or to every pool when none is named.
-func (m *Mock) updatePools(location, cluster string, in *UpdateClusterInput) {
+func (m *Mock) updatePools(location, cluster string, in *gkedriver.UpdateClusterInput) {
 	if in.ImageType == "" && len(in.NodeImage) == 0 && in.Autoscaling == nil {
 		return
 	}
@@ -187,7 +181,7 @@ func (m *Mock) updatePools(location, cluster string, in *UpdateClusterInput) {
 }
 
 // applyPoolFields writes the pool-level fields of a cluster update onto np.
-func applyPoolFields(np *NodePool, in *UpdateClusterInput) {
+func applyPoolFields(np *gkedriver.NodePool, in *gkedriver.UpdateClusterInput) {
 	if in.ImageType != "" {
 		np.ImageType = in.ImageType
 	}

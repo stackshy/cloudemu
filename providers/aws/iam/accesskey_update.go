@@ -22,16 +22,18 @@ func (m *Mock) UpdateAccessKey(_ context.Context, userName, accessKeyID, status 
 			"status %q is not one of %q or %q", status, accessKeyStatusActive, accessKeyStatusInactive)
 	}
 
-	ak, ok := m.accessKeys.Get(accessKeyID)
-	if !ok || ak.UserName != userName {
+	found, err := m.accessKeys.Mutate(accessKeyID, func(ak **accessKeyData) error {
+		if (*ak).UserName != userName {
+			return errors.Newf(errors.NotFound, "access key %q not found for user %q", accessKeyID, userName)
+		}
+
+		(*ak).Status = status
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "access key %q not found for user %q", accessKeyID, userName)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	ak.Status = status
-	m.accessKeys.Set(accessKeyID, ak)
-
-	return nil
+	return err
 }

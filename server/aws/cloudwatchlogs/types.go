@@ -85,14 +85,15 @@ type filterLogEventsRequest struct {
 // *int64 CreationTime field. arn carries AWS's trailing ":*"; logGroupArn is
 // the bare group ARN.
 type logGroupJSON struct {
-	LogGroupName    string `json:"logGroupName"`
-	Arn             string `json:"arn"`
-	LogGroupArn     string `json:"logGroupArn"`
-	CreationTime    int64  `json:"creationTime"`
-	RetentionInDays int32  `json:"retentionInDays,omitempty"`
-	StoredBytes     int64  `json:"storedBytes"`
-	KmsKeyID        string `json:"kmsKeyId,omitempty"`
-	LogGroupClass   string `json:"logGroupClass,omitempty"`
+	LogGroupName      string `json:"logGroupName"`
+	Arn               string `json:"arn"`
+	LogGroupArn       string `json:"logGroupArn"`
+	CreationTime      int64  `json:"creationTime"`
+	RetentionInDays   int32  `json:"retentionInDays,omitempty"`
+	StoredBytes       int64  `json:"storedBytes"`
+	MetricFilterCount int    `json:"metricFilterCount"`
+	KmsKeyID          string `json:"kmsKeyId,omitempty"`
+	LogGroupClass     string `json:"logGroupClass,omitempty"`
 	// DataProtectionStatus is ACTIVATED while the group has a data
 	// protection policy.
 	DataProtectionStatus string `json:"dataProtectionStatus,omitempty"`
@@ -211,14 +212,15 @@ func isoToEpochMillis(iso string) int64 {
 
 func toLogGroupJSON(g *logdriver.AWSLogGroup) logGroupJSON {
 	return logGroupJSON{
-		LogGroupName:    g.Name,
-		Arn:             g.ResourceID + ":*",
-		LogGroupArn:     g.ResourceID,
-		CreationTime:    isoToEpochMillis(g.CreatedAt),
-		RetentionInDays: int32(g.RetentionDays), //nolint:gosec // retention days is a small positive value
-		StoredBytes:     g.StoredBytes,
-		KmsKeyID:        g.KmsKeyID,
-		LogGroupClass:   g.LogGroupClass,
+		LogGroupName:      g.Name,
+		Arn:               g.ResourceID + ":*",
+		LogGroupArn:       g.ResourceID,
+		CreationTime:      isoToEpochMillis(g.CreatedAt),
+		RetentionInDays:   int32(g.RetentionDays), //nolint:gosec // retention days is a small positive value
+		StoredBytes:       g.StoredBytes,
+		MetricFilterCount: g.MetricFilterCount,
+		KmsKeyID:          g.KmsKeyID,
+		LogGroupClass:     g.LogGroupClass,
 
 		DataProtectionStatus: g.DataProtectionStatus,
 	}

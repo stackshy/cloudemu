@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -221,7 +223,7 @@ func TestRestoreReplacesState(t *testing.T) {
 	src := newMock(t)
 	keep := createHTTPAPI(t, src)
 
-	data, err := src.Snapshot(ctx(), false)
+	data, err := snapshottest.Take(ctx(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

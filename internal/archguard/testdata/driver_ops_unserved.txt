@@ -1,0 +1,109 @@
+services/backupdr/driver.BackupDR.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/cache/driver.Cache.Decr	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.DecrBy	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.Delete	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.Expire	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.FlushAll	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.GetTTL	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.Incr	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.IncrBy	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/cache/driver.Cache.Persist	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
+services/certificatemanager/driver.CertificateManager.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/clouddeploy/driver.CloudDeploy.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/cloudids/driver.CloudIDs.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/cloudrun/driver.CloudRun.DeleteJob	allow	-	the server deletes with DeleteJobWithOptions
+services/cloudrun/driver.CloudRun.DeleteService	allow	-	the server deletes with DeleteServiceWithOptions
+services/cloudrun/driver.CloudRun.RegisterHandler	allow	-	a Go function as the function body: it exists only in process
+services/cloudrun/driver.CloudRun.RunJob	allow	-	the server runs a job with RunJobWithOptions
+services/composer/driver.Composer.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/compute/driver.InstanceResolver.ResolveInstance	allow	-	features/topology looks an instance up with it
+services/containerregistry/driver.ContainerRegistry.EvaluateLifecyclePolicy	drift	-	no image expires by its lifecycle policy; the server only previews one (no unit yet: reported with DR-serve-parity-guards)
+services/containerregistry/driver.ContainerRegistry.TagImage	allow	-	the cloud tags an image by pushing its manifest again, which the server does with PutImage
+services/database/driver.Database.BatchPutItems	allow	-	the server writes batches through the conditional writer, one put at a time
+services/database/driver.Database.DescribeIndex	allow	-	the cloud reports an index in its table, which the server reads
+services/database/driver.Database.ListIndexes	allow	-	the cloud reports the indexes in their table, which the server reads
+services/database/driver.Database.TransactWriteItems	allow	-	the server writes transactions with TransactWrite, which has conditions and a client token
+services/database/driver.Database.UpdateItem	allow	-	the server updates with UpdateItemConditional
+services/datafusion/driver.DataFusion.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/dataplex/driver.Dataplex.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/datastream/driver.Datastream.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/dns/driver.DNS.SetHealthCheckStatus	allow	-	a test sets the health; no cloud has a call for it
+services/dns/driver.GCPExtras.ApplyChange	allow	-	the server applies a change with ApplyRecordChanges
+services/eventbus/driver.EventBus.GetEventHistory	allow	-	a test reads what was published; the wire has archives and replays
+services/eventbus/driver.EventGridResourceEvents.PublishResourceEvents	allow	-	the activity log publishes them inside the provider
+services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscriptionsUnder	allow	-	the resource group delete calls it inside the provider
+services/eventbus/driver.EventGridScopedSubscriptions.MoveScopedSubscriptions	allow	-	the resource move calls it inside the provider
+services/gkebackup/driver.GKEBackup.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/gkehub/driver.GKEHub.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/iam/driver.GCPExtras.UpdateUser	allow	-	the server updates with PatchServiceAccount
+services/loadbalancer/driver.AzureLoadBalancers.PurgeAzureLoadBalancer	allow	-	the resource group delete calls it inside the provider
+services/loadbalancer/driver.LoadBalancer.SetTargetHealth	allow	-	a test sets the health; no cloud has a call for it
+services/logging/driver.Logging.DescribeMetricFilters	allow	-	the server lists metric filters with the AWS call, which has pages
+services/logging/driver.Logging.PutLogEvents	allow	-	the server writes with the per-cloud calls, which report rejected and out of order events
+services/logging/driver.Logging.UpdateLogGroup	allow	-	the server changes retention and tags with the per-cloud calls
+services/managedkafka/driver.ManagedKafka.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/managementlocks/driver.Enforcement.MoveTree	allow	-	the resource move calls it inside the provider
+services/messagequeue/driver.MessageQueue.ReceiveMessagesWithOptions	allow	-	the server receives with ReceiveMessages, which takes the same options
+services/messagequeue/driver.PubSubCursors.NeededFrom	allow	-	the Pub/Sub provider moves cursors behind Pull, SeekToTime and SeekToSnapshot
+services/messagequeue/driver.PubSubCursors.SeekSubscription	allow	-	the Pub/Sub provider moves cursors behind Pull, SeekToTime and SeekToSnapshot
+services/messagequeue/driver.PubSubCursors.SeekSubscriptionToTime	allow	-	the Pub/Sub provider moves cursors behind Pull, SeekToTime and SeekToSnapshot
+services/messagequeue/driver.PubSubCursors.SubscriptionCursor	allow	-	the Pub/Sub provider moves cursors behind Pull, SeekToTime and SeekToSnapshot
+services/messagequeue/driver.PubSubDeliveries.AckPushed	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.LeaseTriggerMessages	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.PushTargets	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.ReleaseTriggerLeases	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.SettleTriggerDelivery	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.TriggerDelivery	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubDeliveries.TriggerSubscriptions	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubTopicLogs.AppendMessages	allow	-	the Pub/Sub provider keeps its topic log behind Publish
+services/messagequeue/driver.PubSubTopicLogs.PublishEvent	allow	-	other providers publish their events with it; the client publish is PublishMessages
+services/messagequeue/driver.PubSubTopicLogs.TopicLog	allow	-	the Pub/Sub provider keeps its topic log behind Publish
+services/messagequeue/driver.PubSubTopicLogs.TrimTopicLog	allow	-	the Pub/Sub provider keeps its topic log behind Publish
+services/metastore/driver.Metastore.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/monitoring/driver.Monitoring.CreateNotificationChannel	allow	-	the server keeps notification channels with the generic GCP monitoring resource calls
+services/monitoring/driver.Monitoring.DeleteNotificationChannel	allow	-	the server keeps notification channels with the generic GCP monitoring resource calls
+services/monitoring/driver.Monitoring.GetNotificationChannel	allow	-	the server keeps notification channels with the generic GCP monitoring resource calls
+services/monitoring/driver.Monitoring.ListNotificationChannels	allow	-	the server keeps notification channels with the generic GCP monitoring resource calls
+services/networkconnectivity/driver.NetworkConnectivity.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/networking/driver.AzureNetworkTagReplacer.ReplaceAddressTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.AzureNetworkTagReplacer.ReplaceNATGatewayTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.AzureNetworkTagReplacer.ReplaceNetworkInterfaceTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.AzureNetworkTagReplacer.ReplaceSecurityGroupTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.AzureNetworkTagReplacer.ReplaceVPCTags	allow	-	the server replaces tags with ReplaceTags, which takes the kind
+services/networking/driver.GCPNetworkLookup.ResolveGCPInterface	allow	-	the compute provider resolves the network of an interface with it
+services/networking/driver.IPAMMetrics.IpamMetrics	allow	-	the CloudWatch provider reads the pool metrics with it
+services/networking/driver.Networking.GetFlowLogRecords	drift	-	serve does not deliver flow log records to the log group or bucket of the flow log (no unit yet: reported with DR-serve-parity-guards)
+services/networking/driver.NetworkingUnwrapper.UnwrapNetworking	allow	-	finds the capabilities of a driver a Go user wraps
+services/networking/driver.PacketRules.Attach	allow	-	the topology engine calls it; clients see the verdict through /_cloudemu/net/can-connect
+services/networking/driver.PacketRules.PacketRules	allow	-	the topology engine calls it; clients see the verdict through /_cloudemu/net/can-connect
+services/networking/driver.SubnetIPs.ReleaseSubnetIP	allow	-	the compute and load balancer providers lease subnet addresses with it
+services/networking/driver.SubnetIPs.ReserveSubnetIP	allow	-	the compute and load balancer providers lease subnet addresses with it
+services/operations/driver.Recorder.Record	allow	-	the interceptor stage and the providers record operations; the server reads them
+services/privateca/driver.PrivateCA.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/resourcegroups/driver.Membership.Put	allow	-	the providers register their resources; the server reads the membership
+services/resourcemanager/driver.ResourceManager.RecordOperation	allow	-	providers record; the server reads the operation
+services/securesourcemanager/driver.SecureSourceManager.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/serverless/driver.FunctionDocuments.DeleteFunctionDocument	allow	-	replaced by GCPFunctions; no provider implements it
+services/serverless/driver.FunctionDocuments.Document	allow	-	replaced by GCPFunctions; no provider implements it
+services/serverless/driver.FunctionDocuments.DocumentKeys	allow	-	replaced by GCPFunctions; no provider implements it
+services/serverless/driver.FunctionDocuments.WriteFunctionDocument	allow	-	replaced by GCPFunctions; no provider implements it
+services/serverless/driver.LayerContents.GetLayerVersionContent	allow	-	the function engine reads the layer bytes; the wire has the download URL
+services/serverless/driver.Serverless.RegisterHandler	allow	-	a Go function as the function body: it exists only in process
+services/sesv2/driver.SESV2.ListSentMessages	allow	-	a test reads what was sent; no cloud has a call for it
+services/spanner/driver.Spanner.UpdateDatabaseDdl	allow	-	the server changes the schema with ApplyDatabaseDdl, which returns the operation
+services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled	allow	-	the blob provider asks it; the server reads the blob service properties
+services/storage/driver.AzureStorageAccountMover.MoveStorageAccount	allow	-	the resource move calls it inside the provider
+services/storage/driver.AzureVersionedBlob.VersioningEnabled	allow	-	the blob provider asks it; the server reads the blob service properties
+services/storage/driver.Bucket.DeleteBucketPolicy	allow	-	the server keeps the policy document with the bucket configuration calls
+services/storage/driver.Bucket.EvaluateLifecycle	drift	-	only Cloud Storage objects expire by their lifecycle rules (ApplyLifecycleGCS); S3, Blob and OCI objects do not (no unit yet: reported with DR-serve-parity-guards)
+services/storage/driver.Bucket.GeneratePresignedURL	allow	-	every SDK and CLI signs the URL itself
+services/storage/driver.Bucket.GetBucketPolicy	allow	-	the server keeps the policy document with the bucket configuration calls
+services/storage/driver.Bucket.GetEncryptionConfig	allow	-	the server keeps the encryption document with the bucket configuration calls
+services/storage/driver.Bucket.PutBucketPolicy	allow	-	the server keeps the policy document with the bucket configuration calls
+services/storage/driver.Bucket.PutEncryptionConfig	allow	-	the server keeps the encryption document with the bucket configuration calls
+services/storage/driver.BucketUsage.StoredBytes	allow	-	the cost and metrics code reads the billed bytes; no single call returns them
+services/storage/driver.GCSExtensions.ComposeObjectGCS	allow	-	the server composes with ComposeWithAttrsGCS
+services/subscriptions/driver.Subscriptions.CreateSubscription	allow	-	the Azure API creates subscriptions through billing, which serve does with --azure-subscription
+services/tagsatscope/driver.ResourceTags.SetTags	allow	-	Tags At Scope changes tags inside the provider
+services/vpcaccess/driver.VPCAccess.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/workflows/driver.Workflows.GetOperation	allow	-	the shared operations poll of the GCP server answers it

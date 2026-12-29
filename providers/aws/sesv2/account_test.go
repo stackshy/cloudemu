@@ -2,7 +2,6 @@ package sesv2_test
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/sesv2"
 	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
@@ -149,7 +150,7 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 		t.Fatalf("vdm %+v, warm-up %v", a.Vdm, a.DedicatedIPAutoWarmup)
 	}
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -161,49 +162,6 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 
 	if a := account(t, restored); a.Vdm != vdm || a.DedicatedIPAutoWarmup {
 		t.Fatalf("restored: vdm %+v, warm-up %v", a.Vdm, a.DedicatedIPAutoWarmup)
-	}
-}
-
-// Files written before VDM and warm-up were reported leave out what was off.
-func TestRestoreOldAccountFlags(t *testing.T) {
-	ctx := context.Background()
-
-	for name, tc := range map[string]struct {
-		vdm  any
-		want string
-	}{
-		"never set":   {nil, driver.FeatureDisabled},
-		"vdm enabled": {true, driver.FeatureEnabled},
-	} {
-		raw, err := newMock(t).Snapshot(ctx, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var file map[string]any
-		if err := json.Unmarshal(raw, &file); err != nil {
-			t.Fatal(err)
-		}
-
-		delete(file, "vdm")
-		delete(file, "autoWarmupEnabled")
-
-		if tc.vdm != nil {
-			file["vdmEnabled"] = tc.vdm
-		}
-
-		if raw, err = json.Marshal(file); err != nil {
-			t.Fatal(err)
-		}
-
-		m := newMock(t)
-		if err := m.Restore(ctx, raw); err != nil {
-			t.Fatal(err)
-		}
-
-		if a := account(t, m); a.Vdm.Status != tc.want || !a.DedicatedIPAutoWarmup {
-			t.Errorf("%s: vdm %+v, warm-up %v", name, a.Vdm, a.DedicatedIPAutoWarmup)
-		}
 	}
 }
 

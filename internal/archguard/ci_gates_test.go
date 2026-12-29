@@ -15,10 +15,10 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 
 // testGateJobs are the jobs the "Test" gate reports on besides its shards.
 // The ruleset requires only Test, Real-user (Docker), Contrib (terraform),
-// Lint and Format (owner decision 22), so these fail the PR only through
+// Lint and Format, so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
-	return append([]string{buildJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
+	return append([]string{buildJobName, releaseJobName, raceJobName, "Tidy", "Generate", "Compat matrix", "Structure", ratchetJobName},
 		slices.Sorted(maps.Keys(contribGateJobs()))...)
 }
 
@@ -40,7 +40,7 @@ func contribGateJobs() map[string]string {
 func ciGates() map[string][]string {
 	return map[string][]string{
 		"Test":            append([]string{testLegName}, testGateJobs()...),
-		realUserGateName:  {realUserLegName},
+		realUserGateName:  {realUserLegName, realUserImageName},
 		terraformGateName: {terraformLegName},
 	}
 }
@@ -280,6 +280,13 @@ func TestGatesFailClosedCatches(t *testing.T) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = strings.Replace(st.Run, "exit 1", "exit 0", 1) })
 			})
 		}, "with realuser failure"},
+		"realuser-ignores-image": {realUserGateName, func(wf *ciWorkflow) {
+			editJob(wf, realUserGateName, func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, ` "image ${{ needs.realuser-image.result }}"`, "", 1)
+				})
+			})
+		}, "with realuser-image failure"},
 		"test-ends-true": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = strings.Replace(st.Run, "exit 1", "true", 1) })

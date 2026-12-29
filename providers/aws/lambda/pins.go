@@ -100,7 +100,7 @@ func (fd *funcData) servesEngineKey(key string) bool {
 // and the pin is retried. A retired deployment is removed only after the
 // function was stored without it and no invocation pins it (see drain.go), so a pin that
 // passes this check holds a deployment that stays until the invocation ends.
-func (m *Mock) pinDeployment(ctx context.Context, fd *funcData, executedVersion string) (string, error) {
+func (m *Mock) pinDeployment(fd *funcData, executedVersion string) (string, error) {
 	name := fd.info.Name
 
 	for range maxPinAttempts {
@@ -111,7 +111,7 @@ func (m *Mock) pinDeployment(ctx context.Context, fd *funcData, executedVersion 
 		if !ok {
 			m.pins.unpin(key)
 
-			return "", m.errFunctionNotFound(ctx, name, "")
+			return "", m.errFunctionNotFound(name, "")
 		}
 
 		if cur.servesEngineKey(key) {
@@ -120,8 +120,7 @@ func (m *Mock) pinDeployment(ctx context.Context, fd *funcData, executedVersion 
 
 		m.pins.unpin(key)
 
-		*fd = cur
-		m.servePrior(fd, executedVersion)
+		*fd = m.servedRevision(&cur, executedVersion)
 	}
 
 	return "", cerrors.Newf(cerrors.Internal, "invoke function %s: deployment changed during the invocation", name)

@@ -33,10 +33,8 @@ func (m *Mock) UpdateBrokerCount(
 		return nil, err
 	}
 
-	cd.mu.RLock()
 	current := cd.cluster.NumberOfBrokerNodes
 	azs := numAZs(cd.cluster.BrokerNodeGroupInfo)
-	cd.mu.RUnlock()
 
 	// Real MSK: broker count can only increase, and the total must be a multiple
 	// of the number of Availability Zones (client subnets).

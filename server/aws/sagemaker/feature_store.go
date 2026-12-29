@@ -131,7 +131,7 @@ func (h *Handler) serveFeatureStoreRuntime(w http.ResponseWriter, r *http.Reques
 	case http.MethodDelete:
 		h.deleteRecord(w, r, group)
 	default:
-		wire.WriteJSONError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeDriverError(w, cerrors.NewReason(cerrors.Unimplemented, codeMethodNotAllowed, "method not allowed"))
 	}
 }
 

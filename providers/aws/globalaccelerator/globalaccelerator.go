@@ -107,15 +107,21 @@ type Mock struct {
 	acceleratorTokens   *idempotency.Store
 	listenerTokens      *idempotency.Store
 	endpointGroupTokens *idempotency.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Global Accelerator mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		accelerators:        memstore.New[driver.Accelerator](),
-		listeners:           memstore.New[driver.Listener](),
-		endpointGroups:      memstore.New[driver.EndpointGroup](),
-		attributes:          memstore.New[driver.AcceleratorAttributes](),
+		writes:              writes,
+		accelerators:        memstore.New[driver.Accelerator](counted),
+		listeners:           memstore.New[driver.Listener](counted),
+		endpointGroups:      memstore.New[driver.EndpointGroup](counted),
+		attributes:          memstore.New[driver.AcceleratorAttributes](counted),
 		opts:                opts,
 		acceleratorTokens:   idempotency.New(idempotency.DefaultTTL),
 		listenerTokens:      idempotency.New(idempotency.DefaultTTL),

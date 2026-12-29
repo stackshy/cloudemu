@@ -114,22 +114,26 @@ func (m *Mock) CreateMembers(_ context.Context, detectorID string, body json.Raw
 
 	now := m.now()
 
-	dd.mu.Lock()
-	unproc := make([]map[string]any, 0)
+	var unproc []map[string]any
 
-	for _, ad := range req.AccountDetails {
-		if _, exists := dd.members[ad.AccountID]; exists {
-			unproc = append(unproc, unprocessed(ad.AccountID, "member account already exists"))
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		unproc = make([]map[string]any, 0)
 
-			continue
+		for _, ad := range req.AccountDetails {
+			if _, exists := dd.members[ad.AccountID]; exists {
+				unproc = append(unproc, unprocessed(ad.AccountID, "member account already exists"))
+
+				continue
+			}
+
+			dd.members[ad.AccountID] = memberData{
+				accountID: ad.AccountID, email: ad.Email,
+				relationshipStatus: relCreated, updatedAt: now,
+			}
 		}
 
-		dd.members[ad.AccountID] = memberData{
-			accountID: ad.AccountID, email: ad.Email,
-			relationshipStatus: relCreated, updatedAt: now,
-		}
-	}
-	dd.mu.Unlock()
+		return nil
+	})
 
 	return marshalUnprocessed(unproc)
 }
@@ -149,7 +153,6 @@ func (m *Mock) GetMembers(_ context.Context, detectorID string, body json.RawMes
 
 	admin := m.opts.AccountID
 
-	dd.mu.RLock()
 	members := make([]map[string]any, 0, len(req.AccountIDs))
 	unproc := make([]map[string]any, 0)
 
@@ -163,7 +166,6 @@ func (m *Mock) GetMembers(_ context.Context, detectorID string, body json.RawMes
 
 		members = append(members, memberToWire(detectorID, admin, md))
 	}
-	dd.mu.RUnlock()
 
 	return json.Marshal(map[string]any{"members": members, "unprocessedAccounts": unproc})
 }
@@ -177,8 +179,6 @@ func (m *Mock) ListMembers(_ context.Context, detectorID string, page driver.Pag
 
 	admin := m.opts.AccountID
 
-	dd.mu.RLock()
-
 	ids := make([]string, 0, len(dd.members))
 	for id := range dd.members {
 		ids = append(ids, id)
@@ -188,8 +188,6 @@ func (m *Mock) ListMembers(_ context.Context, detectorID string, page driver.Pag
 
 	pageIDs, next, perr := paginateIDs(ids, page)
 	if perr != nil {
-		dd.mu.RUnlock()
-
 		return nil, perr
 	}
 
@@ -197,7 +195,6 @@ func (m *Mock) ListMembers(_ context.Context, detectorID string, page driver.Pag
 	for _, id := range pageIDs {
 		members = append(members, memberToWire(detectorID, admin, dd.members[id]))
 	}
-	dd.mu.RUnlock()
 
 	return json.Marshal(withNextToken(map[string]any{"members": members}, next))
 }
@@ -238,23 +235,27 @@ func (m *Mock) InviteMembers(_ context.Context, detectorID string, body json.Raw
 
 	now := m.now()
 
-	dd.mu.Lock()
-	unproc := make([]map[string]any, 0)
+	var unproc []map[string]any
 
-	for _, id := range req.AccountIDs {
-		md, ok := dd.members[id]
-		if !ok {
-			unproc = append(unproc, unprocessed(id, msgNoMemberAccount))
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		unproc = make([]map[string]any, 0)
 
-			continue
+		for _, id := range req.AccountIDs {
+			md, ok := dd.members[id]
+			if !ok {
+				unproc = append(unproc, unprocessed(id, msgNoMemberAccount))
+
+				continue
+			}
+
+			md.relationshipStatus = relInvited
+			md.invitedAt = now
+			md.updatedAt = now
+			dd.members[id] = md
 		}
 
-		md.relationshipStatus = relInvited
-		md.invitedAt = now
-		md.updatedAt = now
-		dd.members[id] = md
-	}
-	dd.mu.Unlock()
+		return nil
+	})
 
 	return marshalUnprocessed(unproc)
 }
@@ -287,7 +288,6 @@ func (m *Mock) GetMemberDetectors(_ context.Context, detectorID string, body jso
 		return nil, uerr
 	}
 
-	dd.mu.RLock()
 	configs := make([]map[string]any, 0, len(req.AccountIDs))
 	unproc := make([]map[string]any, 0)
 
@@ -300,7 +300,6 @@ func (m *Mock) GetMemberDetectors(_ context.Context, detectorID string, body jso
 
 		configs = append(configs, map[string]any{"accountId": id})
 	}
-	dd.mu.RUnlock()
 
 	return json.Marshal(map[string]any{
 		"memberDataSourceConfigurations": configs,
@@ -358,15 +357,19 @@ func (m *Mock) mutateMembers(detectorID string, body json.RawMessage,
 
 	now := m.now()
 
-	dd.mu.Lock()
-	unproc := make([]map[string]any, 0)
+	var unproc []map[string]any
 
-	for _, id := range req.AccountIDs {
-		if ok, reason := fn(dd, id, now); !ok {
-			unproc = append(unproc, unprocessed(id, reason))
+	_ = m.editDetector(dd, func(dd *detectorData) error {
+		unproc = make([]map[string]any, 0)
+
+		for _, id := range req.AccountIDs {
+			if ok, reason := fn(dd, id, now); !ok {
+				unproc = append(unproc, unprocessed(id, reason))
+			}
 		}
-	}
-	dd.mu.Unlock()
+
+		return nil
+	})
 
 	return marshalUnprocessed(unproc)
 }

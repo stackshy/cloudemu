@@ -1,6 +1,10 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+)
 
 // AccountConfig describes a Cognitive Services account (the "Azure AI resource"
 // / AI Foundry / Azure OpenAI account) to create or update.
@@ -12,15 +16,19 @@ type AccountConfig struct {
 	SKUName       string // S0, F0, ...
 	CustomDomain  string
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing account
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
 // means "field absent from the request body", so leave it unchanged; a non-nil
 // pointer applies the value (an empty *Tags map still merges nothing).
 type AccountUpdate struct {
-	Tags         *map[string]string // nil = no change; non-nil = merge into existing tags
-	SKUName      *string            // nil = no change
-	CustomDomain *string            // nil = no change; recomputes the endpoint when set
+	Tags         *map[string]string      // nil = no change; non-nil = merge into existing tags
+	SKUName      *string                 // nil = no change
+	CustomDomain *string                 // nil = no change; recomputes the endpoint when set
+	Identity     *azureidentity.Identity // nil = no change; type None removes it
 }
 
 // Account is a Microsoft.CognitiveServices/accounts resource.
@@ -35,6 +43,7 @@ type Account struct {
 	CustomDomain      string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 

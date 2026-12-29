@@ -62,142 +62,33 @@ const ttlExpiryColumn = "_ttlExpiration"
 // is hidden the same way as ttlExpiryColumn.
 const rowVersionColumn = "_rowVersion"
 
-// defaultPageLimit is the page size a query or scan falls back to.
-const defaultPageLimit = 100
-
-// TableLimits is OCI's throughput and storage allocation for a table.
-type TableLimits struct {
-	MaxReadUnits    int
-	MaxWriteUnits   int
-	MaxStorageInGBs int
-	CapacityMode    string
-}
-
-// Column is one column of a table schema, as declared in the DDL.
-type Column struct {
-	Name         string
-	Type         string
-	IsNullable   bool
-	DefaultValue string
-	HasDefault   bool
-}
-
-// TTL is OCI's table-level row expiry in days, set by USING TTL in the DDL.
-// OCI reports a table's TTL in days, so the DDL's HOURS unit is refused
-// rather than rounded into a value the schema could not report back.
-type TTL struct {
-	Days int
-}
-
-// Schema is what the create-table DDL declares. ShardKey and PrimaryKey are
-// the full OCI key lists; the portable projection takes the shard column as
-// the partition key and the remaining primary key column as the sort key.
-type Schema struct {
-	Columns    []Column
-	PrimaryKey []string
-	ShardKey   []string
-	TTL        TTL
-}
-
-// IndexKey is one column an index is built on.
-type IndexKey struct {
-	ColumnName string
-}
-
-// Index is a secondary index on a table.
-type Index struct {
-	Name           string
-	Keys           []IndexKey
-	LifecycleState string
-}
-
-// Table is an OCI NoSQL table.
-type Table struct {
-	ID                string
-	Name              string
-	CompartmentID     string
-	DDLStatement      string
-	Schema            Schema
-	Limits            TableLimits
-	LifecycleState    string
-	TimeCreated       string
-	TimeUpdated       string
-	IsAutoReclaimable bool
-	FreeformTags      map[string]string
-}
-
-// TableSpec describes a table to create over the OCI surface. A non-empty
-// Name must match the table the DDL names.
-type TableSpec struct {
-	Name              string
-	CompartmentID     string
-	DDLStatement      string
-	Limits            TableLimits
-	IsAutoReclaimable bool
-	FreeformTags      map[string]string
-}
-
-// TableUpdate carries the mutable fields of UpdateTable. A nil field leaves
-// the stored value alone.
-type TableUpdate struct {
-	DDLStatement      string
-	Limits            *TableLimits
-	IsAutoReclaimable *bool
-	FreeformTags      map[string]string
-}
-
-// Row is a stored row plus the metadata OCI reports alongside its value.
-type Row struct {
-	Value            map[string]any
-	TimeOfExpiration string
-	Version          string
-}
-
-// WriteOptions are UpdateRow's per-write settings. Option is IF_ABSENT,
-// IF_PRESENT or empty. TTLDays, when set, replaces the table's TTL for the
-// row, zero meaning it never expires. ExactMatch refuses a column the table
-// does not declare instead of dropping it.
-type WriteOptions struct {
-	Option     string
-	TTLDays    *int
-	ExactMatch bool
-}
-
-// PutRowResult is the outcome of an OCI row write. A write refused by its
-// IF_ABSENT or IF_PRESENT option is not an error: Version is empty and the
-// row in the way, if any, is reported as Existing.
-type PutRowResult struct {
-	Version  string
-	Existing *Row
-}
-
 // tableData is a table and the rows it holds.
 type tableData struct {
 	ID                string
 	Name              string
 	DDLStatement      string
-	Schema            Schema
-	Limits            TableLimits
+	Schema            driver.OCISchema
+	Limits            driver.OCITableLimits
 	LifecycleState    string
 	TimeCreated       string
 	TimeUpdated       string
 	IsAutoReclaimable bool
 	Scope             scope.Scope
 	Tags              map[string]string
-	Indexes           []*Index
+	Indexes           []*driver.OCIIndex
 	// ttl is the portable attribute-based TTL, kept apart from the schema's
 	// table-level one so a portable caller and the DDL cannot overwrite
 	// each other. A row expires when either says so.
-	ttl   driver.TTLConfig
-	items *memstore.Store[map[string]any]
+	ttl driver.TTLConfig
+	// items has a view for the table and each index, for Query and Scan. The
+	// store locks itself, so clones of the table share it.
+	items *memstore.Store[map[string]any] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of OCI NoSQL Database.
 type Mock struct {
-	// mu guards the fields of stored tables and spans the reads and writes a
-	// single operation makes: each store locks its own map, but the table
-	// pointers it hands back are mutated in place, and the OCI entry points
-	// resolve a name or OCID before touching the rows behind it.
+	// mu spans the reads and writes a single operation makes: the entry points
+	// resolve a name or OCID before touching the table or the rows behind it.
 	mu sync.RWMutex
 
 	// tables is keyed by tableKey: OCI scopes a table name to its compartment,
@@ -208,13 +99,19 @@ type Mock struct {
 	names      *memstore.Store[string]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI NoSQL mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		tables: memstore.New[*tableData](),
-		names:  memstore.New[string](),
+		writes: writes,
+		tables: memstore.New[*tableData](counted),
+		names:  memstore.New[string](counted),
 		opts:   opts,
 	}
 }
@@ -225,12 +122,12 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(name string, value float64, table string) {
+func (m *Mock) emitMetric(ctx context.Context, name string, value float64, table string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: metricNamespace, MetricName: name, Value: value, Unit: "Count",
 		Dimensions: map[string]string{"tableName": table}, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -316,6 +213,22 @@ func (m *Mock) resolve(compartmentID, nameOrID string) (*tableData, error) {
 	return m.lookup(compartmentID, nameOrID)
 }
 
+// resolveIn is resolve for a caller that names a compartment. An OCID resolves
+// across the tenancy, and OCI answers a table of another compartment as one
+// that is not there. Callers hold m.mu.
+func (m *Mock) resolveIn(compartmentID, nameOrID string) (*tableData, error) {
+	t, err := m.resolve(compartmentID, nameOrID)
+	if err != nil {
+		return nil, err
+	}
+
+	if compartmentID != "" && t.Scope.Compartment != compartmentID {
+		return nil, cerrors.Newf(cerrors.NotFound, "table %q not found", nameOrID)
+	}
+
+	return t, nil
+}
+
 // itemKey is a row's identity: its primary key values in declaration order.
 func itemKey(t *tableData, item map[string]any) string {
 	return encodeKey(t.Schema.PrimaryKey, item)
@@ -337,11 +250,11 @@ func encodeKey(columns []string, item map[string]any) string {
 
 // partitionKeyOf returns the leading primary key column, which the portable
 // shape calls the partition key.
-func partitionKeyOf(s *Schema) string { return s.PrimaryKey[0] }
+func partitionKeyOf(s *driver.OCISchema) string { return s.PrimaryKey[0] }
 
 // sortKeyOf returns the primary key column following the partition key, or
 // the empty string for a single-column primary key.
-func sortKeyOf(s *Schema) string {
+func sortKeyOf(s *driver.OCISchema) string {
 	if len(s.PrimaryKey) < 2 { //nolint:mnd // a sort key is the second primary key column
 		return ""
 	}
@@ -367,7 +280,7 @@ func toTableConfig(t *tableData) driver.TableConfig {
 // toGSIConfig projects an index onto the portable shape. An index on more
 // than two columns keeps its full key list on the OCI side; the portable
 // projection has room for a partition and a sort key only.
-func toGSIConfig(idx *Index) driver.GSIConfig {
+func toGSIConfig(idx *driver.OCIIndex) driver.GSIConfig {
 	cfg := driver.GSIConfig{Name: idx.Name}
 
 	if len(idx.Keys) > 0 {
@@ -382,13 +295,13 @@ func toGSIConfig(idx *Index) driver.GSIConfig {
 }
 
 // toTable projects a table onto the OCI shape.
-func toTable(t *tableData) Table {
-	return Table{
+func toTable(t *tableData) driver.OCITable {
+	return driver.OCITable{
 		ID:                t.ID,
 		Name:              t.Name,
 		CompartmentID:     t.Scope.Compartment,
 		DDLStatement:      t.DDLStatement,
-		Schema:            cloneSchema(&t.Schema),
+		Schema:            t.Schema.Clone(),
 		Limits:            t.Limits,
 		LifecycleState:    t.LifecycleState,
 		TimeCreated:       t.TimeCreated,
@@ -396,15 +309,6 @@ func toTable(t *tableData) Table {
 		IsAutoReclaimable: t.IsAutoReclaimable,
 		FreeformTags:      maps.Clone(t.Tags),
 	}
-}
-
-func cloneSchema(s *Schema) Schema {
-	out := *s
-	out.Columns = append([]Column(nil), s.Columns...)
-	out.PrimaryKey = append([]string(nil), s.PrimaryKey...)
-	out.ShardKey = append([]string(nil), s.ShardKey...)
-
-	return out
 }
 
 // visible copies an item without the internal expiry column, which is
@@ -458,23 +362,6 @@ func toUnix(v any) (int64, bool) {
 	return 0, false
 }
 
-// liveItems returns the table's unexpired rows, stripped of bookkeeping.
-// Callers must hold m.mu.
-func (m *Mock) liveItems(t *tableData) []map[string]any {
-	all := t.items.All()
-	out := make([]map[string]any, 0, len(all))
-
-	for _, item := range all {
-		if m.expired(t, item) {
-			continue
-		}
-
-		out = append(out, visible(item))
-	}
-
-	return out
-}
-
 // CreateTable creates a table from the portable config. OCI is DDL-driven, so
 // the equivalent statement is synthesized and reported by GetTable; every
 // column takes OCI's STRING type, which is all the portable shape declares.
@@ -500,23 +387,26 @@ func (m *Mock) CreateTable(_ context.Context, cfg driver.TableConfig) error {
 	}
 
 	for i := range cfg.GSIs {
-		if _, err := m.addIndex(t, indexFromGSI(&cfg.GSIs[i])); err != nil {
+		if _, err := addIndex(t, indexFromGSI(&cfg.GSIs[i])); err != nil {
 			return err
 		}
 	}
+
+	m.storeTable(t)
 
 	return nil
 }
 
 // defaultLimits is what a table created through the portable API gets: OCI
 // requires limits, and on-demand is the mode that names no numbers.
-func defaultLimits() TableLimits {
-	return TableLimits{CapacityMode: CapacityOnDemand}
+func defaultLimits() driver.OCITableLimits {
+	return driver.OCITableLimits{CapacityMode: CapacityOnDemand}
 }
 
-// newTable records a new table in a compartment. Callers must hold m.mu.
+// newTable builds a new table for a compartment, which the caller finishes and
+// hands to storeTable. Callers must hold m.mu.
 func (m *Mock) newTable(
-	compartmentID, name, ddl string, schema *Schema, limits TableLimits,
+	compartmentID, name, ddl string, schema *driver.OCISchema, limits driver.OCITableLimits,
 ) (*tableData, error) {
 	key := tableKey(compartmentID, name)
 	if m.tables.Has(key) {
@@ -534,13 +424,37 @@ func (m *Mock) newTable(
 		TimeCreated:    now,
 		TimeUpdated:    now,
 		Scope:          scope.Scope{Compartment: compartmentID},
-		items:          memstore.New[map[string]any](),
 	}
-
-	m.tables.Set(key, t)
-	m.names.Set(t.ID, key)
+	t.items = newItems(t, memstore.WithCounter(m.writes))
 
 	return t, nil
+}
+
+// storeTable records a table under its compartment, name and OCID. Callers
+// must hold m.mu.
+func (m *Mock) storeTable(t *tableData) {
+	key := tableKey(t.Scope.Compartment, t.Name)
+	m.tables.Set(key, t)
+	m.names.Set(t.ID, key)
+}
+
+// changeTable edits the stored table t came from, stamps it as updated and
+// returns it. A failed fn changes nothing. Callers must hold m.mu.
+func (m *Mock) changeTable(t *tableData, fn func(*tableData) error) (*tableData, error) {
+	out := t
+
+	_, err := m.tables.Mutate(tableKey(t.Scope.Compartment, t.Name), func(p **tableData) error {
+		if err := fn(*p); err != nil {
+			return err
+		}
+
+		(*p).TimeUpdated = m.now()
+		out = *p
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteTable deletes a table and the rows in it.

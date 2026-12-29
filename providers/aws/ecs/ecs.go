@@ -4,6 +4,7 @@
 package ecs
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,7 @@ type Mock struct {
 	tasks             *memstore.Store[*driver.Task]           // keyed by task ARN
 	services          *memstore.Store[*driver.Service]        // keyed by "cluster/name"
 	instances         *memstore.Store[*driver.ContainerInstance]
-	tags              *memstore.Store[[]driver.Tag]             // keyed by resource ARN
+	tags              *memstore.Store[tagList]                  // keyed by resource ARN
 	settings          *memstore.Store[*driver.AccountSetting]   // keyed by setting name
 	attributes        *memstore.Store[*driver.Attribute]        // keyed by targetId + "\x00" + name
 	capacityProviders *memstore.Store[*driver.CapacityProvider] // keyed by name; excludes the predefined FARGATE/FARGATE_SPOT
@@ -122,7 +123,7 @@ type Mock struct {
 // Mock satisfies this; it is wired by the provider factory.
 type ManagedInstanceLauncher interface {
 	// LaunchManaged provisions a managed instance and returns its EC2 instance id.
-	LaunchManaged(instanceType, principal string, tags map[string]string) (string, error)
+	LaunchManaged(ctx context.Context, instanceType, principal string, tags map[string]string) (string, error)
 }
 
 // SetManagedInstanceLauncher wires the EC2-backed launcher used when a container
@@ -140,7 +141,7 @@ func New(opts *config.Options) *Mock {
 		tasks:             memstore.New[*driver.Task](),
 		services:          memstore.New[*driver.Service](),
 		instances:         memstore.New[*driver.ContainerInstance](),
-		tags:              memstore.New[[]driver.Tag](),
+		tags:              memstore.New[tagList](),
 		settings:          memstore.New[*driver.AccountSetting](),
 		attributes:        memstore.New[*driver.Attribute](),
 		capacityProviders: memstore.New[*driver.CapacityProvider](),
@@ -178,17 +179,13 @@ func (m *Mock) nextEphemeralPort() int {
 	return ephemeralPortBase + int(n%ephemeralPortSpan)
 }
 
-// arn builds an ECS ARN in the emulator's configured default region. It backs
-// the ctx-less internal paths (seed helpers, container-instance registration);
-// request-scoped create paths use arnIn with the caller's region instead.
+// arn builds an ECS ARN in the provider's region.
 func (m *Mock) arn(resource string) string {
 	return m.arnIn(m.opts.Region, resource)
 }
 
-// arnIn builds an ECS ARN stamped with region. Create paths pass the caller's
-// request region (regionctx.RegionOr(ctx, m.opts.Region)) so a resource's ARN
-// reflects the region the client used; a child ARN derives region from its
-// parent's stored ARN so the two always match.
+// arnIn builds an ECS ARN stamped with region. A child ARN takes the region of
+// its parent's stored ARN, so the two always match.
 func (m *Mock) arnIn(region, resource string) string {
 	return idgen.AWSARN("ecs", region, m.opts.AccountID, resource)
 }

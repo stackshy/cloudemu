@@ -8,6 +8,7 @@ import (
 
 	"github.com/fxamacker/cbor/v2"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -31,7 +32,7 @@ type describeAnomalyDetectorsOutput struct {
 func (h *Handler) putAnomalyDetector(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in anomalyDetectorInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -46,7 +47,7 @@ func (h *Handler) putAnomalyDetector(w http.ResponseWriter, r *http.Request, bod
 func (h *Handler) deleteAnomalyDetector(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in anomalyDetectorInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 
@@ -61,7 +62,7 @@ func (h *Handler) deleteAnomalyDetector(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) describeAnomalyDetectors(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in describeAnomalyDetectorsInput
 	if err := cbor.Unmarshal(body, &in); err != nil {
-		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverErr(w, cerrors.NewReason(cerrors.InvalidArgument, errSerialization, err.Error()))
 		return
 	}
 

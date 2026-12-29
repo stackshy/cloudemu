@@ -7,6 +7,8 @@ import (
 
 	sp "google.golang.org/api/spanner/v1"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -50,7 +52,7 @@ func parseTime(w http.ResponseWriter, field, value string) (time.Time, bool) {
 
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid "+field+": "+value)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid "+field+": "+value))
 		return time.Time{}, false
 	}
 
@@ -154,7 +156,7 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, instance s
 		}
 	}
 
-	page, next, ok := paginate(w, r, backups)
+	page, next, ok := paginate(w, r, backups, func(b *sp.Backup) string { return b.Name })
 	if !ok {
 		return
 	}
@@ -190,7 +192,7 @@ func (h *Handler) patchBackup(w http.ResponseWriter, r *http.Request, name strin
 
 	mask := normalizeMask(r.URL.Query().Get("updateMask"))
 	if len(mask) != 1 || mask[0] != "expiretime" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "updateMask must be expire_time")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "updateMask must be expire_time"))
 		return
 	}
 
@@ -214,7 +216,7 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	h.iam.Delete(name)
+	gcpiam.DeletePolicies(r.Context(), h.iam, name)
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

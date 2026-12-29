@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -136,14 +137,14 @@ func (h *Handler) serveTasks(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, rt route) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return
 	}
 
 	var req createTaskRequest
 	if len(body) > 0 {
 		if uerr := json.Unmarshal(normalizeEnumNumbers(body), &req); uerr != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+uerr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+uerr.Error()))
 			return
 		}
 	}
@@ -158,7 +159,7 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, rt route) {
 	if req.Task.ScheduleTime != "" {
 		ts, perr := time.Parse(time.RFC3339Nano, req.Task.ScheduleTime)
 		if perr != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid scheduleTime: "+perr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid scheduleTime: "+perr.Error()))
 			return
 		}
 
@@ -191,11 +192,11 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(tasks,
-		func(a, b ctdriver.Task) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(tasks,
+		func(v ctdriver.Task) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -222,7 +223,7 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request, rt route) {
 	var req runTaskRequest
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes)).Decode(&req); err != nil && err != io.EOF {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 			return
 		}
 	}

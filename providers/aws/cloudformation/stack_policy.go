@@ -23,7 +23,7 @@ const (
 func (m *Mock) SetStackPolicy(ctx context.Context, in *cfn.SetStackPolicyInput) error {
 	m.settle(ctx)
 
-	sd, err := m.activeStack(in.StackName)
+	sd, err := m.activeRef(in.StackName)
 	if err != nil {
 		return err
 	}
@@ -50,9 +50,6 @@ func (m *Mock) GetStackPolicy(ctx context.Context, name string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	return sd.stackPolicy, nil
 }
@@ -105,9 +102,7 @@ func (m *Mock) fetchPolicy(ctx context.Context, policyURL string) (string, error
 func updatePolicy(sd *stackData, during string) (*cfn.StackPolicy, error) {
 	body := during
 	if body == "" {
-		sd.mu.RLock()
 		body = sd.stackPolicy
-		sd.mu.RUnlock()
 	}
 
 	if body == "" {
@@ -117,16 +112,15 @@ func updatePolicy(sd *stackData, during string) (*cfn.StackPolicy, error) {
 	return cfn.ParseStackPolicy(body)
 }
 
-func (sd *stackData) setStackPolicy(body string) {
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
-
-	sd.stackPolicy = body
+func (sd *stackRef) setStackPolicy(body string) {
+	sd.edit(func(cur *stackData) {
+		cur.stackPolicy = body
+	})
 }
 
 // policyDenies fails a resource whose update the stack policy does not
 // allow. The resource is left as it is.
-func (m *Mock) policyDenies(sd *stackData, policy *cfn.StackPolicy, action, id string, live *liveResource) *applyFailure {
+func (m *Mock) policyDenies(sd *stackRef, policy *cfn.StackPolicy, action, id string, live *liveResource) *applyFailure {
 	if policy == nil {
 		return nil
 	}
@@ -143,14 +137,12 @@ func (m *Mock) policyDenies(sd *stackData, policy *cfn.StackPolicy, action, id s
 
 // checkDrops checks the resources an update drops from the template against
 // the stack policy's Update:Delete, before the cleanup deletes any of them.
-func (m *Mock) checkDrops(sd *stackData, t *cfn.Template, o *convergeOpts) []applyFailure {
+func (m *Mock) checkDrops(sd *stackRef, t *cfn.Template, o *convergeOpts) []applyFailure {
 	if o.policy == nil || o.rollback {
 		return nil
 	}
 
-	sd.mu.RLock()
-	order := append([]string(nil), sd.provisionOrder...)
-	sd.mu.RUnlock()
+	order := append([]string(nil), sd.read().provisionOrder...)
 
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
@@ -158,7 +150,7 @@ func (m *Mock) checkDrops(sd *stackData, t *cfn.Template, o *convergeOpts) []app
 			continue
 		}
 
-		live, ok := sd.live(id)
+		live, ok := sd.read().live(id)
 		if !ok {
 			continue
 		}

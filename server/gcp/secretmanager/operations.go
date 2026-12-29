@@ -76,34 +76,6 @@ func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPa
 	return patch
 }
 
-// patchableFields are the secret fields secrets.patch may change. replication
-// is immutable once a secret exists.
-var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
-	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
-	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
-	"versionDestroyTtl": true, "version_destroy_ttl": true,
-	"customerManagedEncryption": true, "customer_managed_encryption": true,
-}
-
-// checkUpdateMask validates a secrets.patch update mask: it is required and may
-// only name mutable fields. It returns the INVALID_ARGUMENT message, or "".
-func checkUpdateMask(mask string) string {
-	if strings.TrimSpace(mask) == "" {
-		return "update mask is required"
-	}
-
-	for _, f := range strings.Split(mask, ",") {
-		// A nested path such as rotation.next_rotation_time is mutable when its
-		// top-level field is.
-		f = strings.TrimSpace(f)
-		if top, _, _ := strings.Cut(f, "."); !patchableFields[top] {
-			return "invalid update mask: field \"" + f + "\" cannot be updated"
-		}
-	}
-
-	return ""
-}
-
 const (
 	defaultPageSize = 100
 	maxPageSize     = 25000
@@ -139,6 +111,18 @@ func versionLess(a, b string) bool {
 	}
 
 	return a < b
+}
+
+// newerVersion orders the positions of a version list, newest first.
+func newerVersion(a, b []string) int {
+	switch {
+	case versionLess(b[0], a[0]):
+		return -1
+	case versionLess(a[0], b[0]):
+		return 1
+	default:
+		return 0
+	}
 }
 
 func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -185,25 +169,11 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// validReplication enforces the create-time replication rules, writing the
-// INVALID_ARGUMENT reply and returning false when they are broken.
+// validReplication refuses a create without a replication. The portable driver
+// allows it, so the provider can't.
 func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
 	if rep == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "replication is required")
-		return false
-	}
-
-	// The replication field is a required oneof: a Replication object present but
-	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
-	// real Secret Manager (rather than silently defaulting to automatic).
-	if rep.Automatic == nil && rep.UserManaged == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"replication must specify automatic or userManaged")
-		return false
-	}
-
-	if rep.UserManaged != nil && len(rep.UserManaged.Replicas) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "userManaged replication requires at least one replica")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "replication is required"))
 		return false
 	}
 
@@ -265,7 +235,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 
 	match, err := compileFilter(filter)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid filter: "+filter)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
 		return
 	}
 
@@ -277,11 +247,10 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 		}
 	}
 
-	// Newest first, as the list method documents; the name breaks ties so offset
-	// page tokens stay stable over the unordered store.
-	page, err := pagination.PaginateSorted(all, newerSecret, pageToken(r), pageSize(r))
+	// Newest first, as the list method documents; the name breaks ties.
+	page, err := pagination.KeyedPage(all, secretPosition, pagination.Ascending, pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -344,16 +313,16 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route
 
 	versions, err = filterVersions(rt.project, rt.secret, versions, rep, filter)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid filter: "+filter)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
 		return
 	}
 
 	// Real GCP lists versions newest-first (descending version number).
-	page, err := pagination.PaginateSorted(versions,
-		func(a, b secretsdriver.SecretVersion) bool { return versionLess(b.VersionID, a.VersionID) },
+	page, err := pagination.KeyedPage(versions,
+		func(v secretsdriver.SecretVersion) []string { return []string{v.VersionID} }, newerVersion,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -383,8 +352,8 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	// The update mask names the fields to change. GCP masks name JSON fields in
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
-	if msg := checkUpdateMask(mask); msg != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", msg)
+	if err := h.gcp.CheckSecretMask(r.Context(), mask); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -399,31 +368,9 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route)
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// writePreconditionErr writes the 400 FAILED_PRECONDITION response Secret
-// Manager gives a stale etag (https://cloud.google.com/secret-manager/docs/etags)
-// and reports whether err was one.
-// The caller maps any other error itself.
-func writePreconditionErr(w http.ResponseWriter, err error) bool {
-	var preErr *secretsdriver.GCPSecretPreconditionError
-	if !errors.As(err, &preErr) {
-		return false
-	}
-
-	gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", preErr.Error())
-
-	return true
-}
-
-// writeSecretErr maps the Secret Manager errors the shared gcprest mapping
-// does not: a stale etag and FAILED_PRECONDITION are both HTTP 400 here.
+// writeSecretErr maps a canonical error to a GCP error response.
 func writeSecretErr(w http.ResponseWriter, err error) {
-	switch {
-	case writePreconditionErr(w, err):
-	case cerrors.IsFailedPrecondition(err):
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-	default:
-		gcprest.WriteCErr(w, err)
-	}
+	gcprest.WriteCErr(w, err)
 }
 
 // mutateVersion applies an enable/disable/destroy lifecycle verb to a version.
@@ -440,7 +387,7 @@ func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt *rout
 	var req lifecycleVerbRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes)).Decode(&req); err != nil &&
 		!errors.Is(err, io.EOF) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return
 	}
 

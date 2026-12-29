@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -220,7 +221,7 @@ func parseImageBlockDeviceMappings(r *http.Request) []computedriver.ImageBlockDe
 // is InvalidSnapshot.NotFound (RegisterImage never reports InvalidAMIID).
 func writeRegisterImageErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAMIName.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidAMIName.Duplicate", cerrors.Message(err)))
 		return
 	}
 
@@ -309,23 +310,23 @@ func imageMatchesFilter(img *computedriver.ImageInfo, f awsquery.Filter) bool {
 
 	switch f.Name {
 	case filterImageID:
-		return containsString(f.Values, img.ID)
+		return ec2filter.Match(f.Values, img.ID)
 	case filterName:
-		return containsString(f.Values, img.Name)
+		return ec2filter.Match(f.Values, img.Name)
 	case filterState:
-		return containsString(f.Values, nonEmpty(img.State, stateAvailable))
+		return ec2filter.Match(f.Values, nonEmpty(img.State, stateAvailable))
 	case filterOwnerID:
-		return containsString(f.Values, img.OwnerID)
+		return ec2filter.Match(f.Values, img.OwnerID)
 	case filterArchitecture:
-		return containsString(f.Values, nonEmpty(img.Architecture, "x86_64"))
+		return ec2filter.Match(f.Values, nonEmpty(img.Architecture, "x86_64"))
 	case filterRootDeviceType:
-		return containsString(f.Values, img.RootDeviceType)
+		return ec2filter.Match(f.Values, img.RootDeviceType)
 	case filterVirtualizationType:
-		return containsString(f.Values, img.VirtualizationType)
+		return ec2filter.Match(f.Values, img.VirtualizationType)
 	case filterHypervisor:
-		return containsString(f.Values, img.Hypervisor)
+		return ec2filter.Match(f.Values, img.Hypervisor)
 	case filterImageType:
-		return containsString(f.Values, img.ImageType)
+		return ec2filter.Match(f.Values, img.ImageType)
 	default:
 		return false
 	}

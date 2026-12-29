@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -85,20 +84,26 @@ type Mock struct {
 	// ids don't accumulate. Guarded by turnLocksMu.
 	turnLocks   map[string]*turnLock
 	turnLocksMu sync.Mutex
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Bedrock Agent runtime mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
+		writes:        writes,
 		opts:          opts,
-		sessions:      memstore.New[*driver.Session](),
-		sessionTags:   memstore.New[map[string]string](),
-		invocations:   memstore.New[*driver.Invocation](),
-		steps:         memstore.New[*driver.InvocationStep](),
-		conversations: memstore.New[*conversation](),
-		memories:      memstore.New[*driver.MemorySummary](),
-		executions:    memstore.New[*execution](),
-		docTokens:     memstore.New[*docToken](),
+		sessions:      memstore.New[*driver.Session](counted),
+		sessionTags:   memstore.New[map[string]string](counted),
+		invocations:   memstore.New[*driver.Invocation](counted),
+		steps:         memstore.New[*driver.InvocationStep](counted),
+		conversations: memstore.New[*conversation](counted),
+		memories:      memstore.New[*driver.MemorySummary](counted),
+		executions:    memstore.New[*execution](counted),
+		docTokens:     memstore.New[*docToken](counted),
 		execSettle:    settle.NewSet(),
 	}
 }
@@ -143,11 +148,6 @@ func newUUID() (string, error) {
 // sortedKeys returns m's keys in order.
 func sortedKeys[V any](m map[string]V) []string {
 	return slices.Sorted(maps.Keys(m))
-}
-
-// sortByTimeDesc orders items newest first by an RFC 3339 key.
-func sortByTimeDesc[T any](items []T, key func(T) string) {
-	slices.SortStableFunc(items, func(a, b T) int { return strings.Compare(key(b), key(a)) })
 }
 
 // copyRaw returns a copy of b that shares no memory with it.
