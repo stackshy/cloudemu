@@ -186,23 +186,23 @@ func TestBlockPublicAccess(t *testing.T) {
 func TestReleaseLabels(t *testing.T) {
 	m, _ := newMock(t, false)
 
-	all := must(m.ListReleaseLabels(t.Context(), driver.ReleaseLabelFilter{}))
+	all := labels(t, m, driver.ReleaseLabelFilter{})
 	if len(all) < 150 || !strings.HasPrefix(all[0], "emr-7.") || !slices.Contains(all, "emr-6.15.0") {
 		t.Fatalf("%d labels, first %s", len(all), all[0])
 	}
 
-	for _, l := range must(m.ListReleaseLabels(t.Context(), driver.ReleaseLabelFilter{Prefix: "emr-5"})) {
+	for _, l := range labels(t, m, driver.ReleaseLabelFilter{Prefix: "emr-5"}) {
 		if !strings.HasPrefix(l, "emr-5.") {
 			t.Errorf("prefix filter returned %s", l)
 		}
 	}
 
-	if got := must(m.ListReleaseLabels(t.Context(), driver.ReleaseLabelFilter{Application: "spark@3.4.1"})); !slices.Contains(got, "emr-6.15.0") ||
+	if got := labels(t, m, driver.ReleaseLabelFilter{Application: "spark@3.4.1"}); !slices.Contains(got, "emr-6.15.0") ||
 		slices.Contains(got, "emr-6.10.0") {
 		t.Errorf("spark@3.4.1: %v", got)
 	}
 
-	if got := must(m.ListReleaseLabels(t.Context(), driver.ReleaseLabelFilter{Application: "Trino", Prefix: "emr-5"})); len(got) != 0 {
+	if got := labels(t, m, driver.ReleaseLabelFilter{Application: "Trino", Prefix: "emr-5"}); len(got) != 0 {
 		t.Errorf("Trino on 5.x: %v", got)
 	}
 }
@@ -213,10 +213,9 @@ func TestSupportedInstanceTypes(t *testing.T) {
 	find := func(m *emr.Mock, release, name string) *driver.SupportedInstanceType {
 		t.Helper()
 
-		types, err := m.ListSupportedInstanceTypes(t.Context(), release)
-		if err != nil {
-			t.Fatal(err)
-		}
+		types := everyPage(t, func(marker string) ([]driver.SupportedInstanceType, string, error) {
+			return m.ListSupportedInstanceTypes(t.Context(), release, marker)
+		})
 
 		for i := range types {
 			if types[i].Type == name {
@@ -250,7 +249,7 @@ func TestSupportedInstanceTypes(t *testing.T) {
 	}
 
 	for _, bad := range []string{"", "emr-9.9.9", "nope"} {
-		if _, err := m.ListSupportedInstanceTypes(t.Context(), bad); err == nil {
+		if _, _, err := m.ListSupportedInstanceTypes(t.Context(), bad, ""); err == nil {
 			t.Errorf("release %q accepted", bad)
 		}
 	}
@@ -321,7 +320,7 @@ func TestStudioLifecycle(t *testing.T) {
 		t.Errorf("mapping: %+v, %v", sm, err)
 	}
 
-	if l, err := m.ListStudioSessionMappings(t.Context(), s.ID, "GROUP"); err != nil || len(l) != 0 {
+	if l, _, err := m.ListStudioSessionMappings(t.Context(), driver.StudioSessionMappingFilter{StudioID: s.ID, IdentityType: "GROUP"}); err != nil || len(l) != 0 {
 		t.Errorf("GROUP mappings: %v, %v", l, err)
 	}
 
@@ -330,7 +329,7 @@ func TestStudioLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if l, _ := m.ListStudioSessionMappings(t.Context(), "", ""); len(l) != 0 || len(must(m.ListStudios(t.Context()))) != 0 {
+	if l, _, _ := m.ListStudioSessionMappings(t.Context(), driver.StudioSessionMappingFilter{}); len(l) != 0 || len(firstPage(m.ListStudios(t.Context(), ""))) != 0 {
 		t.Errorf("left behind: %v", l)
 	}
 
@@ -387,14 +386,14 @@ func TestNotebookExecutions(t *testing.T) {
 
 	clock.Advance(2 * time.Second)
 
-	if got := must(dst.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{Status: "STOPPED"})); len(got) != 1 ||
+	if got := firstPage(dst.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{Status: "STOPPED"})); len(got) != 1 ||
 		got[0].ID != second.ID || got[0].End == nil {
 		t.Errorf("stopped: %+v", got)
 	}
 
 	clock.Advance(31 * 24 * time.Hour)
 
-	if got := must(m.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{})); len(got) != 0 {
+	if got := firstPage(m.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{})); len(got) != 0 {
 		t.Errorf("default window returned %d old executions", len(got))
 	}
 
@@ -443,7 +442,7 @@ func TestAccountStateSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if l, _ := dst.ListStudioSessionMappings(t.Context(), s.ID, ""); len(l) != 1 || len(must(dst.ListStudios(t.Context()))) != 1 {
+	if l, _, _ := dst.ListStudioSessionMappings(t.Context(), driver.StudioSessionMappingFilter{StudioID: s.ID}); len(l) != 1 || len(firstPage(dst.ListStudios(t.Context(), ""))) != 1 {
 		t.Errorf("mappings: %v", l)
 	}
 

@@ -159,12 +159,7 @@ func (h *Handler) modifyInstanceFleet(w http.ResponseWriter, r *http.Request) {
 // listInstanceFleets handles ListInstanceFleets.
 func (h *Handler) listInstanceFleets(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstanceFleetsInput) (any, error) {
-		fleets, err := h.store.ListInstanceFleets(ctx, deref(in.ClusterID))
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(fleets, in.Marker, listOrder, func(f *instanceFleet) string { return f.ID })
+		items, marker, err := h.store.ListInstanceFleets(ctx, deref(in.ClusterID), deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

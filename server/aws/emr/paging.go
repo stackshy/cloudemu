@@ -1,92 +1,68 @@
 package emr
 
 import (
-	"encoding/base64"
-	"strings"
+	"context"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
-const (
-	// pageSize is how many entries EMR's list operations return per page.
-	pageSize = 50
-	// instancesPageSize is the documented maximum of ListInstances.
-	instancesPageSize = 2000
-)
-
-// order says how a list's keys run, which decides what a marker means once its
-// entry has left the list.
-type order int
-
-const (
-	// listOrder is any stable order. The marker's entry must still be there.
-	listOrder order = iota
-	// newestFirst is descending key order. A list filtered by state can lose the
-	// marker's entry between two calls; the page then starts at the next older one.
-	newestFirst
-)
-
-// markerPrefix tells the markers issued here from other base64 text.
-const markerPrefix = "after:"
+// The lists below have a form with pages in driver.ListPager. A driver without
+// it answers with everything on one page.
 
 type markerInput struct {
 	Marker *string `json:"Marker"`
 }
 
-// page returns the entries after marker and the marker of the page that
-// follows, "" on the last one. A marker names the last entry returned, so
-// entries added in the meantime are neither repeated nor skipped.
-func page[T any](items []T, marker *string, ord order, key func(T) string) (out []T, next string, err error) {
-	return pageOf(items, marker, pageSize, ord, key)
+func (h *Handler) clustersPage(ctx context.Context, f clusterFilter, marker string) ([]*cluster, string, error) {
+	if p, ok := h.store.(driver.ListPager); ok {
+		return p.ListClustersPage(ctx, f, marker)
+	}
+
+	all, err := h.store.ListClusters(ctx, f)
+
+	return all, "", err
 }
 
-func pageOf[T any](items []T, marker *string, size int, ord order, key func(T) string) (out []T, next string, err error) {
-	start := 0
-
-	if m := deref(marker); m != "" {
-		start, err = afterMarker(items, m, ord, key)
-		if err != nil {
-			return nil, "", err
-		}
+func (h *Handler) stepsPage(ctx context.Context, clusterID string, f stepFilter, marker string) ([]*step, string, error) {
+	if p, ok := h.store.(driver.ListPager); ok {
+		return p.ListStepsPage(ctx, clusterID, f, marker)
 	}
 
-	items = items[start:]
-	if len(items) <= size {
-		return items, "", nil
-	}
+	all, err := h.store.ListSteps(ctx, clusterID, f)
 
-	items = items[:size]
-
-	return items, base64.RawURLEncoding.EncodeToString([]byte(markerPrefix + key(items[size-1]))), nil
+	return all, "", err
 }
 
-func afterMarker[T any](items []T, marker string, ord order, key func(T) string) (int, error) {
-	invalid := cerrors.Newf(cerrors.InvalidArgument, "Marker '%s' is not valid.", marker)
-
-	raw, err := base64.RawURLEncoding.DecodeString(marker)
-	if err != nil {
-		return 0, invalid
+func (h *Handler) instanceGroupsPage(ctx context.Context, clusterID, marker string) ([]*instanceGroup, string, error) {
+	if p, ok := h.store.(driver.ListPager); ok {
+		return p.ListInstanceGroupsPage(ctx, clusterID, marker)
 	}
 
-	last, ok := strings.CutPrefix(string(raw), markerPrefix)
-	if !ok {
-		return 0, invalid
+	all, err := h.store.ListInstanceGroups(ctx, clusterID)
+
+	return all, "", err
+}
+
+func (h *Handler) instancesPage(
+	ctx context.Context, clusterID string, f instanceFilter, marker string,
+) ([]*instance, string, error) {
+	if p, ok := h.store.(driver.ListPager); ok {
+		return p.ListInstancesPage(ctx, clusterID, f, marker)
 	}
 
-	for i, item := range items {
-		k := key(item)
-		if k == last {
-			return i + 1, nil
-		}
+	all, err := h.store.ListInstances(ctx, clusterID, f)
 
-		if ord == newestFirst && k < last {
-			return i, nil
-		}
+	return all, "", err
+}
+
+func (h *Handler) securityConfigurationsPage(
+	ctx context.Context, marker string,
+) ([]securityConfigurationSummaryWire, string, error) {
+	if p, ok := h.store.(driver.ListPager); ok {
+		return p.ListSecurityConfigurationsPage(ctx, marker)
 	}
 
-	if ord == newestFirst {
-		return len(items), nil
-	}
+	all, err := h.store.ListSecurityConfigurations(ctx)
 
-	return 0, invalid
+	return all, "", err
 }

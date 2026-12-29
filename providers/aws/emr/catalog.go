@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -82,9 +83,18 @@ func parseInstanceTypes() *instanceTypeCatalog {
 	return out
 }
 
-// ListReleaseLabels returns the EMR release labels newest-first, filtered by
+// ListReleaseLabels returns a page of the EMR release labels newest-first, filtered by
 // label prefix and by application ("spark" or "spark@3.5.0").
-func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) ([]string, error) {
+func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) ([]string, string, error) {
+	size := maxReleaseLabels
+
+	if f.MaxResults != nil {
+		size = int(*f.MaxResults)
+		if size < 1 || size > maxReleaseLabels {
+			return nil, "", validationErrorf("MaxResults must be between 1 and %d.", maxReleaseLabels)
+		}
+	}
+
 	app, version, _ := strings.Cut(f.Application, "@")
 
 	out := []string{}
@@ -95,7 +105,19 @@ func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) (
 		}
 	}
 
-	return out, nil
+	return listPage(out, releasePosition, pagination.Descending, f.NextToken, size)
+}
+
+// releasePosition orders release labels by version.
+func releasePosition(label string) []string {
+	r, _ := parseRelease(label)
+
+	pos := make([]string, len(r))
+	for i, n := range r {
+		pos[i] = pagination.IntPosition(int64(n))
+	}
+
+	return pos
 }
 
 // hasApplication matches the name in any case. A version matches exactly or
@@ -112,15 +134,17 @@ func hasApplication(apps map[string]string, name, version string) bool {
 	return false
 }
 
-// ListSupportedInstanceTypes returns the instance types a release supports in
-// the mock's Region.
-func (s *Mock) ListSupportedInstanceTypes(_ context.Context, releaseLabel string) ([]driver.SupportedInstanceType, error) {
+// ListSupportedInstanceTypes returns a page of the instance types a release
+// supports in the mock's Region, in the order of the catalog.
+func (s *Mock) ListSupportedInstanceTypes(
+	_ context.Context, releaseLabel, marker string,
+) ([]driver.SupportedInstanceType, string, error) {
 	if releaseLabel == "" {
-		return nil, nullMember("releaseLabel")
+		return nil, "", nullMember("releaseLabel")
 	}
 
 	if !knownRelease(releaseLabel) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "The supplied release label is invalid: %s.", releaseLabel)
+		return nil, "", cerrors.Newf(cerrors.InvalidArgument, "The supplied release label is invalid: %s.", releaseLabel)
 	}
 
 	catalog := loadInstanceTypes()
@@ -143,15 +167,26 @@ func (s *Mock) ListSupportedInstanceTypes(_ context.Context, releaseLabel string
 		}
 	}
 
-	out := make([]driver.SupportedInstanceType, 0, len(supported))
+	matched := make([]int, 0, len(supported))
 
 	for i := range catalog.Types {
-		if t := &catalog.Types[i]; supported[t.Type] {
-			out = append(out, supportedType(t))
+		if supported[catalog.Types[i].Type] {
+			matched = append(matched, i)
 		}
 	}
 
-	return out, nil
+	page, next, err := listPage(matched, func(i int) []string { return []string{pagination.IntPosition(int64(i))} },
+		pagination.Ascending, marker, pageSize)
+	if err != nil {
+		return nil, "", err
+	}
+
+	out := make([]driver.SupportedInstanceType, 0, len(page))
+	for _, i := range page {
+		out = append(out, supportedType(&catalog.Types[i]))
+	}
+
+	return out, next, nil
 }
 
 func knownRelease(label string) bool {

@@ -110,12 +110,7 @@ func (h *Handler) deleteStudio(w http.ResponseWriter, r *http.Request) {
 // listStudios handles ListStudios.
 func (h *Handler) listStudios(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *markerInput) (any, error) {
-		studios, err := h.store.ListStudios(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(studios, in.Marker, listOrder, func(s *studio) string { return s.ID })
+		items, marker, err := h.store.ListStudios(ctx, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

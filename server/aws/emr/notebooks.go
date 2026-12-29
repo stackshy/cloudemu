@@ -113,18 +113,14 @@ func (h *Handler) stopNotebookExecution(w http.ResponseWriter, r *http.Request) 
 // listNotebookExecutions handles ListNotebookExecutions.
 func (h *Handler) listNotebookExecutions(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listNotebookExecutionsInput) (any, error) {
-		executions, err := h.store.ListNotebookExecutions(ctx, driver.NotebookExecutionFilter{
+		items, marker, err := h.store.ListNotebookExecutions(ctx, driver.NotebookExecutionFilter{
 			EditorID:          deref(in.EditorID),
 			ExecutionEngineID: deref(in.ExecutionEngineID),
 			Status:            in.Status,
 			From:              epochToTime(in.From),
 			To:                epochToTime(in.To),
+			Marker:            deref(in.Marker),
 		})
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(executions, in.Marker, newestFirst, func(n *notebookExecution) string { return n.ID })
 		if err != nil {
 			return nil, err
 		}

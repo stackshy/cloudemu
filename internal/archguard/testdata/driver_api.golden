@@ -2537,32 +2537,64 @@ services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, s
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListByResourceGroup(context.Context, string, string) ([]ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListBySubscription(context.Context, string) ([]ElasticSan, error)
+services/emr/driver.EMR.AddInstanceFleet(context.Context, string, *InstanceFleetConfig) (*Cluster, string, error)
 services/emr/driver.EMR.AddInstanceGroups(context.Context, string, []InstanceGroupConfigInput) (*Cluster, []string, error)
 services/emr/driver.EMR.AddJobFlowSteps(context.Context, string, []StepConfig) ([]string, error)
 services/emr/driver.EMR.AddTags(context.Context, string, []TagInput) error
 services/emr/driver.EMR.CancelSteps(context.Context, string, []string) ([]CancelStepsInfo, error)
 services/emr/driver.EMR.CreateSecurityConfiguration(context.Context, string, string) (time.Time, error)
+services/emr/driver.EMR.CreateStudio(context.Context, *CreateStudioInput) (*Studio, error)
+services/emr/driver.EMR.CreateStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
 services/emr/driver.EMR.DeleteSecurityConfiguration(context.Context, string) error
+services/emr/driver.EMR.DeleteStudio(context.Context, string) error
+services/emr/driver.EMR.DeleteStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
 services/emr/driver.EMR.DescribeCluster(context.Context, string) (*Cluster, error)
+services/emr/driver.EMR.DescribeNotebookExecution(context.Context, string) (*NotebookExecution, error)
 services/emr/driver.EMR.DescribeSecurityConfiguration(context.Context, string) (*SecurityConfig, error)
 services/emr/driver.EMR.DescribeStep(context.Context, string, string) (*Step, error)
+services/emr/driver.EMR.DescribeStudio(context.Context, string) (*Studio, error)
 services/emr/driver.EMR.GetAutoTerminationPolicy(context.Context, string) (AutoTerminationPolicy, error)
+services/emr/driver.EMR.GetBlockPublicAccessConfiguration(context.Context) (*BlockPublicAccess, error)
+services/emr/driver.EMR.GetManagedScalingPolicy(context.Context, string) (*ManagedScalingPolicy, error)
+services/emr/driver.EMR.GetStudioSessionMapping(context.Context, *StudioSessionMappingInput) (*StudioSessionMapping, error)
 services/emr/driver.EMR.ListBootstrapActions(context.Context, string) ([]BootstrapAction, error)
 services/emr/driver.EMR.ListClusters(context.Context, ClusterFilter) ([]*Cluster, error)
+services/emr/driver.EMR.ListInstanceFleets(context.Context, string, string) ([]*InstanceFleet, string, error)
 services/emr/driver.EMR.ListInstanceGroups(context.Context, string) ([]*InstanceGroup, error)
 services/emr/driver.EMR.ListInstances(context.Context, string, InstanceFilter) ([]*Instance, error)
+services/emr/driver.EMR.ListNotebookExecutions(context.Context, NotebookExecutionFilter) ([]*NotebookExecution, string, error)
+services/emr/driver.EMR.ListReleaseLabels(context.Context, ReleaseLabelFilter) ([]string, string, error)
 services/emr/driver.EMR.ListSecurityConfigurations(context.Context) ([]SecurityConfigurationSummary, error)
 services/emr/driver.EMR.ListSteps(context.Context, string, StepFilter) ([]*Step, error)
+services/emr/driver.EMR.ListStudioSessionMappings(context.Context, StudioSessionMappingFilter) ([]*StudioSessionMapping, string, error)
+services/emr/driver.EMR.ListStudios(context.Context, string) ([]*Studio, string, error)
+services/emr/driver.EMR.ListSupportedInstanceTypes(context.Context, string, string) ([]SupportedInstanceType, string, error)
+services/emr/driver.EMR.ModifyCluster(context.Context, string, ModifyClusterInput) (*Cluster, error)
+services/emr/driver.EMR.ModifyInstanceFleet(context.Context, string, *InstanceFleetModifyConfig) error
 services/emr/driver.EMR.ModifyInstanceGroups(context.Context, []InstanceGroupModifyInput) error
+services/emr/driver.EMR.PutAutoScalingPolicy(context.Context, string, string, *AutoScalingPolicy) (*Cluster, *InstanceGroup, error)
 services/emr/driver.EMR.PutAutoTerminationPolicy(context.Context, string, *AutoTerminationPolicy) error
+services/emr/driver.EMR.PutBlockPublicAccessConfiguration(context.Context, *BlockPublicAccessConfiguration) error
+services/emr/driver.EMR.PutManagedScalingPolicy(context.Context, string, *ManagedScalingPolicy) error
+services/emr/driver.EMR.RemoveAutoScalingPolicy(context.Context, string, string) error
 services/emr/driver.EMR.RemoveAutoTerminationPolicy(context.Context, string) error
+services/emr/driver.EMR.RemoveManagedScalingPolicy(context.Context, string) error
 services/emr/driver.EMR.RemoveTags(context.Context, string, []string) error
 services/emr/driver.EMR.RunJobFlow(context.Context, *RunJobFlowInput) (*Cluster, error)
 services/emr/driver.EMR.SetKeepJobFlowAliveWhenNoSteps(context.Context, []string, bool) error
 services/emr/driver.EMR.SetTerminationProtection(context.Context, []string, bool) error
 services/emr/driver.EMR.SetUnhealthyNodeReplacement(context.Context, []string, bool) error
 services/emr/driver.EMR.SetVisibleToAllUsers(context.Context, []string, bool) error
+services/emr/driver.EMR.StartNotebookExecution(context.Context, *StartNotebookExecutionInput) (*NotebookExecution, error)
+services/emr/driver.EMR.StopNotebookExecution(context.Context, string) error
 services/emr/driver.EMR.TerminateJobFlows(context.Context, []string) error
+services/emr/driver.EMR.UpdateStudio(context.Context, *UpdateStudioInput) error
+services/emr/driver.EMR.UpdateStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
+services/emr/driver.ListPager.ListClustersPage(context.Context, ClusterFilter, string) ([]*Cluster, string, error)
+services/emr/driver.ListPager.ListInstanceGroupsPage(context.Context, string, string) ([]*InstanceGroup, string, error)
+services/emr/driver.ListPager.ListInstancesPage(context.Context, string, InstanceFilter, string) ([]*Instance, string, error)
+services/emr/driver.ListPager.ListSecurityConfigurationsPage(context.Context, string) ([]SecurityConfigurationSummary, string, error)
+services/emr/driver.ListPager.ListStepsPage(context.Context, string, StepFilter, string) ([]*Step, string, error)
 services/eventbridgescheduler/driver.Scheduler.CreateSchedule(context.Context, *ScheduleInput) (*Schedule, error)
 services/eventbridgescheduler/driver.Scheduler.CreateScheduleGroup(context.Context, string, map[string]string) (*ScheduleGroup, error)
 services/eventbridgescheduler/driver.Scheduler.DeleteSchedule(context.Context, string, string) error

@@ -82,13 +82,7 @@ func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Req
 // listSecurityConfigurations handles ListSecurityConfigurations.
 func (h *Handler) listSecurityConfigurations(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *markerInput) (any, error) {
-		configs, err := h.store.ListSecurityConfigurations(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(configs, in.Marker, listOrder,
-			func(sc securityConfigurationSummaryWire) string { return sc.Name })
+		items, marker, err := h.securityConfigurationsPage(ctx, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

@@ -59,6 +59,20 @@ This page lists what CloudEmu can do for EMR on AWS. In Go, it is the interface 
 - `UpdateStudio`
 - `UpdateStudioSessionMapping`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### ListPager
+
+ListPager is an OPTIONAL capability, discovered by type assertion: the lists
+
+- `ListClustersPage`
+- `ListInstanceGroupsPage`
+- `ListInstancesPage`
+- `ListSecurityConfigurationsPage`
+- `ListStepsPage`
+
 ## Not in scope
 
 - Clusters run no workload: a step always succeeds. By default a cluster is ready and its steps are `COMPLETED` before the call returns. With `--async-settle` a cluster spends about one second each in `STARTING`, `BOOTSTRAPPING` and `TERMINATING`, and each step runs for five seconds, `StepConcurrencyLevel` at a time, so steps can be observed and canceled. `ActionOnFailure` is stored but never applies.

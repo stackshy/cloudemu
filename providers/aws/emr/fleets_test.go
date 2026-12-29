@@ -43,7 +43,7 @@ func TestInstanceFleetProvisioning(t *testing.T) {
 		t.Errorf("collection %q dns %q", c.InstanceCollectionType, c.MasterPublicDNS)
 	}
 
-	fleets, err := m.ListInstanceFleets(t.Context(), c.ID)
+	fleets, _, err := m.ListInstanceFleets(t.Context(), c.ID, "")
 	if err != nil || len(fleets) != 2 {
 		t.Fatalf("fleets: %+v, %v", fleets, err)
 	}
@@ -81,7 +81,7 @@ func TestInstanceFleetProvisioning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fleets, _ = m.ListInstanceFleets(t.Context(), c.ID)
+	fleets, _, _ = m.ListInstanceFleets(t.Context(), c.ID, "")
 	if f := fleets[1]; f.ProvisionedOnDemandCapacity != 2 || f.ProvisionedSpotCapacity != 8 || len(f.Instances) != 5 {
 		t.Errorf("after resize: %+v", f)
 	}
@@ -105,7 +105,7 @@ func TestInstanceFleetProvisioning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restored, err := dst.ListInstanceFleets(t.Context(), c.ID)
+	restored, _, err := dst.ListInstanceFleets(t.Context(), c.ID, "")
 	if err != nil || len(restored) != 3 || restored[1].ProvisionedSpotCapacity != 8 {
 		t.Errorf("restored fleets: %+v, %v", restored, err)
 	}
@@ -176,7 +176,7 @@ func TestGroupsAndFleetsDoNotMix(t *testing.T) {
 		t.Error("AddInstanceGroups worked on a fleet cluster")
 	}
 
-	if _, err := m.ListInstanceFleets(t.Context(), g.ID); err == nil {
+	if _, _, err := m.ListInstanceFleets(t.Context(), g.ID, ""); err == nil {
 		t.Error("ListInstanceFleets worked on a group cluster")
 	}
 
@@ -188,14 +188,14 @@ func TestGroupsAndFleetsDoNotMix(t *testing.T) {
 		t.Error("unknown fleet accepted")
 	}
 
-	fleets, _ := m.ListInstanceFleets(t.Context(), f.ID)
+	fleets, _, _ := m.ListInstanceFleets(t.Context(), f.ID, "")
 	if err := m.ModifyInstanceFleet(t.Context(), f.ID, &driver.InstanceFleetModifyConfig{
 		InstanceFleetID: &fleets[0].ID, TargetOnDemandCapacity: ptr(int32(3)),
 	}); err == nil {
 		t.Error("MASTER fleet resized")
 	}
 
-	if after, _ := m.ListInstanceFleets(t.Context(), f.ID); after[0].TargetOnDemandCapacity != 1 {
+	if after, _, _ := m.ListInstanceFleets(t.Context(), f.ID, ""); after[0].TargetOnDemandCapacity != 1 {
 		t.Error("rejected change was stored")
 	}
 }

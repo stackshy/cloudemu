@@ -4,12 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
-
-// maxReleaseLabels is the largest, and default, ListReleaseLabels page.
-const maxReleaseLabels = 100
 
 type listReleaseLabelsInput struct {
 	Filters *struct {
@@ -38,27 +34,12 @@ type listSupportedInstanceTypesOutput struct {
 // listReleaseLabels handles ListReleaseLabels.
 func (h *Handler) listReleaseLabels(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listReleaseLabelsInput) (any, error) {
-		size := maxReleaseLabels
-
-		if in.MaxResults != nil {
-			size = int(*in.MaxResults)
-			if size < 1 || size > maxReleaseLabels {
-				return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "MaxResults must be between 1 and 100.")
-			}
-		}
-
-		var f driver.ReleaseLabelFilter
+		f := driver.ReleaseLabelFilter{MaxResults: in.MaxResults, NextToken: deref(in.NextToken)}
 		if in.Filters != nil {
-			f = driver.ReleaseLabelFilter{Prefix: deref(in.Filters.Prefix), Application: deref(in.Filters.Application)}
+			f.Prefix, f.Application = deref(in.Filters.Prefix), deref(in.Filters.Application)
 		}
 
-		all, err := h.store.ListReleaseLabels(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-
-		labels, next, err := pageOf(all, in.NextToken, size, listOrder,
-			func(l string) string { return l })
+		labels, next, err := h.store.ListReleaseLabels(ctx, f)
 		if err != nil {
 			return nil, err
 		}
@@ -70,19 +51,11 @@ func (h *Handler) listReleaseLabels(w http.ResponseWriter, r *http.Request) {
 // listSupportedInstanceTypes handles ListSupportedInstanceTypes.
 func (h *Handler) listSupportedInstanceTypes(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listSupportedInstanceTypesInput) (any, error) {
-		types, err := h.store.ListSupportedInstanceTypes(ctx, deref(in.ReleaseLabel))
+		types, marker, err := h.store.ListSupportedInstanceTypes(ctx, deref(in.ReleaseLabel), deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}
 
-		items, marker, err := page(types, in.Marker, listOrder, instanceTypeName)
-		if err != nil {
-			return nil, err
-		}
-
-		return listSupportedInstanceTypesOutput{SupportedInstanceTypes: items, Marker: marker}, nil
+		return listSupportedInstanceTypesOutput{SupportedInstanceTypes: types, Marker: marker}, nil
 	})
 }
-
-//nolint:gocritic // the page key function takes the element by value.
-func instanceTypeName(t driver.SupportedInstanceType) string { return t.Type }

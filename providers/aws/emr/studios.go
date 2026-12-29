@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -178,8 +179,8 @@ func (s *Mock) DeleteStudio(_ context.Context, id string) error {
 	return nil
 }
 
-// ListStudios returns every Studio in creation order.
-func (s *Mock) ListStudios(_ context.Context) ([]*driver.Studio, error) {
+// ListStudios returns a page of the Studios in creation order.
+func (s *Mock) ListStudios(_ context.Context, marker string) ([]*driver.Studio, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -188,5 +189,5 @@ func (s *Mock) ListStudios(_ context.Context) ([]*driver.Studio, error) {
 		out = append(out, copyStudio(st))
 	}
 
-	return out, nil
+	return listPage(out, func(st *driver.Studio) []string { return []string{st.ID} }, pagination.Ascending, marker, pageSize)
 }

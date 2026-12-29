@@ -3,6 +3,8 @@ package emr
 import (
 	"context"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 type getStudioSessionMappingOutput struct {
@@ -86,13 +88,8 @@ func (h *Handler) deleteStudioSessionMapping(w http.ResponseWriter, r *http.Requ
 // listStudioSessionMappings handles ListStudioSessionMappings.
 func (h *Handler) listStudioSessionMappings(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listStudioSessionMappingsInput) (any, error) {
-		mappings, err := h.store.ListStudioSessionMappings(ctx, deref(in.StudioID), in.IdentityType)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(mappings, in.Marker, listOrder, func(m *studioSessionMapping) string {
-			return m.StudioID + "/" + m.IdentityType + "/" + m.IdentityID + "/" + m.IdentityName
+		items, marker, err := h.store.ListStudioSessionMappings(ctx, driver.StudioSessionMappingFilter{
+			StudioID: deref(in.StudioID), IdentityType: in.IdentityType, Marker: deref(in.Marker),
 		})
 		if err != nil {
 			return nil, err

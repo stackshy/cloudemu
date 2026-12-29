@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -268,18 +269,18 @@ func modifyFleet(f *driver.InstanceFleet, cfg *driver.InstanceFleetModifyConfig)
 	return validateFleetTargets(f.FleetType, f.TargetOnDemandCapacity, f.TargetSpotCapacity, f.InstanceTypeConfigs)
 }
 
-// ListInstanceFleets returns a cluster's instance fleets.
-func (s *Mock) ListInstanceFleets(ctx context.Context, clusterID string) ([]*driver.InstanceFleet, error) {
+// ListInstanceFleets returns a page of a cluster's instance fleets.
+func (s *Mock) ListInstanceFleets(ctx context.Context, clusterID, marker string) ([]*driver.InstanceFleet, string, error) {
 	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
 	if !ok {
-		return nil, notFound(clusterID)
+		return nil, "", notFound(clusterID)
 	}
 
 	if err := requireCollection(c, collectionFleet); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	out := make([]*driver.InstanceFleet, 0, len(c.InstanceFleets))
@@ -287,7 +288,7 @@ func (s *Mock) ListInstanceFleets(ctx context.Context, clusterID string) ([]*dri
 		out = append(out, copyFleet(f))
 	}
 
-	return out, nil
+	return listPage(out, func(f *driver.InstanceFleet) []string { return []string{f.ID} }, pagination.Ascending, marker, pageSize)
 }
 
 // validateFleets checks the fleets of a RunJobFlow request.

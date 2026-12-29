@@ -37,12 +37,7 @@ func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
 
 		f := stepFilter{States: stateSet(in.StepStates), IDs: stateSet(in.StepIDs)}
 
-		steps, err := h.store.ListSteps(ctx, deref(in.ClusterID), f)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(steps, in.Marker, newestFirst, func(st *step) string { return st.ID })
+		items, marker, err := h.stepsPage(ctx, deref(in.ClusterID), f, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

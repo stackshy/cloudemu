@@ -32,12 +32,7 @@ func (h *Handler) modifyInstanceGroups(w http.ResponseWriter, r *http.Request) {
 // listInstanceGroups handles ListInstanceGroups.
 func (h *Handler) listInstanceGroups(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstanceGroupsInput) (any, error) {
-		groups, err := h.store.ListInstanceGroups(ctx, deref(in.ClusterID))
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(groups, in.Marker, listOrder, func(g *instanceGroup) string { return g.ID })
+		items, marker, err := h.instanceGroupsPage(ctx, deref(in.ClusterID), deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}
@@ -57,12 +52,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 			FleetType:  in.InstanceFleetType,
 		}
 
-		insts, err := h.store.ListInstances(ctx, deref(in.ClusterID), f)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := pageOf(insts, in.Marker, instancesPageSize, listOrder, func(i *instance) string { return i.ID })
+		items, marker, err := h.instancesPage(ctx, deref(in.ClusterID), f, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

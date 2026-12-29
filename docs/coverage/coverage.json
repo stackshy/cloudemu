@@ -12165,6 +12165,29 @@
         "name": "UpdateStudioSessionMapping"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "ListPager",
+        "doc": "ListPager is an OPTIONAL capability, discovered by type assertion: the lists",
+        "operations": [
+          {
+            "name": "ListClustersPage"
+          },
+          {
+            "name": "ListInstanceGroupsPage"
+          },
+          {
+            "name": "ListInstancesPage"
+          },
+          {
+            "name": "ListSecurityConfigurationsPage"
+          },
+          {
+            "name": "ListStepsPage"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "EMR"
     }

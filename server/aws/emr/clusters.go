@@ -51,12 +51,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 			CreatedBefore: epochToTime(in.CreatedBefore),
 		}
 
-		clusters, err := h.store.ListClusters(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-
-		items, marker, err := page(clusters, in.Marker, newestFirst, func(c *cluster) string { return c.ID })
+		items, marker, err := h.clustersPage(ctx, f, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

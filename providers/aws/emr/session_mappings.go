@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -156,27 +157,31 @@ func (s *Mock) DeleteStudioSessionMapping(_ context.Context, in *driver.StudioSe
 	return nil
 }
 
-// ListStudioSessionMappings returns the mappings of one Studio, or of all when
-// studioID is empty, optionally of one identity type.
-func (s *Mock) ListStudioSessionMappings(_ context.Context, studioID, identityType string) ([]*driver.StudioSessionMapping, error) {
-	if err := validateEnum("identityType", identityType, identityUser, identityGroup); err != nil {
-		return nil, err
+// ListStudioSessionMappings returns a page of the mappings f selects in creation
+// order.
+func (s *Mock) ListStudioSessionMappings(
+	_ context.Context, f driver.StudioSessionMappingFilter,
+) ([]*driver.StudioSessionMapping, string, error) {
+	if err := validateEnum("identityType", f.IdentityType, identityUser, identityGroup); err != nil {
+		return nil, "", err
 	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if studioID != "" && s.studio(studioID) == nil {
-		return nil, studioNotFound()
+	if f.StudioID != "" && s.studio(f.StudioID) == nil {
+		return nil, "", studioNotFound()
 	}
 
 	out := []*driver.StudioSessionMapping{}
 
 	for _, m := range s.sessionMappings {
-		if (studioID == "" || m.StudioID == studioID) && (identityType == "" || m.IdentityType == identityType) {
+		if (f.StudioID == "" || m.StudioID == f.StudioID) && (f.IdentityType == "" || m.IdentityType == f.IdentityType) {
 			out = append(out, copyPointer(m))
 		}
 	}
 
-	return out, nil
+	return listPage(out, func(m *driver.StudioSessionMapping) []string {
+		return []string{pagination.IntPosition(m.Created.UnixNano()), m.StudioID, m.IdentityType, m.IdentityID, m.IdentityName}
+	}, pagination.Ascending, f.Marker, pageSize)
 }

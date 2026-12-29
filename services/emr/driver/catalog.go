@@ -1,10 +1,13 @@
 package driver
 
 // ReleaseLabelFilter models ReleaseLabelFilter: a label prefix ("emr-5") and an
-// application with an optional version ("spark@2.1.0").
+// application with an optional version ("spark@2.1.0"). It also carries the page:
+// at most MaxResults labels, 1 to 100 and 100 when nil, after NextToken.
 type ReleaseLabelFilter struct {
 	Prefix      string
 	Application string
+	MaxResults  *int32
+	NextToken   string
 }
 
 // SupportedInstanceType models SupportedInstanceType.

@@ -71,6 +71,15 @@ type StudioSessionMappingInput struct {
 	SessionPolicyArn string `json:"SessionPolicyArn"`
 }
 
+// StudioSessionMappingFilter carries the ListStudioSessionMappings predicate: the
+// mappings of one Studio, or of all when StudioID is empty, optionally of one
+// identity type.
+type StudioSessionMappingFilter struct {
+	StudioID     string
+	IdentityType string
+	Marker       string
+}
+
 // NotebookExecution is one run of a notebook on a cluster.
 type NotebookExecution struct {
 	ID         string
@@ -135,4 +144,5 @@ type NotebookExecutionFilter struct {
 	Status            string
 	From              *time.Time
 	To                *time.Time
+	Marker            string
 }

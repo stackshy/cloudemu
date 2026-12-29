@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -192,8 +193,10 @@ func (s *Mock) StopNotebookExecution(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListNotebookExecutions returns the matching executions newest-first.
-func (s *Mock) ListNotebookExecutions(ctx context.Context, f driver.NotebookExecutionFilter) ([]*driver.NotebookExecution, error) {
+// ListNotebookExecutions returns a page of the matching executions newest-first.
+func (s *Mock) ListNotebookExecutions(
+	ctx context.Context, f driver.NotebookExecutionFilter,
+) ([]*driver.NotebookExecution, string, error) {
 	_, now, done := s.begin(ctx)
 	defer done()
 
@@ -217,7 +220,7 @@ func (s *Mock) ListNotebookExecutions(ctx context.Context, f driver.NotebookExec
 		out = append(out, copyNotebook(n))
 	}
 
-	return out, nil
+	return listPage(out, func(n *driver.NotebookExecution) []string { return []string{n.ID} }, pagination.Descending, f.Marker, pageSize)
 }
 
 func matchesNotebook(f driver.NotebookExecutionFilter, n *driver.NotebookExecution) bool {
