@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
 )
 
@@ -72,8 +73,8 @@ func TestAllFortyEightOperationsRouted(t *testing.T) {
 		target := op.Path + "?resourceArn=arn:aws:codeartifact:us-east-1:123456789012:domain/dom"
 		req := httptest.NewRequest(op.Method, target, strings.NewReader("{}"))
 
-		if !h.Matches(req) {
-			t.Errorf("%s: Matches(%s %s) = false", name, op.Method, op.Path)
+		if !servetest.Claims(h, req) {
+			t.Errorf("%s: claims(%s %s) = false", name, op.Method, op.Path)
 
 			continue
 		}
@@ -102,13 +103,13 @@ func TestMatchesAllRootsAndSiblings(t *testing.T) {
 	}
 
 	for _, c := range positive {
-		if !h.Matches(httptest.NewRequest(c.method, c.path, nil)) {
-			t.Errorf("Matches(%s %s) = false", c.method, c.path)
+		if !servetest.Claims(h, httptest.NewRequest(c.method, c.path, nil)) {
+			t.Errorf("claims(%s %s) = false", c.method, c.path)
 		}
 	}
 
 	for _, p := range []string{"/v1/tag", "/v1/tags", "/v1/untag"} {
-		if !h.Matches(httptest.NewRequest(http.MethodPost, p+ca, nil)) {
+		if !servetest.Claims(h, httptest.NewRequest(http.MethodPost, p+ca, nil)) {
 			t.Errorf("Matches(POST %s with a CodeArtifact ARN) = false", p)
 		}
 	}
@@ -124,8 +125,8 @@ func TestMatchesAllRootsAndSiblings(t *testing.T) {
 	}
 
 	for _, c := range negative {
-		if h.Matches(httptest.NewRequest(c.method, c.path, nil)) {
-			t.Errorf("Matches(%s %s) = true, want false", c.method, c.path)
+		if servetest.Claims(h, httptest.NewRequest(c.method, c.path, nil)) {
+			t.Errorf("claims(%s %s) = true, want false", c.method, c.path)
 		}
 	}
 }

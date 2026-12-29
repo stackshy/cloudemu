@@ -249,9 +249,6 @@ func (m *Mock) DescribeCertificate(_ context.Context, arn string) (*driver.Certi
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := observeCert(&cd.cert, cd.settle, m.now())
 
 	return &out, nil
@@ -276,9 +273,7 @@ func (m *Mock) ListCertificates(_ context.Context, filter driver.ListFilter) ([]
 	now := m.now()
 
 	for _, cd := range all {
-		cd.mu.RLock()
 		oc := observeCert(&cd.cert, cd.settle, now)
-		cd.mu.RUnlock()
 
 		if statusMatches(oc.Status, filter.Statuses) && contains(keyTypes, oc.KeyAlgorithm) {
 			out = append(out, oc)
@@ -348,9 +343,6 @@ func (m *Mock) GetCertificate(_ context.Context, arn string) (certPEM, chainPEM 
 		return "", "", err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	// While the certificate is still observably PENDING_VALIDATION, its material
 	// is not yet retrievable.
 	if !cd.settle.Settled(m.now()) || cd.cert.CertificatePEM == "" {
@@ -406,21 +398,20 @@ func (m *Mock) ListTagsForCertificate(_ context.Context, arn string) (map[string
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	return copyTags(cd.cert.Tags), nil
 }
 
-// mutate resolves a certificate and runs fn under its write lock.
+// mutate resolves a certificate and runs fn on a clone of it under the
+// store's lock; the clone replaces the stored certificate when fn succeeds.
 func (m *Mock) mutate(arn string, fn func(*certData) error) error {
-	cd, err := m.getCert(arn)
-	if err != nil {
+	if _, err := m.getCert(arn); err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	found, err := m.certs.Mutate(arn, func(cd **certData) error { return fn(*cd) })
+	if !found {
+		return errNotFound(arn)
+	}
 
-	return fn(cd)
+	return err
 }

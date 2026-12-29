@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -168,7 +169,7 @@ func dhcpMatchesFilters(d *netdriver.DHCPOptions, filters []awsquery.Filter) boo
 func dhcpFilterMatch(d *netdriver.DHCPOptions, f awsquery.Filter) (matched, known bool) {
 	switch f.Name {
 	case filterDHCPOptionsID:
-		return containsString(f.Values, d.ID), true
+		return ec2filter.Match(f.Values, d.ID), true
 	case "key":
 		return dhcpConfigHasKey(d.Configuration, f.Values), true
 	case "value":
@@ -180,7 +181,7 @@ func dhcpFilterMatch(d *netdriver.DHCPOptions, f awsquery.Filter) (matched, know
 
 func dhcpConfigHasKey(cfg map[string][]string, values []string) bool {
 	for k := range cfg {
-		if containsString(values, k) {
+		if ec2filter.Match(values, k) {
 			return true
 		}
 	}
@@ -191,7 +192,7 @@ func dhcpConfigHasKey(cfg map[string][]string, values []string) bool {
 func dhcpConfigHasValue(cfg map[string][]string, values []string) bool {
 	for _, vals := range cfg {
 		for _, v := range vals {
-			if containsString(values, v) {
+			if ec2filter.Match(values, v) {
 				return true
 			}
 		}

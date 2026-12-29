@@ -2,10 +2,13 @@ package blobstore_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -16,34 +19,40 @@ import (
 
 const ociCompartment = "ocid1.compartment.oc1..aaaaaaaablobstore"
 
-// ociCall issues one Object Storage request against the emulator and fails the
-// test on any non-2xx.
-func ociCall(t *testing.T, ts *httptest.Server, method, path string, body []byte) []byte {
-	t.Helper()
+var errOCIStatus = errors.New("status is not 2xx")
 
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-
-	req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+path, reader)
+// ociDo issues one Object Storage request against the emulator; any non-2xx is
+// an error.
+func ociDo(ctx context.Context, ts *httptest.Server, method, path string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, ts.URL+path, bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("build %s %s: %v", method, path, err)
+		return nil, err
 	}
 
 	resp, err := ts.Client().Do(req)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 
-	out, err := io.ReadAll(resp.Body)
+	out, err := readBody(resp.Body)
 	if err != nil {
-		t.Fatalf("read %s %s: %v", method, path, err)
+		return nil, err
 	}
 
 	if resp.StatusCode/100 != 2 {
-		t.Fatalf("%s %s: status %d: %s", method, path, resp.StatusCode, out)
+		return nil, fmt.Errorf("%w: %d: %s", errOCIStatus, resp.StatusCode, out)
+	}
+
+	return []byte(out), nil
+}
+
+// ociCall is ociDo that fails the test on an error.
+func ociCall(t *testing.T, ts *httptest.Server, method, path string, body []byte) []byte {
+	t.Helper()
+
+	out, err := ociDo(t.Context(), ts, method, path, body)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
 	}
 
 	return out
@@ -145,4 +154,75 @@ func TestOCIObjectStorageBlobstoreE2E(t *testing.T) {
 	}
 
 	assertEngineFileMatches(t, eng, bucket, moved, body)
+}
+
+// TestOCIKeysKeepTheirBytes runs keysKeepTheirBytes over the OCI Object Storage
+// wire.
+func TestOCIKeysKeepTheirBytes(t *testing.T) {
+	ctx := t.Context()
+
+	cloud := cloudemu.NewOCI(config.WithStorageEngine(blobstore.New(t.TempDir())), config.WithCompartmentID(ociCompartment))
+	ts := httptest.NewServer(ociserver.New(ociserver.Drivers{
+		ObjectStorage: cloud.ObjectStorage,
+		CompartmentID: cloud.CompartmentID,
+		TenancyOCID:   cloud.TenancyOCID,
+		Region:        cloud.Region,
+	}))
+	t.Cleanup(ts.Close)
+
+	var namespace string
+	if err := json.Unmarshal(ociCall(t, ts, http.MethodGet, "/n", nil), &namespace); err != nil {
+		t.Fatalf("decode namespace: %v", err)
+	}
+
+	root := "/n/" + namespace + "/b"
+	object := func(bucket, key string) string { return root + "/" + bucket + "/o/" + url.PathEscape(key) }
+
+	keysKeepTheirBytes(t, objectClient{
+		createBucket: func(bucket string) error {
+			spec, err := json.Marshal(map[string]string{"name": bucket, "compartmentId": ociCompartment})
+			if err != nil {
+				return err
+			}
+
+			_, err = ociDo(ctx, ts, http.MethodPost, root, spec)
+
+			return err
+		},
+		put: func(bucket, key, body string) error {
+			_, err := ociDo(ctx, ts, http.MethodPut, object(bucket, key), []byte(body))
+			return err
+		},
+		get: func(bucket, key string) (string, error) {
+			out, err := ociDo(ctx, ts, http.MethodGet, object(bucket, key), nil)
+			return string(out), err
+		},
+		list: func(bucket string) ([]string, error) {
+			out, err := ociDo(ctx, ts, http.MethodGet, root+"/"+bucket+"/o", nil)
+			if err != nil {
+				return nil, err
+			}
+
+			var listed struct {
+				Objects []struct {
+					Name string `json:"name"`
+				} `json:"objects"`
+			}
+
+			if err := json.Unmarshal(out, &listed); err != nil {
+				return nil, err
+			}
+
+			var keys []string
+			for _, o := range listed.Objects {
+				keys = append(keys, o.Name)
+			}
+
+			return keys, nil
+		},
+		remove: func(bucket, key string) error {
+			_, err := ociDo(ctx, ts, http.MethodDelete, object(bucket, key), nil)
+			return err
+		},
+	})
 }

@@ -16,9 +16,7 @@ import (
 // Provision rather than reporting success with credentials that never
 // authenticate.
 func TestMySQLRejectsRootUser(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := mysql.New(3309)
 	t.Cleanup(func() { _ = eng.Close() })
@@ -36,9 +34,7 @@ func TestMySQLRejectsRootUser(t *testing.T) {
 // account is scoped to its own database, and the superseded password stops
 // working (documented last-writer-wins for a shared username).
 func TestMySQLNoCrossTenantGrant(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := mysql.New(3309)
 	t.Cleanup(func() { _ = eng.Close() })

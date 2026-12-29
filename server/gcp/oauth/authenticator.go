@@ -8,25 +8,23 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // Authenticator resolves a bearer token to a caller: the serve admin token, an
 // access token the emulator issued, or a self-signed service-account JWT.
 type Authenticator struct {
-	store      *Store
+	tokens     iamdriver.AccessTokens
 	dir        Directory
 	adminToken string
 	clock      config.Clock
 }
 
-// NewAuthenticator builds an Authenticator. adminToken may be empty (no admin
-// bootstrap identity) and dir may be nil (self-signed JWTs are then refused).
-func NewAuthenticator(store *Store, dir Directory, adminToken string, clock config.Clock) *Authenticator {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	return &Authenticator{store: store, dir: dir, adminToken: adminToken, clock: clock}
+// NewAuthenticator builds an Authenticator. tokens may be nil (no issued token
+// is accepted), adminToken may be empty (no admin bootstrap identity) and dir
+// may be nil (self-signed JWTs are then refused). clock checks JWT expiry.
+func NewAuthenticator(tokens iamdriver.AccessTokens, dir Directory, adminToken string, clock config.Clock) *Authenticator {
+	return &Authenticator{tokens: tokens, dir: dir, adminToken: adminToken, clock: clock}
 }
 
 // Authenticate reports the caller behind token, or ok=false when the token is
@@ -36,12 +34,12 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (authctx
 		return authctx.GCPPrincipal{Kind: authctx.GCPAdmin}, true
 	}
 
-	if email, ok := a.store.Lookup(token); ok {
-		if !a.accountLive(ctx, email) {
+	if t := a.issuedToken(ctx, token); t != nil {
+		if !a.accountLive(ctx, t.Email) {
 			return authctx.GCPPrincipal{}, false
 		}
 
-		return authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: email}, true
+		return authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: t.Email}, true
 	}
 
 	if strings.Count(token, ".") == jwtParts-1 {
@@ -51,6 +49,20 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (authctx
 	}
 
 	return authctx.GCPPrincipal{}, false
+}
+
+// issuedToken returns the live access token the emulator issued, or nil.
+func (a *Authenticator) issuedToken(ctx context.Context, token string) *iamdriver.AccessToken {
+	if a.tokens == nil {
+		return nil
+	}
+
+	t, err := a.tokens.AccessToken(ctx, token)
+	if err != nil {
+		return nil
+	}
+
+	return t
 }
 
 // accountLive reports whether an issued token's service account still exists

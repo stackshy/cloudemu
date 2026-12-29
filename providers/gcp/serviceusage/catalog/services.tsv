@@ -1,0 +1,368 @@
+abusiveexperiencereport.googleapis.com	Abusive Experience Report API
+acceleratedmobilepageurl.googleapis.com	Accelerated Mobile Pages (AMP) URL API
+accessapproval.googleapis.com	Access Approval API
+accesscontextmanager.googleapis.com	Access Context Manager API	served
+acmedns.googleapis.com	ACME DNS API
+addressvalidation.googleapis.com	Address Validation API
+adexchangebuyer.googleapis.com	Ad Exchange Buyer API II
+adexperiencereport.googleapis.com	Ad Experience Report API
+admin-remotebuildexecution.googleapis.com	Remote Build Execution API
+admob.googleapis.com	AdMob API
+adsense.googleapis.com	AdSense Management API
+adsenseplatform.googleapis.com	AdSense Platform API
+advisorynotifications.googleapis.com	Advisory Notifications API
+agentidentity.googleapis.com	Agent Identity API
+agentidentitycredentials.googleapis.com	Agent Identity Credentials API
+agentregistry.googleapis.com	Agent Registry API
+aiplatform.googleapis.com	Vertex AI API	served
+airquality.googleapis.com	Air Quality API
+alertcenter.googleapis.com	Google Workspace Alert Center API
+alloydb.googleapis.com	AlloyDB API	served
+analytics.googleapis.com	Google Analytics API
+analyticsadmin.googleapis.com	Google Analytics Admin API
+analyticsdata.googleapis.com	Google Analytics Data API
+analyticshub.googleapis.com	Analytics Hub API
+analyticsreporting.googleapis.com	Analytics Reporting API
+androiddeviceprovisioning.googleapis.com	Android Device Provisioning Partner API
+androidenterprise.googleapis.com	Google Play EMM API
+androidmanagement.googleapis.com	Android Management API
+androidpublisher.googleapis.com	Google Play Android Developer API
+anthos.googleapis.com	Anthos API
+anthosconfigmanagement.googleapis.com	Anthos Config Management API
+apigateway.googleapis.com	API Gateway API	served
+apigee.googleapis.com	Apigee API
+apigeeregistry.googleapis.com	Apigee Registry API
+apihub.googleapis.com	API hub API
+apikeys.googleapis.com	API Keys API
+apim.googleapis.com	API Management API
+appengine.googleapis.com	App Engine Admin API
+apphub.googleapis.com	App Hub API
+appsmarket.googleapis.com	Google Workspace Marketplace API
+area120tables.googleapis.com	Area120 Tables API
+areainsights.googleapis.com	Places Aggregate API
+artifactregistry.googleapis.com	Artifact Registry API	served
+assuredworkloads.googleapis.com	Assured Workloads API
+authorizedbuyersmarketplace.googleapis.com	Authorized Buyers Marketplace API
+autoscaling.googleapis.com	Cloud Autoscaling API
+backupdr.googleapis.com	Backup and DR Service API	served
+baremetalsolution.googleapis.com	Bare Metal Solution API
+batch.googleapis.com	Batch API
+beyondcorp.googleapis.com	BeyondCorp API
+biglake.googleapis.com	Lakehouse API
+bigquery.googleapis.com	BigQuery API	served
+bigqueryconnection.googleapis.com	BigQuery Connection API
+bigquerydatapolicy.googleapis.com	BigQuery Data Policy API
+bigquerydatatransfer.googleapis.com	BigQuery Data Transfer API
+bigquerymigration.googleapis.com	BigQuery Migration API
+bigqueryreservation.googleapis.com	BigQuery Reservation API
+bigquerystorage.googleapis.com	BigQuery Storage API
+bigtable.googleapis.com	Cloud Bigtable API	served
+bigtableadmin.googleapis.com	Cloud Bigtable Admin API	served
+bigtabletableadmin.googleapis.com	Cloud Bigtable Table Admin API	served
+billingbudgets.googleapis.com	Cloud Billing Budget API	served
+binaryauthorization.googleapis.com	Binary Authorization API	served
+blockchainnodeengine.googleapis.com	Blockchain Node Engine API
+blogger.googleapis.com	Blogger API
+books.googleapis.com	Books API
+businessprofileperformance.googleapis.com	Business Profile Performance API
+calendar-json.googleapis.com	Google Calendar API
+certificatemanager.googleapis.com	Certificate Manager API	served
+ces.googleapis.com	Gemini Enterprise for Customer Experience API
+chat.googleapis.com	Google Chat API
+checks.googleapis.com	Checks API
+chromemanagement.googleapis.com	Chrome Management API
+chromepolicy.googleapis.com	Chrome Policy API
+chromeuxreport.googleapis.com	Chrome UX Report API
+chromewebstore.googleapis.com	Chrome Web Store API
+civicinfo.googleapis.com	Google Civic Information API
+classroom.googleapis.com	Google Classroom API
+cloudaicompanion.googleapis.com	Gemini for Google Cloud API
+cloudapis.googleapis.com	Google Cloud APIs
+cloudasset.googleapis.com	Cloud Asset API	served
+cloudbilling.googleapis.com	Cloud Billing API	served
+cloudbuild.googleapis.com	Cloud Build API
+cloudchannel.googleapis.com	Cloud Channel API
+cloudcommerceprocurement.googleapis.com	Cloud Commerce Partner Procurement API
+cloudcontrolspartner.googleapis.com	Cloud Controls Partner API
+clouddebugger.googleapis.com	Cloud Debugger API (Deprecated)
+clouddeploy.googleapis.com	Cloud Deploy API	served
+clouderrorreporting.googleapis.com	Error Reporting API
+cloudfunctions.googleapis.com	Cloud Functions API	served
+cloudidentity.googleapis.com	Cloud Identity API
+cloudiot.googleapis.com	Cloud IoT API
+cloudkms.googleapis.com	Cloud Key Management Service (KMS) API	served
+cloudlocationfinder.googleapis.com	Cloud Location Finder API
+cloudnumberregistry.googleapis.com	Cloud Number Registry API
+cloudprivatecatalog.googleapis.com	Cloud Private Catalog API
+cloudprivatecatalogproducer.googleapis.com	Cloud Private Catalog Producer API
+cloudproductregistry.googleapis.com	Cloud Product Registry API
+cloudprofiler.googleapis.com	Cloud Profiler API
+cloudquotas.googleapis.com	Cloud Quotas API
+cloudresourcemanager.googleapis.com	Cloud Resource Manager API	served
+cloudscheduler.googleapis.com	Cloud Scheduler API	served
+cloudsearch.googleapis.com	Cloud Search API
+cloudshell.googleapis.com	Cloud Shell API
+cloudsupport.googleapis.com	Google Cloud Support API
+cloudtasks.googleapis.com	Cloud Tasks API	served
+cloudtrace.googleapis.com	Cloud Trace API
+commentanalyzer.googleapis.com	Perspective Comment Analyzer API
+composer.googleapis.com	Cloud Composer API	served
+compute.googleapis.com	Compute Engine API	served
+config.googleapis.com	Infrastructure Manager API
+connectors.googleapis.com	Connectors API
+contactcenteraiplatform.googleapis.com	Contact Center AI Platform API
+contactcenterinsights.googleapis.com	Contact Center AI Insights API
+container.googleapis.com	Kubernetes Engine API	served
+containeranalysis.googleapis.com	Container Analysis API
+containerfilesystem.googleapis.com	Container File System API
+containerregistry.googleapis.com	Container Registry API
+contentwarehouse.googleapis.com	Document AI Warehouse API
+css.googleapis.com	CSS API
+customsearch.googleapis.com	Custom Search API
+databasecenter.googleapis.com	Database Center API
+datacatalog.googleapis.com	Google Cloud Data Catalog API	served
+dataflow.googleapis.com	Dataflow API
+dataform.googleapis.com	Dataform API	served
+datafusion.googleapis.com	Cloud Data Fusion API	served
+datalabeling.googleapis.com	Data Labeling API
+datalineage.googleapis.com	Data Lineage API
+datamanager.googleapis.com	Data Manager API
+datamigration.googleapis.com	Database Migration API
+datapipelines.googleapis.com	Data pipelines API
+dataplex.googleapis.com	Cloud Dataplex API	served
+dataportability.googleapis.com	Data Portability API
+dataproc.googleapis.com	Cloud Dataproc API	served
+datastore.googleapis.com	Cloud Datastore API
+datastream.googleapis.com	Datastream API	served
+deploymentmanager.googleapis.com	Cloud Deployment Manager V2 API
+developerconnect.googleapis.com	Developer Connect API
+developerknowledge.googleapis.com	Developer Knowledge API
+dfareporting.googleapis.com	Campaign Manager 360 API
+dialogflow.googleapis.com	Dialogflow API
+digitalassetlinks.googleapis.com	Digital Asset Links API
+directions-backend.googleapis.com	Directions API
+discoveryengine.googleapis.com	Discovery Engine API
+displayvideo.googleapis.com	Display & Video 360 API
+distance-matrix-backend.googleapis.com	Distance Matrix API
+dlp.googleapis.com	Sensitive Data Protection (DLP)
+dns.googleapis.com	Cloud DNS API	served
+docs.googleapis.com	Google Docs API
+documentai.googleapis.com	Cloud Document AI API
+domains.googleapis.com	Cloud Domains API
+domainsrdap.googleapis.com	Domains RDAP API
+doubleclickbidmanager.googleapis.com	DoubleClick Bid Manager API
+doubleclicksearch.googleapis.com	Search Ads 360 API
+drive.googleapis.com	Google Drive API
+driveactivity.googleapis.com	Drive Activity API
+drivelabels.googleapis.com	Drive Labels API
+edgecontainer.googleapis.com	Distributed Cloud Edge Container API
+edgenetwork.googleapis.com	Distributed Cloud Edge Network API
+essentialcontacts.googleapis.com	Essential Contacts API
+eventarc.googleapis.com	Eventarc API	served
+factchecktools.googleapis.com	Fact Check Tools API
+fcm.googleapis.com	Firebase Cloud Messaging API	served
+fcmdata.googleapis.com	Firebase Cloud Messaging Data API
+file.googleapis.com	Cloud Filestore API	served
+firebase.googleapis.com	Firebase Management API
+firebaseappcheck.googleapis.com	Firebase App Check API
+firebaseappdistribution.googleapis.com	Firebase App Distribution API
+firebaseapphosting.googleapis.com	Firebase App Hosting API
+firebasecrashlytics.googleapis.com	Firebase Crashlytics API
+firebasedatabase.googleapis.com	Firebase Realtime Database Management API
+firebasedataconnect.googleapis.com	Firebase SQL Connect API
+firebasedynamiclinks.googleapis.com	Firebase Dynamic Links API
+firebasehosting.googleapis.com	Firebase Hosting API
+firebaseml.googleapis.com	Firebase ML API
+firebaserules.googleapis.com	Firebase Rules API
+firebasestorage.googleapis.com	Cloud Storage for Firebase API
+firestore.googleapis.com	Cloud Firestore API	served
+fitness.googleapis.com	Fitness API
+forms.googleapis.com	Google Forms API
+games.googleapis.com	Google Play Games Services API
+gamesconfiguration.googleapis.com	Google Play Games Services Publishing API
+gameservices.googleapis.com	Game Services API
+gamesmanagement.googleapis.com	Google Play Games Services Management API
+geminicloudassist.googleapis.com	Gemini Cloud Assist API
+generativelanguage.googleapis.com	Gemini API
+genomics.googleapis.com	Genomics API
+geocoding-backend.googleapis.com	Geocoding API
+gkebackup.googleapis.com	Backup for GKE API	served
+gkeconnect.googleapis.com	GKE Connect API
+gkehub.googleapis.com	GKE Hub API	served
+gkemulticloud.googleapis.com	GKE Multi-Cloud API
+gkeonprem.googleapis.com	GKE On-Prem API
+gmail.googleapis.com	Gmail API
+gmailpostmastertools.googleapis.com	Gmail Postmaster Tools API
+groupsmigration.googleapis.com	Groups Migration API
+health.googleapis.com	Google Health API
+healthcare.googleapis.com	Cloud Healthcare API
+homegraph.googleapis.com	HomeGraph API
+hypercomputecluster.googleapis.com	Cluster Director API
+iam.googleapis.com	Identity and Access Management (IAM) API	served
+iamcredentials.googleapis.com	IAM Service Account Credentials API	served
+iap.googleapis.com	Cloud Identity-Aware Proxy API
+ideahub.googleapis.com	Idea Hub API
+identitytoolkit.googleapis.com	Identity Toolkit API
+ids.googleapis.com	Cloud IDS API	served
+indexing.googleapis.com	Web Search Indexing API
+integrations.googleapis.com	Application Integration API
+jobs.googleapis.com	Cloud Talent Solution API
+keep.googleapis.com	Google Keep API
+kgsearch.googleapis.com	Knowledge Graph Search API
+kmsinventory.googleapis.com	KMS Inventory API
+language.googleapis.com	Cloud Natural Language API
+libraryagent.googleapis.com	Library Agent API
+licensing.googleapis.com	Enterprise License Manager API
+lifesciences.googleapis.com	Cloud Life Sciences API
+localservices.googleapis.com	Local Services API
+logging.googleapis.com	Cloud Logging API	served
+looker.googleapis.com	Looker (Google Cloud core) API
+managedidentities.googleapis.com	Managed Service for Microsoft Active Directory API
+managedkafka.googleapis.com	Managed Service for Apache Kafka API	served
+manufacturers.googleapis.com	Manufacturer Center API
+maps-backend.googleapis.com	Maps JavaScript API
+marketingplatformadmin.googleapis.com	Google Marketing Platform Admin API
+meet.googleapis.com	Google Meet API
+memcache.googleapis.com	Cloud Memorystore for Memcached API
+merchantapi.googleapis.com	Merchant API
+metastore.googleapis.com	Dataproc Metastore API	served
+migrationcenter.googleapis.com	Migration Center API
+ml.googleapis.com	AI Platform Training & Prediction API
+monitoring.googleapis.com	Cloud Monitoring API	served
+multiclusteringress.googleapis.com	Multi Cluster Ingress API
+multiclusterservicediscovery.googleapis.com	Multi-Cluster Service Discovery API
+mybusinessaccountmanagement.googleapis.com	My Business Account Management API
+mybusinessbusinesscalls.googleapis.com	My Business Business Calls API
+mybusinessbusinessinformation.googleapis.com	My Business Business Information API
+mybusinesslodging.googleapis.com	My Business Lodging API
+mybusinessnotifications.googleapis.com	My Business Notifications API
+mybusinessplaceactions.googleapis.com	My Business Place Actions API
+mybusinessqanda.googleapis.com	My Business Q&A API
+mybusinessverifications.googleapis.com	My Business Verifications API
+netapp.googleapis.com	NetApp API
+networkconnectivity.googleapis.com	Network Connectivity API	served
+networkmanagement.googleapis.com	Network Management API
+networksecurity.googleapis.com	Network Security API
+networkservices.googleapis.com	Network Services API
+notebooks.googleapis.com	Notebooks API
+observability.googleapis.com	Observability API
+ondemandscanning.googleapis.com	On-Demand Scanning API
+oracledatabase.googleapis.com	Oracle Database@Google Cloud API
+orgpolicy.googleapis.com	Organization Policy API
+osconfig.googleapis.com	OS Config API
+oslogin.googleapis.com	Cloud OS Login API
+pagespeedonline.googleapis.com	PageSpeed Insights API
+parallelstore.googleapis.com	Parallelstore API
+parametermanager.googleapis.com	Parameter Manager API
+partners.googleapis.com	Google Partners API
+paymentsresellersubscription.googleapis.com	Payments Reseller Subscription API
+people.googleapis.com	People API
+places-backend.googleapis.com	Places API
+places.googleapis.com	Places API (New)
+playablelocations.googleapis.com	Playable Locations API
+playcustomapp.googleapis.com	Google Play Custom App Publishing API
+playdeveloperreporting.googleapis.com	Google Play Developer Reporting API
+playgrouping.googleapis.com	Google Play Grouping API
+playintegrity.googleapis.com	Google Play Integrity API
+playmoviespartner.googleapis.com	Google Play Movies Partner API
+policyanalyzer.googleapis.com	Policy Analyzer API
+policysimulator.googleapis.com	Policy Simulator API
+policytroubleshooter.googleapis.com	Policy Troubleshooter API
+pollen.googleapis.com	Pollen API
+poly.googleapis.com	Poly API
+privateca.googleapis.com	Certificate Authority API	served
+prod-tt-sasportal.googleapis.com	SAS Portal API (Testing)
+proximitybeacon.googleapis.com	Proximity Beacon API
+publicca.googleapis.com	Public Certificate Authority API
+pubsub.googleapis.com	Cloud Pub/Sub API	served
+pubsublite.googleapis.com	Pub/Sub Lite API
+rapidmigrationassessment.googleapis.com	Rapid Migration Assessment API
+readerrevenuesubscriptionlinking.googleapis.com	Reader Revenue Subscription Linking API
+realtimebidding.googleapis.com	Real-time Bidding API
+recaptchaenterprise.googleapis.com	reCAPTCHA Enterprise API
+recommendationengine.googleapis.com	Recommendations AI (Beta)
+recommender.googleapis.com	Recommender API
+redis.googleapis.com	Google Cloud Memorystore for Redis API	served
+remotebuildexecution.googleapis.com	Remote Build Execution API
+reseller.googleapis.com	Google Workspace Reseller API
+resourcesettings.googleapis.com	Resource Settings API
+retail.googleapis.com	Vertex AI Search for commerce API
+run.googleapis.com	Cloud Run Admin API	served
+runtimeconfig.googleapis.com	Cloud Runtime Configuration API
+saasservicemgmt.googleapis.com	App Lifecycle Manager API
+safebrowsing.googleapis.com	Safe Browsing API
+sasportal.googleapis.com	SAS Portal API
+script.googleapis.com	Apps Script API
+searchads360.googleapis.com	Search Ads 360 Reporting API
+searchconsole.googleapis.com	Google Search Console API
+secretmanager.googleapis.com	Secret Manager API	served
+securesourcemanager.googleapis.com	Secure Source Manager API	served
+securetoken.googleapis.com	Token Service API
+securitycenter.googleapis.com	Security Command Center API
+securityposture.googleapis.com	Security Posture API
+servicebroker.googleapis.com	Service Broker API
+serviceconsumermanagement.googleapis.com	Service Consumer Management API
+servicecontrol.googleapis.com	Service Control API
+servicedirectory.googleapis.com	Service Directory API	served
+servicehealth.googleapis.com	Service Health API
+servicemanagement.googleapis.com	Service Management API
+servicenetworking.googleapis.com	Service Networking API	served
+serviceusage.googleapis.com	Service Usage API	served
+serviceuser.googleapis.com	Service User API
+sheets.googleapis.com	Google Sheets API
+shoppingcontent.googleapis.com	Content API for Shopping
+slides.googleapis.com	Google Slides API
+smartdevicemanagement.googleapis.com	Smart Device Management API
+solar.googleapis.com	Solar API
+source.googleapis.com	Legacy Cloud Source Repositories API
+sourcerepo.googleapis.com	Cloud Source Repositories API
+spanner.googleapis.com	Cloud Spanner API	served
+speech.googleapis.com	Cloud Speech-to-Text API
+sql-component.googleapis.com	Cloud SQL	served
+sqladmin.googleapis.com	Cloud SQL Admin API	served
+stackdriver.googleapis.com	Stackdriver API
+static-maps-backend.googleapis.com	Maps Static API
+storage-api.googleapis.com	Google Cloud Storage JSON API	served
+storage-component.googleapis.com	Cloud Storage	served
+storage.googleapis.com	Cloud Storage API	served
+storagebatchoperations.googleapis.com	Storage Batch Operations API
+storagetransfer.googleapis.com	Storage Transfer API
+streetviewpublish.googleapis.com	Street View Publish API
+sts.googleapis.com	Security Token Service API
+tagmanager.googleapis.com	Tag Manager API
+tasks.googleapis.com	Google Tasks API
+telemetry.googleapis.com	Telemetry API
+testing.googleapis.com	Cloud Testing API
+texttospeech.googleapis.com	Cloud Text-to-Speech API
+threatintelligence.googleapis.com	Threat Intelligence API
+toolresults.googleapis.com	Cloud Tool Results API
+tpu.googleapis.com	Cloud TPU API
+tracing.googleapis.com	Google Tracing API
+trafficdirector.googleapis.com	Traffic Director API
+transcoder.googleapis.com	Transcoder API
+translate.googleapis.com	Cloud Translation API
+travelimpactmodel.googleapis.com	Travel Impact Model API
+vault.googleapis.com	Google Vault API
+vectortile.googleapis.com	Semantic Tile API
+verifiedaccess.googleapis.com	Chrome Verified Access API
+versionhistory.googleapis.com	versionhistory.googleapis.com API
+videointelligence.googleapis.com	Cloud Video Intelligence API
+vision.googleapis.com	Cloud Vision API
+visionai.googleapis.com	Vision AI API
+vmmigration.googleapis.com	VM Migration API
+vmwareengine.googleapis.com	VMware Engine API
+vpcaccess.googleapis.com	Serverless VPC Access API	served
+walletobjects.googleapis.com	Google Wallet API
+webcontentpublisher.googleapis.com	Web Content Publisher API
+webfonts.googleapis.com	Web Fonts Developer API
+webmasters.googleapis.com	Google Search Console API
+webrisk.googleapis.com	Web Risk API
+websecurityscanner.googleapis.com	Web Security Scanner API
+workflowexecutions.googleapis.com	Workflow Executions API
+workflows.googleapis.com	Workflows API	served
+workloadmanager.googleapis.com	Workload Manager API
+workspaceevents.googleapis.com	Google Workspace Events API
+workstations.googleapis.com	Cloud Workstations API
+youtube.googleapis.com	YouTube Data API v3
+youtubeanalytics.googleapis.com	YouTube Analytics API
+youtubereporting.googleapis.com	YouTube Reporting API

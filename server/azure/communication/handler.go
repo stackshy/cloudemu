@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
 )
 
 const (
@@ -26,12 +28,11 @@ const (
 // Store is the minimal communicationServices backend the handler needs.
 // *communication.Mock satisfies it.
 type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *communication.Input) (communication.Communication, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (communication.Communication, error)
+	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *driver.Input) (driver.Communication, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (driver.Communication, error)
 	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]communication.Communication, error)
-	ListBySubscription(ctx context.Context, sub string) ([]communication.Communication, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.Communication, error)
+	ListBySubscription(ctx context.Context, sub string) ([]driver.Communication, error)
 }
 
 // Handler serves Microsoft.Communication/communicationServices ARM requests.
@@ -44,10 +45,10 @@ func New(store Store) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a communicationServices ARM URL. The
+// claims reports whether r targets a communicationServices ARM URL. The
 // provider and type are matched case-insensitively because SDK URL templates and
 // hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -57,10 +58,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -87,20 +93,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every communicationServices resource under sub/rg
-// so a resource-group delete cascades into its communicationServices resources.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named resource.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -111,13 +111,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 		// Keys are deterministic and stable; a regenerate returns the same keys.
 		h.listKeys(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -207,12 +207,12 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []communication.Communication
+		items []driver.Communication
 		err   error
 	)
 
@@ -236,8 +236,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a full create/update Input from a request body.
-func inputFromRequest(req *communicationRequest) communication.Input {
-	in := communication.Input{
+func inputFromRequest(req *communicationRequest) driver.Input {
+	in := driver.Input{
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
 	}
@@ -255,7 +255,7 @@ func inputFromRequest(req *communicationRequest) communication.Input {
 // producing the Input for a create-or-update that preserves everything the PATCH
 // did not mention. dataLocation is immutable and always taken from the stored
 // value.
-func mergePatch(existing *communication.Communication, req *communicationRequest) communication.Input {
+func mergePatch(existing *driver.Communication, req *communicationRequest) driver.Input {
 	in := inputFromExisting(existing)
 
 	if req.Tags != nil {
@@ -282,8 +282,8 @@ func mergePatch(existing *communication.Communication, req *communicationRequest
 // inputFromExisting rebuilds a create/update input from a stored resource so a
 // PATCH that omits a field preserves it. The identity type and user-assigned id
 // keys are carried; the mock re-mints the ids deterministically.
-func inputFromExisting(s *communication.Communication) communication.Input {
-	return communication.Input{
+func inputFromExisting(s *driver.Communication) driver.Input {
+	return driver.Input{
 		Tags:              s.Tags,
 		Identity:          identityInputFrom(s.Identity),
 		DataLocation:      s.DataLocation,
@@ -294,17 +294,17 @@ func inputFromExisting(s *communication.Communication) communication.Input {
 
 // identityInputFrom rebuilds a create/update identity input from a stored
 // identity. Only the type and the user-assigned id keys are carried.
-func identityInputFrom(in *communication.Identity) *communication.Identity {
+func identityInputFrom(in *driver.Identity) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &communication.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]communication.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = communication.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 

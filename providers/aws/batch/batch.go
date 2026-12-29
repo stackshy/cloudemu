@@ -65,18 +65,24 @@ type Mock struct {
 	events awsevents.Emitter
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AWS Batch mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		computeEnvs:   memstore.New[driver.ComputeEnvironment](),
-		jobQueues:     memstore.New[driver.JobQueue](),
-		jobDefs:       memstore.New[driver.JobDefinition](),
-		jobDefMaxRev:  memstore.New[int32](),
-		schedPolicies: memstore.New[driver.SchedulingPolicy](),
-		jobs:          memstore.New[jobRecord](),
-		jobSeq:        memstore.New[int64](),
+		writes:        writes,
+		computeEnvs:   memstore.New[driver.ComputeEnvironment](counted),
+		jobQueues:     memstore.New[driver.JobQueue](counted),
+		jobDefs:       memstore.New[driver.JobDefinition](counted),
+		jobDefMaxRev:  memstore.New[int32](counted),
+		schedPolicies: memstore.New[driver.SchedulingPolicy](counted),
+		jobs:          memstore.New[jobRecord](counted),
+		jobSeq:        memstore.New[int64](counted),
 		opts:          opts,
 	}
 }

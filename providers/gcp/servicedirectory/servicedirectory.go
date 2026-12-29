@@ -13,6 +13,7 @@ package servicedirectory
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"sync"
 
@@ -53,14 +54,20 @@ type Mock struct {
 	endpoints  *memstore.Store[sddriver.Endpoint]
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Service Directory mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		namespaces: memstore.New[sddriver.Namespace](),
-		services:   memstore.New[sddriver.Service](),
-		endpoints:  memstore.New[sddriver.Endpoint](),
+		writes:     writes,
+		namespaces: memstore.New[sddriver.Namespace](counted),
+		services:   memstore.New[sddriver.Service](counted),
+		endpoints:  memstore.New[sddriver.Endpoint](counted),
 		opts:       opts,
 	}
 }
@@ -102,11 +109,11 @@ func (m *Mock) CreateNamespace(_ context.Context, cfg *sddriver.NamespaceConfig)
 	ns := sddriver.Namespace{
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID,
 		UID:    idgen.UUID(),
-		Labels: cloneStrMap(cfg.Labels),
+		Labels: maps.Clone(cfg.Labels),
 	}
 	m.namespaces.Set(key, ns)
 
-	out := cloneNamespace(&ns)
+	out := ns.Clone()
 
 	return &out, nil
 }
@@ -121,7 +128,7 @@ func (m *Mock) GetNamespace(_ context.Context, project, location, id string) (*s
 		return nil, notFound("namespace", nsName(project, location, id))
 	}
 
-	out := cloneNamespace(&ns)
+	out := ns.Clone()
 
 	return &out, nil
 }
@@ -137,7 +144,7 @@ func (m *Mock) ListNamespaces(_ context.Context, project, location string) ([]sd
 
 	for i := range all {
 		if strings.HasPrefix(nsName(all[i].Project, all[i].Location, all[i].ID), prefix) {
-			out = append(out, cloneNamespace(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -158,12 +165,12 @@ func (m *Mock) PatchNamespace(_ context.Context, cfg *sddriver.NamespaceConfig, 
 	}
 
 	if masked(mask, maskLabels) {
-		ns.Labels = cloneStrMap(cfg.Labels)
+		ns.Labels = maps.Clone(cfg.Labels)
 	}
 
 	m.namespaces.Set(key, ns)
 
-	out := cloneNamespace(&ns)
+	out := ns.Clone()
 
 	return &out, nil
 }
@@ -208,11 +215,11 @@ func (m *Mock) CreateService(_ context.Context, cfg *sddriver.ServiceConfig) (*s
 	svc := sddriver.Service{
 		Project: cfg.Project, Location: cfg.Location, Namespace: cfg.Namespace, ID: cfg.ID,
 		UID:         idgen.UUID(),
-		Annotations: cloneStrMap(cfg.Annotations),
+		Annotations: maps.Clone(cfg.Annotations),
 	}
 	m.services.Set(key, svc)
 
-	out := cloneService(&svc)
+	out := svc.Clone()
 
 	return &out, nil
 }
@@ -229,7 +236,7 @@ func (m *Mock) GetService(_ context.Context, project, location, namespace, id st
 		return nil, notFound("service", key)
 	}
 
-	out := cloneService(&svc)
+	out := svc.Clone()
 
 	return &out, nil
 }
@@ -246,7 +253,7 @@ func (m *Mock) ListServices(_ context.Context, project, location, namespace stri
 	for i := range all {
 		key := svcName(all[i].Project, all[i].Location, all[i].Namespace, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneService(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -266,12 +273,12 @@ func (m *Mock) PatchService(_ context.Context, cfg *sddriver.ServiceConfig, mask
 	}
 
 	if masked(mask, maskAnnotations) {
-		svc.Annotations = cloneStrMap(cfg.Annotations)
+		svc.Annotations = maps.Clone(cfg.Annotations)
 	}
 
 	m.services.Set(key, svc)
 
-	out := cloneService(&svc)
+	out := svc.Clone()
 
 	return &out, nil
 }
@@ -318,7 +325,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg *sddriver.EndpointConfig) (
 	ep := endpointFromConfig(cfg)
 	m.endpoints.Set(key, ep)
 
-	out := cloneEndpoint(&ep)
+	out := ep.Clone()
 
 	return &out, nil
 }
@@ -335,7 +342,7 @@ func (m *Mock) GetEndpoint(_ context.Context, project, location, namespace, serv
 		return nil, notFound("endpoint", key)
 	}
 
-	out := cloneEndpoint(&ep)
+	out := ep.Clone()
 
 	return &out, nil
 }
@@ -352,7 +359,7 @@ func (m *Mock) ListEndpoints(_ context.Context, project, location, namespace, se
 	for i := range all {
 		key := epName(all[i].Project, all[i].Location, all[i].Namespace, all[i].Service, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneEndpoint(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -379,7 +386,7 @@ func (m *Mock) PatchEndpoint(_ context.Context, cfg *sddriver.EndpointConfig, ma
 	applyEndpointMask(&ep, cfg, mask)
 	m.endpoints.Set(key, ep)
 
-	out := cloneEndpoint(&ep)
+	out := ep.Clone()
 
 	return &out, nil
 }
@@ -408,7 +415,7 @@ func endpointFromConfig(cfg *sddriver.EndpointConfig) sddriver.Endpoint {
 		UID:         idgen.UUID(),
 		Address:     cfg.Address,
 		Port:        cfg.Port,
-		Annotations: cloneStrMap(cfg.Annotations),
+		Annotations: maps.Clone(cfg.Annotations),
 		Network:     cfg.Network,
 	}
 }
@@ -427,7 +434,7 @@ func applyEndpointMask(ep *sddriver.Endpoint, cfg *sddriver.EndpointConfig, mask
 	}
 
 	if full || masked(mask, maskAnnotations) {
-		ep.Annotations = cloneStrMap(cfg.Annotations)
+		ep.Annotations = maps.Clone(cfg.Annotations)
 	}
 
 	if full || masked(mask, maskNetwork) {

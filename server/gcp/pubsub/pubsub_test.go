@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -27,7 +28,7 @@ func subURL(name string) string {
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		PubSub:    cloud.PubSub,
 		Firestore: cloud.Firestore, // exercise registration ordering

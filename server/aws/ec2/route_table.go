@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -229,8 +230,8 @@ func (h *Handler) replaceRoute(w http.ResponseWriter, r *http.Request) {
 	// existing table is InvalidRoute.NotFound. DeleteRoute conflates the two, so
 	// resolve the table first.
 	if rts, _ := h.vpc.DescribeRouteTables(r.Context(), []string{routeTableID}); len(rts) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidRouteTableID.NotFound",
-			"The route table ID '"+routeTableID+"' does not exist")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidRouteTableID.NotFound",
+			"The route table ID '"+routeTableID+"' does not exist"))
 
 		return
 	}
@@ -376,20 +377,20 @@ func routeTableMatchesFilters(rt *netdriver.RouteTable, filters []awsquery.Filte
 func routeTableMatchesFilter(rt *netdriver.RouteTable, f awsquery.Filter) bool {
 	switch f.Name {
 	case "route-table-id":
-		return containsString(f.Values, rt.ID)
+		return ec2filter.Match(f.Values, rt.ID)
 	case "vpc-id":
-		return containsString(f.Values, rt.VPCID)
+		return ec2filter.Match(f.Values, rt.VPCID)
 	case "association.route-table-association-id":
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return containsString(f.Values, a.ID) })
+		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.ID) })
 	case "association.route-table-id":
 		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return containsString(f.Values, nonEmpty(a.RouteTableID, rt.ID))
+			return ec2filter.Match(f.Values, nonEmpty(a.RouteTableID, rt.ID))
 		})
 	case filterAssocSubnetID:
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return containsString(f.Values, a.SubnetID) })
+		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.SubnetID) })
 	case filterAssocMain:
 		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return containsString(f.Values, boolFilterValue(a.Main))
+			return ec2filter.Match(f.Values, boolFilterValue(a.Main))
 		})
 	default:
 		// Unknown filter: match nothing rather than hand back tables the caller
@@ -490,12 +491,12 @@ func writeRouteTableErr(w http.ResponseWriter, err error) {
 // still falls through to InvalidRouteTableID.NotFound.
 func writeCreateRouteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "RouteAlreadyExists", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "RouteAlreadyExists", cerrors.Message(err)))
 		return
 	}
 
 	if code, ok := routeTargetNotFoundCode(err); ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, code, cerrors.Message(err)))
 		return
 	}
 
@@ -508,7 +509,7 @@ func writeCreateRouteErr(w http.ResponseWriter, err error) {
 // disambiguates the two ("not found in route table" is the route miss).
 func writeDeleteRouteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "not found in route table") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidRoute.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidRoute.NotFound", cerrors.Message(err)))
 		return
 	}
 
@@ -521,7 +522,7 @@ func writeDeleteRouteErr(w http.ResponseWriter, err error) {
 // re-create pointing at a nonexistent target still maps to that target's code.
 func writeReplaceRouteErr(w http.ResponseWriter, err error) {
 	if code, ok := routeTargetNotFoundCode(err); ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, code, cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, code, cerrors.Message(err)))
 		return
 	}
 
@@ -537,9 +538,9 @@ func routeTargetNotFoundCode(err error) (string, bool) {
 	}
 
 	for _, code := range []string{
-		"InvalidInternetGatewayID.NotFound",
-		"InvalidNatGatewayID.NotFound",
-		"InvalidVpcPeeringConnectionID.NotFound",
+		codeInternetGatewayNotFound,
+		codeNatGatewayNotFound,
+		codeVpcPeeringNotFound,
 	} {
 		if strings.Contains(err.Error(), code+":") {
 			return code, true

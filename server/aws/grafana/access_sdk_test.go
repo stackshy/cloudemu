@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsct "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	awsgrafana "github.com/aws/aws-sdk-go-v2/service/grafana"
 	gtypes "github.com/aws/aws-sdk-go-v2/service/grafana/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -252,7 +252,7 @@ func TestSDKCloudTrailEvents(t *testing.T) {
 
 	cfg := aws.Config{
 		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	}
 	c := awsgrafana.NewFromConfig(cfg)
 	id := createWorkspace(t, c, "10.4")

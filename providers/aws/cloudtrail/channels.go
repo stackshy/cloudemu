@@ -53,9 +53,6 @@ func (m *Mock) GetChannel(_ context.Context, arn string) (*driver.Channel, error
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := cd.channel
 	out.Destinations = copyDestinations(cd.channel.Destinations)
 
@@ -71,26 +68,31 @@ func (m *Mock) UpdateChannel(
 		return nil, err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var result *driver.Channel
 
-	if name != "" && name != cd.channel.Name {
-		if !m.chanNameIdx.SetIfAbsent(name, arn) {
-			return nil, errChannelExists(name)
+	err = m.editChannel(cd, func(cd *channelData) error {
+		if name != "" && name != cd.channel.Name {
+			if !m.chanNameIdx.SetIfAbsent(name, arn) {
+				return errChannelExists(name)
+			}
+
+			m.chanNameIdx.Delete(cd.channel.Name)
+			cd.channel.Name = name
 		}
 
-		m.chanNameIdx.Delete(cd.channel.Name)
-		cd.channel.Name = name
-	}
+		if dests != nil {
+			cd.channel.Destinations = copyDestinations(dests)
+		}
 
-	if dests != nil {
-		cd.channel.Destinations = copyDestinations(dests)
-	}
+		out := cd.channel
+		out.Destinations = copyDestinations(cd.channel.Destinations)
 
-	out := cd.channel
-	out.Destinations = copyDestinations(cd.channel.Destinations)
+		result = &out
 
-	return &out, nil
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteChannel removes a channel, its name-index entry, and its tags.
@@ -100,9 +102,7 @@ func (m *Mock) DeleteChannel(_ context.Context, arn string) error {
 		return err
 	}
 
-	cd.mu.RLock()
 	name := cd.channel.Name
-	cd.mu.RUnlock()
 
 	m.channels.Delete(arn)
 	m.chanNameIdx.Delete(name)
@@ -146,10 +146,8 @@ func (m *Mock) ListChannels(
 		}
 
 		cd := all[arn]
-		cd.mu.RLock()
 		ch := cd.channel
 		ch.Destinations = copyDestinations(cd.channel.Destinations)
-		cd.mu.RUnlock()
 
 		out = append(out, ch)
 	}
@@ -167,9 +165,6 @@ func (m *Mock) GetEventConfiguration(
 	}
 
 	if cd != nil {
-		cd.mu.RLock()
-		defer cd.mu.RUnlock()
-
 		return resourceARN, cd.maxEventSize, nil
 	}
 
@@ -177,9 +172,6 @@ func (m *Mock) GetEventConfiguration(
 	if edErr != nil {
 		return "", "", edErr
 	}
-
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
 
 	return resourceARN, ed.maxEventSize, nil
 }
@@ -194,11 +186,16 @@ func (m *Mock) PutEventConfiguration(
 	}
 
 	if cd != nil {
-		cd.mu.Lock()
-		defer cd.mu.Unlock()
-		cd.maxEventSize = maxEventSize
+		err = m.editChannel(cd, func(cd *channelData) error {
+			cd.maxEventSize = maxEventSize
 
-		return resourceARN, cd.maxEventSize, nil
+			return nil
+		})
+		if err != nil {
+			return "", "", err
+		}
+
+		return resourceARN, maxEventSize, nil
 	}
 
 	ed, edErr := m.resolveEDS(resourceARN)
@@ -206,11 +203,15 @@ func (m *Mock) PutEventConfiguration(
 		return "", "", edErr
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
-	ed.maxEventSize = maxEventSize
+	err = m.editEDS(ed, func(ed *edsData) error {
+		ed.maxEventSize = maxEventSize
 
-	return resourceARN, ed.maxEventSize, nil
+		outARN, outMaxEventSize = resourceARN, ed.maxEventSize
+
+		return nil
+	})
+
+	return outARN, outMaxEventSize, err
 }
 
 // resolveChannelIfChannel returns the channel for arn when arn is a channel ARN,

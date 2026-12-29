@@ -1,0 +1,139 @@
+# an invalid account name
+PUT rg:Microsoft.Storage/storageAccounts/Bad-Name?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# an account without a sku
+PUT rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus"}
+
+# an account with an unknown sku
+PUT rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Nope"}}
+
+# setup an account without a location
+PUT rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"sku":{"name":"Standard_GRS"}}
+
+# availability of an invalid name
+POST sub:Microsoft.Storage/checkNameAvailability?api-version=2023-01-01
+{"name":"Bad-Name","type":"Microsoft.Storage/storageAccounts"}
+
+# availability of a taken name
+POST sub:Microsoft.Storage/checkNameAvailability?api-version=2023-01-01
+{"name":"first","type":"Microsoft.Storage/storageAccounts"}
+
+# change the sku to an unknown one
+PATCH rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"sku":{"name":"Nope"}}
+
+# the account from another resource group
+GET rg2:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+
+# a missing account
+GET rg:Microsoft.Storage/storageAccounts/ghost?api-version=2023-01-01
+
+# create over the name of another resource group
+PUT rg2:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# create over the default account
+PUT rg:Microsoft.Storage/storageAccounts/cloudemu?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# an account sas without services
+POST rg:Microsoft.Storage/storageAccounts/first/ListAccountSas?api-version=2023-01-01
+{"signedResourceTypes":"s","signedPermission":"r","signedExpiry":"2030-01-01T00:00:00Z"}
+
+# an account sas without permission or expiry
+POST rg:Microsoft.Storage/storageAccounts/first/ListAccountSas?api-version=2023-01-01
+{"signedServices":"b","signedResourceTypes":"s"}
+
+# an account sas with an unknown key
+POST rg:Microsoft.Storage/storageAccounts/first/ListAccountSas?api-version=2023-01-01
+{"signedServices":"b","signedResourceTypes":"s","signedPermission":"r","signedExpiry":"2030-01-01T00:00:00Z","keyToSign":"key9"}
+
+# setup an account sas
+POST rg:Microsoft.Storage/storageAccounts/first/ListAccountSas?api-version=2023-01-01
+{"signedServices":"b","signedResourceTypes":"s","signedPermission":"r","signedExpiry":"2030-01-01T00:00:00Z"}
+
+# a service sas without a resource
+POST rg:Microsoft.Storage/storageAccounts/first/ListServiceSas?api-version=2023-01-01
+{"signedPermission":"r","signedExpiry":"2030-01-01T00:00:00Z"}
+
+# a service sas without permission
+POST rg:Microsoft.Storage/storageAccounts/first/ListServiceSas?api-version=2023-01-01
+{"canonicalizedResource":"/blob/first/c"}
+
+# setup a service sas with an identifier
+POST rg:Microsoft.Storage/storageAccounts/first/ListServiceSas?api-version=2023-01-01
+{"canonicalizedResource":"/blob/first/c","signedIdentifier":"p"}
+
+# a container with a short name
+PUT rg:Microsoft.Storage/storageAccounts/first/blobServices/default/containers/a?api-version=2023-01-01
+{}
+
+# a container with an invalid name
+PUT rg:Microsoft.Storage/storageAccounts/first/blobServices/default/containers/a_bc?api-version=2023-01-01
+{}
+
+# a queue with an invalid name
+PUT rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues/a_b?api-version=2023-01-01
+{}
+
+# a queue
+PUT rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues/orders?api-version=2023-01-01
+{"properties":{"metadata":{"a":"b"}}}
+
+# the queue again
+PATCH rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues/orders?api-version=2023-01-01
+{"properties":{}}
+
+# a missing queue
+GET rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues/ghost?api-version=2023-01-01
+
+# delete a missing queue
+DELETE rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues/ghost?api-version=2023-01-01
+
+# queues
+GET rg:Microsoft.Storage/storageAccounts/first/queueServices/default/queues?api-version=2023-01-01
+
+# a table with an invalid name
+PUT rg:Microsoft.Storage/storageAccounts/first/tableServices/default/tables/1a?api-version=2023-01-01
+{}
+
+# a table
+PUT rg:Microsoft.Storage/storageAccounts/first/tableServices/default/tables/people?api-version=2023-01-01
+{}
+
+# a missing table
+GET rg:Microsoft.Storage/storageAccounts/first/tableServices/default/tables/ghost?api-version=2023-01-01
+
+# tables
+GET rg:Microsoft.Storage/storageAccounts/first/tableServices/default/tables?api-version=2023-01-01
+
+# a missing management policy
+GET rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+
+# a management policy without a policy
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{}}
+
+# a management policy that is null
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":{"policy":null}}
+
+# a management policy with properties that are no object
+PUT rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+{"properties":[]}
+
+# delete a missing management policy
+DELETE rg:Microsoft.Storage/storageAccounts/first/managementPolicies/default?api-version=2023-01-01
+
+# a service that is not the default
+GET rg:Microsoft.Storage/storageAccounts/first/queueServices/other?api-version=2023-01-01
+
+# an unknown child of a service
+GET rg:Microsoft.Storage/storageAccounts/first/queueServices/default/nope?api-version=2023-01-01
+
+# a management policy with another name
+GET rg:Microsoft.Storage/storageAccounts/first/managementPolicies/other?api-version=2023-01-01

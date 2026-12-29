@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -24,11 +23,11 @@ type Networking interface {
 		ctx context.Context, subnetID, description string, groups []string, tags map[string]string,
 	) (*netdriver.NetworkInterface, error)
 	DeleteNetworkInterface(ctx context.Context, id string) error
-	DescribeVNICs(ctx context.Context, ids []string) ([]vcnprovider.VNIC, error)
+	DescribeVNICs(ctx context.Context, ids []string) ([]netdriver.OCIVNIC, error)
 	UpdateVNIC(
 		ctx context.Context, id string, name, hostname *string, nsgIDs []string,
-	) (*vcnprovider.VNIC, error)
-	Defaults(vcnID string) vcnprovider.DefaultResources
+	) (*netdriver.OCIVNIC, error)
+	Defaults(vcnID string) netdriver.OCIDefaultResources
 }
 
 // SetNetworking wires the VCN mock in. Without it an instance launched into a

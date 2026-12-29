@@ -125,23 +125,6 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Real EventBridge requires a rule to carry either an EventPattern or a
-	// ScheduleExpression; a rule with neither is rejected.
-	if req.EventPattern == "" && req.ScheduleExpression == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Parameter(s) EventPattern or ScheduleExpression must be specified.")
-		return
-	}
-
-	// A structurally invalid event pattern is rejected up front with
-	// InvalidEventPatternException, the exact exception real EventBridge returns.
-	if req.EventPattern != "" {
-		if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
-			return
-		}
-	}
-
 	rule, err := h.bus.PutRule(r.Context(), &ebdriver.RuleConfig{
 		Name:               req.Name,
 		EventBus:           busNameOrDefault(req.EventBusName),
@@ -150,6 +133,7 @@ func (h *Handler) putRule(w http.ResponseWriter, r *http.Request) {
 		ScheduleExpression: req.ScheduleExpression,
 		RoleARN:            req.RoleArn,
 		State:              req.State,
+		Tags:               tagsToMap(req.Tags),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -405,14 +389,13 @@ func (*Handler) testEventPattern(w http.ResponseWriter, r *http.Request) {
 	// The pattern is validated with the same rule PutRule enforces, so a pattern
 	// that would be rejected at deploy time is rejected here too.
 	if err := eventmatch.ValidatePattern(req.EventPattern); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidEventPatternException", err.Error()))
 		return
 	}
 
 	var event map[string]any
 	if err := json.Unmarshal([]byte(req.Event), &event); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Event is not a valid JSON object.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Event is not a valid JSON object."))
 		return
 	}
 

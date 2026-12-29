@@ -1,0 +1,182 @@
+# create a host group without a location
+PUT rg:Microsoft.Compute/hostGroups/hg?api-version=2023-09-01
+{"properties":{"platformFaultDomainCount":1}}
+
+# create a reservation group without a location
+PUT rg:Microsoft.Compute/capacityReservationGroups/cg?api-version=2023-09-01
+{}
+
+# create a gallery without a location
+PUT rg:Microsoft.Compute/galleries/g?api-version=2023-07-03
+{}
+
+# create a encryption set without a location
+PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-04-02
+{}
+
+# create a placement group without a location
+PUT rg:Microsoft.Compute/proximityPlacementGroups/ppg?api-version=2023-09-01
+{}
+
+# create a host without a location
+PUT rg:Microsoft.Compute/hostGroups/ghost/hosts/h?api-version=2023-09-01
+{"sku":{"name":"DSv3-Type1"}}
+
+# create a reservation without a location
+PUT rg:Microsoft.Compute/capacityReservationGroups/ghost/capacityReservations/r?api-version=2023-09-01
+{}
+
+# create a gallery image without a location
+PUT rg:Microsoft.Compute/galleries/ghost/images/i?api-version=2023-07-03
+{}
+
+# create a gallery image version without a location
+PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-07-03
+{}
+
+# create a gallery image version from a missing source without a location
+PUT rg:Microsoft.Compute/galleries/ghost/images/i/versions/1.0.0?api-version=2023-07-03
+{"properties":{"storageProfile":{"source":{"id":"/x/ghost"}}}}
+
+# create a gallery with a bad name and no location
+PUT rg:Microsoft.Compute/galleries/bad-name?api-version=2023-07-03
+{}
+
+# create an encryption set without a key
+PUT rg:Microsoft.Compute/diskEncryptionSets/des?api-version=2023-04-02
+{"location":"eastus"}
+
+# create a reservation without a sku
+PUT rg:Microsoft.Compute/capacityReservationGroups/ghost/capacityReservations/r?api-version=2023-09-01
+{"location":"eastus"}
+
+# setup create a host group
+PUT rg:Microsoft.Compute/hostGroups/hg?api-version=2023-09-01
+{"location":"eastus","properties":{"platformFaultDomainCount":1}}
+
+# replace a host group without a location
+PUT rg:Microsoft.Compute/hostGroups/hg?api-version=2023-09-01
+{"properties":{"platformFaultDomainCount":1}}
+
+# change the tags of a host group
+PATCH rg:Microsoft.Compute/hostGroups/hg?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# create a host in a missing group
+PUT rg:Microsoft.Compute/hostGroups/ghost/hosts/h?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"DSv3-Type1"}}
+
+# create a set without a location
+PUT rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{}
+
+# create a set in a missing placement group
+PUT rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{"location": "eastus", "properties": {"proximityPlacementGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ghost"}}}
+
+# create a set in a malformed placement group
+PUT rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{"location": "eastus", "properties": {"proximityPlacementGroup": {"id": "ppg"}}}
+
+# setup create a placement group
+PUT rg:Microsoft.Compute/proximityPlacementGroups/ppg?api-version=2023-09-01
+{"location": "eastus"}
+
+# create a set away from its placement group
+PUT rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{"location": "westus", "properties": {"proximityPlacementGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ppg"}}}
+
+# create a set
+PUT rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{"location": "eastus", "properties": {"proximityPlacementGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ppg"}}}
+
+# create a set with too many domains
+PUT rg:Microsoft.Compute/availabilitySets/big?api-version=2023-09-01
+{"location": "eastus", "properties": {"platformFaultDomainCount": 9}}
+
+# change the fault domains of a set
+PATCH rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+{"properties": {"platformFaultDomainCount": 3}}
+
+# change the tags of a missing set
+PATCH rg:Microsoft.Compute/availabilitySets/ghost?api-version=2023-09-01
+{"tags": {}}
+
+# delete a placement group with a set
+DELETE rg:Microsoft.Compute/proximityPlacementGroups/ppg?api-version=2023-09-01
+
+# create a machine without a size
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}}}
+
+# create a machine in a malformed set
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}, "availabilitySet": {"id": "as"}}}
+
+# create a machine in a missing set
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}, "availabilitySet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/ghost"}}}
+
+# create a machine away from its set
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "westus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}, "availabilitySet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/as"}}}
+
+# create a machine in a missing placement group
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}, "proximityPlacementGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/proximityPlacementGroups/ghost"}}}
+
+# setup create a machine in the set
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}, "availabilitySet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/availabilitySets/as"}}}
+
+# take a machine out of its set
+PUT rg:Microsoft.Compute/virtualMachines/vm?api-version=2023-09-01
+{"location": "eastus", "properties": {"hardwareProfile": {"vmSize": "Standard_D2s_v3"}, "storageProfile": {"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "18.04-LTS", "version": "latest"}}, "osProfile": {"computerName": "vm", "adminUsername": "u"}, "networkProfile": {"networkInterfaceConfigurations": [{"name": "n"}]}}}
+
+# delete a set with a machine
+DELETE rg:Microsoft.Compute/availabilitySets/as?api-version=2023-09-01
+
+# delete a missing set
+DELETE rg:Microsoft.Compute/availabilitySets/ghost?api-version=2023-09-01
+
+# delete a missing placement group
+DELETE rg:Microsoft.Compute/proximityPlacementGroups/ghost?api-version=2023-09-01
+
+# run a command without an id
+POST rg:Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-09-01
+{}
+
+# run a command of another system
+POST rg:Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-09-01
+{"commandId": "RunPowerShellScript", "script": ["date"]}
+
+# run a command without a script
+POST rg:Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-09-01
+{"commandId": "RunShellScript"}
+
+# run a command on a missing machine
+POST rg:Microsoft.Compute/virtualMachines/ghost/runCommand?api-version=2023-09-01
+{"commandId": "ifconfig"}
+
+# evict a machine that is not a spot machine
+POST rg:Microsoft.Compute/virtualMachines/vm/simulateEviction?api-version=2023-09-01
+
+# generalize a running machine
+POST rg:Microsoft.Compute/virtualMachines/vm/generalize?api-version=2023-09-01
+
+# capture a machine that is not generalized
+POST rg:Microsoft.Compute/virtualMachines/vm/capture?api-version=2023-09-01
+{"vhdPrefix": "p", "destinationContainerName": "c", "overwriteVhds": true}
+
+# setup power off the machine
+POST rg:Microsoft.Compute/virtualMachines/vm/powerOff?api-version=2023-09-01
+
+# run a command on a stopped machine
+POST rg:Microsoft.Compute/virtualMachines/vm/runCommand?api-version=2023-09-01
+{"commandId": "ifconfig"}
+
+# assess the patches of a stopped machine
+POST rg:Microsoft.Compute/virtualMachines/vm/assessPatches?api-version=2023-09-01
+
+# evict a stopped machine
+POST rg:Microsoft.Compute/virtualMachines/vm/simulateEviction?api-version=2023-09-01

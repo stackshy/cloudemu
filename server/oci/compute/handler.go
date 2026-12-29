@@ -4,7 +4,7 @@
 // iaas.<region>.oraclecloud.com.
 //
 // The /20160918 prefix is the Core Services API version, shared with
-// Networking, so Matches claims only the compute and block storage
+// Networking, so its routes claim only the compute and block storage
 // collections and leaves server/oci/vcn's to it:
 //
 //	POST/GET             /20160918/instances                    — launch, list
@@ -46,8 +46,8 @@ import (
 	"strconv"
 	"strings"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -91,14 +91,6 @@ const (
 	actionLaunch            = "launch"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 
@@ -108,137 +100,116 @@ const maxPathSegments = 5
 // configurations and pools. *providers/oci/compute.Mock satisfies it; any
 // driver that does not is served 501 for every path this handler claims.
 type Extras interface {
+	computedriver.OCICompute
+
 	Scope(id string) scope.Scope
-	SetScope(id string, s scope.Scope)
-	LaunchedResourceIDs(instanceID string) []string
 	Created(id string) string
 	SetTags(id string, tags map[string]string) error
 
-	InstanceDetails(id string) (ocicompute.InstanceDetails, bool)
-	SetInstanceDetails(id string, d ocicompute.InstanceDetails) error
+	InstanceDetails(id string) (computedriver.OCIInstanceDetails, bool)
+	SoftStopInstance(ctx context.Context, id string) error
+	SoftResetInstance(ctx context.Context, id string) error
 	TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error
 
-	ListShapes(ctx context.Context, imageID string) ([]ocicompute.Shape, error)
-	Shape(name string) (ocicompute.Shape, bool)
+	ListShapes(ctx context.Context, imageID string) ([]computedriver.OCIShape, error)
+	Shape(name string) (computedriver.OCIShape, bool)
 
-	GetImage(ctx context.Context, id string) (*ocicompute.Image, error)
-	ListImages(ctx context.Context, compartmentID, operatingSystem, osVersion string) ([]ocicompute.Image, error)
-	UpdateImage(ctx context.Context, id string, upd ocicompute.Update) (*ocicompute.Image, error)
+	GetImage(ctx context.Context, id string) (*computedriver.OCIImage, error)
+	ListImages(ctx context.Context, compartmentID, operatingSystem, osVersion string) ([]computedriver.OCIImage, error)
+	UpdateImage(ctx context.Context, id string, upd computedriver.OCIUpdate) (*computedriver.OCIImage, error)
 
 	CreateVolumeFrom(
-		ctx context.Context, cfg computedriver.VolumeConfig, source ocicompute.SourceDetails,
+		ctx context.Context, cfg computedriver.VolumeConfig, source computedriver.OCISourceDetails,
 	) (*computedriver.VolumeInfo, error)
 	UpdateBlockVolume(
-		ctx context.Context, id string, upd ocicompute.Update, sizeInGBs, vpusPerGB int,
+		ctx context.Context, id string, upd computedriver.OCIUpdate, sizeInGBs, vpusPerGB int,
 	) (*computedriver.VolumeInfo, error)
-	VolumeSource(id string) (ocicompute.SourceDetails, int)
+	VolumeSource(id string) (computedriver.OCISourceDetails, int)
 
 	AttachVolumeToInstance(
-		ctx context.Context, spec ocicompute.VolumeAttachment,
-	) (*ocicompute.VolumeAttachment, error)
-	GetVolumeAttachment(ctx context.Context, id string) (*ocicompute.VolumeAttachment, error)
+		ctx context.Context, spec computedriver.OCIVolumeAttachment,
+	) (*computedriver.OCIVolumeAttachment, error)
+	GetVolumeAttachment(ctx context.Context, id string) (*computedriver.OCIVolumeAttachment, error)
 	ListVolumeAttachments(
 		ctx context.Context, compartmentID, instanceID, volumeID string,
-	) ([]ocicompute.VolumeAttachment, error)
+	) ([]computedriver.OCIVolumeAttachment, error)
 	DetachVolumeAttachment(ctx context.Context, id string) error
 
-	CreateBootVolume(ctx context.Context, spec ocicompute.BootVolume) (*ocicompute.BootVolume, error)
-	GetBootVolume(ctx context.Context, id string) (*ocicompute.BootVolume, error)
-	ListBootVolumes(ctx context.Context, compartmentID string) ([]ocicompute.BootVolume, error)
+	CreateBootVolume(ctx context.Context, spec computedriver.OCIBootVolume) (*computedriver.OCIBootVolume, error)
+	GetBootVolume(ctx context.Context, id string) (*computedriver.OCIBootVolume, error)
+	ListBootVolumes(ctx context.Context, compartmentID string) ([]computedriver.OCIBootVolume, error)
 	UpdateBootVolume(
-		ctx context.Context, id string, upd ocicompute.Update, sizeInGBs, vpusPerGB int,
-	) (*ocicompute.BootVolume, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, sizeInGBs, vpusPerGB int,
+	) (*computedriver.OCIBootVolume, error)
 	DeleteBootVolume(ctx context.Context, id string) error
 	ListBootVolumeAttachments(
 		ctx context.Context, compartmentID, instanceID, bootVolumeID string,
-	) ([]ocicompute.BootVolumeAttachment, error)
-	GetBootVolumeAttachment(ctx context.Context, id string) (*ocicompute.BootVolumeAttachment, error)
+	) ([]computedriver.OCIBootVolumeAttachment, error)
+	GetBootVolumeAttachment(ctx context.Context, id string) (*computedriver.OCIBootVolumeAttachment, error)
 	AttachBootVolume(
 		ctx context.Context, instanceID, bootVolumeID, displayName string,
-	) (*ocicompute.BootVolumeAttachment, error)
+	) (*computedriver.OCIBootVolumeAttachment, error)
 	DetachBootVolume(ctx context.Context, id string) error
 
 	CreateVolumeBackup(
 		ctx context.Context, volumeID, displayName, backupType string, boot bool, tags map[string]string,
 	) (*computedriver.SnapshotInfo, error)
-	UpdateVolumeBackup(ctx context.Context, id string, upd ocicompute.Update) (*computedriver.SnapshotInfo, error)
+	UpdateVolumeBackup(ctx context.Context, id string, upd computedriver.OCIUpdate) (*computedriver.SnapshotInfo, error)
 	VolumeBackupDetails(id string) (backupType string, boot, ok bool)
 
-	CreateVolumeGroup(ctx context.Context, spec ocicompute.VolumeGroup) (*ocicompute.VolumeGroup, error)
-	GetVolumeGroup(ctx context.Context, id string) (*ocicompute.VolumeGroup, error)
-	ListVolumeGroups(ctx context.Context, compartmentID string) ([]ocicompute.VolumeGroup, error)
+	CreateVolumeGroup(ctx context.Context, spec computedriver.OCIVolumeGroup) (*computedriver.OCIVolumeGroup, error)
+	GetVolumeGroup(ctx context.Context, id string) (*computedriver.OCIVolumeGroup, error)
+	ListVolumeGroups(ctx context.Context, compartmentID string) ([]computedriver.OCIVolumeGroup, error)
 	UpdateVolumeGroup(
-		ctx context.Context, id string, upd ocicompute.Update, volumeIDs []string,
-	) (*ocicompute.VolumeGroup, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, volumeIDs []string,
+	) (*computedriver.OCIVolumeGroup, error)
 	DeleteVolumeGroup(ctx context.Context, id string) error
 
 	ListVNICAttachments(
 		ctx context.Context, compartmentID, instanceID, vnicID string,
-	) ([]ocicompute.VNICAttachment, error)
-	GetVNICAttachment(ctx context.Context, id string) (*ocicompute.VNICAttachment, error)
+	) ([]computedriver.OCIVNICAttachment, error)
+	GetVNICAttachment(ctx context.Context, id string) (*computedriver.OCIVNICAttachment, error)
 	AttachVNIC(
 		ctx context.Context, instanceID, subnetID, displayName, hostname string, nsgIDs []string,
-	) (*ocicompute.VNICAttachment, error)
+	) (*computedriver.OCIVNICAttachment, error)
 	DetachVNIC(ctx context.Context, attachmentID string) error
 
-	CreateInstanceConfiguration(
-		ctx context.Context, displayName string, launch ocicompute.LaunchSpec, tags map[string]string,
-	) (*ocicompute.InstanceConfiguration, error)
-	GetInstanceConfiguration(ctx context.Context, id string) (*ocicompute.InstanceConfiguration, error)
-	ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]ocicompute.InstanceConfiguration, error)
+	GetInstanceConfiguration(ctx context.Context, id string) (*computedriver.OCIInstanceConfiguration, error)
+	ListInstanceConfigurations(ctx context.Context, compartmentID string) ([]computedriver.OCIInstanceConfiguration, error)
 	UpdateInstanceConfiguration(
-		ctx context.Context, id string, upd ocicompute.Update,
-	) (*ocicompute.InstanceConfiguration, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate,
+	) (*computedriver.OCIInstanceConfiguration, error)
 	DeleteInstanceConfiguration(ctx context.Context, id string) error
 	LaunchFromInstanceConfiguration(
-		ctx context.Context, id string, overrides *ocicompute.LaunchSpec,
+		ctx context.Context, id string, overrides *computedriver.OCILaunchSpec,
 	) (*computedriver.Instance, error)
 
 	CreateInstancePool(
 		ctx context.Context, displayName, configurationID string, size int,
-		placements []ocicompute.PoolPlacement, tags map[string]string,
-	) (*ocicompute.InstancePool, error)
-	GetInstancePool(ctx context.Context, id string) (*ocicompute.InstancePool, error)
-	ListInstancePools(ctx context.Context, compartmentID string) ([]ocicompute.InstancePool, error)
+		placements []computedriver.OCIPoolPlacement, tags map[string]string,
+	) (*computedriver.OCIInstancePool, error)
+	GetInstancePool(ctx context.Context, id string) (*computedriver.OCIInstancePool, error)
+	ListInstancePools(ctx context.Context, compartmentID string) ([]computedriver.OCIInstancePool, error)
 	UpdateInstancePool(
-		ctx context.Context, id string, upd ocicompute.Update, size int,
-	) (*ocicompute.InstancePool, error)
+		ctx context.Context, id string, upd computedriver.OCIUpdate, size int,
+	) (*computedriver.OCIInstancePool, error)
 	TerminateInstancePool(ctx context.Context, id string) error
-	InstancePoolAction(ctx context.Context, id, action string) (*ocicompute.InstancePool, error)
-	ListInstancePoolInstances(ctx context.Context, id string) ([]ocicompute.PoolInstance, error)
+	InstancePoolAction(ctx context.Context, id, action string) (*computedriver.OCIInstancePool, error)
+	ListInstancePoolInstances(ctx context.Context, id string) ([]computedriver.OCIPoolInstance, error)
 }
 
 // Handler serves OCI Core Compute and Block Volume against a compute driver.
 type Handler struct {
-	compute           computedriver.Compute
-	extras            Extras
-	work              *workrequest.Store
-	compartmentExists func(id string) bool
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create or move
-// into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 and returns false. A nil checker allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	compute computedriver.Compute
+	extras  Extras
 }
 
 // New returns a compute handler. work records the asynchronous mutations; a
 // nil store leaves the opc-work-request-id header off.
-func New(c computedriver.Compute, work *workrequest.Store) *Handler {
+func New(c computedriver.Compute) *Handler {
 	extras, _ := c.(Extras)
 
-	return &Handler{compute: c, extras: extras, work: work}
+	return &Handler{compute: c, extras: extras}
 }
 
 // route is a parsed Core Compute path.
@@ -249,37 +220,37 @@ type route struct {
 	Action     string
 }
 
-// Matches claims the compute and block storage collections under /20160918,
-// and nothing else sharing that prefix — server/oci/vcn owns the networking
-// collections and server/oci/workrequest owns /workRequests.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch rt.Collection {
-	case segInstances, segShapes, segImages, segVolumes, segVolumeAttachments,
+// Routes declares the compute and block storage collections under
+// /20160918, each with its items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	collections := []string{
+		segInstances, segShapes, segImages, segVolumes, segVolumeAttachments,
 		segBootVolumes, segBootVolumeAttachments, segVolumeBackups, segBootVolumeBackups,
 		segVolumeGroups, segVNICAttachments, segInstanceConfigs, segInstancePools,
-		segBackupPolicies, segCapacityReservations, segDedicatedVMHosts, segConsoleConnections:
-		return true
+		segBackupPolicies, segCapacityReservations, segDedicatedVMHosts, segConsoleConnections,
 	}
 
-	return false
+	routes := make([]server.Route, 0, len(collections))
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "core",
+			Match:   server.Match{Template: "/" + apiVersion + "/" + c + "/{id?}/{sub?}/{action?}"},
+		})
+	}
+
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed compute path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed compute path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired compute driver does not implement OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired compute driver does not implement OCI compartments"))
 
 		return
 	}
@@ -339,8 +310,7 @@ func (h *Handler) serveStorageCollection(w http.ResponseWriter, r *http.Request,
 // compute driver models no backup schedule, capacity reservation, dedicated
 // host or serial console, so each would be a shape with nothing behind it.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated by CloudEmu's OCI Compute service")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, collection+" is not emulated by CloudEmu's OCI Compute service"))
 }
 
 // crud is one collection's five operations.
@@ -355,7 +325,7 @@ type crud struct {
 // serveCRUD maps method and path shape onto a collection's operations.
 func serveCRUD(w http.ResponseWriter, r *http.Request, rt route, c crud) {
 	if rt.Sub != "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 		return
 	}
 
@@ -420,58 +390,15 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, coll
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+	resourceType := strings.ToLower(strings.TrimSuffix(collection, "s"))
+
+	if err := h.extras.MoveOCIResource(r.Context(), resourceType, id, req.CompartmentID); err != nil {
+		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	// The OCID must name a resource of the collection in the path, so a
-	// volume cannot be moved through /instances.
-	if h.extras.Created(id) == "" || ocidType(id) != strings.ToLower(strings.TrimSuffix(collection, "s")) {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "resource "+id+" not found")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	h.extras.SetScope(id, scope.Scope{Compartment: req.CompartmentID})
-	h.accept(w, "CHANGE_"+strings.ToUpper(ocidType(id))+"_COMPARTMENT", req.CompartmentID,
-		ocidType(id), workrequest.ActionUpdated, id)
-
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// accept records a work request and stamps its OCID, which SDK waiters poll.
-func (h *Handler) accept(w http.ResponseWriter, operation, compartmentID, entity, action, id string) {
-	if h.work == nil {
-		return
-	}
-
-	wrID := h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: entity,
-		ActionType: action,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
-}
-
-// place records the compartment a create call named.
-func (h *Handler) place(id, compartmentID string) {
-	h.extras.SetScope(id, scope.Scope{Compartment: compartmentID})
-}
-
-// placeInstance puts an instance and everything its launch created with it —
-// the boot volume and the boot-volume and VNIC attachments — in the caller's
-// compartment, which is where real OCI lists them.
-func (h *Handler) placeInstance(id, compartmentID string) {
-	h.place(id, compartmentID)
-
-	for _, child := range h.extras.LaunchedResourceIDs(id) {
-		h.place(child, compartmentID)
-	}
 }
 
 // inCompartment reports whether a resource is visible under a compartment filter.
@@ -550,7 +477,7 @@ func writePage[T any](w http.ResponseWriter, r *http.Request, items []T) {
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // scopedList filters a driver listing to the caller's compartment and writes

@@ -47,9 +47,18 @@ func TestSDKGen2PatchClearsEnvironment(t *testing.T) {
 		t.Fatalf("environment after a memory patch = %v, want FOO=bar", env)
 	}
 
-	patch("serviceConfig.environmentVariables", &cloudfunctions2.ServiceConfig{})
+	// The settings can be sent empty, or the whole block left out.
+	for _, sc := range []*cloudfunctions2.ServiceConfig{{}, nil} {
+		patch("serviceConfig.environmentVariables", body.ServiceConfig)
 
-	if env := environment(); len(env) != 0 {
-		t.Fatalf("environment after clearing it = %v, want none", env)
+		if env := environment(); env["FOO"] != "bar" {
+			t.Fatalf("environment after setting it = %v, want FOO=bar", env)
+		}
+
+		patch("serviceConfig.environmentVariables", sc)
+
+		if env := environment(); len(env) != 0 {
+			t.Fatalf("environment after clearing it with %+v = %v, want none", sc, env)
+		}
 	}
 }

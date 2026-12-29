@@ -20,6 +20,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -57,19 +58,7 @@ const (
 
 // Internal tag keys carrying OCI attributes the portable projections have no
 // field for. They are stripped from freeformTags on the wire.
-const (
-	internalTagPrefix = "cloudemu:"
-	// TagDisplayName is the OCI display name of a resource whose portable
-	// projection has no name field.
-	TagDisplayName = internalTagPrefix + "ociDisplayName"
-	// TagBootVolumeSizeInGBs carries a launch's sourceDetails.bootVolumeSizeInGBs
-	// to the boot volume it creates. It is not kept on the instance.
-	TagBootVolumeSizeInGBs = internalTagPrefix + "ociBootVolumeSizeInGBs"
-	// TagCompartmentID places a launch, and everything it creates, in a
-	// compartment before its metrics are published. It is not kept on the
-	// instance.
-	TagCompartmentID = internalTagPrefix + "ociCompartmentId"
-)
+const internalTagPrefix = "cloudemu:"
 
 // ipSegmentSize splits the fallback private address counter into octets.
 const ipSegmentSize = 256
@@ -79,30 +68,30 @@ const ipSegmentSize = 256
 var (
 	_ driver.Compute       = (*Mock)(nil)
 	_ driver.ConsoleReader = (*Mock)(nil)
+	_ driver.OCICompute    = (*Mock)(nil)
 )
 
 // Mock is an in-memory mock implementation of OCI Compute and Block Volume.
 type Mock struct {
-	// mu guards the fields of stored values and spans the reads and writes a
-	// single operation makes across stores: launching an instance writes the
+	// mu spans the reads and writes a single operation makes across stores: launching an instance writes the
 	// instance, its VNIC attachment and its boot volume, and a detach reads
 	// one store before writing another.
 	mu sync.RWMutex
 
 	instances   *memstore.Store[*instanceData]
-	details     *memstore.Store[InstanceDetails]
+	details     *memstore.Store[driver.OCIInstanceDetails]
 	images      *memstore.Store[*imageData]
 	volumes     *memstore.Store[*volumeData]
-	volAttach   *memstore.Store[*VolumeAttachment]
-	bootVolumes *memstore.Store[*BootVolume]
-	bootAttach  *memstore.Store[*BootVolumeAttachment]
+	volAttach   *memstore.Store[*driver.OCIVolumeAttachment]
+	bootVolumes *memstore.Store[*driver.OCIBootVolume]
+	bootAttach  *memstore.Store[*driver.OCIBootVolumeAttachment]
 	backups     *memstore.Store[*backupData]
-	volGroups   *memstore.Store[*VolumeGroup]
-	vnicAttach  *memstore.Store[*VNICAttachment]
+	volGroups   *memstore.Store[*driver.OCIVolumeGroup]
+	vnicAttach  *memstore.Store[*driver.OCIVNICAttachment]
 	pools       *memstore.Store[*poolData]
 	configs     *memstore.Store[*configData]
 	spot        *memstore.Store[*driver.SpotInstanceRequest]
-	shapes      *memstore.Store[Shape]
+	shapes      *memstore.Store[driver.OCIShape]
 	// scopes and created hold what the portable projections have no room for:
 	// the compartment a resource was created in and when, keyed by OCID.
 	scopes  *memstore.Store[scope.Scope]
@@ -121,19 +110,19 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	m := &Mock{
 		instances:   memstore.New[*instanceData](),
-		details:     memstore.New[InstanceDetails](),
+		details:     memstore.New[driver.OCIInstanceDetails](),
 		images:      memstore.New[*imageData](),
 		volumes:     memstore.New[*volumeData](),
-		volAttach:   memstore.New[*VolumeAttachment](),
-		bootVolumes: memstore.New[*BootVolume](),
-		bootAttach:  memstore.New[*BootVolumeAttachment](),
+		volAttach:   memstore.New[*driver.OCIVolumeAttachment](),
+		bootVolumes: memstore.New[*driver.OCIBootVolume](),
+		bootAttach:  memstore.New[*driver.OCIBootVolumeAttachment](),
 		backups:     memstore.New[*backupData](),
-		volGroups:   memstore.New[*VolumeGroup](),
-		vnicAttach:  memstore.New[*VNICAttachment](),
+		volGroups:   memstore.New[*driver.OCIVolumeGroup](),
+		vnicAttach:  memstore.New[*driver.OCIVNICAttachment](),
 		pools:       memstore.New[*poolData](),
 		configs:     memstore.New[*configData](),
 		spot:        memstore.New[*driver.SpotInstanceRequest](),
-		shapes:      memstore.New[Shape](),
+		shapes:      memstore.New[driver.OCIShape](),
 		scopes:      memstore.New[scope.Scope](),
 		created:     memstore.New[string](),
 		opts:        opts,
@@ -165,18 +154,40 @@ func (m *Mock) Scope(id string) scope.Scope {
 	return s
 }
 
-// SetScope records the compartment a resource belongs to, replacing the
-// default recorded at create time. Deleting the resource forgets it.
-func (m *Mock) SetScope(id string, s scope.Scope) {
+// ChangeCompartment moves a resource to another compartment.
+//
+//cloudemu:operation workrequest
+func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if s.IsZero() {
-		m.scopes.Delete(id)
-		return
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
 	}
 
-	m.scopes.Set(id, s)
+	if !m.created.Has(id) {
+		return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
+	}
+
+	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
+
+	return nil
+}
+
+// MoveOCIResource implements driver.OCICompute.
+//
+//cloudemu:operation workrequest
+func (m *Mock) MoveOCIResource(ctx context.Context, resourceType, id, compartmentID string) error {
+	if err := ocierr.RequireCompartment(compartmentID); err != nil {
+		return err
+	}
+
+	// A volume cannot be moved as an instance.
+	if m.Created(id) == "" || idgen.OCIDType(id) != resourceType {
+		return notFoundf("resource %s not found", id)
+	}
+
+	return m.ChangeCompartment(ctx, id, compartmentID)
 }
 
 // Created returns the OCI timestamp a resource was created at, or the empty
@@ -201,8 +212,8 @@ func (m *Mock) SetTags(id string, tags map[string]string) error {
 	case m.volumes.Update(id, func(v *volumeData) *volumeData { v.Tags = copyTags(tags); return v }):
 	case m.images.Update(id, func(v *imageData) *imageData { v.Tags = copyTags(tags); return v }):
 	case m.backups.Update(id, func(v *backupData) *backupData { v.Tags = copyTags(tags); return v }):
-	case m.bootVolumes.Update(id, func(v *BootVolume) *BootVolume { v.Tags = copyTags(tags); return v }):
-	case m.volGroups.Update(id, func(v *VolumeGroup) *VolumeGroup { v.Tags = copyTags(tags); return v }):
+	case m.bootVolumes.Update(id, func(v *driver.OCIBootVolume) *driver.OCIBootVolume { v.Tags = copyTags(tags); return v }):
+	case m.volGroups.Update(id, func(v *driver.OCIVolumeGroup) *driver.OCIVolumeGroup { v.Tags = copyTags(tags); return v }):
 	case m.pools.Update(id, func(v *poolData) *poolData { v.Tags = copyTags(tags); return v }):
 	case m.configs.Update(id, func(v *configData) *configData { v.Tags = copyTags(tags); return v }):
 	default:
@@ -223,12 +234,24 @@ func (m *Mock) now() string {
 	return m.opts.Clock.Now().UTC().Format(timeFormat)
 }
 
-// record stamps a newly created resource with its creation time and the
-// default compartment. A wire caller naming another compartment overwrites the
-// latter with SetScope.
-func (m *Mock) record(id string) {
-	m.scopes.Set(id, scope.Scope{Compartment: m.opts.CompartmentID})
+// record stamps a newly created resource with its creation time and its
+// compartment. The caller holds m.mu.
+func (m *Mock) record(id, compartmentID string) {
+	m.scopes.Set(id, scope.Scope{Compartment: compartmentID})
 	m.created.Set(id, m.now())
+}
+
+// callCompartment is the compartment a call creates in: the one ctx names,
+// or the default.
+func (m *Mock) callCompartment(ctx context.Context) string {
+	return scope.CompartmentOr(ctx, m.opts.CompartmentID)
+}
+
+// compartmentLocked is compartmentOf for a caller holding m.mu.
+func (m *Mock) compartmentLocked(id string) string {
+	s, _ := m.scopes.Get(id)
+
+	return s.Compartment
 }
 
 // forget drops the scope and creation time of a deleted resource.
@@ -280,9 +303,10 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 
 // listScoped returns the values of a store that live in a compartment and
 // satisfy match, ordered by OCID. A nil match keeps everything.
-func listScoped[T any](m *Mock, store *memstore.Store[*T], compartmentID string,
-	id func(*T) string, match func(*T) bool,
-) []T {
+func listScoped[T any, P interface {
+	*T
+	memstore.Cloner[P]
+}](m *Mock, store *memstore.Store[P], compartmentID string, id func(P) string, match func(P) bool) []T {
 	out := make([]T, 0)
 
 	for _, v := range store.SortedValues() {
@@ -294,7 +318,7 @@ func listScoped[T any](m *Mock, store *memstore.Store[*T], compartmentID string,
 			continue
 		}
 
-		out = append(out, *v)
+		out = append(out, *v.Clone())
 	}
 
 	return out
@@ -326,16 +350,6 @@ func copyStrings(src []string) []string {
 	copy(out, src)
 
 	return out
-}
-
-// appendItem returns a fresh slice with v appended. Mutation under a store's
-// lock swaps whole slices rather than growing one in place, so a reader
-// holding the old slice keeps a consistent view of it.
-func appendItem[T any](src []T, v T) []T {
-	out := make([]T, len(src), len(src)+1)
-	copy(out, src)
-
-	return append(out, v)
 }
 
 // replaceTags returns an update's freeform tags in place of the current ones,
@@ -432,9 +446,7 @@ func (m *Mock) compartmentOf(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	s, _ := m.scopes.Get(id)
-
-	return s.Compartment
+	return m.compartmentLocked(id)
 }
 
 // monitoring returns the wired monitoring driver under the read lock, so a

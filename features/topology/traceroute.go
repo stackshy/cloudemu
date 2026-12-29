@@ -19,7 +19,7 @@ func (e *Engine) TraceRoute(
 	}
 
 	hops := []RouteHop{
-		{Type: "instance", ResourceID: src.ID, Detail: src.PrivateIP},
+		{Type: hopInstance, ResourceID: src.ID, Detail: src.PrivateIP},
 		{Type: "subnet", ResourceID: src.SubnetID},
 	}
 

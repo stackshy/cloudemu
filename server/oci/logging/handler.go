@@ -4,7 +4,7 @@
 // logging.<region>.oci.oraclecloud.com and its ingestion and search siblings.
 //
 // OCI splits the service across three API surfaces, each with its own version
-// prefix. CloudEmu collapses them onto one server, so Matches claims each
+// prefix. CloudEmu collapses them onto one server, so its routes claim each
 // prefix's collections exactly and nothing else:
 //
 //	logging — the control plane, /20200531
@@ -23,7 +23,7 @@
 //
 // A log lives at a top-level /logs collection only under the ingestion prefix;
 // the control plane nests it under its log group. That is what keeps the two
-// apart, and Matches claims /logs for /20200831 alone.
+// apart, and the route claims /logs for /20200831 alone.
 //
 // Not emulated: /20200531/unifiedAgentConfigurations and
 // /20200531/logSavedSearches, which the logging driver has no shape for — the
@@ -36,11 +36,10 @@ package logging
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -63,29 +62,7 @@ const (
 	actionChangeComp  = "changeCompartment"
 	actionChangeLogGp = "changeLogGroup"
 	actionPush        = "push"
-	entityTypeGroup   = "loggroup"
-	entityTypeLog     = "log"
 	specVersionOCI    = "1.0"
-)
-
-// Work request operations the asynchronous mutations record.
-const (
-	operationCreateGroup = "CREATE_LOG_GROUP"
-	operationUpdateGroup = "UPDATE_LOG_GROUP"
-	operationDeleteGroup = "DELETE_LOG_GROUP"
-	operationMoveGroup   = "MOVE_LOG_GROUP"
-	operationCreateLog   = "CREATE_LOG"
-	operationUpdateLog   = "UPDATE_LOG"
-	operationDeleteLog   = "DELETE_LOG"
-	operationMoveLog     = "MOVE_LOG"
-)
-
-// OCI error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
 )
 
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{subId}/actions/{action},
@@ -99,60 +76,35 @@ const maxPathSegments = 7
 // *providers/oci/logging.Mock satisfies it; any driver that does not is served
 // 501 for every path this handler claims.
 type Extras interface {
-	CreateGroup(ctx context.Context, spec logprovider.LogGroupSpec) (*logprovider.LogGroup, error)
-	GetGroup(ctx context.Context, id string) (*logprovider.LogGroup, error)
-	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logprovider.LogGroup, error)
-	UpdateGroup(ctx context.Context, id string, u logprovider.LogGroupUpdate) (*logprovider.LogGroup, error)
-	DeleteGroup(ctx context.Context, id string) error
+	CreateGroup(ctx context.Context, spec logdriver.OCILogGroupSpec) (*logdriver.OCILogGroup, error)
+	GetGroup(ctx context.Context, id string) (*logdriver.OCILogGroup, error)
+	ListGroups(ctx context.Context, compartmentID, displayName string) ([]logdriver.OCILogGroup, error)
+	UpdateGroup(ctx context.Context, id string, u logdriver.OCILogGroupUpdate) (*logdriver.OCILogGroup, error)
+	DeleteGroup(ctx context.Context, id string) (*logdriver.OCILogGroup, error)
 	MoveGroup(ctx context.Context, id, compartmentID string) error
 
-	CreateLog(ctx context.Context, groupID string, spec logprovider.LogSpec) (*logprovider.Log, error)
-	GetLog(ctx context.Context, groupID, logID string) (*logprovider.Log, error)
-	ListLogs(ctx context.Context, groupID string, f logprovider.LogFilter) ([]logprovider.Log, error)
-	UpdateLog(ctx context.Context, groupID, logID string, u logprovider.LogUpdate) (*logprovider.Log, error)
-	DeleteLog(ctx context.Context, groupID, logID string) error
-	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) error
+	CreateLog(ctx context.Context, groupID string, spec logdriver.OCILogSpec) (*logdriver.OCILog, error)
+	GetLog(ctx context.Context, groupID, logID string) (*logdriver.OCILog, error)
+	ListLogs(ctx context.Context, groupID string, f logdriver.OCILogFilter) ([]logdriver.OCILog, error)
+	UpdateLog(ctx context.Context, groupID, logID string, u logdriver.OCILogUpdate) (*logdriver.OCILog, error)
+	DeleteLog(ctx context.Context, groupID, logID string) (*logdriver.OCILog, error)
+	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) (*logdriver.OCILog, error)
 
-	PutLogs(ctx context.Context, logID string, batches []logprovider.LogEntryBatch) error
-	SearchLogs(ctx context.Context, req logprovider.SearchRequest) (*logprovider.SearchResult, error)
+	PutLogs(ctx context.Context, logID string, batches []logdriver.OCILogEntryBatch) error
+	SearchLogs(ctx context.Context, req logdriver.OCILogSearchRequest) (*logdriver.OCILogSearchResult, error)
 }
 
 // Handler serves OCI Logging against a logging driver.
 type Handler struct {
 	extras Extras
-	work   *workrequest.Store
-
-	// compartmentExists reports whether a compartment OCID exists. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
 }
 
 // New returns a Logging handler. work records the asynchronous log group and
 // log mutations; a nil store leaves those paths unserved.
-func New(l logdriver.Logging, work *workrequest.Store) *Handler {
+func New(l logdriver.Logging) *Handler {
 	extras, _ := l.(Extras)
 
-	return &Handler{extras: extras, work: work}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create or a
-// move into a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check is
-// skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return &Handler{extras: extras}
 }
 
 // route is a parsed Logging path.
@@ -168,41 +120,40 @@ type route struct {
 	SubAction  string
 }
 
-// Matches claims each of the three Logging API surfaces at its own version
-// prefix, and nothing else. A top-level /logs collection belongs to the
-// ingestion plane alone — the control plane nests logs under their group.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
+// Routes declares the three Logging surfaces: the control plane collections,
+// the ingestion plane's logs and the search endpoint.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 5) //nolint:mnd // three control collections, ingestion and search
+
+	for _, c := range []string{segLogGroups, segUnifiedAgent, segSavedSearches} {
+		routes = append(routes, server.Route{
+			Service: "logging",
+			Match:   server.Match{Template: "/" + versionControl + "/" + c + nestedSegments},
+		})
 	}
 
-	switch rt.Version {
-	case versionControl:
-		return rt.Collection == segLogGroups ||
-			rt.Collection == segUnifiedAgent ||
-			rt.Collection == segSavedSearches
-	case versionIngestion:
-		return rt.Collection == segLogs
-	case versionSearch:
-		return rt.Collection == segSearch && rt.ID == ""
-	default:
-		return false
-	}
+	return server.WithCodec(ocirest.OCI, append(routes,
+		server.Route{Service: "loggingingestion", Match: server.Match{Template: "/" + versionIngestion + "/" + segLogs + nestedSegments}},
+		server.Route{Service: "loggingsearch", Match: server.Match{Template: "/" + versionSearch + "/" + segSearch}},
+	))
 }
+
+// nestedSegments are the segments a Logging path may carry after its
+// collection, up to maxPathSegments in all.
+const nestedSegments = "/{id?}/{sub?}/{subID?}/{subActions?}/{subAction?}"
 
 // ServeHTTP routes on the API surface the path names, then on path shape and
 // method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed logging path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed logging path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired logging driver does not implement OCI log groups, ingestion and search")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+			"the wired logging driver does not implement OCI log groups, ingestion and search"))
 
 		return
 	}
@@ -215,7 +166,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case versionSearch:
 		h.serveSearch(w, r)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown logging API version "+rt.Version)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown logging API version "+rt.Version))
 	}
 }
 
@@ -227,7 +178,7 @@ func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request, rt *
 	case segUnifiedAgent, segSavedSearches:
 		unemulated(w, r, rt.Collection)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Collection)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Collection))
 	}
 }
 
@@ -240,7 +191,7 @@ func (h *Handler) serveLogGroups(w http.ResponseWriter, r *http.Request, rt *rou
 	case rt.ID != "" && rt.Sub == subActions:
 		h.serveGroupAction(w, r, rt)
 	case rt.Sub != "":
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 	default:
 		h.serveGroupCRUD(w, r, rt)
 	}
@@ -250,33 +201,15 @@ func (h *Handler) serveLogGroups(w http.ResponseWriter, r *http.Request, rt *rou
 // logging driver models no unified monitoring agent and no saved search, so
 // both would be shapes with nothing behind them.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+		collection+" is not emulated; CloudEmu models log groups, logs, ingestion and search"))
 }
 
-// accept records a work request for an asynchronous mutation and answers 202,
-// which is what real OCI returns from every log group and log mutation.
-func (h *Handler) accept(
-	w http.ResponseWriter, r *http.Request, operation, compartmentID, entityType, actionType, id string,
-) {
-	wrID := h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: entityType,
-		ActionType: actionType,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+// accepted answers 202 with the work request a waiter polls, which is what real
+// OCI returns from every log group and log mutation.
+func accepted(w http.ResponseWriter, r *http.Request) {
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// requireWork reports whether asynchronous mutations can be served at all.
-func (h *Handler) requireWork(w http.ResponseWriter, r *http.Request) bool {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return false
-	}
-
-	return true
 }
 
 // parsePath splits /{version}/{collection}[/{id}[/{sub}[/{subId}[/actions/{action}]]]].
@@ -317,49 +250,15 @@ func parsePath(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// pageOffset reads OCI's opaque page cursor, which CloudEmu mints as the
-// offset the next page starts at. An absent cursor is the first page; one
-// CloudEmu did not mint is rejected rather than silently restarting at zero,
-// which would loop a paginating client forever.
-func pageOffset(w http.ResponseWriter, r *http.Request) (int, bool) {
-	token := ocirest.Page(r)
-	if token == "" {
-		return 0, true
-	}
+// foreignPage ends the refusal of a page cursor no listing issued.
+const foreignPage = "is not a cursor this API returned in opc-next-page"
 
-	n, err := strconv.Atoi(token)
-	if err != nil || n < 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"page "+strconv.Quote(token)+" is not a cursor this API returned in opc-next-page")
-
-		return 0, false
-	}
-
-	return n, true
-}
-
-// paginate applies OCI's limit and page cursor, stamping opc-next-page when
-// more items follow.
+// paginate applies OCI's limit and page cursor to a listing.
 func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
-	start, ok := pageOffset(w, r)
-	if !ok {
-		return nil, false
-	}
-
-	// items[:0] rather than nil: an empty page is [] on the wire, not null.
-	if start >= len(items) {
-		return items[:0], true
-	}
-
-	end := min(start+ocirest.Limit(r), len(items))
-	if end < len(items) {
-		ocirest.SetNextPage(w, strconv.Itoa(end))
-	}
-
-	return items[start:end], true
+	return ocirest.Paginate(w, r, items, foreignPage)
 }
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }

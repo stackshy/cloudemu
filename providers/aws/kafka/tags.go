@@ -60,9 +60,6 @@ func (m *Mock) clusterTagTarget(arn string) tagTarget {
 				return nil, err
 			}
 
-			cd.mu.RLock()
-			defer cd.mu.RUnlock()
-
 			return copyTags(cd.cluster.Tags), nil
 		},
 		update: func(mutate func(map[string]string) map[string]string) error {
@@ -71,12 +68,11 @@ func (m *Mock) clusterTagTarget(arn string) tagTarget {
 				return err
 			}
 
-			cd.mu.Lock()
-			defer cd.mu.Unlock()
+			return m.editCluster(cd, func(cd *clusterData) error {
+				cd.cluster.Tags = mutate(copyTags(cd.cluster.Tags))
 
-			cd.cluster.Tags = mutate(copyTags(cd.cluster.Tags))
-
-			return nil
+				return nil
+			})
 		},
 	}
 }
@@ -90,9 +86,6 @@ func (m *Mock) configTagTarget(arn string) tagTarget {
 				return nil, err
 			}
 
-			cd.mu.RLock()
-			defer cd.mu.RUnlock()
-
 			return copyTags(cd.config.Tags), nil
 		},
 		update: func(mutate func(map[string]string) map[string]string) error {
@@ -101,12 +94,11 @@ func (m *Mock) configTagTarget(arn string) tagTarget {
 				return err
 			}
 
-			cd.mu.Lock()
-			defer cd.mu.Unlock()
+			return m.editConfig(cd, func(cd *configData) error {
+				cd.config.Tags = mutate(copyTags(cd.config.Tags))
 
-			cd.config.Tags = mutate(copyTags(cd.config.Tags))
-
-			return nil
+				return nil
+			})
 		},
 	}
 }
@@ -120,9 +112,6 @@ func (m *Mock) vpcTagTarget(arn string) tagTarget {
 				return nil, err
 			}
 
-			vd.mu.RLock()
-			defer vd.mu.RUnlock()
-
 			return copyTags(vd.vpc.Tags), nil
 		},
 		update: func(mutate func(map[string]string) map[string]string) error {
@@ -131,12 +120,11 @@ func (m *Mock) vpcTagTarget(arn string) tagTarget {
 				return err
 			}
 
-			vd.mu.Lock()
-			defer vd.mu.Unlock()
+			return m.editVpcConn(vd, func(vd *vpcConnData) error {
+				vd.vpc.Tags = mutate(copyTags(vd.vpc.Tags))
 
-			vd.vpc.Tags = mutate(copyTags(vd.vpc.Tags))
-
-			return nil
+				return nil
+			})
 		},
 	}
 }
@@ -150,9 +138,6 @@ func (m *Mock) replicatorTagTarget(arn string) tagTarget {
 				return nil, err
 			}
 
-			rd.mu.RLock()
-			defer rd.mu.RUnlock()
-
 			return copyTags(rd.replicator.Tags), nil
 		},
 		update: func(mutate func(map[string]string) map[string]string) error {
@@ -161,12 +146,11 @@ func (m *Mock) replicatorTagTarget(arn string) tagTarget {
 				return err
 			}
 
-			rd.mu.Lock()
-			defer rd.mu.Unlock()
+			return m.editReplicator(rd, func(rd *replicatorData) error {
+				rd.replicator.Tags = mutate(copyTags(rd.replicator.Tags))
 
-			rd.replicator.Tags = mutate(copyTags(rd.replicator.Tags))
-
-			return nil
+				return nil
+			})
 		},
 	}
 }

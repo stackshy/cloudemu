@@ -9,11 +9,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 const res = "projects/p/managedZones/z"
 
-func serve(t *testing.T, s gcpiam.Store, method, verb, query, body string) (int, string) {
+func serve(t *testing.T, s resourceiamdriver.ResourceIAM, method, verb, query, body string) (int, string) {
 	t.Helper()
 
 	r := httptest.NewRequest(method, "/x:"+verb+query, strings.NewReader(body))
@@ -26,7 +27,7 @@ func serve(t *testing.T, s gcpiam.Store, method, verb, query, body string) (int,
 func etagOf(t *testing.T, body string) string {
 	t.Helper()
 
-	var p resourceiam.Policy
+	var p resourceiamdriver.Policy
 	if err := json.Unmarshal([]byte(body), &p); err != nil {
 		t.Fatalf("decode %q: %v", body, err)
 	}

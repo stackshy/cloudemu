@@ -291,8 +291,8 @@ func (h *Handler) publishBatch(w http.ResponseWriter, r *http.Request) {
 
 func batchErrorCode(err error) string {
 	if cerrors.IsNotFound(err) {
-		return "NotFound"
+		return codeNotFound
 	}
 
-	return "InvalidParameter"
+	return codeInvalidParameter
 }

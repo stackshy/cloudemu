@@ -164,9 +164,6 @@ func (m *Mock) resolve(req *driver.ProxyRequest) (resolvedRoute, bool) {
 		return resolvedRoute{}, false
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	st, ok := ad.stages[req.StageName]
 	if !ok {
 		return resolvedRoute{}, false

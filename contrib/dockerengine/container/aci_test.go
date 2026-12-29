@@ -26,14 +26,12 @@ import (
 // real container ran to completion (its exit code reaches the wire) and its
 // real stdout was captured and surfaced through Containers.ListLogs.
 func TestACIContainerGroupE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewAzure(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions("00000000-0000-0000-0000-000000000000"), config.WithContainerEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -10,6 +9,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/efs"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
@@ -49,8 +50,7 @@ func disable(t *testing.T, m *efs.Mock, id string) {
 func wantKind(t *testing.T, err error, kind string, check func(error) bool) {
 	t.Helper()
 
-	var re *driver.ResourceError
-	if !stderrors.As(err, &re) || re.Kind != kind || !check(err) {
+	if d, _ := errors.DetailOf[driver.ErrorDetails](err); d.Kind != kind || !check(err) {
 		t.Fatalf("want kind %q, got %v", kind, err)
 	}
 }
@@ -189,7 +189,7 @@ func TestReplicatingProtectionSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestPermittedThroughputModel(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			m.Tick(clk.Now())
+			m.Tick(context.Background(), clk.Now())
 
 			res, err := cw.GetMetricData(ctx, mondriver.GetMetricInput{
 				Namespace: "AWS/EFS", MetricName: "PermittedThroughput",

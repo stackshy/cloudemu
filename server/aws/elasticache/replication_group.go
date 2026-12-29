@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -154,6 +153,7 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		AutomaticFailoverEnabled: r.Form.Get("AutomaticFailoverEnabled") == formTrue,
 		SnapshotName:             r.Form.Get("SnapshotName"),
 		SnapshotArns:             awsquery.ListStrings(r.Form, "SnapshotArns.SnapshotArn"),
+		Tags:                     parseTags(r.Form),
 	}
 
 	if err = parseRGSettings(r.Form, &cfg); err != nil {
@@ -258,12 +258,8 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 	// The settings change is checked before anything is applied, so an invalid
 	// one rejects the whole call as on AWS.
 	change, changed, err := parseRGSettingsChange(r.Form)
-	if err == nil && changed {
-		err = ecprovider.ValidateReplicationGroupSettings(change)
-	}
-
-	if chk, can := h.cache.(rgSecurityGroupChecker); err == nil && can {
-		err = chk.CheckSecurityGroups(r.Context(), change.SecurityGroupIDs)
+	if chk, can := h.cache.(cachedriver.ReplicationGroupSettingsChecker); err == nil && can {
+		err = chk.CheckReplicationGroupSettings(r.Context(), change)
 	}
 
 	if err != nil {
@@ -480,51 +476,9 @@ func toReplicationGroupXML(rg *cachedriver.ReplicationGroup) replicationGroupXML
 		x.ConfigurationEndpoint = &endpointXML{Address: rg.ConfigurationAddress, Port: rg.ConfigurationPort}
 	}
 
-	if len(rg.NodeGroups) > 0 {
-		x.NodeGroups = shardsXML(rg)
-
-		return x
-	}
-
-	// Legacy shape for a group without node groups: the primary endpoint is how
-	// a caller reaches the cache at all.
-	if rg.PrimaryAddress != "" {
-		ng := nodeGroupXML{
-			NodeGroupID:      "0001",
-			Status:           rg.Status,
-			PrimaryEndpoint:  &endpointXML{Address: rg.PrimaryAddress, Port: rg.PrimaryPort},
-			NodeGroupMembers: nodeGroupMembers(rg.MemberClusters),
-		}
-
-		if rg.ReaderAddress != "" {
-			ng.ReaderEndpoint = &endpointXML{Address: rg.ReaderAddress, Port: rg.ReaderPort}
-		}
-
-		x.NodeGroups = []nodeGroupXML{ng}
-	}
+	x.NodeGroups = shardsXML(rg)
 
 	return x
-}
-
-// nodeGroupMembers builds the per-node membership list from the group's member
-// cluster ids: the first is the primary and the rest are replicas.
-func nodeGroupMembers(members []string) []nodeGroupMemberXML {
-	out := make([]nodeGroupMemberXML, 0, len(members))
-
-	for i, id := range members {
-		role := "replica"
-		if i == 0 {
-			role = "primary"
-		}
-
-		out = append(out, nodeGroupMemberXML{
-			CacheClusterID: id,
-			CacheNodeID:    "0001",
-			CurrentRole:    role,
-		})
-	}
-
-	return out
 }
 
 // shardsXML renders the shards. A cluster-mode-disabled group exposes primary

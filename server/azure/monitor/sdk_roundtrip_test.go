@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -14,17 +13,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a static-token credential for tests. The real ARM endpoint
-// requires AAD tokens; our handler ignores the Authorization header, but the
-// SDK still demands a credential implementation.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // armClientOptions builds the shared arm.ClientOptions that point every SDK
 // client in this file at ts.
@@ -58,14 +49,14 @@ func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 // This test fails with a ResponseError before the fix and passes after.
 func TestSDKMetricAlertCreateOrUpdateReturns200(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	client, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +146,7 @@ func metricAlertResource(severity int32) armmonitor.MetricAlertResource {
 func newVMSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachinesClient {
 	t.Helper()
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, armClientOptions(ts))
+	client, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +186,7 @@ func putSDKVM(t *testing.T, client *armcompute.VirtualMachinesClient, name strin
 // and metric name.
 func TestSDKMetricsIsolatedPerResource(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, VirtualMachines: cloudP.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights, VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -218,7 +209,7 @@ func TestSDKMetricsIsolatedPerResource(t *testing.T) {
 		t.Fatalf("PollUntilDone (powerOff): %v", err)
 	}
 
-	metricsClient, err := armmonitor.NewMetricsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	metricsClient, err := armmonitor.NewMetricsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

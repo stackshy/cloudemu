@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const rtSubID = "sub-1"
@@ -25,7 +27,7 @@ func TestSDKRouteTableRoundTrip(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +125,7 @@ func TestSDKSubnetRouteTableAssociation(t *testing.T) {
 	createRouteTable(t, ts, "rg-1", "rt-assoc")
 	createVNet(t, ts, "rg-1", "vnet-1", "10.0.0.0/16")
 
-	subnets, err := armnetwork.NewSubnetsClient(rtSubID, fakeCred{}, opts)
+	subnets, err := armnetwork.NewSubnetsClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +153,7 @@ func TestSDKSubnetRouteTableAssociation(t *testing.T) {
 	}
 
 	// Route table still resolvable after the association.
-	rtClient, _ := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, _ := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if _, gerr := rtClient.Get(ctx, "rg-1", "rt-assoc", nil); gerr != nil {
 		t.Fatalf("route table Get after assoc: %v", gerr)
 	}
@@ -187,7 +189,7 @@ func TestSDKSubnetRouteTableNotFound(t *testing.T) {
 
 	createVNet(t, ts, "rg-1", "vnet-nf", "10.0.0.0/16")
 
-	subnets, err := armnetwork.NewSubnetsClient(rtSubID, fakeCred{}, opts)
+	subnets, err := armnetwork.NewSubnetsClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +210,7 @@ func TestSDKSubnetRouteTableNotFound(t *testing.T) {
 func createRouteTable(t *testing.T, ts *httptest.Server, rg, name string) {
 	t.Helper()
 
-	client, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +228,7 @@ func createRouteTable(t *testing.T, ts *httptest.Server, rg, name string) {
 func createVNet(t *testing.T, ts *httptest.Server, rg, name, prefix string) {
 	t.Helper()
 
-	client, err := armnetwork.NewVirtualNetworksClient(rtSubID, fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewVirtualNetworksClient(rtSubID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

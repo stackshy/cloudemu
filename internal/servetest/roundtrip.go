@@ -63,6 +63,10 @@ type Case struct {
 	// (WithDefaultTLS); such rows share an instance only with each other.
 	DefaultTLS bool
 
+	// EnforceAuth starts serve with --enforce-auth and a fixed admin token;
+	// such rows share an instance only with each other.
+	EnforceAuth bool
+
 	Create func(ctx context.Context, e *Env) (Ref, error)
 	Read   func(ctx context.Context, e *Env, r Ref) (Observed, error) // ErrNotFound when gone
 	Check  func(ctx context.Context, e *Env, r Ref) error             // optional, after the round trip
@@ -85,6 +89,10 @@ const (
 	minNameSegments   = 2
 )
 
+// roundTripAdminToken is the admin token of the EnforceAuth rows. It is fixed
+// because the volume mode cannot read a generated one.
+const roundTripAdminToken = "servetest-admin-token"
+
 // Run runs every row through every mode: per mode, one subtest
 // <mode>/<Case.Name> per row. Without modes it runs the five non-Docker modes
 // in binary mode, and AdminRestore, Crash and Volume in Docker mode
@@ -101,6 +109,7 @@ func Run(t *testing.T, cases []Case, modes ...Mode) {
 		t.Fatalf("servetest: %v", err)
 	}
 
+	r.parallel = true
 	r.run(t)
 }
 
@@ -124,6 +133,7 @@ func RunOn(t *testing.T, kind string, cases []Case, modes ...Mode) {
 
 		return startStand(t, m, g, WithImage(kind))
 	}
+	r.parallel = true
 	r.run(t)
 }
 
@@ -141,14 +151,18 @@ type runner struct {
 	modes  []Mode
 	sel    selector
 	start  func(t *testing.T, m Mode, g *group) stand
+	// parallel runs the modes side by side: each mode starts servers of its
+	// own, with their own ports and home, so no mode sees another one's state.
+	parallel bool
 }
 
 type group struct {
-	leg        Leg
-	flags      []string
-	defaultTLS bool
-	clouds     []Cloud
-	rows       []*row
+	leg         Leg
+	flags       []string
+	defaultTLS  bool
+	enforceAuth bool
+	clouds      []Cloud
+	rows        []*row
 }
 
 type row struct {
@@ -239,7 +253,7 @@ func rowLeg(name string) (Leg, []Cloud, error) {
 
 	switch first {
 	case "aws":
-		return LegAWS, []Cloud{AWS}, nil
+		return LegAWSState, []Cloud{AWS}, nil
 	case "azure":
 		return LegAzure, []Cloud{Azure}, nil
 	case "gcp":
@@ -272,7 +286,13 @@ func (r *runner) run(t *testing.T) {
 	jobLeg(t)
 
 	for _, m := range r.modes {
-		t.Run(m.String(), func(t *testing.T) { r.runMode(t, m) })
+		t.Run(m.String(), func(t *testing.T) {
+			if r.parallel {
+				t.Parallel()
+			}
+
+			r.runMode(t, m)
+		})
 	}
 }
 
@@ -322,11 +342,12 @@ func (r *runner) plan(m Mode) (groups []*group, otherLeg []Case) {
 
 		flags := slices.Clone(c.Flags)
 		slices.Sort(flags)
-		key := string(leg) + "\x00" + strconv.FormatBool(c.DefaultTLS) + "\x00" + strings.Join(flags, "\x00")
+		key := string(leg) + "\x00" + strconv.FormatBool(c.DefaultTLS) + "\x00" + strconv.FormatBool(c.EnforceAuth) + "\x00" +
+			strings.Join(flags, "\x00")
 
 		g := byKey[key]
 		if g == nil {
-			g = &group{leg: leg, flags: flags, defaultTLS: c.DefaultTLS}
+			g = &group{leg: leg, flags: flags, defaultTLS: c.DefaultTLS, enforceAuth: c.EnforceAuth}
 			byKey[key] = g
 			groups = append(groups, g)
 		}
@@ -511,6 +532,10 @@ func startStand(t *testing.T, m Mode, g *group, extra ...Option) stand {
 		opts = append(opts, WithDefaultTLS())
 	}
 
+	if g.enforceAuth {
+		opts = append(opts, WithEnforceAuth(roundTripAdminToken))
+	}
+
 	switch m {
 	case ModeGraceful:
 		opts = append(opts, WithPersist("on-shutdown"))
@@ -621,12 +646,26 @@ func (s *instanceStand) cli(ctx context.Context, args ...string) error {
 
 // sentinel makes one write that always changes provider state, so the state
 // file is saved after every row's Create: an S3 bucket tag, else an Azure
-// resource group tag, else a GCS bucket, else an OCI VCN.
+// resource group tag, else a GCS bucket, else an OCI VCN. Under --enforce-auth
+// it seeds an IAM user instead of the S3 tag and a blob container instead of
+// the resource group tag, and the GCS bucket is written with the admin token.
 func (s *instanceStand) sentinel(ctx context.Context) error {
 	i := s.inst
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 
 	switch {
+	case i.AdminToken != "" && i.URL[AWS] != "":
+		if err := i.Admin().Seed(ctx, map[string]any{"iamUsers": []map[string]string{{"name": sentinelName + "-" + stamp}}}); err != nil {
+			return fmt.Errorf("%w: %w", errSentinel, err)
+		}
+
+		return nil
+	case i.AdminToken != "" && i.URL[Azure] != "":
+		if err := i.Admin().Seed(ctx, map[string]any{"buckets": []map[string]string{{"name": sentinelName + "-" + stamp}}}); err != nil {
+			return fmt.Errorf("%w: %w", errSentinel, err)
+		}
+
+		return nil
 	case i.URL[AWS] != "":
 		bucket := i.URL[AWS] + "/" + sentinelName
 		if err := s.send(ctx, http.MethodPut, bucket, "", http.StatusOK, http.StatusConflict); err != nil {
@@ -672,6 +711,10 @@ func (s *instanceStand) send(ctx context.Context, method, url, body string, want
 		req.Header.Set("Content-Type", "application/xml")
 	case body != "":
 		req.Header.Set("Content-Type", "application/json")
+	}
+
+	if s.inst.AdminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+s.inst.AdminToken)
 	}
 
 	resp, err := s.inst.HTTPClient().Do(req)
@@ -861,7 +904,7 @@ func (n nesting) top() bool { return n.brackets == 0 && n.parens == 0 }
 // admin-restore mode, runs every Create, and returns the snapshot keys whose
 // segment differs from the export taken before the first Create. Keys are
 // <provider>/<service>, with every AWS region written aws@<region>, plus the
-// top-level sections such as kubernetes. Case.Modes is ignored.
+// top-level sections such as bodies. Case.Modes is ignored.
 func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 	t.Helper()
 
@@ -895,13 +938,69 @@ func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 	return changed
 }
 
+// CreateExport starts one instance with every listener the rows need, runs
+// each row's Create in order and returns the admin export: WS1's golden state.
+// Rows that need their own serve flags or certificate (Flags, DefaultTLS,
+// EnforceAuth) cannot share the instance and are left out. Case.Modes is ignored.
+func CreateExport(t *testing.T, cases []Case) []byte {
+	t.Helper()
+
+	if err := validateCases(cases); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, clouds := sharedRows(cases)
+
+	inst := Start(t, WithLeg(LegOther), WithProviders(clouds...))
+	env := &Env{Inst: inst, Mode: ModeAdminRestore}
+
+	for i := range rows {
+		if _, err := rows[i].Create(t.Context(), env); err != nil {
+			t.Fatalf("%s: create: %v", rows[i].Name, err)
+		}
+	}
+
+	b, err := inst.Admin().Export(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return b
+}
+
+// sharedRows returns the rows that can share one instance (no Flags, no
+// DefaultTLS, no EnforceAuth) and every listener they need.
+func sharedRows(cases []Case) (rows []Case, clouds []Cloud) {
+	for i := range cases {
+		c := cases[i]
+		if len(c.Flags) > 0 || c.DefaultTLS || c.EnforceAuth {
+			continue
+		}
+
+		_, need, _ := rowLeg(c.Name)
+		if len(c.Clouds) > 0 {
+			need = c.Clouds
+		}
+
+		for _, cl := range need {
+			if !slices.Contains(clouds, cl) {
+				clouds = append(clouds, cl)
+			}
+		}
+
+		rows = append(rows, c)
+	}
+
+	return rows, clouds
+}
+
 func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
 	t.Helper()
 
 	env := r.start(t, ModeAdminRestore, g).env()
 	ctx := t.Context()
 
-	was := exportSegments(t, env.Inst)
+	was := export(t, env.Inst)
 
 	for _, rw := range g.rows {
 		if _, err := rw.c.Create(ctx, env); err != nil {
@@ -909,25 +1008,45 @@ func (r *runner) groupChanges(t *testing.T, g *group) map[string]bool {
 		}
 	}
 
-	now := exportSegments(t, env.Inst)
-	out := map[string]bool{}
-
-	for k, v := range now {
-		if was[k] != v {
-			out[k] = true
-		}
+	changed, err := ChangedSegments(was, export(t, env.Inst))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for k := range was {
-		if _, ok := now[k]; !ok {
-			out[k] = true
-		}
-	}
-
-	return out
+	return changed
 }
 
-func exportSegments(t *testing.T, inst *Instance) map[string]string {
+// ChangedSegments returns the snapshot keys whose segment differs between two
+// exports, one that only one of them has included.
+func ChangedSegments(was, now []byte) (map[string]bool, error) {
+	before, err := snapshotSegments(was)
+	if err != nil {
+		return nil, err
+	}
+
+	after, err := snapshotSegments(now)
+	if err != nil {
+		return nil, err
+	}
+
+	out := map[string]bool{}
+
+	for k, v := range after {
+		if old, ok := before[k]; !ok || old != v {
+			out[k] = true
+		}
+	}
+
+	for k := range before {
+		if _, ok := after[k]; !ok {
+			out[k] = true
+		}
+	}
+
+	return out, nil
+}
+
+func export(t *testing.T, inst *Instance) []byte {
 	t.Helper()
 
 	b, err := inst.Admin().Export(t.Context())
@@ -935,18 +1054,12 @@ func exportSegments(t *testing.T, inst *Instance) map[string]string {
 		t.Fatal(err)
 	}
 
-	segs, err := snapshotSegments(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return segs
+	return b
 }
 
 // snapshotSegments splits an export into its keys, each with a canonical
 // form of its segment: object keys sorted and arrays sorted, so a pure
-// reorder between two exports is no change. A provider's idCounter is not a
-// segment.
+// reorder between two exports is no change.
 func snapshotSegments(b []byte) (map[string]string, error) {
 	var snap map[string]json.RawMessage
 	if err := json.Unmarshal(b, &snap); err != nil {
@@ -957,7 +1070,7 @@ func snapshotSegments(b []byte) (map[string]string, error) {
 
 	for top, raw := range snap {
 		switch top {
-		case "schemaVersion", "meta": // the header, not state
+		case "format", "formatVersion", "meta", "idCounter", "end": // about the bundle, not state
 		case "providers":
 			if err := providerSegments(raw, out); err != nil {
 				return nil, err
@@ -976,8 +1089,8 @@ func snapshotSegments(b []byte) (map[string]string, error) {
 }
 
 func providerSegments(raw json.RawMessage, out map[string]string) error {
-	var provs map[string]struct {
-		Services map[string]json.RawMessage `json:"services"`
+	var provs map[string]map[string]struct {
+		State json.RawMessage `json:"state"`
 	}
 
 	if err := json.Unmarshal(raw, &provs); err != nil {
@@ -990,8 +1103,8 @@ func providerSegments(raw json.RawMessage, out map[string]string) error {
 			name += "@<region>"
 		}
 
-		for svc, seg := range provs[p].Services {
-			c, err := canonicalJSON(seg)
+		for svc, seg := range provs[p] {
+			c, err := canonicalJSON(seg.State)
 			if err != nil {
 				return err
 			}

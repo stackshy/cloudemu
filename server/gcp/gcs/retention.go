@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -22,7 +24,7 @@ type retentionStore interface {
 // patch). A nil block leaves the policy untouched (GCS merge-patch semantics; a
 // JSON null also decodes to nil, so removal-by-null is not distinguishable and
 // is a known limitation). A shorten/remove of a locked policy returns the
-// backing *GCSImmutableError.
+// backing GCSReasonRetentionPolicyNotMet.
 func (h *Handler) applyRetention(ctx context.Context, bucket string, rp *retentionPolicy) error {
 	if h.retention == nil || rp == nil {
 		return nil
@@ -60,23 +62,21 @@ func (h *Handler) retentionView(ctx context.Context, bucket string) *retentionPo
 // bucket's retention policy permanent (it can then only be increased).
 func (h *Handler) lockRetentionPolicy(w http.ResponseWriter, r *http.Request, bucket string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	if h.retention == nil {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "retention policy not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "retention policy not supported"))
 		return
 	}
 
 	if err := h.retention.LockBucketRetentionPolicyGCS(r.Context(), bucket); err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
-	if h.ext != nil {
-		_ = h.ext.TouchBucket(r.Context(), bucket)
-	}
+	_ = h.ext.TouchBucket(r.Context(), bucket)
 
 	writeJSON(w, http.StatusOK, h.bucketView(r, bucket, ""))
 }

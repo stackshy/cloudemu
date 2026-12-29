@@ -236,7 +236,9 @@ func TestEdgeCases(t *testing.T) {
 
 	t.Run("delete non-empty bucket", func(t *testing.T) {
 		require.NoError(t, m.PutObject(ctx, bucket, "keeper", []byte("x"), "text/plain", nil))
-		requireCode(t, m.DeleteBucket(ctx, bucket), cerrors.FailedPrecondition)
+		err := m.DeleteBucket(ctx, bucket)
+		requireCode(t, err, cerrors.FailedPrecondition)
+		require.Equal(t, driver.GCSReasonNotEmpty, cerrors.ReasonOf(err))
 
 		// Cleanup restores deletability.
 		require.NoError(t, m.DeleteObject(ctx, bucket, "keeper"))
@@ -789,4 +791,29 @@ func TestBucketConfigSurfaces(t *testing.T) {
 		requireCode(t, m.PutEncryptionConfig(ctx, "nope", driver.EncryptionConfig{}), cerrors.NotFound)
 		requireCode(t, m.PutLifecycleConfig(ctx, "nope", driver.LifecycleConfig{}), cerrors.NotFound)
 	})
+}
+
+// A versioned listing pages by position: an object written before the token's
+// position does not shift the next page.
+func TestListObjectGenerationsPagesByPosition(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+	requireNoError(t, m.CreateBucket(ctx, "bkt"))
+
+	for _, key := range []string{"b", "c", "d"} {
+		requireNoError(t, m.PutObject(ctx, "bkt", key, []byte("x"), "text/plain", nil))
+	}
+
+	first, err := m.ListObjectGenerations(ctx, "bkt", driver.ListOptions{MaxKeys: 2})
+	requireNoError(t, err)
+	assertEqual(t, 2, len(first.Objects))
+	assertEqual(t, true, first.IsTruncated)
+
+	requireNoError(t, m.PutObject(ctx, "bkt", "a", []byte("x"), "text/plain", nil))
+
+	second, err := m.ListObjectGenerations(ctx, "bkt", driver.ListOptions{MaxKeys: 2, PageToken: first.NextPageToken})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(second.Objects))
+	assertEqual(t, "d", second.Objects[0].Key)
+	assertEqual(t, false, second.IsTruncated)
 }

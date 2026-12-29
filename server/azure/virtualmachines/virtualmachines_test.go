@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // armBasePath returns the per-test ARM resource URL for a given VM name.
@@ -25,7 +26,7 @@ func newAzureTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloud := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloud.VirtualMachines})
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloud.VirtualMachines, Network: cloud.VNet})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -62,8 +63,52 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 	}
 }
 
+// putNIC creates a network interface through ARM.
+func putNIC(t *testing.T, ts *httptest.Server, id string) {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPut, ts.URL+id+apiVersion,
+		strings.NewReader(`{"location":"eastus","properties":{"ipConfigurations":[{"name":"ipconfig1","properties":{}}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("PUT %s: %v", id, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		dump, _ := io.ReadAll(resp.Body)
+		t.Fatalf("PUT %s: status %d, body=%s", id, resp.StatusCode, dump)
+	}
+}
+
+// seedNICs creates network interfaces in rg-1, for tests that attach a VM to
+// one without serving Microsoft.Network.
+func seedNICs(t *testing.T, network netdriver.Networking, names ...string) {
+	t.Helper()
+
+	nics, ok := network.(netdriver.AzureNetworkInterfaces)
+	if !ok {
+		t.Fatalf("%T has no network interfaces", network)
+	}
+
+	for _, name := range names {
+		if _, err := nics.CreateOrUpdateNetworkInterface(context.Background(), "rg-1", name, netdriver.AzureNICConfig{
+			Location: "eastus", IPConfigs: []netdriver.AzureIPConfig{{Name: "ipconfig1", Primary: true}},
+		}); err != nil {
+			t.Fatalf("seed nic %s: %v", name, err)
+		}
+	}
+}
+
 func putVM(t *testing.T, ts *httptest.Server, name string) map[string]any {
 	t.Helper()
+
+	nicID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/" + name + "-nic"
+	putNIC(t, ts, nicID)
 
 	body := strings.NewReader(`{
 		"location": "eastus",
@@ -74,7 +119,7 @@ func putVM(t *testing.T, ts *httptest.Server, name string) map[string]any {
 				"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "22.04-LTS", "version": "latest"}
 			},
 			"osProfile": {"computerName": "` + name + `", "adminUsername": "azureuser"},
-			"networkProfile": {"networkInterfaces": [{"id": "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/` + name + `-nic"}]}
+			"networkProfile": {"networkInterfaces": [{"id": "` + nicID + `"}]}
 		}
 	}`)
 

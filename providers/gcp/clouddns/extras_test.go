@@ -2,7 +2,6 @@ package clouddns
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -209,16 +208,9 @@ func TestExtrasSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
-	if err != nil || !json.Valid(snap) {
-		t.Fatalf("snapshot: %v", err)
-	}
+	m2 := restored(t, m)
 
-	m2 := newTestMock()
-	if err = m2.Restore(ctx, snap); err != nil {
-		t.Fatal(err)
-	}
-
+	var err error
 	if _, err = m2.GetPolicy(ctx, "p", "pol"); err != nil {
 		t.Fatalf("policy lost: %v", err)
 	}

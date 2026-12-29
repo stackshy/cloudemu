@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 type putRolePolicyResponse struct {
@@ -57,8 +58,8 @@ func (h *Handler) putRolePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validPolicyDocument(r.Form.Get("PolicyDocument")) {
-		writeMalformedPolicy(w, "The policy failed legacy parsing")
+	if err := h.checkPolicyDocument(r, iamdriver.InlinePolicyDocument, r.Form.Get("PolicyDocument")); err != nil {
+		writeErr(w, err)
 		return
 	}
 

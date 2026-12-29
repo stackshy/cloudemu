@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
@@ -21,7 +22,7 @@ const branchRuleTypeURL = "type.googleapis.com/google.cloud.securesourcemanager.
 // serveBranchRule dispatches /repositories/{repo}/branchRules[/{id}] requests.
 func (h *Handler) serveBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
 	if strings.Contains(rt.name, ":") { // branch rules define no custom verbs (no IAM)
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb on branch rule")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb on branch rule"))
 		return
 	}
 
@@ -71,15 +72,19 @@ func branchRuleJSON(res *ssmdriver.Resource) (json.RawMessage, error) {
 	return json.Marshal(m)
 }
 
-func (h *Handler) writeBranchRuleOp(w http.ResponseWriter, op *ssmdriver.Operation, res *ssmdriver.Resource) {
+func writeBranchRuleOp(w http.ResponseWriter, op *ssmdriver.Operation, res *ssmdriver.Resource) {
 	raw, err := branchRuleJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	resp := (&collection{typeURL: branchRuleTypeURL}).responseAny(raw)
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, resp))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: branchRuleAny(raw)})
+}
+
+// branchRuleAny is a branch rule as the response of an operation.
+func branchRuleAny(raw json.RawMessage) json.RawMessage {
+	return (&collection{typeURL: branchRuleTypeURL}).responseAny(raw)
 }
 
 func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -93,11 +98,6 @@ func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "branchRuleId is required")
-		return
-	}
-
 	res, op, err := h.db.CreateBranchRule(r.Context(), &ssmdriver.Config{
 		Project: rt.project, Location: rt.location, Repository: rt.repo, ID: id, Fields: fields,
 	})
@@ -106,7 +106,7 @@ func (h *Handler) createBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	h.writeBranchRuleOp(w, op, res)
+	writeBranchRuleOp(w, op, res)
 }
 
 func (h *Handler) getBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -118,7 +118,7 @@ func (h *Handler) getBranchRule(w http.ResponseWriter, r *http.Request, rt *rout
 
 	raw, err := branchRuleJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -132,11 +132,11 @@ func (h *Handler) listBranchRules(w http.ResponseWriter, r *http.Request, rt *ro
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b ssmdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v ssmdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -145,7 +145,7 @@ func (h *Handler) listBranchRules(w http.ResponseWriter, r *http.Request, rt *ro
 	for i := range page.Items {
 		raw, mErr := branchRuleJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -173,7 +173,7 @@ func (h *Handler) patchBranchRule(w http.ResponseWriter, r *http.Request, rt *ro
 		return
 	}
 
-	h.writeBranchRuleOp(w, op, res)
+	writeBranchRuleOp(w, op, res)
 }
 
 func (h *Handler) deleteBranchRule(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -184,5 +184,5 @@ func (h *Handler) deleteBranchRule(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }

@@ -2,6 +2,7 @@ package filestore
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -114,4 +115,18 @@ func (e rawEnum) normalize(names map[int32]string) (canonical string, ok, presen
 	}
 
 	return "", false, true
+}
+
+// name is the canonical name of e. A token the enum does not know stays as the
+// client sent it, for the provider to refuse.
+func (e rawEnum) name(names map[int32]string) string {
+	if name, ok, _ := e.normalize(names); ok {
+		return name
+	}
+
+	if e.isNum {
+		return strconv.Itoa(int(e.num))
+	}
+
+	return strconv.Quote(e.str)
 }

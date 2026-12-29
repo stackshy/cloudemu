@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -45,7 +47,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	active, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	active, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: topic.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "ops@example.com",
 	})
@@ -54,16 +56,16 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err = src.ConfirmSubscription(ctx, active.ID, active.ConfirmationToken, ProtocolEmail)
 	require.NoError(t, err)
 
-	pending, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	pending, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: other.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "audit@example.com",
 	})
 	require.NoError(t, err)
 
-	_, err = src.PublishMessage(ctx, topic.ID, MessageSpec{Title: "deploy", Body: "shipped"})
+	_, err = src.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Title: "deploy", Body: "shipped"})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)
@@ -77,7 +79,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	details, ok := dst.TopicDetails(topic.ID)
 	require.True(t, ok)
-	assert.Equal(t, StateActive, details.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, details.LifecycleState)
 	assert.NotEmpty(t, details.ShortTopicID)
 	assert.NotEmpty(t, details.Etag)
 
@@ -90,7 +92,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	got, err := dst.GetSubscription(ctx, active.ID)
 	require.NoError(t, err)
 	assert.Equal(t, topic.ID, got.TopicID)
-	assert.Equal(t, StateActive, got.LifecycleState)
+	assert.Equal(t, driver.OCIStateActive, got.LifecycleState)
 
 	// The delivery history came back with it.
 	delivered := dst.Deliveries(active.ID)
@@ -101,7 +103,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	stillPending, err := dst.GetSubscription(ctx, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, other.ID, stillPending.TopicID)
-	assert.Equal(t, StatePending, stillPending.LifecycleState)
+	assert.Equal(t, driver.OCIStatePending, stillPending.LifecycleState)
 	assert.Empty(t, dst.Deliveries(pending.ID))
 }
 
@@ -117,14 +119,14 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	pending, err := src.CreateSubscription(ctx, SubscriptionSpec{
+	pending, err := src.CreateSubscription(ctx, driver.OCISubscriptionSpec{
 		TopicID: topic.ID, CompartmentID: snapCompartment,
 		Protocol: ProtocolEmail, Endpoint: "ops@example.com",
 	})
 	require.NoError(t, err)
-	require.Equal(t, StatePending, pending.LifecycleState)
+	require.Equal(t, driver.OCIStatePending, pending.LifecycleState)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)
@@ -132,11 +134,11 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 
 	got, err := dst.GetSubscription(ctx, pending.ID)
 	require.NoError(t, err)
-	assert.Equal(t, StatePending, got.LifecycleState)
+	assert.Equal(t, driver.OCIStatePending, got.LifecycleState)
 	assert.Equal(t, pending.ConfirmationToken, got.ConfirmationToken)
 
 	// Publishing before the confirmation still delivers to nobody.
-	_, err = dst.PublishMessage(ctx, topic.ID, MessageSpec{Body: "early"})
+	_, err = dst.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Body: "early"})
 	require.NoError(t, err)
 	assert.Empty(t, dst.Deliveries(pending.ID))
 
@@ -145,7 +147,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pending.ID, result.SubscriptionID)
 
-	_, err = dst.PublishMessage(ctx, topic.ID, MessageSpec{Body: "later"})
+	_, err = dst.PublishMessage(ctx, topic.ID, driver.OCIMessageSpec{Body: "later"})
 	require.NoError(t, err)
 
 	delivered := dst.Deliveries(pending.ID)
@@ -154,7 +156,7 @@ func TestSnapshotKeepsAPendingSubscriptionConfirmable(t *testing.T) {
 }
 
 func TestRestoreRejectsMalformedInput(t *testing.T) {
-	require.Error(t, newSnapshotMock(t).Restore(t.Context(), json.RawMessage("not json")))
+	require.Error(t, newSnapshotMock(t).Restore(t.Context(), snapshot.Segment{State: json.RawMessage("not json")}))
 }
 
 // An empty snapshot restores cleanly and leaves the mock usable.
@@ -162,7 +164,7 @@ func TestRestoreEmptySnapshot(t *testing.T) {
 	ctx := t.Context()
 	m := newSnapshotMock(t)
 
-	require.NoError(t, m.Restore(ctx, json.RawMessage("{}")))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: json.RawMessage("{}")}))
 
 	topics, err := m.ListTopics(ctx, scope.Scope{Compartment: snapCompartment})
 	require.NoError(t, err)
@@ -180,7 +182,7 @@ func TestRestoreEmptySnapshot(t *testing.T) {
 func TestSnapshotOfAnEmptyMock(t *testing.T) {
 	ctx := t.Context()
 
-	data, err := newSnapshotMock(t).Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, newSnapshotMock(t), snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newSnapshotMock(t)

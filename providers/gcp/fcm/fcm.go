@@ -4,7 +4,6 @@ package fcm
 import (
 	"context"
 	"maps"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -28,9 +27,10 @@ type publishedMessage struct {
 
 type topicData struct {
 	info          driver.TopicInfo
-	subscriptions *memstore.Store[driver.SubscriptionInfo]
-	messages      []publishedMessage
-	mu            sync.RWMutex
+	subscriptions *memstore.Store[driver.SubscriptionInfo] //clonegen:share
+	// messages is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	messages []publishedMessage //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of GCP Firebase Cloud Messaging.
@@ -38,6 +38,8 @@ type Mock struct {
 	topics     *memstore.Store[*topicData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -64,8 +66,12 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 // New creates a new FCM mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics: memstore.New[*topicData](),
+		writes: writes,
+		topics: memstore.New[*topicData](counted),
 		opts:   opts,
 	}
 }
@@ -99,7 +105,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 
 	td := &topicData{
 		info:          info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.topics.Set(cfg.Name, td)
@@ -154,25 +160,31 @@ func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.Topic
 // CreateOrUpdate-on-existing semantics (display name and tags come from the
 // request; identity is preserved).
 func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
-	td, ok := m.topics.Get(cfg.Name)
-	if !ok {
+	var result driver.TopicInfo
+
+	found, _ := m.topics.Mutate(cfg.Name, func(p **topicData) error {
+		td := *p
+
+		if cfg.DisplayName != "" {
+			td.info.DisplayName = cfg.DisplayName
+		}
+
+		if cfg.Tags != nil {
+			td.info.Tags = maps.Clone(cfg.Tags)
+		}
+
+		if !cfg.Scope.IsZero() {
+			td.info.Scope = cfg.Scope
+		}
+
+		result = td.Clone().info
+		result.SubscriptionCount = td.subscriptions.Len()
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
 	}
-
-	if cfg.DisplayName != "" {
-		td.info.DisplayName = cfg.DisplayName
-	}
-	if cfg.Tags != nil {
-		td.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		td.info.Scope = cfg.Scope
-	}
-
-	m.topics.Set(cfg.Name, td)
-
-	result := td.info
-	result.SubscriptionCount = td.subscriptions.Len()
 
 	return &result, nil
 }
@@ -242,8 +254,7 @@ func (m *Mock) ListSubscriptions(_ context.Context, topicID string) ([]driver.Su
 
 // Publish publishes a message to an FCM topic.
 func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.PublishOutput, error) {
-	td, ok := m.topics.Get(input.TopicID)
-	if !ok {
+	if !m.topics.Has(input.TopicID) {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
 	}
 
@@ -258,17 +269,39 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 		attrs[k] = v
 	}
 
-	td.mu.Lock()
-	td.messages = append(td.messages, publishedMessage{
-		ID:         msgID,
-		TopicID:    input.TopicID,
-		Subject:    input.Subject,
-		Message:    input.Message,
-		Attributes: attrs,
+	_, _ = m.topics.Mutate(input.TopicID, func(p **topicData) error {
+		(*p).messages = append((*p).messages, publishedMessage{
+			ID:         msgID,
+			TopicID:    input.TopicID,
+			Subject:    input.Subject,
+			Message:    input.Message,
+			Attributes: attrs,
+		})
+
+		return nil
 	})
-	td.mu.Unlock()
 
 	m.emitMetric(ctx, "message_count", 1, map[string]string{"topic_name": input.TopicID})
 
 	return &driver.PublishOutput{MessageID: msgID}, nil
+}
+
+// CheckMessageTarget implements driver.GCPMessages.
+func (*Mock) CheckMessageTarget(_ context.Context, token, topic, condition string) error {
+	targets := 0
+
+	for _, t := range []string{token, topic, condition} {
+		if t != "" {
+			targets++
+		}
+	}
+
+	switch {
+	case targets == 0:
+		return errors.NewReason(errors.InvalidArgument, "INVALID_ARGUMENT", "exactly one of token, topic, condition is required")
+	case targets > 1:
+		return errors.NewReason(errors.InvalidArgument, "INVALID_ARGUMENT", "exactly one of token, topic, condition may be set")
+	}
+
+	return nil
 }

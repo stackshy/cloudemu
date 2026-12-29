@@ -34,6 +34,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -62,27 +65,19 @@ func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
-// Matches claims /certificates and /deletedcertificates data-plane requests.
-// This is the routing fix: without it these paths fall through to the
-// permissive storage fallbacks. Disjoint from ARM (/subscriptions/…) and from
-// the secrets (/secrets) and keys (/keys) surfaces.
-func (*CertsHandler) Matches(r *http.Request) bool {
-	_, p, ok := vaultScope(r)
-	if !ok {
-		return false
-	}
-
-	return p == certsPrefix || strings.HasPrefix(p, certsPrefix+"/") ||
-		p == deletedCertsPrefix || strings.HasPrefix(p, deletedCertsPrefix+"/")
+// Routes declares the certificate collections on a vault host and, on the bare host, under
+// the vault name.
+func (*CertsHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(errorTable("CertificateNotFound")).WithChallenge(challenge),
+		vaultRoutes(certsPrefix, deletedCertsPrefix))
 }
 
-// ServeHTTP answers the bearer challenge for unauthenticated requests, then
-// routes on the vault-stripped path and method.
+// ServeHTTP routes on the vault-stripped path and method.
 func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	_, kvPath, _ := vaultScope(r)
+	_, kvPath := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault certificates backend unavailable", dataPlaneRoutes{
-		softDeleted:   softDeletedFunc(h.kv),
+		checkVault:    vaultCheckOf(h.kv),
 		deletedPrefix: deletedCertsPrefix,
 		mainPrefix:    certsPrefix,
 		routeDeleted:  func(tail string) { h.routeDeleted(w, r, tail) },
@@ -115,7 +110,7 @@ func (h *CertsHandler) routeCerts(w http.ResponseWriter, r *http.Request, tail s
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 
 		return
 	}
@@ -139,7 +134,7 @@ func (h *CertsHandler) routeBareCert(w http.ResponseWriter, r *http.Request, nam
 	case http.MethodPatch:
 		h.updateCertificate(w, r, name, "")
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -153,13 +148,13 @@ func (h *CertsHandler) routeNamedCert(w http.ResponseWriter, r *http.Request, na
 
 	switch {
 	case strings.Contains(sub, "/"):
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	case r.Method == http.MethodGet:
 		h.getCertificate(w, r, name, sub)
 	case r.Method == http.MethodPatch:
 		h.updateCertificate(w, r, name, sub)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }
 
@@ -215,7 +210,7 @@ func (h *CertsHandler) routeDeleted(w http.ResponseWriter, r *http.Request, tail
 			return
 		}
 
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 
 		return
 	}
@@ -230,6 +225,6 @@ func (h *CertsHandler) routeDeleted(w http.ResponseWriter, r *http.Request, tail
 	case sub == recoverSeg && r.Method == http.MethodPost:
 		h.recoverDeletedCertificate(w, r, name)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported Key Vault operation"))
 	}
 }

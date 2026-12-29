@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -35,7 +37,7 @@ func testPublicKey(t *testing.T, bits int) (der []byte, pemText string) {
 func newTestUser(t *testing.T, m *Mock) string {
 	t.Helper()
 
-	u, err := m.CreateOCIUser(t.Context(), PrincipalSpec{CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "d"})
+	u, err := m.CreateOCIUser(t.Context(), driver.OCIPrincipalSpec{CompartmentID: config.DefaultTenancyOCID, Name: "signer", Description: "d"})
 	require.NoError(t, err)
 
 	return u.ID
@@ -164,7 +166,7 @@ func TestAPIKeysSurviveSnapshot(t *testing.T) {
 	info, err := m.UploadAPIKey(ctx, userID, keyPEM)
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := newMock(t)

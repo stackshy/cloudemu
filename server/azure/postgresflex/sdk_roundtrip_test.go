@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -44,12 +44,6 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		t.Fatalf("ensureRG %s: unexpected status %d", url, resp.StatusCode)
 	}
-}
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
 // subID is the subscription the SDK clients are constructed against.
@@ -93,7 +87,7 @@ func newClientOpts(t *testing.T) *arm.ClientOptions {
 func newSDKClient(t *testing.T) *armpostgresqlflexibleservers.ServersClient {
 	t.Helper()
 
-	c, err := armpostgresqlflexibleservers.NewServersClient(subID, fakeCred{}, newClientOpts(t))
+	c, err := armpostgresqlflexibleservers.NewServersClient(subID, sdkconfig.AzureCredential(), newClientOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}

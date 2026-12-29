@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 // TestSnapshotRoundTripDatabricks proves a snapshot/restore cycle reinstates the
@@ -19,7 +22,7 @@ func TestSnapshotRoundTripDatabricks(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -38,12 +41,12 @@ func TestSnapshotRoundTripDatabricks(t *testing.T) {
 		t.Fatalf("restored workspace ID = %q, want %q", got.ID, ws.ID)
 	}
 
-	reSnap, err := dst.Snapshot(ctx, true)
+	reSnap, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-snapshot: %v", err)
 	}
 
-	if !bytes.Equal(raw, reSnap) {
+	if !bytes.Equal(raw.State, reSnap.State) {
 		t.Fatalf("re-snapshot differs from original snapshot; a store did not round-trip")
 	}
 }

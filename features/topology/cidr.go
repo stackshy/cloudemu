@@ -2,14 +2,16 @@ package topology
 
 import (
 	"net"
-	"sort"
 
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
+// anyAddress is the range of every IPv4 address.
+const anyAddress = "0.0.0.0/0"
+
 // ipInCIDR checks whether the given IP address is contained in the CIDR block.
 func ipInCIDR(ip, cidr string) bool {
-	if cidr == "0.0.0.0/0" {
+	if cidr == anyAddress {
 		return true
 	}
 
@@ -59,36 +61,4 @@ func findMatchingRoute(routes []netdriver.Route, destIP string) *netdriver.Route
 	}
 
 	return best
-}
-
-// portInRange checks whether the port falls within [fromPort, toPort].
-// A range of (0, 0) with protocol "-1" means all ports.
-func portInRange(port, fromPort, toPort int) bool {
-	if fromPort == 0 && toPort == 0 {
-		return true
-	}
-
-	return port >= fromPort && port <= toPort
-}
-
-// protocolMatches checks if a rule's protocol matches the query protocol.
-// Protocol "-1" matches all protocols.
-func protocolMatches(ruleProtocol, queryProtocol string) bool {
-	if ruleProtocol == "-1" || queryProtocol == "-1" {
-		return true
-	}
-
-	return ruleProtocol == queryProtocol
-}
-
-// sortACLRules sorts network ACL rules by rule number ascending.
-func sortACLRules(rules []netdriver.NetworkACLRule) []netdriver.NetworkACLRule {
-	sorted := make([]netdriver.NetworkACLRule, len(rules))
-	copy(sorted, rules)
-
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].RuleNumber < sorted[j].RuleNumber
-	})
-
-	return sorted
 }

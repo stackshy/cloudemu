@@ -7,13 +7,16 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
 
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func rawFields(kv map[string]string) map[string]json.RawMessage {
@@ -80,7 +83,7 @@ func TestEndpointListScoping(t *testing.T) {
 
 	for _, id := range []string{"a", "b"} {
 		if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-			Project: "p", Location: "us-central1", ID: id,
+			Project: "p", Location: "us-central1", ID: id, Fields: rawFields(map[string]string{"severity": "HIGH"}),
 		}); err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
@@ -88,7 +91,7 @@ func TestEndpointListScoping(t *testing.T) {
 
 	// An endpoint in a different region must not leak into the scope.
 	if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-		Project: "p", Location: "europe-west1", ID: "c",
+		Project: "p", Location: "europe-west1", ID: "c", Fields: rawFields(map[string]string{"severity": "HIGH"}),
 	}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
@@ -150,7 +153,7 @@ func TestEndpointDeleteAndNotFound(t *testing.T) {
 	}
 
 	if _, _, err := m.CreateEndpoint(ctx, &idsdriver.Config{
-		Project: "p", Location: "us-central1", ID: "ep",
+		Project: "p", Location: "us-central1", ID: "ep", Fields: rawFields(map[string]string{"severity": "HIGH"}),
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -184,7 +187,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -121,8 +121,7 @@ func (h *Handler) listRuleNamesByTarget(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if req.TargetArn == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Parameter TargetArn must be specified.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Parameter TargetArn must be specified."))
 		return
 	}
 

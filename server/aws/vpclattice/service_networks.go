@@ -126,5 +126,5 @@ func (h *Handler) listServiceNetworks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, sns, serviceNetworkToWire)
+	writeItems(w, r, sns, func(v driver.ServiceNetwork) []string { return []string{v.ID} }, serviceNetworkToWire)
 }

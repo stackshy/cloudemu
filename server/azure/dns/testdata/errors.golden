@@ -1,0 +1,129 @@
+[codes]
+## writeAddressError NotFound
+status: 200
+
+
+
+## writeAddressError AlreadyExists
+status: 200
+
+
+
+## writeAddressError InvalidArgument
+status: 200
+
+
+
+## writeAddressError FailedPrecondition
+status: 200
+
+
+
+## writeAddressError PermissionDenied
+status: 200
+
+
+
+## writeAddressError Throttled
+status: 200
+
+
+
+## writeAddressError Internal
+status: 200
+
+
+
+## writeAddressError Unimplemented
+status: 200
+
+
+
+## writeAddressError ResourceExhausted
+status: 200
+
+
+
+## writeAddressError Unavailable
+status: 200
+
+
+
+## writeAddressError Unauthenticated
+status: 200
+
+
+
+## writeAddressError Aborted
+status: 200
+
+
+
+[reasons]
+## writeAddressError InvalidAddressError{}
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "The resource record is missing field 'ipv4Address'."
+  }
+}
+
+[pairs]
+## azurearm.WriteError 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "BadRequest",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 412 PreconditionFailed
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "method not allowed"
+  }
+}
+

@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -43,16 +44,6 @@ var (
 	errNoEndpoints = errors.New("no endpoints to probe")
 	errUnknownCmd  = errors.New("unknown lifecycle command")
 	errServeExited = errors.New("serve exited during start")
-)
-
-// Provider names, as the endpoints file keys them and the --<name>-port flags
-// spell them.
-const (
-	provAWS        = "aws"
-	provAzure      = "azure"
-	provGCP        = "gcp"
-	provOCI        = "oci"
-	provKubernetes = "kubernetes"
 )
 
 // endpointOrder is the canonical provider order for probing and printing.
@@ -433,7 +424,6 @@ func waitForEndpoints(path string, timeout time.Duration, exited <-chan struct{}
 }
 
 func printEndpoints(eps map[string]string) {
-	fmt.Println("cloudemu: running")
 	fmt.Println("─────────────────")
 
 	for _, k := range endpointOrder() {
@@ -513,6 +503,7 @@ func runStart(args []string) error {
 		return err
 	}
 
+	fmt.Println("cloudemu: running")
 	printEndpoints(eps)
 
 	return nil
@@ -720,6 +711,10 @@ func runDelete(args []string) error {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}
+	}
+
+	if err := os.RemoveAll(persist.StateDataDir(persistPath(dir))); err != nil {
+		return err
 	}
 
 	// Remove the dir only if it's now empty (ignore "not empty" / "not exist").

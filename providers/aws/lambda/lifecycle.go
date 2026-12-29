@@ -1,13 +1,11 @@
 package lambda
 
 import (
-	"context"
 	"maps"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -32,8 +30,8 @@ const (
 // function (or function version/alias) that does not exist. Its message names
 // the full function ARN, qualified when the request named a version or alias:
 // "Function not found: arn:aws:lambda:<region>:<account>:function:<name>[:<qualifier>]".
-func (m *Mock) errFunctionNotFound(ctx context.Context, name, qualifier string) error {
-	arn := m.regionalFunctionARN(ctx, name)
+func (m *Mock) errFunctionNotFound(name, qualifier string) error {
+	arn := m.regionalFunctionARN(name)
 	if qualifier != "" {
 		arn += ":" + qualifier
 	}
@@ -41,9 +39,9 @@ func (m *Mock) errFunctionNotFound(ctx context.Context, name, qualifier string) 
 	return cerrors.Newf(cerrors.NotFound, "Function not found: %s", arn)
 }
 
-// regionalFunctionARN is the unqualified ARN of function name in the request's region.
-func (m *Mock) regionalFunctionARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "function:"+name)
+// regionalFunctionARN is the unqualified ARN of function name in the provider's region.
+func (m *Mock) regionalFunctionARN(name string) string {
+	return idgen.AWSARN("lambda", m.opts.Region, m.opts.AccountID, "function:"+name)
 }
 
 // beginCreateSettle opens the Pending window a freshly created function reports
@@ -295,19 +293,22 @@ func (fd *funcData) engineKeys() []string {
 	return slices.Compact(keys)
 }
 
-// servePrior turns fd, a caller's copy, into what an invocation of
-// executedVersion runs: for $LATEST while an update is InProgress, the code and
-// configuration from before the update. Published versions are immutable and
-// never affected. It reads only fd, so a copy taken at any moment serves a
-// revision that copy still holds.
-func (m *Mock) servePrior(fd *funcData, executedVersion string) {
+// servedRevision returns what an invocation of executedVersion runs: for
+// $LATEST while an update is InProgress, the code and configuration from
+// before the update. Published versions are immutable and never affected. It
+// reads only fd, so a copy taken at any moment serves a revision that copy
+// still holds.
+func (m *Mock) servedRevision(fd *funcData, executedVersion string) funcData {
+	out := *fd
 	if executedVersion != latestVersion || fd.prior == nil || fd.prior.window.Settled(m.opts.Clock.Now()) {
-		return
+		return out
 	}
 
 	p := fd.prior
-	fd.info = p.info
-	fd.engineBacked = p.engineBacked
-	fd.engineName = p.engineName
-	fd.awsConfig = p.awsConfig
+	out.info = p.info
+	out.engineBacked = p.engineBacked
+	out.engineName = p.engineName
+	out.awsConfig = p.awsConfig
+
+	return out
 }

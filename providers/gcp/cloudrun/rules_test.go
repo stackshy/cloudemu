@@ -112,14 +112,10 @@ func TestRevisionNameAndEtagAndAllowMissing(t *testing.T) {
 	changed.Etag = `"stale"`
 	_, err = m.UpdateService(ctx, changed)
 
-	if !errors.Is(err, driver.ErrAborted) {
-		t.Fatalf("stale etag err = %v", err)
-	}
+	wantCode(t, err, cerrors.Aborted, "etag does not match")
 
 	_, err = m.DeleteServiceWithOptions(ctx, "web", driver.DeleteOptions{Etag: "stale"})
-	if !errors.Is(err, driver.ErrAborted) {
-		t.Fatalf("stale delete etag err = %v", err)
-	}
+	wantCode(t, err, cerrors.Aborted, "etag does not match")
 
 	changed.Etag = svc.Etag
 	changed.Traffic = []driver.TrafficTarget{

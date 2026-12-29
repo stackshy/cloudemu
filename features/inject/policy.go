@@ -1,4 +1,10 @@
-// Package inject provides error injection for testing cloudemu services.
+// Package inject fails chosen driver calls of a provider with an error of the
+// caller's choice.
+//
+//	inj := inject.NewInjector()
+//	cloud := cloudemu.NewAWS(config.WithInterceptors(inj))
+//	inj.Set(inject.Rule{Service: "storage", Operation: "PutObject"},
+//		cerrors.New(cerrors.Throttled, "slow down"), inject.Always{})
 package inject
 
 import (
@@ -80,4 +86,9 @@ func NewCountdown(n int) *Countdown {
 func (p *Countdown) ShouldInject() bool {
 	r := atomic.AddInt64(&p.remaining, -1)
 	return r >= 0
+}
+
+// Remaining returns how many more calls the countdown fails.
+func (p *Countdown) Remaining() int {
+	return int(max(atomic.LoadInt64(&p.remaining), 0))
 }

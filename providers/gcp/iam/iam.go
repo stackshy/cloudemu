@@ -12,8 +12,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -134,6 +134,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "service account name is required")
 	}
 
+	if err := checkAccount(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.life.Lock()
 	defer m.life.Unlock()
 
@@ -200,7 +204,7 @@ func (m *Mock) ListUsers(_ context.Context) ([]driver.UserInfo, error) {
 // roleKey is the store key of custom role name in the request project. Role
 // ids are unique per project, as in real GCP.
 func (m *Mock) roleKey(ctx context.Context, name string) string {
-	return projectctx.Key(projectctx.ProjectOr(ctx, m.opts.ProjectID), name)
+	return scope.Key(scope.ProjectOr(ctx, m.opts.ProjectID), name)
 }
 
 // CreateRole creates a new IAM custom role.
@@ -209,6 +213,10 @@ func (m *Mock) roleKey(ctx context.Context, name string) string {
 func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.RoleInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "role name is required")
+	}
+
+	if err := checkNewRole(&cfg); err != nil {
+		return nil, err
 	}
 
 	m.life.Lock()
@@ -232,7 +240,7 @@ func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.R
 	}
 
 	id := idgen.GenerateID("role-")
-	arn := idgen.GCPID(projectctx.ProjectOr(ctx, m.opts.ProjectID), "roles", cfg.Name)
+	arn := idgen.GCPID(scope.ProjectOr(ctx, m.opts.ProjectID), "roles", cfg.Name)
 
 	tags := copyTags(cfg.Tags)
 
@@ -270,15 +278,15 @@ func (m *Mock) GetRole(ctx context.Context, name string) (*driver.RoleInfo, erro
 }
 
 // ListRoles returns the custom roles of the request project, or of every
-// project under projectctx.AllProjects.
+// project under scope.AllProjects.
 func (m *Mock) ListRoles(ctx context.Context) ([]driver.RoleInfo, error) {
 	all := m.roles.All()
 	result := make([]driver.RoleInfo, 0, len(all))
-	project := projectctx.ProjectOr(ctx, m.opts.ProjectID)
-	every := projectctx.IsAllProjects(ctx)
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
+	every := scope.IsAllProjects(ctx)
 
 	for key, r := range all {
-		if p, _, _ := projectctx.Split(key); !every && p != project {
+		if p, _, _ := scope.Split(key); !every && p != project {
 			continue
 		}
 
@@ -378,36 +386,41 @@ func seedInitialVersion(p *policyData, document, createdAt string) {
 
 // CreatePolicyVersion adds a new version to a managed policy, optionally as the default.
 func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
-	p, ok := m.policies.Get(cfg.PolicyARN)
-	if !ok {
+	var info driver.PolicyVersionInfo
+
+	found, err := m.policies.Mutate(cfg.PolicyARN, func(pp **policyData) error {
+		p := *pp
+
+		if len(p.versions) >= maxPolicyVersions {
+			return cerrors.Newf(cerrors.ResourceExhausted,
+				"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+		}
+
+		p.versionCounter++
+		v := &policyVersionData{
+			VersionID:      fmt.Sprintf("v%d", p.versionCounter),
+			PolicyDocument: cfg.PolicyDocument,
+			IsDefault:      cfg.SetAsDefault,
+			CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
+		}
+
+		if cfg.SetAsDefault {
+			clearDefaults(p.versions)
+			p.PolicyDocument = cfg.PolicyDocument
+		}
+
+		p.versions = append(p.versions, v)
+		info = toPolicyVersionInfo(v)
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", cfg.PolicyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if len(p.versions) >= maxPolicyVersions {
-		return nil, cerrors.Newf(cerrors.ResourceExhausted,
-			"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+	if err != nil {
+		return nil, err
 	}
-
-	p.versionCounter++
-	v := &policyVersionData{
-		VersionID:      fmt.Sprintf("v%d", p.versionCounter),
-		PolicyDocument: cfg.PolicyDocument,
-		IsDefault:      cfg.SetAsDefault,
-		CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
-	}
-
-	if cfg.SetAsDefault {
-		clearDefaults(p.versions)
-		p.PolicyDocument = cfg.PolicyDocument
-	}
-
-	p.versions = append(p.versions, v)
-	m.policies.Set(cfg.PolicyARN, p)
-
-	info := toPolicyVersionInfo(v)
 
 	return &info, nil
 }
@@ -418,9 +431,6 @@ func (m *Mock) GetPolicyVersion(_ context.Context, policyARN, versionID string) 
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 
 	for _, v := range p.versions {
 		if v.VersionID == versionID {
@@ -439,9 +449,6 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	result := make([]driver.PolicyVersionInfo, 0, len(p.versions))
 	for _, v := range p.versions {
 		result = append(result, toPolicyVersionInfo(v))
@@ -452,55 +459,55 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 
 // DeletePolicyVersion removes a non-default version of a managed policy.
 func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		for idx, v := range p.versions {
+			if v.VersionID != versionID {
+				continue
+			}
+
+			if v.IsDefault {
+				return cerrors.Newf(cerrors.FailedPrecondition,
+					"cannot delete the default version %q of policy %q", versionID, policyARN)
+			}
+
+			p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
+
+			return nil
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for idx, v := range p.versions {
-		if v.VersionID != versionID {
-			continue
-		}
-
-		if v.IsDefault {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"cannot delete the default version %q of policy %q", versionID, policyARN)
-		}
-
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
-
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	return err
 }
 
 // SetDefaultPolicyVersion marks an existing version as the default for a managed policy.
 func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		target := findVersion(p.versions, versionID)
+		if target == nil {
+			return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+		}
+
+		clearDefaults(p.versions)
+
+		target.IsDefault = true
+		p.PolicyDocument = target.PolicyDocument
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	target := findVersion(p.versions, versionID)
-	if target == nil {
-		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
-	}
-
-	clearDefaults(p.versions)
-
-	target.IsDefault = true
-	p.PolicyDocument = target.PolicyDocument
-	m.policies.Set(policyARN, p)
-
-	return nil
+	return err
 }
 
 func clearDefaults(versions []*policyVersionData) {
@@ -1054,6 +1061,13 @@ func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretA
 func (m *Mock) DeleteAccessKey(
 	_ context.Context, userName, accessKeyID string,
 ) error {
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	if !m.users.Has(userName) {
+		return cerrors.Newf(cerrors.NotFound, "service account %q not found", userName)
+	}
+
 	ak, ok := m.accessKeys.Get(accessKeyID)
 	if !ok {
 		return cerrors.Newf(
@@ -1068,6 +1082,10 @@ func (m *Mock) DeleteAccessKey(
 			"access key %q not found for user %q",
 			accessKeyID, userName,
 		)
+	}
+
+	if err := checkKeyDelete(ak); err != nil {
+		return err
 	}
 
 	m.accessKeys.Delete(accessKeyID)
@@ -1133,7 +1151,7 @@ func (m *Mock) CreateInstanceProfile(
 	}
 	m.instanceProfiles.Set(cfg.Name, info)
 
-	return copyProfileInfo(info), nil
+	return info.Clone(), nil
 }
 
 // DeleteInstanceProfile deletes the service account binding with the given name.
@@ -1162,7 +1180,7 @@ func (m *Mock) GetInstanceProfile(
 		)
 	}
 
-	return copyProfileInfo(p), nil
+	return p.Clone(), nil
 }
 
 // ListInstanceProfiles returns all service account bindings.
@@ -1173,7 +1191,7 @@ func (m *Mock) ListInstanceProfiles(
 	result := make([]driver.InstanceProfileInfo, 0, len(all))
 
 	for _, p := range all {
-		result = append(result, *copyProfileInfo(p))
+		result = append(result, *p.Clone())
 	}
 
 	return result, nil
@@ -1183,69 +1201,64 @@ func (m *Mock) ListInstanceProfiles(
 func (m *Mock) AddRoleToInstanceProfile(
 	ctx context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	roleExists := m.roles.Has(m.roleKey(ctx, roleName))
+
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		p := *pp
+
+		if !roleExists {
+			return cerrors.Newf(
+				cerrors.NotFound, "role %q not found", roleName,
+			)
+		}
+
+		if p.RoleName != "" {
+			return cerrors.Newf(
+				cerrors.AlreadyExists,
+				"service account binding %q already has role %q",
+				profileName, p.RoleName,
+			)
+		}
+
+		p.RoleName = roleName
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"service account binding %q not found", profileName,
 		)
 	}
 
-	if !m.roles.Has(m.roleKey(ctx, roleName)) {
-		return cerrors.Newf(
-			cerrors.NotFound, "role %q not found", roleName,
-		)
-	}
-
-	if p.RoleName != "" {
-		return cerrors.Newf(
-			cerrors.AlreadyExists,
-			"service account binding %q already has role %q",
-			profileName, p.RoleName,
-		)
-	}
-
-	p.RoleName = roleName
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
+	return err
 }
 
 // RemoveRoleFromInstanceProfile removes a role from a service account binding.
 func (m *Mock) RemoveRoleFromInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		if (*pp).RoleName != roleName {
+			return cerrors.Newf(
+				cerrors.NotFound,
+				"role %q is not associated with service account binding %q",
+				roleName, profileName,
+			)
+		}
+
+		(*pp).RoleName = ""
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"service account binding %q not found", profileName,
 		)
 	}
 
-	if p.RoleName != roleName {
-		return cerrors.Newf(
-			cerrors.NotFound,
-			"role %q is not associated with service account binding %q",
-			roleName, profileName,
-		)
-	}
-
-	p.RoleName = ""
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
-}
-
-func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo {
-	return &driver.InstanceProfileInfo{
-		ID:        p.ID,
-		Name:      p.Name,
-		RoleName:  p.RoleName,
-		ARN:       p.ARN,
-		CreatedAt: p.CreatedAt,
-		Tags:      copyTags(p.Tags),
-	}
+	return err
 }
 
 // copyTags creates a shallow copy of a tags map.

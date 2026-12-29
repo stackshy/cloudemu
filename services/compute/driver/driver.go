@@ -1,7 +1,10 @@
 // Package driver defines the interface for compute service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // InstanceConfig describes a virtual machine instance to create.
 type InstanceConfig struct {
@@ -42,6 +45,17 @@ type InstanceConfig struct {
 	// reference to the profile's ARN and ID. Ignored by Azure/GCP.
 	IamInstanceProfileARN  string
 	IamInstanceProfileName string
+	// DisableAPITermination launches the instance with termination protection
+	// (AWS). Ignored by Azure/GCP.
+	DisableAPITermination bool
+	// LaunchTemplateID and LaunchTemplateVersion name the launch template the
+	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
+	LaunchTemplateID      string
+	LaunchTemplateVersion string
+	// TagSpecifications are the tags by resource type, in the order given (AWS).
+	// A launch template shows them all, with the ones of the instance, which
+	// Tags holds too. A launch gives the volumes theirs.
+	TagSpecifications []TagSpecification
 	// Identity is the ARM managed-identity block to attach at launch (Azure
 	// VM identity.type / identity.userAssignedIdentities), when set. Only
 	// Type and UserAssigned (the caller-supplied identity resource IDs) are
@@ -74,6 +88,28 @@ type InstanceConfig struct {
 	// nil (as Azure/GCP do today) keeps the pre-existing behavior: the AWS
 	// provider then synthesizes a single default root volume.
 	BlockDeviceMappings []BlockDeviceMapping
+	// NetworkInterfaceIDs are the ids of the network interfaces to attach
+	// (Azure), used when NetworkInterfaces is empty. The provider refuses one
+	// that does not exist. Ignored by AWS/GCP.
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID name the network and subnetwork the instance
+	// attaches to (GCP): a URL, a path or a bare name. Either follows from the
+	// other, and with neither the instance attaches to the network "default".
+	// SubnetID also names the subnetwork. Ignored by AWS/Azure.
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags are the tags firewall rules and routes select the instance by
+	// (GCP). ServiceAccounts are the emails of its service accounts and
+	// ServiceAccountScopes the OAuth scopes they get. Ignored by AWS/Azure.
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
+}
+
+// TagSpecification holds the tags for one type of resource, such as "volume".
+type TagSpecification struct {
+	ResourceType string
+	Tags         map[string]string
 }
 
 // BlockDeviceMapping is one client-supplied block/boot disk request on instance
@@ -159,8 +195,23 @@ type Instance struct {
 	// LicenseType is a bring-your-own-license / hybrid-benefit marker
 	// ("Windows_Server"/"RHEL_BYOS"), when set.
 	LicenseType string
+	// OCPUs and MemoryInGBs are the size of the instance (OCI, where a flexible
+	// shape does not fix it). Zero when the instance type says it all.
+	OCPUs       float64
+	MemoryInGBs float64
 	// Zones are the availability zones the instance occupies, when known.
 	Zones []string
+	// NetworkInterfaceIDs are the ids of the attached network interfaces (Azure).
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID are the paths of the network and subnetwork the
+	// instance is in, relative to the Compute Engine API (GCP).
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags, ServiceAccounts and ServiceAccountScopes are as in
+	// InstanceConfig (GCP).
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
 	// Region / ResourceGroup echo where the instance lives (Azure location and
 	// resource group), when known; empty falls back to the emulator defaults.
 	Region        string
@@ -410,6 +461,12 @@ type LaunchTemplateVersioner interface {
 	GetLaunchTemplateData(ctx context.Context, instanceID string) (*InstanceConfig, error)
 }
 
+// LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
+// template by its id as well as by its name. An id no template has is NotFound.
+type LaunchTemplateFinder interface {
+	LaunchTemplateByID(ctx context.Context, id string) (*LaunchTemplate, error)
+}
+
 // ModifyLaunchTemplateInput carries the parameters for ModifyLaunchTemplate.
 // Exactly one of Name/ID identifies the template; DefaultVersion is the version
 // number (or "$Latest"/"$Default") to promote to the template's default.
@@ -452,6 +509,9 @@ type VolumeConfig struct {
 	// top-level "location"), persisted so Get/List report where it lives.
 	// Empty for AWS/GCP, which locate volumes by AvailabilityZone.
 	Location string
+	// AzureCreation is the creationData of an ARM disk. Nil creates or updates
+	// the disk from the fields above alone.
+	AzureCreation *AzureDiskCreation
 }
 
 // VolumeInfo describes a block storage volume.
@@ -651,6 +711,8 @@ type KeyPairInfo struct {
 }
 
 // Compute is the interface that compute provider implementations must satisfy.
+//
+//cloudemu:primary
 type Compute interface {
 	RunInstances(ctx context.Context, config InstanceConfig, count int) ([]Instance, error)
 	StartInstances(ctx context.Context, instanceIDs []string) error
@@ -771,12 +833,17 @@ type AzureVMDeleter interface {
 	DeleteInstances(ctx context.Context, instanceIDs []string) error
 }
 
-// AzureResourceGroupPurger is an optional Azure-only capability that tears down
-// every compute resource recorded under a resource group of a subscription:
-// VMs, scale sets, managed disks, snapshots, images and SSH public keys. It
-// backs the ARM resource-group delete cascade.
-type AzureResourceGroupPurger interface {
-	PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+// AzureCommandOutput is what a run command printed in the guest of a VM.
+type AzureCommandOutput struct {
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+}
+
+// AzurePatchAssessment is the outcome of a patch assessment of a VM.
+type AzurePatchAssessment struct {
+	InstanceID string    `json:"instanceId"`
+	OSType     string    `json:"osType"`
+	Started    time.Time `json:"started"`
 }
 
 // AzureVMController is an optional Azure-only capability supporting the ARM
@@ -1273,6 +1340,13 @@ type KeyPairGenerator interface {
 // do not support console output (Azure, GCP) are unaffected.
 type ConsoleReader interface {
 	GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, error)
+}
+
+// ConsoleOutput is an instance's console output and when it was last updated,
+// the two values AWS GetConsoleOutput returns.
+type ConsoleOutput struct {
+	Output    []byte
+	Timestamp time.Time
 }
 
 // CopySnapshotInput describes an AWS EC2 CopySnapshot request. SourceRegion is

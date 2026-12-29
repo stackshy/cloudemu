@@ -4,18 +4,18 @@
 // in-memory relationaldb driver.
 //
 // RDS shares the AWS query wire shape with EC2 (POST + form-encoded body, XML
-// response). To keep dispatch unambiguous, this handler's Matches predicate
-// parses the form body once and only claims requests whose Action is one of
-// the known RDS operations. The EC2 handler is the catch-all for all other
-// query-protocol actions and so this handler MUST register first.
+// response). To keep dispatch unambiguous, this handler's route parses the form
+// body once and only claims requests whose Action is one of the known RDS
+// operations. The EC2 handler is the catch-all for all other query-protocol
+// actions.
 package rds
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -24,12 +24,7 @@ import (
 // Namespace is the XML namespace for AWS RDS responses.
 const Namespace = "http://rds.amazonaws.com/doc/2014-10-31/"
 
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
-
-// rdsActions is the set of Action values this handler recognizes. Matches uses
+// rdsActions is the set of Action values this handler recognizes. The route uses
 // it to decide whether to claim a request.
 var rdsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
 	"CreateDBSubnetGroup":                {},
@@ -128,77 +123,28 @@ func New(db rdsdriver.RelationalDB) *Handler {
 	return &Handler{db: db}
 }
 
-// Matches returns true if the request looks like an AWS RDS query-protocol
-// call (POST + form-encoded body whose Action is one of the known RDS
-// operations). Calling ParseForm here caches the parsed form on the request
-// so ServeHTTP can use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
-	}
+// signingName is the SigV4 signing name of the service.
+const signingName = "rds"
 
-	if r.Method != http.MethodPost {
-		return false
-	}
+// Routes declares RDS's query calls.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: signingName, Version: apiVersion}, claimsAction)
 
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	action := r.Form.Get("Action")
-	if _, ok := rdsActions[action]; !ok {
-		return false
-	}
-
-	// AddTagsToResource/RemoveTagsFromResource/ListTagsForResource are generic
-	// tag verbs RDS shares with other query-protocol services (e.g. ElastiCache
-	// on the same wire). RDS registers before them, so claim these only when
-	// the SigV4 credential scope names "rds"; otherwise let them fall through
-	// to the owning handler.
-	if _, ambiguous := rdsAmbiguousTagActions[action]; ambiguous {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "rds"
-	}
-
-	// ElastiCache and Redshift use the same event verbs on this wire. Pass on a
-	// request signed for another service, or one naming another API version.
-	// Unsigned requests with no Version still match.
-	if _, shared := rdsSharedEventActions[action]; shared {
-		return ownsSharedRequest(r)
-	}
-
-	return true
+	return server.WithCodec(awsquery.Query(Namespace, awsquery.QueryErrors()), routes)
 }
 
-// rdsSharedEventActions are the event verbs RDS shares with ElastiCache and
-// Redshift on the query wire.
-var rdsSharedEventActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	"CreateEventSubscription":    {},
-	"DeleteEventSubscription":    {},
-	"DescribeEventCategories":    {},
-	"DescribeEventSubscriptions": {},
-	"DescribeEvents":             {},
-	"ModifyEventSubscription":    {},
+// claimsAction reports whether a query call that names no service, only
+// action, is RDS's.
+func claimsAction(action string) bool {
+	// The tag verbs are RDS's, ElastiCache's and SNS's alike.
+	_, served := rdsActions[action]
+	_, shared := rdsAmbiguousTagActions[action]
+
+	return served && !shared
 }
 
 // apiVersion is the RDS query API version. DocDB and Neptune use it too.
 const apiVersion = "2014-10-31"
-
-// ownsSharedRequest reports whether a shared-verb request is meant for RDS.
-// DocDB and Neptune sign with "rds", so they still match.
-func ownsSharedRequest(r *http.Request) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != "rds" {
-		return false
-	}
-
-	v := r.Form.Get("Version")
-
-	return v == "" || v == apiVersion
-}
 
 // rdsAmbiguousTagActions are the tag verbs RDS shares with other
 // query-protocol services on the same wire.
@@ -208,7 +154,7 @@ var rdsAmbiguousTagActions = map[string]struct{}{ //nolint:gochecknoglobals // s
 	"ListTagsForResource":    {},
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo,funlen // flat one-shot Action dispatch; a table of func values would obscure it more than the switch.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -384,45 +330,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListTagsForResource":
 		h.listTagsForResource(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown RDS action: "+action)
-	}
-}
-
-// writeErr maps cloudemu errors to RDS XML error responses. The fault Code is
-// the machine-readable part; the Message carries the clean human sentence with
-// no internal enum prefix, matching real RDS error responses. The fault-code
-// pickers still read err.Error() so the resource keyword drives the code.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := errMessage(err)
-
-	switch {
-	case errors.Is(err, rdsdriver.ErrInvalidParameterCombination):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination", msg)
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, alreadyExistsCode(err), msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", msg)
-	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, invalidStateCode(err), msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown RDS action: "+action))
 	}
 }
 
 // errMessage returns the human-readable message for a cloudemu error without
 // the "Code: " prefix that Error() prepends. Real RDS fault messages carry no
 // such prefix, so surfacing it would leak an internal detail.
-func errMessage(err error) string {
-	var e *cerrors.Error
-	if errors.As(err, &e) {
-		return e.Message
-	}
-
-	return err.Error()
-}
 
 // faultMapping maps a resource keyword found in an error message to the
 // AWS-shaped fault code for that resource.
@@ -519,7 +433,7 @@ func alreadyExistsCode(err error) string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "rds" }
+func (*Handler) IAMService() string { return signingName }
 
 // IAMChecks names the IAM action of a request from the form Action that
 // ServeHTTP dispatches on. An Action the handler does not know is authorized

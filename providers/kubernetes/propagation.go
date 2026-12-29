@@ -1,8 +1,6 @@
 package kubernetes
 
 import (
-	"context"
-	"net/http"
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,12 +37,11 @@ func propagationFor(opts *metav1.DeleteOptions, group, kind string, finalizers [
 	}
 }
 
-// applyPropagationLocked prepares obj for deletion under the request's policy.
-// It runs before the finalizer check, which then keeps a Foreground owner.
+// propagateLocked prepares obj for deletion under the request's policy. It
+// runs before the finalizer check, which then keeps a Foreground owner.
 // Callers hold s.mu.
-func (s *ClusterState) applyPropagationLocked(r *http.Request, group, kind string, obj metav1.Object) {
-	opts := deleteOptionsFrom(r)
-	policy := propagationFor(&opts, group, kind, obj.GetFinalizers())
+func (s *ClusterState) propagateLocked(opts *metav1.DeleteOptions, group, kind string, obj metav1.Object) {
+	policy := propagationFor(opts, group, kind, obj.GetFinalizers())
 	finalizers := slices.DeleteFunc(slices.Clone(obj.GetFinalizers()), isGCFinalizer)
 
 	switch policy {
@@ -196,11 +193,11 @@ func (s *ClusterState) deleteDependentLocked(d *dependent, owner types.UID) {
 	s.deleteNodeLocked(&d.gcNode)
 }
 
-// foregroundOwner is an object waiting on its dependents, with the route that
-// deletes it once they are gone.
+// foregroundOwner is an object waiting on its dependents, with the request
+// that deletes it once they are gone.
 type foregroundOwner struct {
-	obj   metav1.Object
-	route Route
+	obj metav1.Object
+	del Request
 }
 
 func waitingOnDependents(obj metav1.Object) bool {
@@ -210,8 +207,8 @@ func waitingOnDependents(obj metav1.Object) bool {
 func appendWaiting[P metav1.Object](out []foregroundOwner, items map[string]P, group, resource string) []foregroundOwner {
 	for _, obj := range items {
 		if waitingOnDependents(obj) {
-			out = append(out, foregroundOwner{obj, Route{
-				APIGroup: group, APIVersion: apiVersionV1, Resource: resource,
+			out = append(out, foregroundOwner{obj, Request{
+				Verb: VerbDelete, Group: group, Version: apiVersionV1, Resource: resource,
 				Namespace: obj.GetNamespace(), Name: obj.GetName(),
 			}})
 		}
@@ -234,8 +231,8 @@ func (s *ClusterState) foregroundOwnersLocked() []foregroundOwner {
 	for _, st := range s.reg.stores {
 		for _, obj := range st.items {
 			if waitingOnDependents(obj) {
-				out = append(out, foregroundOwner{obj, Route{
-					APIGroup: st.def.group, APIVersion: st.def.version, Resource: st.def.plural,
+				out = append(out, foregroundOwner{obj, Request{
+					Verb: VerbDelete, Group: st.def.group, Version: st.def.version, Resource: st.def.plural,
 					Namespace: obj.GetNamespace(), Name: obj.GetName(),
 				}})
 			}
@@ -247,8 +244,8 @@ func (s *ClusterState) foregroundOwnersLocked() []foregroundOwner {
 
 // releasedOwner is an owner nothing blocks any more.
 type releasedOwner struct {
-	route Route
-	uid   types.UID
+	del Request
+	uid types.UID
 }
 
 // advanceForegroundLocked deletes the waiting owners' dependents and releases
@@ -263,7 +260,7 @@ func (s *ClusterState) advanceForegroundLocked() (released []releasedOwner, prog
 		}
 
 		owner.obj.SetFinalizers(slices.DeleteFunc(slices.Clone(owner.obj.GetFinalizers()), isGCFinalizer))
-		released = append(released, releasedOwner{owner.route, uid})
+		released = append(released, releasedOwner{owner.del, uid})
 	}
 
 	return released, progressed
@@ -298,14 +295,9 @@ func (s *ClusterState) finishForeground() bool {
 // name in the meantime is left alone.
 func (s *ClusterState) deleteReleasedOwner(owner *releasedOwner) {
 	background := metav1.DeletePropagationBackground
-	ctx := context.WithValue(context.Background(), deleteOptionsKey{}, metav1.DeleteOptions{
+	owner.del.Options.Delete = metav1.DeleteOptions{
 		PropagationPolicy: &background, Preconditions: &metav1.Preconditions{UID: &owner.uid},
-	})
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "/", http.NoBody)
-	if err != nil {
-		return
 	}
 
-	s.dispatchInternal(req, &owner.route)
+	_, _ = s.doResource(&owner.del)
 }
