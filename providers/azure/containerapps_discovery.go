@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // containerAppsDiscovery projects Azure Container Apps resources, managed
-// environments and container apps (Microsoft.App), into the cross-service
+// environments, container apps and jobs (Microsoft.App), into the cross-service
 // inventory so they surface in Resource Graph / `az resource list`. Container
 // Apps are Azure-only with no shared cross-cloud driver, so this rides the
 // generic GenericResources projection (like azureMLDiscovery and
@@ -30,7 +31,12 @@ func (d containerAppsDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	out := make([]resourcediscovery.DiscoveredResource, 0, len(envs)+len(apps))
+	jobs, err := d.m.DiscoverJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]resourcediscovery.DiscoveredResource, 0, len(envs)+len(apps)+len(jobs))
 
 	for i := range envs {
 		out = append(out, resourcediscovery.DiscoveredResource{
@@ -55,6 +61,17 @@ func (d containerAppsDiscovery) DiscoverResources(
 		})
 	}
 
+	for i := range jobs {
+		out = append(out, resourcediscovery.DiscoveredResource{
+			Service: resourcediscovery.ServiceContainerApps,
+			Type:    resourcediscovery.TypeContainerAppJob,
+			ID:      jobs[i].Name,
+			ARN:     jobs[i].ARMID(),
+			Region:  jobs[i].Location,
+			Tags:    jobs[i].Tags,
+		})
+	}
+
 	return out, nil
 }
 
@@ -62,7 +79,7 @@ func (d containerAppsDiscovery) DiscoverResources(
 // row's properties bag: the template's containers (each with its
 // resources.cpu/.memory) and scale.minReplicas/maxReplicas. Returns nil when the
 // app carries no template, so an empty properties block is omitted.
-func appCostProps(a *containerapps.ContainerApp) map[string]any {
+func appCostProps(a *driver.ContainerApp) map[string]any {
 	tmpl := map[string]any{}
 
 	if containers := containerProps(a.Template.Containers); len(containers) > 0 {
@@ -91,7 +108,7 @@ func appCostProps(a *containerapps.ContainerApp) map[string]any {
 	return map[string]any{"template": tmpl}
 }
 
-func containerProps(containers []containerapps.Container) []any {
+func containerProps(containers []driver.Container) []any {
 	out := make([]any, 0, len(containers))
 
 	for i := range containers {

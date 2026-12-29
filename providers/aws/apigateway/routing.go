@@ -45,7 +45,9 @@ func matchRoute(resources map[string]*driver.Resource, httpMethod, path string) 
 			continue
 		}
 
-		if score > bestScore {
+		// On equal scores ("/a/{x}" and "/{x}/b") the literal that comes first
+		// wins, so one request always routes to the same method.
+		if score > bestScore || (score == bestScore && r.Path < best.resource.Path) {
 			best = routeMatch{resource: r, method: mth, pathParameters: params}
 			bestScore = score
 			found = true

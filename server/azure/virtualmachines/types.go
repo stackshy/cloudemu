@@ -1,7 +1,5 @@
 package virtualmachines
 
-import "encoding/json"
-
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
 //
 // We model the minimum surface needed for SDK clients to decode responses
@@ -147,19 +145,6 @@ type imageReference struct {
 	Offer     string `json:"offer,omitempty"`
 	SKU       string `json:"sku,omitempty"`
 	Version   string `json:"version,omitempty"`
-}
-
-type networkProfile struct {
-	NetworkInterfaces []networkInterfaceRef `json:"networkInterfaces,omitempty"`
-	// NetworkAPIVersion and NetworkInterfaceConfigurations are the newer way to
-	// declare a VM's NICs inline (templates, VMSS Flex). The configurations are
-	// kept opaque and echoed back unchanged.
-	NetworkAPIVersion              string            `json:"networkApiVersion,omitempty"`
-	NetworkInterfaceConfigurations []json.RawMessage `json:"networkInterfaceConfigurations,omitempty"`
-}
-
-type networkInterfaceRef struct {
-	ID string `json:"id,omitempty"`
 }
 
 type osProfile struct {

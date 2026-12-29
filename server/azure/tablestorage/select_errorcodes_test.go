@@ -16,8 +16,8 @@ import (
 )
 
 // TestSDKTableSelectProjection drives Query Entities' $select through the
-// real aztables client, confirming only the requested properties (plus the
-// always-present system properties) come back.
+// real aztables client, confirming only the requested properties (plus
+// odata.etag) come back.
 func TestSDKTableSelectProjection(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 	srv := azureserver.New(azureserver.Drivers{TableStorage: cloudP.TableStorage})
@@ -90,12 +90,34 @@ func TestSDKTableSelectProjection(t *testing.T) {
 		t.Errorf("Age present in projected entity %v, want it dropped ($select=Email only)", props)
 	}
 
-	if props["PartitionKey"] != "org" || props["RowKey"] != "bob" {
-		t.Errorf("system keys dropped by projection: pk=%v rk=%v", props["PartitionKey"], props["RowKey"])
+	// Real Table storage returns only the selected properties (plus
+	// odata.etag): PartitionKey, RowKey and Timestamp only when selected.
+	for _, sys := range []string{"PartitionKey", "RowKey", "Timestamp"} {
+		if _, ok := props[sys]; ok {
+			t.Errorf("%s present in projected entity %v, want only Email", sys, props)
+		}
 	}
 
-	if _, ok := props["Timestamp"]; !ok {
-		t.Errorf("Timestamp dropped by projection, want it always present: %v", props)
+	// A single-entity GET honors $select too.
+	resp, err := ts.Client().Get(ts.URL + "/" + tableName + "(PartitionKey='org',RowKey='bob')?$select=Age,RowKey")
+	if err != nil {
+		t.Fatalf("GET entity: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var one map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&one); err != nil {
+		t.Fatalf("decode entity: %v", err)
+	}
+
+	if one["RowKey"] != "bob" || one["Age"] == nil {
+		t.Errorf("selected properties missing: %v", one)
+	}
+
+	for _, gone := range []string{"Email", "PartitionKey", "Timestamp"} {
+		if _, ok := one[gone]; ok {
+			t.Errorf("%s present in single-entity projection %v", gone, one)
+		}
 	}
 }
 

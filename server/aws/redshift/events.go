@@ -1,13 +1,13 @@
 package redshift
 
 import (
-	"context"
 	"encoding/xml"
+	"fmt"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const (
@@ -17,6 +17,8 @@ const (
 	scopeRedshift = "redshift"
 	// actionDescribeEvents is shared with RDS and ElastiCache.
 	actionDescribeEvents = "DescribeEvents"
+	// eventKeyLayout has a fixed width, so its texts sort by time.
+	eventKeyLayout = "2006-01-02T15:04:05.000000000Z"
 )
 
 type eventXML struct {
@@ -41,13 +43,8 @@ type eventsResult struct {
 	Marker string     `xml:"Marker,omitempty"`
 }
 
-// eventLister is the AWS-only DescribeEvents surface.
-type eventLister interface {
-	DescribeEvents(ctx context.Context, in *redshiftprovider.DescribeEventsInput) ([]redshiftprovider.Event, error)
-}
-
 func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
-	lister, ok := h.db.(eventLister)
+	lister, ok := h.db.(rdbdriver.RedshiftEvents)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -55,13 +52,13 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 
 	form := r.Form
 
-	start, end, err := formTimeRange(form)
+	start, end, err := parseTimeRange(form)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	events, err := lister.DescribeEvents(r.Context(), &redshiftprovider.DescribeEventsInput{
+	events, err := lister.DescribeEvents(r.Context(), &rdbdriver.RedshiftEventsInput{
 		SourceIdentifier: form.Get("SourceIdentifier"),
 		SourceType:       form.Get("SourceType"),
 		StartTime:        start,
@@ -73,7 +70,13 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := pagination.Paginate(events, form.Get("Marker"), clampMaxRecords(formInt(form.Get("MaxRecords"))))
+	// By time, then by the order the events were recorded in.
+	key := func(e rdbdriver.RedshiftEvent) []string {
+		return []string{e.Date.UTC().Format(eventKeyLayout), fmt.Sprintf("%020d", e.Seq)}
+	}
+
+	page, err := pagination.KeyedPage(events, key, pagination.Ascending,
+		form.Get("Marker"), clampMaxRecords(formInt(form.Get("MaxRecords"))))
 	if err != nil {
 		writeInvalidMarker(w)
 		return
@@ -99,16 +102,4 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 		Result:   eventsResult{Events: out, Marker: page.NextPageToken},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
-}
-
-// ownsSharedRequest reports whether a shared-verb request is meant for
-// Redshift. Unsigned requests with no Version still match.
-func ownsSharedRequest(r *http.Request) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != scopeRedshift {
-		return false
-	}
-
-	v := r.Form.Get("Version")
-
-	return v == "" || v == apiVersion
 }

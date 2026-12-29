@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,8 +17,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.DNS.
-var _ driver.DNS = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.DNS                = (*Mock)(nil)
+	_ driver.ChangeTracker      = (*Mock)(nil)
+	_ driver.ZoneCommentUpdater = (*Mock)(nil)
+	_ driver.Route53Tagger      = (*Mock)(nil)
+	_ driver.VPCAssociator      = (*Mock)(nil)
+)
 
 // Mock is an in-memory mock implementation of the AWS Route 53 DNS service.
 type Mock struct {
@@ -30,6 +37,11 @@ type Mock struct {
 	// one atomic step, so concurrent creates sharing a CallerReference yield
 	// exactly one zone and HostedZoneAlreadyExists for the rest.
 	createMu sync.Mutex
+
+	// recMu guards the record sets as a whole: a change batch's check and
+	// writes, DeleteZone's empty check and delete, and every single record
+	// write hold it, so readers never see half a batch.
+	recMu sync.RWMutex
 
 	tagsMu   sync.Mutex
 	tagsByID map[string]map[string]string // ResourceId -> tags
@@ -224,19 +236,31 @@ func (m *Mock) callerReferenceInUse(ref string) bool {
 	})) > 0
 }
 
-// DeleteZone deletes a DNS hosted zone by ID.
+// DeleteZone deletes a DNS hosted zone by ID. Like Route 53 it refuses a zone
+// that holds any record set besides the apex SOA and NS ones
+// (HostedZoneNotEmpty), and deletes those with the zone.
 func (m *Mock) DeleteZone(_ context.Context, id string) error {
-	if !m.zones.Delete(id) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	zone, ok := m.zones.Get(id)
+	if !ok {
 		return errors.Newf(errors.NotFound, "zone %q not found", id)
 	}
 
-	// Delete all records belonging to this zone. Index by key rather than
-	// ranging the value so a grown RecordInfo isn't copied each iteration.
-	all := m.records.All()
-	for key := range all {
-		if all[key].ZoneID == id {
-			m.records.Delete(key)
+	records := m.records.Filter(func(_ string, r driver.RecordInfo) bool { return r.ZoneID == id })
+
+	for key := range records {
+		if name, rtype := records[key].Name, records[key].Type; !sameDNSName(name, zone.Name) || (rtype != typeSOA && rtype != typeNS) {
+			return errors.Newf(errors.FailedPrecondition,
+				"The hosted zone contains resource records that are not SOA or NS records, or a custom NS record: %s", name)
 		}
+	}
+
+	m.zones.Delete(id)
+
+	for key := range records {
+		m.records.Delete(key)
 	}
 
 	return nil
@@ -270,6 +294,17 @@ func (m *Mock) ListZones(_ context.Context, filter scope.Scope) ([]driver.ZoneIn
 	}
 
 	return zones, nil
+}
+
+// ListZonesByVPC returns the private zones associated with a VPC.
+func (m *Mock) ListZonesByVPC(_ context.Context, vpc driver.VPCAssociation) ([]driver.ZoneInfo, error) {
+	if vpc.VPCID == "" || vpc.VPCRegion == "" {
+		return nil, errors.New(errors.InvalidArgument, "vpcid and vpcregion are required")
+	}
+
+	zones := m.zones.SortedValues()
+
+	return slices.DeleteFunc(zones, func(z driver.ZoneInfo) bool { return !slices.Contains(z.VPCs, vpc) }), nil
 }
 
 // UpdateZone applies the mutable fields (tags, scope) of an existing hosted
@@ -332,62 +367,66 @@ func (m *Mock) UpdateZoneComment(_ context.Context, id, comment string) (*driver
 }
 
 // AssociateVPC adds an Amazon VPC to a private hosted zone's association list.
-// It is idempotent: associating an already-associated VPC is a no-op. Caller
-// validation (the zone must be private) is done at the wire layer, which has
-// the zone's Private flag from GetZone. This is the AWS-only private-hosted-zone
-// VPC-association extension; other DNS providers don't implement it.
+// It is idempotent: associating an already-associated VPC is a no-op. A public
+// zone has no VPCs. This is the AWS-only private-hosted-zone VPC-association
+// extension; other DNS providers don't implement it.
 func (m *Mock) AssociateVPC(_ context.Context, zoneID string, vpc driver.VPCAssociation) error {
-	if _, ok := m.zones.Get(zoneID); !ok {
-		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
-	}
-
-	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
-		if containsVPCAssoc(z.VPCs, vpc) {
-			return z
+	return m.updateVPCs(zoneID, func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error) {
+		if !z.Private {
+			return nil, errors.NewReason(errors.InvalidArgument, "PublicZoneVPCAssociation",
+				"You're trying to associate a VPC with a public hosted zone. "+
+					"Amazon Route 53 doesn't support associating a VPC with a public hosted zone.")
 		}
 
-		z.VPCs = append(copyVPCs(z.VPCs), vpc)
+		if slices.Contains(z.VPCs, vpc) {
+			return z.VPCs, nil
+		}
 
-		return z
+		return append(copyVPCs(z.VPCs), vpc), nil
 	})
-
-	return nil
-}
-
-// containsVPCAssoc reports whether a VPC-association list already holds vpc.
-func containsVPCAssoc(vpcs []driver.VPCAssociation, vpc driver.VPCAssociation) bool {
-	for _, v := range vpcs {
-		if v == vpc {
-			return true
-		}
-	}
-
-	return false
 }
 
 // DisassociateVPC removes an Amazon VPC from a private hosted zone's association
-// list. Caller validation (the VPC must be associated and must not be the last
-// one) is done at the wire layer from the zone's VPCs returned by GetZone.
+// list. The VPC must be associated, and a private zone keeps its last one.
 func (m *Mock) DisassociateVPC(_ context.Context, zoneID string, vpc driver.VPCAssociation) error {
-	if _, ok := m.zones.Get(zoneID); !ok {
-		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
-	}
-
-	m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
-		kept := make([]driver.VPCAssociation, 0, len(z.VPCs))
-
-		for _, v := range z.VPCs {
-			if v != vpc {
-				kept = append(kept, v)
-			}
+	return m.updateVPCs(zoneID, func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error) {
+		if !slices.Contains(z.VPCs, vpc) {
+			return nil, errors.NewReason(errors.NotFound, "VPCAssociationNotFound",
+				"The specified VPC and hosted zone are not currently associated.")
 		}
 
-		z.VPCs = kept
+		if len(z.VPCs) == 1 {
+			return nil, errors.NewReason(errors.InvalidArgument, "LastVPCAssociation",
+				"The VPC that you're trying to disassociate from the private hosted zone is the last VPC "+
+					"that is associated with the hosted zone. Amazon Route 53 doesn't support disassociating "+
+					"the last VPC from a hosted zone.")
+		}
+
+		return slices.DeleteFunc(copyVPCs(z.VPCs), func(v driver.VPCAssociation) bool { return v == vpc }), nil
+	})
+}
+
+// updateVPCs replaces a zone's association list with what change returns, in
+// one step, so that two calls cannot both remove the last VPC but one.
+func (m *Mock) updateVPCs(zoneID string, change func(z *driver.ZoneInfo) ([]driver.VPCAssociation, error)) error {
+	var refused error
+
+	found := m.zones.Update(zoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
+		vpcs, err := change(&z)
+		if err != nil {
+			refused = err
+			return z
+		}
+
+		z.VPCs = vpcs
 
 		return z
 	})
+	if !found {
+		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
+	}
 
-	return nil
+	return refused
 }
 
 // copyVPCs returns a detached copy of a VPC-association slice so a stored zone
@@ -407,7 +446,11 @@ func copyVPCs(vpcs []driver.VPCAssociation) []driver.VPCAssociation {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
-	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	zone, ok := m.zones.Get(cfg.ZoneID)
+	if !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", cfg.ZoneID)
 	}
 
@@ -427,6 +470,13 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 
 	if m.records.Has(key) {
 		return nil, errors.Newf(errors.AlreadyExists, "record %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+	}
+
+	b := m.newBatch(cfg.ZoneID)
+	b.present[foldKey(cfg.Name, cfg.Type, cfg.SetID)] = true
+
+	if err := b.checkCNAME(zone.Name, []driver.RecordChange{{Action: driver.RecordCreate, Record: cfg}}); err != nil {
+		return nil, err
 	}
 
 	rec := recordFromConfig(cfg)
@@ -456,6 +506,9 @@ func (m *Mock) DeleteRecord(ctx context.Context, zoneID, name, recordType string
 // same name+type but carry a different SetIdentifier. A DELETE of one
 // weighted/latency/failover/geo record must leave its siblings intact.
 func (m *Mock) DeleteRecordSet(_ context.Context, zoneID, name, recordType, setID string) error {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -476,6 +529,9 @@ func (m *Mock) DeleteRecordSet(_ context.Context, zoneID, name, recordType, setI
 
 // GetRecord retrieves a DNS record from the specified zone.
 func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -506,6 +562,9 @@ func (m *Mock) GetRecord(_ context.Context, zoneID, name, recordType string) (*d
 
 // ListRecords returns all DNS records for the specified zone.
 func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInfo, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	if _, ok := m.zones.Get(zoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", zoneID)
 	}
@@ -529,6 +588,9 @@ func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInf
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver.RecordInfo, error) {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return nil, errors.Newf(errors.NotFound, "zone %q not found", cfg.ZoneID)
 	}

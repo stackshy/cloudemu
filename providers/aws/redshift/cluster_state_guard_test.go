@@ -63,7 +63,7 @@ func TestPausedClusterCannotBeChanged(t *testing.T) {
 	assertEqual(t, 2, got[0].NumberOfNodes)
 
 	// A final snapshot is still allowed.
-	requireNoError(t, m.DeleteClusterWithFinalSnapshot(ctx, "c1", "final", nil))
+	requireNoError(t, m.DeleteClusterWithSnapshot(ctx, "c1", rdbdriver.FinalSnapshot{ID: "final"}))
 }
 
 // A cluster that is still being created can be changed only once it is

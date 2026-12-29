@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // TestResizeChecksNodes runs each size through ResizeCluster and ModifyCluster,
@@ -23,30 +24,30 @@ func TestResizeChecksNodes(t *testing.T) {
 	for _, tc := range []struct {
 		fromType  string
 		fromNodes int
-		in        ResizeClusterInput
+		in        rdbdriver.RedshiftResizeInput
 		want      string
 	}{
-		{"ra3.xlplus", 2, ResizeClusterInput{NodeType: "bogus.large", NumberOfNodes: 500}, unsupported},
-		{"ra3.xlplus", 2, ResizeClusterInput{NodeType: "bogus.large"}, unsupported},
-		{"ra3.xlplus", 2, ResizeClusterInput{NodeType: "ra3.4xlarge", ClusterType: "single-node"}, unsupported},
-		{"dc2.large", 1, ResizeClusterInput{NodeType: "ra3.4xlarge"}, unsupported},
-		{"ra3.xlplus", 2, ResizeClusterInput{NumberOfNodes: 500}, tooMany},
-		{"ra3.xlplus", 2, ResizeClusterInput{NumberOfNodes: 33}, tooMany},
-		{"ra3.xlplus", 32, ResizeClusterInput{NodeType: "ra3.large"}, tooMany},
-		{"ds2.xlarge", 2, ResizeClusterInput{NumberOfNodes: 129}, tooMany},
-		{"ra3.xlplus", 1, ResizeClusterInput{ClusterType: "multi-node", NumberOfNodes: 1}, combination},
-		{"ra3.xlplus", 1, ResizeClusterInput{ClusterType: "multi-node"}, combination},
-		{"ra3.xlplus", 2, ResizeClusterInput{ClusterType: "single-node", NumberOfNodes: 2}, combination},
-		{"ra3.xlplus", 2, ResizeClusterInput{ClusterType: "huge"}, invalid},
-		{"ra3.xlplus", 2, ResizeClusterInput{NumberOfNodes: -1}, invalid},
-		{"ra3.xlplus", 2, ResizeClusterInput{NumberOfNodes: 32}, ""},
-		{"ra3.xlplus", 2, ResizeClusterInput{ClusterType: "single-node"}, ""},
-		{"ra3.xlplus", 1, ResizeClusterInput{ClusterType: "multi-node", NumberOfNodes: 2}, ""},
-		{"dc2.large", 2, ResizeClusterInput{NodeType: "dc2.8xlarge", NumberOfNodes: 4}, ""},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NodeType: "bogus.large", NumberOfNodes: 500}, unsupported},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NodeType: "bogus.large"}, unsupported},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NodeType: "ra3.4xlarge", ClusterType: "single-node"}, unsupported},
+		{"dc2.large", 1, rdbdriver.RedshiftResizeInput{NodeType: "ra3.4xlarge"}, unsupported},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: 500}, tooMany},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: 33}, tooMany},
+		{"ra3.xlplus", 32, rdbdriver.RedshiftResizeInput{NodeType: "ra3.large"}, tooMany},
+		{"ds2.xlarge", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: 129}, tooMany},
+		{"ra3.xlplus", 1, rdbdriver.RedshiftResizeInput{ClusterType: "multi-node", NumberOfNodes: 1}, combination},
+		{"ra3.xlplus", 1, rdbdriver.RedshiftResizeInput{ClusterType: "multi-node"}, combination},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{ClusterType: "single-node", NumberOfNodes: 2}, combination},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{ClusterType: "huge"}, invalid},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: -1}, invalid},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: 32}, ""},
+		{"ra3.xlplus", 2, rdbdriver.RedshiftResizeInput{ClusterType: "single-node"}, ""},
+		{"ra3.xlplus", 1, rdbdriver.RedshiftResizeInput{ClusterType: "multi-node", NumberOfNodes: 2}, ""},
+		{"dc2.large", 2, rdbdriver.RedshiftResizeInput{NodeType: "dc2.8xlarge", NumberOfNodes: 4}, ""},
 		// A cluster on a retired node type can still scale and move off it.
-		{"ds2.xlarge", 2, ResizeClusterInput{NodeType: "ds2.xlarge", NumberOfNodes: 4}, ""},
-		{"ds2.xlarge", 2, ResizeClusterInput{NodeType: "ra3.xlplus", NumberOfNodes: 4}, ""},
-		{"", 2, ResizeClusterInput{NumberOfNodes: 4}, ""},
+		{"ds2.xlarge", 2, rdbdriver.RedshiftResizeInput{NodeType: "ds2.xlarge", NumberOfNodes: 4}, ""},
+		{"ds2.xlarge", 2, rdbdriver.RedshiftResizeInput{NodeType: "ra3.xlplus", NumberOfNodes: 4}, ""},
+		{"", 2, rdbdriver.RedshiftResizeInput{NumberOfNodes: 4}, ""},
 	} {
 		for _, op := range []string{"resize", "modify"} {
 			t.Run(fmt.Sprintf("%s/%s-%d/%+v", op, tc.fromType, tc.fromNodes, tc.in), func(t *testing.T) {
@@ -79,13 +80,11 @@ func TestResizeChecksNodes(t *testing.T) {
 }
 
 func sizeErrorKind(err error) string {
-	var fault *FaultError
-
 	switch {
 	case err == nil:
 		return ""
-	case errors.As(err, &fault):
-		return fault.AWSCode
+	case cerrors.ReasonOf(err) != "":
+		return cerrors.ReasonOf(err)
 	case errors.Is(err, driver.ErrInvalidParameterCombination):
 		return "combination"
 	case cerrors.IsInvalidArgument(err):

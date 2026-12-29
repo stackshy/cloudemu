@@ -9,23 +9,11 @@ import (
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// ResizeClusterInput is the ResizeCluster input. An empty field keeps the
-// cluster's current value.
-type ResizeClusterInput struct {
-	ClusterID     string
-	ClusterType   string
-	NodeType      string
-	NumberOfNodes int
-	// Classic asks for a classic resize instead of an elastic one. Nil means it
-	// was not given, which is an elastic resize.
-	Classic *bool `json:",omitempty"`
-}
-
 // clusterStateResizing is what a cluster reports while its nodes change.
 const clusterStateResizing = "resizing"
 
 // ResizeCluster changes the node type or node count of an available cluster.
-func (m *Mock) ResizeCluster(ctx context.Context, in ResizeClusterInput) (*rdbdriver.Cluster, error) {
+func (m *Mock) ResizeCluster(ctx context.Context, in rdbdriver.RedshiftResizeInput) (*rdbdriver.Cluster, error) {
 	defer m.flushEvents(ctx)
 
 	if err := validateResize(&in); err != nil {
@@ -50,14 +38,14 @@ func (m *Mock) ResizeCluster(ctx context.Context, in ResizeClusterInput) (*rdbdr
 
 	window := m.opts.SettleDuration(settle.DefaultWarehouseResize)
 	m.clusterSettle.Begin(cluster.ID, clusterStateResizing, m.opts.Clock.Now(), window)
-	m.resizedLocked(cluster.ID, in.Classic != nil && *in.Classic, window)
+	m.resizedLocked(ctx, cluster.ID, in.Classic != nil && *in.Classic, window)
 
 	return m.readClusterLocked(cluster), nil
 }
 
 // resizedLocked records the events of a resize that takes window, and emits
 // the cluster's metrics. The caller holds m.mu.
-func (m *Mock) resizedLocked(id string, classic bool, window time.Duration) {
+func (m *Mock) resizedLocked(ctx context.Context, id string, classic bool, window time.Duration) {
 	if classic {
 		started := m.opts.Clock.Now().UTC().Format(eventTimeLayout)
 		m.recordEvent(evResizeStarted, id, id)
@@ -67,10 +55,10 @@ func (m *Mock) resizedLocked(id string, classic bool, window time.Duration) {
 		m.recordEventAfter(window, evElasticResizeDone, id, id)
 	}
 
-	m.emitRunningMetrics(id)
+	m.emitRunningMetrics(ctx, id)
 }
 
-func validateResize(in *ResizeClusterInput) error {
+func validateResize(in *rdbdriver.RedshiftResizeInput) error {
 	if in.ClusterID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "ClusterIdentifier is required")
 	}

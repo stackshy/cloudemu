@@ -21,47 +21,15 @@ const (
 	ingressAuthorized = "authorized"
 )
 
-// ClusterSecurityGroup is a cluster security group: the legacy access list for
-// clusters outside a VPC.
-type ClusterSecurityGroup struct {
-	Name              string
-	Description       string
-	IPRanges          []IPRange
-	EC2SecurityGroups []EC2SecurityGroup
-	// Tags is filled from the ARN-keyed tag store on read and never stored.
-	Tags map[string]string `json:"-"`
-}
-
-// IPRange is an ingress rule for a CIDR block.
-type IPRange struct {
-	CIDRIP string
-	Status string
-}
-
-// EC2SecurityGroup is an ingress rule for an EC2 security group.
-type EC2SecurityGroup struct {
-	Name    string
-	OwnerID string
-	Status  string
-}
-
-// IngressRule names one ingress rule: a CIDR block, or an EC2 security group
-// with its owner account.
-type IngressRule struct {
-	CIDRIP                  string
-	EC2SecurityGroupName    string
-	EC2SecurityGroupOwnerID string
-}
-
-func newSecurityGroupStore() *memstore.Store[ClusterSecurityGroup] {
-	s := memstore.New[ClusterSecurityGroup]()
+func newSecurityGroupStore() *memstore.Store[rdbdriver.RedshiftSecurityGroup] {
+	s := memstore.New[rdbdriver.RedshiftSecurityGroup]()
 	s.Set(defaultSecurityGroup, defaultGroup())
 
 	return s
 }
 
-func defaultGroup() ClusterSecurityGroup {
-	return ClusterSecurityGroup{Name: defaultSecurityGroup, Description: defaultSecurityGroup}
+func defaultGroup() rdbdriver.RedshiftSecurityGroup {
+	return rdbdriver.RedshiftSecurityGroup{Name: defaultSecurityGroup, Description: defaultSecurityGroup}
 }
 
 func (m *Mock) securityGroupARN(name string) string {
@@ -76,7 +44,7 @@ func errSecurityGroupNotFound(name string) error {
 // stored in lowercase.
 func (m *Mock) CreateClusterSecurityGroup(
 	ctx context.Context, name, description string, tags map[string]string,
-) (*ClusterSecurityGroup, error) {
+) (*rdbdriver.RedshiftSecurityGroup, error) {
 	defer m.flushEvents(ctx)
 
 	name = strings.ToLower(name)
@@ -102,7 +70,7 @@ func (m *Mock) CreateClusterSecurityGroup(
 			"cluster security group %q already exists", name)
 	}
 
-	sg := ClusterSecurityGroup{Name: name, Description: description}
+	sg := rdbdriver.RedshiftSecurityGroup{Name: name, Description: description}
 	m.securityGroups.Set(name, sg)
 	m.setTagsLocked(m.securityGroupARN(name), tags)
 	m.recordEvent(evSecurityGroupCreated, name, name)
@@ -112,7 +80,7 @@ func (m *Mock) CreateClusterSecurityGroup(
 
 // DescribeClusterSecurityGroups returns the named group, or all of them sorted
 // by name when name is empty.
-func (m *Mock) DescribeClusterSecurityGroups(_ context.Context, name string) ([]ClusterSecurityGroup, error) {
+func (m *Mock) DescribeClusterSecurityGroups(_ context.Context, name string) ([]rdbdriver.RedshiftSecurityGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -124,7 +92,7 @@ func (m *Mock) DescribeClusterSecurityGroups(_ context.Context, name string) ([]
 			return nil, errSecurityGroupNotFound(name)
 		}
 
-		groups = []ClusterSecurityGroup{sg}
+		groups = []rdbdriver.RedshiftSecurityGroup{sg}
 	}
 
 	for i := range groups {
@@ -166,18 +134,18 @@ func (m *Mock) DeleteClusterSecurityGroup(ctx context.Context, name string) erro
 
 // AuthorizeClusterSecurityGroupIngress adds an ingress rule to a group.
 func (m *Mock) AuthorizeClusterSecurityGroupIngress(
-	ctx context.Context, name string, rule IngressRule,
-) (*ClusterSecurityGroup, error) {
-	return m.changeIngress(ctx, name, rule, func(sg *ClusterSecurityGroup, index int) error {
+	ctx context.Context, name string, rule rdbdriver.RedshiftIngressRule,
+) (*rdbdriver.RedshiftSecurityGroup, error) {
+	return m.changeIngress(ctx, name, rule, func(sg *rdbdriver.RedshiftSecurityGroup, index int) error {
 		if index >= 0 {
 			return newFault(cerrors.AlreadyExists, "AuthorizationAlreadyExists",
 				"the CIDR block or EC2 security group is already authorized for cluster security group %q", sg.Name)
 		}
 
 		if rule.CIDRIP != "" {
-			sg.IPRanges = append(sg.IPRanges, IPRange{CIDRIP: rule.CIDRIP, Status: ingressAuthorized})
+			sg.IPRanges = append(sg.IPRanges, rdbdriver.RedshiftIPRange{CIDRIP: rule.CIDRIP, Status: ingressAuthorized})
 		} else {
-			sg.EC2SecurityGroups = append(sg.EC2SecurityGroups, EC2SecurityGroup{
+			sg.EC2SecurityGroups = append(sg.EC2SecurityGroups, rdbdriver.RedshiftEC2SecurityGroup{
 				Name: rule.EC2SecurityGroupName, OwnerID: rule.EC2SecurityGroupOwnerID, Status: ingressAuthorized,
 			})
 		}
@@ -188,9 +156,9 @@ func (m *Mock) AuthorizeClusterSecurityGroupIngress(
 
 // RevokeClusterSecurityGroupIngress removes an ingress rule from a group.
 func (m *Mock) RevokeClusterSecurityGroupIngress(
-	ctx context.Context, name string, rule IngressRule,
-) (*ClusterSecurityGroup, error) {
-	return m.changeIngress(ctx, name, rule, func(sg *ClusterSecurityGroup, index int) error {
+	ctx context.Context, name string, rule rdbdriver.RedshiftIngressRule,
+) (*rdbdriver.RedshiftSecurityGroup, error) {
+	return m.changeIngress(ctx, name, rule, func(sg *rdbdriver.RedshiftSecurityGroup, index int) error {
 		if index < 0 {
 			return newFault(cerrors.NotFound, "AuthorizationNotFound",
 				"the CIDR block or EC2 security group is not authorized for cluster security group %q", sg.Name)
@@ -209,8 +177,8 @@ func (m *Mock) RevokeClusterSecurityGroupIngress(
 // changeIngress finds the group and the position of the rule in it (-1 when it
 // is not there), applies change to a copy, and stores the result.
 func (m *Mock) changeIngress(
-	ctx context.Context, name string, rule IngressRule, change func(sg *ClusterSecurityGroup, index int) error,
-) (*ClusterSecurityGroup, error) {
+	ctx context.Context, name string, rule rdbdriver.RedshiftIngressRule, change func(sg *rdbdriver.RedshiftSecurityGroup, index int) error,
+) (*rdbdriver.RedshiftSecurityGroup, error) {
 	defer m.flushEvents(ctx)
 
 	if err := validateIngressRule(&rule); err != nil {
@@ -238,17 +206,17 @@ func (m *Mock) changeIngress(
 	return m.readSecurityGroupLocked(&sg), nil
 }
 
-func ingressIndex(sg *ClusterSecurityGroup, rule *IngressRule) int {
+func ingressIndex(sg *rdbdriver.RedshiftSecurityGroup, rule *rdbdriver.RedshiftIngressRule) int {
 	if rule.CIDRIP != "" {
-		return slices.IndexFunc(sg.IPRanges, func(r IPRange) bool { return r.CIDRIP == rule.CIDRIP })
+		return slices.IndexFunc(sg.IPRanges, func(r rdbdriver.RedshiftIPRange) bool { return r.CIDRIP == rule.CIDRIP })
 	}
 
-	return slices.IndexFunc(sg.EC2SecurityGroups, func(g EC2SecurityGroup) bool {
+	return slices.IndexFunc(sg.EC2SecurityGroups, func(g rdbdriver.RedshiftEC2SecurityGroup) bool {
 		return g.Name == rule.EC2SecurityGroupName && g.OwnerID == rule.EC2SecurityGroupOwnerID
 	})
 }
 
-func validateIngressRule(rule *IngressRule) error {
+func validateIngressRule(rule *rdbdriver.RedshiftIngressRule) error {
 	hasEC2 := rule.EC2SecurityGroupName != "" || rule.EC2SecurityGroupOwnerID != ""
 
 	if rule.CIDRIP != "" {
@@ -285,14 +253,14 @@ func (m *Mock) requireSecurityGroupsLocked(names []string) error {
 
 // readSecurityGroupLocked returns an independent copy with its tags. The
 // caller holds m.mu.
-func (m *Mock) readSecurityGroupLocked(sg *ClusterSecurityGroup) *ClusterSecurityGroup {
+func (m *Mock) readSecurityGroupLocked(sg *rdbdriver.RedshiftSecurityGroup) *rdbdriver.RedshiftSecurityGroup {
 	out := cloneSecurityGroup(sg)
 	out.Tags = m.tagsLocked(m.securityGroupARN(sg.Name))
 
 	return &out
 }
 
-func cloneSecurityGroup(in *ClusterSecurityGroup) ClusterSecurityGroup {
+func cloneSecurityGroup(in *rdbdriver.RedshiftSecurityGroup) rdbdriver.RedshiftSecurityGroup {
 	sg := *in
 	sg.IPRanges = slices.Clone(sg.IPRanges)
 	sg.EC2SecurityGroups = slices.Clone(sg.EC2SecurityGroups)

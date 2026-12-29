@@ -2,6 +2,8 @@ package sesv2
 
 import (
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/services/sesv2/driver"
 )
 
 // serveAccount routes /account and its sub-paths.
@@ -81,7 +83,10 @@ func (h *Handler) putAccountDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeOK(w, h.ses.PutAccountDetails(r.Context(), req.MailType, req.WebsiteURL, req.ProductionAccessEnabled))
+	writeOK(w, h.ses.PutAccountDetails(r.Context(), driver.PutAccountDetailsInput{
+		AccountDetails:          driver.AccountDetails(req.accountDetailsJSON),
+		ProductionAccessEnabled: req.ProductionAccessEnabled,
+	}))
 }
 
 func (h *Handler) putAccountVdm(w http.ResponseWriter, r *http.Request) {
@@ -90,8 +95,38 @@ func (h *Handler) putAccountVdm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	enabled := req.VdmAttributes != nil && req.VdmAttributes.VdmEnabled == "ENABLED"
-	writeOK(w, h.ses.PutAccountVdmAttributes(r.Context(), enabled))
+	var attrs driver.VdmAttributes
+
+	if in := req.VdmAttributes; in != nil {
+		attrs.Status = in.VdmEnabled
+
+		if in.DashboardAttributes != nil {
+			attrs.EngagementMetrics = in.DashboardAttributes.EngagementMetrics
+		}
+
+		if in.GuardianAttributes != nil {
+			attrs.OptimizedSharedDelivery = in.GuardianAttributes.OptimizedSharedDelivery
+			attrs.GuardianActionMode = in.GuardianAttributes.ActionMode
+		}
+	}
+
+	writeOK(w, h.ses.PutAccountVdmAttributes(r.Context(), attrs))
+}
+
+func vdmToWire(v driver.VdmAttributes) vdmAttributesJSON {
+	out := vdmAttributesJSON{VdmEnabled: v.Status}
+
+	if v.EngagementMetrics != "" {
+		out.DashboardAttributes = &dashboardAttributesJSON{EngagementMetrics: v.EngagementMetrics}
+	}
+
+	if v.OptimizedSharedDelivery != "" || v.GuardianActionMode != "" {
+		out.GuardianAttributes = &guardianAttributesJSON{
+			OptimizedSharedDelivery: v.OptimizedSharedDelivery, ActionMode: v.GuardianActionMode,
+		}
+	}
+
+	return out
 }
 
 func (h *Handler) getAccount(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +146,10 @@ func (h *Handler) getAccount(w http.ResponseWriter, r *http.Request) {
 			MaxSendRate:     acct.MaxSendRate,
 			SentLast24Hours: acct.SentLast24Hours,
 		},
-		SuppressionAttributes: suppressionAttributesJSON{SuppressedReasons: acct.SuppressedReasons},
+		SuppressionAttributes:        suppressionAttributesJSON{SuppressedReasons: acct.SuppressedReasons},
+		VdmAttributes:                vdmToWire(acct.Vdm),
+		DedicatedIPAutoWarmupEnabled: acct.DedicatedIPAutoWarmup,
+		Details:                      (*accountDetailsJSON)(acct.Details),
 	})
 }
 

@@ -19,8 +19,8 @@ func TestClusterSecurityGroups(t *testing.T) {
 	_, err = m.CreateClusterSecurityGroup(ctx, "mygroup", "d", nil)
 	requireFault(t, err, "ClusterSecurityGroupAlreadyExists")
 
-	cidr := IngressRule{CIDRIP: "10.0.0.0/8"}
-	ec2 := IngressRule{EC2SecurityGroupName: "web", EC2SecurityGroupOwnerID: "123456789012"}
+	cidr := rdbdriver.RedshiftIngressRule{CIDRIP: "10.0.0.0/8"}
+	ec2 := rdbdriver.RedshiftIngressRule{EC2SecurityGroupName: "web", EC2SecurityGroupOwnerID: "123456789012"}
 
 	_, err = m.AuthorizeClusterSecurityGroupIngress(ctx, "mygroup", cidr)
 	requireNoError(t, err)
@@ -72,7 +72,7 @@ func TestClusterSecurityGroupErrors(t *testing.T) {
 		assertError(t, err, true)
 	}
 
-	for _, rule := range []IngressRule{
+	for _, rule := range []rdbdriver.RedshiftIngressRule{
 		{}, {CIDRIP: "10.0.0.0"}, {EC2SecurityGroupName: "web"},
 		{CIDRIP: "10.0.0.0/8", EC2SecurityGroupName: "web", EC2SecurityGroupOwnerID: "1"},
 	} {

@@ -3,6 +3,8 @@ package redshift
 import (
 	"context"
 	"slices"
+
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const (
@@ -24,21 +26,6 @@ const (
 	nodeRGLarge   = "rg.large"
 	nodeRGXL      = "rg.xlarge"
 )
-
-// ClusterVersion is an engine version a cluster can run.
-type ClusterVersion struct {
-	Version              string
-	ParameterGroupFamily string
-	Description          string
-}
-
-// OrderableClusterOption is a node type and cluster type that can be ordered.
-type OrderableClusterOption struct {
-	ClusterVersion    string
-	ClusterType       string
-	NodeType          string
-	AvailabilityZones []string
-}
 
 // maxNodesPerCluster is the largest node count of any node type.
 const maxNodesPerCluster = 128
@@ -77,20 +64,20 @@ func findNodeType(name string) (nodeTypeInfo, bool) {
 
 // DescribeClusterVersions returns the engine versions that match both filters.
 // Redshift has only one: 1.0.
-func (*Mock) DescribeClusterVersions(_ context.Context, version, family string) ([]ClusterVersion, error) {
+func (*Mock) DescribeClusterVersions(_ context.Context, version, family string) ([]rdbdriver.RedshiftClusterVersion, error) {
 	if (version != "" && version != catalogVersion) || (family != "" && family != catalogFamily) {
-		return []ClusterVersion{}, nil
+		return []rdbdriver.RedshiftClusterVersion{}, nil
 	}
 
-	return []ClusterVersion{{
+	return []rdbdriver.RedshiftClusterVersion{{
 		Version: catalogVersion, ParameterGroupFamily: catalogFamily, Description: catalogDescription,
 	}}, nil
 }
 
 // DescribeOrderableClusterOptions returns the orderable options that match both
 // filters. Each option lists the first three zones of the region.
-func (m *Mock) DescribeOrderableClusterOptions(_ context.Context, version, nodeType string) ([]OrderableClusterOption, error) {
-	out := []OrderableClusterOption{}
+func (m *Mock) DescribeOrderableClusterOptions(_ context.Context, version, nodeType string) ([]rdbdriver.RedshiftOrderableOption, error) {
+	out := []rdbdriver.RedshiftOrderableOption{}
 
 	if version != "" && version != catalogVersion {
 		return out, nil
@@ -107,7 +94,7 @@ func (m *Mock) DescribeOrderableClusterOptions(_ context.Context, version, nodeT
 		}
 
 		for _, t := range types {
-			out = append(out, OrderableClusterOption{
+			out = append(out, rdbdriver.RedshiftOrderableOption{
 				ClusterVersion:    catalogVersion,
 				ClusterType:       t,
 				NodeType:          n.name,

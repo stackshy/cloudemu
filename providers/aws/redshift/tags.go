@@ -117,27 +117,9 @@ var unstoredTagResourceTypes = map[string]struct{}{
 	"integration": {},
 }
 
-// TagFilter selects tags for DescribeTaggedResources. Empty fields match
-// everything.
-type TagFilter struct {
-	ResourceName string
-	// ResourceType is matched without regard to case.
-	ResourceType string
-	Keys         []string
-	Values       []string
-}
-
-// TaggedResource is one tag of one resource.
-type TaggedResource struct {
-	ResourceName string
-	ResourceType string
-	Key          string
-	Value        string
-}
-
 // DescribeTaggedResources lists tags across resources, sorted by ARN and key.
 // It can name one resource or one resource type, but not both.
-func (m *Mock) DescribeTaggedResources(_ context.Context, f *TagFilter) ([]TaggedResource, error) {
+func (m *Mock) DescribeTaggedResources(_ context.Context, f *rdbdriver.RedshiftTagFilter) ([]rdbdriver.RedshiftTaggedResource, error) {
 	wantType := strings.ToLower(f.ResourceType)
 	if err := validateTagFilter(f, wantType); err != nil {
 		return nil, err
@@ -152,16 +134,16 @@ func (m *Mock) DescribeTaggedResources(_ context.Context, f *TagFilter) ([]Tagge
 		}
 	}
 
-	out := []TaggedResource{}
+	out := []rdbdriver.RedshiftTaggedResource{}
 
 	for arn, tags := range m.tagsByARN {
 		kind := tagResourceType(arn)
 		if (f.ResourceName == "" || f.ResourceName == arn) && (wantType == "" || wantType == kind) {
-			out = append(out, f.matchingTags(arn, kind, tags)...)
+			out = append(out, matchingTags(f, arn, kind, tags)...)
 		}
 	}
 
-	slices.SortFunc(out, func(a, b TaggedResource) int {
+	slices.SortFunc(out, func(a, b rdbdriver.RedshiftTaggedResource) int {
 		return cmp.Or(strings.Compare(a.ResourceName, b.ResourceName), strings.Compare(a.Key, b.Key))
 	})
 
@@ -169,19 +151,19 @@ func (m *Mock) DescribeTaggedResources(_ context.Context, f *TagFilter) ([]Tagge
 }
 
 // matchingTags returns the resource's tags that pass the key and value filters.
-func (f *TagFilter) matchingTags(arn, kind string, tags map[string]string) []TaggedResource {
-	var out []TaggedResource
+func matchingTags(f *rdbdriver.RedshiftTagFilter, arn, kind string, tags map[string]string) []rdbdriver.RedshiftTaggedResource {
+	var out []rdbdriver.RedshiftTaggedResource
 
 	for k, v := range tags {
 		if matchesAny(f.Keys, k) && matchesAny(f.Values, v) {
-			out = append(out, TaggedResource{ResourceName: arn, ResourceType: kind, Key: k, Value: v})
+			out = append(out, rdbdriver.RedshiftTaggedResource{ResourceName: arn, ResourceType: kind, Key: k, Value: v})
 		}
 	}
 
 	return out
 }
 
-func validateTagFilter(f *TagFilter, name string) error {
+func validateTagFilter(f *rdbdriver.RedshiftTagFilter, name string) error {
 	if f.ResourceName != "" && name != "" {
 		return rdbdriver.NewParameterCombinationError("specify ResourceName or ResourceType, not both")
 	}

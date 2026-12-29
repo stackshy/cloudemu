@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // SubnetResolver is the slice of the networking mock this package needs to
@@ -28,11 +29,11 @@ func (m *Mock) SetSubnetResolver(r SubnetResolver) {
 // per-subnet detail list (id + availability zone). A subnet that does not exist,
 // or subnets in more than one VPC, give the InvalidSubnet fault. Without a
 // resolver the ids are kept as given.
-func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (vpcID string, details []Subnet, err error) {
+func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (vpcID string, details []rdbdriver.RedshiftSubnet, err error) {
 	if m.subnetResolver == nil || len(subnetIDs) == 0 {
-		details = make([]Subnet, 0, len(subnetIDs))
+		details = make([]rdbdriver.RedshiftSubnet, 0, len(subnetIDs))
 		for _, id := range subnetIDs {
-			details = append(details, Subnet{ID: id})
+			details = append(details, rdbdriver.RedshiftSubnet{ID: id})
 		}
 
 		return "", details, nil
@@ -47,13 +48,13 @@ func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (vpcID st
 }
 
 // matchSubnets checks that every id was found and that all are in one VPC.
-func matchSubnets(subnetIDs []string, found []netdriver.SubnetInfo) (vpcID string, details []Subnet, err error) {
+func matchSubnets(subnetIDs []string, found []netdriver.SubnetInfo) (vpcID string, details []rdbdriver.RedshiftSubnet, err error) {
 	byID := make(map[string]netdriver.SubnetInfo, len(found))
 	for i := range found {
 		byID[found[i].ID] = found[i]
 	}
 
-	details = make([]Subnet, 0, len(subnetIDs))
+	details = make([]rdbdriver.RedshiftSubnet, 0, len(subnetIDs))
 
 	for _, id := range subnetIDs {
 		subnet, ok := byID[id]
@@ -66,7 +67,7 @@ func matchSubnets(subnetIDs []string, found []netdriver.SubnetInfo) (vpcID strin
 		}
 
 		vpcID = subnet.VPCID
-		details = append(details, Subnet{ID: id, AvailabilityZone: subnet.AvailabilityZone})
+		details = append(details, rdbdriver.RedshiftSubnet{ID: id, AvailabilityZone: subnet.AvailabilityZone})
 	}
 
 	return vpcID, details, nil
@@ -76,7 +77,7 @@ func matchSubnets(subnetIDs []string, found []netdriver.SubnetInfo) (vpcID strin
 // keeps the current one.
 func (m *Mock) ModifyClusterSubnetGroup(
 	ctx context.Context, name string, description *string, subnetIDs []string,
-) (*SubnetGroup, error) {
+) (*rdbdriver.RedshiftSubnetGroup, error) {
 	if len(subnetIDs) == 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "SubnetIds is required")
 	}

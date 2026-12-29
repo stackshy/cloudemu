@@ -69,9 +69,6 @@ func (m *Mock) GetGraphqlAPI(_ context.Context, apiID string) (*driver.GraphqlAP
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	out := copyAPI(&ad.api)
 
 	return &out, nil
@@ -93,27 +90,32 @@ func (m *Mock) UpdateGraphqlAPI(_ context.Context, in *driver.UpdateGraphqlAPIIn
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.GraphqlAPI
 
-	// An omitted auth config block for the primary type keeps the stored one.
-	extra := carryBlock(in.Extra, ad.api.Extra, authConfigField[in.AuthenticationType])
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		// An omitted auth config block for the primary type keeps the stored one.
+		extra := carryBlock(in.Extra, ad.api.Extra, authConfigField[in.AuthenticationType])
 
-	if err := validateAuthConfig(in.AuthenticationType, extra); err != nil {
-		return nil, err
-	}
+		if err := validateAuthConfig(in.AuthenticationType, extra); err != nil {
+			return err
+		}
 
-	ad.api.Name = in.Name
-	ad.api.AuthenticationType = in.AuthenticationType
-	ad.api.Extra = extra
+		ad.api.Name = in.Name
+		ad.api.AuthenticationType = in.AuthenticationType
+		ad.api.Extra = extra
 
-	if in.XrayEnabled != nil {
-		ad.api.XrayEnabled = *in.XrayEnabled
-	}
+		if in.XrayEnabled != nil {
+			ad.api.XrayEnabled = *in.XrayEnabled
+		}
 
-	out := copyAPI(&ad.api)
+		out := copyAPI(&ad.api)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteGraphqlAPI removes an API and all of its nested data sources and keys.
@@ -136,9 +138,7 @@ func (m *Mock) ListGraphqlAPIs(_ context.Context, page driver.Page) ([]driver.Gr
 	all := make([]driver.GraphqlAPI, 0, len(ads))
 
 	for _, ad := range ads {
-		ad.mu.RLock()
 		all = append(all, copyAPI(&ad.api))
-		ad.mu.RUnlock()
 	}
 
 	start, end, next := paginate(len(all), page)
@@ -152,9 +152,6 @@ func (m *Mock) snapshotAPI(apiID string) *driver.GraphqlAPI {
 	if !ok {
 		return nil
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := copyAPI(&ad.api)
 

@@ -1,20 +1,12 @@
 package redshift
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
-
-// loggingManager is the AWS-only audit logging surface.
-type loggingManager interface {
-	EnableLogging(ctx context.Context, id string, in *redshiftprovider.LoggingStatus) (*redshiftprovider.LoggingStatus, error)
-	DisableLogging(ctx context.Context, id string) (*redshiftprovider.LoggingStatus, error)
-	DescribeLoggingStatus(ctx context.Context, id string) (*redshiftprovider.LoggingStatus, error)
-}
 
 // loggingStatusXML is the LoggingStatus shape. The delivery times are left out:
 // cloudemu writes no log files.
@@ -51,7 +43,7 @@ type describeLoggingStatusResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func toLoggingStatusXML(s *redshiftprovider.LoggingStatus) loggingStatusXML {
+func toLoggingStatusXML(s *rdbdriver.RedshiftLoggingStatus) loggingStatusXML {
 	out := loggingStatusXML{
 		LoggingEnabled:     s.Enabled,
 		BucketName:         s.BucketName,
@@ -67,13 +59,13 @@ func toLoggingStatusXML(s *redshiftprovider.LoggingStatus) loggingStatusXML {
 }
 
 func (h *Handler) enableLogging(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(loggingManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftLogging)
 	if !ok {
 		writeUnsupported(w, r)
 		return
 	}
 
-	status, err := mgr.EnableLogging(r.Context(), r.Form.Get("ClusterIdentifier"), &redshiftprovider.LoggingStatus{
+	status, err := mgr.EnableLogging(r.Context(), r.Form.Get("ClusterIdentifier"), &rdbdriver.RedshiftLoggingStatus{
 		DestinationType: r.Form.Get("LogDestinationType"),
 		BucketName:      r.Form.Get("BucketName"),
 		S3KeyPrefix:     r.Form.Get("S3KeyPrefix"),
@@ -90,7 +82,7 @@ func (h *Handler) enableLogging(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) disableLogging(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(loggingManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftLogging)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -110,7 +102,7 @@ func (h *Handler) disableLogging(w http.ResponseWriter, r *http.Request) {
 // describeLoggingStatus reports a cluster's audit logging configuration.
 // Terraform's aws_redshift_cluster read calls it for every cluster.
 func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(loggingManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftLogging)
 	if !ok {
 		writeUnsupported(w, r)
 		return

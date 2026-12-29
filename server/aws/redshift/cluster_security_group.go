@@ -6,24 +6,9 @@ import (
 	"net/http"
 	"net/url"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
-
-// securityGroupManager is the AWS-only cluster security group surface.
-type securityGroupManager interface {
-	CreateClusterSecurityGroup(
-		ctx context.Context, name, description string, tags map[string]string,
-	) (*redshiftprovider.ClusterSecurityGroup, error)
-	DescribeClusterSecurityGroups(ctx context.Context, name string) ([]redshiftprovider.ClusterSecurityGroup, error)
-	DeleteClusterSecurityGroup(ctx context.Context, name string) error
-	AuthorizeClusterSecurityGroupIngress(
-		ctx context.Context, name string, rule redshiftprovider.IngressRule,
-	) (*redshiftprovider.ClusterSecurityGroup, error)
-	RevokeClusterSecurityGroupIngress(
-		ctx context.Context, name string, rule redshiftprovider.IngressRule,
-	) (*redshiftprovider.ClusterSecurityGroup, error)
-}
 
 type ipRangeXML struct {
 	CIDRIP string `xml:"CIDRIP"`
@@ -79,7 +64,7 @@ type deleteSecurityGroupResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func toSecurityGroupXML(sg *redshiftprovider.ClusterSecurityGroup) securityGroupXML {
+func toSecurityGroupXML(sg *rdbdriver.RedshiftSecurityGroup) securityGroupXML {
 	out := securityGroupXML{Name: sg.Name, Description: sg.Description, Tags: toTagsXML(sg.Tags)}
 
 	for _, g := range sg.EC2SecurityGroups {
@@ -93,8 +78,8 @@ func toSecurityGroupXML(sg *redshiftprovider.ClusterSecurityGroup) securityGroup
 	return out
 }
 
-func ingressRule(form url.Values) redshiftprovider.IngressRule {
-	return redshiftprovider.IngressRule{
+func ingressRule(form url.Values) rdbdriver.RedshiftIngressRule {
+	return rdbdriver.RedshiftIngressRule{
 		CIDRIP:                  form.Get("CIDRIP"),
 		EC2SecurityGroupName:    form.Get("EC2SecurityGroupName"),
 		EC2SecurityGroupOwnerID: form.Get("EC2SecurityGroupOwnerId"),
@@ -102,7 +87,7 @@ func ingressRule(form url.Values) redshiftprovider.IngressRule {
 }
 
 func (h *Handler) createClusterSecurityGroup(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(securityGroupManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftSecurityGroups)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -120,44 +105,52 @@ func (h *Handler) createClusterSecurityGroup(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (h *Handler) authorizeClusterSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(securityGroupManager)
+// changeIngress calls change (authorize or revoke) with the rule in the form.
+// It writes any error itself and then returns false.
+func (h *Handler) changeIngress(
+	w http.ResponseWriter, r *http.Request,
+	change func(rdbdriver.RedshiftSecurityGroups, context.Context, string, rdbdriver.RedshiftIngressRule) (
+		*rdbdriver.RedshiftSecurityGroup, error),
+) (securityGroupXML, bool) {
+	mgr, ok := h.db.(rdbdriver.RedshiftSecurityGroups)
 	if !ok {
 		writeUnsupported(w, r)
-		return
+		return securityGroupXML{}, false
 	}
 
-	sg, err := mgr.AuthorizeClusterSecurityGroupIngress(r.Context(), r.Form.Get("ClusterSecurityGroupName"), ingressRule(r.Form))
+	sg, err := change(mgr, r.Context(), r.Form.Get("ClusterSecurityGroupName"), ingressRule(r.Form))
 	if err != nil {
 		writeErr(w, err)
+		return securityGroupXML{}, false
+	}
+
+	return toSecurityGroupXML(sg), true
+}
+
+func (h *Handler) authorizeClusterSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
+	group, ok := h.changeIngress(w, r, rdbdriver.RedshiftSecurityGroups.AuthorizeClusterSecurityGroupIngress)
+	if !ok {
 		return
 	}
 
 	awsquery.WriteXMLResponse(w, authorizeIngressResponse{
-		Xmlns: Namespace, Group: toSecurityGroupXML(sg), Metadata: responseMetadata{RequestID: awsquery.RequestID},
+		Xmlns: Namespace, Group: group, Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
 
 func (h *Handler) revokeClusterSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(securityGroupManager)
+	group, ok := h.changeIngress(w, r, rdbdriver.RedshiftSecurityGroups.RevokeClusterSecurityGroupIngress)
 	if !ok {
-		writeUnsupported(w, r)
-		return
-	}
-
-	sg, err := mgr.RevokeClusterSecurityGroupIngress(r.Context(), r.Form.Get("ClusterSecurityGroupName"), ingressRule(r.Form))
-	if err != nil {
-		writeErr(w, err)
 		return
 	}
 
 	awsquery.WriteXMLResponse(w, revokeIngressResponse{
-		Xmlns: Namespace, Group: toSecurityGroupXML(sg), Metadata: responseMetadata{RequestID: awsquery.RequestID},
+		Xmlns: Namespace, Group: group, Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
 
 func (h *Handler) describeClusterSecurityGroups(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(securityGroupManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftSecurityGroups)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -198,7 +191,7 @@ func (h *Handler) describeClusterSecurityGroups(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) deleteClusterSecurityGroup(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(securityGroupManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftSecurityGroups)
 	if !ok {
 		writeUnsupported(w, r)
 		return

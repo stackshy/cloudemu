@@ -74,9 +74,13 @@ type RecordSet struct {
 	ResourceGroup string
 	RecordType    string
 	TTL           *int64
-	RecordData    map[string]any
+	RecordData    map[string]any //clonegen:tree
 	ETag          string
 }
+
+// ReasonInvalidReference is the ARM code of a link to a virtual network that
+// does not exist.
+const ReasonInvalidReference = "InvalidResourceReference"
 
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
@@ -84,6 +88,8 @@ type RecordSet struct {
 // a full replace, matching ARM PUT semantics. Link and record writes require the
 // parent zone to exist (ParentResourceNotFound otherwise). An empty resourceGroup
 // on ListPrivateZones means subscription-wide.
+//
+//cloudemu:primary
 type PrivateDNS interface {
 	// CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 	// it did not previously exist (created==true → HTTP 201, else 200). On create

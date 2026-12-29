@@ -1,20 +1,13 @@
 package redshift
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"net/url"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
-
-// clusterResizer is the AWS-only ResizeCluster surface.
-type clusterResizer interface {
-	ResizeCluster(ctx context.Context, in redshiftprovider.ResizeClusterInput) (*rdbdriver.Cluster, error)
-}
 
 type resizeClusterResponse struct {
 	XMLName  xml.Name         `xml:"ResizeClusterResponse"`
@@ -25,8 +18,8 @@ type resizeClusterResponse struct {
 
 // resizeInput reads the ResizeCluster parameters. prefix is empty for the
 // operation itself and names the nested message for a scheduled action.
-func resizeInput(form url.Values, prefix string) redshiftprovider.ResizeClusterInput {
-	return redshiftprovider.ResizeClusterInput{
+func resizeInput(form url.Values, prefix string) rdbdriver.RedshiftResizeInput {
+	return rdbdriver.RedshiftResizeInput{
 		ClusterID:     form.Get(prefix + "ClusterIdentifier"),
 		ClusterType:   form.Get(prefix + "ClusterType"),
 		NodeType:      form.Get(prefix + "NodeType"),
@@ -36,7 +29,7 @@ func resizeInput(form url.Values, prefix string) redshiftprovider.ResizeClusterI
 }
 
 func (h *Handler) resizeCluster(w http.ResponseWriter, r *http.Request) {
-	resizer, ok := h.db.(clusterResizer)
+	resizer, ok := h.db.(rdbdriver.RedshiftResizer)
 	if !ok {
 		writeUnsupported(w, r)
 		return

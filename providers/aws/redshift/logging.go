@@ -25,16 +25,6 @@ var s3KeyPrefix = regexp.MustCompile(`^[\p{L}\p{Z}\p{N}_.:/=+\\\-@]*$`)
 //nolint:gochecknoglobals // static lookup table
 var logExportTypes = map[string]struct{}{"connectionlog": {}, "useractivitylog": {}, "userlog": {}}
 
-// LoggingStatus is a cluster's audit logging configuration. cloudemu runs no
-// queries, so it never writes log files and reports no delivery times.
-type LoggingStatus struct {
-	Enabled         bool
-	DestinationType string
-	BucketName      string
-	S3KeyPrefix     string
-	LogExports      []string
-}
-
 // BucketLookup reports whether an S3 bucket exists.
 type BucketLookup interface {
 	BucketExists(name string) bool
@@ -48,7 +38,7 @@ func (m *Mock) SetBucketLookup(b BucketLookup) {
 
 // EnableLogging turns on audit logging for a cluster, replacing any earlier
 // configuration. The destination defaults to S3.
-func (m *Mock) EnableLogging(_ context.Context, id string, in *LoggingStatus) (*LoggingStatus, error) {
+func (m *Mock) EnableLogging(_ context.Context, id string, in *rdbdriver.RedshiftLoggingStatus) (*rdbdriver.RedshiftLoggingStatus, error) {
 	status := *in
 	status.DestinationType = orDefault(in.DestinationType, logDestinationS3)
 
@@ -69,12 +59,12 @@ func (m *Mock) EnableLogging(_ context.Context, id string, in *LoggingStatus) (*
 }
 
 // DisableLogging turns off audit logging for a cluster.
-func (m *Mock) DisableLogging(_ context.Context, id string) (*LoggingStatus, error) {
-	return m.setLogging(id, &LoggingStatus{})
+func (m *Mock) DisableLogging(_ context.Context, id string) (*rdbdriver.RedshiftLoggingStatus, error) {
+	return m.setLogging(id, &rdbdriver.RedshiftLoggingStatus{})
 }
 
 // DescribeLoggingStatus returns a cluster's audit logging configuration.
-func (m *Mock) DescribeLoggingStatus(_ context.Context, id string) (*LoggingStatus, error) {
+func (m *Mock) DescribeLoggingStatus(_ context.Context, id string) (*rdbdriver.RedshiftLoggingStatus, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -88,7 +78,7 @@ func (m *Mock) DescribeLoggingStatus(_ context.Context, id string) (*LoggingStat
 	return &out, nil
 }
 
-func (m *Mock) validateLogDestination(in *LoggingStatus) error {
+func (m *Mock) validateLogDestination(in *rdbdriver.RedshiftLoggingStatus) error {
 	switch in.DestinationType {
 	case logDestinationS3:
 		return m.validateLogBucket(in)
@@ -103,7 +93,7 @@ func (m *Mock) validateLogDestination(in *LoggingStatus) error {
 	}
 }
 
-func (m *Mock) validateLogBucket(in *LoggingStatus) error {
+func (m *Mock) validateLogBucket(in *rdbdriver.RedshiftLoggingStatus) error {
 	if !s3BucketName.MatchString(in.BucketName) {
 		return newFault(cerrors.InvalidArgument, "InvalidS3BucketNameFault",
 			"the S3 bucket name %q is invalid", in.BucketName)
@@ -122,7 +112,7 @@ func (m *Mock) validateLogBucket(in *LoggingStatus) error {
 
 // setLogging stores the configuration of an available cluster. A disabled one
 // is stored as no row at all.
-func (m *Mock) setLogging(id string, status *LoggingStatus) (*LoggingStatus, error) {
+func (m *Mock) setLogging(id string, status *rdbdriver.RedshiftLoggingStatus) (*rdbdriver.RedshiftLoggingStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

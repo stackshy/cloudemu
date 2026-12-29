@@ -91,7 +91,7 @@ func (m *Mock) nodeFQDN(c *cpgdriver.Cluster, name, role string) string {
 		}
 	}
 
-	return name + "." + orDefault(c.Location, "eastus") + ".postgres.cosmos.azure.com"
+	return c.NodeFQDN(name)
 }
 
 // GetServer returns a derived node by name.

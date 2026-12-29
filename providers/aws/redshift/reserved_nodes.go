@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const (
@@ -20,29 +21,6 @@ const (
 	reservedNodeActive  = "active"
 	reservedNodeRetired = "retired"
 )
-
-// ReservedNodeOffering is a reserved node plan that can be bought. Prices are
-// in US dollars.
-type ReservedNodeOffering struct {
-	ID       string
-	NodeType string
-	// Duration is the length of the plan in seconds.
-	Duration     int
-	OfferingType string
-	FixedPrice   float64
-	// HourlyPrice is the recurring charge. Zero for an all-upfront plan.
-	HourlyPrice float64
-}
-
-// ReservedNode is a purchased reserved node plan.
-type ReservedNode struct {
-	ID        string
-	Offering  ReservedNodeOffering
-	NodeCount int
-	StartTime time.Time
-	// State is worked out on read: active, or retired once the plan has ended.
-	State string `json:"-"`
-}
 
 type offeringPrice struct {
 	nodeType     string
@@ -108,11 +86,11 @@ var reservedPrices = []offeringPrice{
 	{nodeRA316XL, threeYearSeconds, offeringAllUpfront, 128509, 0},
 }
 
-func reservedNodeOfferings() []ReservedNodeOffering {
-	out := make([]ReservedNodeOffering, 0, len(reservedPrices))
+func reservedNodeOfferings() []rdbdriver.RedshiftReservedNodeOffering {
+	out := make([]rdbdriver.RedshiftReservedNodeOffering, 0, len(reservedPrices))
 
 	for _, p := range reservedPrices {
-		out = append(out, ReservedNodeOffering{
+		out = append(out, rdbdriver.RedshiftReservedNodeOffering{
 			// AWS offering IDs are opaque. This one is made from the plan, so it
 			// stays the same across restarts.
 			ID:           idgen.SyntheticGUID(fmt.Sprintf("redshift-offering/%s/%d/%s", p.nodeType, p.duration, p.offeringType)),
@@ -129,7 +107,7 @@ func reservedNodeOfferings() []ReservedNodeOffering {
 
 // DescribeReservedNodeOfferings returns the offering with the given ID, or all
 // of them when id is empty.
-func (*Mock) DescribeReservedNodeOfferings(_ context.Context, id string) ([]ReservedNodeOffering, error) {
+func (*Mock) DescribeReservedNodeOfferings(_ context.Context, id string) ([]rdbdriver.RedshiftReservedNodeOffering, error) {
 	all := reservedNodeOfferings()
 	if id == "" {
 		return all, nil
@@ -146,13 +124,18 @@ func (*Mock) DescribeReservedNodeOfferings(_ context.Context, id string) ([]Rese
 
 // PurchaseReservedNodeOffering buys count nodes of an offering. The purchase is
 // active right away.
-func (m *Mock) PurchaseReservedNodeOffering(ctx context.Context, offeringID string, count int) (*ReservedNode, error) {
+func (m *Mock) PurchaseReservedNodeOffering(ctx context.Context, offeringID string, count *int) (*rdbdriver.RedshiftReservedNode, error) {
 	if offeringID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "ReservedNodeOfferingId is required")
 	}
 
-	if count < 1 {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid NodeCount %d: must be at least 1", count)
+	nodes := 1
+	if count != nil {
+		nodes = *count
+	}
+
+	if nodes < 1 {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid NodeCount %d: must be at least 1", nodes)
 	}
 
 	offerings, err := m.DescribeReservedNodeOfferings(ctx, offeringID)
@@ -160,10 +143,10 @@ func (m *Mock) PurchaseReservedNodeOffering(ctx context.Context, offeringID stri
 		return nil, err
 	}
 
-	node := ReservedNode{
+	node := rdbdriver.RedshiftReservedNode{
 		ID:        idgen.UUID(),
 		Offering:  offerings[0],
-		NodeCount: count,
+		NodeCount: nodes,
 		StartTime: m.opts.Clock.Now().UTC(),
 	}
 	m.reservedNodes.Set(node.ID, node)
@@ -175,7 +158,7 @@ func (m *Mock) PurchaseReservedNodeOffering(ctx context.Context, offeringID stri
 
 // DescribeReservedNodes returns the purchase with the given ID, or all of them
 // when id is empty.
-func (m *Mock) DescribeReservedNodes(_ context.Context, id string) ([]ReservedNode, error) {
+func (m *Mock) DescribeReservedNodes(_ context.Context, id string) ([]rdbdriver.RedshiftReservedNode, error) {
 	nodes := m.reservedNodes.SortedValues()
 
 	if id != "" {
@@ -184,7 +167,7 @@ func (m *Mock) DescribeReservedNodes(_ context.Context, id string) ([]ReservedNo
 			return nil, newFault(cerrors.NotFound, "ReservedNodeNotFound", "reserved node %q not found", id)
 		}
 
-		nodes = []ReservedNode{node}
+		nodes = []rdbdriver.RedshiftReservedNode{node}
 	}
 
 	for i := range nodes {
@@ -195,7 +178,7 @@ func (m *Mock) DescribeReservedNodes(_ context.Context, id string) ([]ReservedNo
 }
 
 //nolint:gocritic // takes a value on purpose: it returns an independent copy.
-func (m *Mock) readReservedNode(node ReservedNode) ReservedNode {
+func (m *Mock) readReservedNode(node rdbdriver.RedshiftReservedNode) rdbdriver.RedshiftReservedNode {
 	node.State = reservedNodeActive
 
 	if end := node.StartTime.Add(time.Duration(node.Offering.Duration) * time.Second); !m.opts.Clock.Now().Before(end) {

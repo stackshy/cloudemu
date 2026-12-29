@@ -5,11 +5,11 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -18,20 +18,6 @@ const (
 	scheduledActive   = "ACTIVE"
 	scheduledDisabled = "DISABLED"
 )
-
-// scheduledActionManager is the AWS-only scheduled action surface.
-type scheduledActionManager interface {
-	CreateScheduledAction(
-		ctx context.Context, name string, in redshiftprovider.ScheduledActionInput,
-	) (*redshiftprovider.ScheduledAction, error)
-	ModifyScheduledAction(
-		ctx context.Context, name string, in redshiftprovider.ScheduledActionInput,
-	) (*redshiftprovider.ScheduledAction, error)
-	DescribeScheduledActions(
-		ctx context.Context, f redshiftprovider.ScheduledActionFilter,
-	) ([]redshiftprovider.ScheduledAction, error)
-	DeleteScheduledAction(ctx context.Context, name string) error
-}
 
 type targetClusterXML struct {
 	ClusterIdentifier string `xml:"ClusterIdentifier"`
@@ -100,7 +86,7 @@ func optionalTimeText(t time.Time) string {
 	return t.UTC().Format(timeLayout)
 }
 
-func toScheduledActionXML(a *redshiftprovider.ScheduledAction) scheduledActionXML {
+func toScheduledActionXML(a *rdbdriver.RedshiftScheduledAction) scheduledActionXML {
 	out := scheduledActionXML{
 		Name:        a.Name,
 		Schedule:    a.Schedule,
@@ -122,11 +108,11 @@ func toScheduledActionXML(a *redshiftprovider.ScheduledAction) scheduledActionXM
 	target := &targetClusterXML{ClusterIdentifier: a.Target.ClusterID}
 
 	switch a.Target.Type {
-	case redshiftprovider.TargetPauseCluster:
+	case rdbdriver.RedshiftTargetPauseCluster:
 		out.TargetAction.PauseCluster = target
-	case redshiftprovider.TargetResumeCluster:
+	case rdbdriver.RedshiftTargetResumeCluster:
 		out.TargetAction.ResumeCluster = target
-	case redshiftprovider.TargetResizeCluster:
+	case rdbdriver.RedshiftTargetResizeCluster:
 		out.TargetAction.ResizeCluster = &targetResizeXML{
 			ClusterIdentifier: a.Target.ClusterID,
 			ClusterType:       a.Target.Resize.ClusterType,
@@ -139,45 +125,42 @@ func toScheduledActionXML(a *redshiftprovider.ScheduledAction) scheduledActionXM
 	return out
 }
 
-// targetActionFromForm reads TargetAction.<Type>.<Field>. It returns nil when
-// no target was sent, and an error when more than one was.
-func targetActionFromForm(form url.Values) (*redshiftprovider.TargetAction, error) {
+// targetActionsFromForm reads TargetAction.<Type>.<Field>: one target action for
+// each type sent.
+func targetActionsFromForm(form url.Values) []rdbdriver.RedshiftTargetAction {
 	const prefix = "TargetAction."
 
-	kind := ""
+	var kinds []string
 
 	for key := range form {
-		rest, ok := strings.CutPrefix(key, prefix)
-		if !ok {
-			continue
+		if rest, ok := strings.CutPrefix(key, prefix); ok {
+			name, _, _ := strings.Cut(rest, ".")
+			kinds = append(kinds, name)
+		}
+	}
+
+	slices.Sort(kinds)
+	kinds = slices.Compact(kinds)
+
+	targets := make([]rdbdriver.RedshiftTargetAction, 0, len(kinds))
+
+	for _, kind := range kinds {
+		base := prefix + kind + "."
+		target := rdbdriver.RedshiftTargetAction{Type: kind, ClusterID: form.Get(base + "ClusterIdentifier")}
+
+		if kind == rdbdriver.RedshiftTargetResizeCluster {
+			resize := resizeInput(form, base)
+			target.Resize = &resize
 		}
 
-		name, _, _ := strings.Cut(rest, ".")
-		if kind != "" && kind != name {
-			return nil, rdbdriver.NewParameterCombinationError("TargetAction takes exactly one of " +
-				"PauseCluster, ResumeCluster or ResizeCluster")
-		}
-
-		kind = name
+		targets = append(targets, target)
 	}
 
-	if kind == "" {
-		return nil, nil //nolint:nilnil // nil means no target was sent.
-	}
-
-	base := prefix + kind + "."
-	target := &redshiftprovider.TargetAction{Type: kind, ClusterID: form.Get(base + "ClusterIdentifier")}
-
-	if kind == redshiftprovider.TargetResizeCluster {
-		resize := resizeInput(form, base)
-		target.Resize = &resize
-	}
-
-	return target, nil
+	return targets
 }
 
-func scheduledActionInput(form url.Values) (redshiftprovider.ScheduledActionInput, error) {
-	in := redshiftprovider.ScheduledActionInput{
+func scheduledActionInput(form url.Values) (rdbdriver.RedshiftScheduledActionInput, error) {
+	in := rdbdriver.RedshiftScheduledActionInput{
 		Schedule:    optionalFormString(form, "Schedule"),
 		IAMRole:     optionalFormString(form, "IamRole"),
 		Description: optionalFormString(form, "ScheduledActionDescription"),
@@ -186,27 +169,27 @@ func scheduledActionInput(form url.Values) (redshiftprovider.ScheduledActionInpu
 
 	var err error
 
-	if in.StartTime, err = optionalFormTime(form, "StartTime"); err != nil {
+	if in.StartTime, err = parseOptionalTime(form, "StartTime"); err != nil {
 		return in, err
 	}
 
-	if in.EndTime, err = optionalFormTime(form, "EndTime"); err != nil {
+	if in.EndTime, err = parseOptionalTime(form, "EndTime"); err != nil {
 		return in, err
 	}
 
-	in.Target, err = targetActionFromForm(form)
+	in.Targets = targetActionsFromForm(form)
 
-	return in, err
+	return in, nil
 }
 
 // saveScheduledAction reads the parameters, calls save (create or modify), and
 // renders the result. It writes any error itself and then returns false.
 func (h *Handler) saveScheduledAction(
 	w http.ResponseWriter, r *http.Request,
-	save func(scheduledActionManager, context.Context, string, redshiftprovider.ScheduledActionInput) (
-		*redshiftprovider.ScheduledAction, error),
+	save func(rdbdriver.RedshiftScheduledActions, context.Context, string, rdbdriver.RedshiftScheduledActionInput) (
+		*rdbdriver.RedshiftScheduledAction, error),
 ) (scheduledActionXML, bool) {
-	mgr, ok := h.db.(scheduledActionManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftScheduledActions)
 	if !ok {
 		writeUnsupported(w, r)
 		return scheduledActionXML{}, false
@@ -228,7 +211,7 @@ func (h *Handler) saveScheduledAction(
 }
 
 func (h *Handler) createScheduledAction(w http.ResponseWriter, r *http.Request) {
-	out, ok := h.saveScheduledAction(w, r, scheduledActionManager.CreateScheduledAction)
+	out, ok := h.saveScheduledAction(w, r, rdbdriver.RedshiftScheduledActions.CreateScheduledAction)
 	if !ok {
 		return
 	}
@@ -239,7 +222,7 @@ func (h *Handler) createScheduledAction(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) modifyScheduledAction(w http.ResponseWriter, r *http.Request) {
-	out, ok := h.saveScheduledAction(w, r, scheduledActionManager.ModifyScheduledAction)
+	out, ok := h.saveScheduledAction(w, r, rdbdriver.RedshiftScheduledActions.ModifyScheduledAction)
 	if !ok {
 		return
 	}
@@ -266,19 +249,19 @@ func scheduledActionFilters(form url.Values) map[string][]string {
 }
 
 func (h *Handler) describeScheduledActions(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(scheduledActionManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftScheduledActions)
 	if !ok {
 		writeUnsupported(w, r)
 		return
 	}
 
-	start, end, err := formTimeRange(r.Form)
+	start, end, err := parseTimeRange(r.Form)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	actions, err := mgr.DescribeScheduledActions(r.Context(), redshiftprovider.ScheduledActionFilter{
+	actions, err := mgr.DescribeScheduledActions(r.Context(), rdbdriver.RedshiftScheduledActionFilter{
 		Name:       r.Form.Get("ScheduledActionName"),
 		TargetType: r.Form.Get("TargetActionType"),
 		Active:     optionalFormBool(r.Form, "Active"),
@@ -292,7 +275,7 @@ func (h *Handler) describeScheduledActions(w http.ResponseWriter, r *http.Reques
 	}
 
 	out, marker, ok := renderPage(w, r, actions,
-		func(a redshiftprovider.ScheduledAction) string { return a.Name }, toScheduledActionXML)
+		func(a rdbdriver.RedshiftScheduledAction) string { return a.Name }, toScheduledActionXML)
 	if !ok {
 		return
 	}
@@ -303,7 +286,7 @@ func (h *Handler) describeScheduledActions(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) deleteScheduledAction(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(scheduledActionManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftScheduledActions)
 	if !ok {
 		writeUnsupported(w, r)
 		return

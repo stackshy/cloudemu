@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
 )
 
 // ocidPrefixParts is the number of dot-separated segments before an OCID's
@@ -14,6 +15,8 @@ const ocidPrefixParts = 2
 // SetTags replaces a resource's freeform tags, whatever kind of resource it
 // is. The portable driver only exposes tag mutation for VCNs, subnets and
 // NSGs, but OCI's Update calls carry tags on every resource.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
 func (m *Mock) SetTags(id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -25,6 +28,26 @@ func (m *Mock) SetTags(id string, tags map[string]string) error {
 	}
 
 	return cerrors.Newf(cerrors.NotFound, "resource %q not found", id)
+}
+
+// SetVCNDefinedTags replaces the defined tags of a VCN.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
+func (m *Mock) SetVCNDefinedTags(id string, tags map[string]map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	next := ocitags.CloneDefined(tags)
+
+	if !m.vcns.Update(id, func(v *vcnData) *vcnData {
+		v.DefinedTags = next
+
+		return v
+	}) {
+		return vcnNotFound(id)
+	}
+
+	return nil
 }
 
 // setCoreTags replaces the tags of a VCN-owned resource. One switch per

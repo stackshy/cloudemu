@@ -9,41 +9,8 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
-
-// SearchRequest is a loggingsearch query over a time range.
-type SearchRequest struct {
-	Query     string
-	TimeStart time.Time
-	TimeEnd   time.Time
-	Limit     int
-	// Offset is how many matching entries to skip, the page cursor's position.
-	Offset          int
-	ReturnFieldInfo bool
-}
-
-// SearchEntry is one entry a search matched, with the log it came from.
-type SearchEntry struct {
-	LogEntry
-
-	CompartmentID string
-	LogGroupID    string
-	LogName       string
-}
-
-// SearchField describes a field of the returned records.
-type SearchField struct {
-	Name string
-	Type string
-}
-
-// SearchResult is what SearchLogs returns.
-type SearchResult struct {
-	Entries []SearchEntry
-	Fields  []SearchField
-	// NextOffset is where the next page starts, or 0 when this is the last.
-	NextOffset int
-}
 
 // searchScope is one target of a search query's search clause:
 // compartment[/logGroup[/log]].
@@ -112,7 +79,7 @@ const (
 // caller asks for field info.
 //
 //nolint:gochecknoglobals // immutable record-shape table.
-var canonicalFields = []SearchField{
+var canonicalFields = []driver.OCILogSearchField{
 	{Name: "datetime", Type: fieldTypeString},
 	{Name: "logContent.data", Type: fieldTypeString},
 	{Name: "logContent.id", Type: fieldTypeString},
@@ -130,7 +97,7 @@ var canonicalFields = []SearchField{
 // answered with an empty result set.
 //
 //nolint:gocritic // hugeParam: SearchRequest mirrors the wire request and reads better by value.
-func (m *Mock) SearchLogs(_ context.Context, req SearchRequest) (*SearchResult, error) {
+func (m *Mock) SearchLogs(_ context.Context, req driver.OCILogSearchRequest) (*driver.OCILogSearchResult, error) {
 	if req.TimeStart.IsZero() || req.TimeEnd.IsZero() {
 		return nil, cerrors.New(cerrors.InvalidArgument, "timeStart and timeEnd are required")
 	}
@@ -159,7 +126,7 @@ func (m *Mock) SearchLogs(_ context.Context, req SearchRequest) (*SearchResult, 
 
 	sortEntries(matched, q)
 
-	out := &SearchResult{Entries: matched[:0]}
+	out := &driver.OCILogSearchResult{Entries: matched[:0]}
 
 	if req.Offset < len(matched) {
 		end := min(req.Offset+limit, len(matched))
@@ -179,8 +146,8 @@ func (m *Mock) SearchLogs(_ context.Context, req SearchRequest) (*SearchResult, 
 
 // collect walks the logs a query selects and keeps the entries in range that
 // satisfy every condition. The caller holds mu.
-func (m *Mock) collect(q *searchQuery, start, end time.Time) []SearchEntry {
-	out := make([]SearchEntry, 0)
+func (m *Mock) collect(q *searchQuery, start, end time.Time) []driver.OCILogSearchEntry {
+	out := make([]driver.OCILogSearchEntry, 0)
 
 	for _, rec := range m.logs.SortedValues() {
 		g, ok := m.groups.Get(rec.Log.LogGroupID)
@@ -195,8 +162,8 @@ func (m *Mock) collect(q *searchQuery, start, end time.Time) []SearchEntry {
 			}
 
 			if q.matches(e, g, &rec.Log) {
-				out = append(out, SearchEntry{
-					LogEntry:      *e,
+				out = append(out, driver.OCILogSearchEntry{
+					OCILogEntry:   *e,
 					CompartmentID: g.CompartmentID,
 					LogGroupID:    rec.Log.LogGroupID,
 					LogName:       rec.Log.DisplayName,
@@ -209,7 +176,7 @@ func (m *Mock) collect(q *searchQuery, start, end time.Time) []SearchEntry {
 }
 
 // selects reports whether a log falls under any of the query's search scopes.
-func (q *searchQuery) selects(g *LogGroup, l *Log) bool {
+func (q *searchQuery) selects(g *driver.OCILogGroup, l *driver.OCILog) bool {
 	for _, s := range q.scopes {
 		if s.compartmentID != g.CompartmentID {
 			continue
@@ -230,7 +197,7 @@ func (q *searchQuery) selects(g *LogGroup, l *Log) bool {
 }
 
 // matches reports whether an entry satisfies every where condition.
-func (q *searchQuery) matches(e *LogEntry, g *LogGroup, l *Log) bool {
+func (q *searchQuery) matches(e *driver.OCILogEntry, g *driver.OCILogGroup, l *driver.OCILog) bool {
 	for _, c := range q.conditions {
 		if globMatch(c.pattern, fieldValue(e, g, l, c.field)) == c.negated {
 			return false
@@ -242,8 +209,8 @@ func (q *searchQuery) matches(e *LogEntry, g *LogGroup, l *Log) bool {
 
 // sortEntries orders the results. Without a sort clause the order is by entry
 // time and then id, so a search is reproducible.
-func sortEntries(entries []SearchEntry, q *searchQuery) {
-	before := func(a, b *SearchEntry) bool {
+func sortEntries(entries []driver.OCILogSearchEntry, q *searchQuery) {
+	before := func(a, b *driver.OCILogSearchEntry) bool {
 		if a.Time.Equal(b.Time) {
 			return a.ID < b.ID
 		}
@@ -310,7 +277,7 @@ func sortedFieldNames() []string {
 }
 
 // fieldValue reads a resolved field off an entry.
-func fieldValue(e *LogEntry, g *LogGroup, l *Log, ref fieldRef) string {
+func fieldValue(e *driver.OCILogEntry, g *driver.OCILogGroup, l *driver.OCILog, ref fieldRef) string {
 	if ref.jsonKey != "" {
 		return jsonField(e.Data, ref.jsonKey)
 	}
@@ -334,7 +301,7 @@ func fieldValue(e *LogEntry, g *LogGroup, l *Log, ref fieldRef) string {
 }
 
 // provenanceValue reads one of the oracle.* fields OCI stamps onto a record.
-func provenanceValue(e *LogEntry, g *LogGroup, l *Log, name string) string {
+func provenanceValue(e *driver.OCILogEntry, g *driver.OCILogGroup, l *driver.OCILog, name string) string {
 	switch name {
 	case fieldOracleCompartment:
 		return g.CompartmentID

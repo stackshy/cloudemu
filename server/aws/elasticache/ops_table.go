@@ -2,8 +2,6 @@ package elasticache
 
 import (
 	"net/http"
-
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
 // extendedOp is an ElastiCache operation dispatched through extendedOps: the
@@ -35,30 +33,4 @@ var extendedOps = map[string]extendedOp{ //nolint:gochecknoglobals // static dis
 	"DeleteServerlessCacheSnapshot":    {serve: (*Handler).deleteServerlessCacheSnapshot},
 	"CopyServerlessCacheSnapshot":      {serve: (*Handler).copyServerlessCacheSnapshot},
 	"ExportServerlessCacheSnapshot":    {serve: (*Handler).exportServerlessCacheSnapshot},
-}
-
-// claimsExtendedOp reports whether the request names one of extendedOps and,
-// for the scoped ones, is signed for ElastiCache.
-func claimsExtendedOp(r *http.Request, action string) bool {
-	op, ok := extendedOps[action]
-	if !ok {
-		return false
-	}
-
-	if op.scoped {
-		return ownsScopedRequest(r)
-	}
-
-	return true
-}
-
-// ownsScopedRequest decides a verb ElastiCache shares with IAM. A signed request
-// belongs to the service named in its credential scope. An unsigned one is
-// decided by the API version: ElastiCache's, not IAM's 2010-05-08.
-func ownsScopedRequest(r *http.Request) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" {
-		return svc == scopeElastiCache
-	}
-
-	return r.Form.Get("Version") == apiVersion
 }

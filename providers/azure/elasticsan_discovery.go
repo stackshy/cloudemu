@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/elasticsan"
+	"github.com/stackshy/cloudemu/v2/services/elasticsan/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d elasticSanDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *elasticsan.ElasticSan) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.ElasticSan) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceElasticSan,
 			Type:    resourcediscovery.TypeElasticSan,
@@ -38,7 +39,7 @@ func (d elasticSanDiscovery) DiscoverResources(
 // elasticSanProps projects an Elastic SAN's provisioning state into its inventory
 // row's properties bag. Returns nil when unset so an empty properties block is
 // omitted.
-func elasticSanProps(s *elasticsan.ElasticSan) map[string]any {
+func elasticSanProps(s *driver.ElasticSan) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

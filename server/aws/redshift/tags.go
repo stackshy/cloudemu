@@ -6,8 +6,8 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 type taggedResourceXML struct {
@@ -37,8 +37,8 @@ type describeTagsResponse struct {
 	Metadata  responseMetadata    `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) resourceTagger() (resourceTagger, bool) {
-	t, ok := h.db.(resourceTagger)
+func (h *Handler) resourceTagger() (rdbdriver.RedshiftTagger, bool) {
+	t, ok := h.db.(rdbdriver.RedshiftTagger)
 
 	return t, ok
 }
@@ -84,7 +84,7 @@ func (h *Handler) describeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tags, err := tagger.DescribeTaggedResources(r.Context(), &redshiftprovider.TagFilter{
+	tags, err := tagger.DescribeTaggedResources(r.Context(), &rdbdriver.RedshiftTagFilter{
 		ResourceName: r.Form.Get("ResourceName"),
 		ResourceType: r.Form.Get("ResourceType"),
 		Keys:         awsquery.ListStrings(r.Form, "TagKeys.TagKey"),
@@ -95,7 +95,9 @@ func (h *Handler) describeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := pagination.Paginate(tags, r.Form.Get("Marker"), clampMaxRecords(formInt(r.Form.Get("MaxRecords"))))
+	page, err := pagination.KeyedPage(tags,
+		func(t rdbdriver.RedshiftTaggedResource) []string { return []string{t.ResourceName, t.Key} }, pagination.Ascending,
+		r.Form.Get("Marker"), clampMaxRecords(formInt(r.Form.Get("MaxRecords"))))
 	if err != nil {
 		writeInvalidMarker(w)
 		return

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
@@ -61,48 +62,73 @@ func (f *fakeEngine) Copy(ctx context.Context, dst, src config.StorageRef) error
 }
 
 func TestNilEngineIsNoOp(t *testing.T) {
-	ctx := context.Background()
-	ref := config.StorageRef{Bucket: "b", Key: "k"}
+	ctx := t.Context()
 
-	require.NoError(t, storageengine.Put(ctx, nil, config.StorageObject{Bucket: "b", Key: "k", Data: []byte("x")}))
-	require.NoError(t, storageengine.Delete(ctx, nil, ref))
-	require.NoError(t, storageengine.Copy(ctx, nil, ref, ref))
-
-	data, ok, err := storageengine.Get(ctx, nil, ref)
+	body, err := storageengine.Store(ctx, nil, config.StorageObject{Bucket: "b", Key: "k", Data: []byte("x")})
 	require.NoError(t, err)
-	assert.False(t, ok, "no engine → ok is false so the caller falls back to memory")
-	assert.Nil(t, data)
+
+	_, stored := body.Stored()
+	assert.False(t, stored)
+
+	body, err = storageengine.Copy(ctx, nil, config.StorageRef{Bucket: "b", Key: "k2"}, body)
+	require.NoError(t, err)
+
+	data, err := storageengine.Load(ctx, nil, body)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("x"), data)
+
+	storageengine.Retire(ctx, nil, body)
 }
 
 func TestRoundTripThroughEngine(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	eng := newFake()
-	ref := config.StorageRef{Bucket: "b", Key: "k"}
 
-	require.NoError(t, storageengine.Put(ctx, eng, config.StorageObject{Bucket: "b", Key: "k", Data: []byte("hello")}))
-
-	data, ok, err := storageengine.Get(ctx, eng, ref)
+	body, err := storageengine.Store(ctx, eng, config.StorageObject{Bucket: "b", Key: "k", Data: []byte("hello")})
 	require.NoError(t, err)
-	assert.True(t, ok)
+	assert.EqualValues(t, 5, body.Len())
+
+	dst, err := storageengine.Copy(ctx, eng, config.StorageRef{Bucket: "b", Key: "k2"}, body)
+	require.NoError(t, err)
+
+	storageengine.Retire(ctx, eng, body)
+	assert.Len(t, eng.objs, 1, "only the copy is left")
+
+	data, err := storageengine.Load(ctx, eng, dst)
+	require.NoError(t, err)
 	assert.Equal(t, []byte("hello"), data)
-
-	dst := config.StorageRef{Bucket: "b", Key: "k2"}
-	require.NoError(t, storageengine.Copy(ctx, eng, dst, ref))
-	got, _, _ := storageengine.Get(ctx, eng, dst)
-	assert.Equal(t, []byte("hello"), got)
-
-	require.NoError(t, storageengine.Delete(ctx, eng, ref))
-	gone, _, _ := storageengine.Get(ctx, eng, ref)
-	assert.Nil(t, gone)
 }
 
 func TestEngineErrorsAreWrapped(t *testing.T) {
-	ctx := context.Background()
-	ref := config.StorageRef{Bucket: "b", Key: "k"}
+	ctx := t.Context()
+	eng := newFake()
+	obj := config.StorageObject{Bucket: "b", Key: "k", Data: []byte("x")}
 
-	assert.Error(t, storageengine.Put(ctx, &fakeEngine{objs: map[string][]byte{}, failOn: "put"}, config.StorageObject{Bucket: "b", Key: "k"}))
-	_, _, err := storageengine.Get(ctx, &fakeEngine{objs: map[string][]byte{}, failOn: "get"}, ref)
-	assert.Error(t, err)
-	assert.Error(t, storageengine.Delete(ctx, &fakeEngine{objs: map[string][]byte{}, failOn: "delete"}, ref))
-	assert.Error(t, storageengine.Copy(ctx, &fakeEngine{objs: map[string][]byte{}, failOn: "copy"}, ref, ref))
+	body, err := storageengine.Store(ctx, eng, obj)
+	require.NoError(t, err)
+
+	eng.failOn = "put"
+	_, err = storageengine.Store(ctx, eng, obj)
+	require.ErrorContains(t, err, "put storage engine")
+
+	eng.failOn = "copy"
+	_, err = storageengine.Copy(ctx, eng, config.StorageRef{Bucket: "b", Key: "k2"}, body)
+	require.ErrorContains(t, err, "copy storage engine")
+
+	eng.failOn = "get"
+	_, err = storageengine.Load(ctx, eng, body)
+	require.Error(t, err)
+
+	_, err = storageengine.Load(ctx, nil, body)
+	require.Error(t, err, "bytes in an engine cannot be read without one")
+}
+
+// TestDroppedKeepsWhatIsStillUsed: a body that a version still holds is not
+// dropped, and one in memory never is.
+func TestDroppedKeepsWhatIsStillUsed(t *testing.T) {
+	a := memstore.StoredBody(memstore.StoredRef{Key: "a"}, 1)
+	b := memstore.StoredBody(memstore.StoredRef{Key: "b"}, 1)
+
+	got := storageengine.Dropped([]memstore.Body{a, b, memstore.NewBody([]byte("x"))}, []memstore.Body{b})
+	assert.Equal(t, []memstore.Body{a}, got)
 }

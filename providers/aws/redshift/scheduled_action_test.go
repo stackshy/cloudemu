@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,9 +13,9 @@ const testRole = "arn:aws:iam::123456789012:role/scheduler"
 
 func ptr[T any](v T) *T { return &v }
 
-func pauseInput(expr, cluster string) ScheduledActionInput {
-	return ScheduledActionInput{
-		Schedule: ptr(expr), IAMRole: ptr(testRole), Target: &TargetAction{Type: TargetPauseCluster, ClusterID: cluster},
+func pauseInput(expr, cluster string) rdbdriver.RedshiftScheduledActionInput {
+	return rdbdriver.RedshiftScheduledActionInput{
+		Schedule: ptr(expr), IAMRole: ptr(testRole), Targets: []rdbdriver.RedshiftTargetAction{{Type: rdbdriver.RedshiftTargetPauseCluster, ClusterID: cluster}},
 	}
 }
 
@@ -64,32 +65,32 @@ func TestScheduledActionRuns(t *testing.T) {
 	assertEqual(t, true, a.Enabled)
 	assertEqual(t, 5, len(a.NextInvocations))
 
-	_, err = m.CreateScheduledAction(ctx, "start", ScheduledActionInput{
+	_, err = m.CreateScheduledAction(ctx, "start", rdbdriver.RedshiftScheduledActionInput{
 		Schedule: ptr("cron(0 12 * * ? *)"), IAMRole: ptr(testRole),
-		Target: &TargetAction{Type: TargetResumeCluster, ClusterID: "c1"},
+		Targets: []rdbdriver.RedshiftTargetAction{{Type: rdbdriver.RedshiftTargetResumeCluster, ClusterID: "c1"}},
 	})
 	requireNoError(t, err)
 
 	fc.Advance(9 * time.Hour)
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, false, m.Tick(ctx, fc.Now()))
 
 	fc.Advance(time.Hour)
-	assertEqual(t, true, m.Tick(fc.Now()))
+	assertEqual(t, true, m.Tick(ctx, fc.Now()))
 	assertEqual(t, "paused", clusterState(t, m, "c1"))
 	// The same run is not repeated.
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, false, m.Tick(ctx, fc.Now()))
 
 	fc.Advance(2 * time.Hour)
-	assertEqual(t, true, m.Tick(fc.Now()))
+	assertEqual(t, true, m.Tick(ctx, fc.Now()))
 	assertEqual(t, "available", clusterState(t, m, "c1"))
 
-	_, err = m.CreateScheduledAction(ctx, "grow", ScheduledActionInput{
+	_, err = m.CreateScheduledAction(ctx, "grow", rdbdriver.RedshiftScheduledActionInput{
 		Schedule: ptr("at(2025-01-01T13:00:00)"), IAMRole: ptr(testRole),
-		Target: &TargetAction{Type: TargetResizeCluster, ClusterID: "c1", Resize: &ResizeClusterInput{NumberOfNodes: 4}},
+		Targets: []rdbdriver.RedshiftTargetAction{{Type: rdbdriver.RedshiftTargetResizeCluster, ClusterID: "c1", Resize: &rdbdriver.RedshiftResizeInput{NumberOfNodes: 4}}},
 	})
 	requireNoError(t, err)
 	fc.Advance(time.Hour)
-	m.Tick(fc.Now())
+	m.Tick(ctx, fc.Now())
 
 	got, err := m.DescribeClusters(ctx, []string{"c1"})
 	requireNoError(t, err)
@@ -99,7 +100,7 @@ func TestScheduledActionRuns(t *testing.T) {
 	// A run that cannot work is reported as failed.
 	requireNoError(t, m.DeleteCluster(ctx, "c1"))
 	fc.Advance(21 * time.Hour)
-	m.Tick(fc.Now())
+	m.Tick(ctx, fc.Now())
 	assertEqual(t, "3628", eventIDs(t, m, "scheduled-action", "stop"))
 }
 
@@ -118,21 +119,21 @@ func TestScheduledActionDisabledAndModify(t *testing.T) {
 	assertEqual(t, 0, len(a.NextInvocations))
 
 	fc.Advance(11 * time.Hour)
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, false, m.Tick(ctx, fc.Now()))
 
 	// Enabling it does not make up for the run it missed.
-	_, err = m.ModifyScheduledAction(ctx, "stop", ScheduledActionInput{Enable: ptr(true)})
+	_, err = m.ModifyScheduledAction(ctx, "stop", rdbdriver.RedshiftScheduledActionInput{Enable: ptr(true)})
 	requireNoError(t, err)
-	assertEqual(t, false, m.Tick(fc.Now()))
+	assertEqual(t, false, m.Tick(ctx, fc.Now()))
 
-	list, err := m.DescribeScheduledActions(ctx, ScheduledActionFilter{
-		TargetType: TargetPauseCluster, Active: ptr(true), Filters: map[string][]string{"cluster-identifier": {"c1"}},
+	list, err := m.DescribeScheduledActions(ctx, rdbdriver.RedshiftScheduledActionFilter{
+		TargetType: rdbdriver.RedshiftTargetPauseCluster, Active: ptr(true), Filters: map[string][]string{"cluster-identifier": {"c1"}},
 	})
 	requireNoError(t, err)
 	assertEqual(t, 1, len(list))
 	assertEqual(t, testRole, list[0].IAMRole)
 
-	list, err = m.DescribeScheduledActions(ctx, ScheduledActionFilter{EndTime: fc.Now().Add(time.Hour)})
+	list, err = m.DescribeScheduledActions(ctx, rdbdriver.RedshiftScheduledActionFilter{EndTime: fc.Now().Add(time.Hour)})
 	requireNoError(t, err)
 	assertEqual(t, 0, len(list))
 
@@ -158,24 +159,30 @@ func TestScheduledActionErrors(t *testing.T) {
 	assertError(t, err, true)
 
 	in := pauseInput("cron(0 10 * * ? *)", "c1")
-	in.Target = &TargetAction{Type: TargetResizeCluster, ClusterID: "c1"}
+	in.Targets = []rdbdriver.RedshiftTargetAction{{Type: rdbdriver.RedshiftTargetResizeCluster, ClusterID: "c1"}}
 	_, err = m.CreateScheduledAction(ctx, "b", in)
 	requireFault(t, err, "InvalidScheduledAction")
 
-	in.Target = nil
+	in.Targets = append(in.Targets, rdbdriver.RedshiftTargetAction{Type: rdbdriver.RedshiftTargetPauseCluster, ClusterID: "c1"})
+	_, err = m.CreateScheduledAction(ctx, "b", in)
+	assertEqual(t, true, errors.Is(err, rdbdriver.ErrInvalidParameterCombination))
+	_, err = m.ModifyScheduledAction(ctx, "a", in)
+	assertEqual(t, true, errors.Is(err, rdbdriver.ErrInvalidParameterCombination))
+
+	in.Targets = nil
 	_, err = m.CreateScheduledAction(ctx, "b", in)
 	requireFault(t, err, "InvalidScheduledAction")
 
 	// A rejected change leaves the action as it was.
-	_, err = m.ModifyScheduledAction(ctx, "a", ScheduledActionInput{Schedule: ptr("nonsense")})
+	_, err = m.ModifyScheduledAction(ctx, "a", rdbdriver.RedshiftScheduledActionInput{Schedule: ptr("nonsense")})
 	requireFault(t, err, "InvalidSchedule")
 
-	list, err := m.DescribeScheduledActions(ctx, ScheduledActionFilter{Name: "a"})
+	list, err := m.DescribeScheduledActions(ctx, rdbdriver.RedshiftScheduledActionFilter{Name: "a"})
 	requireNoError(t, err)
 	assertEqual(t, "cron(0 10 * * ? *)", list[0].Schedule)
 
-	_, err = m.DescribeScheduledActions(ctx, ScheduledActionFilter{Name: "b"})
+	_, err = m.DescribeScheduledActions(ctx, rdbdriver.RedshiftScheduledActionFilter{Name: "b"})
 	requireFault(t, err, "ScheduledActionNotFound")
-	_, err = m.ModifyScheduledAction(ctx, "b", ScheduledActionInput{})
+	_, err = m.ModifyScheduledAction(ctx, "b", rdbdriver.RedshiftScheduledActionInput{})
 	requireFault(t, err, "ScheduledActionNotFound")
 }

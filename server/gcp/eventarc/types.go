@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"hash/fnv"
 
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -14,50 +13,38 @@ import (
 const destinationTargetID = "destination"
 
 // eventFilterJSON is the Eventarc v1 EventFilter shape.
-type eventFilterJSON struct {
-	Attribute string `json:"attribute,omitempty"`
-	Operator  string `json:"operator,omitempty"`
-	Value     string `json:"value,omitempty"`
-}
+type eventFilterJSON = ebdriver.EventarcFilter
 
-// cloudRunJSON is the subset of the Eventarc v1 CloudRun destination we
-// round-trip.
-type cloudRunJSON struct {
-	Service string `json:"service,omitempty"`
-	Region  string `json:"region,omitempty"`
-	Path    string `json:"path,omitempty"`
-}
+// destinationJSON is the Eventarc v1 Destination shape. Exactly one of the
+// destination kinds is set; networkConfig goes with httpEndpoint.
+type destinationJSON = ebdriver.EventarcDestination
 
-// destinationJSON is the Eventarc v1 Destination shape (subset).
-type destinationJSON struct {
-	CloudRun      *cloudRunJSON `json:"cloudRun,omitempty"`
-	CloudFunction string        `json:"cloudFunction,omitempty"`
-	Workflow      string        `json:"workflow,omitempty"`
-}
-
-// triggerJSON is the Eventarc v1 Trigger resource shape (subset the driver can
-// store).
+// triggerJSON is the Eventarc v1 Trigger resource.
 type triggerJSON struct {
-	Name           string            `json:"name,omitempty"`
-	EventFilters   []eventFilterJSON `json:"eventFilters,omitempty"`
-	ServiceAccount string            `json:"serviceAccount,omitempty"`
-	Destination    *destinationJSON  `json:"destination,omitempty"`
-	Transport      *transportJSON    `json:"transport,omitempty"`
-	Labels         map[string]string `json:"labels,omitempty"`
-	CreateTime     string            `json:"createTime,omitempty"`
-	UpdateTime     string            `json:"updateTime,omitempty"`
-	UID            string            `json:"uid,omitempty"`
-	Etag           string            `json:"etag,omitempty"`
+	Name                 string            `json:"name,omitempty"`
+	EventFilters         []eventFilterJSON `json:"eventFilters,omitempty"`
+	ServiceAccount       string            `json:"serviceAccount,omitempty"`
+	Destination          *destinationJSON  `json:"destination,omitempty"`
+	Transport            *transportJSON    `json:"transport,omitempty"`
+	Labels               map[string]string `json:"labels,omitempty"`
+	Channel              string            `json:"channel,omitempty"`
+	EventDataContentType string            `json:"eventDataContentType,omitempty"`
+	RetryPolicy          json.RawMessage   `json:"retryPolicy,omitempty"`
+	CreateTime           string            `json:"createTime,omitempty"`
+	UpdateTime           string            `json:"updateTime,omitempty"`
+	UID                  string            `json:"uid,omitempty"`
+	Etag                 string            `json:"etag,omitempty"`
 }
 
-// transportJSON is the Eventarc v1 Transport shape. Every trigger is backed by
-// an auto-provisioned Pub/Sub topic.
+// transportJSON is the Eventarc v1 Transport shape: the Pub/Sub topic and
+// subscription a trigger is fed through.
 type transportJSON struct {
 	Pubsub *pubsubTransportJSON `json:"pubsub,omitempty"`
 }
 
 type pubsubTransportJSON struct {
-	Topic string `json:"topic,omitempty"`
+	Topic        string `json:"topic,omitempty"`
+	Subscription string `json:"subscription,omitempty"`
 }
 
 type listTriggersResponse struct {
@@ -65,25 +52,23 @@ type listTriggersResponse struct {
 	NextPageToken string        `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON is a google.longrunning.Operation. Eventarc's create and delete
-// are async; the mock returns a completed operation immediately with the
-// resulting resource in Response (create) or nil (delete).
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Response any             `json:"response,omitempty"`
+// spec returns the fields of the trigger that a caller sets.
+func (t *triggerJSON) spec() *ebdriver.EventarcTriggerSpec {
+	out := &ebdriver.EventarcTriggerSpec{
+		EventFilters: t.EventFilters, ServiceAccount: t.ServiceAccount, Destination: t.Destination, Labels: t.Labels,
+		Channel: t.Channel, EventDataContentType: t.EventDataContentType, RetryPolicy: t.RetryPolicy,
+	}
+
+	if t.Transport != nil && t.Transport.Pubsub != nil {
+		out.Topic = t.Transport.Pubsub.Topic
+	}
+
+	return out
 }
 
 // triggerResourceName builds the fully-qualified Eventarc trigger name.
 func triggerResourceName(project, location, id string) string {
 	return "projects/" + project + "/locations/" + location + "/triggers/" + id
-}
-
-// channelName is the synthesized event-bus name backing a location's triggers.
-// It has no Eventarc analog and is never surfaced to the SDK.
-func channelName(location string) string {
-	return "eventarc-" + location
 }
 
 // encodeEventPattern serializes a trigger's event filters into the driver rule's
@@ -118,24 +103,19 @@ func decodeEventPattern(pattern string) []eventFilterJSON {
 
 // destinationTarget folds a trigger destination into the single driver Target
 // the rule stores. The destination is serialized into the target's Input so it
-// round-trips faithfully; the ARN carries a human-readable summary. A dest
-// with every sub-field empty (no cloudRun/cloudFunction/workflow) is rejected
-// the same as a nil one. It names nowhere to route to.
-func destinationTarget(dest *destinationJSON) (ebdriver.Target, bool) {
-	if dest == nil || destinationSummary(dest) == "" {
-		return ebdriver.Target{}, false
-	}
-
+// round-trips faithfully; the ARN carries a human-readable summary. The provider
+// has checked that dest is set.
+func destinationTarget(dest *destinationJSON) (ebdriver.Target, error) {
 	input, err := json.Marshal(dest)
 	if err != nil {
-		return ebdriver.Target{}, false
+		return ebdriver.Target{}, err
 	}
 
 	return ebdriver.Target{
 		ID:    destinationTargetID,
-		ARN:   destinationSummary(dest),
+		ARN:   ebdriver.EventarcDestinationSummary(dest),
 		Input: string(input),
-	}, true
+	}, nil
 }
 
 // destinationFromTargets reconstructs the trigger destination from the driver
@@ -157,45 +137,34 @@ func destinationFromTargets(targets []ebdriver.Target) *destinationJSON {
 	return nil
 }
 
-// destinationSummary is a short human-readable identifier for a destination,
-// used as the driver target's ARN.
-func destinationSummary(dest *destinationJSON) string {
-	switch {
-	case dest.CloudRun != nil && dest.CloudRun.Service != "":
-		return "cloudRun/" + dest.CloudRun.Service
-	case dest.CloudFunction != "":
-		return dest.CloudFunction
-	case dest.Workflow != "":
-		return dest.Workflow
-	default:
-		return ""
-	}
-}
-
 // toTriggerJSON converts a driver rule into its Eventarc Trigger element.
 func toTriggerJSON(project, location string, rule *ebdriver.Rule) triggerJSON {
 	meta := decodeTriggerMeta(rule.Description)
 
-	return triggerJSON{
-		Name:           triggerResourceName(project, location, rule.Name),
-		EventFilters:   decodeEventPattern(rule.EventPattern),
-		Destination:    destinationFromTargets(rule.Targets),
-		Transport:      transportFor(project, location, rule.Name),
-		ServiceAccount: meta.ServiceAccount,
-		Labels:         meta.Labels,
-		CreateTime:     rule.CreatedAt,
-		UpdateTime:     rule.CreatedAt,
-		UID:            meta.UID,
-		Etag:           computeEtag(meta.UID, meta.Revision),
+	out := triggerJSON{
+		Name:                 triggerResourceName(project, location, rule.Name),
+		EventFilters:         decodeEventPattern(rule.EventPattern),
+		Destination:          destinationFromTargets(rule.Targets),
+		ServiceAccount:       meta.ServiceAccount,
+		Labels:               meta.Labels,
+		Channel:              meta.Channel,
+		EventDataContentType: meta.EventDataContentType,
+		RetryPolicy:          meta.RetryPolicy,
+		CreateTime:           rule.CreatedAt,
+		UpdateTime:           meta.UpdateTime,
+		UID:                  meta.UID,
+		Etag:                 computeEtag(meta.UID, meta.Revision),
 	}
-}
 
-// transportFor synthesizes the auto-provisioned Pub/Sub transport a real
-// Eventarc trigger carries.
-func transportFor(project, location, trigger string) *transportJSON {
-	topic := idgen.GCPID(project, "topics", "eventarc-"+location+"-"+trigger)
+	if out.UpdateTime == "" {
+		out.UpdateTime = rule.CreatedAt
+	}
 
-	return &transportJSON{Pubsub: &pubsubTransportJSON{Topic: topic}}
+	if meta.Topic != "" {
+		out.Transport = &transportJSON{Pubsub: &pubsubTransportJSON{Topic: meta.Topic, Subscription: meta.Subscription}}
+	}
+
+	return out
 }
 
 // computeEtag derives a stable, opaque etag from the trigger's uid and its
@@ -214,17 +183,21 @@ func computeEtag(uid string, revision int) string {
 // triggerMeta holds the Eventarc fields the eventbus Rule can't store natively;
 // it is JSON-encoded into the rule's Description.
 type triggerMeta struct {
-	ServiceAccount string            `json:"serviceAccount,omitempty"`
-	Labels         map[string]string `json:"labels,omitempty"`
-	UID            string            `json:"uid,omitempty"`
-	Revision       int               `json:"revision,omitempty"`
+	ServiceAccount       string            `json:"serviceAccount,omitempty"`
+	Labels               map[string]string `json:"labels,omitempty"`
+	UID                  string            `json:"uid,omitempty"`
+	Revision             int               `json:"revision,omitempty"`
+	Channel              string            `json:"channel,omitempty"`
+	EventDataContentType string            `json:"eventDataContentType,omitempty"`
+	RetryPolicy          json.RawMessage   `json:"retryPolicy,omitempty"`
+	UpdateTime           string            `json:"updateTime,omitempty"`
+	Topic                string            `json:"topic,omitempty"`
+	Subscription         string            `json:"subscription,omitempty"`
+	// OwnsTopic marks a topic Eventarc created, which goes with the trigger.
+	OwnsTopic bool `json:"ownsTopic,omitempty"`
 }
 
-func encodeTriggerMeta(m triggerMeta) string {
-	if m.ServiceAccount == "" && len(m.Labels) == 0 && m.UID == "" && m.Revision == 0 {
-		return ""
-	}
-
+func encodeTriggerMeta(m *triggerMeta) string {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return ""
@@ -234,14 +207,44 @@ func encodeTriggerMeta(m triggerMeta) string {
 }
 
 func decodeTriggerMeta(s string) triggerMeta {
-	if s == "" {
-		return triggerMeta{}
-	}
-
 	var m triggerMeta
 	if err := json.Unmarshal([]byte(s), &m); err != nil {
 		return triggerMeta{}
 	}
 
 	return m
+}
+
+// providerJSON is the Eventarc v1 Provider resource.
+type providerJSON struct {
+	Name        string          `json:"name"`
+	DisplayName string          `json:"displayName,omitempty"`
+	EventTypes  []eventTypeJSON `json:"eventTypes,omitempty"`
+}
+
+type eventTypeJSON struct {
+	Type                string                   `json:"type"`
+	Description         string                   `json:"description,omitempty"`
+	FilteringAttributes []filteringAttributeJSON `json:"filteringAttributes,omitempty"`
+}
+
+type filteringAttributeJSON struct {
+	Attribute            string `json:"attribute"`
+	Required             bool   `json:"required,omitempty"`
+	PathPatternSupported bool   `json:"pathPatternSupported,omitempty"`
+}
+
+func toProviderJSON(base string, p *ebdriver.EventarcProvider) providerJSON {
+	out := providerJSON{Name: base + p.ID, DisplayName: p.DisplayName}
+
+	for _, t := range p.EventTypes {
+		et := eventTypeJSON{Type: t.Type, Description: t.Description}
+		for _, a := range t.Attributes {
+			et.FilteringAttributes = append(et.FilteringAttributes, filteringAttributeJSON(a))
+		}
+
+		out.EventTypes = append(out.EventTypes, et)
+	}
+
+	return out
 }

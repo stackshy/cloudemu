@@ -7,8 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
-	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	sdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // TestS3LambdaNotificationWriteBackDoesNotRecurseUnbounded is the S3 -> Lambda
@@ -51,8 +51,8 @@ func TestS3LambdaNotificationWriteBackDoesNotRecurseUnbounded(t *testing.T) {
 		return nil, nil
 	})
 
-	if err := p.S3.PutBucketNotification(ctx, bucket, []s3.BucketNotification{{
-		ID: "on-upload", Target: s3.NotifyLambda, ARN: "on-upload",
+	if err := p.S3.PutBucketNotification(ctx, bucket, []driver.BucketNotification{{
+		ID: "on-upload", Target: driver.NotifyLambda, ARN: "on-upload",
 		Events: []string{"s3:ObjectCreated:*"},
 	}}); err != nil {
 		t.Fatalf("PutBucketNotification: %v", err)

@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,8 +55,8 @@ func TestGCPAddressStoreLifecycle(t *testing.T) {
 	_, err = m.GetGCPAddress(ctx, "p", "global", "nope")
 	assert.True(t, cerrors.IsNotFound(err))
 
-	assert.True(t, cerrors.IsFailedPrecondition(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "")))
-	assert.True(t, cerrors.IsFailedPrecondition(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "stale")))
+	assert.Equal(t, driver.GCPReasonConditionNotMet, cerrors.ReasonOf(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "")))
+	assert.Equal(t, driver.GCPReasonConditionNotMet, cerrors.ReasonOf(m.SetGCPAddressLabels(ctx, "p", "global", "a", nil, "stale")))
 	assert.True(t, cerrors.IsNotFound(m.SetGCPAddressLabels(ctx, "p", "global", "nope", nil, fp)))
 
 	require.NoError(t, m.SetGCPAddressLabels(ctx, "p", "global", "a", map[string]string{"env": "prod"}, fp))
@@ -107,7 +109,7 @@ func TestGCPAddressStoreSnapshot(t *testing.T) {
 
 	got.Body[0] = 'X'
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -115,8 +117,8 @@ func TestGCPAddressStoreSnapshot(t *testing.T) {
 
 	restored, err := dst.GetGCPAddress(ctx, "p", "global", "a")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"name":"a","address":"10.128.0.1","labelFingerprint":"`+addressLabelFingerprint(nil)+`"}`,
-		string(restored.Body))
+	assert.JSONEq(t, `{"name":"a","address":"10.128.0.1","creationTimestamp":"2025-01-01T00:00:00Z",`+
+		`"labelFingerprint":"`+addressLabelFingerprint(nil)+`"}`, string(restored.Body))
 
 	ip2, err := dst.AllocateGCPAddressIP(ctx)
 	require.NoError(t, err)

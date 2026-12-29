@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsbedrock "github.com/aws/aws-sdk-go-v2/service/bedrock"
 	bedrocktypes "github.com/aws/aws-sdk-go-v2/service/bedrock/types"
 	awsba "github.com/aws/aws-sdk-go-v2/service/bedrockagent"
@@ -17,15 +15,15 @@ import (
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // newGuardrail creates a Bedrock guardrail that denies the word "lottery".
 func (s *stack) newGuardrail(t *testing.T) string {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	client := awsbedrock.NewFromConfig(cfg, func(o *awsbedrock.Options) { o.BaseEndpoint = aws.String(s.url) })
 

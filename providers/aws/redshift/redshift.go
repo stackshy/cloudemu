@@ -1,6 +1,6 @@
 // Package redshift provides an in-memory mock of AWS Redshift. It implements
 // relationaldb/driver.RelationalDB so the same backend serves both the
-// portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// typed Go API and the SDK-compat HTTP layer.
 //
 // Redshift's primary unit is the cluster. There is no separate "instance"
 // resource. Instance-level operations therefore return InvalidArgument with a
@@ -17,7 +17,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -33,10 +35,6 @@ const (
 	// CreateCluster omits DBName (AWS: "a database named dev was created by
 	// default"). DescribeClusters returns it for the life of the cluster.
 	defaultDatabaseName = "dev"
-	// defaultSnapshotRetentionDays is the AutomatedSnapshotRetentionPeriod AWS
-	// assigns when CreateCluster omits it; it matches the Terraform
-	// aws_redshift_cluster schema default, so an unset value never drifts.
-	defaultSnapshotRetentionDays = 1
 	// defaultMaintenanceWindow is a deterministic weekly UTC window used when
 	// CreateCluster omits PreferredMaintenanceWindow (real Redshift assigns a
 	// random one). Terraform's preferred_maintenance_window is computed, so any
@@ -68,60 +66,48 @@ const (
 var errInstanceOpsUnsupported = cerrors.New(cerrors.InvalidArgument,
 	"Redshift uses clusters; use cluster operations instead of instance operations")
 
-var _ rdbdriver.RelationalDB = (*Mock)(nil)
-
-// ParameterGroup and SubnetGroup are lightweight redshift-specific resources
-// (not part of the shared relationaldb driver). The emulator stores their
-// identity so IaC that creates and references them succeeds.
-type ParameterGroup struct {
-	Name        string
-	Family      string
-	Description string
-	// Parameters holds the group's engine parameters keyed by name. A freshly
-	// created group is seeded with the family's engine-default values; a
-	// ModifyClusterParameterGroup override flips a parameter's Source to "user".
-	Parameters map[string]rdbdriver.Parameter
-	// Tags is filled from the ARN-keyed tag store on read and never stored.
-	Tags map[string]string `json:"-"`
-}
-
-type SubnetGroup struct {
-	Name        string
-	Description string
-	SubnetIDs   []string
-	// VPCID is derived from the member subnets (real Redshift infers it rather
-	// than taking it as input); empty when no subnet resolver is wired in.
-	VPCID string
-	// Subnets carries each member subnet with its availability zone, resolved at
-	// create time, so DescribeClusterSubnetGroups can emit the full Subnets list.
-	Subnets []Subnet
-	// Tags is filled from the ARN-keyed tag store on read and never stored.
-	Tags map[string]string `json:"-"`
-}
-
-// Subnet is a member subnet of a cluster subnet group with its availability
-// zone, mirroring the AWS Redshift Subnet shape returned on describe.
-type Subnet struct {
-	ID               string
-	AvailabilityZone string
-}
+var (
+	_ rdbdriver.RelationalDB               = (*Mock)(nil)
+	_ rdbdriver.RedshiftCredentials        = (*Mock)(nil)
+	_ rdbdriver.RedshiftEventSubscriptions = (*Mock)(nil)
+	_ rdbdriver.RedshiftGroups             = (*Mock)(nil)
+	_ rdbdriver.RedshiftPauser             = (*Mock)(nil)
+	_ rdbdriver.RedshiftIAMRoles           = (*Mock)(nil)
+	_ rdbdriver.RedshiftSnapshotModifier   = (*Mock)(nil)
+	_ rdbdriver.RedshiftTagger             = (*Mock)(nil)
+	_ rdbdriver.RedshiftResizer            = (*Mock)(nil)
+	_ rdbdriver.RedshiftLogging            = (*Mock)(nil)
+	_ rdbdriver.RedshiftEvents             = (*Mock)(nil)
+	_ rdbdriver.RedshiftSecurityGroups     = (*Mock)(nil)
+	_ rdbdriver.RedshiftCatalog            = (*Mock)(nil)
+	_ rdbdriver.RedshiftReservedNodes      = (*Mock)(nil)
+	_ rdbdriver.RedshiftScheduledActions   = (*Mock)(nil)
+)
 
 // Mock is the in-memory AWS Redshift implementation.
 type Mock struct {
 	mu sync.RWMutex
 
+	// engineOps holds a cluster while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
+
 	clusters         *memstore.Store[rdbdriver.Cluster]
 	clusterSnapshots *memstore.Store[rdbdriver.ClusterSnapshot]
-	parameterGroups  *memstore.Store[ParameterGroup]
-	subnetGroups     *memstore.Store[SubnetGroup]
-	eventSubs        *memstore.Store[EventSubscription]
-	logging          *memstore.Store[LoggingStatus] // cluster id -> audit logging, only while enabled
-	securityGroups   *memstore.Store[ClusterSecurityGroup]
-	reservedNodes    *memstore.Store[ReservedNode]
-	scheduledActions *memstore.Store[ScheduledAction]
+	parameterGroups  *memstore.Store[rdbdriver.RedshiftParameterGroup]
+	subnetGroups     *memstore.Store[rdbdriver.RedshiftSubnetGroup]
+	eventSubs        *memstore.Store[rdbdriver.RedshiftEventSubscription]
+	logging          *memstore.Store[rdbdriver.RedshiftLoggingStatus] // cluster id -> audit logging, only while enabled
+	securityGroups   *memstore.Store[rdbdriver.RedshiftSecurityGroup]
+	reservedNodes    *memstore.Store[rdbdriver.RedshiftReservedNode]
+	scheduledActions *memstore.Store[rdbdriver.RedshiftScheduledAction]
 	tagsByARN        map[string]map[string]string // ResourceName (ARN) -> tags
 
 	events eventState
+
+	// engineDatabases holds what a cluster's real database was made with, by
+	// cluster id, to make it again after a restore.
+	engineDatabases *memstore.Store[engineDatabase]
 
 	// clusterSettle overlays a transient creating/modifying window (keyed by
 	// cluster id) over a cluster's stored "available" state so create/modify report
@@ -142,13 +128,14 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		clusters:         memstore.New[rdbdriver.Cluster](),
 		clusterSnapshots: memstore.New[rdbdriver.ClusterSnapshot](),
-		parameterGroups:  memstore.New[ParameterGroup](),
-		subnetGroups:     memstore.New[SubnetGroup](),
-		eventSubs:        memstore.New[EventSubscription](),
-		logging:          memstore.New[LoggingStatus](),
+		parameterGroups:  memstore.New[rdbdriver.RedshiftParameterGroup](),
+		subnetGroups:     memstore.New[rdbdriver.RedshiftSubnetGroup](),
+		eventSubs:        memstore.New[rdbdriver.RedshiftEventSubscription](),
+		logging:          memstore.New[rdbdriver.RedshiftLoggingStatus](),
 		securityGroups:   newSecurityGroupStore(),
-		reservedNodes:    memstore.New[ReservedNode](),
-		scheduledActions: memstore.New[ScheduledAction](),
+		reservedNodes:    memstore.New[rdbdriver.RedshiftReservedNode](),
+		scheduledActions: memstore.New[rdbdriver.RedshiftScheduledAction](),
+		engineDatabases:  memstore.New[engineDatabase](),
 		clusterSettle:    settle.NewSet(),
 		opts:             opts,
 	}
@@ -164,7 +151,7 @@ func (m *Mock) settleClusterState(id, final string) string {
 // CreateClusterParameterGroup registers a redshift cluster parameter group.
 func (m *Mock) CreateClusterParameterGroup(
 	ctx context.Context, name, family, description string, tags map[string]string,
-) (*ParameterGroup, error) {
+) (*rdbdriver.RedshiftParameterGroup, error) {
 	defer m.flushEvents(ctx)
 
 	if name == "" {
@@ -182,7 +169,7 @@ func (m *Mock) CreateClusterParameterGroup(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "parameter group %q already exists", name)
 	}
 
-	pg := ParameterGroup{
+	pg := rdbdriver.RedshiftParameterGroup{
 		Name:        name,
 		Family:      family,
 		Description: description,
@@ -202,43 +189,75 @@ func (m *Mock) CreateClusterParameterGroup(
 // rejection of parameters not in the group's family.
 func (m *Mock) ModifyClusterParameterGroup(
 	ctx context.Context, name string, params []rdbdriver.Parameter,
-) (*ParameterGroup, error) {
+) (*rdbdriver.RedshiftParameterGroup, error) {
 	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
+	old := make([]string, len(params))
+
+	pg, err := m.editParameterGroup(name, func(pg *rdbdriver.RedshiftParameterGroup) error {
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
+
+		// Validate every parameter before applying any, so a bad entry never
+		// leaves earlier ones half-applied.
+		for i := range params {
+			if _, known := pg.Parameters[params[i].Name]; !known {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"could not find parameter with name: %s", params[i].Name)
+			}
+		}
+
+		for i := range params {
+			cur := pg.Parameters[params[i].Name]
+			old[i] = cur.Value
+			cur.Value = params[i].Value
+			cur.Source = "user"
+			pg.Parameters[params[i].Name] = cur
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range params {
+		m.recordEvent(evParameterUpdated, name, params[i].Name, old[i], params[i].Value)
+	}
+
+	m.recordEvent(evParameterGroupUpdated, name, name)
+
+	return pg, nil
+}
+
+// editParameterGroup runs fn on a clone of the named group under the store's
+// lock, stores the clone when fn succeeds and returns it. The caller holds
+// m.mu.
+func (m *Mock) editParameterGroup(
+	name string, fn func(*rdbdriver.RedshiftParameterGroup) error,
+) (*rdbdriver.RedshiftParameterGroup, error) {
+	var out rdbdriver.RedshiftParameterGroup
+
+	found, err := m.parameterGroups.Mutate(name, func(pg *rdbdriver.RedshiftParameterGroup) error {
+		if err := fn(pg); err != nil {
+			return err
+		}
+
+		out = pg.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
 	}
 
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
+	if err != nil {
+		return nil, err
 	}
-
-	// Validate every parameter before applying any, so a bad entry never leaves
-	// earlier ones half-applied.
-	for i := range params {
-		if _, known := pg.Parameters[params[i].Name]; !known {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"could not find parameter with name: %s", params[i].Name)
-		}
-	}
-
-	for i := range params {
-		cur := pg.Parameters[params[i].Name]
-		m.recordEvent(evParameterUpdated, name, cur.Name, cur.Value, params[i].Value)
-
-		cur.Value = params[i].Value
-		cur.Source = "user"
-		pg.Parameters[params[i].Name] = cur
-	}
-
-	m.parameterGroups.Set(name, pg)
-	m.recordEvent(evParameterGroupUpdated, name, name)
-
-	out := pg
 
 	return &out, nil
 }
@@ -277,50 +296,45 @@ func (m *Mock) DescribeClusterParameters(_ context.Context, name string) ([]rdbd
 // the named ones, or all of them when resetAll is set.
 func (m *Mock) ResetClusterParameterGroup(
 	ctx context.Context, name string, paramNames []string, resetAll bool,
-) (*ParameterGroup, error) {
+) (*rdbdriver.RedshiftParameterGroup, error) {
 	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	pg, ok := m.parameterGroups.Get(name)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "parameter group %q not found", name)
-	}
-
 	defaults := defaultRedshiftParameters()
+
+	pg, err := m.editParameterGroup(name, func(pg *rdbdriver.RedshiftParameterGroup) error {
+		if resetAll {
+			pg.Parameters = defaults
+
+			return nil
+		}
+
+		if pg.Parameters == nil {
+			pg.Parameters = defaultRedshiftParameters()
+		}
+
+		for _, n := range paramNames {
+			if def, known := defaults[n]; known {
+				pg.Parameters[n] = def
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	m.recordEvent(evParameterGroupUpdated, name, name)
 
-	if resetAll {
-		pg.Parameters = defaults
-		m.parameterGroups.Set(name, pg)
-
-		out := pg
-
-		return &out, nil
-	}
-
-	if pg.Parameters == nil {
-		pg.Parameters = defaultRedshiftParameters()
-	}
-
-	for _, n := range paramNames {
-		if def, known := defaults[n]; known {
-			pg.Parameters[n] = def
-		}
-	}
-
-	m.parameterGroups.Set(name, pg)
-
-	out := pg
-
-	return &out, nil
+	return pg, nil
 }
 
 // DescribeClusterParameterGroups returns the named parameter groups, or all of
 // them when names is empty. An unknown name is a NotFound error, matching AWS.
-func (m *Mock) DescribeClusterParameterGroups(_ context.Context, names []string) ([]ParameterGroup, error) {
+func (m *Mock) DescribeClusterParameterGroups(_ context.Context, names []string) ([]rdbdriver.RedshiftParameterGroup, error) {
 	out, err := getNamed(m.parameterGroups, names, "parameter group")
 	if err != nil {
 		return nil, err
@@ -379,7 +393,7 @@ func (m *Mock) clusterParameterGroupInUseBy(name string) (string, bool) {
 // CreateClusterSubnetGroup registers a redshift cluster subnet group.
 func (m *Mock) CreateClusterSubnetGroup(
 	ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
-) (*SubnetGroup, error) {
+) (*rdbdriver.RedshiftSubnetGroup, error) {
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "subnet group name is required")
 	}
@@ -401,7 +415,7 @@ func (m *Mock) CreateClusterSubnetGroup(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "subnet group %q already exists", name)
 	}
 
-	sg := SubnetGroup{
+	sg := rdbdriver.RedshiftSubnetGroup{
 		Name:        name,
 		Description: description,
 		SubnetIDs:   append([]string(nil), subnetIDs...),
@@ -417,7 +431,7 @@ func (m *Mock) CreateClusterSubnetGroup(
 
 // DescribeClusterSubnetGroups returns the named subnet groups, or all of them
 // when names is empty. An unknown name is a NotFound error, matching AWS.
-func (m *Mock) DescribeClusterSubnetGroups(_ context.Context, names []string) ([]SubnetGroup, error) {
+func (m *Mock) DescribeClusterSubnetGroups(_ context.Context, names []string) ([]rdbdriver.RedshiftSubnetGroup, error) {
 	out, err := getNamed(m.subnetGroups, names, "subnet group")
 	if err != nil {
 		return nil, err
@@ -475,7 +489,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeIOPS, netRx float64) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, clusterID string, cpu, conns, readIOPS, writeIOPS, netRx float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -483,7 +497,7 @@ func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeI
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"ClusterIdentifier": clusterID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "AWS/Redshift", MetricName: "CPUUtilization", Value: cpu, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{
 			Namespace: "AWS/Redshift", MetricName: "DatabaseConnections", Value: conns,
@@ -495,12 +509,14 @@ func (m *Mock) emitClusterMetrics(clusterID string, cpu, conns, readIOPS, writeI
 			Namespace: "AWS/Redshift", MetricName: "NetworkReceiveThroughput", Value: netRx,
 			Unit: "Bytes/Second", Dimensions: dims, Timestamp: now,
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // emitRunningMetrics publishes the sample of a cluster that is up.
-func (m *Mock) emitRunningMetrics(clusterID string) {
-	m.emitClusterMetrics(clusterID, cpuUtilizationRunning, databaseConnectionsRun,
+func (m *Mock) emitRunningMetrics(ctx context.Context, clusterID string) {
+	m.emitClusterMetrics(ctx, clusterID, cpuUtilizationRunning, databaseConnectionsRun,
 		readIOPSRunning, writeIOPSRunning, networkReceiveThroughput)
 }
 
@@ -592,6 +608,9 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, cfg.ID)
+	defer release()
+
 	cluster, err := m.reserveCluster(cfg)
 	if err != nil {
 		return nil, err
@@ -609,8 +628,6 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 		m.finalizeCluster(cluster.ID, cluster.Endpoint, cluster.Port)
 	}
 
-	m.emitRunningMetrics(cfg.ID)
-
 	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
 	// matching real Redshift (CreateCluster → creating → available). With the
 	// default (AsyncSettle off) SettleDuration is 0 → inactive window → available
@@ -618,6 +635,9 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (
 	window := m.opts.SettleDuration(settle.DefaultClusterSettle)
 	m.clusterSettle.Begin(cfg.ID, rdbdriver.StateCreating, m.opts.Clock.Now(), window)
 	m.recordEventAfter(window, evClusterCreated, cfg.ID, cfg.ID)
+
+	release()
+	m.emitRunningMetrics(ctx, cfg.ID)
 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -728,14 +748,13 @@ func (m *Mock) buildClusterLocked(cfg *rdbdriver.ClusterConfig) (rdbdriver.Clust
 }
 
 // readClusterLocked returns the copy a read hands out: the settled state, live
-// tags, and -1 for rows saved before the manual retention was stored. The
+// tags, and no slice shared with the stored row. The
 // caller holds m.mu.
 //
 //nolint:gocritic // takes a value on purpose: it returns an independent copy.
 func (m *Mock) readClusterLocked(cluster rdbdriver.Cluster) *rdbdriver.Cluster {
 	cluster.State = m.settleClusterState(cluster.ID, cluster.State)
 	cluster.Tags = m.tagsLocked(cluster.ARN)
-	cluster.ManualSnapshotRetentionPeriod = orDefault(cluster.ManualSnapshotRetentionPeriod, manualRetentionIndefinite)
 	cluster.VPCSecurityGroups = cloneStrings(cluster.VPCSecurityGroups)
 	cluster.ClusterSecurityGroups = cloneStrings(cluster.ClusterSecurityGroups)
 	cluster.IAMRoles = cloneStrings(cluster.IAMRoles)
@@ -800,6 +819,8 @@ func (m *Mock) provisionEngine(ctx context.Context, cluster *rdbdriver.Cluster, 
 		return err
 	}
 
+	m.engineDatabases.Set(cfg.ID, engineDatabase{Name: dbName, Password: cfg.MasterUserPassword})
+
 	if shared.Endpoint != "" {
 		cluster.Endpoint = shared.Endpoint
 		cluster.Port = shared.Port
@@ -839,6 +860,53 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdbdriver.Cl
 	return out, nil
 }
 
+// rotatePassword sets a new master password on the real database backing the
+// cluster, if any, after validation and before anything is stored, so a failed
+// rotation leaves the cluster row untouched. The caller holds the cluster's
+// engine key and not mu: the engine can take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id string, input *rdbdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
+		return nil
+	}
+
+	cluster, err := m.checkModify(id, input)
+	if err != nil {
+		return err
+	}
+
+	inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	m.engineDatabases.Update(id, func(db engineDatabase) engineDatabase {
+		db.Password = input.MasterUserPassword
+
+		return db
+	})
+
+	return nil
+}
+
+// checkModify returns the cluster input may be applied to.
+func (m *Mock) checkModify(id string, input *rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.checkModifyLocked(id, input)
+}
+
+// checkModifyLocked is checkModify for callers that hold m.mu.
+func (m *Mock) checkModifyLocked(id string, input *rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
+	cluster, err := m.availableClusterLocked(id)
+	if err != nil {
+		return nil, err
+	}
+
+	return &cluster, m.validateModifyTarget(&cluster, input)
+}
+
 // ModifyCluster applies only the fields present in input, preserving every
 // attribute the request omitted (a field-level merge matching real Redshift
 // ModifyCluster semantics).
@@ -853,28 +921,22 @@ func (m *Mock) ModifyCluster(
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if err := m.rotatePassword(ctx, id, &input); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, err := m.availableClusterLocked(id)
+	checked, err := m.checkModifyLocked(id, &input)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := m.validateModifyTarget(&cluster, &input); err != nil {
-		return nil, err
-	}
-
-	// Rotate the master password on the backing engine (if one is wired) after validation
-	// and before persisting anything else, so a failed rotation leaves the cluster row
-	// untouched.
-	if input.MasterUserPassword != "" {
-		inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
-		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
-	}
-
+	cluster := *checked
 	before := cluster
 
 	applyClusterModify(&cluster, &input)
@@ -898,7 +960,7 @@ func (m *Mock) ModifyCluster(
 	}
 
 	m.clusterSettle.Begin(cluster.ID, transient, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultWarehouseResize))
-	m.recordModifyEventsLocked(&before, &cluster, &input)
+	m.recordModifyEventsLocked(ctx, &before, &cluster, &input)
 
 	return m.readClusterLocked(cluster), nil
 }
@@ -997,64 +1059,33 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	return m.deleteCluster(ctx, id, "was not")
 }
 
-// DeleteClusterWithFinalSnapshot takes a final manual snapshot and then deletes
-// the cluster. If the delete fails, the snapshot is removed again.
-func (m *Mock) DeleteClusterWithFinalSnapshot(ctx context.Context, id, snapshotID string, retention *int) error {
-	defer m.flushEvents(ctx)
-
-	if _, err := m.createClusterSnapshot(rdbdriver.ClusterSnapshotConfig{
-		ID: snapshotID, ClusterID: id, ManualSnapshotRetentionPeriod: retention,
-	}, true); err != nil {
-		return err
-	}
-
-	if err := m.deleteCluster(ctx, id, "was"); err != nil {
-		m.mu.Lock()
-		m.removeSnapshotLocked(snapshotID)
-		m.mu.Unlock()
-
-		return err
-	}
-
-	m.recordEvent(evFinalSnapshotStarted, snapshotID, snapshotID, id)
-	m.recordEvent(evFinalSnapshotDone, snapshotID, snapshotID, id)
-
-	return nil
-}
-
 // deleteCluster removes the cluster. savedText is "was" or "was not": whether a
 // final snapshot was saved. The engine Deprovision runs WITHOUT the provider
 // lock held.
 func (m *Mock) deleteCluster(ctx context.Context, id, savedText string) error {
-	if m.opts.DatabaseEngine != nil {
-		m.mu.RLock()
-		cluster, ok := m.clusters.Get(id)
-		m.mu.RUnlock()
-
-		if !ok {
-			return errClusterNotFound(id)
-		}
-
-		inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
-		if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-			return err
-		}
-	}
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
+		m.mu.Unlock()
+
 		return errClusterNotFound(id)
 	}
 
 	m.clusters.Delete(id)
+	m.engineDatabases.Delete(id)
 	m.logging.Delete(id)
 	delete(m.tagsByARN, cluster.ARN)
 	m.clusterSettle.Clear(id)
 	m.dropFutureEvents(id)
 	m.recordEvent(evClusterDeleted, id, id, savedText)
+	m.mu.Unlock()
+
+	inst := rdbdriver.Instance{ID: id, Engine: cluster.Engine}
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }
@@ -1086,7 +1117,7 @@ func (m *Mock) RebootCluster(ctx context.Context, id string) error {
 		return err
 	}
 
-	m.emitRunningMetrics(id)
+	m.emitRunningMetrics(ctx, id)
 	m.recordEvent(evClusterRebooted, id, id)
 
 	return nil
@@ -1099,7 +1130,7 @@ func (m *Mock) RebootCluster(ctx context.Context, id string) error {
 const clusterStatePaused = "paused"
 
 // PauseCluster suspends an available cluster (available → paused). It is part
-// of the AWS-only optional clusterPauser surface, discovered by the wire
+// of the optional driver.RedshiftPauser surface, discovered by the wire
 // handler via type assertion.
 func (m *Mock) PauseCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error) {
 	return m.pauseCluster(ctx, id, transitionStrict)
@@ -1122,7 +1153,7 @@ func (m *Mock) pauseCluster(ctx context.Context, id string, mode transitionMode)
 	}
 
 	if changed {
-		m.emitClusterMetrics(id, 0, 0, 0, 0, 0)
+		m.emitClusterMetrics(ctx, id, 0, 0, 0, 0, 0)
 		m.recordEvent(evPauseStarted, id, id)
 		m.recordEvent(evPauseDone, id, id)
 	}
@@ -1146,7 +1177,7 @@ func (m *Mock) resumeCluster(ctx context.Context, id string, mode transitionMode
 	}
 
 	if changed {
-		m.emitRunningMetrics(id)
+		m.emitRunningMetrics(ctx, id)
 	}
 
 	cluster, _ := m.clusters.Get(id)
@@ -1224,12 +1255,14 @@ func (*Mock) RestoreInstanceFromSnapshot(
 }
 
 // CreateClusterSnapshot snapshots an available Redshift cluster.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateClusterSnapshot(
 	ctx context.Context, cfg rdbdriver.ClusterSnapshotConfig,
 ) (*rdbdriver.ClusterSnapshot, error) {
 	defer m.flushEvents(ctx)
 
-	snap, err := m.createClusterSnapshot(cfg, false)
+	snap, err := m.createClusterSnapshot(&cfg, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1243,7 +1276,7 @@ func (m *Mock) CreateClusterSnapshot(
 // createClusterSnapshot stores a manual snapshot. final is set for the snapshot
 // of a cluster being deleted, which can be paused; any other needs an available
 // cluster.
-func (m *Mock) createClusterSnapshot(cfg rdbdriver.ClusterSnapshotConfig, final bool) (*rdbdriver.ClusterSnapshot, error) {
+func (m *Mock) createClusterSnapshot(cfg *rdbdriver.ClusterSnapshotConfig, final bool) (*rdbdriver.ClusterSnapshot, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "SnapshotIdentifier is required")
 	}
@@ -1271,7 +1304,7 @@ func (m *Mock) createClusterSnapshot(cfg rdbdriver.ClusterSnapshotConfig, final 
 	}
 
 	// Without its own period a snapshot takes the cluster's default.
-	retention := orDefault(cluster.ManualSnapshotRetentionPeriod, manualRetentionIndefinite)
+	retention := cluster.ManualSnapshotRetentionPeriod
 	if cfg.ManualSnapshotRetentionPeriod != nil {
 		retention = *cfg.ManualSnapshotRetentionPeriod
 	}
@@ -1411,4 +1444,41 @@ func stringSet(values []string) map[string]struct{} {
 	}
 
 	return out
+}
+
+var _ rdbdriver.FinalSnapshotClusters = (*Mock)(nil)
+
+// DeleteClusterWithSnapshot takes the final snapshot of a cluster and deletes
+// it. A refused delete leaves no snapshot.
+func (m *Mock) DeleteClusterWithSnapshot(ctx context.Context, id string, final rdbdriver.FinalSnapshot) error {
+	switch {
+	case !m.clusters.Has(id):
+		return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
+	case final.Skip:
+		return m.DeleteCluster(ctx, id)
+	case final.ID == "":
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination",
+			"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
+	}
+
+	defer m.flushEvents(ctx)
+
+	if _, err := m.createClusterSnapshot(&rdbdriver.ClusterSnapshotConfig{
+		ID: final.ID, ClusterID: id, ManualSnapshotRetentionPeriod: final.RetentionPeriod,
+	}, true); err != nil {
+		return err
+	}
+
+	if err := m.deleteCluster(ctx, id, "was"); err != nil {
+		m.mu.Lock()
+		m.removeSnapshotLocked(final.ID)
+		m.mu.Unlock()
+
+		return err
+	}
+
+	m.recordEvent(evFinalSnapshotStarted, final.ID, final.ID, id)
+	m.recordEvent(evFinalSnapshotDone, final.ID, final.ID, id)
+
+	return nil
 }

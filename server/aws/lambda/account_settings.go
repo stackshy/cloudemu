@@ -1,21 +1,16 @@
 package lambda
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // accountSettingsPath is the GetAccountSettings route. See
 // https://docs.aws.amazon.com/lambda/latest/api/API_GetAccountSettings.html
 const accountSettingsPath = "/2016-08-19/account-settings"
-
-// accountSettingsReader is the AWS-only GetAccountSettings surface, type-asserted
-// like the other AWS-only Lambda capabilities.
-type accountSettingsReader interface {
-	GetAccountSettings(ctx context.Context) (*sdrv.AccountSettings, error)
-}
 
 type accountLimitJSON struct {
 	TotalCodeSize                  int64 `json:"TotalCodeSize"`
@@ -33,13 +28,13 @@ type accountUsageJSON struct {
 // serveAccountSettings handles GET /2016-08-19/account-settings.
 func (h *Handler) serveAccountSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
-	reader, ok := h.fn.(accountSettingsReader)
+	reader, ok := h.fn.(sdrv.LambdaAccountSettings)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "account settings not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "account settings not supported"))
 		return
 	}
 

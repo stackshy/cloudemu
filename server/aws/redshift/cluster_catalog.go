@@ -1,23 +1,15 @@
 package redshift
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // platformVPC is the only platform clusters can be launched into.
 const platformVPC = "VPC"
-
-// clusterCatalog is the AWS-only surface for the versions and node types that
-// can be ordered.
-type clusterCatalog interface {
-	DescribeClusterVersions(ctx context.Context, version, family string) ([]redshiftprovider.ClusterVersion, error)
-	DescribeOrderableClusterOptions(ctx context.Context, version, nodeType string) ([]redshiftprovider.OrderableClusterOption, error)
-}
 
 type clusterVersionXML struct {
 	ClusterVersion              string `xml:"ClusterVersion"`
@@ -54,7 +46,7 @@ type describeOrderableOptionsResponse struct {
 }
 
 func (h *Handler) describeClusterVersions(w http.ResponseWriter, r *http.Request) {
-	catalog, ok := h.db.(clusterCatalog)
+	catalog, ok := h.db.(rdbdriver.RedshiftCatalog)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -68,8 +60,8 @@ func (h *Handler) describeClusterVersions(w http.ResponseWriter, r *http.Request
 	}
 
 	out, marker, ok := renderPage(w, r, versions,
-		func(v redshiftprovider.ClusterVersion) string { return v.Version },
-		func(v *redshiftprovider.ClusterVersion) clusterVersionXML {
+		func(v rdbdriver.RedshiftClusterVersion) string { return v.Version },
+		func(v *rdbdriver.RedshiftClusterVersion) clusterVersionXML {
 			return clusterVersionXML{
 				ClusterVersion: v.Version, ClusterParameterGroupFamily: v.ParameterGroupFamily, Description: v.Description,
 			}
@@ -84,7 +76,7 @@ func (h *Handler) describeClusterVersions(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) describeOrderableClusterOptions(w http.ResponseWriter, r *http.Request) {
-	catalog, ok := h.db.(clusterCatalog)
+	catalog, ok := h.db.(rdbdriver.RedshiftCatalog)
 	if !ok {
 		writeUnsupported(w, r)
 		return
@@ -97,7 +89,7 @@ func (h *Handler) describeOrderableClusterOptions(w http.ResponseWriter, r *http
 	}
 
 	out, marker, ok := renderPage(w, r, options,
-		func(o redshiftprovider.OrderableClusterOption) string { return o.NodeType + "/" + o.ClusterType }, toOrderableOptionXML)
+		func(o rdbdriver.RedshiftOrderableOption) string { return o.NodeType + "/" + o.ClusterType }, toOrderableOptionXML)
 	if !ok {
 		return
 	}
@@ -107,7 +99,7 @@ func (h *Handler) describeOrderableClusterOptions(w http.ResponseWriter, r *http
 	})
 }
 
-func toOrderableOptionXML(o *redshiftprovider.OrderableClusterOption) orderableOptionXML {
+func toOrderableOptionXML(o *rdbdriver.RedshiftOrderableOption) orderableOptionXML {
 	zones := make([]orderableZoneXML, 0, len(o.AvailabilityZones))
 	for _, z := range o.AvailabilityZones {
 		zones = append(zones, orderableZoneXML{Name: z, Platforms: []string{platformVPC}})

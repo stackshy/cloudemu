@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -23,6 +24,7 @@ func gatewayKey(resourceGroup, name string) string {
 // place, keyed by (resourceGroup, name), so a repeat createOrUpdate PUT updates
 // rather than duplicating.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureVirtualNetworkGateway(
 	_ context.Context, gw driver.AzureVirtualNetworkGateway,
@@ -45,8 +47,23 @@ func (m *Mock) GetAzureVirtualNetworkGateway(
 	return cloneVNG(gw), true
 }
 
+// FindAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureVirtualNetworkGateway
+func (m *Mock) FindAzureVirtualNetworkGateway(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureVirtualNetworkGateway, error) {
+	v, ok := m.GetAzureVirtualNetworkGateway(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "virtual network gateway", name)
+}
+
 // DeleteAzureVirtualNetworkGateway removes the gateway, reporting whether it existed.
-func (m *Mock) DeleteAzureVirtualNetworkGateway(_ context.Context, resourceGroup, name string) bool {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureVirtualNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/virtualNetworkGateways", name)
+
 	return m.azureVNGateways.Delete(gatewayKey(resourceGroup, name))
 }
 
@@ -73,6 +90,7 @@ func (m *Mock) ListAzureVirtualNetworkGateways(
 
 // PutAzureLocalNetworkGateway creates or replaces a local network gateway in place.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureLocalNetworkGateway(
 	_ context.Context, gw driver.AzureLocalNetworkGateway,
@@ -95,8 +113,23 @@ func (m *Mock) GetAzureLocalNetworkGateway(
 	return cloneLNG(gw), true
 }
 
+// FindAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureLocalNetworkGateway
+func (m *Mock) FindAzureLocalNetworkGateway(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureLocalNetworkGateway, error) {
+	v, ok := m.GetAzureLocalNetworkGateway(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "local network gateway", name)
+}
+
 // DeleteAzureLocalNetworkGateway removes the local gateway, reporting whether it existed.
-func (m *Mock) DeleteAzureLocalNetworkGateway(_ context.Context, resourceGroup, name string) bool {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureLocalNetworkGateway(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/localNetworkGateways", name)
+
 	return m.azureLNGateways.Delete(gatewayKey(resourceGroup, name))
 }
 
@@ -123,6 +156,7 @@ func (m *Mock) ListAzureLocalNetworkGateways(
 
 // PutAzureVirtualNetworkGatewayConnection creates or replaces a connection in place.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: conn mirrors the AzureNetworkGateways driver signature.
 func (m *Mock) PutAzureVirtualNetworkGatewayConnection(
 	_ context.Context, conn driver.AzureVirtualNetworkGatewayConnection,
@@ -145,8 +179,23 @@ func (m *Mock) GetAzureVirtualNetworkGatewayConnection(
 	return cloneConn(conn), true
 }
 
+// FindAzureVirtualNetworkGatewayConnection returns the connection identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureVirtualNetworkGatewayConnection
+func (m *Mock) FindAzureVirtualNetworkGatewayConnection(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureVirtualNetworkGatewayConnection, error) {
+	v, ok := m.GetAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "connection", name)
+}
+
 // DeleteAzureVirtualNetworkGatewayConnection removes the connection, reporting whether it existed.
-func (m *Mock) DeleteAzureVirtualNetworkGatewayConnection(_ context.Context, resourceGroup, name string) bool {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/connections", name)
+
 	return m.azureGWConnections.Delete(gatewayKey(resourceGroup, name))
 }
 
@@ -175,6 +224,7 @@ func (m *Mock) ListAzureVirtualNetworkGatewayConnections(
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func cloneVNG(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGateway {
 	out := gw
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(gw.Tags)
 
 	if len(gw.IPConfigurations) > 0 {
@@ -189,6 +239,7 @@ func cloneVNG(gw driver.AzureVirtualNetworkGateway) driver.AzureVirtualNetworkGa
 //nolint:gocritic // hugeParam: gw mirrors the AzureNetworkGateways driver signature.
 func cloneLNG(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGateway {
 	out := gw
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(gw.Tags)
 
 	if len(gw.AddressPrefixes) > 0 {
@@ -203,6 +254,7 @@ func cloneLNG(gw driver.AzureLocalNetworkGateway) driver.AzureLocalNetworkGatewa
 //nolint:gocritic // hugeParam: conn mirrors the AzureNetworkGateways driver signature.
 func cloneConn(conn driver.AzureVirtualNetworkGatewayConnection) driver.AzureVirtualNetworkGatewayConnection {
 	out := conn
+	out.Location = cmp.Or(out.Location, defaultLocation)
 	out.Tags = maybeCopyTags(conn.Tags)
 
 	return out

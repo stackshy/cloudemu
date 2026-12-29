@@ -3,11 +3,11 @@ package redshift
 import (
 	"context"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	snsdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // Event subscription limits and defaults, from the Redshift API reference.
@@ -25,44 +25,6 @@ const (
 	sourceClusterSnapshot = "cluster-snapshot"
 	sourceScheduledAction = "scheduled-action"
 )
-
-// EventSubscription is a Redshift event notification subscription.
-type EventSubscription struct {
-	Name            string
-	ARN             string
-	CustomerAWSID   string
-	SnsTopicARN     string
-	Status          string
-	SourceType      string
-	SourceIDs       []string
-	EventCategories []string
-	Severity        string
-	Enabled         bool
-	CreatedAt       time.Time
-}
-
-// EventSubscriptionConfig is the CreateEventSubscription input.
-type EventSubscriptionConfig struct {
-	Name            string
-	SnsTopicARN     string
-	SourceType      string
-	SourceIDs       []string
-	EventCategories []string
-	Severity        string
-	Enabled         *bool
-	Tags            map[string]string
-}
-
-// ModifyEventSubscriptionInput holds the fields to change. A nil field is
-// left as it is.
-type ModifyEventSubscriptionInput struct {
-	SnsTopicARN     *string
-	SourceType      *string
-	SourceIDs       *[]string
-	EventCategories *[]string
-	Severity        *string
-	Enabled         *bool
-}
 
 // TopicLookup finds an SNS topic by name. It lets a subscription check that
 // its topic exists.
@@ -101,7 +63,9 @@ func errSubscriptionNotFound(name string) error {
 // CreateEventSubscription creates a subscription and stores its tags.
 //
 //nolint:gocritic // cfg is passed by value like the other create inputs here.
-func (m *Mock) CreateEventSubscription(ctx context.Context, cfg EventSubscriptionConfig) (*EventSubscription, error) {
+func (m *Mock) CreateEventSubscription(
+	ctx context.Context, cfg rdbdriver.RedshiftEventSubscriptionConfig,
+) (*rdbdriver.RedshiftEventSubscription, error) {
 	if err := validateSubscriptionName(cfg.Name); err != nil {
 		return nil, err
 	}
@@ -110,7 +74,7 @@ func (m *Mock) CreateEventSubscription(ctx context.Context, cfg EventSubscriptio
 		return nil, err
 	}
 
-	sub := EventSubscription{
+	sub := rdbdriver.RedshiftEventSubscription{
 		Name:            cfg.Name,
 		ARN:             eventSubscriptionARN(m.opts.Region, m.opts.AccountID, cfg.Name),
 		CustomerAWSID:   m.opts.AccountID,
@@ -153,14 +117,14 @@ func (m *Mock) CreateEventSubscription(ctx context.Context, cfg EventSubscriptio
 
 // DescribeEventSubscriptions returns the named subscription, or all of them
 // sorted by name when name is empty.
-func (m *Mock) DescribeEventSubscriptions(_ context.Context, name string) ([]EventSubscription, error) {
+func (m *Mock) DescribeEventSubscriptions(_ context.Context, name string) ([]rdbdriver.RedshiftEventSubscription, error) {
 	if name != "" {
 		sub, ok := m.eventSubs.Get(name)
 		if !ok {
 			return nil, errSubscriptionNotFound(name)
 		}
 
-		return []EventSubscription{cloneSubscription(sub)}, nil
+		return []rdbdriver.RedshiftEventSubscription{cloneSubscription(sub)}, nil
 	}
 
 	all := m.eventSubs.SortedValues()
@@ -173,8 +137,8 @@ func (m *Mock) DescribeEventSubscriptions(_ context.Context, name string) ([]Eve
 
 // ModifyEventSubscription applies the set fields and checks the result.
 func (m *Mock) ModifyEventSubscription(
-	ctx context.Context, name string, in ModifyEventSubscriptionInput,
-) (*EventSubscription, error) {
+	ctx context.Context, name string, in rdbdriver.ModifyRedshiftEventSubscriptionInput,
+) (*rdbdriver.RedshiftEventSubscription, error) {
 	if in.SnsTopicARN != nil && *in.SnsTopicARN != "" {
 		if err := m.validateTopic(ctx, *in.SnsTopicARN); err != nil {
 			return nil, err
@@ -218,7 +182,7 @@ func (m *Mock) DeleteEventSubscription(_ context.Context, name string) error {
 	return nil
 }
 
-func applySubscriptionChanges(sub *EventSubscription, in *ModifyEventSubscriptionInput) {
+func applySubscriptionChanges(sub *rdbdriver.RedshiftEventSubscription, in *rdbdriver.ModifyRedshiftEventSubscriptionInput) {
 	if in.SnsTopicARN != nil && *in.SnsTopicARN != "" {
 		sub.SnsTopicARN = *in.SnsTopicARN
 	}
@@ -298,7 +262,7 @@ func (m *Mock) validateTopic(ctx context.Context, arn string) error {
 
 // validateSubscription checks severity, categories and sources. The caller
 // holds m.mu.
-func (m *Mock) validateSubscription(sub *EventSubscription) error {
+func (m *Mock) validateSubscription(sub *rdbdriver.RedshiftEventSubscription) error {
 	if _, ok := eventSeverities[sub.Severity]; !ok {
 		return cerrors.Newf(cerrors.NotFound, "event severity %q not found", sub.Severity)
 	}
@@ -349,7 +313,7 @@ func (m *Mock) sourceExists(sourceType, id string) bool {
 }
 
 //nolint:gocritic // takes a value on purpose: it returns an independent copy.
-func cloneSubscription(s EventSubscription) EventSubscription {
+func cloneSubscription(s rdbdriver.RedshiftEventSubscription) rdbdriver.RedshiftEventSubscription {
 	s.SourceIDs = cloneStrings(s.SourceIDs)
 	s.EventCategories = cloneStrings(s.EventCategories)
 

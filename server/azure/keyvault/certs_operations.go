@@ -3,7 +3,6 @@ package keyvault
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -24,23 +23,6 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeCertErr maps a canonical cloudemu error to a Key Vault certificate error
-// response.
-func writeCertErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "CertificateNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err) && strings.Contains(err.Error(), "deleted but recoverable"):
-		writeErrInner(w, http.StatusConflict, "Conflict", cerrors.Message(err), "ObjectIsDeletedButRecoverable")
-	case cerrors.IsAlreadyExists(err):
-		writeErr(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "BadParameter", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
-	}
-}
-
 func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request, name string) {
 	var req createCertRequest
 	if !wire.DecodeJSON(w, r, &req) {
@@ -58,7 +40,7 @@ func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request,
 	if len(req.Policy) > 0 {
 		var policy certPolicyParse
 		if err := json.Unmarshal(req.Policy, &policy); err != nil {
-			writeErr(w, http.StatusBadRequest, "BadParameter", "invalid certificate policy")
+			writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid certificate policy"))
 			return
 		}
 
@@ -130,7 +112,7 @@ func (h *CertsHandler) getCertificatePolicy(w http.ResponseWriter, r *http.Reque
 }
 
 // getCertificateOperation reports the create operation for name as completed,
-// since self-signed issuance is synchronous.
+// since issuance is synchronous. The issuer is the policy's issuer.
 func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
 	cert, err := h.kv.GetCertificate(r.Context(), vaultFromRequest(r), name, "")
 	if err != nil {
@@ -138,13 +120,58 @@ func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, certOperationJSON{
-		ID:            certID(r, name, pendingSeg),
-		Issuer:        defaultIssuer,
-		Status:        "completed",
-		StatusDetails: "self-signed certificate issued",
-		Target:        certID(r, cert.Name, cert.Version),
-	})
+	writeJSON(w, certOperation(r, cert))
+}
+
+// updateCertificateOperation handles PATCH /certificates/{name}/pending
+// (UpdateCertificateOperation). Issuance has already completed, so the
+// operation stays completed and only records the cancellation request.
+func (h *CertsHandler) updateCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
+	var req struct {
+		CancellationRequested *bool `json:"cancellation_requested"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.CancellationRequested == nil {
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "cancellation_requested is required"))
+		return
+	}
+
+	cert, err := h.kv.CancelCertificateOperation(r.Context(), vaultFromRequest(r), name, *req.CancellationRequested)
+	if err != nil {
+		writeCertErr(w, err)
+		return
+	}
+
+	writeJSON(w, certOperation(r, cert))
+}
+
+// certOperation is the completed create operation of cert.
+func certOperation(r *http.Request, cert *secretsdriver.KVCertificate) certOperationJSON {
+	return certOperationJSON{
+		ID:                    certID(r, cert.Name, pendingSeg),
+		Issuer:                policyIssuer(cert.PolicyRaw),
+		CancellationRequested: cert.CancellationRequested,
+		Status:                "completed",
+		StatusDetails:         "certificate issued",
+		Target:                certID(r, cert.Name, cert.Version),
+	}
+}
+
+// policyIssuer returns the policy's issuer parameters, Self when it names none.
+func policyIssuer(policy []byte) json.RawMessage {
+	var p struct {
+		Issuer json.RawMessage `json:"issuer"`
+	}
+
+	if json.Unmarshal(policy, &p) == nil && len(p.Issuer) > 0 && string(p.Issuer) != "null" {
+		return p.Issuer
+	}
+
+	return defaultIssuer
 }
 
 func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) {

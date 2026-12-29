@@ -13,39 +13,59 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 const basePath = "/tenants"
 
 // Handler serves the global tenants list.
 type Handler struct {
-	tenantID string
+	tenants driver.Subscriptions
 }
 
-// New returns a tenants handler that reports the single directory the emulator
-// serves, identified by tenantID.
-func New(tenantID string) *Handler {
-	return &Handler{tenantID: tenantID}
+// New returns a handler that lists the tenants of the subscriptions in subs.
+func New(subs driver.Subscriptions) *Handler {
+	return &Handler{tenants: subs}
 }
 
-// Matches claims a GET of the /tenants collection. The path carries no deeper
+// claims accepts a GET of the /tenants collection. The path carries no deeper
 // segments in the real API, so only the bare collection is claimed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodGet && strings.TrimSuffix(r.URL.Path, "/") == basePath
 }
 
-func (h *Handler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
-		"value": []map[string]any{{
-			"id":             basePath + "/" + h.tenantID,
-			"tenantId":       h.tenantID,
-			"tenantCategory": "Home",
-			"displayName":    "CloudEmu Directory",
-			"countryCode":    "US",
-			"defaultDomain":  "cloudemu.onmicrosoft.com",
-			"domains":        []string{"cloudemu.onmicrosoft.com"},
-			"tenantType":     "AAD",
-		}},
-	})
+// Routes declares the tenants collection.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.ARM, []server.Route{{
+		Service: "Microsoft.Resources", Match: server.Match{Template: basePath, Methods: []string{http.MethodGet}}, Owns: h.claims,
+		APIVersion: server.APIVersionDated,
+	}})
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	tenants, err := h.tenants.ListTenants(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	value := make([]map[string]any, 0, len(tenants))
+
+	for i := range tenants {
+		t := &tenants[i]
+		value = append(value, map[string]any{
+			"id":             basePath + "/" + t.ID,
+			"tenantId":       t.ID,
+			"tenantCategory": t.Category,
+			"displayName":    t.DisplayName,
+			"countryCode":    t.CountryCode,
+			"defaultDomain":  t.DefaultDomain,
+			"domains":        t.Domains,
+			"tenantType":     t.Type,
+		})
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
 }

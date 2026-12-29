@@ -19,7 +19,7 @@ func TestAuditLogging(t *testing.T) {
 	_, err := m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c1"})
 	requireNoError(t, err)
 
-	got, err := m.EnableLogging(ctx, "c1", &LoggingStatus{BucketName: "logs", S3KeyPrefix: "audit/"})
+	got, err := m.EnableLogging(ctx, "c1", &rdbdriver.RedshiftLoggingStatus{BucketName: "logs", S3KeyPrefix: "audit/"})
 	requireNoError(t, err)
 	assertEqual(t, true, got.Enabled)
 	assertEqual(t, "s3", got.DestinationType)
@@ -34,7 +34,7 @@ func TestAuditLogging(t *testing.T) {
 
 	// CloudWatch replaces the S3 configuration.
 	exports := []string{"userlog"}
-	_, err = m.EnableLogging(ctx, "c2", &LoggingStatus{DestinationType: "cloudwatch", LogExports: exports})
+	_, err = m.EnableLogging(ctx, "c2", &rdbdriver.RedshiftLoggingStatus{DestinationType: "cloudwatch", LogExports: exports})
 	requireNoError(t, err)
 
 	exports[0] = "changed"
@@ -49,7 +49,7 @@ func TestAuditLogging(t *testing.T) {
 	assertEqual(t, false, got.Enabled)
 
 	// A new cluster with a deleted cluster's name starts without logging.
-	_, err = m.EnableLogging(ctx, "c2", &LoggingStatus{BucketName: "logs"})
+	_, err = m.EnableLogging(ctx, "c2", &rdbdriver.RedshiftLoggingStatus{BucketName: "logs"})
 	requireNoError(t, err)
 	requireNoError(t, m.DeleteCluster(ctx, "c2"))
 	_, err = m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c2"})
@@ -68,14 +68,14 @@ func TestAuditLoggingErrors(t *testing.T) {
 	_, err := m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c1"})
 	requireNoError(t, err)
 
-	_, err = m.EnableLogging(ctx, "c1", &LoggingStatus{BucketName: "missing"})
+	_, err = m.EnableLogging(ctx, "c1", &rdbdriver.RedshiftLoggingStatus{BucketName: "missing"})
 	requireFault(t, err, "BucketNotFoundFault")
-	_, err = m.EnableLogging(ctx, "c1", &LoggingStatus{BucketName: "Bad_Name"})
+	_, err = m.EnableLogging(ctx, "c1", &rdbdriver.RedshiftLoggingStatus{BucketName: "Bad_Name"})
 	requireFault(t, err, "InvalidS3BucketNameFault")
-	_, err = m.EnableLogging(ctx, "c1", &LoggingStatus{BucketName: "logs", S3KeyPrefix: "a\"b"})
+	_, err = m.EnableLogging(ctx, "c1", &rdbdriver.RedshiftLoggingStatus{BucketName: "logs", S3KeyPrefix: "a\"b"})
 	requireFault(t, err, "InvalidS3KeyPrefixFault")
 
-	for _, in := range []LoggingStatus{
+	for _, in := range []rdbdriver.RedshiftLoggingStatus{
 		{DestinationType: "tape"}, {DestinationType: "cloudwatch"},
 		{DestinationType: "cloudwatch", LogExports: []string{"nope"}},
 	} {
@@ -83,12 +83,12 @@ func TestAuditLoggingErrors(t *testing.T) {
 		assertError(t, err, true)
 	}
 
-	_, err = m.EnableLogging(ctx, "nope", &LoggingStatus{BucketName: "logs"})
+	_, err = m.EnableLogging(ctx, "nope", &rdbdriver.RedshiftLoggingStatus{BucketName: "logs"})
 	assertError(t, err, true)
 
 	// A paused cluster cannot be changed.
 	_, err = m.PauseCluster(ctx, "c1")
 	requireNoError(t, err)
-	_, err = m.EnableLogging(ctx, "c1", &LoggingStatus{BucketName: "logs"})
+	_, err = m.EnableLogging(ctx, "c1", &rdbdriver.RedshiftLoggingStatus{BucketName: "logs"})
 	assertError(t, err, true)
 }

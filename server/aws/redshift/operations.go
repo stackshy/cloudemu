@@ -1,31 +1,20 @@
 package redshift
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
-	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-)
-
-// GetClusterCredentials defaults. DurationSeconds is clamped to [900, 3600]
-// with a 900-second default, matching the real Redshift API.
-const (
-	defaultCredentialDurationSecs = 900
-	minCredentialDurationSecs     = 900
-	maxCredentialDurationSecs     = 3600
-	iamDBUserPrefix               = "IAM:"
-	synthesizedDBPassword         = "cloudemu-temporary-credential" //nolint:gosec // not a real secret; auth is not enforced
 )
 
 // clusterConfigFromForm pulls the relevant Cluster fields out of a form. Used
 // by CreateCluster.
 // defaultAutomatedSnapshotRetention is the AutomatedSnapshotRetentionPeriod
-// Redshift assigns when CreateCluster omits it. It matches the provider and the
-// Terraform aws_redshift_cluster schema default so an unset value never drifts.
+// Redshift assigns when CreateCluster omits it. It matches the Terraform
+// aws_redshift_cluster schema default so an unset value never drifts.
 const defaultAutomatedSnapshotRetention = 1
 
 func clusterConfigFromForm(form url.Values) rdbdriver.ClusterConfig {
@@ -191,9 +180,9 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.db.(clusterIAMRoleModifier)
+	mod, ok := h.db.(rdbdriver.RedshiftIAMRoles)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterIamRoles is not supported"))
 		return
 	}
 
@@ -230,21 +219,20 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
 	last := clusters[0]
 	last.State = rdbdriver.StateDeleting
 
-	if formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
-		err = h.db.DeleteCluster(r.Context(), id)
-	} else {
-		err = h.deleteWithFinalSnapshot(r.Context(), id, r.Form)
+	del, ok := h.db.(rdbdriver.FinalSnapshotClusters)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "final snapshots are not supported"))
+		return
 	}
 
-	if err != nil {
+	final := rdbdriver.FinalSnapshot{
+		Skip: formBool(r.Form.Get("SkipFinalClusterSnapshot")), ID: r.Form.Get("FinalClusterSnapshotIdentifier"),
+		RetentionPeriod: optionalFormInt(r.Form, "FinalClusterSnapshotRetentionPeriod"),
+	}
+	if err := del.DeleteClusterWithSnapshot(r.Context(), id, final); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -256,39 +244,6 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// deleteWithFinalSnapshot takes a final manual snapshot before removing the
-// cluster. Real Redshift does so unless SkipFinalClusterSnapshot is set, and
-// needs a FinalClusterSnapshotIdentifier to name it. The snapshot is visible in
-// DescribeClusterSnapshots afterwards.
-func (h *Handler) deleteWithFinalSnapshot(ctx context.Context, id string, form url.Values) error {
-	finalID := form.Get("FinalClusterSnapshotIdentifier")
-	if finalID == "" {
-		return rdbdriver.NewParameterCombinationError(
-			"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
-	}
-
-	retention := optionalFormInt(form, "FinalClusterSnapshotRetentionPeriod")
-
-	if d, ok := h.db.(finalSnapshotDeleter); ok {
-		return d.DeleteClusterWithFinalSnapshot(ctx, id, finalID, retention)
-	}
-
-	if _, err := h.db.CreateClusterSnapshot(ctx, rdbdriver.ClusterSnapshotConfig{
-		ID: finalID, ClusterID: id, ManualSnapshotRetentionPeriod: retention,
-	}); err != nil {
-		return err
-	}
-
-	// DeleteCluster can still fail (engine deprovision, race). Take the final
-	// snapshot back so a rejected delete leaves none behind.
-	err := h.db.DeleteCluster(ctx, id)
-	if err != nil {
-		_ = h.db.DeleteClusterSnapshot(ctx, finalID)
-	}
-
-	return err
-}
-
 func (h *Handler) rebootCluster(w http.ResponseWriter, r *http.Request) {
 	id := r.Form.Get("ClusterIdentifier")
 
@@ -298,8 +253,8 @@ func (h *Handler) rebootCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -374,16 +329,19 @@ func (h *Handler) deleteClusterSnapshot(w http.ResponseWriter, r *http.Request) 
 	id := r.Form.Get("SnapshotIdentifier")
 
 	snaps, err := h.db.DescribeClusterSnapshots(r.Context(), []string{id}, "")
-	if err != nil || len(snaps) == 0 {
-		writeErr(w, errClusterSnapshotNotFound(id))
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	last := snaps[0]
 
 	if err := h.db.DeleteClusterSnapshot(r.Context(), id); err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	last := rdbdriver.ClusterSnapshot{ID: id}
+	if len(snaps) > 0 {
+		last = snaps[0]
 	}
 
 	awsquery.WriteXMLResponse(w, deleteClusterSnapshotResponse{
@@ -397,19 +355,13 @@ func (h *Handler) deleteClusterSnapshot(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
-	// The snapshot is named by its identifier or its ARN, but not both.
-	snapshotID, snapshotARN := form.Get("SnapshotIdentifier"), form.Get("SnapshotArn")
-	if (snapshotID == "") == (snapshotARN == "") {
-		writeErr(w, rdbdriver.NewParameterCombinationError("specify either SnapshotIdentifier or SnapshotArn"))
-		return
-	}
-
 	input := rdbdriver.RestoreClusterInput{
 		NewClusterID: form.Get("ClusterIdentifier"),
-		SnapshotID:   snapshotID + snapshotARN,
+		SnapshotID:   form.Get("SnapshotIdentifier"),
 		KmsKeyID:     form.Get("KmsKeyId"),
 		Tags:         parseRedshiftTags(form),
 		Redshift: &rdbdriver.RedshiftRestoreOptions{
+			SnapshotARN:                      form.Get("SnapshotArn"),
 			NodeType:                         form.Get("NodeType"),
 			NumberOfNodes:                    formInt(form.Get("NumberOfNodes")),
 			Port:                             formInt(form.Get("Port")),
@@ -444,49 +396,11 @@ func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
-	form := r.Form
-
-	id := form.Get("ClusterIdentifier")
-
-	// The cluster must exist; ClusterNotFound (404) otherwise.
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
-	duration := formInt(form.Get("DurationSeconds"))
-	if duration == 0 {
-		duration = defaultCredentialDurationSecs
-	}
-
-	if duration < minCredentialDurationSecs {
-		duration = minCredentialDurationSecs
-	}
-
-	if duration > maxCredentialDurationSecs {
-		duration = maxCredentialDurationSecs
-	}
-
-	expiration := time.Now().UTC().Add(time.Duration(duration) * time.Second)
-
-	awsquery.WriteXMLResponse(w, getClusterCredentialsResponse{
-		Xmlns: Namespace,
-		Result: clusterCredentialsResult{
-			DBUser:     iamDBUserPrefix + form.Get("DbUser"),
-			DBPassword: synthesizedDBPassword,
-			Expiration: expiration.Format("2006-01-02T15:04:05.000Z"),
-		},
-		Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
-}
-
 //nolint:dupl // structurally similar to resumeCluster but a distinct action + response type.
 func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
-	pauser, ok := h.db.(clusterPauser)
+	pauser, ok := h.db.(rdbdriver.RedshiftPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "PauseCluster is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "PauseCluster is not supported"))
 		return
 	}
 
@@ -507,9 +421,9 @@ func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // structurally similar to pauseCluster but a distinct action + response type.
 func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
-	pauser, ok := h.db.(clusterPauser)
+	pauser, ok := h.db.(rdbdriver.RedshiftPauser)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ResumeCluster is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ResumeCluster is not supported"))
 		return
 	}
 
@@ -529,9 +443,9 @@ func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) modifyClusterSnapshot(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.db.(snapshotModifier)
+	mod, ok := h.db.(rdbdriver.RedshiftSnapshotModifier)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterSnapshot is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterSnapshot is not supported"))
 		return
 	}
 

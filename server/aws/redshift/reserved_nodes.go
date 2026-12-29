@@ -5,8 +5,8 @@ import (
 	"encoding/xml"
 	"net/http"
 
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const (
@@ -14,13 +14,6 @@ const (
 	reservedTypeRegular = "Regular"
 	chargeHourly        = "Hourly"
 )
-
-// reservedNodeManager is the AWS-only reserved node surface.
-type reservedNodeManager interface {
-	DescribeReservedNodeOfferings(ctx context.Context, id string) ([]redshiftprovider.ReservedNodeOffering, error)
-	DescribeReservedNodes(ctx context.Context, id string) ([]redshiftprovider.ReservedNode, error)
-	PurchaseReservedNodeOffering(ctx context.Context, offeringID string, count int) (*redshiftprovider.ReservedNode, error)
-}
 
 type recurringChargeXML struct {
 	Amount    float64 `xml:"RecurringChargeAmount"`
@@ -71,7 +64,7 @@ type purchaseReservedNodeResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func toReservedOfferingXML(o *redshiftprovider.ReservedNodeOffering) reservedOfferingXML {
+func toReservedOfferingXML(o *rdbdriver.RedshiftReservedNodeOffering) reservedOfferingXML {
 	out := reservedOfferingXML{
 		ReservedNodeOfferingID:   o.ID,
 		ReservedNodeOfferingType: reservedTypeRegular,
@@ -89,7 +82,7 @@ func toReservedOfferingXML(o *redshiftprovider.ReservedNodeOffering) reservedOff
 	return out
 }
 
-func toReservedNodeXML(n *redshiftprovider.ReservedNode) reservedNodeXML {
+func toReservedNodeXML(n *rdbdriver.RedshiftReservedNode) reservedNodeXML {
 	return reservedNodeXML{
 		ReservedNodeID:      n.ID,
 		NodeCount:           n.NodeCount,
@@ -103,9 +96,9 @@ func toReservedNodeXML(n *redshiftprovider.ReservedNode) reservedNodeXML {
 // and renders one page. It writes any error itself and then returns false.
 func listReserved[T, X any](
 	h *Handler, w http.ResponseWriter, r *http.Request, idParam string,
-	fetch func(reservedNodeManager, context.Context, string) ([]T, error), key func(T) string, render func(*T) X,
+	fetch func(rdbdriver.RedshiftReservedNodes, context.Context, string) ([]T, error), key func(T) string, render func(*T) X,
 ) (out []X, marker string, ok bool) {
-	mgr, ok := h.db.(reservedNodeManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftReservedNodes)
 	if !ok {
 		writeUnsupported(w, r)
 		return nil, "", false
@@ -121,8 +114,8 @@ func listReserved[T, X any](
 }
 
 func (h *Handler) describeReservedNodeOfferings(w http.ResponseWriter, r *http.Request) {
-	out, marker, ok := listReserved(h, w, r, "ReservedNodeOfferingId", reservedNodeManager.DescribeReservedNodeOfferings,
-		func(o redshiftprovider.ReservedNodeOffering) string { return o.ID }, toReservedOfferingXML)
+	out, marker, ok := listReserved(h, w, r, "ReservedNodeOfferingId", rdbdriver.RedshiftReservedNodes.DescribeReservedNodeOfferings,
+		func(o rdbdriver.RedshiftReservedNodeOffering) string { return o.ID }, toReservedOfferingXML)
 	if !ok {
 		return
 	}
@@ -133,8 +126,8 @@ func (h *Handler) describeReservedNodeOfferings(w http.ResponseWriter, r *http.R
 }
 
 func (h *Handler) describeReservedNodes(w http.ResponseWriter, r *http.Request) {
-	out, marker, ok := listReserved(h, w, r, "ReservedNodeId", reservedNodeManager.DescribeReservedNodes,
-		func(n redshiftprovider.ReservedNode) string { return n.ID }, toReservedNodeXML)
+	out, marker, ok := listReserved(h, w, r, "ReservedNodeId", rdbdriver.RedshiftReservedNodes.DescribeReservedNodes,
+		func(n rdbdriver.RedshiftReservedNode) string { return n.ID }, toReservedNodeXML)
 	if !ok {
 		return
 	}
@@ -145,19 +138,14 @@ func (h *Handler) describeReservedNodes(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) purchaseReservedNodeOffering(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.db.(reservedNodeManager)
+	mgr, ok := h.db.(rdbdriver.RedshiftReservedNodes)
 	if !ok {
 		writeUnsupported(w, r)
 		return
 	}
 
-	// NodeCount defaults to one node.
-	count := 1
-	if n := optionalFormInt(r.Form, "NodeCount"); n != nil {
-		count = *n
-	}
-
-	node, err := mgr.PurchaseReservedNodeOffering(r.Context(), r.Form.Get("ReservedNodeOfferingId"), count)
+	node, err := mgr.PurchaseReservedNodeOffering(r.Context(), r.Form.Get("ReservedNodeOfferingId"),
+		optionalFormInt(r.Form, "NodeCount"))
 	if err != nil {
 		writeErr(w, err)
 		return

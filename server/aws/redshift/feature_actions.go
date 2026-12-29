@@ -6,7 +6,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
 // timeLayout is how response timestamps are written.
@@ -52,7 +51,7 @@ func knownAction(action string) bool {
 func (h *Handler) serveFeature(w http.ResponseWriter, r *http.Request, action string) {
 	serve, ok := featureActions[action]
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "unknown Redshift action: "+action)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Redshift action: "+action))
 		return
 	}
 
@@ -61,7 +60,7 @@ func (h *Handler) serveFeature(w http.ResponseWriter, r *http.Request, action st
 
 // writeUnsupported answers an operation the backing driver does not implement.
 func writeUnsupported(w http.ResponseWriter, r *http.Request) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", r.Form.Get("Action")+" is not supported")
+	writeErr(w, cerrors.New(cerrors.Unimplemented, r.Form.Get("Action")+" is not supported"))
 }
 
 func optionalFormString(form url.Values, key string) *string {
@@ -74,30 +73,40 @@ func optionalFormString(form url.Values, key string) *string {
 	return &v
 }
 
-// optionalFormTime returns the time value of key, or nil when the form omits it.
-func optionalFormTime(form url.Values, key string) (*time.Time, error) {
+// parseOptionalTime returns the time value of key, or nil when the form omits it.
+func parseOptionalTime(form url.Values, key string) (*time.Time, error) {
 	v := form.Get(key)
 	if v == "" {
 		return nil, nil //nolint:nilnil // nil means the parameter was not sent.
 	}
 
+	t, err := parseISOTime(v)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid %s %q: use an ISO 8601 time", key, v)
+	}
+
+	return &t, nil
+}
+
+// parseISOTime reads an ISO 8601 time in one of the forms clients send.
+func parseISOTime(v string) (t time.Time, err error) {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02T15:04Z", time.DateOnly} {
-		if t, err := time.Parse(layout, v); err == nil {
-			return &t, nil
+		if t, err = time.Parse(layout, v); err == nil {
+			return t, nil
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid %s %q: use an ISO 8601 time", key, v)
+	return t, err
 }
 
-// formTimeRange reads StartTime and EndTime. One that was not sent is zero.
-func formTimeRange(form url.Values) (start, end time.Time, err error) {
-	from, err := optionalFormTime(form, "StartTime")
+// parseTimeRange reads StartTime and EndTime. One that was not sent is zero.
+func parseTimeRange(form url.Values) (start, end time.Time, err error) {
+	from, err := parseOptionalTime(form, "StartTime")
 	if err != nil {
 		return start, end, err
 	}
 
-	to, err := optionalFormTime(form, "EndTime")
+	to, err := parseOptionalTime(form, "EndTime")
 	if err != nil {
 		return start, end, err
 	}

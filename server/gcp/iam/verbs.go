@@ -1,17 +1,18 @@
 package iam
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -22,9 +23,6 @@ const (
 	generateTokenVerb = "generateAccessToken"
 
 	stageDisabled = "DISABLED"
-
-	// maxTokenLifetime is the longest lifetime generateAccessToken grants.
-	maxTokenLifetime = time.Hour
 
 	// keyDisableReasonUserInitiated mirrors the real GCP enum value stamped on
 	// a key disabled via the disable() method (as opposed to automatic
@@ -107,7 +105,12 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	held := h.heldPermissions(r, resource)
+	held, err := h.heldPermissions(r, resource)
+	if err != nil {
+		writeCErr(w, err)
+
+		return
+	}
 
 	out := struct {
 		Permissions []string `json:"permissions,omitempty"`
@@ -129,10 +132,18 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, r
 // heldPermissions returns the set of permissions granted on the resource. A nil
 // map means "grant everything requested" (no binding has been set, so the
 // resource owner implicitly holds all permissions).
-func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]bool {
-	pol := h.policies.Get(resource)
-	if len(pol.Bindings) == 0 {
-		return nil
+func (h *Handler) heldPermissions(r *http.Request, resource string) (map[string]bool, error) {
+	var (
+		pol resourceiamdriver.Policy
+		err error
+	)
+
+	if h.policies != nil {
+		pol, err = h.policies.GetIamPolicy(r.Context(), resource)
+	}
+
+	if err != nil || len(pol.Bindings) == 0 {
+		return nil, err
 	}
 
 	held := make(map[string]bool)
@@ -143,21 +154,21 @@ func (h *Handler) heldPermissions(r *http.Request, resource string) map[string]b
 		}
 	}
 
-	return held
+	return held, nil
 }
 
 // rolePermissions returns what a bound role grants. A deleted or DISABLED
 // custom role grants nothing.
 func (h *Handler) rolePermissions(r *http.Request, roleName string) []string {
 	// Predefined roles are "roles/{id}" and resolve through the catalog.
-	if strings.HasPrefix(roleName, rolecatalog.Prefix) {
-		return rolecatalog.Held(roleName)
+	if strings.HasPrefix(roleName, gcproles.Prefix) {
+		return gcproles.Held(roleName)
 	}
 
 	// A custom role resolves in the project or organization its name carries.
 	ctx := r.Context()
-	if scope := roleScopeOf(roleName); scope != "" {
-		ctx = projectctx.WithProject(ctx, scope)
+	if parent := roleScopeOf(roleName); parent != "" {
+		ctx = scope.WithProject(ctx, parent)
 	}
 
 	dr, err := h.iam.GetRole(ctx, roleName[strings.LastIndex(roleName, "/")+1:])
@@ -197,48 +208,6 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, map[string]any{"restoredAccount": toServiceAccountJSON(project, user.Name, &sa)})
 }
 
-func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
-	// The iam.googleapis.com signBlob uses bytesToSign/signature (base64).
-	var body struct {
-		BytesToSign string `json:"bytesToSign"`
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// Deterministic non-cryptographic "signature": a hash of the SA + payload.
-	// Real clients only need a stable, base64 blob back.
-	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signature": base64.StdEncoding.EncodeToString(sig[:]),
-	})
-}
-
-func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
-	var body struct {
-		Payload string `json:"payload"` // JSON claims string
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// A JWT-shaped (header.payload.signature) string; not cryptographically
-	// valid, but structurally what clients expect to parse.
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims := base64.RawURLEncoding.EncodeToString([]byte(body.Payload))
-	sig := sha256.Sum256([]byte(email + body.Payload))
-	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signedJwt": header + "." + claims + "." + sigStr,
-	})
-}
-
 // generateAccessToken mints a real emulator access token for the service
 // account, like iamcredentials.googleapis.com: scope is required, lifetime
 // defaults to and may not exceed 3600s, a missing account is a 403 and a
@@ -253,28 +222,20 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	lifetime, ok := parseTokenLifetime(body.Lifetime)
+	rules, ok := h.credentialRules(w)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"Invalid lifetime: the maximum is 3600s, with the default 3600s.")
-
 		return
 	}
 
-	if len(body.Scope) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request contains an invalid argument.")
+	lifetime, err := rules.TokenLifetimeGCP(r.Context(), email, body.Lifetime, body.Scope)
+	if err != nil {
+		writeTokenErr(w, err)
 		return
 	}
 
-	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
-
-		return
-	}
-
-	if h.isDisabled(email) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Service account "+email+" is disabled.")
+	before, err := h.iam.GetUser(r.Context(), email)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -283,31 +244,34 @@ func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, em
 		return
 	}
 
-	token, expires, err := h.tokens.Issue(email, lifetime)
+	token, err := h.tokens.IssueAccessToken(r.Context(), email, lifetime)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not issue a token")
+		writeCErr(w, err)
 		return
 	}
 
+	// If the account was deleted, or deleted and created again, while the token
+	// was issued, the token belongs to the old account: revoke it, as the
+	// replacing create would have.
+	if after, lookupErr := h.iam.GetUser(r.Context(), email); lookupErr != nil || after.ID != before.ID {
+		h.tokens.RevokeAccountTokens(r.Context(), email)
+	}
+
 	writeJSON(w, map[string]string{
-		"accessToken": token,
-		"expireTime":  expires.UTC().Format(time.RFC3339),
+		"accessToken": token.Token,
+		"expireTime":  token.Expires.Format(time.RFC3339),
 	})
 }
 
-// parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting
-// to and capped at an hour. ok is false for an unparsable or too-long value.
-func parseTokenLifetime(raw string) (time.Duration, bool) {
-	if raw == "" {
-		return maxTokenLifetime, true
+// writeTokenErr writes an error of generateAccessToken. A denied permission has
+// the error list of the newer APIs.
+func writeTokenErr(w http.ResponseWriter, err error) {
+	if cerrors.IsPermissionDenied(err) {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	d, err := time.ParseDuration(raw)
-	if err != nil || d <= 0 || d > maxTokenLifetime {
-		return 0, false
-	}
-
-	return d, true
+	writeCErr(w, err)
 }
 
 func (h *Handler) setDisabled(w http.ResponseWriter, r *http.Request, email string, disabled bool) {
@@ -350,6 +314,16 @@ func (h *Handler) routeKeyVerb(w http.ResponseWriter, r *http.Request, rt *route
 func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, keyID string, disabled bool) {
 	s, ok := h.store(w)
 	if !ok {
+		return
+	}
+
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	if err := rules.CheckKeyChangeGCP(r.Context(), email, keyID); err != nil {
+		writeCErr(w, err)
 		return
 	}
 

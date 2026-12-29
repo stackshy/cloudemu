@@ -43,6 +43,7 @@ func powerStateFromInstanceView(t *testing.T, ts *httptest.Server, name string) 
 // complete (no 202 hang) and leave the VM running.
 func TestSDKRedeployReimage(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -92,6 +93,7 @@ func TestSDKRedeployReimage(t *testing.T) {
 // VM ends powered on.
 func TestSDKRedeployReimageFromDeallocated(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -124,6 +126,7 @@ func TestSDKRedeployReimageFromDeallocated(t *testing.T) {
 // surface a 404 rather than a poller hang or a 501.
 func TestSDKRedeployReimageMissingVM(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

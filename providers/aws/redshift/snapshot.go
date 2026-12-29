@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -29,37 +29,39 @@ type redshiftSnapshot struct {
 	ParameterGroups  json.RawMessage `json:"parameterGroups,omitempty"`
 	SubnetGroups     json.RawMessage `json:"subnetGroups,omitempty"`
 	EventSubs        json.RawMessage `json:"eventSubscriptions,omitempty"`
+	EngineDatabases  json.RawMessage `json:"engineDatabases,omitempty"`
 
-	Logging          json.RawMessage `json:"logging,omitempty"`
-	SecurityGroups   json.RawMessage `json:"clusterSecurityGroups,omitempty"`
-	ReservedNodes    json.RawMessage `json:"reservedNodes,omitempty"`
-	ScheduledActions json.RawMessage `json:"scheduledActions,omitempty"`
-	Events           []Event         `json:"events,omitempty"`
+	Logging          json.RawMessage           `json:"logging,omitempty"`
+	SecurityGroups   json.RawMessage           `json:"clusterSecurityGroups,omitempty"`
+	ReservedNodes    json.RawMessage           `json:"reservedNodes,omitempty"`
+	ScheduledActions json.RawMessage           `json:"scheduledActions,omitempty"`
+	Events           []rdbdriver.RedshiftEvent `json:"events,omitempty"`
+	// PendingEvents are the notifications still waiting for their time.
+	PendingEvents []pendingDelivery `json:"pendingEvents,omitempty"`
 
 	TagsByARN map[string]map[string]string `json:"tagsByArn,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Redshift is
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Redshift is
 // control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap redshiftSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
+	// The maps are captured by reference, so mu is held until they are encoded.
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	snap.TagsByARN = m.tagsByARN
+
 	m.events.mu.Lock()
 	snap.Events = slices.Clone(m.events.log)
+	snap.PendingEvents = slices.Clone(m.events.pending)
 	m.events.mu.Unlock()
 
-	m.mu.RLock()
-
-	snap.TagsByARN = make(map[string]map[string]string, len(m.tagsByARN))
-	for arn, tags := range m.tagsByARN {
-		snap.TagsByARN[arn] = copyTags(tags)
-	}
-	m.mu.RUnlock()
-
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
@@ -76,6 +78,7 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 		{&snap.SecurityGroups, m.securityGroups.Snapshot},
 		{&snap.ReservedNodes, m.reservedNodes.Snapshot},
 		{&snap.ScheduledActions, m.scheduledActions.Snapshot},
+		{&snap.EngineDatabases, m.engineDatabases.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -93,9 +96,9 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every cluster
 // id, snapshot id, and group name (and the id/name cross-references records hold)
 // is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap redshiftSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("redshift: parse snapshot: %w", err)
 	}
 
@@ -110,82 +113,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.tagsByARN = make(map[string]map[string]string)
 	}
 
-	m.moveRowTagsLocked()
-	m.upgradeRowsLocked()
 	m.mu.Unlock()
 
 	m.events.mu.Lock()
 	m.events.log = snap.Events
-	m.events.pending = nil
+	m.events.pending = snap.PendingEvents
 	m.events.mu.Unlock()
 
 	return nil
-}
-
-// upgradeRowsLocked brings rows from older snapshots up to date: cluster
-// snapshot ARNs that did not name the cluster, with their tags, and clusters
-// stored as stopped, a state Redshift does not have. The caller holds m.mu.
-func (m *Mock) upgradeRowsLocked() {
-	snaps := m.clusterSnapshots.All()
-	for id := range snaps {
-		s := snaps[id]
-		if !strings.HasSuffix(s.ARN, ":snapshot:"+s.ID) {
-			continue
-		}
-
-		oldARN := s.ARN
-		s.ARN = strings.TrimSuffix(oldARN, s.ID) + s.ClusterID + "/" + s.ID
-		m.clusterSnapshots.Set(id, s)
-
-		if tags, ok := m.tagsByARN[oldARN]; ok {
-			delete(m.tagsByARN, oldARN)
-			m.tagsByARN[s.ARN] = tags
-		}
-	}
-
-	clusters := m.clusters.All()
-	for id := range clusters {
-		c := clusters[id]
-		if c.State == rdbdriver.StateStopped {
-			c.State = clusterStatePaused
-			m.clusters.Set(id, c)
-		}
-	}
-}
-
-// moveRowTagsLocked moves tags that older snapshots kept on cluster and
-// snapshot rows into the ARN-keyed store. Store entries win. The caller holds
-// m.mu.
-func (m *Mock) moveRowTagsLocked() {
-	clusters := m.clusters.All()
-	for id := range clusters {
-		c := clusters[id]
-		if len(c.Tags) == 0 {
-			continue
-		}
-
-		if _, ok := m.tagsByARN[c.ARN]; !ok {
-			m.setTagsLocked(c.ARN, c.Tags)
-		}
-
-		c.Tags = nil
-		m.clusters.Set(id, c)
-	}
-
-	snaps := m.clusterSnapshots.All()
-	for id := range snaps {
-		s := snaps[id]
-		if len(s.Tags) == 0 {
-			continue
-		}
-
-		if _, ok := m.tagsByARN[s.ARN]; !ok {
-			m.setTagsLocked(s.ARN, s.Tags)
-		}
-
-		s.Tags = nil
-		m.clusterSnapshots.Set(id, s)
-	}
 }
 
 func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
@@ -202,10 +137,10 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 		{snap.SecurityGroups, m.securityGroups.LoadSnapshot},
 		{snap.ReservedNodes, m.reservedNodes.LoadSnapshot},
 		{snap.ScheduledActions, m.scheduledActions.LoadSnapshot},
+		{snap.EngineDatabases, m.engineDatabases.LoadSnapshot},
 	}
 
-	// Stores an older snapshot does not have start out empty, or for security
-	// groups with only the default group.
+	// LoadSnapshot adds to what a store holds, so start these from nothing.
 	m.logging.Clear()
 	m.reservedNodes.Clear()
 	m.scheduledActions.Clear()
@@ -223,4 +158,42 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 	}
 
 	return nil
+}
+
+// engineDatabase is what the real database of a cluster was made with and no
+// operation returns: its name in the engine and the master password.
+type engineDatabase struct {
+	Name     string `json:"name"`
+	Password string `json:"password,omitempty"`
+}
+
+// ReconcileEngines gives every cluster that had a real database an empty one. A
+// cluster made from a snapshot never had one.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("cluster", m.clusters.Keys(), func(id string) error {
+		release := m.engineOps.HoldKeys(ctx, id)
+		defer release()
+
+		cluster, ok := m.clusters.Get(id)
+		db, backed := m.engineDatabases.Get(id)
+
+		// Without an entry, the endpoint tells whether an engine backed it.
+		if !ok || (!backed && cluster.Endpoint == endpointFor(id)) {
+			return nil
+		}
+
+		if err := m.provisionEngine(ctx, &cluster, rdbdriver.ClusterConfig{
+			ID: id, DatabaseName: db.Name, MasterUsername: cluster.MasterUsername, MasterUserPassword: db.Password,
+		}); err != nil {
+			return err
+		}
+
+		m.finalizeCluster(id, cluster.Endpoint, cluster.Port)
+
+		return nil
+	})
 }

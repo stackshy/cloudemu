@@ -56,6 +56,8 @@ type Runtime interface {
 // Service is the union of the SageMaker control plane and the inference
 // runtime. The in-memory mock satisfies it, letting a single SDK-compat HTTP
 // handler serve both the sagemaker and sagemaker-runtime SDK clients.
+//
+//cloudemu:primary
 type Service interface {
 	SageMaker
 	Runtime

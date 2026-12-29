@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appflow"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
@@ -102,8 +103,8 @@ func TestDuplicateConflict(t *testing.T) {
 
 	_, err = m.CreateFlow(ctx, &driver.CreateFlowInput{FlowName: "dup", Extra: sourceExtra()})
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExConflict {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExConflict {
 		t.Fatalf("got %v, want ConflictException", err)
 	}
 }
@@ -113,8 +114,8 @@ func TestDescribeMissing(t *testing.T) {
 
 	_, err := m.DescribeFlow(context.Background(), "nope")
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("got %v, want ResourceNotFoundException", err)
 	}
 }
@@ -174,9 +175,9 @@ func TestConnectorProfileLifecycle(t *testing.T) {
 
 // asAPIError is a local errors.As shim so provider tests avoid importing
 // stdlib errors solely for one assertion helper.
-func asAPIError(err error, target **driver.APIError) bool {
+func asAPIError(err error, target **cerrors.Error) bool {
 	for err != nil {
-		if e, ok := err.(*driver.APIError); ok {
+		if e, ok := err.(*cerrors.Error); ok {
 			*target = e
 
 			return true

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 	rstypes "github.com/aws/aws-sdk-go-v2/service/redshift/types"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -37,10 +37,7 @@ func fullServer(t *testing.T) (*awsprovider.Provider, *config.FakeClock, aws.Con
 	ts := httptest.NewServer(awsserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
-	return cloud, fc, aws.Config{
-		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
-	}
+	return cloud, fc, sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
 }
 
 func mustCluster(t *testing.T, client *awsredshift.Client, id string) {
@@ -304,7 +301,7 @@ func TestSDKRedshiftScheduledActions(t *testing.T) {
 	fc.Advance(10 * time.Hour)
 
 	for _, tick := range cloud.Tickables() {
-		tick.Tick(fc.Now())
+		tick.Tick(ctx, fc.Now())
 	}
 
 	desc, err := client.DescribeClusters(ctx, &awsredshift.DescribeClustersInput{ClusterIdentifier: aws.String("c1")})

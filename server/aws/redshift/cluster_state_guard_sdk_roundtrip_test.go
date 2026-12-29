@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsredshift "github.com/aws/aws-sdk-go-v2/service/redshift"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -79,10 +79,7 @@ func TestSDKRedshiftAsyncCreateModifyResize(t *testing.T) {
 	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(fc), config.WithAsyncSettle())))
 	t.Cleanup(ts.Close)
 
-	client := awsredshift.NewFromConfig(aws.Config{
-		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
-	})
+	client := awsredshift.NewFromConfig(sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", ""))
 	ctx := context.Background()
 	id := aws.String("c1")
 

@@ -1,137 +1,55 @@
 package savingsplans
 
 import (
-	"strconv"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
-// createInput is the decoded, normalized CreateSavingsPlan request.
-type createInput struct {
-	savingsPlanOfferingID string
-	commitment            string
-	clientToken           string
-	purchaseTime          time.Time
-	upfrontPaymentAmount  string
-	tags                  map[string]string
-}
+// propertyName / propertyValue are the SavingsPlanOfferingProperty member names.
+const (
+	propertyName  = "name"
+	propertyValue = "value"
+)
 
-// wireFilter is a Savings Plans filter as it arrives on the wire
-// ({"name": "...", "values": [...]}). Both DescribeSavingsPlans and the
-// offering/rate describes share this element shape.
+// JSON member names shared by the offering, offering-rate and plan-rate shapes.
+const (
+	keyOperation       = "operation"
+	keyProductType     = "productType"
+	keyServiceCode     = "serviceCode"
+	keyUsageType       = "usageType"
+	keyOfferingID      = "offeringId"
+	keyPaymentOption   = "paymentOption"
+	keyPlanType        = "planType"
+	keyDurationSeconds = "durationSeconds"
+	keyCurrency        = "currency"
+	keyDescription     = "description"
+	keyProductTypes    = "productTypes"
+	keySavingsPlanID   = "savingsPlanId"
+	keySearchResults   = "searchResults"
+)
+
+// wireFilter is one {"name", "values"} filter element, which
+// DescribeSavingsPlans and DescribeSavingsPlansOfferings share.
 type wireFilter struct {
 	Name   string   `json:"name"`
 	Values []string `json:"values"`
 }
 
-// Filter names DescribeSavingsPlans understands (SavingsPlansFilterName). Others
-// are tolerated and ignored, matching the permissive real API.
-const (
-	filterRegion        = "region"
-	filterEC2Family     = "ec2-instance-family"
-	filterInstanceFam   = "instance-family"
-	filterCommitment    = "commitment"
-	filterUpfront       = "upfront"
-	filterTerm          = "term"
-	filterSavingsType   = "savings-plan-type"
-	filterPaymentOption = "payment-option"
-)
+func toFilters(in []wireFilter) []driver.Filter {
+	out := make([]driver.Filter, 0, len(in))
+	for _, f := range in {
+		out = append(out, driver.Filter(f))
+	}
 
-// planFilter is the parsed DescribeSavingsPlans predicate: explicit id/ARN/state
-// sets plus attribute filters. A plan matches when it satisfies every populated
-// dimension (AND across dimensions, OR within a dimension's value list).
-type planFilter struct {
-	ids    map[string]struct{}
-	arns   map[string]struct{}
-	states map[string]struct{}
-	attrs  []wireFilter
+	return out
 }
 
-func newPlanFilter(ids, arns, states []string, filters []wireFilter) planFilter {
-	return planFilter{
-		ids:    toSet(ids),
-		arns:   toSet(arns),
-		states: toSet(states),
-		attrs:  filters,
-	}
-}
-
-// matches reports whether plan p satisfies the filter. state is the plan's
-// clock-derived effective state (passed in rather than read from p.State) so the
-// states[] dimension filters on the live lifecycle, not the value frozen at
-// creation.
-func (f planFilter) matches(p *savingsPlan, state string) bool {
-	if len(f.ids) > 0 {
-		if _, ok := f.ids[p.ID]; !ok {
-			return false
-		}
-	}
-
-	if len(f.arns) > 0 {
-		if _, ok := f.arns[p.ARN]; !ok {
-			return false
-		}
-	}
-
-	if len(f.states) > 0 {
-		if _, ok := f.states[state]; !ok {
-			return false
-		}
-	}
-
-	for _, attr := range f.attrs {
-		if !attrMatches(p, attr) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// attrMatches reports whether plan p satisfies one attribute filter (its value
-// is among the filter's values). An unknown filter name is tolerated (matches).
-func attrMatches(p *savingsPlan, attr wireFilter) bool {
-	var got string
-
-	switch attr.Name {
-	case filterRegion:
-		got = p.Region
-	case filterEC2Family, filterInstanceFam:
-		got = p.EC2Family
-	case filterCommitment:
-		got = p.Commitment
-	case filterUpfront:
-		got = p.Upfront
-	case filterTerm:
-		got = strconv.FormatInt(p.TermSeconds, 10)
-	case filterSavingsType:
-		got = p.PlanType
-	case filterPaymentOption:
-		got = p.PaymentOption
-	default:
-		return true
-	}
-
-	return containsValue(attr.Values, got)
-}
-
-func containsValue(values []string, want string) bool {
-	for _, v := range values {
-		if v == want {
-			return true
-		}
-	}
-
-	return false
-}
-
-func toSet(items []string) map[string]struct{} {
-	if len(items) == 0 {
-		return nil
-	}
-
-	out := make(map[string]struct{}, len(items))
-	for _, i := range items {
-		out[i] = struct{}{}
+// propertiesToWire renders the properties of an offering or a rate.
+func propertiesToWire(props []driver.Property) []map[string]any {
+	out := make([]map[string]any, 0, len(props))
+	for _, p := range props {
+		out = append(out, map[string]any{propertyName: p.Name, propertyValue: p.Value})
 	}
 
 	return out
@@ -139,18 +57,18 @@ func toSet(items []string) map[string]struct{} {
 
 // planToWire renders a Savings Plan in the wire (SavingsPlan) JSON shape the
 // aws-sdk-go-v2 client deserializes. Times are RFC3339 strings, matching AWS.
-func planToWire(p *savingsPlan) map[string]any {
+func planToWire(p *driver.Plan) map[string]any {
 	out := map[string]any{
-		"savingsPlanId":         p.ID,
+		keySavingsPlanID:        p.ID,
 		"savingsPlanArn":        p.ARN,
-		"offeringId":            p.OfferingID,
+		keyOfferingID:           p.OfferingID,
 		"commitment":            p.Commitment,
-		"currency":              p.Currency,
+		keyCurrency:             p.Currency,
 		"savingsPlanType":       p.PlanType,
-		"paymentOption":         p.PaymentOption,
-		"productTypes":          p.ProductTypes,
+		keyPaymentOption:        p.PaymentOption,
+		keyProductTypes:         p.ProductTypes,
 		"region":                p.Region,
-		"description":           p.Description,
+		keyDescription:          p.Description,
 		"termDurationInSeconds": p.TermSeconds,
 		"start":                 p.Start.Format(time.RFC3339),
 		"end":                   p.End.Format(time.RFC3339),
@@ -171,40 +89,6 @@ func planToWire(p *savingsPlan) map[string]any {
 
 	if len(p.Tags) > 0 {
 		out["tags"] = p.Tags
-	}
-
-	return out
-}
-
-// offeringToWire renders a catalog offering in the wire (SavingsPlanOffering)
-// JSON shape.
-func offeringToWire(o *offering) map[string]any {
-	out := map[string]any{
-		"offeringId":      o.id,
-		"description":     o.description,
-		"durationSeconds": o.durationSecs,
-		"paymentOption":   o.paymentOption,
-		"planType":        o.planType,
-		"productTypes":    o.productTypes,
-		"currency":        currencyUSD,
-		"serviceCode":     o.serviceCode,
-		"usageType":       o.usageType,
-		"operation":       o.operation,
-	}
-
-	// properties carries the offering's region / instanceFamily scope (the same
-	// keys the offering filters[] match on); region-spanning offerings have none.
-	props := offeringProperties(o)
-	if len(props) > 0 {
-		list := make([]map[string]any, 0, len(props))
-
-		for _, name := range []string{filterRegion, offeringPropInstanceFamily} {
-			if v, ok := props[name]; ok {
-				list = append(list, map[string]any{propertyName: name, propertyValue: v})
-			}
-		}
-
-		out["properties"] = list
 	}
 
 	return out

@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	redshiftprovider "github.com/stackshy/cloudemu/v2/providers/aws/redshift"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -129,8 +128,8 @@ type describeClusterParametersResponse struct {
 const paramGroupUpdatedStatus = "Your parameter group has been updated but changes " +
 	"won't get applied until you reboot the associated clusters."
 
-func (h *Handler) clusterGroups() (clusterGroupManager, bool) {
-	m, ok := h.db.(clusterGroupManager)
+func (h *Handler) clusterGroups() (rdbdriver.RedshiftGroups, bool) {
+	m, ok := h.db.(rdbdriver.RedshiftGroups)
 
 	return m, ok
 }
@@ -334,7 +333,7 @@ func (h *Handler) modifyClusterSubnetGroup(w http.ResponseWriter, r *http.Reques
 // toClusterSubnetGroupXML renders a provider subnet group into the wire shape,
 // emitting the derived VpcId and the full Subnets list (each with its
 // availability zone) real Redshift returns.
-func toClusterSubnetGroupXML(sg *redshiftprovider.SubnetGroup) clusterSubnetGroupXML {
+func toClusterSubnetGroupXML(sg *rdbdriver.RedshiftSubnetGroup) clusterSubnetGroupXML {
 	out := clusterSubnetGroupXML{
 		ClusterSubnetGroupName: sg.Name,
 		Description:            sg.Description,
@@ -377,7 +376,7 @@ func (h *Handler) describeClusterParameterGroups(w http.ResponseWriter, r *http.
 		return
 	}
 
-	page, err := paginateRedshift(groups, func(g redshiftprovider.ParameterGroup) string { return g.Name },
+	page, err := paginateRedshift(groups, func(g rdbdriver.RedshiftParameterGroup) string { return g.Name },
 		r.Form.Get("Marker"), r.Form.Get("MaxRecords"))
 	if err != nil {
 		writeInvalidMarker(w)
@@ -438,7 +437,7 @@ func (h *Handler) describeClusterSubnetGroups(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	page, err := paginateRedshift(groups, func(g redshiftprovider.SubnetGroup) string { return g.Name },
+	page, err := paginateRedshift(groups, func(g rdbdriver.RedshiftSubnetGroup) string { return g.Name },
 		r.Form.Get("Marker"), r.Form.Get("MaxRecords"))
 	if err != nil {
 		writeInvalidMarker(w)

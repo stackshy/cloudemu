@@ -58,7 +58,7 @@ func TestMetricsOnPauseResumeResize(t *testing.T) {
 	requireNoError(t, err)
 	check("modify resize", cpuUtilizationRunning)
 
-	_, err = m.ResizeCluster(ctx, ResizeClusterInput{ClusterID: "c1", NumberOfNodes: 3})
+	_, err = m.ResizeCluster(ctx, rdbdriver.RedshiftResizeInput{ClusterID: "c1", NumberOfNodes: 3})
 	requireNoError(t, err)
 	check("elastic resize", cpuUtilizationRunning)
 

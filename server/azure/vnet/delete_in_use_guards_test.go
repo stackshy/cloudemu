@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // The NSG / route table / NAT gateway delete handlers previously deleted
@@ -22,9 +24,9 @@ func TestSDKDeleteNSGInUseBySubnetBlocked(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-nsg", "10.0.0.0/16")
 
@@ -104,7 +106,7 @@ func TestSDKDeleteNSGUnassociatedSucceeds(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
+	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg-free", armnetwork.SecurityGroup{
 		Location: to.Ptr("eastus"),
@@ -130,9 +132,9 @@ func TestSDKDeleteRouteTableInUseBlocked(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	rts, _ := armnetwork.NewRouteTablesClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	rts, _ := armnetwork.NewRouteTablesClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-rt", "10.0.0.0/16")
 
@@ -200,7 +202,7 @@ func TestSDKDeleteRouteTableUnassociatedSucceeds(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	rts, _ := armnetwork.NewRouteTablesClient("sub-1", fakeCred{}, clientOpts(ts))
+	rts, _ := armnetwork.NewRouteTablesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := rts.BeginCreateOrUpdate(ctx, "rg-1", "rt-free", armnetwork.RouteTable{
 		Location: to.Ptr("eastus"),
@@ -226,9 +228,9 @@ func TestSDKDeleteNATGatewayInUseBlocked(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	subnets, _ := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
-	nats, _ := armnetwork.NewNatGatewaysClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	nats, _ := armnetwork.NewNatGatewaysClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-natgw", "10.0.0.0/16")
 
@@ -298,7 +300,7 @@ func TestSDKDeleteNATGatewayUnassociatedSucceeds(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	nats, _ := armnetwork.NewNatGatewaysClient("sub-1", fakeCred{}, clientOpts(ts))
+	nats, _ := armnetwork.NewNatGatewaysClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := nats.BeginCreateOrUpdate(ctx, "rg-1", "natgw-free", armnetwork.NatGateway{
 		Location:   to.Ptr("eastus"),

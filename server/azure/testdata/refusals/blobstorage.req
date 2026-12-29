@@ -1,0 +1,157 @@
+# a container with a short name
+PUT https://acct.blob.core.windows.net/a?restype=container
+
+# a container with an invalid name
+PUT https://acct.blob.core.windows.net/a_bc?restype=container
+
+# a container with an unknown access level
+PUT https://acct.blob.core.windows.net/docs?restype=container
+X-Ms-Blob-Public-Access: all
+
+# setup a container
+PUT https://acct.blob.core.windows.net/docs?restype=container
+
+# the container again
+PUT https://acct.blob.core.windows.net/docs?restype=container
+
+# properties of a missing container
+HEAD https://acct.blob.core.windows.net/ghost?restype=container
+
+# get a missing container
+GET https://acct.blob.core.windows.net/ghost?restype=container
+
+# access policy with an unknown level
+PUT https://acct.blob.core.windows.net/docs?restype=container&comp=acl
+X-Ms-Blob-Public-Access: all
+
+# a container without restype
+PUT https://acct.blob.core.windows.net/docs
+
+# lease a container without a duration
+PUT https://acct.blob.core.windows.net/docs?restype=container&comp=lease
+X-Ms-Lease-Action: acquire
+
+# setup a blob without a content type
+PUT https://acct.blob.core.windows.net/docs/a.txt
+x-ms-blob-type: BlockBlob
+
+# the blob
+GET https://acct.blob.core.windows.net/docs/a.txt
+
+# list blobs
+GET https://acct.blob.core.windows.net/docs?restype=container&comp=list
+
+# stage a block without an id
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=block
+
+# commit an empty block list
+PUT https://acct.blob.core.windows.net/docs/b.txt?comp=blocklist
+<BlockList></BlockList>
+
+# commit an empty block list to a missing container
+PUT https://acct.blob.core.windows.net/ghost/b.txt?comp=blocklist
+<BlockList></BlockList>
+
+# a tier without a header
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=tier
+
+# an unknown tier
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=tier
+x-ms-access-tier: Warm
+
+# a tier of a missing blob
+PUT https://acct.blob.core.windows.net/docs/ghost?comp=tier
+x-ms-access-tier: Cool
+
+# append with a bad condition
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=appendblock
+X-Ms-Blob-Condition-Maxsize: x
+
+# read when the etag differs
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-Match: "nope"
+
+# read with any etag
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-Match: *
+
+# read when unmodified since long ago
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-Unmodified-Since: Mon, 01 Jan 1990 00:00:00 GMT
+
+# read what any client has
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-None-Match: *
+
+# read when modified since the future
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-Modified-Since: Fri, 01 Jan 2100 00:00:00 GMT
+
+# read when modified since long ago
+GET https://acct.blob.core.windows.net/docs/a.txt
+If-Modified-Since: Mon, 01 Jan 1990 00:00:00 GMT
+
+# create only when absent
+PUT https://acct.blob.core.windows.net/docs/a.txt
+x-ms-blob-type: BlockBlob
+If-None-Match: *
+
+# write when the etag differs
+PUT https://acct.blob.core.windows.net/docs/a.txt
+x-ms-blob-type: BlockBlob
+If-Match: "nope"
+
+# write a missing blob with an etag
+PUT https://acct.blob.core.windows.net/docs/ghost
+x-ms-blob-type: BlockBlob
+If-Match: "nope"
+
+# metadata only when absent
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=metadata
+If-None-Match: *
+
+# delete when unmodified since long ago
+DELETE https://acct.blob.core.windows.net/docs/a.txt
+If-Unmodified-Since: Mon, 01 Jan 1990 00:00:00 GMT
+
+# delete when modified since the future
+DELETE https://acct.blob.core.windows.net/docs/a.txt
+If-Modified-Since: Fri, 01 Jan 2100 00:00:00 GMT
+
+# delete when modified since a bad date
+DELETE https://acct.blob.core.windows.net/docs/a.txt
+If-Modified-Since: soon
+
+# copy without a source
+PUT https://acct.blob.core.windows.net/docs/c.txt
+x-ms-copy-source: https://acct.blob.core.windows.net/docs
+
+# copy a missing blob
+PUT https://acct.blob.core.windows.net/docs/c.txt
+x-ms-copy-source: https://acct.blob.core.windows.net/docs/ghost
+
+# an immutability policy without a date
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=immutabilityPolicies
+
+# an immutability policy with a bad date
+PUT https://acct.blob.core.windows.net/docs/a.txt?comp=immutabilityPolicies
+x-ms-immutability-policy-until-date: soon
+
+# an immutability policy without a date on a missing blob
+PUT https://acct.blob.core.windows.net/docs/ghost?comp=immutabilityPolicies
+
+# service properties
+GET https://acct.blob.core.windows.net/?restype=service&comp=properties
+
+# setup service properties
+PUT https://acct.blob.core.windows.net/?restype=service&comp=properties
+<StorageServiceProperties><DeleteRetentionPolicy><Enabled>true</Enabled><Days>3</Days></DeleteRetentionPolicy></StorageServiceProperties>
+
+# service properties again
+GET https://acct.blob.core.windows.net/?restype=service&comp=properties
+
+# list containers
+GET https://acct.blob.core.windows.net/?comp=list
+
+# delete a container with blobs
+DELETE https://acct.blob.core.windows.net/docs?restype=container

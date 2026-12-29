@@ -1,0 +1,191 @@
+# setup a bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.CreateEventBus
+{"Name":"orders"}
+
+# setup a rule
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutRule
+{"Name":"b-rule","ScheduleExpression":"rate(5 minutes)"}
+
+# setup another rule
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutRule
+{"Name":"a-rule","ScheduleExpression":"rate(5 minutes)"}
+
+# setup a rule without the target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutRule
+{"Name":"c-rule","ScheduleExpression":"rate(5 minutes)"}
+
+# setup a rule of the bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutRule
+{"Name":"d-rule","EventBusName":"orders","EventPattern":"{\"source\":[\"x\"]}"}
+
+# setup a target of b-rule
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutTargets
+{"Rule":"b-rule","Targets":[{"Id":"1","Arn":"arn:aws:sqs:us-east-1:123456789012:q"},{"Id":"2","Arn":"arn:aws:sqs:us-east-1:123456789012:q"}]}
+
+# setup a target of a-rule
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutTargets
+{"Rule":"a-rule","Targets":[{"Id":"1","Arn":"arn:aws:sqs:us-east-1:123456789012:q"},{"Id":"2","Arn":"arn:aws:sqs:us-east-1:123456789012:q"}]}
+
+# setup a target of d-rule
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutTargets
+{"Rule":"d-rule","EventBusName":"orders","Targets":[{"Id":"1","Arn":"arn:aws:sqs:us-east-1:123456789012:q"},{"Id":"2","Arn":"arn:aws:sqs:us-east-1:123456789012:q"}]}
+
+# rules of no target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{}
+
+# rules of no target of a missing bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"EventBusName":"none"}
+
+# rules of a target of a missing bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","EventBusName":"none"}
+
+# rules of a target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q"}
+
+# rules of a target of the default bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","EventBusName":"default"}
+
+# rules of a target of a bus
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","EventBusName":"orders"}
+
+# rules of a target of a bus by ARN
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","EventBusName":"arn:aws:events:us-east-1:123456789012:event-bus/orders"}
+
+# rules of an unused target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:x"}
+
+# rules of one rule of a target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","Limit":1}
+
+# rules of the rest of a target
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRuleNamesByTarget
+{"TargetArn":"arn:aws:sqs:us-east-1:123456789012:q","NextToken":"a-rule"}
+
+# DescribeEventBus {}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DescribeEventBus
+{}
+
+# DescribeRule {"Name" "a-rule"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DescribeRule
+{"Name":"a-rule"}
+
+# DescribeRule {"Name" "none"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DescribeRule
+{"Name":"none"}
+
+# ListRules {}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListRules
+{}
+
+# ListTargetsByRule {"Rule" "a-rule"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListTargetsByRule
+{"Rule":"a-rule"}
+
+# ListTargetsByRule {"Rule" "none"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.ListTargetsByRule
+{"Rule":"none"}
+
+# DisableRule {"Name" "a-rule"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DisableRule
+{"Name":"a-rule"}
+
+# EnableRule {"Name" "none"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.EnableRule
+{"Name":"none"}
+
+# RemoveTargets {"Rule" "a-rule","Ids" ["1"]}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.RemoveTargets
+{"Rule":"a-rule","Ids":["1"]}
+
+# PutRule {"Name" "e-rule","ScheduleExpression" "rate(5 minutes)"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutRule
+{"Name":"e-rule","ScheduleExpression":"rate(5 minutes)"}
+
+# DeleteRule {"Name" "c-rule"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DeleteRule
+{"Name":"c-rule"}
+
+# PutPermission {"StatementId" "s","Action" "events PutEvents","Principal" "*"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.PutPermission
+{"StatementId":"s","Action":"events:PutEvents","Principal":"*"}
+
+# DescribeEventBus {"Name" "arn aws events us-east-1 123456789012 event-bus/orders"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DescribeEventBus
+{"Name":"arn:aws:events:us-east-1:123456789012:event-bus/orders"}
+
+# DescribeRule {"Name" "d-rule","EventBusName" "arn aws events us-east-1 123456789012 event-bus/orders"}
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AWSEvents.DescribeRule
+{"Name":"d-rule","EventBusName":"arn:aws:events:us-east-1:123456789012:event-bus/orders"}

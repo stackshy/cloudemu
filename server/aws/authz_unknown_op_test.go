@@ -12,6 +12,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/server"
 )
@@ -22,18 +23,23 @@ import (
 func providerState(t *testing.T, cloud *awsprovider.Provider) []byte {
 	t.Helper()
 
-	ps, err := persist.Export(context.Background(), cloud.SnapshotServices(), persist.Options{IncludeAssets: true})
+	services, err := cloud.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := persisttest.Capture(context.Background(), map[string]persist.Services{"aws": services}, persist.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	delete(ps.Services, "cloudtrail")
+	delete(state.Providers["aws"], "cloudtrail")
 
 	// The id counter moves with every id minted (CloudTrail event ids too);
 	// it is not resource state.
-	ps.IDCounter = 0
+	state.IDCounter = 0
 
-	raw, err := json.Marshal(ps)
+	raw, err := json.Marshal(state)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -51,15 +57,17 @@ func TestUnknownQueryActionHasNoSideEffect(t *testing.T) {
 	d := DriversFrom(cloud)
 	d.EnforceAuth = true
 
-	srv, _ := newServer(d)
-
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(New(d))
 	defer ts.Close()
 
 	boot := userWithPolicy(t, cloud, "boot", "")
 
+	// The same handlers the server serves, built from the same drivers, to
+	// call each default branch directly.
+	hs := handlers(d)
+
 	byType := map[string]server.Handler{}
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		byType[fmt.Sprintf("%T", h)] = h
 	}
 
@@ -130,9 +138,7 @@ func TestUnknownRESTOpHasNoSideEffect(t *testing.T) {
 	d := DriversFrom(cloud)
 	d.EnforceAuth = true
 
-	srv, _ := newServer(d)
-
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(New(d))
 	defer ts.Close()
 
 	boot := userWithPolicy(t, cloud, "boot", "")

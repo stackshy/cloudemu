@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -41,23 +40,17 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath) func() error {
 	switch rp.ResourceType {
 	case resourceInstances:
-		return func() error { _, err := findInZone(ctx, h.compute, rp.ResourceName, rp.ScopeName); return err }
+		return func() error { _, err := h.gce.FindInstanceGCP(ctx, rp.ResourceName, rp.ScopeName); return err }
 	case resourceDisks:
-		return func() error { _, err := findDiskByName(ctx, h.compute, rp.ResourceName, rp.ScopeName); return err }
+		return func() error { _, err := h.gce.FindDiskGCP(ctx, rp.ResourceName, rp.ScopeName); return err }
 	case resourceImages:
-		return func() error { _, err := findImageByName(ctx, h.compute, rp.ResourceName); return err }
+		return func() error { _, err := h.gce.FindImageGCP(ctx, rp.ResourceName); return err }
 	case resourceSnapshots:
-		return func() error { _, err := findSnapshotByName(ctx, h.compute, rp.ResourceName); return err }
+		return func() error { _, err := h.gce.FindSnapshotGCP(ctx, rp.ResourceName); return err }
 	case resourceTemplates:
 		return func() error {
-			backend, ok := h.compute.(templateBackend)
-			if ok {
-				if _, found := findTemplate(backend, rp.Project, templateRegion(&rp), rp.ResourceName); found {
-					return nil
-				}
-			}
-
-			return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", gcpiam.ComputeName(rp))
+			_, err := h.gce.GetInstanceTemplateGCP(ctx, rp.Project, templateRegion(&rp), rp.ResourceName)
+			return err
 		}
 	}
 
@@ -68,6 +61,6 @@ func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath
 // later under the same name starts with an empty policy.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) dropPolicy(rp gcprest.ResourcePath) {
-	h.iam.Delete(gcpiam.ComputeName(rp))
+func (h *Handler) dropPolicy(ctx context.Context, rp gcprest.ResourcePath) {
+	gcpiam.DeletePolicies(ctx, h.iam, gcpiam.ComputeName(rp))
 }
