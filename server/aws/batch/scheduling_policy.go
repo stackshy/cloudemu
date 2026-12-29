@@ -56,7 +56,8 @@ func (h *Handler) listSchedulingPolicies(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	page, next, ok := paginate(w, policies, req.MaxResults, req.NextToken)
+	page, next, ok := paginate(w, policies, func(p driver.SchedulingPolicy) []string { return []string{p.Name} },
+		req.MaxResults, req.NextToken)
 	if !ok {
 		return
 	}

@@ -1,0 +1,9 @@
+# synchronize the keys of a missing batch account
+POST rg:Microsoft.Batch/batchAccounts/ghost/syncAutoStorageKeys?api-version=2024-07-01
+
+# create a container group without a location
+PUT rg:Microsoft.ContainerInstance/containerGroups/g?api-version=2023-05-01
+{"properties":{"osType":"Linux","containers":[{"name":"c","properties":{"image":"nginx","resources":{"requests":{"cpu":1,"memoryInGB":1}}}}],"ipAddress":{"type":"Public","dnsNameLabel":"lab","ports":[{"port":80,"protocol":"TCP"}]}}}
+
+# get the container group without a location
+GET rg:Microsoft.ContainerInstance/containerGroups/g?api-version=2023-05-01

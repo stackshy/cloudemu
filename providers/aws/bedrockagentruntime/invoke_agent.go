@@ -99,13 +99,13 @@ func (m *Mock) InvokeAgent(ctx context.Context, in driver.InvokeAgentInput) (*dr
 
 	cfg, err := m.resolveAgent(ctx, in.AgentID, in.AgentAliasID)
 	if err != nil {
-		m.recordInvocation(opInvokeAgent, nil, err, 0)
+		m.recordInvocation(ctx, opInvokeAgent, nil, err, 0)
 
 		return nil, err
 	}
 
 	if err := applyKnowledgeBaseConfigs(cfg, in.SessionState); err != nil {
-		m.recordInvocation(opInvokeAgent, cfg, err, 0)
+		m.recordInvocation(ctx, opInvokeAgent, cfg, err, 0)
 
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (m *Mock) runTurn(ctx context.Context, cfg *agentConfig, req turnRequest) (
 
 	answer, err := m.answer(ctx, ts)
 	if err != nil {
-		m.recordInvocation(cfg.operation, cfg, err, 0)
+		m.recordInvocation(ctx, cfg.operation, cfg, err, 0)
 
 		return nil, err
 	}
@@ -185,8 +185,8 @@ func (m *Mock) runTurn(ctx context.Context, cfg *agentConfig, req turnRequest) (
 	}
 
 	m.closeTurn(ts, answer)
-	m.recordInvocation(cfg.operation, cfg, nil, m.now().Sub(start))
-	m.recordModelUsage(cfg, ts.tokens)
+	m.recordInvocation(ctx, cfg.operation, cfg, nil, m.now().Sub(start))
+	m.recordModelUsage(ctx, cfg, ts.tokens)
 
 	return res, nil
 }

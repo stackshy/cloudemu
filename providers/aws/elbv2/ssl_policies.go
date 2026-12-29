@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -60,7 +61,7 @@ func loadSSLPolicies() []driver.SSLPolicy {
 }
 
 func sslPolicyNotFound(msg string) error {
-	return &driver.CodedError{Code: driver.ErrCodeSSLPolicyNotFound, Message: msg}
+	return cerrors.NewReason(cerrors.NotFound, driver.ELBReasonSSLPolicyNotFound, msg)
 }
 
 // DescribeSSLPolicies returns the predefined policies, optionally narrowed by

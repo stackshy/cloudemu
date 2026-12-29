@@ -351,3 +351,37 @@ func TestResolveFunctionURL(t *testing.T) {
 		t.Fatalf("ResolveFunctionURL(unknown host) err = %v, want NotFound", err)
 	}
 }
+
+// TestResolveFunctionURLRequestUsesClock: an invoke through a Function URL is
+// stamped with the provider clock time.
+func TestResolveFunctionURLRequestUsesClock(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateFunction(ctx, defaultFuncConfig()); err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
+	created, err := m.CreateFunctionURLConfig(ctx, driver.FunctionURLConfig{FunctionName: "my-func"})
+	if err != nil {
+		t.Fatalf("CreateFunctionURLConfig: %v", err)
+	}
+
+	parsed, err := url.Parse(created.FunctionURL)
+	if err != nil {
+		t.Fatalf("parse FunctionURL: %v", err)
+	}
+
+	req, err := m.ResolveFunctionURLRequest(ctx, parsed.Hostname())
+	if err != nil {
+		t.Fatalf("ResolveFunctionURLRequest: %v", err)
+	}
+
+	if req.Config.FunctionName != "my-func" || !req.Time.Equal(m.opts.Clock.Now()) {
+		t.Fatalf("resolved %q at %v, want my-func at %v", req.Config.FunctionName, req.Time, m.opts.Clock.Now())
+	}
+
+	if _, err := m.ResolveFunctionURLRequest(ctx, "nonexistent.lambda-url.us-east-1.on.aws"); !errors.IsNotFound(err) {
+		t.Fatalf("ResolveFunctionURLRequest(unknown host) err = %v, want NotFound", err)
+	}
+}

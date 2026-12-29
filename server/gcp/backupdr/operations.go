@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -42,11 +43,6 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		id = lastSegment(in.Name)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", vaultIDParam+" is required")
-		return
-	}
-
 	cfg := in.toConfig(rt.project, rt.location, id)
 	cfg.ValidateOnly = validateOnly
 
@@ -56,7 +52,7 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	h.writeVaultOperation(w, op, v)
+	writeVaultOperation(w, op, v)
 }
 
 // getVault handles GET .../backupVaults/{id}. The view param is accepted and
@@ -105,9 +101,11 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request, rt route) {
 		}
 	}
 
-	page, err := pagination.PaginateSorted(matched, vaultLess(field, desc), q.Get("pageToken"), pageSize(r))
+	pos, order := vaultOrder(field, desc)
+
+	page, err := pagination.KeyedPage(matched, pos, order, q.Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -145,7 +143,7 @@ func (h *Handler) patchVault(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	h.writeVaultOperation(w, op, v)
+	writeVaultOperation(w, op, v)
 }
 
 // deleteVault handles DELETE .../backupVaults/{id}. force, allowMissing, etag
@@ -183,59 +181,7 @@ func (h *Handler) deleteVault(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	h.writeEmptyOperation(w, op)
-}
-
-// serveOperation resolves a (done) long-running operation poll for a
-// standalone package server (no shared registry). The operation resource name
-// is the request path without the /v1/ version prefix. The replayed operation
-// carries the same `response` the mutating call returned: the target vault for
-// a create or update (its current state, while it still exists) and
-// google.protobuf.Empty otherwise, so a GAPIC Wait on a rebuilt operation
-// handle decodes it.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if v := h.operationVault(r, op); v != nil {
-		h.writeVaultOperation(w, op, v)
-		return
-	}
-
-	h.writeEmptyOperation(w, op)
-}
-
-// operationVault returns the vault a create or update operation acted on, or
-// nil for a delete, an unknown operation, or a vault that no longer exists.
-func (h *Handler) operationVault(r *http.Request, op *bdrdriver.Operation) *bdrdriver.BackupVault {
-	if op.Type == "delete" || op.TargetName == "" {
-		return nil
-	}
-
-	// projects/{p}/locations/{l}/backupVaults/{id}
-	const targetParts, collIdx, idIdx = 6, 4, 5
-
-	parts := strings.Split(op.TargetName, "/")
-	if len(parts) != targetParts || parts[collIdx] != vaultsColl {
-		return nil
-	}
-
-	v, err := h.db.GetBackupVault(r.Context(), parts[1], parts[3], parts[idIdx])
-	if err != nil {
-		return nil
-	}
-
-	return v
+	writeEmptyOperation(w, op)
 }
 
 // boolParam reads an optional boolean query parameter; a malformed value is a
@@ -248,7 +194,7 @@ func boolParam(w http.ResponseWriter, r *http.Request, name string) (value, ok b
 
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid boolean for "+name+": "+raw)
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid boolean for "+name+": "+raw))
 		return false, false
 	}
 

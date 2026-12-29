@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -176,5 +177,17 @@ func TestDeleteServiceEvictsHandler(t *testing.T) {
 
 	if resp.StatusCode != 200 || string(resp.Body) == "stale handler" {
 		t.Fatalf("resp = %+v, want the echo stub (200, greeting), not the stale handler's response", resp)
+	}
+}
+
+func TestFindServiceByHostRefusesAnUnknownHost(t *testing.T) {
+	m := newMock(t, nil)
+
+	if _, err := m.FindServiceByHost(t.Context(), "none.run.app"); !cerrors.IsNotFound(err) {
+		t.Errorf("unknown host = %v, want NotFound", err)
+	}
+
+	if _, err := m.GetExecutionTask(t.Context(), "none", "none-0"); !cerrors.IsNotFound(err) {
+		t.Errorf("task of a missing execution = %v, want NotFound", err)
 	}
 }

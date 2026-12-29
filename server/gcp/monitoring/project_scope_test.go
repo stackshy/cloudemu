@@ -8,13 +8,14 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newScopedClient(t *testing.T) *monitoring.Service {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p-a", "p-b"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

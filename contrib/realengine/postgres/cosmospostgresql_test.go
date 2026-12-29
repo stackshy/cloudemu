@@ -53,6 +53,8 @@ func TestAzureCosmosPostgresE2E(t *testing.T) {
 		dbName  = "citus"
 	)
 
+	rtest.CreateResourceGroup(t, ts, "sub-1", rg)
+
 	cc := factory.NewClustersClient()
 
 	// 1. Create the cluster, like `az cosmosdb postgres cluster create`.

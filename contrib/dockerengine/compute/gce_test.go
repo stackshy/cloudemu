@@ -37,14 +37,12 @@ const (
 // SDK. Then delete the instance and assert the backing container is torn down
 // (no leak).
 func TestComputeGCESerialPortOutputE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := compute.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithComputeEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(gceProject), config.WithComputeEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

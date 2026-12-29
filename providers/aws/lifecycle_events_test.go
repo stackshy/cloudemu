@@ -581,7 +581,7 @@ func TestSSMParameterPolicyActionEvents(t *testing.T) {
 		t.Fatalf("PutParameter: %v", err)
 	}
 
-	if !p.SSM.Tick(clock.Now().Add(10 * time.Minute)) {
+	if !p.SSM.Tick(context.Background(), clock.Now().Add(10*time.Minute)) {
 		t.Fatal("Tick reported no change at the expiration time")
 	}
 

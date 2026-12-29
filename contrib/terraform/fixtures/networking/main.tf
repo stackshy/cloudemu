@@ -5,6 +5,7 @@ resource "aws_vpc" "main" {
 
   tags = {
     Name = "cloudemu-tf-net"
+    env  = var.tag_value
   }
 }
 
@@ -15,6 +16,7 @@ resource "aws_subnet" "public" {
 
   tags = {
     Name = "cloudemu-tf-net-public"
+    env  = var.tag_value
   }
 }
 
@@ -36,6 +38,10 @@ resource "aws_security_group" "web" {
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
+
+  tags = {
+    env = var.tag_value
+  }
 }
 
 resource "aws_route_table" "public" {
@@ -43,10 +49,20 @@ resource "aws_route_table" "public" {
 
   tags = {
     Name = "cloudemu-tf-net-public"
+    env  = var.tag_value
   }
 }
 
 resource "aws_route_table_association" "public" {
   subnet_id      = aws_subnet.public.id
   route_table_id = aws_route_table.public.id
+}
+
+resource "aws_network_interface" "app" {
+  subnet_id       = aws_subnet.public.id
+  security_groups = [aws_security_group.web.id]
+
+  tags = {
+    Name = var.tag_value
+  }
 }

@@ -106,6 +106,8 @@ type Operation struct {
 }
 
 // ManagedKafka is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type ManagedKafka interface {
 	CreateCluster(ctx context.Context, c *Cluster) (*Cluster, *Operation, error)
 	GetCluster(ctx context.Context, project, location, id string) (*Cluster, error)
@@ -127,4 +129,10 @@ type ManagedKafka interface {
 	// GetOperation returns an operation this driver created; unknown is NOT_FOUND.
 	// The store is bounded, so a very old (evicted) name is NOT_FOUND too.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// OwnsCluster reports whether the named cluster exists and HasClusters whether
+	// the project and location hold one. The server routes the clusters path,
+	// shared with GKE and AlloyDB, by them.
+	OwnsCluster(project, location, id string) bool
+	HasClusters(project, location string) bool
 }

@@ -1,20 +1,14 @@
 package storageaccount
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-// sasVersion is the signed storage service version (sv) of the SAS tokens
-// listAccountSas and listServiceSas mint.
-const sasVersion = "2022-11-02"
 
 // armAccountSasRequest is the AccountSasParameters body of POST
 // …/storageAccounts/{name}/ListAccountSas.
@@ -54,11 +48,14 @@ func (h *Handler) listAccountSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	if missing := firstMissing(map[string]string{
-		"signedServices": body.SignedServices, "signedResourceTypes": body.SignedResourceTypes,
-		"signedPermission": body.SignedPermission, "signedExpiry": body.SignedExpiry,
-	}); missing != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "MissingRequiredParameter", "Required parameter "+missing+" is missing (null).")
+	if !h.requireAccounts(w) {
+		return
+	}
+
+	if err := h.accounts.CheckAccountSAS(&storagedriver.AzureSASRequest{
+		Services: body.SignedServices, ResourceTypes: body.SignedResourceTypes, Permission: body.SignedPermission, Expiry: body.SignedExpiry,
+	}); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -67,23 +64,10 @@ func (h *Handler) listAccountSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	start, expiry := sasTime(body.SignedStart), sasTime(body.SignedExpiry)
-
-	toSign := strings.Join([]string{
-		rp.ResourceName, body.SignedPermission, body.SignedServices, body.SignedResourceTypes,
-		start, expiry, body.SignedIP, body.SignedProtocol, sasVersion, "", "",
-	}, "\n")
-
-	q := url.Values{}
-	q.Set("sv", sasVersion)
-	q.Set("ss", body.SignedServices)
-	q.Set("srt", body.SignedResourceTypes)
-	q.Set("sp", body.SignedPermission)
-	q.Set("se", expiry)
-	setIfSet(q, "st", start)
-	setIfSet(q, "sip", body.SignedIP)
-	setIfSet(q, "spr", body.SignedProtocol)
-	q.Set("sig", signSAS(key, toSign))
+	q := azurestorage.NewAccountSAS(rp.ResourceName, key, &azurestorage.SASFields{
+		Services: body.SignedServices, ResourceTypes: body.SignedResourceTypes, Permission: body.SignedPermission,
+		Start: sasTime(body.SignedStart), Expiry: sasTime(body.SignedExpiry), IP: body.SignedIP, Protocol: body.SignedProtocol,
+	})
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"accountSasToken": q.Encode()})
 }
@@ -97,14 +81,15 @@ func (h *Handler) listServiceSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	if missing := firstMissing(map[string]string{"canonicalizedResource": body.CanonicalizedResource}); missing != "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "MissingRequiredParameter", "Required parameter "+missing+" is missing (null).")
+	if !h.requireAccounts(w) {
 		return
 	}
 
-	if body.SignedIdentifier == "" && (body.SignedPermission == "" || body.SignedExpiry == "") {
-		azurearm.WriteError(w, http.StatusBadRequest, "MissingRequiredParameter",
-			"signedPermission and signedExpiry are required without a signedIdentifier.")
+	if err := h.accounts.CheckServiceSAS(&storagedriver.AzureSASRequest{
+		CanonicalizedResource: body.CanonicalizedResource, Identifier: body.SignedIdentifier,
+		Permission: body.SignedPermission, Expiry: body.SignedExpiry,
+	}); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -113,23 +98,11 @@ func (h *Handler) listServiceSas(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	start, expiry := sasTime(body.SignedStart), sasTime(body.SignedExpiry)
-
-	toSign := strings.Join([]string{
-		body.SignedPermission, start, expiry, body.CanonicalizedResource, body.SignedIdentifier,
-		body.SignedIP, body.SignedProtocol, sasVersion, body.SignedResource, "", "", "", "", "", "", "",
-	}, "\n")
-
-	q := url.Values{}
-	q.Set("sv", sasVersion)
-	setIfSet(q, "sr", body.SignedResource)
-	setIfSet(q, "sp", body.SignedPermission)
-	setIfSet(q, "st", start)
-	setIfSet(q, "se", expiry)
-	setIfSet(q, "si", body.SignedIdentifier)
-	setIfSet(q, "sip", body.SignedIP)
-	setIfSet(q, "spr", body.SignedProtocol)
-	q.Set("sig", signSAS(key, toSign))
+	q := azurestorage.NewServiceSAS(azurestorage.BlobService, key, &azurestorage.SASFields{
+		CanonicalizedStorage: body.CanonicalizedResource, Resource: body.SignedResource, Identifier: body.SignedIdentifier,
+		Permission: body.SignedPermission, Start: sasTime(body.SignedStart), Expiry: sasTime(body.SignedExpiry),
+		IP: body.SignedIP, Protocol: body.SignedProtocol,
+	})
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"serviceSasToken": q.Encode()})
 }
@@ -141,46 +114,27 @@ func (*Handler) revokeUserDelegationKeys(w http.ResponseWriter, _ *http.Request,
 	w.WriteHeader(http.StatusOK)
 }
 
-// signingKey returns the decoded account key named keyToSign (key1 when
+// signingKey returns the account key named keyToSign (key1 when
 // empty).
-func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, keyToSign string) ([]byte, bool) {
+func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, keyToSign string) (string, bool) {
 	if h.keys == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "key management not supported")
-		return nil, false
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "key management not supported"))
+		return "", false
 	}
 
 	keys, err := h.keys.ListStorageAccountKeys(r.Context(), rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return nil, false
+		return "", false
 	}
 
-	if keyToSign == "" {
-		keyToSign = "key1"
+	key, err := h.accounts.SASKey(keys, keyToSign)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return "", false
 	}
 
-	for _, k := range keys {
-		if strings.EqualFold(k.KeyName, keyToSign) {
-			raw, decErr := base64.StdEncoding.DecodeString(k.Value)
-			if decErr != nil {
-				raw = []byte(k.Value)
-			}
-
-			return raw, true
-		}
-	}
-
-	azurearm.WriteError(w, http.StatusBadRequest, "InvalidValuesForRequestParameters",
-		"Values for request parameters are invalid: keyToSign.")
-
-	return nil, false
-}
-
-func signSAS(key []byte, toSign string) string {
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(toSign))
-
-	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return key, true
 }
 
 // sasTime renders an ARM date-time as the ISO 8601 UTC form a SAS carries.
@@ -196,24 +150,4 @@ func sasTime(v string) string {
 	}
 
 	return t.UTC().Format("2006-01-02T15:04:05Z")
-}
-
-func setIfSet(q url.Values, k, v string) {
-	if v != "" {
-		q.Set(k, v)
-	}
-}
-
-// firstMissing returns the name of the first empty required field, in name
-// order, or "" when all are set.
-func firstMissing(fields map[string]string) string {
-	missing := ""
-
-	for name, v := range fields {
-		if v == "" && (missing == "" || name < missing) {
-			missing = name
-		}
-	}
-
-	return missing
 }

@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -29,7 +30,7 @@ func newSDKClient(t *testing.T) *bt.Service {
 func newSDKClientServer(t *testing.T) (*bt.Service, *httptest.Server) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := gcpserver.New(gcpserver.Drivers{Bigtable: cloud.Bigtable})
 
 	ts := httptest.NewServer(srv)

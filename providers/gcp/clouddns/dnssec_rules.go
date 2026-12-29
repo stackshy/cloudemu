@@ -1,13 +1,10 @@
 package clouddns
 
 import (
+	"cmp"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
-)
-
-const (
-	dnssecOff    = "off"
-	defaultNSEC3 = "nsec3"
 )
 
 func validateDNSSEC(c *driver.DNSSECConfig) error {
@@ -16,13 +13,13 @@ func validateDNSSEC(c *driver.DNSSECConfig) error {
 	}
 
 	switch c.State {
-	case "", dnssecOff, dnssecOn, dnssecTransfer:
+	case "", driver.GCPDNSSECOff, dnssecOn, dnssecTransfer:
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for 'entity.managedZone.dnssecConfig.state': '%s'", c.State)
 	}
 
 	switch c.NonExistence {
-	case "", "nsec", defaultNSEC3:
+	case "", "nsec", driver.GCPDNSSECNonExistence3:
 		return nil
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -36,7 +33,7 @@ func signed(c *driver.DNSSECConfig) bool {
 
 func nonExistenceOf(c *driver.DNSSECConfig) string {
 	if c.NonExistence == "" {
-		return defaultNSEC3
+		return driver.GCPDNSSECNonExistence3
 	}
 
 	return c.NonExistence
@@ -69,6 +66,16 @@ func mergeDNSSEC(cur, in *driver.DNSSECConfig) *driver.DNSSECConfig {
 	if in.DefaultKeySpecs != nil {
 		out.DefaultKeySpecs = cloneDNSSEC(in).DefaultKeySpecs
 	}
+
+	return out
+}
+
+// replaceDNSSEC is the config managedZones.update stores: a field in leaves out
+// gets the default of Cloud DNS.
+func replaceDNSSEC(in *driver.DNSSECConfig) *driver.DNSSECConfig {
+	out := cloneDNSSEC(in)
+	out.State = cmp.Or(out.State, driver.GCPDNSSECOff)
+	out.NonExistence = cmp.Or(out.NonExistence, driver.GCPDNSSECNonExistence3)
 
 	return out
 }

@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKApplicationSecurityGroupRoundTrip drives the real armnetwork
@@ -19,7 +21,7 @@ func TestSDKApplicationSecurityGroupRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	client, err := armnetwork.NewApplicationSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	client, err := armnetwork.NewApplicationSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestSDKNICReferencesApplicationSecurityGroup(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	asgs, err := armnetwork.NewApplicationSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	asgs, err := armnetwork.NewApplicationSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestSDKNICReferencesApplicationSecurityGroup(t *testing.T) {
 
 	asgID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/applicationSecurityGroups/asg-app"
 
-	nics, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

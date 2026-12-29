@@ -18,6 +18,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -76,7 +78,8 @@ func TestMoveResourcesReScopesStorageAccount(t *testing.T) {
 
 	c.wantStatus(http.MethodGet, acct, http.StatusOK)
 
-	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/moveResources", body); code != http.StatusAccepted {
+	// The App Service client sends a Microsoft.Web version.
+	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/moveResources?api-version=2023-12-01", body); code != http.StatusAccepted {
 		t.Fatalf("moveResources: status %d (%v)", code, out)
 	}
 
@@ -478,7 +481,7 @@ func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 // client, proving the 202 + Location answer satisfies its poller.
 func TestMoveResourcesSDK(t *testing.T) {
 	ctx := context.Background()
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(casSub, mvOtherSub))))
 	t.Cleanup(ts.Close)
 
 	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
@@ -489,7 +492,7 @@ func TestMoveResourcesSDK(t *testing.T) {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	groups, err := armresources.NewResourceGroupsClient(casSub, moveCred{}, opts)
+	groups, err := armresources.NewResourceGroupsClient(casSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +507,7 @@ func TestMoveResourcesSDK(t *testing.T) {
 	acct := acctPath("sdksrc", "sdkacct1")
 	c.mustPut(acct, mvAcctBody)
 
-	client, err := armresources.NewClient(casSub, moveCred{}, opts)
+	client, err := armresources.NewClient(casSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,10 +546,4 @@ func TestMoveResourcesSDK(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ResourceNotFound") {
 		t.Errorf("move of a missing resource: err = %v, want ResourceNotFound", err)
 	}
-}
-
-type moveCred struct{}
-
-func (moveCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }

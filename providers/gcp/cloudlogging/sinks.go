@@ -344,6 +344,12 @@ func (m *Mock) applySinkUpdate(
 	next := cloneSink(existing)
 	now := m.opts.Clock.Now().UTC()
 
+	if u.Unmasked {
+		all := *u
+		all.SetDestination, all.SetFilter, all.SetIncludeChildren = true, true, true
+		u = &all
+	}
+
 	setIf(u.SetDestination, &next.Destination, u.Destination)
 	setIf(u.SetFilter, &next.Filter, u.Filter)
 	setIf(u.SetDescription, &next.Description, u.Description)
@@ -421,7 +427,7 @@ func (m *Mock) sinkAccepts(s *driver.LogSink, r *record) bool {
 }
 
 // matches evaluates a stored filter, parsing each text once. An unparseable
-// one (restored from an old snapshot) matches nothing.
+// one matches nothing.
 func (m *Mock) matches(filter string, r *record) bool {
 	cached, ok := m.filters.Load(filter)
 	if !ok {

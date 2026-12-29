@@ -13,7 +13,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // A node pool's size, labels and taints become real Node objects in the
@@ -174,7 +175,7 @@ func reservedCPUMilli(vcpu int) int {
 }
 
 // nodeResources derives a node's capacity and allocatable resources.
-func nodeResources(np *NodePool) (capacity, allocatable kubernetes.NodeResources) {
+func nodeResources(np *gkedriver.NodePool) (capacity, allocatable kubernetes.NodeResources) {
 	shape := shapeOf(np.MachineType)
 	memKi := shape.memMiB * kibPerMiB * memCapacityPercent / percent
 	diskKi := int(np.DiskSizeGB) * kibPerGiB
@@ -209,7 +210,7 @@ func machineArch(machineType string) string {
 }
 
 // nodeInfoFor is the status.nodeInfo a GKE node of the pool reports.
-func nodeInfoFor(np *NodePool) kubernetes.NodeInfo {
+func nodeInfoFor(np *gkedriver.NodePool) kubernetes.NodeInfo {
 	info := kubernetes.NodeInfo{
 		KubeletVersion:          "v" + np.Version,
 		OperatingSystem:         "linux",
@@ -234,9 +235,9 @@ func nodeInfoFor(np *NodePool) kubernetes.NodeInfo {
 
 // nodeLabels are the labels every node of the pool carries in zone: GKE's and
 // the well-known ones, then the pool's own.
-func nodeLabels(np *NodePool, zone string) map[string]string {
+func nodeLabels(np *gkedriver.NodePool, zone string) map[string]string {
 	info := nodeInfoFor(np)
-	region := regionOf(zone)
+	region := gkedriver.RegionOf(zone)
 	family, _, _ := strings.Cut(np.MachineType, "-")
 	image, _, _ := strings.Cut(strings.ToLower(np.ImageType), "_")
 
@@ -283,7 +284,7 @@ func rawBool(b json.RawMessage) bool {
 }
 
 // nodeTaints maps the pool's node_config taints to Kubernetes taints.
-func nodeTaints(np *NodePool) []corev1.Taint {
+func nodeTaints(np *gkedriver.NodePool) []corev1.Taint {
 	taints, err := parseTaints(np.NodeConfigExtra[taintsKey])
 	if err != nil {
 		return nil
@@ -332,7 +333,7 @@ func nodeSuffix(ip string, attempt int) string {
 }
 
 // dataPlanePool is the desired Node group for one zone of a node pool.
-func (m *Mock) dataPlanePool(np *NodePool, zone string, count int64) kubernetes.NodePool {
+func (m *Mock) dataPlanePool(np *gkedriver.NodePool, zone string, count int64) kubernetes.NodePool {
 	group := np.Name + "/" + zone
 	prefix := "gke-" + np.ClusterName + "-" + np.Name
 
@@ -419,7 +420,7 @@ func (m *Mock) syncNodes(location, cluster string) {
 
 	for key, last := range cs.synced {
 		if hasPrefix(key, prefix) && !live[key] {
-			gone := NodePool{Name: key[len(prefix):], ClusterName: cluster, Location: location}
+			gone := gkedriver.NodePool{Name: key[len(prefix):], ClusterName: cluster, Location: location}
 			m.dropZones(state, &gone, last.zones)
 			delete(cs.synced, key)
 		}
@@ -435,7 +436,7 @@ func (m *Mock) syncNodes(location, cluster string) {
 }
 
 // dropZones deletes the pool's Nodes in zones. Caller holds the cluster's sync lock.
-func (m *Mock) dropZones(state *kubernetes.ClusterState, np *NodePool, zones []string) {
+func (m *Mock) dropZones(state *kubernetes.ClusterState, np *gkedriver.NodePool, zones []string) {
 	if state == nil {
 		return
 	}
@@ -447,7 +448,7 @@ func (m *Mock) dropZones(state *kubernetes.ClusterState, np *NodePool, zones []s
 
 // syncPool builds one pool's Nodes unless nothing that shapes them has changed.
 // Caller holds cs.mu.
-func (m *Mock) syncPool(cs *clusterSync, state *kubernetes.ClusterState, np *NodePool) {
+func (m *Mock) syncPool(cs *clusterSync, state *kubernetes.ClusterState, np *gkedriver.NodePool) {
 	key := nodePoolKey(np.Location, np.ClusterName, np.Name)
 	zones := np.Zones()
 	// NodePool holds only strings, numbers and raw JSON, so this cannot fail.

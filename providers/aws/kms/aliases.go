@@ -27,7 +27,7 @@ func validateAliasName(name string) error {
 }
 
 // CreateAlias points a new alias at a key.
-func (m *Mock) CreateAlias(ctx context.Context, aliasName, targetKeyID string) error {
+func (m *Mock) CreateAlias(_ context.Context, aliasName, targetKeyID string) error {
 	if err := validateAliasName(aliasName); err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func (m *Mock) CreateAlias(ctx context.Context, aliasName, targetKeyID string) e
 	now := m.now()
 	m.aliases.Set(aliasName, &aliasData{
 		name:        aliasName,
-		arn:         m.aliasARN(ctx, aliasName),
+		arn:         m.aliasARN(aliasName),
 		targetKeyID: id,
 		created:     now,
 		updated:     now,
@@ -68,13 +68,16 @@ func (m *Mock) UpdateAlias(_ context.Context, aliasName, targetKeyID string) err
 		return errors.Newf(errors.NotFound, "key %q not found", targetKeyID)
 	}
 
-	a, ok := m.aliases.Get(aliasName)
-	if !ok {
+	found := m.aliases.Update(aliasName, func(a *aliasData) *aliasData {
+		next := *a
+		next.targetKeyID = id
+		next.updated = m.now()
+
+		return &next
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "alias %q not found", aliasName)
 	}
-
-	a.targetKeyID = id
-	a.updated = m.now()
 
 	return nil
 }
@@ -131,7 +134,7 @@ const reservedTagPrefix = "aws:"
 func validateTags(tags map[string]string) error {
 	for k := range tags {
 		if strings.HasPrefix(strings.ToLower(k), reservedTagPrefix) {
-			return driver.NewAPIError(driver.ExTag, errors.InvalidArgument,
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExTag,
 				"Tag key %q is invalid: the aws: prefix is reserved for AWS use", k)
 		}
 	}
@@ -171,9 +174,6 @@ func (m *Mock) ListResourceTags(_ context.Context, keyID string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	return copyTags(kd.tags), nil
 }

@@ -12,6 +12,7 @@ import (
 	sm "google.golang.org/api/secretmanager/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,7 +21,7 @@ const testParent = "projects/demo"
 func newSMService(t *testing.T) *sm.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b"))
 	srv := gcpserver.New(gcpserver.Drivers{SecretManager: cloud.SecretManager})
 
 	ts := httptest.NewServer(srv)

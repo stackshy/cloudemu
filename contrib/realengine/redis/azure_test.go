@@ -41,6 +41,8 @@ func TestAzureCacheRedisE2E(t *testing.T) {
 		cache = "app-cache"
 	)
 
+	rtest.CreateResourceGroup(t, ts, "sub-1", rg)
+
 	// 1. Create the cache, like `az redis create`.
 	createPoller, err := client.BeginCreate(ctx, rg, cache, armredis.CreateParameters{
 		Location: to.Ptr("eastus"),

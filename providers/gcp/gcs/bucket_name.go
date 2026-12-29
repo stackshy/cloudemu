@@ -20,6 +20,10 @@ var bucketNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*[a-z0-9]$`)
 // validateBucketName enforces https://cloud.google.com/storage/docs/buckets#naming.
 // Domain ownership and unspecified close misspellings are not modeled.
 func validateBucketName(name string) error {
+	if name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "bucket name required")
+	}
+
 	if len(name) < bucketNameMinLength || len(name) > bucketNameMaxLength || !bucketNamePattern.MatchString(name) {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid bucket name: '%s'", name)
 	}

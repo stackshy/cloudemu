@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -149,4 +151,61 @@ func TestCreateSubnetRange(t *testing.T) {
 	// A block inside the VPC range still works.
 	_, err = m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.2.0/24"})
 	requireNoError(t, err)
+}
+
+// TestNetworkInterfaceKeepsSecurityGroups: the groups of an interface come back
+// on create and describe, after a change, and after a snapshot and restore.
+func TestNetworkInterfaceKeepsSecurityGroups(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	eni, err := m.CreateNetworkInterface(ctx, mkSubnet(t, m), "app", []string{"sg-1", "sg-2"}, nil)
+	requireNoError(t, err)
+
+	want := func(m *Mock, groups string) {
+		t.Helper()
+
+		got, err := m.DescribeNetworkInterfaces(ctx, []string{eni.ID})
+		requireNoError(t, err)
+
+		if strings.Join(got[0].SecurityGroups, " ") != groups {
+			t.Errorf("security groups = %v, want %s", got[0].SecurityGroups, groups)
+		}
+	}
+
+	if len(eni.SecurityGroups) != 2 {
+		t.Errorf("create returned groups %v, want two", eni.SecurityGroups)
+	}
+
+	eni.SecurityGroups[0] = "changed by the caller"
+	want(m, "sg-1 sg-2")
+
+	requireNoError(t, m.ModifyNetworkInterfaceAttribute(ctx, eni.ID, driver.NetworkInterfaceAttributeUpdate{Groups: []string{"sg-3"}}))
+	want(m, "sg-3")
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := newTestMock()
+	requireNoError(t, restored.Restore(ctx, data))
+	want(restored, "sg-3")
+}
+
+// TestNetworkInterfaceTags: tags can be added and removed after the create.
+func TestNetworkInterfaceTags(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	eni, err := m.CreateNetworkInterface(ctx, mkSubnet(t, m), "app", nil, map[string]string{"a": "1"})
+	requireNoError(t, err)
+
+	requireNoError(t, m.UpdateResourceTags(ctx, eni.ID, map[string]string{"b": "2"}))
+	requireNoError(t, m.RemoveResourceTags(ctx, eni.ID, []string{"a"}))
+
+	got, err := m.DescribeNetworkInterfaces(ctx, []string{eni.ID})
+	requireNoError(t, err)
+
+	if len(got[0].Tags) != 1 || got[0].Tags["b"] != "2" {
+		t.Errorf("tags = %v, want only b=2", got[0].Tags)
+	}
 }

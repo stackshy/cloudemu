@@ -128,6 +128,8 @@ type Alias struct {
 // KMS is the interface a KMS backend implements. Methods that take a key
 // identifier accept a key ID, key ARN, alias name ("alias/foo"), or alias ARN
 // and resolve them uniformly.
+//
+//cloudemu:primary
 type KMS interface {
 	Crypto
 	Management

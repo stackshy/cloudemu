@@ -2,31 +2,24 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsemr "github.com/aws/aws-sdk-go-v2/service/emr"
 	emrtypes "github.com/aws/aws-sdk-go-v2/service/emr/types"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func emrSDKClient(t *testing.T, url string) *awsemr.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsemr.NewFromConfig(cfg, func(o *awsemr.Options) {
 		o.BaseEndpoint = aws.String(url)
@@ -37,7 +30,7 @@ func TestEMRStateSurvivesPersist(t *testing.T) {
 	ctx := context.Background()
 
 	src := cloudemu.NewAWS()
-	if _, ok := src.SnapshotServices()["emr"]; !ok {
+	if _, ok := snapServices(t, src)["emr"]; !ok {
 		t.Fatal("src.SnapshotServices() missing key \"emr\"")
 	}
 
@@ -76,24 +69,14 @@ func TestEMRStateSurvivesPersist(t *testing.T) {
 
 	clusterID := aws.ToString(runOut.JobFlowId)
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"aws": src.SnapshotServices()}, persist.Options{})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"aws": snapServices(t, src)}, persist.Options{})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var decoded persist.Snapshot
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAWS()
-	if err := persist.RestoreAll(ctx, &decoded, map[string]persist.Services{"aws": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"aws": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	dstTS := httptest.NewServer(awsserver.NewFromProvider(dst))

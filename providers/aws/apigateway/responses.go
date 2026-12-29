@@ -284,20 +284,19 @@ func (m *Mock) withMethod(restAPIID, resourceID, httpMethod string, fn func(*dri
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		res, ok := ad.resources[resourceID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	res, ok := ad.resources[resourceID]
-	if !ok {
-		return cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+		mth, ok := res.Methods[normalizeMethod(httpMethod)]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgMethodNotFound)
+		}
 
-	mth, ok := res.Methods[normalizeMethod(httpMethod)]
-	if !ok {
-		return cerrors.New(cerrors.NotFound, msgMethodNotFound)
-	}
-
-	return fn(mth)
+		return fn(mth)
+	})
 }
 
 // applyMapPatch calls set for an op whose path is prefix + an escaped map key.

@@ -1,12 +1,15 @@
 package firestore_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	gcpfirestore "cloud.google.com/go/firestore"
 )
 
 // The Node client (@google-cloud/firestore) never calls :beginTransaction for
@@ -17,7 +20,10 @@ import (
 
 const ntxName = "projects/par/databases/(default)/documents/"
 
-const newReadWrite = `"newTransaction":{"readWrite":{}}`
+const (
+	newReadWrite = `"newTransaction":{"readWrite":{}}`
+	newReadOnly  = `"newTransaction":{"readOnly":{}}`
+)
 
 // readEntry is the union of the batchGet, runQuery and runAggregationQuery
 // response entry fields these tests look at.
@@ -27,6 +33,7 @@ type readEntry struct {
 	Missing     string `json:"missing"`
 	Document    any    `json:"document"`
 	Result      any    `json:"result"`
+	ReadTime    string `json:"readTime"`
 }
 
 func readEntries(t *testing.T, ts *httptest.Server, action, body string) []readEntry {
@@ -88,6 +95,57 @@ func expectAborted(t *testing.T, what string, code int, out string) {
 	}
 }
 
+// readsOfAcct returns, by action, a body that reads acct/a with the given
+// consistency selector.
+func readsOfAcct(selector string) map[string]string {
+	return map[string]string{
+		"batchGet": fmt.Sprintf(`{"documents":[%q],%s}`, ntxName+"acct/a", selector),
+		"runQuery": `{"structuredQuery":{"from":[{"collectionId":"acct"}]},` + selector + `}`,
+		"runAggregationQuery": `{"structuredAggregationQuery":{"structuredQuery":{"from":[{"collectionId":"acct"}]},` +
+			`"aggregations":[{"count":{}}]},` + selector + `}`,
+	}
+}
+
+func inTxn(txn string) string { return fmt.Sprintf(`"transaction":%q`, txn) }
+
+func beginTxn(t *testing.T, ts *httptest.Server, body string) string {
+	t.Helper()
+
+	var begun struct {
+		Transaction string `json:"transaction"`
+	}
+
+	_, out := rest(t, ts, http.MethodPost, parityDocs+":beginTransaction", body)
+	if err := json.Unmarshal([]byte(out), &begun); err != nil || begun.Transaction == "" {
+		t.Fatalf("beginTransaction %s = %s (%v)", body, out, err)
+	}
+
+	return begun.Transaction
+}
+
+// expectOnlyTxn checks that the first entry of a runQuery answer holds the
+// transaction id and no other field.
+func expectOnlyTxn(t *testing.T, ts *httptest.Server, body string) {
+	t.Helper()
+
+	_, out := rest(t, ts, http.MethodPost, parityDocs+":runQuery", body)
+
+	var entries []map[string]any
+	if err := json.Unmarshal([]byte(out), &entries); err != nil {
+		t.Fatalf("decode runQuery response: %v: %s", err, out)
+	}
+
+	if len(entries) == 0 || len(entries[0]) != 1 || entries[0]["transaction"] == nil {
+		t.Errorf("runQuery %s = %s, want a first entry with only the transaction", body, out)
+	}
+
+	for i := 1; i < len(entries); i++ {
+		if entries[i]["readTime"] == nil {
+			t.Errorf("runQuery entry %d = %v, want a readTime", i, entries[i])
+		}
+	}
+}
+
 func TestBatchGetNewTransaction(t *testing.T) {
 	ts := newParityServer(t)
 	setN(t, ts, "acct/a", 1)
@@ -113,6 +171,9 @@ func TestBatchGetNewTransaction(t *testing.T) {
 	code, out := commitN(t, ts, txn, "acct/a", 3)
 	expectAborted(t, "batchGet newTransaction", code, out)
 
+	// A batchGet of no documents still returns the id.
+	startedTxn(t, "empty batchGet", readEntries(t, ts, "batchGet", `{`+newReadWrite+`}`))
+
 	// A transaction-less batchGet still returns no transaction id.
 	plain := readEntries(t, ts, "batchGet", fmt.Sprintf(`{"documents":[%q]}`, ntxName+"acct/a"))
 	if len(plain) != 1 || plain[0].Transaction != "" {
@@ -129,11 +190,12 @@ func TestRunQueryNewTransaction(t *testing.T) {
 		body := fmt.Sprintf(`{"structuredQuery":{"from":[%s]},%s}`, from, newReadWrite)
 		entries := readEntries(t, ts, "runQuery", body)
 
-		if len(entries) != 2 {
-			t.Fatalf("runQuery from %s = %+v, want 2 documents", from, entries)
+		if len(entries) != 3 || entries[1].Document == nil || entries[2].Document == nil {
+			t.Fatalf("runQuery from %s = %+v, want the transaction id and 2 documents", from, entries)
 		}
 
 		txn := startedTxn(t, "runQuery from "+from, entries)
+		expectOnlyTxn(t, ts, body)
 
 		// acct/b was only read by the query; changing it must abort a commit
 		// that writes acct/a.
@@ -142,11 +204,14 @@ func TestRunQueryNewTransaction(t *testing.T) {
 		expectAborted(t, "runQuery from "+from, code, out)
 	}
 
-	// A query that matches nothing still returns the id, in an entry with no
-	// document.
-	empty := readEntries(t, ts, "runQuery", `{"structuredQuery":{"from":[{"collectionId":"none"}]},`+newReadWrite+`}`)
-	if len(empty) != 1 || empty[0].Document != nil {
-		t.Fatalf("empty runQuery = %+v, want one entry without a document", empty)
+	// A query that matches nothing returns the id, then an entry with only the
+	// readTime, which the Node client needs to build a snapshot.
+	none := `{"structuredQuery":{"from":[{"collectionId":"none"}]},` + newReadWrite + `}`
+	expectOnlyTxn(t, ts, none)
+
+	empty := readEntries(t, ts, "runQuery", none)
+	if len(empty) != 2 || empty[1].Document != nil || empty[1].ReadTime == "" {
+		t.Fatalf("empty runQuery = %+v, want the transaction id and then a readTime", empty)
 	}
 
 	txn := startedTxn(t, "empty runQuery", empty)
@@ -160,16 +225,8 @@ func TestRunQueryInTransactionRecordsReads(t *testing.T) {
 	setN(t, ts, "acct/a", 1)
 	setN(t, ts, "acct/b", 1)
 
-	var begun struct {
-		Transaction string `json:"transaction"`
-	}
-
-	_, out := rest(t, ts, http.MethodPost, parityDocs+":beginTransaction", `{}`)
-	if err := json.Unmarshal([]byte(out), &begun); err != nil || begun.Transaction == "" {
-		t.Fatalf("beginTransaction = %s (%v)", out, err)
-	}
-
-	body := fmt.Sprintf(`{"structuredQuery":{"from":[{"collectionId":"acct"}]},"transaction":%q}`, begun.Transaction)
+	txn := beginTxn(t, ts, `{}`)
+	body := readsOfAcct(inTxn(txn))["runQuery"]
 	entries := readEntries(t, ts, "runQuery", body)
 
 	if len(entries) != 2 || entries[0].Transaction != "" {
@@ -177,7 +234,7 @@ func TestRunQueryInTransactionRecordsReads(t *testing.T) {
 	}
 
 	setN(t, ts, "acct/b", 7)
-	code, out := commitN(t, ts, begun.Transaction, "acct/a", 2)
+	code, out := commitN(t, ts, txn, "acct/a", 2)
 	expectAborted(t, "runQuery transaction", code, out)
 
 	expectREST(t, ts, http.MethodPost, parityDocs+":runQuery",
@@ -206,14 +263,89 @@ func TestRunAggregationQueryNewTransaction(t *testing.T) {
 
 func TestReadRejectsTransactionWithNewTransaction(t *testing.T) {
 	ts := newParityServer(t)
-	both := `"transaction":"Ym9ndXM=",` + newReadWrite
-
-	for action, body := range map[string]string{
-		"batchGet": fmt.Sprintf(`{"documents":[%q],%s}`, ntxName+"acct/a", both),
-		"runQuery": `{"structuredQuery":{"from":[{"collectionId":"acct"}]},` + both + `}`,
-		"runAggregationQuery": `{"structuredAggregationQuery":{"structuredQuery":{"from":[{"collectionId":"acct"}]},` +
-			`"aggregations":[{"count":{}}]},` + both + `}`,
-	} {
+	for action, body := range readsOfAcct(inTxn("Ym9ndXM=") + "," + newReadWrite) {
 		expectREST(t, ts, http.MethodPost, parityDocs+":"+action, body, http.StatusBadRequest, "newTransaction")
+	}
+}
+
+// TestSecondReadKeepsConflict reads a document, lets another client write it
+// and reads it again in the same transaction: the commit is still aborted.
+func TestSecondReadKeepsConflict(t *testing.T) {
+	ts := newParityServer(t)
+	setN(t, ts, "acct/a", 1)
+
+	for action := range readsOfAcct("") {
+		txn := beginTxn(t, ts, `{}`)
+		reads := readsOfAcct(inTxn(txn))
+
+		readEntries(t, ts, "batchGet", reads["batchGet"])
+		setN(t, ts, "acct/a", 2)
+		readEntries(t, ts, action, reads[action])
+
+		code, out := commitN(t, ts, txn, "acct/a", 3)
+		expectAborted(t, action+" after a conflicting write", code, out)
+	}
+}
+
+func TestReadOnlyTransactionIsNotAborted(t *testing.T) {
+	ts := newParityServer(t)
+	setN(t, ts, "acct/a", 1)
+
+	finish := func(txn string) {
+		t.Helper()
+
+		// A later read in the same transaction is not recorded either.
+		readEntries(t, ts, "runQuery", readsOfAcct(inTxn(txn))["runQuery"])
+		setN(t, ts, "acct/a", 2)
+		expectREST(t, ts, http.MethodPost, parityDocs+":commit", "{"+inTxn(txn)+"}", http.StatusOK, "commitTime")
+	}
+
+	for action, body := range readsOfAcct(newReadOnly) {
+		finish(startedTxn(t, action, readEntries(t, ts, action, body)))
+	}
+
+	for action := range readsOfAcct("") {
+		txn := beginTxn(t, ts, `{"options":{"readOnly":{}}}`)
+		readEntries(t, ts, action, readsOfAcct(inTxn(txn))[action])
+		finish(txn)
+	}
+
+	// The read-write mode still records.
+	txn := beginTxn(t, ts, `{"options":{"readWrite":{}}}`)
+	readEntries(t, ts, "runQuery", readsOfAcct(inTxn(txn))["runQuery"])
+	setN(t, ts, "acct/a", 3)
+	code, out := commitN(t, ts, txn, "acct/a", 4)
+	expectAborted(t, "read-write transaction", code, out)
+}
+
+// TestFirestoreReadOnlyTransaction runs the Go client's read-only transaction,
+// which begins with :beginTransaction and ends with an empty :commit.
+func TestFirestoreReadOnlyTransaction(t *testing.T) {
+	ctx, client, _ := newDBClient(t, "accounts")
+	coll := client.Collection("accounts")
+
+	if _, err := coll.Doc("a").Set(ctx, map[string]any{"n": 1}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	attempts := 0
+
+	err := client.RunTransaction(ctx, func(ctx context.Context, tx *gcpfirestore.Transaction) error {
+		attempts++
+
+		if _, err := tx.Documents(coll).GetAll(); err != nil {
+			return err
+		}
+
+		if _, err := tx.Get(coll.Doc("a")); err != nil {
+			return err
+		}
+
+		_, err := coll.Doc("a").Set(ctx, map[string]any{"n": 2})
+
+		return err
+	}, gcpfirestore.ReadOnly, gcpfirestore.MaxAttempts(2))
+	if err != nil || attempts != 1 {
+		t.Errorf("read-only RunTransaction = %v after %d attempts, want success after 1", err, attempts)
 	}
 }

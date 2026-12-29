@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d iotHubDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(h *iothub.Hub) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(h *driver.Hub) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if h.ProvisioningState != "" {
 			props["provisioningState"] = h.ProvisioningState

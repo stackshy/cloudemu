@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // maxClusterNameLen is GKE's cluster and node pool name length limit.
@@ -15,11 +16,6 @@ const maxClusterNameLen = 40
 // nameRE is the pattern GKE enforces on cluster and node pool names: a lowercase
 // letter, then lowercase letters, digits or hyphens, ending alphanumeric.
 var nameRE = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
-
-var zoneRE = regexp.MustCompile(`^[a-z]+-[a-z]+\d+-[a-z]$`)
-
-// defaultZoneSuffixes are the zones a regional cluster spans by default.
-var defaultZoneSuffixes = []string{"a", "b", "c"} //nolint:gochecknoglobals // read-only table.
 
 // validateName checks a cluster or node pool name the way GKE does.
 func validateName(field, name string) error {
@@ -43,39 +39,10 @@ func validateNodeCount(field string, n *int64) error {
 	return nil
 }
 
-// IsZone reports whether location names a zone (us-central1-a) rather than a
-// region (us-central1).
-func IsZone(location string) bool { return zoneRE.MatchString(location) }
-
-// regionOf returns the region a zone or region location belongs to.
-func regionOf(location string) string {
-	if IsZone(location) {
-		return location[:len(location)-2]
-	}
-
-	return location
-}
-
-// DefaultLocations returns the zones a cluster or pool in location spans when
-// the request names none: the zone itself for a zonal cluster, three zones of
-// the region for a regional one.
-func DefaultLocations(location string) []string {
-	if IsZone(location) {
-		return []string{location}
-	}
-
-	out := make([]string, 0, len(defaultZoneSuffixes))
-	for _, s := range defaultZoneSuffixes {
-		out = append(out, location+"-"+s)
-	}
-
-	return out
-}
-
 // validateLocations checks that every requested location is a zone of the
 // cluster's region.
 func validateLocations(clusterLocation string, locations []string) error {
-	region := regionOf(clusterLocation)
+	region := gkedriver.RegionOf(clusterLocation)
 	seen := make(map[string]bool, len(locations))
 
 	for _, l := range locations {
@@ -85,23 +52,13 @@ func validateLocations(clusterLocation string, locations []string) error {
 
 		seen[l] = true
 
-		if !IsZone(l) || regionOf(l) != region {
+		if !gkedriver.IsZone(l) || gkedriver.RegionOf(l) != region {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Location %q is invalid. Locations must be zones in region %q.", l, region)
 		}
 	}
 
 	return nil
-}
-
-// Zones returns the zones the pool runs in: its own locations, or the
-// location-derived default when none are stored.
-func (np *NodePool) Zones() []string {
-	if len(np.Locations) > 0 {
-		return append([]string(nil), np.Locations...)
-	}
-
-	return DefaultLocations(np.Location)
 }
 
 // newClusterID derives GKE's 64-hex cluster id from the cluster's identity.
@@ -119,7 +76,7 @@ func etagFor(id string, revision int64) string {
 }
 
 // bumpEtag advances the cluster revision and its etag.
-func bumpEtag(c *Cluster) {
+func bumpEtag(c *gkedriver.Cluster) {
 	c.Revision++
 	c.Etag = etagFor(c.ID, c.Revision)
 }

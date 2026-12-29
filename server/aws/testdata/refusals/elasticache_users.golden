@@ -1,0 +1,58 @@
+== setup a user
+200
+== CreateUser, unknown mode
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, unknown mode, nothing else
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, unknown mode of the user
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, unknown mode, unknown engine
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, password mode without passwords
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>one of Passwords, NoPasswordRequired or AuthenticationMode is required</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, IAM mode with another name
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterCombination</Code><Message>IAM authentication requires UserName to equal UserId</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== CreateUser, upper case mode
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: IAM</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, unknown mode
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, unknown mode, nothing else
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, unknown mode of the user
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, unknown mode, unknown engine
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: magic</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, password mode without passwords
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>UserNotFound</Code><Message>user &#34;u3&#34; not found</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, IAM mode with another name
+404 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>UserNotFound</Code><Message>user &#34;u4&#34; not found</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>
+== ModifyUser, upper case mode
+400 text/xml
+<?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticache.amazonaws.com/doc/2015-02-02/"><Error><Type>Sender</Type><Code>InvalidParameterValue</Code><Message>Invalid value for AuthenticationMode.Type: IAM</Message></Error><RequestId>00000000-0000-0000-0000-000000000000</RequestId></ErrorResponse>

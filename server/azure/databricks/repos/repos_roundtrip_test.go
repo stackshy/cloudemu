@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/repos"
 )
@@ -18,7 +20,7 @@ import (
 func newWorkspace(t *testing.T) *databricks.WorkspaceClient {
 	t.Helper()
 
-	srv := server.New(repos.New())
+	srv := server.MustNew(servetest.OpenGates("azure"), repos.New(cloudemu.NewAzure().Databricks))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -95,4 +97,31 @@ func TestSDKReposGetMissing(t *testing.T) {
 
 	_, err := w.Repos.GetByRepoId(ctx, 999)
 	require.Error(t, err)
+}
+
+// TestSDKReposListOrder: List returns the repos in path order every time, not
+// in the order of the handler's map.
+func TestSDKReposListOrder(t *testing.T) {
+	w := newWorkspace(t)
+	ctx := t.Context()
+
+	paths := []string{"/Repos/team/zeta", "/Repos/team/alpha", "/Repos/ops/mid", "/Repos/team/beta", "/Repos/ops/aaa"}
+	for _, p := range paths {
+		_, err := w.Repos.Create(ctx, workspace.CreateRepoRequest{Url: "https://github.com/example" + p + ".git", Provider: "gitHub", Path: p})
+		require.NoError(t, err)
+	}
+
+	want := []string{"/Repos/ops/aaa", "/Repos/ops/mid", "/Repos/team/alpha", "/Repos/team/beta", "/Repos/team/zeta"}
+
+	for range 20 {
+		listed, err := w.Repos.ListAll(ctx, workspace.ListReposRequest{})
+		require.NoError(t, err)
+
+		got := make([]string, 0, len(listed))
+		for _, rp := range listed {
+			got = append(got, rp.Path)
+		}
+
+		require.Equal(t, want, got)
+	}
 }

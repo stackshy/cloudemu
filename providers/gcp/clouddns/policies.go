@@ -68,9 +68,7 @@ func validateTargets(targets []driver.ForwardingTarget) error {
 				i, targets[i].IPv4Address)
 		}
 
-		switch targets[i].ForwardingPath {
-		case "", "default", "private":
-		default:
+		if !validForwardingPath(targets[i].ForwardingPath) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for 'entity.policy.alternativeNameServerConfig.targetNameServers[%d].forwardingPath': '%s'",
 				i, targets[i].ForwardingPath)
