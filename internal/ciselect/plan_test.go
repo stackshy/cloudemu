@@ -168,7 +168,7 @@ func TestHarnessReadsKnownFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if n := strings.Count(string(b), ":= RepoRoot()"); n > 0 {
+		if n := strings.Count(string(b), "= RepoRoot()"); n > 0 {
 			got[filepath.Base(f)] = n
 		}
 	}
