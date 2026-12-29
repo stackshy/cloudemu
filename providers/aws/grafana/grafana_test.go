@@ -258,9 +258,7 @@ func TestTagResourceEnforcesTotalTagLimit(t *testing.T) {
 
 	requireNoError(t, m.TagResource(ctx, w.Arn, map[string]string{"a": "2"}))
 
-	if err := m.TagResource(ctx, w.Arn, map[string]string{"one-too-many": "v"}); err == nil {
-		t.Fatal("expected error tagging past 50 total tags")
-	}
+	requireException(t, m.TagResource(ctx, w.Arn, map[string]string{"one-too-many": "v"}), driver.ExValidation)
 
 	tags, err := m.ListTagsForResource(ctx, w.Arn)
 	requireNoError(t, err)

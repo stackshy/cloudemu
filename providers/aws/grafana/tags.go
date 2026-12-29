@@ -23,17 +23,21 @@ func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[strin
 		// calls must not push it past the limit, but overwriting a key that is
 		// already there does not grow the count.
 		total := len(t)
+
 		for k := range tags {
 			if _, ok := t[k]; !ok {
 				total++
 			}
 		}
+
 		if total > maxTags {
 			return validation("tags", "tags must have at most %d items", maxTags)
 		}
+
 		for k, v := range tags {
 			t[k] = v
 		}
+
 		return nil
 	})
 }
@@ -49,6 +53,7 @@ func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []st
 		for _, k := range tagKeys {
 			delete(t, k)
 		}
+
 		return nil
 	})
 }
@@ -112,24 +117,24 @@ func (m *Mock) updateWorkspaceTags(id, arn string, mutate func(map[string]string
 		return notFound(arn)
 	}
 
-	var mutateErr error
-	ok := m.workspaces.Update(id, func(w driver.Workspace) driver.Workspace {
+	ok, err := m.workspaces.Mutate(id, func(w *driver.Workspace) error {
 		// Change a copy: a snapshot taken earlier may still hold the old map.
 		tags := copyTags(w.Tags)
 		if tags == nil {
 			tags = map[string]string{}
 		}
 
-		if mutateErr = mutate(tags); mutateErr != nil {
-			return w
+		if err := mutate(tags); err != nil {
+			return err
 		}
+
 		w.Tags = tags
 
-		return w
+		return nil
 	})
 	if !ok {
 		return notFound(arn)
 	}
 
-	return mutateErr
+	return err
 }
