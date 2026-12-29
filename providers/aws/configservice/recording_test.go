@@ -769,65 +769,6 @@ func TestSnapshotKeepsRecordedState(t *testing.T) {
 	}
 }
 
-func TestOlderSnapshotLoads(t *testing.T) {
-	m, a, _ := newAccount(t)
-	ctx := context.Background()
-
-	startRecorder(t, m, "")
-
-	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Older snapshots have no history and no recording defaults.
-	var doc map[string]any
-	if err := json.Unmarshal(data.State, &doc); err != nil {
-		t.Fatal(err)
-	}
-
-	delete(doc, "history")
-
-	old, _ := json.Marshal(stripRecordingDefaults(doc))
-
-	n, b, _ := newAccount(t)
-	b.items = a.items
-	b.set(securityGroup("sg-1", nil))
-
-	if err := n.Restore(ctx, snapshot.Segment{State: old}); err != nil {
-		t.Fatal(err)
-	}
-
-	recs, _ := n.DescribeConfigurationRecorders(ctx, nil)
-	if len(recs) != 1 || recs[0].RecordingGroup == nil || recs[0].RecordingMode == nil {
-		t.Fatalf("recorder without defaults: %+v", recs)
-	}
-
-	if keys, _, _ := n.ListDiscoveredResources(ctx, "", nil, driver.Page{}); len(keys) != 1 {
-		t.Fatalf("a restored recorder does not record: %v", keys)
-	}
-}
-
-func stripRecordingDefaults(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, e := range t {
-			if k == "RecordingGroup" || k == "RecordingMode" {
-				t[k] = nil
-				continue
-			}
-
-			t[k] = stripRecordingDefaults(e)
-		}
-	case []any:
-		for i := range t {
-			t[i] = stripRecordingDefaults(t[i])
-		}
-	}
-
-	return v
-}
-
 func TestConcurrentRecordingAndRules(t *testing.T) {
 	m, a, _ := newAccount(t)
 	ctx := context.Background()

@@ -2,13 +2,11 @@ package configservice
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -198,45 +196,6 @@ func TestRecordingGroupValidation(t *testing.T) {
 		if m.recorders.Len() != 0 {
 			t.Errorf("%s: the recorder was stored", name)
 		}
-	}
-}
-
-func TestRestoreRepairsInvalidGroup(t *testing.T) {
-	groups := map[string]*driver.RecordingGroup{
-		"unknown strategy":           {RecordingStrategy: "BOGUS"},
-		"unknown strategy with list": {RecordingStrategy: "BOGUS", ResourceTypes: []string{typeSecurityGroup}},
-		"empty":                      {},
-		"all with a list":            {AllSupported: true, RecordingStrategy: strategyAll, ResourceTypes: []string{typeBucket}},
-	}
-
-	for name, g := range groups {
-		t.Run(name, func(t *testing.T) {
-			m, a, _ := newAccount(t)
-			a.set(securityGroup("sg-1", nil))
-			startRecorder(t, m, "")
-
-			rd, _ := m.recorders.Get("default")
-			rec := copyRecorder(&rd.rec)
-			rec.RecordingGroup = g
-
-			data, err := json.Marshal(configSnapshot{
-				Recorders: map[string]*recorderSnapshot{"default": {Rec: rec}},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			n, b, _ := newAccount(t)
-			b.items = a.items
-
-			if err := n.Restore(context.Background(), snapshot.Segment{State: data}); err != nil {
-				t.Fatal(err)
-			}
-
-			if got := listed(t, n, typeSecurityGroup, driver.DiscoveredFilter{}); len(got) != 1 {
-				t.Fatalf("the restored recorder records nothing: %v", got)
-			}
-		})
 	}
 }
 

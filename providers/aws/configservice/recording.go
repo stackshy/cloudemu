@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -344,23 +343,6 @@ func knownStrategy(s string) bool {
 	}
 }
 
-// repairRecordingGroup makes a group from a snapshot taken before groups were
-// validated usable: an unknown strategy is dropped, to be derived from the other
-// fields, and a group that selects nothing becomes the default one.
-func repairRecordingGroup(g *driver.RecordingGroup) {
-	if g == nil {
-		return
-	}
-
-	if !knownStrategy(g.RecordingStrategy) {
-		g.RecordingStrategy = ""
-	}
-
-	if g.RecordingStrategy == "" && len(g.ResourceTypes) == 0 && len(g.ExclusionByResources) == 0 {
-		g.AllSupported = true
-	}
-}
-
 // isGlobalIAMType reports the resource types includeGlobalResourceTypes covers.
 func isGlobalIAMType(resourceType string) bool {
 	switch resourceType {
@@ -411,8 +393,4 @@ func withRecordingDefaults(rec *driver.ConfigurationRecorder) {
 	if rec.RecordingMode.RecordingFrequency == "" {
 		rec.RecordingMode.RecordingFrequency = driver.RecordingFrequencyContinuous
 	}
-}
-
-func isServiceLinkedRecorder(name string) bool {
-	return strings.HasPrefix(name, serviceLinkedPrefix)
 }
