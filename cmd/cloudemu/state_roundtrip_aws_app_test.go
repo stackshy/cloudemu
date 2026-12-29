@@ -30,6 +30,7 @@ import (
 	configtypes "github.com/aws/aws-sdk-go-v2/service/configservice/types"
 	"github.com/aws/aws-sdk-go-v2/service/fis"
 	fistypes "github.com/aws/aws-sdk-go-v2/service/fis/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -650,7 +651,10 @@ func codeartifactRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 	)
 }
 
-const configRowRule = "rt-sse-rule"
+const (
+	configRowRule   = "rt-sse-rule"
+	configRowBucket = "rt-config-bucket"
+)
 
 func configCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	c := configservice.NewFromConfig(awsRowConfig(e))
@@ -666,9 +670,14 @@ func configCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 		return nil, err
 	}
 
+	// Config refuses a delivery channel whose bucket does not exist.
+	if _, err := awsS3(e.Inst).CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(configRowBucket)}); err != nil {
+		return nil, err
+	}
+
 	if _, err := c.PutDeliveryChannel(ctx, &configservice.PutDeliveryChannelInput{
 		DeliveryChannel: &configtypes.DeliveryChannel{
-			Name: aws.String("rt-channel"), S3BucketName: aws.String("rt-config-bucket"), S3KeyPrefix: aws.String("cfg"),
+			Name: aws.String("rt-channel"), S3BucketName: aws.String(configRowBucket), S3KeyPrefix: aws.String("cfg"),
 			ConfigSnapshotDeliveryProperties: &configtypes.ConfigSnapshotDeliveryProperties{
 				DeliveryFrequency: configtypes.MaximumExecutionFrequencyThreeHours,
 			},
@@ -686,7 +695,7 @@ func configCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	_, err := c.PutConfigRule(ctx, &configservice.PutConfigRuleInput{
 		ConfigRule: &configtypes.ConfigRule{
 			ConfigRuleName: aws.String(configRowRule), Description: aws.String("round trip rule"),
-			InputParameters: aws.String(`{"desiredInstanceType":"t3.micro"}`),
+			InputParameters: aws.String(`{"instanceType":"t3.micro"}`),
 			Source: &configtypes.Source{
 				Owner: configtypes.OwnerAws, SourceIdentifier: aws.String("DESIRED_INSTANCE_TYPE"),
 			},
@@ -704,7 +713,7 @@ func configWant() servetest.Observed {
 
 	return servetest.Observed{
 		"rules.ConfigRules.0.Description":                                                `"round trip rule"`,
-		"rules.ConfigRules.0.InputParameters":                                            `"{\"desiredInstanceType\":\"t3.micro\"}"`,
+		"rules.ConfigRules.0.InputParameters":                                            `"{\"instanceType\":\"t3.micro\"}"`,
 		"rules.ConfigRules.0.Scope.ComplianceResourceTypes.0":                            `"AWS::EC2::Instance"`,
 		recorder + "Name":                                                                `"rt-recorder"`,
 		recorder + "RecordingGroup.ResourceTypes.0":                                      `"AWS::S3::Bucket"`,
