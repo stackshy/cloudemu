@@ -19,6 +19,27 @@ This page lists what CloudEmu can do for Notifications on OCI. In Go, it is the 
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### OCINotifications
+
+OCINotifications is OCI Notifications where the portable driver cannot express it:
+
+- `ChangeOCITopicCompartment`: ChangeOCITopicCompartment moves a topic. A non-empty ifMatch has to be its
+- `ChangeSubscriptionCompartment`
+- `ConfirmSubscription`
+- `CreateOCITopic`: CreateOCITopic is CreateTopic for a caller that has to name the compartment.
+- `CreateSubscription`
+- `DeleteSubscription`
+- `DeleteTopicIfMatch`
+- `FindOCITopics`: FindOCITopics returns the topics filter selects, in its order. A key or
+- `GetSubscription`
+- `ListOCISubscriptions`
+- `PublishMessage`
+- `ResendSubscriptionConfirmation`
+- `TopicDetails`
+- `UnsubscribeByToken`
+- `UpdateSubscription`
+- `UpdateTopicAttributes`
+
 ### OCITopics
 
 OCITopics is what the OCI API asks of a topic beyond Notification.

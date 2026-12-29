@@ -134,3 +134,27 @@ type OCIPutRowResult struct {
 	Version  string
 	Existing *OCIRow
 }
+
+// OCINoSQL is OCI NoSQL where the portable driver cannot express it. A table name is
+// unique within a compartment only, so every call takes the compartment next to
+// the name or OCID.
+type OCINoSQL interface {
+	OCITableFinder
+	CreateOCITable(ctx context.Context, spec OCITableSpec) (*OCITable, error)
+	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*OCITable, error)
+	UpdateOCITable(ctx context.Context, compartmentID, nameOrID string, upd OCITableUpdate) (*OCITable, error)
+	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string, ifExists bool) (*OCITable, error)
+	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) (*OCITable, error)
+	CreateOCIIndex(
+		ctx context.Context, compartmentID, nameOrID string, spec OCIIndexSpec, ifNotExists bool,
+	) (*OCIIndex, error)
+	GetOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string) (*OCIIndex, error)
+	ListOCIIndexes(ctx context.Context, compartmentID, nameOrID, indexName string) ([]OCIIndex, error)
+	DeleteOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string, ifExists bool) error
+	GetOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (*OCIRow, error)
+	PutOCIRow(
+		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts OCIWriteOptions,
+	) (*OCIPutRowResult, error)
+	DeleteOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error)
+	QueryOCI(ctx context.Context, compartmentID, statement, token string, limit int) (rows []map[string]any, next string, err error)
+}

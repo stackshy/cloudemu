@@ -37,7 +37,8 @@ func (m *Mock) ExportAssets(ctx context.Context, req *driver.ExportRequest) (*dr
 	for i := range found {
 		r := &found[i]
 		out.Assets = append(out.Assets, driver.Asset{
-			Service: r.Service, Type: r.Type, ID: r.ID, Path: r.ARN, Region: r.Region, Labels: r.Tags,
+			Service: r.Service, Type: r.Type, ID: r.ID, Path: r.ARN, Region: r.Region,
+			Labels: resourcediscovery.StripInternalTags(r.Tags),
 		})
 	}
 

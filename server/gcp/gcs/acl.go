@@ -13,7 +13,7 @@ import (
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// ACL scopes and modes understood by the backing aclStore.
+// ACL scopes and modes understood by the backing storagedriver.GCSACLs.
 const (
 	aclScopeBucket        = "bucket"
 	aclScopeDefaultObject = "defaultObject"
@@ -35,22 +35,6 @@ const (
 	// rawObjectACLCollection is the segment count of {object}/acl.
 	rawObjectACLCollection = 2
 )
-
-// aclStore is the optional capability that persists bucket ACLs, default object
-// ACLs and object ACLs (the legacy, non-IAM access model). Entries cross the
-// boundary as JSON so the wire layer stays decoupled from the driver's record
-// type; each call returns NotFound for a missing bucket, object or entity and
-// InvalidArgument for a malformed entity/role or while uniform bucket-level
-// access is enabled.
-type aclStore interface {
-	ListACLGCS(ctx context.Context, bucket, scope, object string) ([]byte, error)
-	GetACLGCS(ctx context.Context, bucket, scope, object, entity string) ([]byte, error)
-	SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error)
-	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
-	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
-	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
-	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
-}
 
 // aclResource is a storage#bucketAccessControl / storage#objectAccessControl.
 type aclResource struct {

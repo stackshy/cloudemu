@@ -72,7 +72,9 @@ func TestErrorsGolden(t *testing.T) {
 	pair("gcprest.WriteError 501 notImplemented", func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
-	pair("scopeNotFound", func(w http.ResponseWriter, r *http.Request) { scopeNotFound(w, gcprest.ResourcePath{}) })
+	pair("scopeNotFound", func(w http.ResponseWriter, r *http.Request) {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects///' was not found"))
+	})
 	pair("writeImageFamilyNotFound", func(w http.ResponseWriter, r *http.Request) { writeImageFamilyNotFound(w, gcprest.ResourcePath{}) })
 	pair("writeNotImplemented", func(w http.ResponseWriter, r *http.Request) { writeNotImplemented(w, "what") })
 	pair("writeOperationNotFound", func(w http.ResponseWriter, r *http.Request) { writeOperationNotFound(w, "name") })

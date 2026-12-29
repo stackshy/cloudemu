@@ -8,15 +8,6 @@ import (
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// lifecycleRawStore is the optional capability that persists a bucket's
-// lifecycle configuration verbatim as GCS JSON, preserving every rule condition
-// (numNewerVersions, isLive, createdBefore, matchesStorageClass, …) rather than
-// the age-only subset the portable driver.LifecycleConfig can express.
-type lifecycleRawStore interface {
-	SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error
-	GetLifecycleGCS(ctx context.Context, bucket string) ([]byte, bool, error)
-}
-
 // putLifecycle stores lc for the named bucket. When the backing driver supports
 // verbatim lifecycle storage every condition is preserved; otherwise it falls
 // back to the age-only portable config so nothing regresses.

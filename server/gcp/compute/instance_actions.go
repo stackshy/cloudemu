@@ -80,7 +80,7 @@ func (h *Handler) setTags(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		return
 	}
 
-	if !fingerprintMatches(body.Fingerprint, fingerprint(strings.Join(inst.NetworkTags, ","))) {
+	if !fingerprintMatches(body.Fingerprint, computedriver.GCPFingerprint(strings.Join(inst.NetworkTags, ","))) {
 		writeConditionNotMet(w, "tags fingerprint")
 		return
 	}

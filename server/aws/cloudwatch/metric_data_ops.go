@@ -3,11 +3,9 @@ package cloudwatch
 // This file holds the CBOR codecs for GetMetricData and
 // DescribeAlarmsForMetric (their logic is in core_metric_data.go), plus
 // DescribeAlarmHistory, EnableAlarmActions/DisableAlarmActions, and the
-// alarm tagging operations. The alarm-action and tag operations use AWS-local
-// optional interfaces so the shared Monitoring interface is unchanged.
+// alarm tagging operations.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,19 +19,6 @@ import (
 )
 
 const statusCodeComplete = "Complete"
-
-// alarmActionsToggler is the AWS-local capability behind
-// EnableAlarmActions / DisableAlarmActions.
-type alarmActionsToggler interface {
-	SetAlarmActionsEnabled(ctx context.Context, names []string, enabled bool) error
-}
-
-// alarmTagger is the AWS-local capability behind the alarm tag operations.
-type alarmTagger interface {
-	AddAlarmTags(ctx context.Context, alarmName string, tags map[string]string) error
-	RemoveAlarmTags(ctx context.Context, alarmName string, keys []string) error
-	AlarmTags(ctx context.Context, alarmName string) (map[string]string, error)
-}
 
 type metricCBRRef struct {
 	Namespace  string         `cbor:"Namespace"`
@@ -294,7 +279,7 @@ func (h *Handler) setAlarmActionsEnabled(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	toggler, ok := h.monitoring.(alarmActionsToggler)
+	toggler, ok := h.monitoring.(mondriver.AlarmActionsToggler)
 	if !ok {
 		writeDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return

@@ -13,10 +13,11 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 func (h *Handler) queryPutDashboard(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
@@ -31,7 +32,7 @@ func (h *Handler) queryPutDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryGetDashboard(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
@@ -51,7 +52,7 @@ func (h *Handler) queryGetDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryListDashboards(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return
@@ -91,7 +92,7 @@ func (h *Handler) queryListDashboards(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryDeleteDashboards(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(dashboardStore)
+	store, ok := h.monitoring.(mondriver.Dashboards)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "dashboards not supported"))
 		return

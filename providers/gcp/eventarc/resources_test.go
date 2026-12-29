@@ -191,3 +191,14 @@ func TestDeliverToTriggerReportsDestinationResult(t *testing.T) {
 	assert.Equal(t, []driver.EventarcTriggerRef{{Bus: "bus", Name: "trg"}}, refs)
 	assert.Empty(t, m.MatchingTriggers(ctx, &driver.Event{DetailType: "other"}))
 }
+
+func TestGetEventarcProvider(t *testing.T) {
+	m, _ := newTestMock()
+
+	got, err := m.GetEventarcProvider(t.Context(), ref("providers", "storage.googleapis.com"))
+	require.NoError(t, err)
+	assert.Equal(t, "storage.googleapis.com", got.ID)
+
+	_, err = m.GetEventarcProvider(t.Context(), ref("providers", "none"))
+	assert.True(t, cerrors.IsNotFound(err), "%v", err)
+}

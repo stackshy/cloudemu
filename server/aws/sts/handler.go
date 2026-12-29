@@ -17,7 +17,6 @@
 package sts
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -43,15 +42,6 @@ var stsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"DecodeAuthorizationMessage": {},
 }
 
-// roleTrustEvaluator is the AWS-specific trust-policy surface AssumeRole uses to
-// decide whether the caller may assume a role. It is not part of the portable
-// IAM driver, so the handler type-asserts the injected IAM driver for it. When
-// the driver does not implement it (or none was wired), AssumeRole stays
-// permissive, the standalone behavior for callers that only need init creds.
-type roleTrustEvaluator interface {
-	EvaluateAssumeRoleTrust(ctx context.Context, roleName, callerPrincipal string) (roleExists, allowed bool)
-}
-
 // Handler serves STS query-protocol requests. It carries the account and region
 // the AWS server was configured with. When an IAM driver that can evaluate trust
 // policies is wired, AssumeRole enforces the target role's trust policy and
@@ -59,7 +49,7 @@ type roleTrustEvaluator interface {
 type Handler struct {
 	accountID string
 	region    string
-	trust     roleTrustEvaluator
+	trust     iamdriver.AssumeRoleTrust
 	// trustEval evaluates trust policies for the real caller under
 	// EnforceAuth. Without it an enforced AssumeRole is refused.
 	trustEval iamdriver.TrustEvaluator
@@ -96,7 +86,7 @@ func New(accountID, region string, iam iamdriver.IAM, sessions iamdriver.Session
 	h := &Handler{
 		accountID: accountID, region: region, sessions: sessions, identities: awsidentity.New(accountID, iam, sessions),
 	}
-	if te, ok := iam.(roleTrustEvaluator); ok {
+	if te, ok := iam.(iamdriver.AssumeRoleTrust); ok {
 		h.trust = te
 	}
 

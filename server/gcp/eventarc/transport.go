@@ -5,7 +5,8 @@ import "context"
 // Transport manages the Pub/Sub resources Eventarc creates for triggers and
 // channels. The pubsub handler implements it. Names are full resource names.
 type Transport interface {
-	TopicExists(ctx context.Context, topic string) bool
+	// CheckTopic refuses a topic that does not exist.
+	CheckTopic(ctx context.Context, topic string) error
 	CreateManagedTopic(ctx context.Context, topic string) error
 	// CreateManagedSubscription subscribes a trigger to topic. Pub/Sub delivers
 	// the messages on it to the Eventarc provider under the trigger's name.

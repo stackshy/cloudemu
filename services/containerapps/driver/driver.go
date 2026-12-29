@@ -5,6 +5,7 @@
 package driver
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -22,6 +23,63 @@ const (
 // ErrLocationMismatch marks a write that names another location than the one the
 // resource was created in.
 var ErrLocationMismatch = errors.New("resource exists in another location")
+
+// ContainerApps manages the environments and the apps.
+//
+//cloudemu:primary
+type ContainerApps interface {
+	EnvironmentChildren
+	Revisions
+	Jobs
+
+	// CreateOrUpdateEnvironment creates or updates a managed environment. The minted
+	// DefaultDomain and StaticIP are set only on first create and preserved on
+	// update. Returns the stored environment and whether it was newly created.
+	CreateOrUpdateEnvironment(
+		ctx context.Context, sub, rg, name string, in EnvironmentInput,
+	) (Environment, bool, error)
+	// UpdateEnvironment changes an existing environment. change gets the current
+	// one and returns the new input; it runs under the lock and must not call back
+	// into the mock.
+	UpdateEnvironment(
+		ctx context.Context, sub, rg, name string,
+		change func(Environment) (EnvironmentInput, error),
+	) (Environment, error)
+	// GetEnvironment returns the environment or a NotFound error.
+	GetEnvironment(ctx context.Context, sub, rg, name string) (Environment, error)
+	// DeleteEnvironment removes an environment, reporting whether it existed. An
+	// environment that still hosts container apps or jobs is FailedPrecondition.
+	DeleteEnvironment(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListEnvironmentsByResourceGroup returns every environment in sub/rg.
+	ListEnvironmentsByResourceGroup(ctx context.Context, sub, rg string) ([]Environment, error)
+	// ListEnvironmentsBySubscription returns every environment in sub.
+	ListEnvironmentsBySubscription(ctx context.Context, sub string) ([]Environment, error)
+	// CreateOrUpdateApp creates or updates a container app. Fqdn and
+	// LatestRevisionName are minted only on first create and preserved on update;
+	// the fqdn is derived from the referenced environment's default domain. An
+	// environment that does not exist is NotFound.
+	CreateOrUpdateApp(
+		ctx context.Context, sub, rg, name string, in *AppInput,
+	) (ContainerApp, bool, error)
+	// UpdateApp changes an existing container app. change gets the current one,
+	// secret values included, and returns the new input; it runs under the lock and
+	// must not call back into the mock.
+	UpdateApp(
+		ctx context.Context, sub, rg, name string,
+		change func(ContainerApp) (*AppInput, error),
+	) (ContainerApp, error)
+	// GetApp returns the container app or a NotFound error.
+	GetApp(ctx context.Context, sub, rg, name string) (ContainerApp, error)
+	// DeleteApp removes a container app, reporting whether it existed.
+	DeleteApp(ctx context.Context, sub, rg, name string) (bool, error)
+	// ListAppsByResourceGroup returns every container app in sub/rg.
+	ListAppsByResourceGroup(ctx context.Context, sub, rg string) ([]ContainerApp, error)
+	// ListAppsBySubscription returns every container app in sub.
+	ListAppsBySubscription(ctx context.Context, sub string) ([]ContainerApp, error)
+	// ListAppSecrets returns the container app's secrets with their values, backing
+	// the containerApps/{name}/listSecrets action.
+	ListAppSecrets(ctx context.Context, sub, rg, name string) ([]AppSecret, error)
+}
 
 // AppLogsConfiguration mirrors the managed environment's log-export setting.
 type AppLogsConfiguration struct {

@@ -68,6 +68,10 @@ type eniData struct {
 func (m *Mock) CreateNetworkInterface(
 	_ context.Context, subnetID, description string, groups []string, tags map[string]string,
 ) (*driver.NetworkInterface, error) {
+	if subnetID == "" {
+		return nil, errors.New(errors.InvalidArgument, "SubnetId is required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

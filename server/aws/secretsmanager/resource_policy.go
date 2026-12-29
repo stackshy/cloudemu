@@ -18,7 +18,7 @@ func (h *Handler) getResourcePolicy(w http.ResponseWriter, r *http.Request) {
 
 	name := resolveSecretID(req.SecretID)
 
-	pm, ok := h.secrets.(secretPolicyManager)
+	pm, ok := h.secrets.(secretsdriver.SecretPolicies)
 	if !ok {
 		info, err := h.secrets.GetSecret(r.Context(), name)
 		if err != nil {
@@ -45,7 +45,7 @@ func (h *Handler) getResourcePolicy(w http.ResponseWriter, r *http.Request) {
 // policy is rejected as MalformedPolicyDocumentException; a public policy with
 // BlockPublicPolicy set is rejected as PublicPolicyException.
 func (h *Handler) putResourcePolicy(w http.ResponseWriter, r *http.Request) {
-	pm, ok := h.secrets.(secretPolicyManager)
+	pm, ok := h.secrets.(secretsdriver.SecretPolicies)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -72,7 +72,7 @@ func (h *Handler) putResourcePolicy(w http.ResponseWriter, r *http.Request) {
 
 // deleteResourcePolicy clears the secret's resource policy.
 func (h *Handler) deleteResourcePolicy(w http.ResponseWriter, r *http.Request) {
-	pm, ok := h.secrets.(secretPolicyManager)
+	pm, ok := h.secrets.(secretsdriver.SecretPolicies)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return

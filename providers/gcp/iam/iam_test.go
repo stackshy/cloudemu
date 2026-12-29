@@ -1084,3 +1084,25 @@ func TestEnsureSystemManagedKeyConcurrent(t *testing.T) {
 	_, err = m.EnsureSystemManagedKey(ctx, "missing", "k", systemKeyMarker)
 	assert.True(t, cerrors.IsNotFound(err))
 }
+
+func TestUndeleteRoleAt(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: `{"title":"t","rev":3}`})
+	require.NoError(t, err)
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 3)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "undelete of a live role: %v", err)
+
+	require.NoError(t, m.DeleteRole(ctx, "r"))
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 2)
+	assert.Equal(t, driver.ReasonStaleRevision, cerrors.ReasonOf(err))
+
+	_, err = m.UndeleteRoleAt(ctx, "r", 3)
+	require.NoError(t, err)
+
+	_, err = m.UndeleteRoleAt(ctx, "missing", 0)
+	assert.True(t, cerrors.IsNotFound(err))
+}

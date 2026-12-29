@@ -137,6 +137,10 @@ func New(opts *config.Options) *Mock {
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	if err := checkArchive(&cfg); err != nil {
+		return nil, err
+	}
+
 	// Fast-path check: avoids the deploy call for the common (non-racing)
 	// duplicate-name case, but does not by itself prevent two concurrent
 	// creates of the same name both passing. That guard is the SetIfAbsent
@@ -258,6 +262,10 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	if err := checkArchive(&cfg); err != nil {
+		return nil, err
+	}
+
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)

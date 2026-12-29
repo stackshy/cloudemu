@@ -98,12 +98,6 @@ const (
 	defaultProjectNumber = "123456789012"
 )
 
-// bucketOwner is the optional backend capability that names the project owning
-// a bucket.
-type bucketOwner interface {
-	BucketProject(ctx context.Context, name string) (string, error)
-}
-
 // Handler serves GCS JSON REST requests against a storage.Bucket driver.
 type Handler struct {
 	bucket storagedriver.Bucket
@@ -115,37 +109,37 @@ type Handler struct {
 	// lifecycle is the optional capability that persists a bucket's lifecycle
 	// configuration verbatim (every rule condition), nil when the backing driver
 	// only supports the age-only portable driver.LifecycleConfig.
-	lifecycle lifecycleRawStore
+	lifecycle storagedriver.GCSLifecycle
 
 	// iamCfg is the optional capability that persists a bucket's iamConfiguration
 	// (Uniform Bucket-Level Access + Public Access Prevention); nil falls back to
 	// the read-only GCS defaults.
-	iamCfg iamConfigStore
+	iamCfg storagedriver.GCSIAMConfig
 
 	// hmac is the optional capability backing project-scoped service-account HMAC
 	// keys; nil makes the /projects/{p}/hmacKeys endpoints report not-implemented.
-	hmac hmacKeyStore
+	hmac storagedriver.GCSHMACKeys
 
 	// acl is the optional capability persisting bucket, default object and object
 	// ACLs; nil makes those endpoints report not-implemented.
-	acl aclStore
+	acl storagedriver.GCSACLs
 
 	// retention is the optional capability persisting a bucket's retention policy
 	// (WORM); nil makes retentionPolicy absent and unsettable.
-	retention retentionStore
+	retention storagedriver.GCSRetention
 
 	// owner is the optional capability naming the project that owns a bucket,
 	// used to scope buckets.list. nil lists every bucket under any project.
-	owner bucketOwner
+	owner storagedriver.GCSBucketOwner
 
 	// softDelete, rewriter, composer, settings and keys are optional
 	// capabilities for soft delete, rewrite, compose properties, extra bucket
 	// settings and customer-supplied keys.
-	softDelete softDeleteStore
-	rewriter   objectRewriter
-	composer   attrComposer
-	settings   settingsStore
-	keys       keyVerifier
+	softDelete storagedriver.GCSSoftDelete
+	rewriter   storagedriver.GCSRewriter
+	composer   storagedriver.GCSComposer
+	settings   storagedriver.GCSBucketSettings
+	keys       storagedriver.GCSKeyVerifier
 
 	// resumable is the optional capability holding resumable upload sessions;
 	// nil makes the resumable endpoints report not-implemented.
@@ -155,18 +149,18 @@ type Handler struct {
 // New returns a GCS handler backed by b.
 func New(b storagedriver.Bucket) *Handler {
 	ext, _ := b.(storagedriver.GCSExtensions)
-	lifecycle, _ := b.(lifecycleRawStore)
-	iamCfg, _ := b.(iamConfigStore)
-	hmac, _ := b.(hmacKeyStore)
-	retention, _ := b.(retentionStore)
-	acl, _ := b.(aclStore)
-	owner, _ := b.(bucketOwner)
+	lifecycle, _ := b.(storagedriver.GCSLifecycle)
+	iamCfg, _ := b.(storagedriver.GCSIAMConfig)
+	hmac, _ := b.(storagedriver.GCSHMACKeys)
+	retention, _ := b.(storagedriver.GCSRetention)
+	acl, _ := b.(storagedriver.GCSACLs)
+	owner, _ := b.(storagedriver.GCSBucketOwner)
 
-	softDelete, _ := b.(softDeleteStore)
-	rewriter, _ := b.(objectRewriter)
-	composer, _ := b.(attrComposer)
-	settings, _ := b.(settingsStore)
-	keys, _ := b.(keyVerifier)
+	softDelete, _ := b.(storagedriver.GCSSoftDelete)
+	rewriter, _ := b.(storagedriver.GCSRewriter)
+	composer, _ := b.(storagedriver.GCSComposer)
+	settings, _ := b.(storagedriver.GCSBucketSettings)
+	keys, _ := b.(storagedriver.GCSKeyVerifier)
 	resumable, _ := b.(storagedriver.ResumableUploads)
 
 	return &Handler{
