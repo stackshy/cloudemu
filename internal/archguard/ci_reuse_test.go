@@ -13,8 +13,9 @@ import (
 
 const (
 	testedRun = `go run ./internal/ciselect -tested "$HEAD_SHA"`
-	// testedIf never holds in the merge queue, at night, nor on a pull request to development.
-	testedIf         = "github.event_name == 'push' || github.event.schedule == '" + threeHourly + "' || github.event_name == 'pull_request' && github.base_ref == 'master'"
+	// testedIf never holds in the merge queue, which asks in the selection, at night,
+	// nor on a pull request to development.
+	testedIf         = "github.event_name == 'push' || github.event.schedule == '" + afternoon + "' || github.event_name == 'pull_request' && github.base_ref == 'master'"
 	releaseFilesStep = "a release that tests the files of its head"
 	treeRaceShards   = 10
 )
@@ -36,7 +37,8 @@ func cacheJobs() []string {
 // same files. Without such a run every job runs, on a push to development, a pull
 // request to master and a push to master. With one, a push to development runs the
 // jobs that save its caches, a pull request to master races the whole tree, and a
-// push to master and the run of every 3 hours do the checks of the whole tree alone.
+// push to master and the full run of the afternoon do the checks of the whole tree
+// alone.
 func TestGuardReuseNeedsAGreenFullRun(t *testing.T) {
 	t.Parallel()
 
@@ -308,7 +310,7 @@ func TestReuseNeedsAGreenFullRunCatches(t *testing.T) {
 		"release-step-always": {changesJobName, func(j *ciJob) {
 			editRunSteps(j, "this run tests exactly", func(st *ciStep) { st.If = "" })
 		}, "only when the files are the same"},
-		"release-without-race": {raceJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "program", "root", 1) },
+		"release-without-race": {raceJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.race", "outputs.root", 1) },
 			"runs " + raceJobName + ": false, want true"},
 		"lint-cache-left-out": {lintJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.lint", "outputs.root", 1) },
 			"runs " + lintJobName + ": false, want true"},

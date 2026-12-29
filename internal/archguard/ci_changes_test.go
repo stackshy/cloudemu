@@ -63,9 +63,11 @@ func classifyCases() []classifyCase {
 // and on a push, and checks its outputs: a change to generated docs, test
 // inputs, a guard-scanned module or any page runs the root jobs, and only a
 // contrib module without root inputs skips them. It also
-// runs the selection after it on the changes of selectCases and wants the jobs
-// that only build, generate, lint or race the code (codeJobs) left out for a
-// change of nothing but text that no program is built from, and for no other.
+// runs the selection after it on the changes of selectCases and wants of the jobs
+// that only build, generate, lint or race the code (codeJobs) exactly those the
+// change can break: none for a change of nothing but text that no program is built
+// from, Build and Lint for every other, Race for Go code, Compat matrix for what
+// it is made of, and all of them for a file that can change any job.
 func TestGuardChangesClassifier(t *testing.T) {
 	t.Parallel()
 
@@ -112,7 +114,7 @@ func checkSelection(wf ciWorkflow) []string {
 		"image_build": "${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}",
 		"race_shards": "${{ steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}
 
-	for _, name := range []string{"realuser", "program", "binary", "release", "compat", "image"} {
+	for _, name := range []string{"realuser", "race", "program", "binary", "release", "compat", "image"} {
 		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs.root }}"
 	}
 
@@ -294,7 +296,7 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 			"github.event_name": event, "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
 		},
 		dir: dir,
-		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st), "THREE_HOURLY": threeHourlyOf(st)},
+		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st), "AFTERNOON": afternoonOf(st)},
 	}.run(t)
 	if r.code != 0 {
 		t.Fatalf("the classifier fails: %s", r.output)
@@ -318,9 +320,9 @@ func baseRef(st ciStep) string {
 	return "development"
 }
 
-// threeHourlyOf is what a caller of classify set, not the expression of ci.yml.
-func threeHourlyOf(st ciStep) string {
-	if v := st.Env["THREE_HOURLY"]; !strings.Contains(v, "{{") {
+// afternoonOf is what a caller of classify set, not the expression of ci.yml.
+func afternoonOf(st ciStep) string {
+	if v := st.Env["AFTERNOON"]; !strings.Contains(v, "{{") {
 		return v
 	}
 

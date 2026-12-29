@@ -134,8 +134,9 @@ func answers(t *testing.T, runs []fakeRun, down string, polls *int) api {
 }
 
 // TestTested: only a green run on this commit and in this repository lets a run
-// leave its work out: for a push one of the merge queue, for a release and the run
-// of every 3 hours one that left nothing out. Anything else runs everything.
+// leave its work out: for a push one of the merge queue (or of its pull request,
+// TestPushAfterAPull), for a release and the run of the afternoon one that left
+// nothing out. Anything else runs everything.
 func TestTested(t *testing.T) {
 	const queue = queueBranch + "pr-1-abc"
 
@@ -236,7 +237,7 @@ func TestTested(t *testing.T) {
 				return "tree", nil
 			}
 
-			got := h.answer(t.Context(), at)
+			got := h.answer(t.Context(), &at)
 			if (len(got.outputs) > 0) != tc.want || !strings.Contains(got.why, tc.why) {
 				t.Fatalf("leaves out %v because %q, want %v because %q", got.outputs, got.why, tc.want, tc.why)
 			}

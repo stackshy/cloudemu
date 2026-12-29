@@ -89,8 +89,8 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, checkPullRequestRace(r)...)
 	}
 
-	// A change of single services: its changed packages, all of them in the one
-	// shard it gets, and the fixed subset only every 3 hours.
+	// A change that is not of the shared stores or workers: its changed packages,
+	// all of them in the one shard it gets, and not the fixed subset.
 	r := runRaceShards(t, []string{"1"}, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "pull_request"}, dir: dir,
 		env: map[string]string{"BASE_SHA": ids[0], "CLOUDEMU_SERVE": "guards", "SUBSET": "false"}, tools: map[string]string{"go": fakeGoList}})
 	if raced := racedPackages(r.calls); r.code != 0 || !slices.Contains(raced, "example.com/m/b") || !slices.Contains(raced, "example.com/m/.") ||
@@ -106,22 +106,22 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("the Race step must know the branch it merges into, got BASE_REF=%q", st.Env["BASE_REF"]))
 	}
 
-	// The run of every 3 hours: the fixed subset, and the load rows once.
-	three := "${{ github.event.schedule == '" + threeHourly + "' }}"
-	if st.Env["THREE_HOURLY"] != three {
-		out = append(out, fmt.Sprintf("the Race step must know the run of every 3 hours: THREE_HOURLY must be %s, got %q", three, st.Env["THREE_HOURLY"]))
+	// The full run of the afternoon: the fixed subset, and the load rows once.
+	want := "${{ github.event.schedule == '" + afternoon + "' }}"
+	if st.Env["AFTERNOON"] != want {
+		out = append(out, fmt.Sprintf("the Race step must know the run of the afternoon: AFTERNOON must be %s, got %q", want, st.Env["AFTERNOON"]))
 	}
 
 	r = runRaceShards(t, few, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "schedule"}, dir: dir,
-		env: map[string]string{"CLOUDEMU_SERVE": "guards", "THREE_HOURLY": "true", "BASE_SHA": "", "BASE_REF": "", "SUBSET": "", "CLOUDS": ""}, tools: map[string]string{"go": fakeGoList}})
+		env: map[string]string{"CLOUDEMU_SERVE": "guards", "AFTERNOON": "true", "BASE_SHA": "", "BASE_REF": "", "SUBSET": "", "CLOUDS": ""}, tools: map[string]string{"go": fakeGoList}})
 	if len(checkLoadRace(r)) > 0 || r.code != 0 || len(loadRuns(r.calls)) != 1 || allNightlyRuns(r.calls) {
-		out = append(out, fmt.Sprintf("every 3 hours the Race step must run its fixed subset with the load rows, ran %v", r.calls))
+		out = append(out, fmt.Sprintf("in the afternoon the Race step must run its fixed subset with the load rows, ran %v", r.calls))
 	}
 
 	// A pull request to master races the whole tree, like the night run.
 	for event, base := range map[string]string{"schedule": "", "workflow_dispatch": "", "pull_request": "master"} {
 		r := runRaceShards(t, many, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": event}, dir: dir,
-			env: map[string]string{"CLOUDEMU_SERVE": "guards", "BASE_REF": base, "BASE_SHA": ids[0], "THREE_HOURLY": "false"}, tools: map[string]string{"go": fakeGoList}})
+			env: map[string]string{"CLOUDEMU_SERVE": "guards", "BASE_REF": base, "BASE_SHA": ids[0], "AFTERNOON": "false"}, tools: map[string]string{"go": fakeGoList}})
 
 		raced := racedPackages(r.calls)
 		slices.Sort(raced)
@@ -237,9 +237,9 @@ func raceShardLists(t *testing.T, wf ciWorkflow, j ciJob) (few, many []string, o
 		}
 	}
 
-	st.Env = map[string]string{"THREE_HOURLY": "true"}
+	st.Env = map[string]string{"AFTERNOON": "true"}
 	if got := shardList(classify(t, st, smallDir, "schedule", small[0], small[1])["race_shards"]); !slices.Equal(got, few) {
-		out = append(out, fmt.Sprintf("the classifier gives the Race shards %v every 3 hours, want %v", got, few))
+		out = append(out, fmt.Sprintf("the classifier gives the Race shards %v in the afternoon, want %v", got, few))
 	}
 
 	return few, many, out

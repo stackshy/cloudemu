@@ -16,7 +16,7 @@ import (
 
 const (
 	// maxMerges is how many merges a report looks at, the newest first: about
-	// those of 3 busy hours.
+	// those of a busy day.
 	maxMerges = 45
 	// maxGreen is how many green runs of an event it looks at for a full one.
 	maxGreen = 50
@@ -276,7 +276,7 @@ func planOf(ctx context.Context, root, commit string) (plan, error) {
 	}
 	defer remove()
 
-	p, _, err := planFor(ctx, dir, commit+"~1", commit)
+	p, _, err := planFor(ctx, dir, commit+"~1", commit, nil)
 
 	return p, err
 }
@@ -390,7 +390,7 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 
 	switch kind {
 	case releaseJob:
-		out = len(p.Small) > 0
+		out = !p.Release
 	case compatJob:
 		out = !p.Compat
 	case contribJob:
@@ -406,9 +406,8 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	return out
 }
 
-// packagesLeftOut are the red packages a code change did not test. Race runs
-// its fixed lists on every one, but for those of a cloud the change does not
-// reach.
+// packagesLeftOut are the red packages a code change did not test. Race also ran
+// its fixed lists when the change was one of raceCore.
 func (p *plan) packagesLeftOut(kind string, r red) []string {
 	var out []string
 
@@ -417,8 +416,7 @@ func (p *plan) packagesLeftOut(kind string, r red) []string {
 		ran := slices.Contains(p.Tests, dir)
 
 		if kind == raceJob {
-			c := cloudOf(dir)
-			ran = slices.Contains(p.Raced, dir) || len(p.Small) == 0 && (ran || c == "" || slices.Contains(p.Clouds, c))
+			ran = p.Subset || slices.Contains(p.Raced, dir)
 		}
 
 		if !ran {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,13 +20,13 @@ import (
 
 // Where the repository says which rows belong to a service. Nothing here is a
 // list of its own: the snapshot tags of the providers name the package of each
-// snapshot key, the Terraform rows name the keys their fixture writes (their
-// snapshot step fails when that is wrong), a state row starts with its cloud
-// and service, and the compat page has the services with a cell.
+// snapshot key, the Terraform rows name their fixture and leg, a state row starts
+// with its cloud and service, and the compat page has the services with a cell.
 const (
 	fixtureFile = "contrib/terraform/lifecycle_test.go"
 	stateRows   = harness + "/runcheck/rows/realuser-binary"
 	compatFile  = "docs/compat/compat.json"
+	compatDir   = "compat"
 	stateTest   = "TestServeStateRoundTrip"
 	// The guard that wants a state row for each snapshot key starts every row
 	// of a leg, so a run of some rows leaves it out.
@@ -38,10 +39,12 @@ var errServices = errors.New("the rows of the services cannot be read")
 // fixture is a row of TestTerraformLifecycle.
 type fixture struct {
 	name, of, leg string
-	// services are its snapshot keys as <cloud>/<directory>. Without one, it is
-	// not known what the fixture uses.
-	services []string
+	// both says the row also runs without serve, in the process of the test.
+	both bool
 }
+
+// dir is the directory of the fixture below contrib/terraform/fixtures.
+func (x *fixture) dir() string { return cmp.Or(x.of, x.name) }
 
 // services is what the repository says about its services, each named
 // <cloud>/<directory below providers/<cloud>>.
@@ -198,7 +201,7 @@ func (s *services) readFixtures(root string) error {
 				return true
 			}
 
-			s.fixtures = s.fixtureRows(n, legs)
+			s.fixtures = fixtureRows(n, legs)
 
 			return false
 		}
@@ -224,7 +227,7 @@ func addLegs(legs map[string]string, n *ast.ValueSpec) {
 	}
 }
 
-func (s *services) fixtureRows(fn *ast.FuncDecl, legs map[string]string) []fixture {
+func fixtureRows(fn *ast.FuncDecl, legs map[string]string) []fixture {
 	var out []fixture
 
 	ast.Inspect(fn, func(n ast.Node) bool {
@@ -233,7 +236,7 @@ func (s *services) fixtureRows(fn *ast.FuncDecl, legs map[string]string) []fixtu
 			return true
 		}
 
-		x, ok := s.fixtureRow(lit, legs)
+		x, ok := fixtureRow(lit, legs)
 		if ok {
 			out = append(out, x)
 		}
@@ -241,18 +244,11 @@ func (s *services) fixtureRows(fn *ast.FuncDecl, legs map[string]string) []fixtu
 		return !ok
 	})
 
-	// A row over the fixture of another one uses the same services.
-	for i := range out {
-		if j := slices.IndexFunc(out, func(x fixture) bool { return x.name == out[i].of }); j >= 0 {
-			out[i].services = out[j].services
-		}
-	}
-
 	return out
 }
 
 // fixtureRow reads one row, false when its elements are no fields.
-func (s *services) fixtureRow(lit *ast.CompositeLit, legs map[string]string) (x fixture, ok bool) {
+func fixtureRow(lit *ast.CompositeLit, legs map[string]string) (x fixture, ok bool) {
 	for _, e := range lit.Elts {
 		kv, ok := e.(*ast.KeyValueExpr)
 		if !ok {
@@ -266,28 +262,12 @@ func (s *services) fixtureRow(lit *ast.CompositeLit, legs map[string]string) (x 
 			x.of = strings.Join(literals(kv.Value), "")
 		case "Leg":
 			x.leg = legs[fmt.Sprint(kv.Value)]
-		case "Services":
-			x.services = s.named(literals(kv.Value))
+		case "Backends":
+			x.both = fmt.Sprint(kv.Value) == "both"
 		}
 	}
 
 	return x, true
-}
-
-// named turns snapshot keys such as aws@<region>/s3 into services.
-func (s *services) named(keys []string) []string {
-	var out []string
-
-	for _, k := range keys {
-		cloud, name, _ := strings.Cut(k, "/")
-		cloud, _, _ = strings.Cut(cloud, "@")
-
-		if of := s.service(cloud + "/" + name); of != "" {
-			out = append(out, of)
-		}
-	}
-
-	return out
 }
 
 // literals returns the strings in an expression.
