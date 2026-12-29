@@ -100,7 +100,9 @@ A pull request runs what its change is likely to break, so you get an answer fas
 
 The summary of the Detect changes job says which of the three it is and what was left out. When CI cannot tell, it treats the change as shared.
 
-The merge queue runs everything, on the commit that will land. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+The merge queue tests the commit that will land, which also has the changes that were merged before yours. A change of one to three services, or of only text, runs the same tests again. A shared change runs everything. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+
+Every 3 hours everything runs on `development`, if something new was merged. That covers what the queue left out of small changes. When it is red, the job "Missed by the selection" names the merges that had left the red tests out.
 
 After that nothing runs twice. A push to `development` that came through the queue only saves the caches. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
 

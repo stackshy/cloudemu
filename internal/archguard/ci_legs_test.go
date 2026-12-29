@@ -232,7 +232,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
 
-// checkNightlyCI wants the schedule and a manual dispatch to run the nightly
+// checkNightlyCI wants the night run and a manual dispatch to run the nightly
 // extras: "Real-user nightly" only on those events, over servetest.Legs(),
 // needing the Build and image jobs, with CLOUDEMU_SCALE=1 for every step; a
 // binary step over the whole package; an image step with
@@ -249,7 +249,7 @@ func checkNightlyCI(wf ciWorkflow, legs []string) []string {
 	}
 
 	if race := wf.Jobs[jobByName(wf, raceJobName)]; !nightlyRaceStep(race) {
-		out = append(out, fmt.Sprintf("the %q job must run %q on schedule and workflow_dispatch, with CLOUDEMU_SERVE=guards",
+		out = append(out, fmt.Sprintf("the %q job must run %q at night and on workflow_dispatch, with CLOUDEMU_SERVE=guards",
 			raceJobName, nightlyRaceRun))
 	}
 
@@ -261,7 +261,7 @@ func checkNightlyCI(wf ciWorkflow, legs []string) []string {
 	j := wf.Jobs[id]
 
 	if !onlyNightly(j.If) {
-		out = append(out, fmt.Sprintf("%q must run only on schedule and workflow_dispatch", nightlyJobName))
+		out = append(out, fmt.Sprintf("%q must run only on schedule at night and on workflow_dispatch", nightlyJobName))
 	}
 
 	if got := matrixValues(j.Strategy.Matrix["leg"]); !slices.Equal(got, legs) {
@@ -334,10 +334,10 @@ func checkNightlySteps(j ciJob) []string {
 	return out
 }
 
-// onlyNightly reports whether a job condition requires the schedule or a
+// onlyNightly reports whether a job condition requires the night run or a
 // manual dispatch.
 func onlyNightly(cond string) bool {
-	return strings.Contains(cond, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") &&
+	return strings.Contains(cond, "github.event.schedule == '"+nightly+"' || github.event_name == 'workflow_dispatch'") &&
 		!strings.Contains(cond, "pull_request")
 }
 
@@ -1410,6 +1410,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, nightlyJobName, func(j *ciJob) { j.Name = "Nightly" })
 		}, "no job named \"Real-user nightly"},
 		"nightly-on-prs": {func(wf *ciWorkflow) { editJob(wf, nightlyJobName, func(j *ciJob) { j.If = "${{ !cancelled() }}" }) }, "only on schedule"},
+		"nightly-every-3-hours": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) { j.If = strings.Replace(j.If, ".schedule == '"+nightly+"'", "_name == 'schedule'", 1) })
+		}, "only on schedule at night"},
 		"nightly-legs": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"aws"} })
 		}, "nightly (${{ matrix.leg }})\" matrix legs"},

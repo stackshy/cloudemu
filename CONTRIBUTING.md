@@ -21,7 +21,7 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 5. Open the pull request against `development`. Say what you changed and why.
 
-6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, runs every test on it together with the changes before it, and merges it when they pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
+6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 

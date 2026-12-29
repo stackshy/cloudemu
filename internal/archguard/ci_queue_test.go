@@ -3,6 +3,7 @@ package archguard
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,11 @@ const (
 	lintJobName   = "Lint"
 	missedJobName = "Missed by the selection"
 	queueEvent    = "merge_group"
+
+	// The two entries of the schedule: the night run, and the run of everything
+	// the merge queue left out of small changes.
+	nightly     = "0 3 * * *"
+	threeHourly = "30 1-22/3 * * *"
 
 	// noQueueBase stands in for a missing base commit. It names no commit, so
 	// what compares with it fails.
@@ -36,11 +42,13 @@ func notInTheQueue() []string {
 	return []string{goCacheJobName, missedJobName, nightlyJobName}
 }
 
-// TestGuardMergeQueueRunsEverything keeps the merge queue the place where
-// nothing is left out: the workflow runs on merge_group for every branch, the
-// classifier, run on a change of one page, says that everything runs, no step
-// that selects or skips runs there, every job but notInTheQueue runs, and the
-// five required checks are among them. Every step that compares with a base
+// TestGuardMergeQueueRunsEverything keeps the merge queue the place that runs
+// everything a change can break: the workflow runs on merge_group for every
+// branch, the classifier says that everything runs, and only the selection of
+// pull requests may leave jobs out there, for a small change or one of text. A
+// shared change runs every job but notInTheQueue. What a small change left out
+// runs every 3 hours on development. The five required checks run in the queue.
+// Every step that compares with a base
 // (new lint findings, ratchets, race on changed packages) takes the commit the
 // queue merges onto, and is red when the event does not name it.
 func TestGuardMergeQueueRunsEverything(t *testing.T) {
@@ -61,6 +69,8 @@ func checkQueue(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	out = append(out, checkQueueSelection(t, wf)...)
+	out = append(out, checkQueuePlans(t, wf, buildSelection(t))...)
+	out = append(out, checkSchedule(wf)...)
 	out = append(out, checkQueueJobs(wf)...)
 	out = append(out, checkQueueBases(wf)...)
 
@@ -95,6 +105,55 @@ func checkQueueSelection(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	return out
+}
+
+// checkQueuePlans runs the selection as the queue does: a change that is not
+// known to be small runs every job, one of text leaves out those of the code.
+func checkQueuePlans(t *testing.T, wf ciWorkflow, selection string) []string {
+	t.Helper()
+
+	var out []string
+
+	const code = "package s3 // changed\n"
+
+	shared, _ := jobsOf(t, wf, selection, selectCase{event: queueEvent, want: runAll, files: map[string]string{"providers/aws/s3/s3.go": code}})
+	for name, on := range shared {
+		if !on && !slices.Contains(notInTheQueue(), name) {
+			out = append(out, fmt.Sprintf("a shared change leaves %q out of the merge queue", name))
+		}
+	}
+
+	text, _ := jobsOf(t, wf, selection, selectCase{event: queueEvent, want: runNoCode, files: map[string]string{"docs/architecture.md": "# changed"}})
+	for _, name := range codeJobs() {
+		if text[name] {
+			out = append(out, fmt.Sprintf("a change of only text runs %q in the merge queue", name))
+		}
+	}
+
+	for _, name := range append(queueChecks(), testLegName, checksJobName) {
+		if name != lintJobName && !text[name] {
+			out = append(out, fmt.Sprintf("a change of only text leaves %q out of the merge queue", name))
+		}
+	}
+
+	return out
+}
+
+// checkSchedule wants exactly the night run and the run of every 3 hours.
+func checkSchedule(wf ciWorkflow) []string {
+	var got []string
+
+	entries, _ := wf.On["schedule"].([]any)
+	for _, e := range entries {
+		m, _ := e.(map[string]any)
+		got = append(got, fmt.Sprint(m["cron"]))
+	}
+
+	if want := []string{nightly, threeHourly}; !slices.Equal(got, want) {
+		return []string{fmt.Sprintf("the workflow must run on the schedule %q, the second for what the merge queue left out, got %q", want, got)}
+	}
+
+	return nil
 }
 
 // checkQueueJobs wants every job to run in the queue: one without a condition
@@ -176,6 +235,30 @@ func checkMissingBase(t *testing.T, wf ciWorkflow) []string {
 	return out
 }
 
+// TestQueuePlansCatch proves checkQueuePlans on a selection that answers in the
+// queue for every change, or for none.
+func TestQueuePlansCatch(t *testing.T) {
+	t.Parallel()
+
+	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
+
+	for answer, want := range map[string]string{
+		"release=false": `a shared change leaves "` + releaseJobName + `" out`,
+		"tests=":        `a change of only text runs "` + releaseJobName + `"`,
+	} {
+		selection := filepath.Join(t.TempDir(), "ciselect")
+		script := "#!/bin/sh\necho " + answer + ` >> "$GITHUB_OUTPUT"` + "\n"
+
+		if err := os.WriteFile(selection, []byte(script), 0o700); err != nil { //nolint:gosec // a program the test runs
+			t.Fatal(err)
+		}
+
+		if p := checkQueuePlans(t, wf, selection); !strings.Contains(strings.Join(p, "\n"), want) {
+			t.Errorf("a selection that answers %q: problems = %v, want one with %q", answer, p, want)
+		}
+	}
+}
+
 // TestMergeQueueCatches proves the guard on what would let a change land
 // without a check.
 func TestMergeQueueCatches(t *testing.T) {
@@ -205,6 +288,8 @@ func TestMergeQueueCatches(t *testing.T) {
 				editRunSteps(j, "ciselect -base", func(st *ciStep) { st.If = "github.event_name != 'push'" })
 			})
 		}, "selects jobs, so it may not run in the merge queue"},
+		"selection-own-base": {base(changesJobName, "ciselect -base", "BASE_SHA", "${{ github.event.pull_request.base.sha }}"), "got BASE_SHA="},
+		"no-full-run":        {func(wf *ciWorkflow) { wf.On["schedule"] = wf.On["schedule"].([]any)[:1] }, "what the merge queue left out"},
 		"classified-by-files": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, classifierStep, func(st *ciStep) {
