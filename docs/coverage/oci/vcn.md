@@ -81,6 +81,24 @@ NetworkInterfaces is an OPTIONAL capability, discovered by type assertion.
 - `DescribeNetworkInterfaces`
 - `DetachNetworkInterface`
 
+### OCIDHCP
+
+OCIDHCP is the DHCP options of a VCN.
+
+- `CreateDHCPOptions`
+- `DeleteDHCPOptions`
+- `DescribeDHCPOptions`
+- `UpdateDHCPOptions`
+
+### OCILocalPeering
+
+OCILocalPeering is the gateways that peer two VCNs.
+
+- `ConnectLocalPeeringGateways`
+- `CreateLocalPeeringGateway`
+- `DeleteLocalPeeringGateway`
+- `DescribeLocalPeeringGateways`
+
 ### OCINetwork
 
 OCINetwork is the part of OCI Core Networking the portable driver cannot
@@ -108,6 +126,42 @@ OCINetwork is the part of OCI Core Networking the portable driver cannot
 - `GetVNIC`
 - `RemoveNSGRules`
 - `UpdateNSGRules`: UpdateNSGRules replaces the rules the given ids name.
+
+### OCINetworkDetails
+
+OCINetworkDetails are the attributes OCI shows on a resource that its portable
+
+- `Created`
+- `Defaults`
+- `Scope`
+- `SetTags`
+- `SetVCNDefinedTags`
+- `VCNCIDRs`
+
+### OCIRuleReplacer
+
+OCIRuleReplacer replaces a whole rule list, as the updates of a route table and
+
+- `ReplaceNetworkACLRules`
+- `ReplaceRoutes`
+
+### OCIVCNUpdates
+
+OCIVCNUpdates change a VCN after it was created, and move networking resources
+
+- `AddVCNCIDR`
+- `ChangeCompartment`
+- `RemoveVCNCIDR`
+
+### OCIVNICs
+
+OCIVNICs are network interfaces and the private IPs on them.
+
+- `CreatePrivateIP`
+- `DeletePrivateIP`
+- `UpdatePrivateIP`
+- `UpdateVNIC`
+- `VNICsInNSG`
 
 ### PacketRules
 
