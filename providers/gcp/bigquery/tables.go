@@ -29,6 +29,10 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		return nil, notFoundDataset(project, datasetID)
 	}
 
+	if err := validateSchema(tbl.Schema); err != nil {
+		return nil, err
+	}
+
 	now := m.now()
 	stored := tbl.Clone()
 	stored.ProjectID = project
@@ -122,6 +126,12 @@ func (m *Mock) applyTable(
 
 		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
 			return err
+		}
+
+		if patch.SchemaSet {
+			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil {
+				return err
+			}
 		}
 
 		applyTableFields(tbl, patch, replace)
