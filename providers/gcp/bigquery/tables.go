@@ -127,13 +127,13 @@ func (m *Mock) applyTable(
 		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
 			return err
 		}	
-
+		
 		if patch.SchemaSet {
 			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { 
 				return err 
 			}									 
 		}
-						   
+		
 		applyTableFields(tbl, patch, replace)
 		tbl.Type = tableType(tbl)
 		tbl.Etag = newEtag()
