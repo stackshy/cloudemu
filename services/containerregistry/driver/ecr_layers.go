@@ -82,6 +82,7 @@ type RegistryDataPlane interface {
 	RegistryAccountSettings
 	LayerUploads
 	LayerBlobs
+	ManifestChecker
 	// LookupImage returns an image without counting a pull.
 	LookupImage(ctx context.Context, repository, reference string) (*ImageDetail, error)
 }
