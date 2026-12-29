@@ -7,14 +7,14 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [AI](./ai.md): 92 operations
 - [AKS](./aks.md): 21 operations
 - [APIManagement](./apimanagement.md): 33 operations
-- [ARMDeployments](./armdeployments.md): 5 operations
+- [ARMDeployments](./armdeployments.md): 7 operations
 - [ARO](./aro.md): 11 operations
 - [Aad](./aad.md): 2 operations
 - [AppConfiguration](./appconfiguration.md): 6 operations
-- [AppGateway](./appgateway.md): 5 operations
+- [AppGateway](./appgateway.md): 6 operations
 - [AppInsights](./appinsights.md): 11 operations
 - [Bastion](./bastion.md): 4 operations
-- [Batch](./batch.md): 17 operations
+- [Batch](./batch.md): 14 operations
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
 - [ChaosStudio](./chaosstudio.md): 8 operations
