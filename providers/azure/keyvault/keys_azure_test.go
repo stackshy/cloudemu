@@ -3,8 +3,10 @@ package keyvault
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +39,7 @@ func TestCreateECKeySignVerify(t *testing.T) {
 	_, err := m.CreateKey(ctx, "default", "ec", &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-384", Attributes: driver.KVKeyAttributes{Enabled: true}})
 	require.NoError(t, err)
 
-	digest := sha256.Sum256([]byte("data"))
+	digest := sha512.Sum384([]byte("data"))
 
 	sig, err := m.SignKey(ctx, "default", "ec", "", driver.KVCryptoParams{Algorithm: "ES384", Value: digest[:]})
 	require.NoError(t, err)
@@ -45,6 +47,35 @@ func TestCreateECKeySignVerify(t *testing.T) {
 	ok, err := m.VerifyKey(ctx, "default", "ec", "", driver.KVCryptoParams{Algorithm: "ES384", Value: digest[:], Signature: sig.Value})
 	require.NoError(t, err)
 	assert.True(t, ok)
+}
+
+func TestSignRejectsWrongDigestLength(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateKey(ctx, "default", "rsa", &driver.KVCreateKeyParams{Kty: "RSA", KeySize: 2048, Attributes: driver.KVKeyAttributes{Enabled: true}})
+	require.NoError(t, err)
+
+	_, err = m.CreateKey(ctx, "default", "ec", &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-384", Attributes: driver.KVKeyAttributes{Enabled: true}})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		key    string
+		alg    string
+		digest []byte
+	}{
+		{"RS256 short", "rsa", "RS256", make([]byte, 5)},
+		{"PS256 long", "rsa", "PS256", make([]byte, 48)},
+		{"ES384 sha256", "ec", "ES384", make([]byte, 32)},
+		{"ES512 short", "ec", "ES512", make([]byte, 48)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := m.SignKey(ctx, "default", tc.key, "", driver.KVCryptoParams{Algorithm: tc.alg, Value: tc.digest})
+			require.Error(t, err)
+			assert.Equal(t, errors.InvalidArgument, errors.GetCode(err))
+		})
+	}
 }
 
 func TestCreateHSMKeyPreservesKty(t *testing.T) {
