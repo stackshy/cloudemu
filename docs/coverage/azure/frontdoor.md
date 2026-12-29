@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for FrontDoor on Azure. In Go, it is the interface `driver.AzureFrontDoorProfiles` of the `frontdoor` service. See also [all Azure services](./README.md).
 
-## Operations (12)
+## Operations (13)
 
 - `CreateOrUpdateEndpoint`: CreateOrUpdateEndpoint stores e under (rg, profile, name) as a full replace,
 - `CreateOrUpdateOriginGroup`: CreateOrUpdateOriginGroup stores g under (rg, profile, name) as a full
@@ -17,6 +17,7 @@ This page lists what CloudEmu can do for FrontDoor on Azure. In Go, it is the in
 - `ListEndpoints`: ListEndpoints returns the endpoints under (rg, profile), ordered by key.
 - `ListOriginGroups`: ListOriginGroups returns the origin groups under (rg, profile), ordered by key.
 - `ListProfiles`: ListProfiles returns the profiles in rg, or all when rg is empty
+- `UpdateProfile`: UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
 
 ## Not in scope
 

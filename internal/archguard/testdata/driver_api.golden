@@ -2765,6 +2765,7 @@ services/frontdoor/driver.AzureFrontDoorProfiles.GetProfile(context.Context, str
 services/frontdoor/driver.AzureFrontDoorProfiles.ListEndpoints(context.Context, string, string) ([]AzureFrontDoorEndpoint, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListOriginGroups(context.Context, string, string) ([]AzureFrontDoorOriginGroup, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListProfiles(context.Context, string) ([]AzureFrontDoorProfile, error)
+services/frontdoor/driver.AzureFrontDoorProfiles.UpdateProfile(context.Context, string, string, AzureFrontDoorProfileUpdate) (*AzureFrontDoorProfile, error)
 services/gke/driver.GKE.CancelOperation(context.Context, string, string) error
 services/gke/driver.GKE.ClusterCA() string
 services/gke/driver.GKE.CompleteIPRotation(context.Context, string, string) (*Operation, error)

@@ -13271,6 +13271,10 @@
       {
         "name": "ListProfiles",
         "doc": "ListProfiles returns the profiles in rg, or all when rg is empty"
+      },
+      {
+        "name": "UpdateProfile",
+        "doc": "UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)"
       }
     ],
     "providers": {
