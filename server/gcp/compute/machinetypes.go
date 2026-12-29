@@ -29,7 +29,7 @@ type machineTypeListResponse struct {
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -45,18 +45,18 @@ func serveMachineTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	getMachineType(w, r, rp)
+	h.getMachineType(w, r, rp)
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	spec, err := computedriver.FindGCPMachineType(rp.ResourceName)
+func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(&spec, rp, hostFromRequest(r)))
+	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(spec, rp, hostFromRequest(r)))
 }
 
 //nolint:gocritic // rp is a request-scoped value

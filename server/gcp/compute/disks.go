@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // gcpDiskNameTag is the tag key used to round-trip the GCP disk name through
@@ -153,21 +154,11 @@ func (h *Handler) deleteDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	// Real GCP refuses to delete a disk still attached to an instance, returning
-	// 400 resourceInUseByAnotherResource. attach flips the driver volume to
-	// in-use (AttachedTo), so the same volume-store scan that populates users[]
-	// on a read is the authoritative attachment view: reject while any instance
-	// still references this disk. Delete succeeds once the disk detaches.
-	host := hostFromRequest(r)
-	users := h.diskUsersByName(r.Context(), host, rp.Project)[rp.ResourceName]
-	diskLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "disks", rp.ResourceName)
-
-	if err := computedriver.CheckGCPDiskFree(diskLink, users); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
 	if err := h.compute.DeleteVolume(r.Context(), vol.ID); err != nil {
+		if used, ok := cerrors.DetailOf[netdriver.GCPInUse](err); ok {
+			err = used.Refusal(hostFromRequest(r) + gcprest.BasePrefix)
+		}
+
 		gcprest.WriteCErr(w, err)
 		return
 	}

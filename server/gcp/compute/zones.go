@@ -161,27 +161,33 @@ func listZones(w http.ResponseWriter, r *http.Request, project string) {
 // path; names outside the catalog are 404, as in the real API.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		return
-	}
-
-	if err := computedriver.CheckGCPScope(rp.Project, rp.Scope, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		spec, _ := computedriver.FindGCPRegion(rp.ScopeName)
-		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(spec, rp.Project, host))
+		region, err := h.gce.GetRegionGCP(r.Context(), rp.ScopeName)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(*region, rp.Project, host))
 
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
+	zone, err := h.gce.GetZoneGCP(r.Context(), rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(zone.Name, rp.Project, host))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {

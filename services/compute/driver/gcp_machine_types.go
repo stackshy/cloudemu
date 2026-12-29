@@ -1,7 +1,5 @@
 package driver
 
-import cerrors "github.com/stackshy/cloudemu/v2/errors"
-
 // GCPMachineType is one entry of the machine type catalog.
 type GCPMachineType struct {
 	Name        string
@@ -28,15 +26,4 @@ func GCPMachineTypes() []GCPMachineType {
 		{"f1-micro", 1, 614, "1 vCPU (shared), 0.6 GB RAM"},
 		{"g1-small", 1, 1740, "1 vCPU (shared), 1.7 GB RAM"},
 	}
-}
-
-// FindGCPMachineType returns the catalog entry named name, or NotFound.
-func FindGCPMachineType(name string) (GCPMachineType, error) {
-	for _, t := range GCPMachineTypes() {
-		if t.Name == name {
-			return t, nil
-		}
-	}
-
-	return GCPMachineType{}, cerrors.New(cerrors.NotFound, "unknown machine type: "+name)
 }

@@ -128,14 +128,3 @@ func cutLast(path string) (before, last string, found bool) {
 
 	return path[:i], path[i+1:], true
 }
-
-// CheckGCPAddressFree refuses to delete a reserved address an instance holds.
-// address and users are links.
-func CheckGCPAddressFree(address string, users []string) error {
-	if len(users) == 0 {
-		return nil
-	}
-
-	return cerrors.NewReason(cerrors.FailedPrecondition, GCPReasonResourceInUse,
-		"The address resource '"+address+"' is already being used by '"+users[0]+"'")
-}

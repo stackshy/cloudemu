@@ -53,38 +53,17 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
 
+		if err := checkInterface(inst, u.Interface); err != nil {
+			return err
+		}
+
 		if allowed != nil {
 			if err := allowed(inst); err != nil {
 				return err
 			}
 		}
 
-		if u.Precondition != nil {
-			current := toInstance(inst)
-			if !u.Precondition(&current) {
-				return driver.ErrGCPStaleInstance
-			}
-		}
-
-		inst.Tags = mergeTags(inst.Tags, u.Set, u.Remove)
-
-		if u.MachineType != "" {
-			inst.InstanceType = u.MachineType
-		}
-
-		u.moveNetwork(inst)
-
-		if u.NetworkTags != nil {
-			inst.NetworkTags = slices.Clone(*u.NetworkTags)
-		}
-
-		if u.ServiceAccount != nil {
-			inst.setServiceAccount(u.ServiceAccount)
-		}
-
-		if u.PrivateIP != "" {
-			inst.PrivateIP = u.PrivateIP
-		}
+		u.apply(inst)
 
 		return nil
 	})
@@ -93,6 +72,29 @@ func (m *Mock) updateInstance(instanceID string, u *instanceUpdate, allowed func
 	}
 
 	return err
+}
+
+// apply writes the change to inst.
+func (u *instanceUpdate) apply(inst *instanceData) {
+	inst.Tags = mergeTags(inst.Tags, u.Set, u.Remove)
+
+	if u.MachineType != "" {
+		inst.InstanceType = u.MachineType
+	}
+
+	u.moveNetwork(inst)
+
+	if u.NetworkTags != nil {
+		inst.NetworkTags = slices.Clone(*u.NetworkTags)
+	}
+
+	if u.ServiceAccount != nil {
+		inst.setServiceAccount(u.ServiceAccount)
+	}
+
+	if u.PrivateIP != "" {
+		inst.PrivateIP = u.PrivateIP
+	}
 }
 
 // moveNetwork gives inst the address lease and the network of u, if it has them.

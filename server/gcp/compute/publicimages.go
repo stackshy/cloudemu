@@ -51,7 +51,7 @@ func (h *Handler) getImageFromFamily(w http.ResponseWriter, r *http.Request, rp 
 // 403, as they are for any project the caller does not own.
 //
 //nolint:gocritic // rp is a request-scoped value
-func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied, "Required 'compute.images.create' permission for 'projects/"+rp.Project+"'"))
 
@@ -76,21 +76,21 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 			SelfLink: gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
 		})
 	case rp.ResourceName == imageFamilySegment && rp.Action != "":
-		img, err := computedriver.FindGCPPublicImageFamily(rp.Project, rp.Action)
+		img, err := h.gce.PublicImageFromFamilyGCP(r.Context(), rp.Project, rp.Action)
 		if err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(&img, host))
+		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(img, host))
 	default:
-		img, err := computedriver.FindGCPPublicImage(rp.Project, rp.ResourceName)
+		img, err := h.gce.GetPublicImageGCP(r.Context(), rp.Project, rp.ResourceName)
 		if err != nil {
 			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(&img, host))
+		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(img, host))
 	}
 }
 

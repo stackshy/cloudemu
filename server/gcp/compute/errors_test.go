@@ -8,7 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -74,7 +73,7 @@ func TestErrorsGolden(t *testing.T) {
 		gcprest.WriteCErr(gcprest.Legacy(w), cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
 	pair("scopeNotFound", func(w http.ResponseWriter, r *http.Request) {
-		gcprest.WriteCErr(w, computedriver.CheckGCPScope("", "", ""))
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects///' was not found"))
 	})
 	pair("writeImageFamilyNotFound", func(w http.ResponseWriter, r *http.Request) { writeImageFamilyNotFound(w, gcprest.ResourcePath{}) })
 	pair("writeNotImplemented", func(w http.ResponseWriter, r *http.Request) { writeNotImplemented(w, "what") })

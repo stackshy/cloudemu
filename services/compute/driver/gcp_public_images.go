@@ -1,7 +1,5 @@
 package driver
 
-import cerrors "github.com/stackshy/cloudemu/v2/errors"
-
 // GCPPublicImage is one entry of the read-only public image catalog: the images
 // Google publishes in projects such as debian-cloud. Deprecated marks an older
 // image a family has moved past, so getFromFamily skips it.
@@ -113,29 +111,4 @@ func GCPPublicImageFromFamily(project, family string) (GCPPublicImage, bool) {
 	}
 
 	return best, found
-}
-
-// FindGCPPublicImage is GetGCPPublicImage with the error images.get answers.
-func FindGCPPublicImage(project, name string) (GCPPublicImage, error) {
-	img, ok := GetGCPPublicImage(project, name)
-	if !ok {
-		return img, gcpImageNotFound(project, name)
-	}
-
-	return img, nil
-}
-
-// FindGCPPublicImageFamily is GCPPublicImageFromFamily with the error
-// images.getFromFamily answers.
-func FindGCPPublicImageFamily(project, family string) (GCPPublicImage, error) {
-	img, ok := GCPPublicImageFromFamily(project, family)
-	if !ok {
-		return img, gcpImageNotFound(project, "family/"+family)
-	}
-
-	return img, nil
-}
-
-func gcpImageNotFound(project, name string) error {
-	return cerrors.New(cerrors.NotFound, "The resource 'projects/"+project+"/global/images/"+name+"' was not found")
 }

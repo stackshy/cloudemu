@@ -485,23 +485,12 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 		)
 
 		found, err := m.instances.Mutate(id, func(p **instanceData) error {
-			inst := *p
+			var err error
 
-			// Real GCE documents start/stop as idempotent on the target
-			// state: success without a state change when already there.
-			if isIdempotent(inst.State, t.idempotentStates) {
-				return nil
-			}
+			labels = (*p).Tags
+			moved, err = m.moveState(*p, t)
 
-			if err := m.sm.Transition(id, t.intermediateState); err != nil {
-				return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
-			}
-
-			_ = m.sm.Transition(id, t.finalState)
-			inst.State = t.finalState
-			labels, moved = inst.Tags, true
-
-			return nil
+			return err
 		})
 		if !found {
 			return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
@@ -517,6 +506,25 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 	}
 
 	return nil
+}
+
+// moveState takes the instance through t and reports whether its state changed.
+// The caller holds the store lock.
+func (m *Mock) moveState(inst *instanceData, t *lifecycleTransition) (bool, error) {
+	// Real GCE documents start/stop as idempotent on the target state: success
+	// without a state change when already there.
+	if isIdempotent(inst.State, t.idempotentStates) {
+		return false, nil
+	}
+
+	if err := m.sm.Transition(inst.ID, t.intermediateState); err != nil {
+		return false, cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, inst.ID, err)
+	}
+
+	_ = m.sm.Transition(inst.ID, t.finalState)
+	inst.State = t.finalState
+
+	return true, nil
 }
 
 func isIdempotent(state string, idempotentStates []string) bool {
@@ -909,18 +917,40 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 //
 //cloudemu:operation compute
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
-	vol, ok := m.volumes.Get(id)
-	if !ok {
+	var used *driver.VolumeInfo
+
+	found := m.volumes.UpdateOrDelete(id, func(vol *driver.VolumeInfo) (*driver.VolumeInfo, bool) {
+		if vol.State == stateInUse {
+			used = vol
+		}
+
+		return vol, used != nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
-	if vol.State == stateInUse {
-		return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q is attached", id)
+	if used != nil {
+		return m.diskInUse(used)
 	}
 
-	m.volumes.Delete(id)
-
 	return nil
+}
+
+// diskInUse is the refusal to delete an attached disk. It names the instance
+// when that still exists.
+func (m *Mock) diskInUse(vol *driver.VolumeInfo) error {
+	inst, ok := m.instances.Get(vol.AttachedTo)
+	if !ok {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q is attached", vol.ID)
+	}
+
+	return netdriver.GCPInUse{
+		Kind:     "disk",
+		Resource: "projects/" + m.ownerOf(vol.Tags) + "/zones/" + vol.AvailabilityZone + "/disks/" + vol.Tags[driver.GCPDiskNameTag],
+		User: "projects/" + m.ownerOf(inst.Tags) + "/zones/" + inst.Tags[driver.GCPZoneTag] +
+			"/instances/" + inst.Tags[driver.GCPNameTag],
+	}.Refusal("")
 }
 
 func (m *Mock) DescribeVolumes(ctx context.Context, ids []string) ([]driver.VolumeInfo, error) {

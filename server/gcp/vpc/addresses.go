@@ -334,29 +334,17 @@ func rawName(body json.RawMessage) string {
 func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostOf(r)
 
-	// Real GCP refuses to delete a reserved address an instance still holds via
-	// an accessConfig natIP, returning 400 resourceInUseByAnotherResource (the
-	// same in-use guard the disk/subnetwork deletes carry). The address deletes
-	// cleanly once the instance releasing it is gone.
-	body, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
-	if err != nil {
+	if _, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "address "+rp.ResourceName+" not found"))
 
 		return
 	}
 
-	if ip := addressIP(body); ip != "" {
-		link := gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName)
-		users := h.addressUsersByIP(r.Context(), host, rp.Project)[ip]
-
-		if err := netdriver.CheckGCPAddressFree(link, users); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	}
-
-	// The provider refuses an internal address another resource still uses.
 	if err := h.addresses.delete(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName); err != nil {
+		if used, ok := cerrors.DetailOf[netdriver.GCPInUse](err); ok {
+			err = used.Refusal(host + gcprest.BasePrefix)
+		}
+
 		writeNetError(w, err)
 		return
 	}

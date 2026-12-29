@@ -3,84 +3,17 @@ package vpc
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"hash/fnv"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	netNoDefaultRouteTag = "cloudemu:gcpNetNoDefaultRoute"
-
-	systemRoutePrefix      = "default-route-"
 	defaultInternetGateway = "default-internet-gateway"
-	defaultInternetRange   = "0.0.0.0/0"
 	defaultRoutePriority   = 1000
 	subnetRoutePriority    = 0
 )
-
-// systemRoute is a route GCP creates itself: the default internet route of a
-// network and one local route per subnetwork range. They are derived from the
-// networks and subnetworks, so they appear and vanish with them and need no
-// storage of their own.
-type systemRoute struct {
-	name  string
-	body  json.RawMessage
-	vpcID string
-	inet  bool
-}
-
-// systemRouteName is the real default-route-<hash> naming, hashed from the
-// route's identity so it is stable across reads.
-func systemRouteName(key string) string {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(key))
-
-	return fmt.Sprintf("%s%016x", systemRoutePrefix, h.Sum64())
-}
-
-// systemRoutes derives the project's system routes for the caller's project.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) systemRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) []systemRoute {
-	vpcs, err := h.net.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil
-	}
-
-	nets := make(map[string]*netdriver.VPCInfo, len(vpcs))
-
-	var out []systemRoute
-
-	for i := range vpcs {
-		v := &vpcs[i]
-		if v.Tags[legacyNetTag] == trueValue {
-			continue
-		}
-
-		nets[v.ID] = v
-
-		if v.Tags[netNoDefaultRouteTag] != trueValue {
-			out = append(out, internetRoute(v, rp, host))
-		}
-	}
-
-	subnets, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return out
-	}
-
-	for i := range subnets {
-		if v := nets[subnets[i].VPCID]; v != nil {
-			out = append(out, subnetRoutes(&subnets[i], v, rp, host)...)
-		}
-	}
-
-	return out
-}
 
 // systemRouteDoc is the wire body of a system route.
 type systemRouteDoc struct {
@@ -112,54 +45,26 @@ func newSystemRouteDoc(name, created, netName string, rp gcprest.ResourcePath, h
 	}
 }
 
-//nolint:gocritic // rp is a request-scoped value
-func internetRoute(v *netdriver.VPCInfo, rp gcprest.ResourcePath, host string) systemRoute {
-	netName := tagOr(v.Tags, netNameTag, v.ID)
-	name := systemRouteName(rp.Project + "/" + netName + "/internet")
-
-	doc := newSystemRouteDoc(name, createdStamp(v.CreatedAt), netName, rp, host)
-	doc.Description = "Default route to the Internet."
-	doc.DestRange = defaultInternetRange
-	doc.Priority = defaultRoutePriority
-	doc.NextHopGateway = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "gateways", defaultInternetGateway)
-	doc.RouteType = "STATIC"
-
-	return systemRoute{name: name, vpcID: v.ID, inet: true, body: mustJSON(doc)}
-}
-
-// subnetRoutes returns the local routes of a subnetwork: its primary range and
-// each secondary range.
+// systemRouteBody renders a route Google Cloud made.
 //
 //nolint:gocritic // rp is a request-scoped value
-func subnetRoutes(s *netdriver.SubnetInfo, v *netdriver.VPCInfo, rp gcprest.ResourcePath, host string) []systemRoute {
-	netName := tagOr(v.Tags, netNameTag, v.ID)
-	subName := tagOr(s.Tags, subnetNameTag, s.ID)
-	ranges := []string{s.CIDRBlock}
+func systemRouteBody(sr *netdriver.GCPSystemRoute, rp gcprest.ResourcePath, host string) json.RawMessage {
+	doc := newSystemRouteDoc(sr.Name, createdStamp(sr.CreatedAt), sr.Network, rp, host)
+	doc.DestRange = sr.DestRange
 
-	var secondary []secondaryRange
-
-	if raw := s.Tags[subnetSecondaryTag]; raw != "" && json.Unmarshal([]byte(raw), &secondary) == nil {
-		for _, r := range secondary {
-			ranges = append(ranges, r.IPCIDRRange)
-		}
-	}
-
-	out := make([]systemRoute, 0, len(ranges))
-
-	for _, cidr := range ranges {
-		name := systemRouteName(rp.Project + "/" + s.AvailabilityZone + "/" + subName + "/" + cidr)
-
-		doc := newSystemRouteDoc(name, createdStamp(s.CreatedAt), netName, rp, host)
-		doc.Description = "Default local route to the subnetwork " + cidr + "."
-		doc.DestRange = cidr
+	if sr.Internet {
+		doc.Description = "Default route to the Internet."
+		doc.Priority = defaultRoutePriority
+		doc.NextHopGateway = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "gateways", defaultInternetGateway)
+		doc.RouteType = "STATIC"
+	} else {
+		doc.Description = "Default local route to the subnetwork " + sr.DestRange + "."
 		doc.Priority = subnetRoutePriority
 		doc.NextHopNetwork = doc.Network
 		doc.RouteType = "SUBNET"
-
-		out = append(out, systemRoute{name: name, vpcID: v.ID, body: mustJSON(doc)})
 	}
 
-	return out
+	return mustJSON(doc)
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -168,34 +73,29 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-// findSystemRoute returns the named system route, if any.
+// findSystemRoute returns the body of the named system route, if any.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) findSystemRoute(ctx context.Context, rp gcprest.ResourcePath, host string) (systemRoute, bool) {
-	if len(rp.ResourceName) < len(systemRoutePrefix) || rp.ResourceName[:len(systemRoutePrefix)] != systemRoutePrefix {
-		return systemRoute{}, false
+func (h *Handler) findSystemRoute(ctx context.Context, rp gcprest.ResourcePath, host string) (json.RawMessage, bool) {
+	routes, err := h.gce.SystemRoutesGCP(ctx, rp.Project)
+	if err != nil {
+		return nil, false
 	}
 
-	for _, sr := range h.systemRoutes(ctx, rp, host) {
-		if sr.name == rp.ResourceName {
-			return sr, true
+	for i := range routes {
+		if routes[i].Name == rp.ResourceName {
+			return systemRouteBody(&routes[i], rp, host), true
 		}
 	}
 
-	return systemRoute{}, false
+	return nil, false
 }
 
-// deleteSystemRoute handles routes.delete on a system route. The default
-// internet route can be deleted; the per-subnetwork local routes cannot.
+// deleteSystemRoute handles routes.delete on a system route.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, sr systemRoute) {
-	if err := netdriver.CheckGCPSystemRouteDelete(sr.name, sr.inet); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if err := h.net.UpdateVPCTags(r.Context(), sr.vpcID, map[string]string{netNoDefaultRouteTag: trueValue}); err != nil {
+func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if err := h.gce.DeleteSystemRouteGCP(r.Context(), rp.Project, rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -203,7 +103,7 @@ func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp g
 	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
-// allRoutes merges the stored routes with the derived system routes.
+// allRoutes merges the stored routes with the system routes.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) ([]json.RawMessage, error) {
@@ -212,8 +112,13 @@ func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host s
 		return nil, err
 	}
 
-	for _, sr := range h.systemRoutes(scope.WithProject(ctx, rp.Project), rp, host) {
-		out = append(out, sr.body)
+	system, err := h.gce.SystemRoutesGCP(ctx, rp.Project)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range system {
+		out = append(out, systemRouteBody(&system[i], rp, host))
 	}
 
 	return out, nil

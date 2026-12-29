@@ -215,6 +215,12 @@ func (m *Mock) deleteGCPAddressOperation(ctx context.Context, project, addrScope
 	return m.addressOperation(ctx, project, addrScope, name, "delete")
 }
 
+func (m *Mock) deleteSystemRouteGCPOperation(ctx context.Context, project, name string) (opdriver.Start, bool) {
+	return m.operation(ctx, computeop.Change{
+		Project: project, Scope: computeop.ScopeGlobal, Collection: driver.GCPColRoutes, Name: name, Type: "delete",
+	})
+}
+
 func (m *Mock) setGCPAddressLabelsOperation(
 	ctx context.Context, project string, scope string, name string, _ map[string]string, _ string,
 ) (opdriver.Start, bool) {
