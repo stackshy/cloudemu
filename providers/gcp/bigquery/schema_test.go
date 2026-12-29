@@ -62,6 +62,13 @@ func TestInsertTableRejectsUnknownFieldType(t *testing.T) {
 	// A REQUIRED column is fine at creation time.
 	_, err = m.InsertTable(ctx, testProject, "shop", &driver.Table{TableID: "orders", Schema: ordersSchema()})
 	requireNoError(t, err)
+
+	// FOREIGN names a column of an external table, so it is a real type.
+	_, err = m.InsertTable(ctx, testProject, "shop", &driver.Table{
+		TableID: "external",
+		Schema:  []driver.Field{{Name: "ext", Type: "FOREIGN"}},
+	})
+	requireNoError(t, err)
 }
 
 // TestPatchTableRejectsRefusedSchemaChanges covers the schema changes
@@ -143,6 +150,7 @@ func TestPatchTableNestedSchemaChange(t *testing.T) {
 
 	schema := []driver.Field{
 		{Name: "addr", Type: "RECORD", Fields: []driver.Field{{Name: "zip", Type: "STRING"}}},
+		{Name: "n", Type: "INTEGER"},
 	}
 
 	_, err = m.InsertTable(ctx, testProject, "shop", &driver.Table{TableID: "t", Schema: schema})
@@ -153,6 +161,7 @@ func TestPatchTableNestedSchemaChange(t *testing.T) {
 			{Name: "zip", Type: "STRING"},
 			{Name: "city", Type: "STRING", Mode: "REQUIRED"},
 		}},
+		{Name: "n", Type: "INTEGER"},
 	}
 
 	_, err = m.PatchTable(ctx, testProject, "shop", "t", &driver.TablePatch{SchemaSet: true, Schema: addRequired})
@@ -162,8 +171,45 @@ func TestPatchTableNestedSchemaChange(t *testing.T) {
 	// the same types, so restating a schema with them is not a type change.
 	restated := []driver.Field{
 		{Name: "addr", Type: "STRUCT", Fields: []driver.Field{{Name: "zip", Type: "STRING"}}},
+		{Name: "n", Type: "INT64"},
 	}
 
 	_, err = m.PatchTable(ctx, testProject, "shop", "t", &driver.TablePatch{SchemaSet: true, Schema: restated})
+	requireNoError(t, err)
+
+	// A nested type may not change either.
+	nestedTypeChange := []driver.Field{
+		{Name: "addr", Type: "RECORD", Fields: []driver.Field{{Name: "zip", Type: "INT64"}}},
+		{Name: "n", Type: "INT64"},
+	}
+
+	_, err = m.PatchTable(ctx, testProject, "shop", "t", &driver.TablePatch{SchemaSet: true, Schema: nestedTypeChange})
+	requireInvalidArgument(t, err)
+}
+
+// TestPatchTableFirstSchema checks a table created without a schema: its
+// first schema may carry REQUIRED columns, as at creation time, including
+// after a PUT without a schema cleared the columns.
+func TestPatchTableFirstSchema(t *testing.T) {
+	m := newMock(t)
+	ctx := t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "shop"})
+	requireNoError(t, err)
+
+	_, err = m.InsertTable(ctx, testProject, "shop", &driver.Table{TableID: "bare"})
+	requireNoError(t, err)
+
+	_, err = m.PatchTable(ctx, testProject, "shop", "bare",
+		&driver.TablePatch{SchemaSet: true, Schema: ordersSchema()})
+	requireNoError(t, err)
+
+	// A PUT without a schema clears the columns; sending the full schema
+	// again is a first schema again, not adding REQUIRED columns.
+	_, err = m.UpdateTable(ctx, testProject, "shop", "bare", &driver.TablePatch{})
+	requireNoError(t, err)
+
+	_, err = m.UpdateTable(ctx, testProject, "shop", "bare",
+		&driver.TablePatch{SchemaSet: true, Schema: ordersSchema()})
 	requireNoError(t, err)
 }

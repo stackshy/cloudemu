@@ -7,40 +7,57 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
-// fieldModes are the modes a schema field may carry. An empty mode means
-// NULLABLE (see defaultModes).
-var fieldModes = map[string]bool{
-	"NULLABLE": true,
-	"REQUIRED": true,
-	"REPEATED": true,
+// Field modes and the canonical type names canonicalFieldType returns.
+const (
+	modeNullable = "NULLABLE"
+	modeRequired = "REQUIRED"
+	modeRepeated = "REPEATED"
+
+	typeInt64   = "INT64"
+	typeFloat64 = "FLOAT64"
+	typeBool    = "BOOL"
+	typeStruct  = "STRUCT"
+)
+
+// validFieldMode reports whether mode is a mode a schema field may carry.
+// An empty mode means NULLABLE (see defaultModes), so fieldMode is applied
+// before this check.
+func validFieldMode(mode string) bool {
+	switch mode {
+	case modeNullable, modeRequired, modeRepeated:
+		return true
+	default:
+		return false
+	}
 }
 
 // canonicalFieldType maps a BigQuery field type to its canonical name, so the
 // legacy and standard spellings of one type compare equal. The second result
-// is false for a type BigQuery does not have.
+// is false for a type BigQuery does not have. FOREIGN names a column of an
+// external table.
 // https://cloud.google.com/bigquery/docs/reference/standard-sql/data-types
 func canonicalFieldType(fieldType string) (string, bool) {
 	switch strings.ToUpper(fieldType) {
 	case "STRING", "BYTES", "NUMERIC", "BIGNUMERIC", "TIMESTAMP", "DATE",
-		"TIME", "DATETIME", "GEOGRAPHY", "JSON", "INTERVAL", "RANGE":
+		"TIME", "DATETIME", "GEOGRAPHY", "JSON", "INTERVAL", "RANGE", "FOREIGN":
 		return strings.ToUpper(fieldType), true
-	case "INTEGER", "INT64":
-		return "INT64", true
-	case "FLOAT", "FLOAT64":
-		return "FLOAT64", true
-	case "BOOLEAN", "BOOL":
-		return "BOOL", true
-	case "RECORD", "STRUCT":
-		return "STRUCT", true
+	case "INTEGER", typeInt64:
+		return typeInt64, true
+	case "FLOAT", typeFloat64:
+		return typeFloat64, true
+	case "BOOLEAN", typeBool:
+		return typeBool, true
+	case "RECORD", typeStruct:
+		return typeStruct, true
 	default:
 		return "", false
 	}
 }
 
 // fieldMode returns the effective mode of a field: NULLABLE when none is set.
-func fieldMode(f driver.Field) string {
+func fieldMode(f *driver.Field) string {
 	if f.Mode == "" {
-		return "NULLABLE"
+		return modeNullable
 	}
 
 	return strings.ToUpper(f.Mode)
@@ -52,8 +69,8 @@ func fieldMode(f driver.Field) string {
 func validateSchema(fields []driver.Field) error {
 	seen := make(map[string]bool, len(fields))
 
-	for _, f := range fields {
-		if err := validateField(f, seen); err != nil {
+	for i := range fields {
+		if err := validateField(&fields[i], seen); err != nil {
 			return err
 		}
 	}
@@ -62,7 +79,7 @@ func validateSchema(fields []driver.Field) error {
 }
 
 // validateField checks one field and, for a RECORD/STRUCT, its nested fields.
-func validateField(f driver.Field, seen map[string]bool) error {
+func validateField(f *driver.Field, seen map[string]bool) error {
 	if f.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "schema field name is required")
 	}
@@ -78,11 +95,11 @@ func validateField(f driver.Field, seen map[string]bool) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "field %q has invalid type %q", f.Name, f.Type)
 	}
 
-	if !fieldModes[fieldMode(f)] {
+	if !validFieldMode(fieldMode(f)) {
 		return cerrors.Newf(cerrors.InvalidArgument, "field %q has invalid mode %q", f.Name, f.Mode)
 	}
 
-	if len(f.Fields) > 0 && canonical != "STRUCT" {
+	if len(f.Fields) > 0 && canonical != typeStruct {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"field %q of type %s must not have nested fields", f.Name, f.Type)
 	}
@@ -95,11 +112,18 @@ func validateField(f driver.Field, seen map[string]bool) error {
 // a column may be added only as NULLABLE or REPEATED, an existing column
 // keeps its type, its mode may only relax from REQUIRED to NULLABLE, and a
 // column may not be dropped. Adding a NULLABLE column and relaxing REQUIRED
-// to NULLABLE stay allowed.
+// to NULLABLE stay allowed. A table with no schema yet has no existing
+// columns to protect, so its first schema may carry REQUIRED columns, as at
+// creation time. The refusal messages use BigQuery's own words.
 // https://cloud.google.com/bigquery/docs/managing-table-schemas
+// https://cloud.google.com/bigquery/docs/troubleshooting-errors
 func validateSchemaChange(existing, updated []driver.Field) error {
 	if err := validateSchema(updated); err != nil {
 		return err
+	}
+
+	if len(existing) == 0 {
+		return nil
 	}
 
 	return checkSchemaChange(existing, updated)
@@ -108,16 +132,18 @@ func validateSchemaChange(existing, updated []driver.Field) error {
 // checkSchemaChange is validateSchemaChange for one level of fields, recursing
 // into the nested fields of a RECORD/STRUCT that exists on both sides.
 func checkSchemaChange(existing, updated []driver.Field) error {
-	byName := make(map[string]driver.Field, len(updated))
-	for _, f := range updated {
-		byName[strings.ToLower(f.Name)] = f
+	byName := make(map[string]*driver.Field, len(updated))
+	for i := range updated {
+		byName[strings.ToLower(updated[i].Name)] = &updated[i]
 	}
 
-	for _, old := range existing {
+	for i := range existing {
+		old := &existing[i]
+
 		next, ok := byName[strings.ToLower(old.Name)]
 		if !ok {
 			return cerrors.Newf(cerrors.InvalidArgument,
-				"cannot delete field %q from an existing schema", old.Name)
+				"Field %s is missing in new schema", old.Name)
 		}
 
 		if err := checkFieldChange(old, next); err != nil {
@@ -126,14 +152,15 @@ func checkSchemaChange(existing, updated []driver.Field) error {
 	}
 
 	existingNames := make(map[string]bool, len(existing))
-	for _, f := range existing {
-		existingNames[strings.ToLower(f.Name)] = true
+	for i := range existing {
+		existingNames[strings.ToLower(existing[i].Name)] = true
 	}
 
-	for _, f := range updated {
-		if !existingNames[strings.ToLower(f.Name)] && fieldMode(f) == "REQUIRED" {
-			return cerrors.New(cerrors.InvalidArgument,
-				"cannot add required fields to an existing schema")
+	for i := range updated {
+		f := &updated[i]
+		if !existingNames[strings.ToLower(f.Name)] && fieldMode(f) == modeRequired {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Cannot add required fields to an existing schema. (field: %s)", f.Name)
 		}
 	}
 
@@ -141,22 +168,22 @@ func checkSchemaChange(existing, updated []driver.Field) error {
 }
 
 // checkFieldChange checks one existing field against its updated form.
-func checkFieldChange(old, next driver.Field) error {
+func checkFieldChange(old, next *driver.Field) error {
 	oldType, _ := canonicalFieldType(old.Type)
 	nextType, _ := canonicalFieldType(next.Type)
 
 	if oldType != nextType {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"cannot change the type of field %q from %s to %s", old.Name, old.Type, next.Type)
+			"Field %s has changed type from %s to %s", old.Name, old.Type, next.Type)
 	}
 
 	oldMode, nextMode := fieldMode(old), fieldMode(next)
-	if oldMode != nextMode && !(oldMode == "REQUIRED" && nextMode == "NULLABLE") {
+	if oldMode != nextMode && !(oldMode == modeRequired && nextMode == modeNullable) {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"cannot change the mode of field %q from %s to %s", old.Name, oldMode, nextMode)
+			"Field %s has changed mode from %s to %s", old.Name, oldMode, nextMode)
 	}
 
-	if oldType == "STRUCT" {
+	if oldType == typeStruct {
 		return checkSchemaChange(old.Fields, next.Fields)
 	}
 
