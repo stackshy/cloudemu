@@ -22,7 +22,7 @@ const (
 
 // codeJobs are the jobs a change of only text leaves out.
 func codeJobs() []string {
-	return []string{buildJobName, releaseJobName, raceJobName, generateJobName, compatJobName, "Lint"}
+	return []string{buildJobName, releaseJobName, raceJobName, compatJobName, "Lint"}
 }
 
 // selectCase is a pull request to development: the files it writes, "" for a
@@ -140,7 +140,7 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 			}
 		}
 
-		for _, job := range []string{testLegName, "Tidy", "Structure", ratchetJobName, formatJobName} {
+		for _, job := range []string{testLegName, checksJobName, formatJobName} {
 			if !on[job] {
 				out = append(out, fmt.Sprintf("a pull request with the change %q does not run %s", name, job))
 			}

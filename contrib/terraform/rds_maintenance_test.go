@@ -134,6 +134,7 @@ resource "aws_rds_cluster" "cl" {
 
 func TestTerraformRDSPendingMaintenanceWindowConverges(t *testing.T) {
 	onTFLeg(t, legAWS)
+	onTFHalf(t, t.Name())
 	onTFBackend(t, backendInProcess)
 
 	bin := tfBinary(t)
