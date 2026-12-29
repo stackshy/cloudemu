@@ -126,3 +126,15 @@
 == get a missing ip configuration
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"ipConfiguration 'ghost' of network interface 'i' not found"}}
+== interface with an empty subnet id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"\""}}
+== interface with a subnet without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed subnet id \"\""}}
+== interface with an empty public IP id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed public IP id \"\""}}
+== interface with an empty security group id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"malformed networkSecurityGroup id"}}

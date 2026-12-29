@@ -35,3 +35,6 @@
 == a batch over two partitions
 400 CommandsInBatchActOnDifferentPartitions
 {"odata.error":{"code":"CommandsInBatchActOnDifferentPartitions","message":{"lang":"en-US","value":"all commands in a batch transaction must operate on the same partition key"}}}
+== create a table without a name
+400 InvalidResourceName
+{"odata.error":{"code":"InvalidResourceName","message":{"lang":"en-US","value":"The specified resource name contains invalid characters."}}}

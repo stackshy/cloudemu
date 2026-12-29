@@ -13,6 +13,9 @@ type AzureRoleAssignments interface {
 	// The id is a GUID, the principal, role and scope of an assignment never
 	// change, and a principal holds a role at a scope only once.
 	PutRoleAssignment(ctx context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error)
+	// CheckRoleAssignment refuses an id that is no GUID and a missing role or
+	// principal, as PutRoleAssignment does.
+	CheckRoleAssignment(cfg *RoleAssignmentConfig) error
 	// GetRoleAssignment returns the assignment with the id, or NotFound.
 	GetRoleAssignment(ctx context.Context, id string) (*RoleAssignmentInfo, error)
 	// CheckRoleAssignmentScope refuses a for a request at another scope than

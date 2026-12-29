@@ -364,7 +364,13 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	derr := h.deleteRecord(r, zones, rp, name, recordType)
+	zoneID, err := h.resolveZoneID(r.Context(), rp)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	derr := h.deleteRecord(r, zones, zoneID, name, recordType)
 	if derr != nil && !cerrors.IsNotFound(derr) {
 		azurearm.WriteCErr(w, derr)
 
@@ -383,13 +389,8 @@ func (h *Handler) deleteRecordSet(w http.ResponseWriter, r *http.Request, rp *az
 
 // deleteRecord deletes the record set. An If-Match header has to be its ETag.
 func (h *Handler) deleteRecord(
-	r *http.Request, zones dnsdriver.AzureZones, rp *azurearm.ResourcePath, name, recordType string,
+	r *http.Request, zones dnsdriver.AzureZones, zoneID, name, recordType string,
 ) error {
-	zoneID, err := h.resolveZoneID(r.Context(), rp)
-	if err != nil {
-		return err
-	}
-
 	if ifMatch := r.Header.Get(headerIfMatch); ifMatch != "" {
 		return zones.DeleteRecordAtomic(r.Context(), zoneID, name, recordType, ifMatch)
 	}

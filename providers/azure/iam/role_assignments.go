@@ -36,12 +36,25 @@ const (
 //   - the role definition exists and one of its assignable scopes covers the
 //     assignment's scope (InvalidArgument).
 func (m *Mock) PutRoleAssignment(_ context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
-	if !driver.IsGUID(cfg.ID) {
-		return nil, false, cerrors.NewReasonf(cerrors.InvalidArgument, "InvalidRoleAssignmentId",
-			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	if err := m.CheckRoleAssignment(cfg); err != nil {
+		return nil, false, err
 	}
 
 	return m.putRoleAssignment(cfg, true)
+}
+
+// CheckRoleAssignment implements driver.AzureRoleAssignments.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no Azure operation
+func (*Mock) CheckRoleAssignment(cfg *driver.RoleAssignmentConfig) error {
+	if !driver.IsGUID(cfg.ID) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, "InvalidRoleAssignmentId",
+			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	}
+
+	_, err := normalizeRoleAssignmentConfig(cfg)
+
+	return err
 }
 
 // CreateRoleAssignment stores a new role assignment and fails with

@@ -100,10 +100,6 @@ func makeETag(ts time.Time) string {
 
 // CreateTable creates a new empty table.
 func (m *Mock) CreateTable(_ context.Context, name string) error {
-	if name == "" {
-		return errors.New(errors.InvalidArgument, "table name is required")
-	}
-
 	if _, table := storagedriver.SplitAzureContainerKey(name); !storagedriver.ValidAzureTableName(table) {
 		return errors.NewReason(errors.InvalidArgument, "InvalidResourceName", "The specified resource name contains invalid characters.")
 	}
