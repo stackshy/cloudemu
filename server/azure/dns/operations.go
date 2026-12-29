@@ -399,7 +399,7 @@ func (h *Handler) deleteRecord(
 }
 
 // listRecordSets backs RecordSets.ListByDnsZone / ListAllByDnsZone: every
-// record set in the zone, unfiltered.
+// record set in the zone, of every type.
 func (h *Handler) listRecordSets(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	h.writeRecordSetList(w, r, rp, "")
 }
@@ -410,8 +410,13 @@ func (h *Handler) listRecordSetsByType(w http.ResponseWriter, r *http.Request, r
 	h.writeRecordSetList(w, r, rp, recordTypeSegment(rp.SubResource))
 }
 
+// recordSetNameSuffixParam limits a record set list to the names that end with
+// "." and its value.
+const recordSetNameSuffixParam = "$recordsetnamesuffix"
+
 // writeRecordSetList lists a zone's record sets, optionally filtered to a
-// single record type. An empty filterType returns every record set.
+// single record type and to the request's name suffix. An empty filterType
+// returns every type.
 func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 	rp *azurearm.ResourcePath, filterType string) {
 	zoneID, err := h.resolveZoneID(r.Context(), rp)
@@ -426,10 +431,15 @@ func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	suffix := r.URL.Query().Get(recordSetNameSuffixParam)
 	out := make([]recordSetJSON, 0, len(records))
 
 	for i := range records {
 		if filterType != "" && !strings.EqualFold(records[i].Type, filterType) {
+			continue
+		}
+
+		if !hasNameSuffix(records[i].Name, suffix) {
 			continue
 		}
 
@@ -438,4 +448,10 @@ func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 
 	page, next := azurearm.Paginate(r, out, azurearm.DefaultPageSize)
 	azurearm.WriteJSON(w, http.StatusOK, recordSetListResult{Value: page, NextLink: next})
+}
+
+// hasNameSuffix reports whether name ends with "." and suffix, in any letter
+// case. An empty suffix matches every name.
+func hasNameSuffix(name, suffix string) bool {
+	return suffix == "" || strings.HasSuffix(strings.ToLower(name), "."+strings.ToLower(suffix))
 }
