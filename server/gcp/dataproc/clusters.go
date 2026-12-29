@@ -17,11 +17,6 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, project,
 		return
 	}
 
-	if body.ClusterName == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "clusterName is required")
-		return
-	}
-
 	cfg := dpdriver.CreateClusterConfig{
 		ProjectID:   project,
 		Region:      region,

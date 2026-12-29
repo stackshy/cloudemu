@@ -7,14 +7,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -39,7 +42,7 @@ var _ driver.EventBus = (*Mock)(nil)
 
 type ruleData struct {
 	rule    driver.Rule
-	targets *memstore.Store[driver.Target]
+	targets *memstore.Store[driver.Target] //clonegen:share
 	// filter and dest are parsed from rule.Description (the raw ARM
 	// EventSubscription properties JSON): Event Grid's subscription filter
 	// and destination shapes have no equivalent in the portable eventbus
@@ -49,10 +52,13 @@ type ruleData struct {
 }
 
 type busData struct {
-	info   driver.EventBusInfo
-	rules  *memstore.Store[*ruleData]
-	mu     sync.RWMutex
-	events []driver.Event
+	info  driver.EventBusInfo
+	rules *memstore.Store[*ruleData] //clonegen:share
+	// events is append-only: a writer appends past the length every published
+	// copy sees, so clones share the array.
+	events []driver.Event //clonegen:share
+	// key1Gen and key2Gen count the rotations of the topic's access keys.
+	key1Gen, key2Gen int
 }
 
 // ServiceBusDeliverer enqueues an Event Grid event envelope into a Service Bus
@@ -72,18 +78,18 @@ type FunctionInvoker interface {
 
 // Mock is an in-memory mock implementation of Azure Event Grid.
 type Mock struct {
+	containers.Reporter
+
 	buses *memstore.Store[*busData]
-	// systemBuses backs system-topic delivery. It is a store distinct from
-	// buses (user-facing custom topics) so a system topic's delivery bus and a
-	// custom topic can share a name (e.g. the fixed storage-account name a Blob
-	// Storage system topic keys on) without either clobbering or leaking into
-	// the other. The custom-topic CRUD paths (Create/Update/Delete/ListEventBus,
-	// PutRule) never touch it; it is managed only through the SystemDelivery*
-	// methods and consulted by PutEvents for system-topic-sourced events.
+	// systemBuses holds the delivery buses of event sources: what system topics
+	// and scope-bound event subscriptions listen to. It is apart from buses, the
+	// custom topics, because a delivery bus and a custom topic may share a name,
+	// such as a storage account's. Only the event subscriptions of system topics
+	// and scopes change it; PutEvents looks here for an event with a Topic.
 	systemBuses *memstore.Store[*busData]
 	opts        *config.Options
 	monitoring  mondriver.Monitoring
-	httpClient  *http.Client
+	httpClient  outbound.Client
 	serviceBus  ServiceBusDeliverer
 	functions   FunctionInvoker
 	// storageQueue delivers to StorageQueue destinations. It reuses the same
@@ -91,6 +97,21 @@ type Mock struct {
 	// body) enqueues by name) because the Azure Queue Storage provider is the
 	// same servicebus.Mock implementation, wired as a distinct instance.
 	storageQueue ServiceBusDeliverer
+	// namespaces holds the Event Grid namespaces (v2) and their pull queues.
+	namespaces *namespaceStore
+	// deliveries runs the webhook deliveries; Close and Restore stop them.
+	deliveries *lifecycle.Pool
+	// resourceEvents runs the publishes of PublishResourceEvents; Close and
+	// Restore stop them.
+	resourceEvents *lifecycle.Pool
+
+	// resourceMu serializes the writers of the stores below, so an event
+	// subscription and its delivery rule in systemBuses change together.
+	resourceMu   sync.Mutex
+	domains      *memstore.Store[*domainData]
+	systemTopics *memstore.Store[*systemTopicData]
+	// scopedSubs holds the event subscriptions on scopes other than topics.
+	scopedSubs *memstore.Store[driver.EventGridScopedSubscription]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -116,7 +137,7 @@ func (m *Mock) SetStorageQueueDeliverer(d ServiceBusDeliverer) {
 	m.storageQueue = d
 }
 
-func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
+func (m *Mock) emitMetric(ctx context.Context, topicName string, metrics map[string]float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -135,7 +156,7 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 		})
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // New creates a new Event Grid mock with the given configuration options.
@@ -143,69 +164,16 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		buses:       memstore.New[*busData](),
 		systemBuses: memstore.New[*busData](),
+		namespaces:  newNamespaceStore(),
 		opts:        opts,
-		httpClient:  &http.Client{Timeout: webhookDeliveryTimeout},
+		httpClient:  outbound.New(webhookDeliveryTimeout),
+		deliveries:  lifecycle.NewPool(opts, "eventgrid delivery", maxDeliveries, lifecycle.DefaultQueue),
+
+		resourceEvents: lifecycle.NewPool(opts, "eventgrid-resource-events", resourceEventWorkers, lifecycle.DefaultQueue),
+		domains:        memstore.New[*domainData](),
+		systemTopics:   memstore.New[*systemTopicData](),
+		scopedSubs:     memstore.New[driver.EventGridScopedSubscription](),
 	}
-}
-
-// EnsureSystemDeliveryBus makes sure an isolated system-topic delivery bus with
-// the given name exists (no-op when it already does, or the name is empty). The
-// wire handler calls this when a system topic is created so the source
-// producer's PutEvents has a bus to match. The bus lives in systemBuses, so it
-// never appears on, nor is clobbered by, the custom-topic surface.
-func (m *Mock) EnsureSystemDeliveryBus(name string) {
-	if name == "" || m.systemBuses.Has(name) {
-		return
-	}
-
-	m.systemBuses.Set(name, &busData{
-		info:   driver.EventBusInfo{Name: name, State: activeTopicState},
-		rules:  memstore.New[*ruleData](),
-		events: []driver.Event{},
-	})
-}
-
-// PutSystemDeliveryRule registers (or replaces) a system-topic subscription as a
-// delivery rule on its isolated bus, carrying the raw ARM EventSubscription
-// properties (destination + filter) verbatim, mirroring PutRule for custom
-// topics, but against systemBuses. Returns NotFound when the delivery bus was
-// never provisioned.
-func (m *Mock) PutSystemDeliveryRule(busName, ruleName, properties string) error {
-	if ruleName == "" {
-		return errors.New(errors.InvalidArgument, "subscription name is required")
-	}
-
-	bd, ok := m.systemBuses.Get(busName)
-	if !ok {
-		return errors.Newf(errors.NotFound, "system delivery bus %q not found", busName)
-	}
-
-	bd.rules.Set(ruleName, &ruleData{
-		rule: driver.Rule{
-			Name:        ruleName,
-			EventBus:    busName,
-			Description: properties,
-			State:       defaultRuleState,
-			Targets:     []driver.Target{},
-			CreatedAt:   m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		},
-		targets: memstore.New[driver.Target](),
-		filter:  parseSubscriptionFilter(properties),
-		dest:    parseSubscriptionDestination(properties),
-	})
-
-	return nil
-}
-
-// DeleteSystemDeliveryRule removes a system-topic subscription's delivery rule
-// from its isolated bus. Idempotent: a missing bus or rule is not an error, so a
-// deleted subscription (or system topic) stops delivery cleanly.
-func (m *Mock) DeleteSystemDeliveryRule(busName, ruleName string) error {
-	if bd, ok := m.systemBuses.Get(busName); ok {
-		bd.rules.Delete(ruleName)
-	}
-
-	return nil
 }
 
 // lookupBus resolves the bus an event delivers through: a system-topic-sourced
@@ -214,11 +182,15 @@ func (m *Mock) DeleteSystemDeliveryRule(busName, ruleName string) error {
 // resolves against the user-facing store. This routing keeps a same-named
 // custom topic and system delivery bus from ever cross-delivering.
 func (m *Mock) lookupBus(event *driver.Event) (*busData, bool) {
+	return m.busStore(event).Get(event.EventBus)
+}
+
+func (m *Mock) busStore(event *driver.Event) *memstore.Store[*busData] {
 	if event.Topic != "" {
-		return m.systemBuses.Get(event.EventBus)
+		return m.systemBuses
 	}
 
-	return m.buses.Get(event.EventBus)
+	return m.buses
 }
 
 // CreateEventBus creates a new Event Grid topic.
@@ -268,6 +240,7 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 		Region:              cfg.Region,
 		InputSchema:         inputSchema,
 		PublicNetworkAccess: publicNetworkAccess,
+		DisableLocalAuth:    cfg.DisableLocalAuth != nil && *cfg.DisableLocalAuth,
 	}
 
 	bd := &busData{
@@ -284,7 +257,9 @@ func (m *Mock) CreateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 }
 
 // DeleteEventBus deletes an Event Grid topic.
-func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
+func (m *Mock) DeleteEventBus(ctx context.Context, name string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.topicID(name))
+
 	if !m.buses.Delete(name) {
 		return errors.Newf(errors.NotFound, "topic %q not found", name)
 	}
@@ -292,15 +267,25 @@ func (m *Mock) DeleteEventBus(_ context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every custom topic, with its event subscriptions,
-// created in subscription/resourceGroup. It backs the ARM resource-group delete
-// cascade; an unscoped topic is never selected.
-func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+// Purge deletes everything created in subscription/resourceGroup:
+// topics, namespaces, domains, system topics and event subscriptions on the
+// group or its resources. It backs the ARM resource-group delete cascade; an
+// unscoped topic is never selected.
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	for name, bd := range m.buses.All() {
-		if bd.info.Scope.InResourceGroup(subscription, resourceGroup) {
+		if bd.info.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.buses.Delete(name)
 		}
 	}
+
+	m.purgeNamespaces(in.Subscription, in.ResourceGroup)
+	m.dropScopedWhere(func(id string) bool { return scope.IDInResourceGroup(id, in.Subscription, in.ResourceGroup) })
+
+	m.resourceMu.Lock()
+	defer m.resourceMu.Unlock()
+
+	m.purgeDomains(in.Subscription, in.ResourceGroup)
+	m.purgeSystemTopics(in.Subscription, in.ResourceGroup)
 
 	return nil
 }
@@ -387,7 +372,9 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 }
 
 // DeleteRule deletes an event subscription from a topic.
-func (m *Mock) DeleteRule(_ context.Context, eventBus, ruleName string) error {
+func (m *Mock) DeleteRule(ctx context.Context, eventBus, ruleName string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, containers.ChildID(m.topicID(eventBus), "eventSubscriptions", ruleName))
+
 	if eventBus == "" {
 		return errors.New(errors.InvalidArgument, "topic name is required")
 	}
@@ -466,13 +453,14 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "topic %q not found", eventBus)
 	}
 
-	rd, ok := bd.rules.Get(ruleName)
-	if !ok {
+	found, _ := bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.State = state
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "subscription %q not found on topic %q", ruleName, eventBus)
 	}
-
-	rd.rule.State = state
-	bd.rules.Set(ruleName, rd)
 
 	return nil
 }
@@ -497,8 +485,7 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(t.ID, t)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -523,8 +510,7 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	syncRuleTargets(bd, ruleName)
 
 	return nil
 }
@@ -550,6 +536,14 @@ func (m *Mock) ListTargets(_ context.Context, eventBus, ruleName string) ([]driv
 
 // PutEvents publishes events to Event Grid topics.
 func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	// A client that cancels its publish does not cancel the delivery; a reset or
+	// shutdown does. The re-entrant delivery depth goes along.
+	return m.publish(recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx)), events), nil
+}
+
+// publish stores the events and delivers them to the matching event
+// subscriptions. ctx is the one the deliveries run under.
+func (m *Mock) publish(ctx context.Context, events []driver.Event) *driver.PublishResult {
 	result := &driver.PublishResult{
 		EventIDs: make([]string, 0, len(events)),
 	}
@@ -580,12 +574,12 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 			continue
 		}
 
-		m.storeEvent(bd, &events[i])
+		m.storeEvent(&events[i])
 
 		matched := m.matchedRuleData(bd, &events[i])
 		m.deliverToTargets(ctx, matched, &events[i], bd.info.ARN)
 
-		m.emitMetric(busName, map[string]float64{
+		m.emitMetric(ctx, busName, map[string]float64{
 			"PublishedEvents": 1, "MatchedEvents": float64(len(matched)),
 		})
 
@@ -593,7 +587,7 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 		result.EventIDs = append(result.EventIDs, events[i].ID)
 	}
 
-	return result, nil
+	return result
 }
 
 // GetEventHistory retrieves event history for a topic.
@@ -607,9 +601,6 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", eventBus)
 	}
 
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	history := bd.events
 	if limit > 0 && limit < len(history) {
 		history = history[len(history)-limit:]
@@ -621,14 +612,26 @@ func (m *Mock) GetEventHistory(_ context.Context, eventBus string, limit int) ([
 	return result, nil
 }
 
-func (*Mock) storeEvent(bd *busData, event *driver.Event) {
-	bd.mu.Lock()
-	defer bd.mu.Unlock()
+func (m *Mock) storeEvent(event *driver.Event) {
+	_, _ = m.busStore(event).Mutate(event.EventBus, func(p **busData) error {
+		bd := *p
 
-	bd.events = append(bd.events, *event)
-	if len(bd.events) > maxEventHistory {
-		bd.events = bd.events[len(bd.events)-maxEventHistory:]
-	}
+		bd.events = append(bd.events, *event)
+		if len(bd.events) > maxEventHistory {
+			bd.events = bd.events[len(bd.events)-maxEventHistory:]
+		}
+
+		return nil
+	})
+}
+
+// syncRuleTargets copies a rule's target store into the rule it reports.
+func syncRuleTargets(bd *busData, ruleName string) {
+	_, _ = bd.rules.Mutate(ruleName, func(p **ruleData) error {
+		(*p).rule.Targets = targetsFromStore((*p).targets)
+
+		return nil
+	})
 }
 
 func targetsFromStore(store *memstore.Store[driver.Target]) []driver.Target {
@@ -693,31 +696,29 @@ func matchesField(value string, allowed any) bool {
 // CreateOrUpdate-on-existing semantics (tags come from the request; identity
 // and CreatedAt are preserved).
 func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
-	}
+	return m.editBus(cfg.Name, func(info *driver.EventBusInfo) {
+		if cfg.Tags != nil {
+			info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	if cfg.Tags != nil {
-		bd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		bd.info.Scope = cfg.Scope
-	}
-	if cfg.Region != "" {
-		bd.info.Region = cfg.Region
-	}
-	// InputSchema is immutable after creation, so it is intentionally not
-	// updated here; PublicNetworkAccess is mutable and applied when supplied.
-	if cfg.PublicNetworkAccess != "" {
-		bd.info.PublicNetworkAccess = cfg.PublicNetworkAccess
-	}
+		if !cfg.Scope.IsZero() {
+			info.Scope = cfg.Scope
+		}
 
-	m.buses.Set(cfg.Name, bd)
+		if cfg.Region != "" {
+			info.Region = cfg.Region
+		}
 
-	result := bd.info
+		// InputSchema is immutable after creation, so it is intentionally not
+		// updated here; PublicNetworkAccess is mutable and applied when supplied.
+		if cfg.PublicNetworkAccess != "" {
+			info.PublicNetworkAccess = cfg.PublicNetworkAccess
+		}
 
-	return &result, nil
+		if cfg.DisableLocalAuth != nil {
+			info.DisableLocalAuth = *cfg.DisableLocalAuth
+		}
+	})
 }
 
 // SetEventBusTags replaces a topic's tag set outright, including to empty.
@@ -728,15 +729,22 @@ func (m *Mock) UpdateEventBus(_ context.Context, cfg driver.EventBusConfig) (*dr
 // is an Azure-specific capability (server/azure/eventgrid type-asserts for
 // it), not part of the shared driver.EventBus contract used by AWS/GCP.
 func (m *Mock) SetEventBusTags(_ context.Context, name string, tags map[string]string) (*driver.EventBusInfo, error) {
-	bd, ok := m.buses.Get(name)
-	if !ok {
+	return m.editBus(name, func(info *driver.EventBusInfo) { info.Tags = maps.Clone(tags) })
+}
+
+// editBus changes a topic's record and returns a copy of the result.
+func (m *Mock) editBus(name string, fn func(info *driver.EventBusInfo)) (*driver.EventBusInfo, error) {
+	var result driver.EventBusInfo
+
+	found, _ := m.buses.Mutate(name, func(p **busData) error {
+		fn(&(*p).info)
+		result = (*p).Clone().info
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", name)
 	}
-
-	bd.info.Tags = maps.Clone(tags)
-	m.buses.Set(name, bd)
-
-	result := bd.info
 
 	return &result, nil
 }

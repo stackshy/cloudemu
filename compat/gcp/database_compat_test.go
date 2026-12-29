@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -24,7 +25,7 @@ import (
 // Set maps to PutItem, Get to GetItem, Delete to DeleteItem, and a collection
 // query to Scan.
 func TestGCPdatabaseCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 
 	// Firestore's logical model has dynamic collection names, but the portable
 	// database driver wants tables declared up front. The handler auto-creates
@@ -136,7 +137,7 @@ const (
 // verbatim (root yielded "cities/SF/landmarks"; a document call leaked unrelated
 // collections).
 func TestFirestoreListCollectionIDsScoped(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{Firestore: provider.Firestore})
 	ctx := context.Background()
 

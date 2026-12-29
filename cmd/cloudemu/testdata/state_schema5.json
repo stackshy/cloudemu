@@ -1,0 +1,3412 @@
+{
+  "schemaVersion": 5,
+  "providers": {
+    "aws": {
+      "services": {
+        "cloudfront": {
+          "distributions": {},
+          "originAccessControls": {},
+          "policies": {},
+          "entities": {},
+          "functions": {}
+        },
+        "globalaccelerator": {},
+        "iam": {
+          "groups": {},
+          "accessKeys": {},
+          "instanceProfiles": {},
+          "mfaDevices": {}
+        },
+        "ocm": {
+          "clusters": {}
+        },
+        "route53": {
+          "zones": {},
+          "records": {},
+          "healthChecks": {}
+        }
+      },
+      "idCounter": 28
+    },
+    "aws@us-east-1": {
+      "services": {
+        "acm": {
+          "accountFg": {
+            "DaysBeforeExpiry": 45
+          }
+        },
+        "aoss": {},
+        "apigateway": {
+          "account": {
+            "CloudWatchRoleARN": "",
+            "Throttle": {
+              "BurstLimit": 5000,
+              "RateLimit": 10000
+            },
+            "Features": [
+              "UsagePlans"
+            ],
+            "APIKeyVersion": "4"
+          }
+        },
+        "apigatewayv2": {},
+        "appflow": {},
+        "apprunner": {
+          "autoScaling": {
+            "arn:aws:apprunner:us-east-1:000000000000:autoscalingconfiguration/DefaultConfiguration/1/1246cce9bef185005ee3c5555ebbbd6d": {
+              "AutoScalingConfigurationArn": "arn:aws:apprunner:us-east-1:000000000000:autoscalingconfiguration/DefaultConfiguration/1/1246cce9bef185005ee3c5555ebbbd6d",
+              "AutoScalingConfigurationName": "DefaultConfiguration",
+              "AutoScalingConfigurationRevision": 1,
+              "Latest": true,
+              "Status": "active",
+              "MaxConcurrency": 100,
+              "MinSize": 1,
+              "MaxSize": 25,
+              "HasAssociatedService": false,
+              "IsDefault": true,
+              "CreatedAt": "2026-12-25T07:38:08.949492Z",
+              "DeletedAt": "0001-01-01T00:00:00Z",
+              "Tags": null
+            }
+          }
+        },
+        "appsync": {},
+        "aps": {},
+        "athena": {
+          "workGroups": {
+            "primary": {
+              "Name": "primary",
+              "State": "ENABLED",
+              "Description": "",
+              "Configuration": {
+                "ResultConfiguration": null,
+                "EnforceWorkGroupConfiguration": false,
+                "PublishCloudWatchMetricsEnabled": true,
+                "RequesterPaysEnabled": false,
+                "BytesScannedCutoffPerQuery": null,
+                "EngineVersion": {
+                  "SelectedEngineVersion": "AUTO",
+                  "EffectiveEngineVersion": "Athena engine version 3"
+                }
+              },
+              "CreationTime": "2026-12-25T07:38:08.948882Z",
+              "Tags": null
+            }
+          },
+          "dataCatalogs": {
+            "AwsDataCatalog": {
+              "Name": "AwsDataCatalog",
+              "Description": "",
+              "Type": "GLUE",
+              "Parameters": {},
+              "Status": "",
+              "ConnectionType": "",
+              "Error": "",
+              "ReadyAt": "0001-01-01T00:00:00Z"
+            }
+          }
+        },
+        "backup": {},
+        "batch": {
+          "computeEnvs": {},
+          "jobQueues": {},
+          "jobDefs": {},
+          "jobDefMaxRev": {},
+          "schedulingPolicies": {},
+          "jobs": {},
+          "jobSeq": {}
+        },
+        "bedrock": {
+          "jobs": {},
+          "models": {},
+          "provisioned": {},
+          "tags": {},
+          "asyncInvokes": {},
+          "importJobs": {},
+          "copyJobs": {},
+          "evalJobs": {},
+          "inferenceProfiles": {},
+          "promptRouters": {},
+          "arPolicies": {},
+          "marketplaceEndpoints": {},
+          "fmAgreements": {}
+        },
+        "bedrockagent": {
+          "agents": {},
+          "aliases": {},
+          "knowledge": {},
+          "dataSources": {},
+          "jobs": {},
+          "flows": {},
+          "prompts": {},
+          "tags": {},
+          "agentVersions": {},
+          "actionGroups": {},
+          "agentKnowledgeBases": {},
+          "collaborators": {},
+          "flowVersions": {},
+          "flowAliases": {},
+          "promptVersions": {},
+          "documents": {},
+          "resourcePolicies": {},
+          "versionSeq": {}
+        },
+        "bedrockagentruntime": {
+          "sessions": {},
+          "sessionTags": {},
+          "invocations": {},
+          "invocationSteps": {},
+          "conversations": {},
+          "memories": {},
+          "flowExecutions": {},
+          "documentContentTokens": {}
+        },
+        "cloudformation": {
+          "stacks": {}
+        },
+        "cloudtrail": {
+          "trailArnIdx": {},
+          "edsNameIdx": {},
+          "chanNameIdx": {},
+          "events": [
+            {
+              "EventID": "00000014",
+              "EventName": "CreateBucket",
+              "EventTime": "2026-12-25T07:38:25.610801Z",
+              "EventSource": "s3.amazonaws.com",
+              "Username": "",
+              "CloudTrailEvent": "{\"awsRegion\":\"us-east-1\",\"eventCategory\":\"Management\",\"eventID\":\"00000014\",\"eventName\":\"CreateBucket\",\"eventSource\":\"s3.amazonaws.com\",\"eventTime\":\"2026-12-25T07:38:25Z\",\"eventVersion\":\"1.08\",\"managementEvent\":true,\"readOnly\":false,\"recipientAccountId\":\"000000000000\",\"userIdentity\":{\"accessKeyId\":\"test\",\"accountId\":\"000000000000\",\"type\":\"IAMUser\",\"userName\":\"\"}}",
+              "AccessKeyID": "test",
+              "ReadOnly": "false"
+            },
+            {
+              "EventID": "0000001b",
+              "EventName": "CreateCluster",
+              "EventTime": "2026-12-25T07:38:43.683532Z",
+              "EventSource": "eks.amazonaws.com",
+              "Username": "",
+              "CloudTrailEvent": "{\"awsRegion\":\"us-east-1\",\"eventCategory\":\"Management\",\"eventID\":\"0000001b\",\"eventName\":\"CreateCluster\",\"eventSource\":\"eks.amazonaws.com\",\"eventTime\":\"2026-12-25T07:38:43Z\",\"eventVersion\":\"1.08\",\"managementEvent\":true,\"readOnly\":false,\"recipientAccountId\":\"000000000000\",\"userIdentity\":{\"accessKeyId\":\"test\",\"accountId\":\"000000000000\",\"type\":\"IAMUser\",\"userName\":\"\"}}",
+              "AccessKeyID": "test",
+              "ReadOnly": "false"
+            },
+            {
+              "EventID": "0000001c",
+              "EventName": "DescribeCluster",
+              "EventTime": "2026-12-25T07:38:49.037462Z",
+              "EventSource": "eks.amazonaws.com",
+              "Username": "",
+              "CloudTrailEvent": "{\"awsRegion\":\"us-east-1\",\"eventCategory\":\"Management\",\"eventID\":\"0000001c\",\"eventName\":\"DescribeCluster\",\"eventSource\":\"eks.amazonaws.com\",\"eventTime\":\"2026-12-25T07:38:49Z\",\"eventVersion\":\"1.08\",\"managementEvent\":true,\"readOnly\":true,\"recipientAccountId\":\"000000000000\",\"userIdentity\":{\"accessKeyId\":\"test\",\"accountId\":\"000000000000\",\"type\":\"IAMUser\",\"userName\":\"\"}}",
+              "AccessKeyID": "test",
+              "ReadOnly": "true"
+            }
+          ]
+        },
+        "cloudwatch": {
+          "metrics": [
+            {
+              "key": {
+                "Namespace": "AWS/EKS",
+                "MetricName": "CPUUtilization"
+              },
+              "data": [
+                {
+                  "Namespace": "AWS/EKS",
+                  "MetricName": "CPUUtilization",
+                  "Value": 25,
+                  "Unit": "Percent",
+                  "Dimensions": {
+                    "ClusterName": "p06-eks"
+                  },
+                  "Timestamp": "2026-12-25T13:08:43.682269+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            },
+            {
+              "key": {
+                "Namespace": "AWS/EKS",
+                "MetricName": "MemoryUtilization"
+              },
+              "data": [
+                {
+                  "Namespace": "AWS/EKS",
+                  "MetricName": "MemoryUtilization",
+                  "Value": 40,
+                  "Unit": "Percent",
+                  "Dimensions": {
+                    "ClusterName": "p06-eks"
+                  },
+                  "Timestamp": "2026-12-25T13:08:43.682269+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            },
+            {
+              "key": {
+                "Namespace": "AWS/EKS",
+                "MetricName": "apiserver_request_total"
+              },
+              "data": [
+                {
+                  "Namespace": "AWS/EKS",
+                  "MetricName": "apiserver_request_total",
+                  "Value": 0,
+                  "Unit": "Count",
+                  "Dimensions": {
+                    "ClusterName": "p06-eks"
+                  },
+                  "Timestamp": "2026-12-25T13:08:43.682269+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            },
+            {
+              "key": {
+                "Namespace": "AWS/EKS",
+                "MetricName": "cluster_node_count"
+              },
+              "data": [
+                {
+                  "Namespace": "AWS/EKS",
+                  "MetricName": "cluster_node_count",
+                  "Value": 2,
+                  "Unit": "Count",
+                  "Dimensions": {
+                    "ClusterName": "p06-eks"
+                  },
+                  "Timestamp": "2026-12-25T13:08:43.682269+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            },
+            {
+              "key": {
+                "Namespace": "AWS/EKS",
+                "MetricName": "cluster_pod_count"
+              },
+              "data": [
+                {
+                  "Namespace": "AWS/EKS",
+                  "MetricName": "cluster_pod_count",
+                  "Value": 5,
+                  "Unit": "Count",
+                  "Dimensions": {
+                    "ClusterName": "p06-eks"
+                  },
+                  "Timestamp": "2026-12-25T13:08:43.682269+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            }
+          ],
+          "alarms": {},
+          "compositeAlarms": {},
+          "dashboards": {},
+          "metricStreams": {},
+          "channels": {},
+          "anomalyDetectors": {},
+          "lastReceived": {
+            "AWS/EKS\u0000CPUUtilization\u0000ClusterName=p06-eks;": "2026-12-25T13:08:43.682388+05:30",
+            "AWS/EKS\u0000MemoryUtilization\u0000ClusterName=p06-eks;": "2026-12-25T13:08:43.682388+05:30",
+            "AWS/EKS\u0000apiserver_request_total\u0000ClusterName=p06-eks;": "2026-12-25T13:08:43.682388+05:30",
+            "AWS/EKS\u0000cluster_node_count\u0000ClusterName=p06-eks;": "2026-12-25T13:08:43.682388+05:30",
+            "AWS/EKS\u0000cluster_pod_count\u0000ClusterName=p06-eks;": "2026-12-25T13:08:43.682388+05:30"
+          }
+        },
+        "cloudwatchlogs": {
+          "queries": {},
+          "exportTasks": {}
+        },
+        "codeartifact": {},
+        "cognito": {},
+        "config": {
+          "orgRules": {},
+          "orgPacks": {},
+          "remediation": {},
+          "storedQuery": {},
+          "retention": {},
+          "resources": {}
+        },
+        "dynamodb": {},
+        "ec2": {
+          "volumes": {},
+          "snapshots": {},
+          "images": {},
+          "keyPairs": {},
+          "spotRequests": {},
+          "templates": {},
+          "templateVersions": {},
+          "placementGroups": {},
+          "iamProfileAssociations": {},
+          "managedVisibility": "visible",
+          "counters": {}
+        },
+        "ecr": {
+          "presignKey": "TLCgdsGs/0Xa0VZWjxpceIh22EkY674gICVaXWh/+W4="
+        },
+        "ecs": {
+          "clusters": {},
+          "taskDefs": {},
+          "tasks": {},
+          "services": {},
+          "instances": {},
+          "tags": {},
+          "settings": {},
+          "attributes": {},
+          "engineHandles": {},
+          "capacityProviders": {},
+          "taskSets": {},
+          "serviceDeployments": {},
+          "serviceRevisions": {}
+        },
+        "efs": {
+          "mtIndex": {},
+          "apIndex": {},
+          "tokenIndex": {},
+          "apTokenIndex": {}
+        },
+        "eks": {
+          "clusters": {
+            "p06-eks": {
+              "Name": "p06-eks",
+              "ARN": "arn:aws:eks:us-east-1:000000000000:cluster/p06-eks",
+              "Version": "1.36",
+              "PlatformVersion": "eks.1",
+              "RoleArn": "arn:aws:iam::123456789012:role/eks",
+              "Endpoint": "https://EKS-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local",
+              "CertificateAuthority": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUM4VENDQWRtZ0F3SUJBZ0lCQVRBTkJna3Foa2lHOXcwQkFRc0ZBREFhTVJnd0ZnWURWUVFERXc5amJHOTEKWkdWdGRTMXJPSE10WTJFd0hoY05Nall4TWpJMU1EWXpPREE1V2hjTk16WXhNakkxTURjek9EQTVXakFhTVJndwpGZ1lEVlFRREV3OWpiRzkxWkdWdGRTMXJPSE10WTJFd2dnRWlNQTBHQ1NxR1NJYjNEUUVCQVFVQUE0SUJEd0F3CmdnRUtBb0lCQVFERy9USnVMa045Rm8xaU5LaEpzUjhqTjZTenBzR1RFOU9mQWpybnQ0dGxMVHhDaDBHMWl2c0gKU29WUis4dGRIYmpDU0xCSEc1Z0M5RndobTV0cmZFMWhzT3RaTjA4cks0VTY4VWZPL0ZIaEdHMmFkZDIxdVE2aQpldkgveFp0bDFQMDduUnNUT25Wb1Z0cnU2NWp4ZW1zbHBQMzEwTTlzMlR6dUFPWG8wcCtlUER3TE93cnFGUG5MCm51YWtkMEN2Q3BZc3RCR29rKzFBMzlEZkRpTWdCYjNQU2FpTHNyVXhoUkZPM1RRVkRtTFp0cDgxbTZRQjh6RXUKbGhaSDV0TTBsMHVxZDYvWGpGM3BmdG9HV3liQkg2cUkycmtURFVQenlGSnVjRXlYclFBQmlWL2NCT1dqL1A5dwpYWTF4SFpHKzloTHFSdnRvMEtuQ0c2Smk5VktCd21icEFnTUJBQUdqUWpCQU1BNEdBMVVkRHdFQi93UUVBd0lDCmhEQVBCZ05WSFJNQkFmOEVCVEFEQVFIL01CMEdBMVVkRGdRV0JCUkMxSzMxMlZteUREbXZEcVFydTQ0MFpadmwKV3pBTkJna3Foa2lHOXcwQkFRc0ZBQU9DQVFFQWlHVC9EVTk1UWlXZU9FRzl5MGlOb1FaclJtN2FGUTNUbkZ6dwpkQTVvUGVEalE1RHNNdWt5MDlVck1sTGpmS0RIR1RWT0ROM2tjdHdIMzRUTnlFMUVGZmFBL3FxOTVaSjNlVHJmCmFXYnJiUTdHL1h4SHkrYkpzS2lCSzhncDJCNU9KS3JoZHJ3cCtRQUFJRGZncGlDZHRmaHNkVHdWN0l3L0ZUckgKOGdFd3FwY25FNm4vVGp1NWxVOXJVaU9nYVJGVXlsR0d4MTdyc0V6YkxXdmRwUVp3Y09KK3dFcU90SnNOeXVQQgpOSStqZFdaWGtwRVlzYStvVnFIaFg3YUVsaXMzbDE3RGZSWk9YQ3pzaVcyOTE0eTdoQjdxTVdISU82dGdKdGh0CmZwRnlBak9NczdhN3NrKzRQOEpTb3dPQmZOUmdjL0lrcmZYc2pNd2lxSDNFM0ZCejhBPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=",
+              "Status": "ACTIVE",
+              "VPCConfig": {
+                "SubnetIDs": [
+                  "subnet-a",
+                  "subnet-b"
+                ],
+                "SecurityGroupIDs": null,
+                "EndpointPublicAccess": false,
+                "EndpointPrivateAccess": false,
+                "PublicAccessCidrs": null,
+                "ClusterSecurityGroupID": "sg-b74c5ccb5e6cf6de",
+                "VpcID": ""
+              },
+              "Logging": [
+                {
+                  "Types": [
+                    "api",
+                    "audit",
+                    "authenticator",
+                    "controllerManager",
+                    "scheduler"
+                  ],
+                  "Enabled": false
+                }
+              ],
+              "NetworkConfig": {
+                "ServiceIPv4CIDR": "10.100.0.0/16",
+                "ServiceIPv6CIDR": "",
+                "IPFamily": "ipv4"
+              },
+              "AccessConfig": {
+                "AuthenticationMode": "CONFIG_MAP",
+                "BootstrapClusterCreatorAdminPermissions": true
+              },
+              "Tags": null,
+              "CreatedAt": "2026-12-25T07:38:43.666473Z",
+              "OIDCIssuer": "https://oidc.eks.us-east-1.amazonaws.com/id/06B640E5C56ECC8F17A90069970D2584",
+              "PreviousVersion": "",
+              "VersionUpgradedAt": "0001-01-01T00:00:00Z",
+              "CreatorPrincipalArn": "arn:aws:iam::000000000000:user/cloudemu"
+            }
+          },
+          "nodegroups": {},
+          "fargateProfiles": {},
+          "addons": {},
+          "updates": {},
+          "accessEntries": {},
+          "k8sUids": {
+            "p06-eks": "6d97455e8062e527c6acc6cb005e1cf5"
+          }
+        },
+        "elasticache": {
+          "subnetGroups": {},
+          "replicationGroups": {},
+          "parameterGroups": {},
+          "snapshots": {},
+          "users": {
+            "default": {
+              "ID": "default",
+              "Name": "default",
+              "Engine": "redis",
+              "AccessString": "on ~* +@all",
+              "Status": "active",
+              "AuthType": "no-password",
+              "PasswordCount": 0,
+              "MinimumEngineVersion": "6.0",
+              "ARN": "",
+              "UserGroupIDs": null
+            }
+          },
+          "userGroups": {},
+          "serverless": {},
+          "serverlessSnapshots": {}
+        },
+        "elb": {
+          "lbs": {},
+          "targetGroups": {},
+          "listeners": {},
+          "rules": {}
+        },
+        "emr": {
+          "clusters": {},
+          "secConfig": {}
+        },
+        "eventbridge": {
+          "buses": {
+            "default": {
+              "info": {
+                "Name": "default",
+                "ARN": "arn:aws:events:us-east-1:000000000000:event-bus/default",
+                "State": "ACTIVE",
+                "CreatedAt": "2026-12-25T07:38:08Z",
+                "Tags": {},
+                "Scope": {
+                  "Subscription": "",
+                  "ResourceGroup": "",
+                  "Project": "",
+                  "Compartment": ""
+                },
+                "Region": "",
+                "InputSchema": "",
+                "PublicNetworkAccess": "",
+                "Policy": "",
+                "Description": ""
+              }
+            }
+          }
+        },
+        "fis": {},
+        "glue": {},
+        "grafana": {},
+        "guardduty": {
+          "orgAdmins": {}
+        },
+        "healthlake": {},
+        "kafka": {
+          "clusterNames": {}
+        },
+        "kendra": {},
+        "keyspaces": {
+          "keyspaces": {
+            "system": {
+              "Name": "system",
+              "ARN": "arn:aws:cassandra:us-east-1:000000000000:/keyspace/system/",
+              "ReplicationStrategy": "SINGLE_REGION",
+              "ReplicationRegions": [
+                "us-east-1"
+              ],
+              "Tags": null
+            },
+            "system_multiregion_info": {
+              "Name": "system_multiregion_info",
+              "ARN": "arn:aws:cassandra:us-east-1:000000000000:/keyspace/system_multiregion_info/",
+              "ReplicationStrategy": "SINGLE_REGION",
+              "ReplicationRegions": [
+                "us-east-1"
+              ],
+              "Tags": null
+            },
+            "system_schema": {
+              "Name": "system_schema",
+              "ARN": "arn:aws:cassandra:us-east-1:000000000000:/keyspace/system_schema/",
+              "ReplicationStrategy": "SINGLE_REGION",
+              "ReplicationRegions": [
+                "us-east-1"
+              ],
+              "Tags": null
+            },
+            "system_schema_mcs": {
+              "Name": "system_schema_mcs",
+              "ARN": "arn:aws:cassandra:us-east-1:000000000000:/keyspace/system_schema_mcs/",
+              "ReplicationStrategy": "SINGLE_REGION",
+              "ReplicationRegions": [
+                "us-east-1"
+              ],
+              "Tags": null
+            }
+          },
+          "tables": {},
+          "udts": {}
+        },
+        "kinesis": {
+          "arnToName": {},
+          "settings": {
+            "CommitmentStatus": "DISABLED",
+            "StartedAt": "0001-01-01T00:00:00Z",
+            "EndedAt": "0001-01-01T00:00:00Z",
+            "EarliestAllowedEndAt": "0001-01-01T00:00:00Z"
+          }
+        },
+        "kinesisvideo": {},
+        "kms": {
+          "grants": {},
+          "customKeyStores": {}
+        },
+        "lambda": {
+          "mappings": {}
+        },
+        "location": {},
+        "memorydb": {
+          "clusters": {},
+          "acls": {
+            "open-access": {
+              "Name": "open-access",
+              "ARN": "arn:aws:memorydb:us-east-1:000000000000:acl/open-access",
+              "Status": "active",
+              "MinimumEngineVersion": "6.2",
+              "UserNames": null,
+              "Clusters": null,
+              "Tags": null
+            }
+          },
+          "users": {},
+          "parameterGroups": {
+            "default.memorydb-redis7": {
+              "Name": "default.memorydb-redis7",
+              "ARN": "arn:aws:memorydb:us-east-1:000000000000:parametergroup/default.memorydb-redis7",
+              "Family": "memorydb_redis7",
+              "Description": "Default parameter group for redis7",
+              "Tags": null
+            }
+          },
+          "subnetGroups": {},
+          "snapshots": {},
+          "multiRegion": {},
+          "reservedNodes": {}
+        },
+        "mq": {},
+        "mwaa": {},
+        "networkfirewall": {
+          "firewalls": {},
+          "policies": {},
+          "ruleGroups": {},
+          "tlsConfigs": {},
+          "associations": {},
+          "flowOperations": {},
+          "analysisReports": {}
+        },
+        "opensearch": {
+          "packages": {},
+          "vpcEnds": {},
+          "inbound": {},
+          "outbound": {},
+          "apps": {},
+          "dqDataSrcs": {},
+          "reserved": {},
+          "pkgAssoc": {},
+          "pkgNames": {},
+          "appNames": {}
+        },
+        "rds": {
+          "instances": {},
+          "clusters": {},
+          "snapshots": {},
+          "clusterSnapshots": {},
+          "subnetGroups": {},
+          "paramGroups": {},
+          "clusterParamGroups": {},
+          "optionGroups": {},
+          "proxies": {},
+          "eventSubs": {},
+          "clusterEndpoints": {},
+          "globalClusters": {}
+        },
+        "redshift": {
+          "clusters": {},
+          "clusterSnapshots": {},
+          "parameterGroups": {},
+          "subnetGroups": {},
+          "eventSubscriptions": {}
+        },
+        "route53resolver": {
+          "endpoints": {},
+          "rules": {},
+          "ruleAssocs": {},
+          "rulePolicies": {},
+          "qlcs": {},
+          "qlcAssocs": {},
+          "qlcPolicies": {},
+          "rslvrConfigs": {},
+          "dnssecCfgs": {},
+          "fwDomLists": {},
+          "fwDomains": {},
+          "fwRuleGroups": {},
+          "fwRules": {},
+          "fwAssocs": {},
+          "fwConfigs": {},
+          "fwPolicies": {},
+          "outposts": {},
+          "tags": {},
+          "idem": {}
+        },
+        "s3": {
+          "buckets": {
+            "p06-bucket": {
+              "name": "p06-bucket",
+              "region": "us-east-1",
+              "createdAt": "2026-12-25T07:38:25Z"
+            }
+          }
+        },
+        "sagemaker": {
+          "appImageConfigs": {},
+          "apps": {},
+          "associations": {},
+          "autoMlJobs": {},
+          "clusters": {},
+          "codeRepos": {},
+          "compilationJobs": {},
+          "domains": {},
+          "endpointConfigs": {},
+          "endpoints": {},
+          "executions": {},
+          "experiments": {},
+          "featureGroups": {},
+          "featureRecords": {},
+          "imageVersions": {},
+          "images": {},
+          "inferenceComponents": {},
+          "labelingJobs": {},
+          "lineageEntities": {},
+          "lineageGroup": {},
+          "models": {},
+          "monAlerts": {},
+          "monDefs": {},
+          "monExecs": {},
+          "monSchedules": {},
+          "notebookLcs": {},
+          "notebooks": {},
+          "packageGroups": {},
+          "packagePolicies": {},
+          "packages": {},
+          "pipelines": {},
+          "processingJobs": {},
+          "projects": {},
+          "spaces": {},
+          "tags": {},
+          "trainingJobs": {},
+          "transformJobs": {},
+          "trialComponents": {},
+          "trials": {},
+          "tuningJobs": {},
+          "userProfiles": {},
+          "workforces": {},
+          "workteams": {}
+        },
+        "scheduler": {},
+        "secretsmanager": {},
+        "sesv2": {
+          "suppressed": {},
+          "cvTemplates": {},
+          "ipPools": {},
+          "dedicatedIps": {},
+          "testReports": {},
+          "importJobs": {},
+          "exportJobs": {},
+          "repEntities": {},
+          "endpoints": {},
+          "account": {
+            "SendingEnabled": true,
+            "ProductionAccessEnabled": false,
+            "Max24HourSend": 200,
+            "MaxSendRate": 1,
+            "SentLast24Hours": 0,
+            "SuppressedReasons": [
+              "BOUNCE",
+              "COMPLAINT"
+            ],
+            "EnforcementStatus": "HEALTHY",
+            "Details": null
+          },
+          "vdm": {
+            "Status": "DISABLED",
+            "EngagementMetrics": "",
+            "OptimizedSharedDelivery": "",
+            "GuardianActionMode": ""
+          },
+          "autoWarmupEnabled": true
+        },
+        "sfn": {},
+        "sns": {},
+        "sqs": {},
+        "ssm": {
+          "commandHistory": {}
+        },
+        "timestreamwrite": {},
+        "transfer": {},
+        "vpc": {
+          "vpcs": {
+            "vpc-00000001": {
+              "ID": "vpc-00000001",
+              "CIDRBlock": "172.31.0.0/16",
+              "State": "available",
+              "Tags": {},
+              "EnableDNSSupport": true,
+              "EnableDNSHostnames": false,
+              "DhcpOptionsID": "",
+              "InstanceTenancy": "default",
+              "IsDefault": true
+            }
+          },
+          "subnets": {
+            "subnet-00000008": {
+              "ID": "subnet-00000008",
+              "VPCID": "vpc-00000001",
+              "CIDRBlock": "172.31.0.0/20",
+              "AvailabilityZone": "us-east-1a",
+              "State": "available",
+              "Tags": {},
+              "MapPublicIPOnLaunch": true,
+              "IsDefault": true
+            },
+            "subnet-0000000a": {
+              "ID": "subnet-0000000a",
+              "VPCID": "vpc-00000001",
+              "CIDRBlock": "172.31.16.0/20",
+              "AvailabilityZone": "us-east-1b",
+              "State": "available",
+              "Tags": {},
+              "MapPublicIPOnLaunch": true,
+              "IsDefault": true
+            },
+            "subnet-0000000c": {
+              "ID": "subnet-0000000c",
+              "VPCID": "vpc-00000001",
+              "CIDRBlock": "172.31.32.0/20",
+              "AvailabilityZone": "us-east-1c",
+              "State": "available",
+              "Tags": {},
+              "MapPublicIPOnLaunch": true,
+              "IsDefault": true
+            }
+          },
+          "securityGroups": {
+            "sg-00000002": {
+              "ID": "sg-00000002",
+              "Name": "default",
+              "Description": "default VPC security group",
+              "VPCID": "vpc-00000001",
+              "IngressRules": [
+                {
+                  "Protocol": "-1",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "CIDR": "",
+                  "IPv6CIDR": "",
+                  "PrefixListID": "",
+                  "ReferencedGroupID": "sg-00000002",
+                  "ReferencedGroupOwnerID": "",
+                  "Description": "",
+                  "RuleID": "sgr-00000003",
+                  "Tags": null
+                }
+              ],
+              "EgressRules": [
+                {
+                  "Protocol": "-1",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "CIDR": "0.0.0.0/0",
+                  "IPv6CIDR": "",
+                  "PrefixListID": "",
+                  "ReferencedGroupID": "",
+                  "ReferencedGroupOwnerID": "",
+                  "Description": "",
+                  "RuleID": "sgr-00000004",
+                  "Tags": null
+                }
+              ],
+              "Tags": {},
+              "IsDefault": true
+            }
+          },
+          "peerings": {},
+          "natGateways": {},
+          "flowLogs": {},
+          "routeTables": {
+            "rtb-00000006": {
+              "ID": "rtb-00000006",
+              "VPCID": "vpc-00000001",
+              "Routes": [
+                {
+                  "DestinationCIDR": "172.31.0.0/16",
+                  "DestinationPrefixListID": "",
+                  "TargetID": "local",
+                  "TargetType": "local",
+                  "State": "active"
+                },
+                {
+                  "DestinationCIDR": "0.0.0.0/0",
+                  "DestinationPrefixListID": "",
+                  "TargetID": "igw-0000000e",
+                  "TargetType": "gateway",
+                  "State": "active"
+                }
+              ],
+              "Tags": null,
+              "IsMain": true
+            }
+          },
+          "networkAcls": {
+            "acl-00000005": {
+              "ID": "acl-00000005",
+              "VPCID": "vpc-00000001",
+              "Rules": [
+                {
+                  "RuleNumber": 100,
+                  "Protocol": "-1",
+                  "Action": "allow",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "Egress": false
+                },
+                {
+                  "RuleNumber": 100,
+                  "Protocol": "-1",
+                  "Action": "allow",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "Egress": true
+                },
+                {
+                  "RuleNumber": 32767,
+                  "Protocol": "-1",
+                  "Action": "deny",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "Egress": false
+                },
+                {
+                  "RuleNumber": 32767,
+                  "Protocol": "-1",
+                  "Action": "deny",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "Egress": true
+                }
+              ],
+              "Tags": {},
+              "IsDefault": true
+            }
+          },
+          "aclAssocs": {
+            "aclassoc-00000009": {
+              "ID": "aclassoc-00000009",
+              "NetworkACLID": "acl-00000005",
+              "SubnetID": "subnet-00000008"
+            },
+            "aclassoc-0000000b": {
+              "ID": "aclassoc-0000000b",
+              "NetworkACLID": "acl-00000005",
+              "SubnetID": "subnet-0000000a"
+            },
+            "aclassoc-0000000d": {
+              "ID": "aclassoc-0000000d",
+              "NetworkACLID": "acl-00000005",
+              "SubnetID": "subnet-0000000c"
+            }
+          },
+          "igws": {
+            "igw-0000000e": {
+              "ID": "igw-0000000e",
+              "VpcID": "vpc-00000001",
+              "State": "attached",
+              "Tags": {}
+            }
+          },
+          "eips": {},
+          "rtAssocs": {
+            "rtbassoc-00000007": {
+              "ID": "rtbassoc-00000007",
+              "RouteTableID": "rtb-00000006",
+              "SubnetID": "",
+              "Main": true
+            }
+          },
+          "endpoints": {},
+          "transitGateways": {},
+          "tgwAttachments": {},
+          "tgwRouteTables": {},
+          "tgwRoutes": {},
+          "tgwAssociations": {},
+          "customerGateways": {},
+          "vpnGateways": {},
+          "vpnConnections": {},
+          "dhcpOptions": {},
+          "prefixLists": {},
+          "egressOnlyIgws": {},
+          "endpointServices": {},
+          "clientVpnEndpoints": {},
+          "clientVpnAssocs": {},
+          "clientVpnAuthRules": {},
+          "clientVpnRoutes": {},
+          "ipams": {},
+          "ipamScopes": {},
+          "ipamPools": {},
+          "ipamPoolCidrs": {},
+          "ipamAllocations": {},
+          "ipamDiscoveries": {},
+          "ipamRdAssociations": {},
+          "ipamByoasns": {},
+          "ipamByoipCidrs": {},
+          "ipamResolvers": {},
+          "ipamResolverTargets": {},
+          "ipamTokens": {},
+          "ipamPolicies": {},
+          "trafficMirrorTargets": {},
+          "trafficMirrorFilters": {},
+          "trafficMirrorSessions": {},
+          "networkInsightsPaths": {},
+          "networkInsightsAnalyses": {},
+          "networkInsightsAccessScopes": {},
+          "networkInsightsAccessScopeAnalyses": {},
+          "vpcBpaExclusions": {}
+        },
+        "vpclattice": {
+          "serviceNetworks": {},
+          "services": {},
+          "listeners": {},
+          "rules": {},
+          "targetGroups": {},
+          "targets": {},
+          "snVpcAssocs": {},
+          "snSvcAssocs": {},
+          "snResAssocs": {},
+          "resourceConfigs": {},
+          "resourceGws": {},
+          "accessLogSubs": {},
+          "authPolicies": {},
+          "resourcePolics": {},
+          "domainVerifs": {},
+          "tags": {}
+        },
+        "wafv2": {}
+      },
+      "idCounter": 28
+    },
+    "azure": {
+      "services": {
+        "acr": {
+          "webhooks": {},
+          "replications": {}
+        },
+        "ai": {
+          "accounts": {},
+          "accountKeys": {},
+          "deployments": {},
+          "projects": {},
+          "raiPolicies": {},
+          "commitmentPlans": {},
+          "privateEndpoints": {},
+          "assistants": {},
+          "threads": {},
+          "messages": {},
+          "runs": {},
+          "mlWorkspaces": {},
+          "computes": {},
+          "mlEndpoints": {},
+          "mlDeploys": {},
+          "jobs": {},
+          "assets": {},
+          "datastores": {},
+          "connections": {},
+          "mlSchedules": {},
+          "registries": {}
+        },
+        "aks": {
+          "clusters": {},
+          "pools": {},
+          "maintenance": {}
+        },
+        "apimanagement": {
+          "services": {},
+          "children": {},
+          "deleted": {}
+        },
+        "appconfiguration": {},
+        "appgateway": {
+          "gateways": {}
+        },
+        "appinsights": {},
+        "armdeployments": {},
+        "aro": {
+          "clusters": {}
+        },
+        "bastion": {
+          "hosts": {}
+        },
+        "batch": {
+          "accounts": {},
+          "pools": {}
+        },
+        "blobstorage": {
+          "bucketAttrs": {},
+          "accountKeys": {},
+          "blobServiceProps": {},
+          "accountEncryption": {},
+          "accountSettings": {},
+          "encryptionScopes": {},
+          "accounts": {}
+        },
+        "cache": {},
+        "chaosstudio": {},
+        "communication": {},
+        "containerapps": {
+          "environments": {},
+          "apps": {},
+          "daprComponents": {},
+          "storages": {},
+          "jobs": {},
+          "executions": {}
+        },
+        "containerinstances": {},
+        "cosmosdb": {
+          "meta": {}
+        },
+        "cosmospostgresql": {
+          "clusters": {},
+          "firewallRules": {},
+          "roles": {},
+          "privateEps": {},
+          "serverConfigs": {}
+        },
+        "databricks": {
+          "workspaces": {},
+          "pools": {},
+          "clusters": {},
+          "jobs": {},
+          "runs": {},
+          "policies": {},
+          "libraries": {},
+          "permissions": {},
+          "accessConnectors": {},
+          "privateEndpoints": {},
+          "vnetPeerings": {}
+        },
+        "datafactory": {
+          "factories": {}
+        },
+        "devcenter": {},
+        "digitaltwins": {},
+        "dns": {
+          "zones": {},
+          "records": {},
+          "healthChecks": {}
+        },
+        "elasticsan": {},
+        "eventgrid": {},
+        "firewall": {
+          "firewalls": {},
+          "policies": {},
+          "ruleCollectionGroups": {}
+        },
+        "frontdoor": {
+          "profiles": {},
+          "endpoints": {},
+          "originGroups": {}
+        },
+        "functions": {
+          "mappings": {},
+          "plans": {},
+          "sites": {}
+        },
+        "handlerstate": {
+          "azure/asyncops": [],
+          "azure/diagnosticsettings": [],
+          "azure/eventgrid": {},
+          "azure/kusto": {
+            "clusters": null
+          },
+          "azure/monitor": [],
+          "azure/resourcegroup-operations": [],
+          "azure/servicebus": {
+            "namespaces": []
+          }
+        },
+        "healthcareapis": {
+          "workspaces": {},
+          "fhir": {},
+          "dicom": {}
+        },
+        "iam": {
+          "users": {},
+          "roles": {},
+          "groups": {},
+          "accessKeys": {},
+          "instanceProfiles": {}
+        },
+        "insights": {
+          "resources": {},
+          "diagnostics": {},
+          "notifications": {}
+        },
+        "iothub": {
+          "hubs": {},
+          "consumerGroups": {}
+        },
+        "keyvault": {
+          "vaults": {
+            "default": {}
+          }
+        },
+        "lb": {
+          "lbs": {},
+          "targetGroups": {},
+          "listeners": {},
+          "rules": {},
+          "azureLbs": {}
+        },
+        "loadtesting": {},
+        "loganalytics": {
+          "workspaceMeta": {},
+          "children": {}
+        },
+        "logic": {},
+        "managedcassandra": {
+          "clusters": {},
+          "dataCenters": {}
+        },
+        "managedgrafana": {},
+        "managedidentity": {
+          "identities": {},
+          "federatedIdentityCredentials": {},
+          "tenantId": "e7dcbc02-ff1b-4dd3-8b7c-2dbfa95758bf"
+        },
+        "managedlustre": {},
+        "managementlocks": {},
+        "mongocluster": {
+          "clusters": {}
+        },
+        "monitor": {
+          "alarms": {},
+          "channels": {},
+          "actionGroups": {}
+        },
+        "mysqlflex": {
+          "instances": {},
+          "snapshots": {},
+          "databases": {},
+          "firewallRules": {},
+          "configurations": {}
+        },
+        "notificationhubs": {
+          "nsMeta": {},
+          "sasRules": {},
+          "registrations": {},
+          "pnsCreds": {},
+          "defaultRules": true
+        },
+        "postgresflex": {
+          "instances": {},
+          "snapshots": {},
+          "databases": {},
+          "firewallRules": {},
+          "configurations": {}
+        },
+        "predefinedtags": {},
+        "privatedns": {
+          "zones": {},
+          "links": {},
+          "records": {}
+        },
+        "propertyoverlay": {},
+        "purview": {},
+        "queuestorage": {},
+        "recoveryservices": {
+          "vaults": {},
+          "policies": {},
+          "configs": {}
+        },
+        "redisenterprise": {
+          "clusters": {},
+          "databases": {}
+        },
+        "resourcegroups": {
+          "00000000-0000-0000-0000-000000000000/p06-rg": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/p06-rg",
+            "location": "eastus",
+            "name": "p06-rg",
+            "properties": {
+              "provisioningState": "Succeeded"
+            },
+            "type": "Microsoft.Resources/resourceGroups"
+          }
+        },
+        "rpregistration": {},
+        "scopetags": {},
+        "search": {
+          "services": {},
+          "adminKeys": {},
+          "queryKeys": {},
+          "sharedLinks": {},
+          "privateConns": {},
+          "indexes": {},
+          "documents": {},
+          "indexers": {},
+          "indexerRuns": {},
+          "dataSources": {},
+          "skillsets": {},
+          "synonymMaps": {},
+          "aliases": {}
+        },
+        "servicebus": {},
+        "signalr": {},
+        "sql": {
+          "clusters": {},
+          "instances": {},
+          "snapshots": {},
+          "firewallRules": {},
+          "vnetRules": {},
+          "elasticPools": {},
+          "failoverGroups": {},
+          "aadAdmins": {},
+          "managedInstances": {},
+          "managedDatabases": {},
+          "databases": {},
+          "tde": {},
+          "shortTermRetention": {},
+          "longTermRetention": {},
+          "connectionPolicies": {}
+        },
+        "sqlvirtualmachine": {},
+        "streamanalytics": {
+          "jobs": {},
+          "children": {}
+        },
+        "virtualmachines": {
+          "spotRequests": {},
+          "templates": {},
+          "volumes": {},
+          "snapshots": {},
+          "images": {},
+          "keyPairs": {},
+          "scaleSets": {},
+          "diskAccess": {},
+          "vmExtensions": {},
+          "availabilitySets": {},
+          "proximityPlacementGroups": {},
+          "diskEncryptionSets": {},
+          "hostGroups": {},
+          "dedicatedHosts": {},
+          "capacityReservationGroups": {},
+          "capacityReservations": {},
+          "galleries": {},
+          "galleryImages": {},
+          "galleryImageVersions": {},
+          "counters": {}
+        },
+        "vnet": {
+          "vpcs": {},
+          "subnets": {},
+          "securityGroups": {},
+          "peerings": {},
+          "natGateways": {},
+          "flowLogs": {},
+          "routeTables": {},
+          "networkAcls": {},
+          "igws": {},
+          "eips": {},
+          "rtAssocs": {},
+          "endpoints": {},
+          "nics": {},
+          "azureVnetMeta": {},
+          "azureNsgMeta": {},
+          "azureRouteTableMeta": {},
+          "azureVnetPeerings": {},
+          "azureAsgs": {},
+          "azurePublicIpPrefixes": {},
+          "azureVirtualNetworkGateways": {},
+          "azureLocalNetworkGateways": {},
+          "azureGatewayConnections": {},
+          "azurePrivateEndpoints": {},
+          "azurePrivateLinkServices": {},
+          "azureNetworkResources": {}
+        },
+        "webpubsub": {}
+      },
+      "idCounter": 28
+    },
+    "gcp": {
+      "services": {
+        "accesscontextmanager": {
+          "policies": {},
+          "levels": {},
+          "perimeters": {},
+          "operations": {}
+        },
+        "alloydb": {
+          "clusters": {},
+          "instances": {},
+          "backups": {},
+          "databases": {},
+          "users": {}
+        },
+        "apigateway": {
+          "apis": {},
+          "configs": {},
+          "gateways": {},
+          "operations": {}
+        },
+        "artifactregistry": {},
+        "backupdr": {
+          "backupVaults": {},
+          "operations": {}
+        },
+        "bigquery": {},
+        "bigtable": {
+          "instances": {},
+          "clusters": {},
+          "tables": {},
+          "appProfiles": {},
+          "backups": {},
+          "operations": {}
+        },
+        "binaryauthorization": {
+          "policies": {},
+          "attestors": {}
+        },
+        "certificatemanager": {
+          "certificates": {},
+          "maps": {},
+          "dnsAuths": {},
+          "entries": {},
+          "operations": {}
+        },
+        "clouddeploy": {
+          "pipelines": {},
+          "targets": {},
+          "operations": {}
+        },
+        "clouddns": {
+          "zones": {},
+          "records": {},
+          "healthChecks": {},
+          "policies": {},
+          "responsePolicies": {},
+          "responsePolicyRules": {},
+          "zoneOperations": {},
+          "changes": {}
+        },
+        "cloudfunctions": {
+          "mappings": {},
+          "documents": {}
+        },
+        "cloudids": {
+          "endpoints": {},
+          "operations": {}
+        },
+        "cloudlogging": {
+          "groups": {
+            "cloudemu-project/cloudaudit.googleapis.com/activity": {
+              "info": {
+                "Name": "cloudaudit.googleapis.com/activity",
+                "ResourceID": "projects/cloudemu-project/logs/cloudaudit.googleapis.com/activity",
+                "RetentionDays": 30,
+                "CreatedAt": "2026-12-25T07:38:25Z",
+                "StoredBytes": 408,
+                "Tags": {},
+                "Scope": {
+                  "Subscription": "",
+                  "ResourceGroup": "",
+                  "Project": "cloudemu-project",
+                  "Compartment": ""
+                }
+              },
+              "streams": {
+                "default": {
+                  "info": {
+                    "Name": "default",
+                    "CreatedAt": "2026-12-25T07:38:25Z",
+                    "FirstEvent": "",
+                    "LastEvent": "2026-12-25T07:38:25Z"
+                  },
+                  "events": [
+                    {
+                      "Timestamp": "2026-12-25T07:38:25.997839Z",
+                      "IngestionTime": "2026-12-25T07:38:25.998079Z",
+                      "Message": "\u0000cloudemu-log\u0000{\"p\":{\"@type\":\"type.googleapis.com/google.cloud.audit.AuditLog\",\"authenticationInfo\":{\"principalEmail\":\"cloudemu@localhost\"},\"methodName\":\"storage.buckets.create\",\"resourceName\":\"projects/_/buckets/p06-gcs-bucket\",\"serviceName\":\"storage.googleapis.com\"},\"s\":\"NOTICE\",\"i\":\"90d255b6b18ac69c82b0b978e4cb4a4f\",\"rt\":\"gcs_bucket\",\"rl\":{\"bucket_name\":\"p06-gcs-bucket\",\"project_id\":\"cloudemu-project\"}}"
+                    }
+                  ]
+                }
+              },
+              "metricFilters": {},
+              "subFilters": {}
+            }
+          },
+          "sinks": {},
+          "metrics": {},
+          "buckets": {},
+          "views": {}
+        },
+        "cloudmonitoring": {
+          "metrics": [
+            {
+              "key": {
+                "Namespace": "logging.googleapis.com",
+                "MetricName": "api/request_count"
+              },
+              "data": [
+                {
+                  "Namespace": "logging.googleapis.com",
+                  "MetricName": "api/request_count",
+                  "Value": 1,
+                  "Unit": "1",
+                  "Dimensions": {
+                    "log_group": "cloudaudit.googleapis.com/activity"
+                  },
+                  "Timestamp": "2026-12-25T13:08:25.998524+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            },
+            {
+              "key": {
+                "Namespace": "logging.googleapis.com",
+                "MetricName": "byte_count"
+              },
+              "data": [
+                {
+                  "Namespace": "logging.googleapis.com",
+                  "MetricName": "byte_count",
+                  "Value": 408,
+                  "Unit": "By",
+                  "Dimensions": {
+                    "log_group": "cloudaudit.googleapis.com/activity"
+                  },
+                  "Timestamp": "2026-12-25T13:08:25.99872+05:30",
+                  "StatisticValues": null,
+                  "Values": null,
+                  "Counts": null
+                }
+              ]
+            }
+          ],
+          "alarms": {},
+          "channels": {},
+          "resources": {}
+        },
+        "cloudrun": {
+          "jobs": {},
+          "executions": {},
+          "services": {},
+          "revisions": {},
+          "engineHandles": {}
+        },
+        "cloudsql": {
+          "instances": {},
+          "snapshots": {},
+          "databases": {},
+          "users": {},
+          "sslCerts": {}
+        },
+        "cloudtasks": {
+          "queues": {},
+          "tasks": {}
+        },
+        "composer": {
+          "environments": {},
+          "operations": {}
+        },
+        "datacatalog": {
+          "entryGroups": {},
+          "entries": {},
+          "tagTemplates": {},
+          "tags": {}
+        },
+        "dataform": {
+          "repositories": {}
+        },
+        "datafusion": {
+          "instances": {},
+          "operations": {}
+        },
+        "dataplex": {
+          "lakes": {},
+          "zones": {},
+          "assets": {},
+          "operations": {}
+        },
+        "dataproc": {
+          "clusters": {},
+          "operations": {}
+        },
+        "datastream": {
+          "profiles": {},
+          "streams": {},
+          "operations": {}
+        },
+        "eventarc": {},
+        "fcm": {},
+        "firestore": {
+          "version": 2,
+          "admin": {}
+        },
+        "gce": {
+          "spotRequests": {},
+          "templates": {},
+          "volumes": {},
+          "snapshots": {},
+          "images": {},
+          "keyPairs": {},
+          "migs": {},
+          "instanceTemplates": {},
+          "projectSettings": {},
+          "counters": {}
+        },
+        "gcs": {
+          "buckets": {
+            "p06-gcs-bucket": {
+              "name": "p06-gcs-bucket",
+              "region": "us-east-1",
+              "project": "cloudemu-project",
+              "createdAt": "2026-12-25T07:38:25Z",
+              "metageneration": 1,
+              "updated": "2026-12-25T07:38:25Z",
+              "acl": [
+                {
+                  "entity": "project-owners-123456789012",
+                  "role": "OWNER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "owners"
+                  },
+                  "etag": "CAE="
+                },
+                {
+                  "entity": "project-editors-123456789012",
+                  "role": "OWNER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "editors"
+                  },
+                  "etag": "CAE="
+                },
+                {
+                  "entity": "project-viewers-123456789012",
+                  "role": "READER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "viewers"
+                  },
+                  "etag": "CAE="
+                }
+              ],
+              "defaultObjectAcl": [
+                {
+                  "entity": "project-owners-123456789012",
+                  "role": "OWNER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "owners"
+                  },
+                  "etag": "CAE="
+                },
+                {
+                  "entity": "project-editors-123456789012",
+                  "role": "OWNER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "editors"
+                  },
+                  "etag": "CAE="
+                },
+                {
+                  "entity": "project-viewers-123456789012",
+                  "role": "READER",
+                  "projectTeam": {
+                    "projectNumber": "123456789012",
+                    "team": "viewers"
+                  },
+                  "etag": "CAE="
+                }
+              ],
+              "softDeleteSeconds": 604800,
+              "softDeleteEffective": "2026-12-25T07:38:25Z"
+            }
+          }
+        },
+        "gke": {
+          "clusters": {},
+          "nodePools": {},
+          "operations": {}
+        },
+        "gkebackup": {
+          "backupPlans": {},
+          "restorePlans": {},
+          "operations": {}
+        },
+        "gkehub": {
+          "memberships": {},
+          "features": {},
+          "fleets": {},
+          "operations": {}
+        },
+        "iam": {
+          "users": {},
+          "roles": {},
+          "groups": {},
+          "accessKeys": {},
+          "instanceProfiles": {},
+          "deletedUsers": {},
+          "deletedRoles": {},
+          "generations": {}
+        },
+        "kms": {
+          "keyRings": {},
+          "cryptoKeys": {},
+          "cryptoKeyVersions": {}
+        },
+        "lb": {
+          "lbs": {},
+          "targetGroups": {},
+          "listeners": {},
+          "rules": {},
+          "gcpResources": {}
+        },
+        "managedkafka": {
+          "clusters": {},
+          "topics": {},
+          "operations": {}
+        },
+        "memorystore": {},
+        "metastore": {
+          "services": {},
+          "operations": {}
+        },
+        "networkconnectivity": {
+          "hubs": {},
+          "spokes": {},
+          "operations": {}
+        },
+        "privateca": {
+          "pools": {},
+          "authorities": {},
+          "templates": {},
+          "certificates": {},
+          "operations": {}
+        },
+        "pubsub": {
+          "wire": {}
+        },
+        "resourceiam": {},
+        "resourcemanager": {
+          "projects": {},
+          "ops": {},
+          "seq": 0
+        },
+        "scheduler": {
+          "jobs": {}
+        },
+        "secretmanager": {},
+        "securesourcemanager": {
+          "instances": {},
+          "repositories": {},
+          "branchRules": {},
+          "operations": {}
+        },
+        "servicedirectory": {
+          "namespaces": {},
+          "services": {},
+          "endpoints": {}
+        },
+        "spanner": {
+          "instances": {},
+          "databases": {},
+          "operations": {},
+          "backups": {}
+        },
+        "vertexai": {
+          "datasets": {},
+          "models": {},
+          "evaluations": {},
+          "endpoints": {},
+          "customJobs": {},
+          "batchJobs": {},
+          "hpoJobs": {},
+          "trainPipes": {},
+          "pipelineJobs": {},
+          "tuningJobs": {},
+          "cachedContent": {},
+          "featurestores": {},
+          "entityTypes": {},
+          "entityRecords": {},
+          "featureGroups": {},
+          "features": {},
+          "onlineStores": {},
+          "featureViews": {},
+          "indexes": {},
+          "indexEndpoints": {},
+          "metadataStores": {},
+          "tensorboards": {},
+          "schedules": {},
+          "nbTemplates": {},
+          "nbRuntimes": {},
+          "operations": {}
+        },
+        "vpc": {
+          "vpcs": {},
+          "subnets": {},
+          "securityGroups": {},
+          "peerings": {},
+          "natGateways": {},
+          "flowLogs": {},
+          "routeTables": {},
+          "networkAcls": {},
+          "igws": {},
+          "eips": {},
+          "rtAssocs": {},
+          "endpoints": {},
+          "addresses": {},
+          "netResources": {}
+        },
+        "vpcaccess": {
+          "connectors": {},
+          "operations": {}
+        },
+        "workflows": {
+          "items": {},
+          "operations": {}
+        }
+      },
+      "idCounter": 28
+    },
+    "oci": {
+      "services": {
+        "compute": {
+          "instances": {},
+          "details": {},
+          "images": {
+            "ocid1.image.oc1.iad.aaaaaaaa000000000000000f": {
+              "ID": "ocid1.image.oc1.iad.aaaaaaaa000000000000000f",
+              "Name": "Oracle-Linux-9.4-2024.09.30-0",
+              "State": "available",
+              "Description": "Oracle-Linux-9.4-2024.09.30-0",
+              "CreatedAt": "2026-12-25T07:38:08Z",
+              "Tags": {},
+              "OS": "Oracle Linux",
+              "OSVersion": "9",
+              "LaunchMode": "PARAVIRTUALIZED",
+              "SizeInMBs": 47694,
+              "BaseImageID": "",
+              "InstanceID": "",
+              "Platform": true
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000010": {
+              "ID": "ocid1.image.oc1.iad.aaaaaaaa0000000000000010",
+              "Name": "Oracle-Linux-8.10-2024.09.30-0",
+              "State": "available",
+              "Description": "Oracle-Linux-8.10-2024.09.30-0",
+              "CreatedAt": "2026-12-25T07:38:08Z",
+              "Tags": {},
+              "OS": "Oracle Linux",
+              "OSVersion": "8",
+              "LaunchMode": "PARAVIRTUALIZED",
+              "SizeInMBs": 47694,
+              "BaseImageID": "",
+              "InstanceID": "",
+              "Platform": true
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000011": {
+              "ID": "ocid1.image.oc1.iad.aaaaaaaa0000000000000011",
+              "Name": "Canonical-Ubuntu-22.04-2024.09.30-0",
+              "State": "available",
+              "Description": "Canonical-Ubuntu-22.04-2024.09.30-0",
+              "CreatedAt": "2026-12-25T07:38:08Z",
+              "Tags": {},
+              "OS": "Canonical Ubuntu",
+              "OSVersion": "22.04",
+              "LaunchMode": "PARAVIRTUALIZED",
+              "SizeInMBs": 47694,
+              "BaseImageID": "",
+              "InstanceID": "",
+              "Platform": true
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000012": {
+              "ID": "ocid1.image.oc1.iad.aaaaaaaa0000000000000012",
+              "Name": "Canonical-Ubuntu-24.04-2024.09.30-0",
+              "State": "available",
+              "Description": "Canonical-Ubuntu-24.04-2024.09.30-0",
+              "CreatedAt": "2026-12-25T07:38:08Z",
+              "Tags": {},
+              "OS": "Canonical Ubuntu",
+              "OSVersion": "24.04",
+              "LaunchMode": "PARAVIRTUALIZED",
+              "SizeInMBs": 47694,
+              "BaseImageID": "",
+              "InstanceID": "",
+              "Platform": true
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000013": {
+              "ID": "ocid1.image.oc1.iad.aaaaaaaa0000000000000013",
+              "Name": "Windows-Server-2022-Standard-Edition-VM-2024.09.30-0",
+              "State": "available",
+              "Description": "Windows-Server-2022-Standard-Edition-VM-2024.09.30-0",
+              "CreatedAt": "2026-12-25T07:38:08Z",
+              "Tags": {},
+              "OS": "Windows",
+              "OSVersion": "Server 2022 Standard",
+              "LaunchMode": "PARAVIRTUALIZED",
+              "SizeInMBs": 47694,
+              "BaseImageID": "",
+              "InstanceID": "",
+              "Platform": true
+            }
+          },
+          "volumes": {},
+          "volAttach": {},
+          "bootVolumes": {},
+          "bootAttach": {},
+          "backups": {},
+          "volGroups": {},
+          "vnicAttach": {},
+          "pools": {},
+          "configs": {},
+          "spot": {},
+          "shapes": {
+            "BM.Standard.E4.128": {
+              "Name": "BM.Standard.E4.128",
+              "ProcessorDescription": "2.55 GHz AMD EPYC 7J13 (Milan)",
+              "OCPUs": 128,
+              "MemoryInGBs": 2048,
+              "NetworkingBandwidthInGbps": 100,
+              "MaxVNICAttachments": 256,
+              "IsFlexible": false,
+              "MinOCPUs": 0,
+              "MaxOCPUs": 0,
+              "MinMemoryInGBs": 0,
+              "MaxMemoryInGBs": 0,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Optimized3.Flex": {
+              "Name": "VM.Optimized3.Flex",
+              "ProcessorDescription": "3.6 GHz Intel Xeon 6354 (Ice Lake)",
+              "OCPUs": 1,
+              "MemoryInGBs": 14,
+              "NetworkingBandwidthInGbps": 4,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": true,
+              "MinOCPUs": 1,
+              "MaxOCPUs": 18,
+              "MinMemoryInGBs": 1,
+              "MaxMemoryInGBs": 256,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Standard.A1.Flex": {
+              "Name": "VM.Standard.A1.Flex",
+              "ProcessorDescription": "3.0 GHz Ampere Altra",
+              "OCPUs": 1,
+              "MemoryInGBs": 6,
+              "NetworkingBandwidthInGbps": 1,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": true,
+              "MinOCPUs": 1,
+              "MaxOCPUs": 80,
+              "MinMemoryInGBs": 1,
+              "MaxMemoryInGBs": 512,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Standard.E4.Flex": {
+              "Name": "VM.Standard.E4.Flex",
+              "ProcessorDescription": "2.55 GHz AMD EPYC 7J13 (Milan)",
+              "OCPUs": 1,
+              "MemoryInGBs": 16,
+              "NetworkingBandwidthInGbps": 1,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": true,
+              "MinOCPUs": 1,
+              "MaxOCPUs": 114,
+              "MinMemoryInGBs": 1,
+              "MaxMemoryInGBs": 1760,
+              "MaxMemoryPerOCPU": 64
+            },
+            "VM.Standard.E5.Flex": {
+              "Name": "VM.Standard.E5.Flex",
+              "ProcessorDescription": "2.7 GHz AMD EPYC 9J14 (Genoa)",
+              "OCPUs": 1,
+              "MemoryInGBs": 12,
+              "NetworkingBandwidthInGbps": 1,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": true,
+              "MinOCPUs": 1,
+              "MaxOCPUs": 94,
+              "MinMemoryInGBs": 1,
+              "MaxMemoryInGBs": 1049,
+              "MaxMemoryPerOCPU": 64
+            },
+            "VM.Standard2.1": {
+              "Name": "VM.Standard2.1",
+              "ProcessorDescription": "2.0 GHz Intel Xeon Platinum 8167M (Skylake)",
+              "OCPUs": 1,
+              "MemoryInGBs": 15,
+              "NetworkingBandwidthInGbps": 1,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": false,
+              "MinOCPUs": 0,
+              "MaxOCPUs": 0,
+              "MinMemoryInGBs": 0,
+              "MaxMemoryInGBs": 0,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Standard2.2": {
+              "Name": "VM.Standard2.2",
+              "ProcessorDescription": "2.0 GHz Intel Xeon Platinum 8167M (Skylake)",
+              "OCPUs": 2,
+              "MemoryInGBs": 30,
+              "NetworkingBandwidthInGbps": 2,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": false,
+              "MinOCPUs": 0,
+              "MaxOCPUs": 0,
+              "MinMemoryInGBs": 0,
+              "MaxMemoryInGBs": 0,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Standard2.4": {
+              "Name": "VM.Standard2.4",
+              "ProcessorDescription": "2.0 GHz Intel Xeon Platinum 8167M (Skylake)",
+              "OCPUs": 4,
+              "MemoryInGBs": 60,
+              "NetworkingBandwidthInGbps": 4,
+              "MaxVNICAttachments": 4,
+              "IsFlexible": false,
+              "MinOCPUs": 0,
+              "MaxOCPUs": 0,
+              "MinMemoryInGBs": 0,
+              "MaxMemoryInGBs": 0,
+              "MaxMemoryPerOCPU": 0
+            },
+            "VM.Standard3.Flex": {
+              "Name": "VM.Standard3.Flex",
+              "ProcessorDescription": "2.0 GHz Intel Xeon Platinum 8358 (Ice Lake)",
+              "OCPUs": 1,
+              "MemoryInGBs": 16,
+              "NetworkingBandwidthInGbps": 1,
+              "MaxVNICAttachments": 2,
+              "IsFlexible": true,
+              "MinOCPUs": 1,
+              "MaxOCPUs": 32,
+              "MinMemoryInGBs": 1,
+              "MaxMemoryInGBs": 512,
+              "MaxMemoryPerOCPU": 0
+            }
+          },
+          "scopes": {
+            "ocid1.image.oc1.iad.aaaaaaaa000000000000000f": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000010": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000011": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000012": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000013": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            }
+          },
+          "created": {
+            "ocid1.image.oc1.iad.aaaaaaaa000000000000000f": "2026-12-25T07:38:08Z",
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000010": "2026-12-25T07:38:08Z",
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000011": "2026-12-25T07:38:08Z",
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000012": "2026-12-25T07:38:08Z",
+            "ocid1.image.oc1.iad.aaaaaaaa0000000000000013": "2026-12-25T07:38:08Z"
+          }
+        },
+        "identity": {
+          "users": {},
+          "groups": {},
+          "memberships": {},
+          "compartments": {},
+          "dynamicGroups": {},
+          "authTokens": {}
+        },
+        "logging": {
+          "groups": {},
+          "logs": {}
+        },
+        "monitoring": {
+          "channels": {}
+        },
+        "nosql": {
+          "tables": {},
+          "names": {}
+        },
+        "notifications": {
+          "topics": {},
+          "subscriptions": {},
+          "deliveries": {}
+        },
+        "objectstorage": {},
+        "vault": {
+          "vaults": {},
+          "keys": {},
+          "keyVersions": {},
+          "secrets": {}
+        },
+        "vcn": {
+          "vcns": {
+            "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016": {
+              "ID": "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016",
+              "CIDRBlocks": [
+                "10.0.0.0/16"
+              ],
+              "State": "AVAILABLE",
+              "Tags": {
+                "cloudemu:ociDisplayName": "p06-vcn"
+              },
+              "DNSSupport": true,
+              "DNSHostnames": false,
+              "DefaultRouteTableID": "ocid1.routetable.oc1.iad.aaaaaaaa0000000000000017",
+              "DefaultSecurityListID": "ocid1.securitylist.oc1.iad.aaaaaaaa0000000000000018",
+              "DefaultDHCPOptionsID": "ocid1.dhcpoptions.oc1.iad.aaaaaaaa0000000000000019"
+            }
+          },
+          "subnets": {},
+          "nsgs": {},
+          "securityLists": {
+            "ocid1.securitylist.oc1.iad.aaaaaaaa0000000000000018": {
+              "ID": "ocid1.securitylist.oc1.iad.aaaaaaaa0000000000000018",
+              "VCNID": "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016",
+              "Rules": [
+                {
+                  "RuleNumber": 1,
+                  "Protocol": "tcp",
+                  "Action": "allow",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 22,
+                  "ToPort": 22,
+                  "Egress": false
+                },
+                {
+                  "RuleNumber": 1,
+                  "Protocol": "-1",
+                  "Action": "allow",
+                  "CIDR": "0.0.0.0/0",
+                  "FromPort": 0,
+                  "ToPort": 0,
+                  "Egress": true
+                }
+              ],
+              "Tags": {},
+              "IsDefault": true
+            }
+          },
+          "routeTables": {
+            "ocid1.routetable.oc1.iad.aaaaaaaa0000000000000017": {
+              "ID": "ocid1.routetable.oc1.iad.aaaaaaaa0000000000000017",
+              "VCNID": "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016",
+              "Routes": [
+                {
+                  "DestinationCIDR": "10.0.0.0/16",
+                  "DestinationPrefixListID": "",
+                  "TargetID": "local",
+                  "TargetType": "local",
+                  "State": "active"
+                }
+              ],
+              "Tags": {},
+              "IsDefault": true
+            }
+          },
+          "rtAssocs": {},
+          "igws": {},
+          "natGateways": {},
+          "serviceGateways": {},
+          "publicIps": {},
+          "vnics": {},
+          "privateIps": {},
+          "dhcpOptions": {
+            "ocid1.dhcpoptions.oc1.iad.aaaaaaaa0000000000000019": {
+              "ID": "ocid1.dhcpoptions.oc1.iad.aaaaaaaa0000000000000019",
+              "VCNID": "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016",
+              "Name": "Default DHCP Options",
+              "ServerType": "VcnLocalPlusInternet",
+              "CustomDNSServer": null,
+              "SearchDomains": null,
+              "IsDefault": true
+            }
+          },
+          "peerings": {},
+          "lpgs": {},
+          "flowLogs": {},
+          "scopes": {
+            "ocid1.dhcpoptions.oc1.iad.aaaaaaaa0000000000000019": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.routetable.oc1.iad.aaaaaaaa0000000000000017": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.securitylist.oc1.iad.aaaaaaaa0000000000000018": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            },
+            "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016": {
+              "Subscription": "",
+              "ResourceGroup": "",
+              "Project": "",
+              "Compartment": "ocid1.tenancy.oc1..aaaaaaaacloudemulocaltenancy"
+            }
+          },
+          "created": {
+            "ocid1.dhcpoptions.oc1.iad.aaaaaaaa0000000000000019": "2026-12-25T07:38:43Z",
+            "ocid1.routetable.oc1.iad.aaaaaaaa0000000000000017": "2026-12-25T07:38:43Z",
+            "ocid1.securitylist.oc1.iad.aaaaaaaa0000000000000018": "2026-12-25T07:38:43Z",
+            "ocid1.vcn.oc1.iad.aaaaaaaa0000000000000016": "2026-12-25T07:38:43Z"
+          }
+        }
+      },
+      "idCounter": 28
+    }
+  },
+  "kubernetes": {
+    "clusters": {
+      "6d97455e8062e527c6acc6cb005e1cf5": {
+        "rv": 31,
+        "nextClusterIP": 11,
+        "nextPodIP": 4,
+        "serverVersion": {
+          "major": "1",
+          "minor": "36+",
+          "gitVersion": "v1.36.2-eks-ba47f7f",
+          "gitCommit": "ba47f7fbe146ee5653e1d8b26579cb45fa4c4343",
+          "gitTreeState": "clean",
+          "buildDate": "2025-01-15T00:00:00Z",
+          "goVersion": "go1.27.1-X:nojsonv2",
+          "compiler": "gc",
+          "platform": "linux/amd64"
+        },
+        "namespaces": {
+          "default": {
+            "kind": "Namespace",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "default",
+              "uid": "f2dd86741557f338c4d3c821c874bfda",
+              "resourceVersion": "1",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            },
+            "spec": {},
+            "status": {
+              "phase": "Active"
+            }
+          },
+          "kube-node-lease": {
+            "kind": "Namespace",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-node-lease",
+              "uid": "a6bf5fb7cdbb1b56cd9c1f9e0c3408be",
+              "resourceVersion": "7",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            },
+            "spec": {},
+            "status": {
+              "phase": "Active"
+            }
+          },
+          "kube-public": {
+            "kind": "Namespace",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-public",
+              "uid": "93eeaea7198abb54ce80d5478eca8d05",
+              "resourceVersion": "5",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            },
+            "spec": {},
+            "status": {
+              "phase": "Active"
+            }
+          },
+          "kube-system": {
+            "kind": "Namespace",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-system",
+              "uid": "1ad955a3720f798ee4e229e60a4a849e",
+              "resourceVersion": "3",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            },
+            "spec": {},
+            "status": {
+              "phase": "Active"
+            }
+          }
+        },
+        "configMaps": {
+          "default/p06-cm": {
+            "kind": "ConfigMap",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "p06-cm",
+              "namespace": "default",
+              "uid": "f93b6a328efbfd723b3f20cc2903df03",
+              "resourceVersion": "31",
+              "creationTimestamp": "2026-12-25T07:38:49Z"
+            },
+            "data": {
+              "k": "v"
+            }
+          }
+        },
+        "pods": {
+          "kube-system/coredns-9bd75888f-783a787390": {
+            "kind": "Pod",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "coredns-9bd75888f-783a787390",
+              "namespace": "kube-system",
+              "uid": "90e16d47ef3b303805f7209248a17427",
+              "resourceVersion": "16",
+              "creationTimestamp": "2026-12-25T07:38:43Z",
+              "labels": {
+                "k8s-app": "kube-dns",
+                "pod-template-hash": "9bd75888f"
+              },
+              "ownerReferences": [
+                {
+                  "apiVersion": "apps/v1",
+                  "kind": "ReplicaSet",
+                  "name": "coredns-9bd75888f",
+                  "uid": "52ae0e9089483ea196e0a6998db4cf83",
+                  "controller": true,
+                  "blockOwnerDeletion": true
+                }
+              ]
+            },
+            "spec": {
+              "containers": [
+                {
+                  "name": "coredns",
+                  "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                  "resources": {}
+                }
+              ],
+              "nodeName": "cloudemu-node-0",
+              "tolerations": [
+                {
+                  "key": "node.kubernetes.io/not-ready",
+                  "operator": "Exists",
+                  "effect": "NoExecute",
+                  "tolerationSeconds": 300
+                },
+                {
+                  "key": "node.kubernetes.io/unreachable",
+                  "operator": "Exists",
+                  "effect": "NoExecute",
+                  "tolerationSeconds": 300
+                }
+              ]
+            },
+            "status": {
+              "phase": "Running",
+              "conditions": [
+                {
+                  "type": "Initialized",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "PodScheduled",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "ContainersReady",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "Ready",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                }
+              ],
+              "hostIP": "10.0.0.1",
+              "podIP": "10.244.0.2",
+              "podIPs": [
+                {
+                  "ip": "10.244.0.2"
+                }
+              ],
+              "startTime": "2026-12-25T07:38:43Z",
+              "containerStatuses": [
+                {
+                  "name": "coredns",
+                  "state": {
+                    "running": {
+                      "startedAt": "2026-12-25T07:38:43Z"
+                    }
+                  },
+                  "lastState": {},
+                  "ready": true,
+                  "restartCount": 0,
+                  "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                  "imageID": "cloudemu://registry.k8s.io/coredns/coredns:v1.11.1",
+                  "containerID": "containerd://baa768bfe994a0e46e7f7f80f9d5ae8c",
+                  "started": true
+                }
+              ]
+            }
+          },
+          "kube-system/coredns-9bd75888f-a422a41574": {
+            "kind": "Pod",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "coredns-9bd75888f-a422a41574",
+              "namespace": "kube-system",
+              "uid": "e892092e2d158041827e72c5ab17e185",
+              "resourceVersion": "12",
+              "creationTimestamp": "2026-12-25T07:38:43Z",
+              "labels": {
+                "k8s-app": "kube-dns",
+                "pod-template-hash": "9bd75888f"
+              },
+              "ownerReferences": [
+                {
+                  "apiVersion": "apps/v1",
+                  "kind": "ReplicaSet",
+                  "name": "coredns-9bd75888f",
+                  "uid": "52ae0e9089483ea196e0a6998db4cf83",
+                  "controller": true,
+                  "blockOwnerDeletion": true
+                }
+              ]
+            },
+            "spec": {
+              "containers": [
+                {
+                  "name": "coredns",
+                  "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                  "resources": {}
+                }
+              ],
+              "nodeName": "cloudemu-node-0",
+              "tolerations": [
+                {
+                  "key": "node.kubernetes.io/not-ready",
+                  "operator": "Exists",
+                  "effect": "NoExecute",
+                  "tolerationSeconds": 300
+                },
+                {
+                  "key": "node.kubernetes.io/unreachable",
+                  "operator": "Exists",
+                  "effect": "NoExecute",
+                  "tolerationSeconds": 300
+                }
+              ]
+            },
+            "status": {
+              "phase": "Running",
+              "conditions": [
+                {
+                  "type": "Initialized",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "PodScheduled",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "ContainersReady",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "Ready",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                }
+              ],
+              "hostIP": "10.0.0.1",
+              "podIP": "10.244.0.1",
+              "podIPs": [
+                {
+                  "ip": "10.244.0.1"
+                }
+              ],
+              "startTime": "2026-12-25T07:38:43Z",
+              "containerStatuses": [
+                {
+                  "name": "coredns",
+                  "state": {
+                    "running": {
+                      "startedAt": "2026-12-25T07:38:43Z"
+                    }
+                  },
+                  "lastState": {},
+                  "ready": true,
+                  "restartCount": 0,
+                  "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                  "imageID": "cloudemu://registry.k8s.io/coredns/coredns:v1.11.1",
+                  "containerID": "containerd://9a7dfa341dbed102cb79e71aa71802a6",
+                  "started": true
+                }
+              ]
+            }
+          },
+          "kube-system/kube-proxy-cloudemu-node-0": {
+            "kind": "Pod",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-proxy-cloudemu-node-0",
+              "namespace": "kube-system",
+              "uid": "f58c14c7744c54685e1459350a59088a",
+              "resourceVersion": "27",
+              "creationTimestamp": "2026-12-25T07:38:43Z",
+              "labels": {
+                "k8s-app": "kube-proxy",
+                "pod-template-hash": "58fdcddf46"
+              },
+              "ownerReferences": [
+                {
+                  "apiVersion": "apps/v1",
+                  "kind": "DaemonSet",
+                  "name": "kube-proxy",
+                  "uid": "ed290c8fbdaa9811838cfc6e5b87b33c",
+                  "controller": true,
+                  "blockOwnerDeletion": true
+                }
+              ]
+            },
+            "spec": {
+              "containers": [
+                {
+                  "name": "kube-proxy",
+                  "image": "registry.k8s.io/kube-proxy:v1.31.0",
+                  "resources": {}
+                }
+              ],
+              "nodeName": "cloudemu-node-0",
+              "tolerations": [
+                {
+                  "operator": "Exists"
+                }
+              ]
+            },
+            "status": {
+              "phase": "Running",
+              "conditions": [
+                {
+                  "type": "Initialized",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "PodScheduled",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "ContainersReady",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                },
+                {
+                  "type": "Ready",
+                  "status": "True",
+                  "lastProbeTime": null,
+                  "lastTransitionTime": "2026-12-25T07:38:43Z"
+                }
+              ],
+              "hostIP": "10.0.0.1",
+              "podIP": "10.244.0.3",
+              "podIPs": [
+                {
+                  "ip": "10.244.0.3"
+                }
+              ],
+              "startTime": "2026-12-25T07:38:43Z",
+              "containerStatuses": [
+                {
+                  "name": "kube-proxy",
+                  "state": {
+                    "running": {
+                      "startedAt": "2026-12-25T07:38:43Z"
+                    }
+                  },
+                  "lastState": {},
+                  "ready": true,
+                  "restartCount": 0,
+                  "image": "registry.k8s.io/kube-proxy:v1.31.0",
+                  "imageID": "cloudemu://registry.k8s.io/kube-proxy:v1.31.0",
+                  "containerID": "containerd://b87f7127567d9b7f6b38e7c8cd92e169",
+                  "started": true
+                }
+              ]
+            }
+          }
+        },
+        "serviceAccounts": {
+          "default/default": {
+            "kind": "ServiceAccount",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "default",
+              "namespace": "default",
+              "uid": "179141cd4160e20ee5b80c462e0df5c3",
+              "resourceVersion": "2",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            }
+          },
+          "kube-node-lease/default": {
+            "kind": "ServiceAccount",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "default",
+              "namespace": "kube-node-lease",
+              "uid": "d12a3c9fa94b7518d7cef58fa4760766",
+              "resourceVersion": "8",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            }
+          },
+          "kube-public/default": {
+            "kind": "ServiceAccount",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "default",
+              "namespace": "kube-public",
+              "uid": "a25daef2ea7339b591e47ffc52f4182f",
+              "resourceVersion": "6",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            }
+          },
+          "kube-system/default": {
+            "kind": "ServiceAccount",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "default",
+              "namespace": "kube-system",
+              "uid": "9351c79684ac30e0cb028a179ee79f44",
+              "resourceVersion": "4",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            }
+          }
+        },
+        "services": {
+          "kube-system/kube-dns": {
+            "kind": "Service",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-dns",
+              "namespace": "kube-system",
+              "uid": "3830c3a81024822fe16846aabca36e6b",
+              "resourceVersion": "22",
+              "creationTimestamp": "2026-12-25T07:38:43Z",
+              "labels": {
+                "k8s-app": "kube-dns"
+              }
+            },
+            "spec": {
+              "ports": [
+                {
+                  "name": "dns",
+                  "protocol": "UDP",
+                  "port": 53,
+                  "targetPort": 53
+                },
+                {
+                  "name": "dns-tcp",
+                  "protocol": "TCP",
+                  "port": 53,
+                  "targetPort": 53
+                },
+                {
+                  "name": "metrics",
+                  "protocol": "TCP",
+                  "port": 9153,
+                  "targetPort": 9153
+                }
+              ],
+              "selector": {
+                "k8s-app": "kube-dns"
+              },
+              "clusterIP": "10.96.0.10",
+              "clusterIPs": [
+                "10.96.0.10"
+              ],
+              "type": "ClusterIP"
+            },
+            "status": {
+              "loadBalancer": {}
+            }
+          }
+        },
+        "deployments": {
+          "kube-system/coredns": {
+            "kind": "Deployment",
+            "apiVersion": "apps/v1",
+            "metadata": {
+              "name": "coredns",
+              "namespace": "kube-system",
+              "uid": "99bfbd2864fa114fe91981dd6d03d111",
+              "resourceVersion": "11",
+              "generation": 1,
+              "creationTimestamp": "2026-12-25T07:38:43Z",
+              "labels": {
+                "k8s-app": "kube-dns"
+              },
+              "annotations": {
+                "deployment.kubernetes.io/revision": "1"
+              }
+            },
+            "spec": {
+              "replicas": 2,
+              "selector": {
+                "matchLabels": {
+                  "k8s-app": "kube-dns"
+                }
+              },
+              "template": {
+                "metadata": {
+                  "creationTimestamp": null,
+                  "labels": {
+                    "k8s-app": "kube-dns"
+                  }
+                },
+                "spec": {
+                  "containers": [
+                    {
+                      "name": "coredns",
+                      "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                      "resources": {}
+                    }
+                  ]
+                }
+              },
+              "strategy": {
+                "type": "RollingUpdate",
+                "rollingUpdate": {
+                  "maxUnavailable": "25%",
+                  "maxSurge": "25%"
+                }
+              },
+              "revisionHistoryLimit": 10,
+              "progressDeadlineSeconds": 600
+            },
+            "status": {
+              "observedGeneration": 1,
+              "replicas": 2,
+              "updatedReplicas": 2,
+              "readyReplicas": 2,
+              "availableReplicas": 2,
+              "conditions": [
+                {
+                  "type": "Available",
+                  "status": "True",
+                  "lastUpdateTime": "2026-12-25T07:38:43Z",
+                  "lastTransitionTime": "2026-12-25T07:38:43Z",
+                  "reason": "MinimumReplicasAvailable",
+                  "message": "Deployment has minimum availability."
+                },
+                {
+                  "type": "Progressing",
+                  "status": "True",
+                  "lastUpdateTime": "2026-12-25T07:38:43Z",
+                  "lastTransitionTime": "2026-12-25T07:38:43Z",
+                  "reason": "NewReplicaSetAvailable",
+                  "message": "ReplicaSet \"coredns-9bd75888f\" has successfully progressed."
+                }
+              ]
+            }
+          }
+        },
+        "endpoints": {
+          "kube-system/kube-dns": {
+            "kind": "Endpoints",
+            "apiVersion": "v1",
+            "metadata": {
+              "name": "kube-dns",
+              "namespace": "kube-system",
+              "uid": "36767cd8b1fd53579469fa8f86a3964f",
+              "resourceVersion": "24",
+              "creationTimestamp": "2026-12-25T07:38:43Z"
+            },
+            "subsets": [
+              {
+                "addresses": [
+                  {
+                    "ip": "10.244.0.1",
+                    "nodeName": "cloudemu-node-0",
+                    "targetRef": {
+                      "kind": "Pod",
+                      "namespace": "kube-system",
+                      "name": "coredns-9bd75888f-a422a41574",
+                      "uid": "e892092e2d158041827e72c5ab17e185"
+                    }
+                  },
+                  {
+                    "ip": "10.244.0.2",
+                    "nodeName": "cloudemu-node-0",
+                    "targetRef": {
+                      "kind": "Pod",
+                      "namespace": "kube-system",
+                      "name": "coredns-9bd75888f-783a787390",
+                      "uid": "90e16d47ef3b303805f7209248a17427"
+                    }
+                  }
+                ],
+                "ports": [
+                  {
+                    "name": "dns",
+                    "port": 53,
+                    "protocol": "UDP"
+                  },
+                  {
+                    "name": "dns-tcp",
+                    "port": 53,
+                    "protocol": "TCP"
+                  },
+                  {
+                    "name": "metrics",
+                    "port": 9153,
+                    "protocol": "TCP"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "registry": {
+          "/v1/events": {
+            "items": {
+              "kube-system/coredns-9bd75888f-783a787390.a6f1b7d1e8": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "name": "coredns-9bd75888f-783a787390",
+                  "namespace": "kube-system",
+                  "resourceVersion": "16",
+                  "uid": "90e16d47ef3b303805f7209248a17427"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Successfully assigned kube-system/coredns-9bd75888f-783a787390 to cloudemu-node-0",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f-783a787390.a6f1b7d1e8",
+                  "namespace": "kube-system",
+                  "resourceVersion": "17",
+                  "uid": "04c1105d953595c2d1d1d0cf3175a5b6"
+                },
+                "reason": "Scheduled",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns-9bd75888f-783a787390.e682ba8678": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "name": "coredns-9bd75888f-783a787390",
+                  "namespace": "kube-system",
+                  "resourceVersion": "16",
+                  "uid": "90e16d47ef3b303805f7209248a17427"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Started container coredns",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f-783a787390.e682ba8678",
+                  "namespace": "kube-system",
+                  "resourceVersion": "18",
+                  "uid": "3cfb37b39ff118daf851cdad6d47b70f"
+                },
+                "reason": "Started",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns-9bd75888f-a422a41574.7412c18c31": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "name": "coredns-9bd75888f-a422a41574",
+                  "namespace": "kube-system",
+                  "resourceVersion": "12",
+                  "uid": "e892092e2d158041827e72c5ab17e185"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Started container coredns",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f-a422a41574.7412c18c31",
+                  "namespace": "kube-system",
+                  "resourceVersion": "14",
+                  "uid": "a416c248e82e4b98468a2de3bc3abd61"
+                },
+                "reason": "Started",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns-9bd75888f-a422a41574.d55adc377a": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "name": "coredns-9bd75888f-a422a41574",
+                  "namespace": "kube-system",
+                  "resourceVersion": "12",
+                  "uid": "e892092e2d158041827e72c5ab17e185"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Successfully assigned kube-system/coredns-9bd75888f-a422a41574 to cloudemu-node-0",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f-a422a41574.d55adc377a",
+                  "namespace": "kube-system",
+                  "resourceVersion": "13",
+                  "uid": "97b2ec4aae1e7a3b03f2db824e55d7d2"
+                },
+                "reason": "Scheduled",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns-9bd75888f.1222bb4cd9": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "apps/v1",
+                  "kind": "ReplicaSet",
+                  "name": "coredns-9bd75888f",
+                  "namespace": "kube-system",
+                  "resourceVersion": "",
+                  "uid": "52ae0e9089483ea196e0a6998db4cf83"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Created pod: coredns-9bd75888f-a422a41574",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f.1222bb4cd9",
+                  "namespace": "kube-system",
+                  "resourceVersion": "15",
+                  "uid": "7144c15b43815fe15719906ec7c6d1c8"
+                },
+                "reason": "SuccessfulCreate",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns-9bd75888f.d03b7f4274": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "apps/v1",
+                  "kind": "ReplicaSet",
+                  "name": "coredns-9bd75888f",
+                  "namespace": "kube-system",
+                  "resourceVersion": "",
+                  "uid": "52ae0e9089483ea196e0a6998db4cf83"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Created pod: coredns-9bd75888f-783a787390",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns-9bd75888f.d03b7f4274",
+                  "namespace": "kube-system",
+                  "resourceVersion": "19",
+                  "uid": "658c2b0d712fb0ca3e59c652ddec040e"
+                },
+                "reason": "SuccessfulCreate",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/coredns.1b8a165090": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "apps/v1",
+                  "kind": "Deployment",
+                  "name": "coredns",
+                  "namespace": "kube-system",
+                  "resourceVersion": "11",
+                  "uid": "99bfbd2864fa114fe91981dd6d03d111"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Scaled up replica set coredns-9bd75888f to 2",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "coredns.1b8a165090",
+                  "namespace": "kube-system",
+                  "resourceVersion": "21",
+                  "uid": "c2d64ca54b39e9106998176eb1dae6b0"
+                },
+                "reason": "ScalingReplicaSet",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/kube-proxy-cloudemu-node-0.d07af3956c": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "v1",
+                  "kind": "Pod",
+                  "name": "kube-proxy-cloudemu-node-0",
+                  "namespace": "kube-system",
+                  "resourceVersion": "27",
+                  "uid": "f58c14c7744c54685e1459350a59088a"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Started container kube-proxy",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "kube-proxy-cloudemu-node-0.d07af3956c",
+                  "namespace": "kube-system",
+                  "resourceVersion": "28",
+                  "uid": "ea58120129884d7c3fd418d12bc0c4b3"
+                },
+                "reason": "Started",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              },
+              "kube-system/kube-proxy.63ce2e16dd": {
+                "apiVersion": "v1",
+                "count": 1,
+                "firstTimestamp": "2026-12-25T07:38:43Z",
+                "involvedObject": {
+                  "apiVersion": "apps/v1",
+                  "kind": "DaemonSet",
+                  "name": "kube-proxy",
+                  "namespace": "kube-system",
+                  "resourceVersion": "",
+                  "uid": "ed290c8fbdaa9811838cfc6e5b87b33c"
+                },
+                "kind": "Event",
+                "lastTimestamp": "2026-12-25T07:38:43Z",
+                "message": "Created pod: kube-proxy-cloudemu-node-0",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "kube-proxy.63ce2e16dd",
+                  "namespace": "kube-system",
+                  "resourceVersion": "29",
+                  "uid": "d60a5a31e7907c4541df10bce55daac1"
+                },
+                "reason": "SuccessfulCreate",
+                "source": {
+                  "component": "cloudemu"
+                },
+                "type": "Normal"
+              }
+            }
+          },
+          "/v1/limitranges": {},
+          "/v1/nodes": {
+            "items": {
+              "/cloudemu-node-0": {
+                "apiVersion": "v1",
+                "kind": "Node",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "labels": {
+                    "kubernetes.io/arch": "amd64",
+                    "kubernetes.io/hostname": "cloudemu-node-0",
+                    "kubernetes.io/os": "linux",
+                    "node-role.kubernetes.io/control-plane": ""
+                  },
+                  "name": "cloudemu-node-0",
+                  "resourceVersion": "30",
+                  "uid": "1538edf66dc089973bae005d6ebbd298"
+                },
+                "status": {
+                  "addresses": [
+                    {
+                      "address": "10.0.0.1",
+                      "type": "InternalIP"
+                    },
+                    {
+                      "address": "cloudemu-node-0",
+                      "type": "Hostname"
+                    }
+                  ],
+                  "allocatable": {
+                    "cpu": "4",
+                    "ephemeral-storage": "46000000Ki",
+                    "memory": "8041864Ki",
+                    "pods": "110"
+                  },
+                  "capacity": {
+                    "cpu": "4",
+                    "ephemeral-storage": "46000000Ki",
+                    "memory": "8041864Ki",
+                    "pods": "110"
+                  },
+                  "conditions": [
+                    {
+                      "lastTransitionTime": "2026-12-25T07:38:43Z",
+                      "message": "kubelet has sufficient memory available",
+                      "reason": "KubeletHasSufficientMemory",
+                      "status": "False",
+                      "type": "MemoryPressure"
+                    },
+                    {
+                      "lastTransitionTime": "2026-12-25T07:38:43Z",
+                      "message": "kubelet has no disk pressure",
+                      "reason": "KubeletHasNoDiskPressure",
+                      "status": "False",
+                      "type": "DiskPressure"
+                    },
+                    {
+                      "lastTransitionTime": "2026-12-25T07:38:43Z",
+                      "message": "kubelet has sufficient PID available",
+                      "reason": "KubeletHasSufficientPID",
+                      "status": "False",
+                      "type": "PIDPressure"
+                    },
+                    {
+                      "lastTransitionTime": "2026-12-25T07:38:43Z",
+                      "message": "kubelet is posting ready status",
+                      "reason": "KubeletReady",
+                      "status": "True",
+                      "type": "Ready"
+                    }
+                  ],
+                  "nodeInfo": {
+                    "architecture": "amd64",
+                    "containerRuntimeVersion": "containerd://1.7.0",
+                    "kernelVersion": "6.1.0-cloudemu",
+                    "kubeProxyVersion": "v1.36.2-eks-ba47f7f",
+                    "kubeletVersion": "v1.36.2-eks-ba47f7f",
+                    "operatingSystem": "linux",
+                    "osImage": "Cloudemu Linux"
+                  }
+                }
+              }
+            }
+          },
+          "/v1/persistentvolumeclaims": {},
+          "/v1/persistentvolumes": {},
+          "/v1/resourcequotas": {},
+          "admissionregistration.k8s.io/v1/mutatingwebhookconfigurations": {},
+          "admissionregistration.k8s.io/v1/validatingwebhookconfigurations": {},
+          "apiextensions.k8s.io/v1/customresourcedefinitions": {},
+          "apps/v1/daemonsets": {
+            "items": {
+              "kube-system/kube-proxy": {
+                "apiVersion": "apps/v1",
+                "kind": "DaemonSet",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "generation": 1,
+                  "labels": {
+                    "k8s-app": "kube-proxy"
+                  },
+                  "name": "kube-proxy",
+                  "namespace": "kube-system",
+                  "resourceVersion": "26",
+                  "uid": "ed290c8fbdaa9811838cfc6e5b87b33c"
+                },
+                "spec": {
+                  "selector": {
+                    "matchLabels": {
+                      "k8s-app": "kube-proxy"
+                    }
+                  },
+                  "template": {
+                    "metadata": {
+                      "labels": {
+                        "k8s-app": "kube-proxy"
+                      }
+                    },
+                    "spec": {
+                      "containers": [
+                        {
+                          "image": "registry.k8s.io/kube-proxy:v1.31.0",
+                          "name": "kube-proxy"
+                        }
+                      ],
+                      "tolerations": [
+                        {
+                          "operator": "Exists"
+                        }
+                      ]
+                    }
+                  },
+                  "updateStrategy": {
+                    "rollingUpdate": {
+                      "maxSurge": 0,
+                      "maxUnavailable": 1
+                    },
+                    "type": "RollingUpdate"
+                  }
+                },
+                "status": {
+                  "currentNumberScheduled": 1,
+                  "desiredNumberScheduled": 1,
+                  "numberAvailable": 1,
+                  "numberReady": 1,
+                  "observedGeneration": 1,
+                  "updatedNumberScheduled": 1
+                }
+              }
+            }
+          },
+          "apps/v1/replicasets": {
+            "items": {
+              "kube-system/coredns-9bd75888f": {
+                "apiVersion": "apps/v1",
+                "kind": "ReplicaSet",
+                "metadata": {
+                  "annotations": {
+                    "deployment.kubernetes.io/desired-replicas": "2",
+                    "deployment.kubernetes.io/revision": "1"
+                  },
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "labels": {
+                    "k8s-app": "kube-dns",
+                    "pod-template-hash": "9bd75888f"
+                  },
+                  "name": "coredns-9bd75888f",
+                  "namespace": "kube-system",
+                  "ownerReferences": [
+                    {
+                      "apiVersion": "apps/v1",
+                      "blockOwnerDeletion": true,
+                      "controller": true,
+                      "kind": "Deployment",
+                      "name": "coredns",
+                      "uid": "99bfbd2864fa114fe91981dd6d03d111"
+                    }
+                  ],
+                  "resourceVersion": "20",
+                  "uid": "52ae0e9089483ea196e0a6998db4cf83"
+                },
+                "spec": {
+                  "replicas": 2,
+                  "selector": {
+                    "matchLabels": {
+                      "k8s-app": "kube-dns"
+                    }
+                  },
+                  "template": {
+                    "metadata": {
+                      "creationTimestamp": null,
+                      "labels": {
+                        "k8s-app": "kube-dns"
+                      }
+                    },
+                    "spec": {
+                      "containers": [
+                        {
+                          "image": "registry.k8s.io/coredns/coredns:v1.11.1",
+                          "name": "coredns",
+                          "resources": {}
+                        }
+                      ]
+                    }
+                  }
+                },
+                "status": {
+                  "availableReplicas": 2,
+                  "currentReplicas": 2,
+                  "observedGeneration": 0,
+                  "readyReplicas": 2,
+                  "replicas": 2,
+                  "updatedReplicas": 2
+                }
+              }
+            }
+          },
+          "apps/v1/statefulsets": {},
+          "autoscaling/v2/horizontalpodautoscalers": {},
+          "batch/v1/cronjobs": {},
+          "batch/v1/jobs": {},
+          "coordination.k8s.io/v1/leases": {
+            "items": {
+              "kube-node-lease/cloudemu-node-0": {
+                "apiVersion": "coordination.k8s.io/v1",
+                "kind": "Lease",
+                "metadata": {
+                  "creationTimestamp": "2026-12-25T07:38:43Z",
+                  "name": "cloudemu-node-0",
+                  "namespace": "kube-node-lease",
+                  "resourceVersion": "10",
+                  "uid": "60f2c2e1ca480acd81accb9c8ad825ba"
+                },
+                "spec": {
+                  "holderIdentity": "cloudemu-node-0",
+                  "leaseDurationSeconds": 40,
+                  "renewTime": "2026-12-25T07:38:43.668804Z"
+                }
+              }
+            }
+          },
+          "discovery.k8s.io/v1/endpointslices": {
+            "items": {
+              "kube-system/kube-dns": {
+                "addressType": "IPv4",
+                "apiVersion": "discovery.k8s.io/v1",
+                "endpoints": [
+                  {
+                    "addresses": [
+                      "10.244.0.1"
+                    ],
+                    "conditions": {
+                      "ready": true
+                    },
+                    "nodeName": "cloudemu-node-0",
+                    "targetRef": {
+                      "kind": "Pod",
+                      "name": "coredns-9bd75888f-a422a41574",
+                      "namespace": "kube-system",
+                      "uid": "e892092e2d158041827e72c5ab17e185"
+                    }
+                  },
+                  {
+                    "addresses": [
+                      "10.244.0.2"
+                    ],
+                    "conditions": {
+                      "ready": true
+                    },
+                    "nodeName": "cloudemu-node-0",
+                    "targetRef": {
+                      "kind": "Pod",
+                      "name": "coredns-9bd75888f-783a787390",
+                      "namespace": "kube-system",
+                      "uid": "90e16d47ef3b303805f7209248a17427"
+                    }
+                  }
+                ],
+                "kind": "EndpointSlice",
+                "metadata": {
+                  "creationTimestamp": null,
+                  "labels": {
+                    "kubernetes.io/service-name": "kube-dns"
+                  },
+                  "name": "kube-dns",
+                  "namespace": "kube-system",
+                  "resourceVersion": "25",
+                  "uid": "103f639fb3767372332f3cb12e4efc7f"
+                },
+                "ports": [
+                  {
+                    "name": "dns",
+                    "port": 53,
+                    "protocol": "UDP"
+                  },
+                  {
+                    "name": "dns-tcp",
+                    "port": 53,
+                    "protocol": "TCP"
+                  },
+                  {
+                    "name": "metrics",
+                    "port": 9153,
+                    "protocol": "TCP"
+                  }
+                ]
+              }
+            }
+          },
+          "networking.k8s.io/v1/ingressclasses": {},
+          "networking.k8s.io/v1/ingresses": {},
+          "networking.k8s.io/v1/networkpolicies": {},
+          "rbac.authorization.k8s.io/v1/clusterrolebindings": {},
+          "rbac.authorization.k8s.io/v1/clusterroles": {},
+          "rbac.authorization.k8s.io/v1/rolebindings": {},
+          "rbac.authorization.k8s.io/v1/roles": {},
+          "storage.k8s.io/v1/storageclasses": {}
+        }
+      }
+    }
+  }
+}

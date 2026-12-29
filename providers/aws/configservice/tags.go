@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -32,218 +33,128 @@ func validateTags(tags map[string]string) error {
 	return nil
 }
 
-// tagTarget abstracts the taggable resources (recorders, rules, aggregators)
-// resolved by ARN. get/set operate under the caller-held write lock.
+// tagTarget abstracts the taggable resources resolved by ARN. tags is the
+// resource's current, shared tag map; edit replaces it in one atomic edit of
+// the resource.
 type tagTarget struct {
-	get func() map[string]string
-	set func(map[string]string)
-	mu  interface {
-		Lock()
-		Unlock()
+	tags map[string]string
+	edit func(fn func(map[string]string) (map[string]string, error)) error
+}
+
+// storeTarget is the tagTarget of v, stored under k in s. tagsOf picks a
+// value's tag map.
+func storeTarget[V any](s *memstore.Store[V], k string, v V, tagsOf func(V) *map[string]string) *tagTarget {
+	return &tagTarget{
+		tags: *tagsOf(v),
+		edit: func(fn func(map[string]string) (map[string]string, error)) error {
+			_, err := s.Mutate(k, func(p *V) error {
+				t := tagsOf(*p)
+
+				next, err := fn(*t)
+				if err != nil {
+					return err
+				}
+
+				*t = next
+
+				return nil
+			})
+
+			return err
+		},
 	}
 }
 
-// resolveTagTarget finds the taggable resource with the given ARN, returning a
-// target whose get/set close over that resource's own map and lock.
+// resolveTagTarget finds the taggable resource with the given ARN.
 func (m *Mock) resolveTagTarget(arn string) (*tagTarget, bool) {
-	if t, ok := m.recorderTarget(arn); ok {
-		return t, true
+	finders := []func(string) (*tagTarget, bool){
+		m.recorderTarget, m.ruleTarget, m.aggregatorTarget, m.channelTarget,
+		m.packTarget, m.storedQueryTarget, m.orgRuleTarget, m.orgPackTarget,
 	}
 
-	if t, ok := m.ruleTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.aggregatorTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.channelTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.packTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.storedQueryTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.orgRuleTarget(arn); ok {
-		return t, true
-	}
-
-	if t, ok := m.orgPackTarget(arn); ok {
-		return t, true
+	for _, find := range finders {
+		if t, ok := find(arn); ok {
+			return t, true
+		}
 	}
 
 	return nil, false
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (m *Mock) recorderTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.recorders.Keys() {
-		rd, ok := m.recorders.Get(k)
-		if !ok {
-			continue
-		}
-
-		rd.mu.RLock()
-		match := rd.rec.Arn == arn
-		rd.mu.RUnlock()
-
-		if match {
-			return &tagTarget{
-				get: func() map[string]string { return rd.rec.Tags },
-				set: func(t map[string]string) { rd.rec.Tags = t },
-				mu:  &rd.mu,
-			}, true
+	for k, v := range m.recorders.All() {
+		if v.rec.Arn == arn {
+			return storeTarget(m.recorders, k, v, func(x *recorderData) *map[string]string { return &x.rec.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (m *Mock) ruleTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.rules.Keys() {
-		rd, ok := m.rules.Get(k)
-		if !ok {
-			continue
-		}
-
-		rd.mu.RLock()
-		match := rd.rule.ConfigRuleArn == arn
-		rd.mu.RUnlock()
-
-		if match {
-			return &tagTarget{
-				get: func() map[string]string { return rd.rule.Tags },
-				set: func(t map[string]string) { rd.rule.Tags = t },
-				mu:  &rd.mu,
-			}, true
+	for k, v := range m.rules.All() {
+		if v.rule.ConfigRuleArn == arn {
+			return storeTarget(m.rules, k, v, func(x *ruleData) *map[string]string { return &x.rule.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (m *Mock) aggregatorTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.aggregators.Keys() {
-		ad, ok := m.aggregators.Get(k)
-		if !ok {
-			continue
-		}
-
-		ad.mu.RLock()
-		match := ad.agg.Arn == arn
-		ad.mu.RUnlock()
-
-		if match {
-			return &tagTarget{
-				get: func() map[string]string { return ad.agg.Tags },
-				set: func(t map[string]string) { ad.agg.Tags = t },
-				mu:  &ad.mu,
-			}, true
+	for k, v := range m.aggregators.All() {
+		if v.agg.Arn == arn {
+			return storeTarget(m.aggregators, k, v, func(x *aggData) *map[string]string { return &x.agg.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (m *Mock) channelTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.channels.Keys() {
-		cd, ok := m.channels.Get(k)
-		if !ok {
-			continue
-		}
-
-		cd.mu.RLock()
-		match := cd.ch.Arn == arn
-		cd.mu.RUnlock()
-
-		if match {
-			return &tagTarget{
-				get: func() map[string]string { return cd.ch.Tags },
-				set: func(t map[string]string) { cd.ch.Tags = t },
-				mu:  &cd.mu,
-			}, true
+	for k, v := range m.channels.All() {
+		if v.ch.Arn == arn {
+			return storeTarget(m.channels, k, v, func(x *channelData) *map[string]string { return &x.ch.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (m *Mock) packTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.packs.Keys() {
-		pd, ok := m.packs.Get(k)
-		if !ok {
-			continue
-		}
-
-		pd.mu.RLock()
-		match := pd.pack.ConformancePackArn == arn
-		pd.mu.RUnlock()
-
-		if match {
-			return &tagTarget{
-				get: func() map[string]string { return pd.pack.Tags },
-				set: func(t map[string]string) { pd.pack.Tags = t },
-				mu:  &pd.mu,
-			}, true
+	for k, v := range m.packs.All() {
+		if v.pack.ConformancePackArn == arn {
+			return storeTarget(m.packs, k, v, func(x *packData) *map[string]string { return &x.pack.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-// storedQueryTarget resolves a stored query by ARN. Stored queries have no
-// per-item lock, so the shared tagMu guards their tag mutation.
 func (m *Mock) storedQueryTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.storedQuery.Keys() {
-		q, ok := m.storedQuery.Get(k)
-		if ok && q.QueryArn == arn {
-			return &tagTarget{
-				get: func() map[string]string { return q.Tags },
-				set: func(t map[string]string) { q.Tags = t },
-				mu:  &m.tagMu,
-			}, true
+	for k, v := range m.storedQuery.All() {
+		if v.QueryArn == arn {
+			return storeTarget(m.storedQuery, k, v, func(x *driver.StoredQuery) *map[string]string { return &x.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-// orgRuleTarget resolves an organization config rule by ARN (guarded by tagMu).
 func (m *Mock) orgRuleTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.orgRules.Keys() {
-		r, ok := m.orgRules.Get(k)
-		if ok && r.Arn == arn {
-			return &tagTarget{
-				get: func() map[string]string { return r.Tags },
-				set: func(t map[string]string) { r.Tags = t },
-				mu:  &m.tagMu,
-			}, true
+	for k, v := range m.orgRules.All() {
+		if v.Arn == arn {
+			return storeTarget(m.orgRules, k, v, func(x *driver.OrganizationConfigRule) *map[string]string { return &x.Tags }), true
 		}
 	}
 
 	return nil, false
 }
 
-// orgPackTarget resolves an organization conformance pack by ARN (guarded by tagMu).
 func (m *Mock) orgPackTarget(arn string) (*tagTarget, bool) {
-	for _, k := range m.orgPacks.Keys() {
-		p, ok := m.orgPacks.Get(k)
-		if ok && p.Arn == arn {
-			return &tagTarget{
-				get: func() map[string]string { return p.Tags },
-				set: func(t map[string]string) { p.Tags = t },
-				mu:  &m.tagMu,
-			}, true
+	for k, v := range m.orgPacks.All() {
+		if v.Arn == arn {
+			return storeTarget(m.orgPacks, k, v, func(x *driver.OrganizationConformancePack) *map[string]string { return &x.Tags }), true
 		}
 	}
 
@@ -266,17 +177,9 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 		return tagged(driver.ExResourceNotFound, notFoundCode, "no taggable resource with ARN %q", arn)
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	merged, err := mergeTags(t.get(), tags)
-	if err != nil {
-		return err
-	}
-
-	t.set(merged)
-
-	return nil
+	return t.edit(func(cur map[string]string) (map[string]string, error) {
+		return mergeTags(cur, tags)
+	})
 }
 
 // UntagResource removes tags by key.
@@ -286,21 +189,15 @@ func (m *Mock) UntagResource(_ context.Context, arn string, tagKeys []string) er
 		return tagged(driver.ExResourceNotFound, notFoundCode, "no taggable resource with ARN %q", arn)
 	}
 
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	return t.edit(func(cur map[string]string) (map[string]string, error) {
+		out := copyTags(cur)
 
-	out := copyTags(t.get())
-	if out == nil {
-		return nil
-	}
+		for _, k := range tagKeys {
+			delete(out, k)
+		}
 
-	for _, k := range tagKeys {
-		delete(out, k)
-	}
-
-	t.set(out)
-
-	return nil
+		return out, nil
+	})
 }
 
 // ListTagsForResource returns a copy of a resource's tags, paginated by key.
@@ -312,9 +209,7 @@ func (m *Mock) ListTagsForResource(
 		return nil, "", tagged(driver.ExResourceNotFound, notFoundCode, "no taggable resource with ARN %q", arn)
 	}
 
-	t.mu.Lock()
-	out := copyTags(t.get())
-	t.mu.Unlock()
+	out := copyTags(t.tags)
 
 	// Pagination over an unordered map isn't meaningful for tags; Config returns
 	// all tags in one page. NextToken is honored for validity but yields all.

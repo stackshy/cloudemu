@@ -68,7 +68,7 @@ func TestSourceBytesSurvive(t *testing.T) {
 	}
 }
 
-// Snapshots written before sourceText existed hold every source as raw JSON.
+// A snapshot holds a source as raw JSON when that keeps its bytes.
 func TestRestoreSnapshotWithRawSource(t *testing.T) {
 	c, _ := newTestCluster(t)
 

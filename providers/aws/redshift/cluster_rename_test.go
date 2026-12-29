@@ -17,7 +17,7 @@ func TestRenameClusterUpdatesEventSourcesAndTags(t *testing.T) {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	if _, err := m.CreateEventSubscription(ctx, EventSubscriptionConfig{
+	if _, err := m.CreateEventSubscription(ctx, rdbdriver.RedshiftEventSubscriptionConfig{
 		Name: "sub", SnsTopicARN: "arn:aws:sns:us-east-1:123456789012:t", SourceType: sourceCluster, SourceIDs: []string{"before"},
 	}); err != nil {
 		t.Fatalf("CreateEventSubscription: %v", err)

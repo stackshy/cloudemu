@@ -54,9 +54,9 @@ type ruleSnapshot struct {
 	Targets json.RawMessage `json:"targets,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. EventBridge holds no
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EventBridge holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := ebSnapshot{Buses: make(map[string]*busSnapshot, m.buses.Len())}
 
 	for name, bd := range m.buses.All() {
@@ -79,13 +79,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotBus(bd *busData) (*busSnapshot, error) {
-	bd.mu.RLock()
-	defer bd.mu.RUnlock()
-
 	bs := &busSnapshot{Info: bd.info}
 
 	if len(bd.events) > 0 {
@@ -138,11 +135,15 @@ func (m *Mock) snapshotTags() map[string]map[string]string {
 
 // Restore rebuilds every event bus under its original name (rules under their
 // names, targets under their ids), the per-ARN tag store, archives and replays.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ebSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("eventbridge: parse snapshot: %w", err)
 	}
+
+	// The API destination calls queued or in flight belong to the state being
+	// replaced.
+	m.deliveries.Reset()
 
 	for name, bs := range snap.Buses {
 		bd, err := restoreBus(bs)
@@ -231,13 +232,11 @@ func (m *Mock) snapshotArchives() map[string]*archiveSnapshot {
 	out := make(map[string]*archiveSnapshot, m.archives.Len())
 
 	for name, ad := range m.archives.All() {
-		ad.mu.RLock()
 		out[name] = &archiveSnapshot{
 			Info:    ad.info,
 			BusName: ad.busName,
 			Events:  append([]archivedEvent(nil), ad.events...),
 		}
-		ad.mu.RUnlock()
 	}
 
 	return out

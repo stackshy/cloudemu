@@ -20,7 +20,7 @@ func newTestCluster(t *testing.T) (*Cluster, *config.FakeClock) {
 
 	clock := config.NewFakeClock(testNow)
 	c := New(clock)
-	c.SetProfile(&Profile{ClusterName: "123456789012:d", EngineVersion: "OpenSearch_2.11", DataNodes: 2})
+	c = c.WithProfile(&Profile{ClusterName: "123456789012:d", EngineVersion: "OpenSearch_2.11", DataNodes: 2})
 
 	return c, clock
 }
@@ -215,7 +215,7 @@ func TestScores(t *testing.T) {
 	}
 
 	// OpenSearch 3 dropped the (k1 + 1) factor of 2.2.
-	c.SetProfile(&Profile{EngineVersion: "OpenSearch_3.1", DataNodes: 1})
+	c = c.WithProfile(&Profile{EngineVersion: "OpenSearch_3.1", DataNodes: 1})
 
 	if got := score(`{"query":{"match":{"t":"hello"}}}`); got != "0.082873434" {
 		t.Errorf("OpenSearch 3: score = %s, want 0.082873434", got)

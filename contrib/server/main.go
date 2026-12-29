@@ -4,7 +4,7 @@
 // real engines live in contrib and are composed here in their own module.
 //
 // Assembly (provider construction, listener binding, the shutdown/snapshot
-// lifecycle, engine teardown) is delegated to the shared server/serverkit
+// lifecycle, engine reset and close) is delegated to the shared server/serverkit
 // package, so this binary and `cloudemu serve` don't drift; this module only adds
 // the real-engine selection and its startup MODE banner. The common flags are
 // registered from the shared server/serveflags package (the same source
@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -48,6 +49,10 @@ func main() {
 // serverkit owns the serve/shutdown lifecycle and the endpoint banner.
 func run(args []string, stdout, stderr io.Writer) error {
 	cfg, err := parseFlags(args, os.Getenv, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+
 	if err != nil {
 		return err
 	}
@@ -99,7 +104,17 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 	registerEngineFlags(fs, &cfg.engines, &allReal, getenv)
 	serveflags.RegisterCommon(fs, &cfg.CommonConfig, getenv)
 
+	// The plain image runs `cloudemu serve <flags>`. Accept the same command here,
+	// so a docker run line works on both images.
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
+
 	if err := fs.Parse(args); err != nil {
+		return appConfig{}, err
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
 		return appConfig{}, err
 	}
 
@@ -115,6 +130,10 @@ func parseFlags(args []string, getenv func(string) string, out io.Writer) (appCo
 	cfg.providers = sel
 
 	if err := cfg.Validate(); err != nil {
+		return appConfig{}, err
+	}
+
+	if err := serveflags.CheckStorage(cfg.engines.storage, cfg.engines.storageDir, cfg.Persist); err != nil {
 		return appConfig{}, err
 	}
 
@@ -137,7 +156,7 @@ func registerEngineFlags(fs *flag.FlagSet, engines *engineSelection, allReal *bo
 	fs.StringVar(&engines.storage, "storage", engineEnvOr(getenv, "CLOUDEMU_STORAGE"), "storage engine: off|localfs")
 	fs.StringVar(&engines.storageDir, "storage-dir", "",
 		"root directory for --storage=localfs object bytes (default: a temporary directory); "+
-			"add --persist to keep buckets and objects across restarts")
+			"required with --persist, which keeps buckets and objects across restarts")
 	fs.BoolVar(allReal, serveflags.EngineAllReal, false,
 		"shorthand: postgres + redis + subprocess + docker compute + docker containers + localfs storage")
 }

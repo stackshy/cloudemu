@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -61,7 +62,7 @@ func (h *Handler) serveAccountResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func notImplemented(w http.ResponseWriter) {
-	writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 }
 
 // serveListOf writes a paged list: GET collection of a family.
@@ -143,7 +144,7 @@ func (h *Handler) serveRestAPIImport(w http.ResponseWriter, r *http.Request, id 
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "BadRequestException", err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, reasonImportTooLarge, err.Error()))
 		return
 	}
 
@@ -210,7 +211,7 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request, segs []str
 	_, _ = w.Write(exp.Body)
 }
 
-// domainTarget is the API stage a custom domain request resolves to.
+// domainTarget is the API stage and path an invocation resolves to.
 type domainTarget struct {
 	apiID, stage, rest string
 }
@@ -238,16 +239,4 @@ func (h *Handler) isCustomDomain(r *http.Request) bool {
 	_, ok := h.resolveDomain(r)
 
 	return ok
-}
-
-// serveCustomDomain routes a request to a custom domain to the API stage its
-// base path mapping names.
-func (h *Handler) serveCustomDomain(w http.ResponseWriter, r *http.Request) {
-	t, ok := h.resolveDomain(r)
-	if !ok {
-		writeError(w, http.StatusForbidden, "ForbiddenException", "Missing Authentication Token")
-		return
-	}
-
-	h.route(w, r, t.apiID, t.stage, t.rest)
 }

@@ -1,0 +1,40 @@
+# create a server without a version
+PUT rg:Microsoft.Sql/servers/srv?api-version=2023-08-01
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!"}}
+
+# get the server
+GET rg:Microsoft.Sql/servers/srv?api-version=2023-08-01
+
+# get a missing server
+GET rg:Microsoft.Sql/servers/ghost?api-version=2023-08-01
+
+# create a database
+PUT rg:Microsoft.Sql/servers/srv/databases/db?api-version=2023-08-01
+{"location":"eastus"}
+
+# update a database
+PATCH rg:Microsoft.Sql/servers/srv/databases/db?api-version=2023-08-01
+{"tags":{"a":"b"}}
+
+# get a database
+GET rg:Microsoft.Sql/servers/srv/databases/db?api-version=2023-08-01
+
+# list databases
+GET rg:Microsoft.Sql/servers/srv/databases?api-version=2023-08-01
+
+# vulnerability assessment
+GET rg:Microsoft.Sql/servers/srv/sqlVulnerabilityAssessments/default?api-version=2023-08-01
+
+# restate the disabled vulnerability assessment
+PUT rg:Microsoft.Sql/servers/srv/sqlVulnerabilityAssessments/default?api-version=2023-08-01
+{"properties":{"state":"Disabled"}}
+
+# enable the vulnerability assessment
+PUT rg:Microsoft.Sql/servers/srv/sqlVulnerabilityAssessments/default?api-version=2023-08-01
+{"properties":{"state":"Enabled"}}
+
+# vulnerability assessment of a missing server
+GET rg:Microsoft.Sql/servers/ghost/sqlVulnerabilityAssessments/default?api-version=2023-08-01
+
+# unknown database child
+GET rg:Microsoft.Sql/servers/srv/databases/db/nothings/x?api-version=2023-08-01

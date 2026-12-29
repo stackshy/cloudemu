@@ -1,10 +1,13 @@
 package monitor
 
 import (
+	"context"
 	"sort"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -20,10 +23,16 @@ const (
 // Compile-time check that Mock implements the optional recorder capability.
 var _ driver.ActivityLogRecorder = (*Mock)(nil)
 
+// SetResourceEventPublisher wires Event Grid, which raises the Resource Manager
+// event of every operation recorded as succeeded. Nil publishes none.
+func (m *Mock) SetResourceEventPublisher(p ebdriver.EventGridResourceEvents) { m.resourceEvents = p }
+
 // RecordActivityLogEvent appends a management event to the bounded Activity Log
 // the Activity Log API reads. The wire server calls it as ARM activity flows
 // through it, so the emulator's activity log reflects real API calls. It is
 // part of the Azure-only ActivityLogRecorder capability (see the driver pkg).
+//
+//cloudemu:nointercept the sink the server reports every request to; no Azure operation
 func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 	if e == nil {
 		return
@@ -41,13 +50,41 @@ func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 	}
 
 	if e.Status == "" {
-		e.Status = "Succeeded"
+		e.Status = driver.ActivitySucceeded
 	}
 
 	if e.Level == "" {
-		e.Level = "Informational"
+		e.Level = driver.ActivityInformational
 	}
 
+	m.appendActivity(e)
+	m.publishResourceEvent(e)
+}
+
+// publishResourceEvent hands a succeeded operation to Event Grid, which
+// delivers in the background and counts what it drops.
+func (m *Mock) publishResourceEvent(e *driver.ActivityLogEvent) {
+	if m.resourceEvents == nil || e.Status != driver.ActivitySucceeded {
+		return
+	}
+
+	_ = m.resourceEvents.PublishResourceEvents(recursionguard.WithDepth(context.Background(), e.DeliveryDepth), &ebdriver.ResourceOperation{
+		Subscription:  e.SubscriptionID,
+		ResourceGroup: e.ResourceGroup,
+		ResourceURI:   e.ResourceID,
+		Provider:      e.ResourceProvider,
+		Name:          e.OperationName,
+		CorrelationID: e.CorrelationID,
+		HTTP: ebdriver.ResourceOperationRequest{
+			ClientRequestID: e.HTTPRequest.ClientRequestID,
+			ClientIPAddress: e.HTTPRequest.ClientIPAddress,
+			Method:          e.HTTPRequest.Method,
+			URL:             e.HTTPRequest.URI,
+		},
+	})
+}
+
+func (m *Mock) appendActivity(e *driver.ActivityLogEvent) {
 	m.activityMu.Lock()
 	defer m.activityMu.Unlock()
 
@@ -63,7 +100,7 @@ func (m *Mock) RecordActivityLogEvent(e *driver.ActivityLogEvent) {
 // resource filters, newest first. A zero query returns every event.
 //
 //nolint:gocritic // q is a small filter struct; by-value matches the driver capability signature.
-func (m *Mock) ListActivityLogEvents(q driver.ActivityLogQuery) []driver.ActivityLogEvent {
+func (m *Mock) ListActivityLogEvents(_ context.Context, q driver.ActivityLogQuery) ([]driver.ActivityLogEvent, error) {
 	m.activityMu.Lock()
 	all := append([]driver.ActivityLogEvent(nil), m.activityLog...)
 	m.activityMu.Unlock()
@@ -96,7 +133,7 @@ func (m *Mock) ListActivityLogEvents(q driver.ActivityLogQuery) []driver.Activit
 		}
 	}
 
-	return matched
+	return matched, nil
 }
 
 // activityMatches reports whether an event satisfies the query's time window

@@ -233,7 +233,7 @@ func (m *Mock) DescribeDataSourceAttachment(_ context.Context, applicationID, at
 
 	return map[string]json.RawMessage{
 		"dataSourceAttachmentId": rawString(attachmentID),
-		"attachmentState":        rawString("ACTIVE"),
+		"attachmentState":        rawString(statusActive),
 	}, nil
 }
 

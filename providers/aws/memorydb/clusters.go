@@ -148,22 +148,22 @@ func slotRange(shard, total int) string {
 }
 
 // validateClusterRefs checks that a referenced ACL/parameter-group/subnet-group
-// exists. A dangling reference surfaces as a kind-tagged NotFoundError so the
+// exists. A dangling reference surfaces as a NotFound error of its kind so the
 // wire layer can answer with the specific fault the AWS SDK models
 // (ACLNotFoundFault / SubnetGroupNotFoundFault / ParameterGroupNotFoundFault)
 // rather than a generic InvalidParameterValueException. The caller holds the
 // lock.
 func (m *Mock) validateClusterRefs(aclName, paramGroup, subnetGroup string) error {
 	if aclName != "" && !m.acls.Has(aclName) {
-		return &mdbdriver.NotFoundError{Kind: "ACL", Name: aclName}
+		return mdbdriver.NotFound("ACL", aclName)
 	}
 
 	if paramGroup != "" && !m.parameterGroups.Has(paramGroup) {
-		return &mdbdriver.NotFoundError{Kind: "ParameterGroup", Name: paramGroup}
+		return mdbdriver.NotFound("ParameterGroup", paramGroup)
 	}
 
 	if subnetGroup != "" && !m.subnetGroups.Has(subnetGroup) {
-		return &mdbdriver.NotFoundError{Kind: "SubnetGroup", Name: subnetGroup}
+		return mdbdriver.NotFound("SubnetGroup", subnetGroup)
 	}
 
 	return nil
@@ -247,7 +247,10 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 		return nil, err
 	}
 
-	reserved, err := m.reserveCluster(&cfg)
+	release := m.engineOps.HoldKeys(ctx, cfg.Name)
+	defer release()
+
+	reserved, err := m.reserveCluster(ctx, &cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +279,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg mdbdriver.CreateClusterCon
 // stores it, links its ACL and multi-region membership, and emits the create
 // metrics/event, all under the provider lock. It returns a clone of the stored
 // cluster.
-func (m *Mock) reserveCluster(cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cluster, error) {
+func (m *Mock) reserveCluster(ctx context.Context, cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -367,7 +370,7 @@ func (m *Mock) reserveCluster(cfg *mdbdriver.CreateClusterConfig) (*mdbdriver.Cl
 		m.registerMRCMember(cfg.MultiRegionClusterName, cfg.Name, cluster.ARN)
 	}
 
-	m.emitClusterMetrics(cfg.Name)
+	m.emitClusterMetrics(ctx, cfg.Name)
 	m.recordClusterEvent(cfg.Name, "Cluster created")
 
 	// Under AsyncSettle a fresh cluster reports creating until the window elapses,
@@ -406,15 +409,7 @@ func (m *Mock) provisionClusterEngine(
 // reserved cluster's endpoint and shard nodes, persisting the update under a
 // re-acquired lock, and returns the finalized cluster.
 func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, port int) mdbdriver.Cluster {
-	reserved.ClusterEndpoint.Address = host
-	reserved.ClusterEndpoint.Port = port
-
-	for si := range reserved.Shards {
-		for ni := range reserved.Shards[si].Nodes {
-			reserved.Shards[si].Nodes[ni].Endpoint.Address = host
-			reserved.Shards[si].Nodes[ni].Endpoint.Port = port
-		}
-	}
+	setEndpoints(reserved, host, port)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -426,6 +421,18 @@ func (m *Mock) finalizeClusterEngine(reserved *mdbdriver.Cluster, host string, p
 	}
 
 	return cloneCluster(reserved)
+}
+
+// setEndpoints points c and all its nodes at the one real server behind them.
+func setEndpoints(c *mdbdriver.Cluster, host string, port int) {
+	ep := mdbdriver.Endpoint{Address: host, Port: port}
+	c.ClusterEndpoint = ep
+
+	for si := range c.Shards {
+		for ni := range c.Shards[si].Nodes {
+			c.Shards[si].Nodes[ni].Endpoint = ep
+		}
+	}
 }
 
 // rollbackCluster undoes reserveCluster when the engine provision fails: it
@@ -474,24 +481,11 @@ func (m *Mock) UpdateCluster(_ context.Context, cfg mdbdriver.UpdateClusterConfi
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cfg.Name)
 	}
 
-	if cfg.ACLName != "" {
-		if !m.acls.Has(cfg.ACLName) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "ACL %q not found", cfg.ACLName)
-		}
-
-		m.linkACLCluster(c.ACLName, cfg.Name, false)
-		m.linkACLCluster(cfg.ACLName, cfg.Name, true)
-		c.ACLName = cfg.ACLName
+	if err := m.validateClusterRefs(cfg.ACLName, cfg.ParameterGroupName, ""); err != nil {
+		return nil, err
 	}
 
-	if cfg.ParameterGroupName != "" {
-		if !m.parameterGroups.Has(cfg.ParameterGroupName) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "parameter group %q not found", cfg.ParameterGroupName)
-		}
-
-		c.ParameterGroupName = cfg.ParameterGroupName
-	}
-
+	c.ParameterGroupName = orKeep(cfg.ParameterGroupName, c.ParameterGroupName)
 	c.Description = orKeep(cfg.Description, c.Description)
 	c.NodeType = orKeep(cfg.NodeType, c.NodeType)
 	c.EngineVersion = orKeep(cfg.EngineVersion, c.EngineVersion)
@@ -505,6 +499,12 @@ func (m *Mock) UpdateCluster(_ context.Context, cfg mdbdriver.UpdateClusterConfi
 
 	if err := m.reconfigureShards(&c, &cfg); err != nil {
 		return nil, err
+	}
+
+	if cfg.ACLName != "" {
+		m.linkACLCluster(c.ACLName, cfg.Name, false)
+		m.linkACLCluster(cfg.ACLName, cfg.Name, true)
+		c.ACLName = cfg.ACLName
 	}
 
 	m.clusters.Set(cfg.Name, c)
@@ -551,40 +551,25 @@ func (m *Mock) reconfigureShards(c *mdbdriver.Cluster, cfg *mdbdriver.UpdateClus
 // down the real Redis backing it. The engine Deprovision runs WITHOUT the
 // provider lock held.
 func (m *Mock) DeleteCluster(ctx context.Context, name, finalSnapshotName string) (*mdbdriver.Cluster, error) {
-	// No engine wired in: complete the delete under a single lock, as before.
-	if m.opts.CacheEngine == nil {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, name)
+	defer release()
 
-		c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
-		if err != nil {
-			return nil, err
-		}
+	m.mu.Lock()
 
-		return m.removeClusterLocked(&c), nil
+	c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
 	}
 
-	// Capture the cluster (and take the optional final snapshot) under the lock,
-	// deprovision the real Redis WITHOUT it, then remove the row under the lock.
-	m.mu.Lock()
-	c, err := m.stageClusterDeleteLocked(name, finalSnapshotName)
+	out := m.removeClusterLocked(&c)
 	m.mu.Unlock()
 
-	if err != nil {
-		return nil, err
-	}
+	info := cachedriver.CacheInfo{Name: name, Engine: engineRedisFamily}
+	cacheengine.Release(ctx, m.opts.CacheEngine, &info, m.opts.EngineTeardownFailed)
 
-	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cachedriver.CacheInfo{
-		Name:   name,
-		Engine: engineRedisFamily,
-	}); err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return m.removeClusterLocked(&c), nil
+	return out, nil
 }
 
 // stageClusterDeleteLocked verifies the cluster exists and takes the optional
@@ -647,7 +632,7 @@ func (m *Mock) FailoverShard(_ context.Context, clusterName, shardName string) (
 	}
 
 	if shard < 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "shard %q not found in cluster %q", shardName, clusterName)
+		return nil, mdbdriver.NotFound("Shard", shardName)
 	}
 
 	if c.Shards[shard].NumberOfNodes < minNodesForFailover {

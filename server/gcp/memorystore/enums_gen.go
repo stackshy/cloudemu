@@ -66,3 +66,26 @@ var instanceEnums = gcpenum.Fields{
 		2: "DISABLED",
 	}},
 }
+
+// failoverEnums maps each enum field of google.cloud.redis.v1.FailoverInstanceRequest, by JSON path, to its proto enum.
+//
+//nolint:gochecknoglobals // generated immutable proto enum table
+var failoverEnums = gcpenum.Fields{
+	"dataProtectionMode": {Type: "google.cloud.redis.v1.FailoverInstanceRequest.DataProtectionMode", Names: map[int32]string{
+		0: "DATA_PROTECTION_MODE_UNSPECIFIED",
+		1: "LIMITED_DATA_LOSS",
+		2: "FORCE_DATA_LOSS",
+	}},
+}
+
+// rescheduleEnums maps each enum field of google.cloud.redis.v1.RescheduleMaintenanceRequest, by JSON path, to its proto enum.
+//
+//nolint:gochecknoglobals // generated immutable proto enum table
+var rescheduleEnums = gcpenum.Fields{
+	"rescheduleType": {Type: "google.cloud.redis.v1.RescheduleMaintenanceRequest.RescheduleType", Names: map[int32]string{
+		0: "RESCHEDULE_TYPE_UNSPECIFIED",
+		1: "IMMEDIATE",
+		2: "NEXT_AVAILABLE_WINDOW",
+		3: "SPECIFIC_TIME",
+	}},
+}

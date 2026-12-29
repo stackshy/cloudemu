@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -80,34 +81,6 @@ func TestSelfLinkScopes(t *testing.T) {
 	}
 }
 
-func TestNewDoneOperationFields(t *testing.T) {
-	op := gcprest.NewDoneOperation("http://h", "p", "zones", "z", "instances", "vm1", "insert")
-
-	if op.Status != "DONE" {
-		t.Errorf("status=%s", op.Status)
-	}
-
-	if op.Progress != 100 {
-		t.Errorf("progress=%d", op.Progress)
-	}
-
-	if !strings.HasSuffix(op.TargetLink, "/instances/vm1") {
-		t.Errorf("targetLink=%s", op.TargetLink)
-	}
-
-	if !strings.Contains(op.Zone, "/zones/z") {
-		t.Errorf("zone=%s", op.Zone)
-	}
-}
-
-func TestNewDoneOperationGlobal(t *testing.T) {
-	op := gcprest.NewDoneOperation("http://h", "p", "global", "", "networks", "default", "insert")
-
-	if op.Zone != "" {
-		t.Errorf("expected empty Zone for global op, got %s", op.Zone)
-	}
-}
-
 func TestWriteCErrMapping(t *testing.T) {
 	cases := []struct {
 		name string
@@ -122,7 +95,7 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "missing"), http.StatusNotFound, "notFound", "NOT_FOUND"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "alreadyExists", "ALREADY_EXISTS"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "invalid", "INVALID_ARGUMENT"},
-		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "conditionNotMet", "FAILED_PRECONDITION"},
+		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusBadRequest, "failedPrecondition", "FAILED_PRECONDITION"},
 		{"Unknown", errors.New("boom"), http.StatusInternalServerError, "internalError", "INTERNAL"},
 	}
 
@@ -164,13 +137,9 @@ func TestWriteCErrMapping(t *testing.T) {
 	}
 }
 
-// TestWriteErrorCanonicalReasonPassthrough guards a regression: some callers
-// (vertexai's predict-no-models path, eventarc, fcm) pass an already-canonical
-// google.rpc.Code NAME as the reason arg. WriteError must surface that NAME in
-// the top-level status field verbatim (not drop it via omitempty). Before the
-// isCanonicalCode passthrough, only "INVALID_ARGUMENT" had an alias case and
-// "FAILED_PRECONDITION" fell through to "", silently dropping the status of a
-// previously-correct response.
+// TestWriteErrorCanonicalReasonPassthrough guards the APIs (Vertex AI, FCM) whose
+// reason is the google.rpc.Code name itself: the name has to be in errors[0] and
+// in the status field.
 func TestWriteErrorCanonicalReasonPassthrough(t *testing.T) {
 	canonical := []string{
 		"FAILED_PRECONDITION", "INVALID_ARGUMENT", "NOT_FOUND", "ALREADY_EXISTS",
@@ -182,7 +151,10 @@ func TestWriteErrorCanonicalReasonPassthrough(t *testing.T) {
 	for _, code := range canonical {
 		t.Run(code, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			gcprest.WriteError(rec, http.StatusBadRequest, code, "boom")
+			errs := gcprest.Errors().With(wire.Table[gcprest.Entry]{Reasons: map[string]gcprest.Entry{
+				code: {HTTP: http.StatusBadRequest, Status: code, Reason: code},
+			}})
+			gcprest.WriteCErrFrom(rec, errs, cerrors.NewReason(cerrors.InvalidArgument, code, "boom"))
 
 			var env struct {
 				Error struct {
@@ -212,7 +184,7 @@ func TestWriteErrorCanonicalReasonPassthrough(t *testing.T) {
 // matching real GCP.
 func TestWriteErrorReasonWithoutCanonicalCode(t *testing.T) {
 	rec := httptest.NewRecorder()
-	gcprest.WriteError(rec, http.StatusMethodNotAllowed, "methodNotAllowed", "nope")
+	gcprest.WriteCErr(rec, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "nope"))
 
 	body := rec.Body.String()
 	if strings.Contains(body, `"status"`) {

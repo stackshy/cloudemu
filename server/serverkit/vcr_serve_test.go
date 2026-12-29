@@ -6,11 +6,14 @@ import (
 	"io"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/vcr"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // s3ClientFor builds a path-style aws-sdk-go-v2 S3 client pointed at url. Real
@@ -19,13 +22,7 @@ import (
 func s3ClientFor(t *testing.T, url string) *s3.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("load aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(url)
@@ -47,8 +44,11 @@ func TestVCRRecordReplayS3(t *testing.T) {
 		payload = "hello cloudemu"
 	)
 
+	recorded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
 	// --- RECORD: a real backend serves; VCR captures every interaction. ---
 	recApp := newTestApp(t, Config{
+		BaseOptions: []config.Option{config.WithClock(config.NewFakeClock(recorded))},
 		Providers:   []string{"aws"},
 		Host:        "127.0.0.1",
 		Ports:       map[string]string{"aws": "0"},
@@ -88,6 +88,10 @@ func TestVCRRecordReplayS3(t *testing.T) {
 		t.Fatalf("flush cassette: %v", err)
 	}
 
+	if c, err := vcr.LoadCassette(cassette); err != nil || !c.RecordedAt.Equal(recorded) {
+		t.Fatalf("cassette = %+v, %v; want it recorded at the time of the server's clock, %v", c, err, recorded)
+	}
+
 	// --- REPLAY: a FRESH, EMPTY backend; VCR must answer from the cassette. ---
 	playApp := newTestApp(t, Config{
 		Providers:   []string{"aws"},
@@ -101,7 +105,7 @@ func TestVCRRecordReplayS3(t *testing.T) {
 
 	// Prove the replay backend really is empty: a recorded ListBuckets returning
 	// the bucket can then only have come from the cassette.
-	if b, err := playApp.targets["aws"].Storage.ListBuckets(ctx); err != nil || len(b) != 0 {
+	if b, err := playApp.backend("aws").Seed.Storage.ListBuckets(ctx); err != nil || len(b) != 0 {
 		t.Fatalf("replay backend precondition: buckets=%d err=%v, want 0/nil (empty)", len(b), err)
 	}
 

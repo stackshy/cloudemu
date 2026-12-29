@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -19,7 +20,10 @@ func opsServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
+		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations,
+	}))
+	seedNICs(t, cloudP.VNet, "nic-lin", "nic-win", "nic-reg", "nic-spot", "nic-sz")
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 
@@ -51,8 +55,12 @@ func opsVMBody(priority armcompute.VirtualMachinePriorityTypes, osType armcomput
 	return armcompute.VirtualMachine{Location: to.Ptr("eastus"), Properties: props}
 }
 
+// opsCreate creates the VM name, attached to the interface nic-<name>.
 func opsCreate(t *testing.T, c *armcompute.VirtualMachinesClient, name string, body armcompute.VirtualMachine) {
 	t.Helper()
+
+	nic := body.Properties.NetworkProfile.NetworkInterfaces[0]
+	nic.ID = to.Ptr(strings.Replace(*nic.ID, "nic-1", "nic-"+name, 1))
 
 	p, err := c.BeginCreateOrUpdate(context.Background(), "rg-1", name, body, nil)
 	if err != nil {
@@ -231,7 +239,7 @@ func TestSDKVMSizesAndSKUs(t *testing.T) {
 		t.Errorf("vmSizes on missing VM: %v", err)
 	}
 
-	sizes, err := armcompute.NewVirtualMachineSizesClient("sub-1", fakeCred{}, opts)
+	sizes, err := armcompute.NewVirtualMachineSizesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +264,7 @@ func TestSDKVMSizesAndSKUs(t *testing.T) {
 		t.Error("Standard_D2s_v3 missing from location vmSizes")
 	}
 
-	skus, err := armcompute.NewResourceSKUsClient("sub-1", fakeCred{}, opts)
+	skus, err := armcompute.NewResourceSKUsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +299,7 @@ func TestSDKVMImageCatalog(t *testing.T) {
 	ts := opsServer(t)
 	ctx := context.Background()
 
-	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +358,7 @@ func TestSDKVMImageCatalog(t *testing.T) {
 func TestSDKVMImageVersionsOrderAndTop(t *testing.T) {
 	ts := opsServer(t)
 
-	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	c, err := armcompute.NewVirtualMachineImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

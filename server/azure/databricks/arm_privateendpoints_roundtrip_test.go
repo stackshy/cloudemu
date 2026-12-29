@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const wantPECType = "Microsoft.Databricks/workspaces/privateEndpointConnections"
@@ -17,7 +19,7 @@ func newPECClient(t *testing.T) *armdatabricks.PrivateEndpointConnectionsClient 
 
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new PEC client: %v", err)
 	}
@@ -145,7 +147,7 @@ func TestSDKPrivateEndpointMissingWorkspace(t *testing.T) {
 	// Do not seed a workspace: build the client directly against a fresh server.
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new PEC client: %v", err)
 	}

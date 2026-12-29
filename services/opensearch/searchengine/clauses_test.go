@@ -90,7 +90,7 @@ func TestClauseLimit(t *testing.T) {
 	}
 
 	// Lucene 8 has no limit on the whole query.
-	c.SetProfile(&Profile{ClusterName: "1:d", EngineVersion: "OpenSearch_1.3", DataNodes: 1})
+	c = c.WithProfile(&Profile{ClusterName: "1:d", EngineVersion: "OpenSearch_1.3", DataNodes: 1})
 
 	if _, err := c.Search("i", []byte(`{"query":`+pairs(600, `{"term":{"n":1}}`)+`}`), ResolveOptions{}); err != nil {
 		t.Fatalf("OpenSearch 1 refused a nested query: %v", err)

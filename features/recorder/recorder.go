@@ -1,35 +1,63 @@
 package recorder
 
 import (
+	"context"
 	"sync"
-	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
-// Recorder records API calls for later assertion.
+// Recorder records driver calls for later assertion. It is a
+// config.Interceptor: pass it to a provider with config.WithInterceptors. It
+// keeps every call until Reset.
 type Recorder struct {
+	clock config.Clock
+
 	mu    sync.RWMutex
 	calls []Call
 }
 
-// New creates a new Recorder.
-func New() *Recorder {
-	return &Recorder{}
+// New returns a recorder that takes timestamps and durations from clock. Pass
+// the provider's clock. clock is required; New panics without one.
+func New(clock config.Clock) *Recorder {
+	if clock == nil {
+		panic("recorder: New needs a clock, such as config.RealClock{}")
+	}
+
+	return &Recorder{clock: clock}
 }
 
-// Record records a call.
-func (r *Recorder) Record(service, operation string, input, output any, err error, duration time.Duration) {
+// Intercept records one driver call with the result the caller gets, errors
+// injected further in included. The arguments are read before the call, so the
+// record holds what the caller passed.
+func (r *Recorder) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	start := r.clock.Now()
+	input := c.Args()
+	err := next(ctx)
+
+	r.Record(&Call{
+		Cloud:     c.Cloud,
+		Service:   c.Service,
+		Native:    c.Native,
+		Operation: c.Operation,
+		Input:     input,
+		Output:    c.Result,
+		Error:     err,
+		Duration:  r.clock.Since(start),
+	})
+
+	return err
+}
+
+// Record adds a call, stamped with the time of the recorder's clock.
+func (r *Recorder) Record(c *Call) {
+	stamped := *c
+	stamped.Timestamp = r.clock.Now()
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.calls = append(r.calls, Call{
-		Service:   service,
-		Operation: operation,
-		Input:     input,
-		Output:    output,
-		Error:     err,
-		Timestamp: time.Now(),
-		Duration:  duration,
-	})
+	r.calls = append(r.calls, stamped)
 }
 
 // Calls returns a copy of all recorded calls.

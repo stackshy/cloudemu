@@ -249,9 +249,6 @@ func (m *Mock) DescribeCertificate(_ context.Context, arn string) (*driver.Certi
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := observeCert(&cd.cert, cd.settle, m.now())
 
 	return &out, nil
@@ -261,6 +258,10 @@ func (m *Mock) DescribeCertificate(_ context.Context, arn string) (*driver.Certi
 // Following real ACM, the default (empty KeyTypes) returns only RSA_2048
 // certificates; other key types appear only when explicitly requested.
 func (m *Mock) ListCertificates(_ context.Context, filter driver.ListFilter) ([]driver.Certificate, error) {
+	if err := validStatuses(filter.Statuses); err != nil {
+		return nil, err
+	}
+
 	all := m.certs.All()
 	out := make([]driver.Certificate, 0, len(all))
 
@@ -272,9 +273,7 @@ func (m *Mock) ListCertificates(_ context.Context, filter driver.ListFilter) ([]
 	now := m.now()
 
 	for _, cd := range all {
-		cd.mu.RLock()
 		oc := observeCert(&cd.cert, cd.settle, now)
-		cd.mu.RUnlock()
 
 		if statusMatches(oc.Status, filter.Statuses) && contains(keyTypes, oc.KeyAlgorithm) {
 			out = append(out, oc)
@@ -282,6 +281,30 @@ func (m *Mock) ListCertificates(_ context.Context, filter driver.ListFilter) ([]
 	}
 
 	return out, nil
+}
+
+// certificateStatuses lists the CertificateStatus enum in AWS's order.
+func certificateStatuses() []string {
+	return []string{
+		driver.StatusPendingValidation, driver.StatusIssued, driver.StatusInactive, driver.StatusExpired,
+		driver.StatusValidationTimeout, driver.StatusRevoked, driver.StatusFailed,
+	}
+}
+
+// validStatuses rejects a CertificateStatuses filter value outside the enum.
+func validStatuses(statuses []string) error {
+	allowed := certificateStatuses()
+
+	for _, s := range statuses {
+		if !contains(allowed, s) {
+			return errors.Newf(errors.InvalidArgument,
+				"1 validation error detected: Value '[%s]' at 'certificateStatuses' failed to satisfy constraint: "+
+					"Member must satisfy constraint: [Member must satisfy enum value set: [%s]]",
+				strings.Join(statuses, ", "), strings.Join(allowed, ", "))
+		}
+	}
+
+	return nil
 }
 
 func statusMatches(status string, want []string) bool {
@@ -320,18 +343,10 @@ func (m *Mock) GetCertificate(_ context.Context, arn string) (certPEM, chainPEM 
 		return "", "", err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	// While the certificate is still observably PENDING_VALIDATION, its material
-	// is not yet retrievable. Real ACM answers RequestInProgressException.
-	if !cd.settle.Settled(m.now()) {
-		return "", "", errors.Newf(errors.FailedPrecondition,
-			"certificate %q is pending validation and has no issued material yet", arn)
-	}
-
-	if cd.cert.CertificatePEM == "" {
-		return "", "", errors.Newf(errors.FailedPrecondition, "certificate %q has no issued material yet", arn)
+	// is not yet retrievable.
+	if !cd.settle.Settled(m.now()) || cd.cert.CertificatePEM == "" {
+		return "", "", requestInProgress(arn)
 	}
 
 	return cd.cert.CertificatePEM, cd.cert.ChainPEM, nil
@@ -383,21 +398,20 @@ func (m *Mock) ListTagsForCertificate(_ context.Context, arn string) (map[string
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	return copyTags(cd.cert.Tags), nil
 }
 
-// mutate resolves a certificate and runs fn under its write lock.
+// mutate resolves a certificate and runs fn on a clone of it under the
+// store's lock; the clone replaces the stored certificate when fn succeeds.
 func (m *Mock) mutate(arn string, fn func(*certData) error) error {
-	cd, err := m.getCert(arn)
-	if err != nil {
+	if _, err := m.getCert(arn); err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	found, err := m.certs.Mutate(arn, func(cd **certData) error { return fn(*cd) })
+	if !found {
+		return errNotFound(arn)
+	}
 
-	return fn(cd)
+	return err
 }

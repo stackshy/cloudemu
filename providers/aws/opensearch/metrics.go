@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
@@ -47,7 +48,10 @@ func (m *Mock) datum(domain, metric string, value float64, at time.Time) mondriv
 // Tick is the OpenSearch work of the shared serve scheduler (config.Tickable):
 // it removes the domains whose Deleting window has ended at now and publishes
 // the cluster metrics that are due. It reports whether it did either.
-func (m *Mock) Tick(now time.Time) bool {
+func (m *Mock) Tick(ctx context.Context, now time.Time) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
 	names := m.domains.Keys()
 	sort.Strings(names)
 
@@ -56,58 +60,60 @@ func (m *Mock) Tick(now time.Time) bool {
 	var data []mondriver.MetricDatum
 
 	for _, name := range names {
-		dd, ok := m.domains.Get(name)
-		if !ok {
-			continue
-		}
-
-		if m.reapIfGone(name, dd, now) {
+		if m.reapIfGone(name, now) {
 			reaped = true
 
 			continue
 		}
 
-		if m.monitoring != nil {
-			data = append(data, m.dueMetrics(name, dd, now)...)
+		if dd, ok := m.domains.Get(name); ok && m.monitoring != nil {
+			data = append(data, m.dueMetrics(dd, now)...)
 		}
 	}
 
 	if len(data) > 0 {
-		_ = m.monitoring.PutMetricData(context.Background(), data)
+		_ = m.monitoring.PutMetricData(ctx, data)
 	}
 
 	return reaped || len(data) > 0
 }
 
-// claimSample reports whether an Active domain's metrics are due, and marks
-// them taken.
-func (m *Mock) claimSample(dd *domainData, now time.Time) (warm int, due bool) {
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
-
-	if domainStateAt(dd, now) != driver.ProcessingActive ||
-		(!dd.metricsSampleAt.IsZero() && now.Sub(dd.metricsSampleAt) < metricsInterval) {
-		return 0, false
-	}
-
-	dd.metricsSampleAt = now
-	dd.cluster.SetProfile(m.profileLocked(dd))
-
-	return warmNodes(&dd.status.ClusterConfig), true
+// sampleDue reports whether the metrics of a domain are due at now. Only an
+// Active domain has any.
+func sampleDue(dd *domainData, now time.Time) bool {
+	return domainStateAt(dd, now) == driver.ProcessingActive &&
+		(dd.metricsSampleAt.IsZero() || now.Sub(dd.metricsSampleAt) >= metricsInterval)
 }
 
-// dueMetrics samples an Active domain's cluster metrics when they are due. It
-// reads the cluster without dd.mu, because that waits for a running write.
-func (m *Mock) dueMetrics(name string, dd *domainData, now time.Time) []mondriver.MetricDatum {
-	warm, due := m.claimSample(dd, now)
-	if !due {
+// dueMetrics samples a domain's cluster metrics when they are due, and records
+// the sample time. It reads the cluster after the edit, because that waits for
+// a running write.
+func (m *Mock) dueMetrics(dd *domainData, now time.Time) []mondriver.MetricDatum {
+	if !sampleDue(dd, now) {
 		return nil
 	}
 
-	h, err := dd.cluster.Health("")
+	err := m.editDomain(dd, func(cur *domainData) error {
+		cur.metricsSampleAt = now
+		dd = cur
+
+		return nil
+	})
 	if err != nil {
 		return nil
 	}
+
+	c, err := m.clusterOf(dd)
+	if err != nil {
+		return nil
+	}
+
+	h, err := c.Health("")
+	if err != nil {
+		return nil
+	}
+
+	name, warm := dd.status.DomainName, warmNodes(&dd.status.ClusterConfig)
 
 	is := func(status string) float64 {
 		if h.Status == status {
@@ -131,7 +137,7 @@ func (m *Mock) dueMetrics(name string, dd *domainData, now time.Time) []mondrive
 		{"Shards.initializing", float64(h.InitializingShards)},
 		{"Shards.relocating", float64(h.RelocatingShards)},
 		{"Nodes", float64(h.Nodes + warm)},
-		{"SearchableDocuments", float64(dd.cluster.Stats().Documents)},
+		{"SearchableDocuments", float64(c.Stats().Documents)},
 		{"ClusterIndexWritesBlocked", 0},
 	}
 

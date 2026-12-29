@@ -1,0 +1,5 @@
+status: 404
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>NoSuchKey</Code><Message>object &#34;missing&#34; not found in bucket &#34;x05-bucket&#34;</Message></Error>

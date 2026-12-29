@@ -60,14 +60,7 @@ func (m *Mock) GetKnowledgeBase(_ context.Context, id string) (*driver.Knowledge
 
 // ListKnowledgeBases lists one page of knowledge bases.
 func (m *Mock) ListKnowledgeBases(_ context.Context, page driver.Page) ([]driver.KnowledgeBase, string, error) {
-	all := m.knowledge.SortedValues()
-	out := make([]driver.KnowledgeBase, 0, len(all))
-
-	for _, kb := range all {
-		out = append(out, cloneKnowledgeBase(kb))
-	}
-
-	return paginate(out, page)
+	return listStore(m.knowledge, "", page, nil, cloneKnowledgeBase)
 }
 
 // UpdateKnowledgeBase updates a knowledge base's mutable fields.

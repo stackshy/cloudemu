@@ -3,6 +3,7 @@ package memorystore_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	redis "google.golang.org/api/redis/v1"
@@ -146,34 +147,40 @@ func TestSDKMemorystorePatchNoMaskPreservesMapFields(t *testing.T) {
 	}
 }
 
-// TestSDKMemorystorePatchReplicaCountZero guards that replicaCount=0 under an
-// explicit updateMask=replicaCount is applied (0 is a valid "no replicas"
-// setting), not swallowed as if unset.
-func TestSDKMemorystorePatchReplicaCountZero(t *testing.T) {
+// TestSDKMemorystorePatchReplicaCount guards that replicaCount under an
+// explicit updateMask is applied, and that 0 is rejected once read replicas
+// are enabled (the valid range is 1-5).
+func TestSDKMemorystorePatchReplicaCount(t *testing.T) {
 	svc := newRedisService(t)
 	ctx := context.Background()
 
 	if _, err := svc.Projects.Locations.Instances.Create(parent(), &redis.Instance{
-		Tier:         "STANDARD_HA",
-		MemorySizeGb: 5,
-		ReplicaCount: 2,
+		Tier:             "STANDARD_HA",
+		MemorySizeGb:     5,
+		ReadReplicasMode: "READ_REPLICAS_ENABLED",
+		ReplicaCount:     2,
 	}).InstanceId("rc").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	if _, err := svc.Projects.Locations.Instances.Patch(instanceName("rc"), &redis.Instance{
-		ReplicaCount: 0,
+		ReplicaCount: 4,
 	}).UpdateMask("replicaCount").Context(ctx).Do(); err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
+
+	_, err := svc.Projects.Locations.Instances.Patch(instanceName("rc"), &redis.Instance{
+		ReplicaCount: 0,
+	}).UpdateMask("replicaCount").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
 
 	got, err := svc.Projects.Locations.Instances.Get(instanceName("rc")).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.ReplicaCount != 0 {
-		t.Errorf("replicaCount = %d, want 0 applied under explicit updateMask", got.ReplicaCount)
+	if got.ReplicaCount != 4 || len(got.Nodes) != 5 {
+		t.Errorf("replicaCount = %d with %d nodes, want 4 and 5", got.ReplicaCount, len(got.Nodes))
 	}
 }
 
@@ -188,6 +195,7 @@ func TestSDKMemorystoreSecurityFieldsRoundTrip(t *testing.T) {
 		MemorySizeGb:          5,
 		AuthEnabled:           true,
 		TransitEncryptionMode: "SERVER_AUTHENTICATION",
+		ReadReplicasMode:      "READ_REPLICAS_ENABLED",
 		ReplicaCount:          2,
 	}).InstanceId("sec").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)

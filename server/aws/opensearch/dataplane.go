@@ -14,7 +14,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
@@ -36,8 +38,6 @@ const (
 	// endpointRoot is the path form of a domain endpoint. An S3 bucket name
 	// cannot start with "_", so it never shadows a bucket.
 	endpointRoot = "/_opensearch/"
-
-	iamServiceName = "es"
 
 	// maxDataBody is the larger of the two HTTP payload limits of the service.
 	maxDataBody = 100 << 20
@@ -113,7 +113,7 @@ func parseTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	if svc := signedService(r); svc != "" && svc != iamServiceName {
+	if svc := signedService(r); svc != "" && svc != signingName {
 		return target{}, false
 	}
 
@@ -144,8 +144,19 @@ func EndpointRegion(r *http.Request) string {
 	return t.region
 }
 
-// Matches claims the requests addressed to a domain endpoint.
-func (*DataPlane) Matches(r *http.Request) bool {
+// Routes declares the domain endpoints, by host and by path.
+func (*DataPlane) Routes() []server.Route {
+	return server.WithCodec(awsjson.RESTMessage(dataErrors()), []server.Route{
+		{
+			Service: signingName, Owns: claimsEndpoint,
+			Match: server.Match{Hosts: []string{"search-*.es.amazonaws.com", "vpc-*.es.amazonaws.com"}},
+		},
+		{Service: signingName, Owns: claimsEndpoint, Match: server.Match{PathPrefix: endpointRoot}},
+	})
+}
+
+// claimsEndpoint reports whether r is addressed to a domain endpoint.
+func claimsEndpoint(r *http.Request) bool {
 	_, ok := parseTarget(r)
 
 	return ok
@@ -166,7 +177,7 @@ func (d *DataPlane) domainOf(t *target) (string, bool) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*DataPlane) IAMService() string { return iamServiceName }
+func (*DataPlane) IAMService() string { return signingName }
 
 // httpAction is the IAM action of an HTTP method, or "" for a method the data
 // plane does not serve.
@@ -222,16 +233,6 @@ func writeMessage(w http.ResponseWriter, status int, msg string) {
 	}{msg})
 }
 
-// WriteAuthError renders an authentication failure of the auth gate.
-func (*DataPlane) WriteAuthError(w http.ResponseWriter, _ *http.Request, status int, _, msg string) {
-	writeMessage(w, status, msg)
-}
-
-// WriteAccessDenied renders an IAM denial.
-func (*DataPlane) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeMessage(w, http.StatusForbidden, msg)
-}
-
 // reply is the response of a data-plane action: a JSON body, or text.
 type reply struct {
 	status   int
@@ -272,21 +273,12 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // writeUnavailable reports why a domain does not serve requests.
 func writeUnavailable(w http.ResponseWriter, err error) {
-	var (
-		apiErr *driver.APIError
-		engErr *searchengine.Error
-	)
-
-	switch {
-	case errors.As(err, &engErr):
-		writeMessage(w, engErr.Status, engErr.Reason)
-	case errors.As(err, &apiErr) && apiErr.Exception == driver.ExDependencyFailure:
-		writeMessage(w, http.StatusServiceUnavailable, cerrors.Message(err))
-	case errors.As(err, &apiErr) && apiErr.Exception == driver.ExResourceNotFound:
-		writeMessage(w, http.StatusNotFound, cerrors.Message(err))
-	default:
-		writeMessage(w, http.StatusBadRequest, cerrors.Message(err))
+	var engErr *searchengine.Error
+	if errors.As(err, &engErr) {
+		err = cerrors.New(cerrors.Unimplemented, engErr.Reason)
 	}
+
+	awsjson.WriteRESTMessage(w, dataErrors(), err)
 }
 
 // run routes the request and turns an error into its reply.

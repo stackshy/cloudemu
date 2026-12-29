@@ -282,13 +282,6 @@ func contentFingerprint(res *driver.GCPResource) string {
 	return base64.StdEncoding.EncodeToString(b[:])
 }
 
-// SameFingerprint compares two base64 fingerprints. gcloud sends one back in the
-// URL-safe alphabet even when it received the standard one.
-func SameFingerprint(a, b string) bool {
-	std := strings.NewReplacer("-", "+", "_", "/")
-	return std.Replace(a) == std.Replace(b)
-}
-
 // cloneValue deep-copies one decoded JSON value.
 func cloneValue(v any) any {
 	switch t := v.(type) {

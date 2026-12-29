@@ -3,18 +3,14 @@ package cloudtrail
 import (
 	"context"
 	"sort"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
-// importData wraps an import job with a per-item lock, matching the other
-// resource types, so a concurrent StopImport can't race a GetImport/ListImports
-// field read.
+// importData is a stored import job.
 type importData struct {
 	imp driver.Import
-	mu  sync.RWMutex
 }
 
 // StartImport records an import job. There is no real S3 source to read, so the
@@ -31,9 +27,6 @@ func (m *Mock) StartImport(_ context.Context, in driver.Import) (*driver.Import,
 		if !ok {
 			return nil, errImportNotFound(in.ID)
 		}
-
-		id.mu.RLock()
-		defer id.mu.RUnlock()
 
 		return cloneImport(&id.imp), nil
 	}
@@ -57,9 +50,6 @@ func (m *Mock) GetImport(_ context.Context, id string) (*driver.Import, error) {
 		return nil, errImportNotFound(id)
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return cloneImport(&d.imp), nil
 }
 
@@ -70,13 +60,18 @@ func (m *Mock) StopImport(_ context.Context, id string) (*driver.Import, error) 
 		return nil, errImportNotFound(id)
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	var out *driver.Import
 
-	d.imp.Status = driver.ImportStatusStopped
-	d.imp.UpdatedAt = m.now()
+	err := m.editImport(d, func(cur *importData) error {
+		cur.imp.Status = driver.ImportStatusStopped
+		cur.imp.UpdatedAt = m.now()
 
-	return cloneImport(&d.imp), nil
+		out = cloneImport(&cur.imp)
+
+		return nil
+	})
+
+	return out, err
 }
 
 // ListImports returns imports ordered by ID, optionally filtered by status,
@@ -112,9 +107,7 @@ func (m *Mock) ListImports(
 
 		d := all[id]
 
-		d.mu.RLock()
 		imp := d.imp
-		d.mu.RUnlock()
 
 		if importStatus != "" && imp.Status != importStatus {
 			continue

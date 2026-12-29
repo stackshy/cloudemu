@@ -39,6 +39,14 @@ func (t *tagStore) untag(arn string, keys []string) {
 	}
 }
 
+// drop forgets the tags of a deleted resource.
+func (t *tagStore) drop(arn string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	delete(t.tags, arn)
+}
+
 func (t *tagStore) list(arn string) map[string]string {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

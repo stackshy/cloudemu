@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fcmSnapshot is the full serialized state of the FCM mock: every topic keyed by
 // name. topicData holds a nested subscriptions store (fully-exported
@@ -29,9 +29,12 @@ type topicSnapshot struct {
 	Messages      []publishedMessage `json:"messages,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // FCM holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := fcmSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len())}
 
 	for name, td := range m.topics.All() {
@@ -47,13 +50,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Topics = nil
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	subs, err := td.subscriptions.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("fcm: snapshot subscriptions: %w", err)
@@ -71,14 +71,14 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 
 // Restore rebuilds every topic under its original name, subscriptions under
 // their original ids.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap fcmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("fcm: parse snapshot: %w", err)
 	}
 
 	for name, ts := range snap.Topics {
-		td, err := restoreTopic(ts)
+		td, err := restoreTopic(ts, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -89,10 +89,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-func restoreTopic(ts *topicSnapshot) (*topicData, error) {
+func restoreTopic(ts *topicSnapshot, counted memstore.Option) (*topicData, error) {
 	td := &topicData{
 		info:          ts.Info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](counted),
 	}
 
 	if len(ts.Subscriptions) > 0 {

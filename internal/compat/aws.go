@@ -1,16 +1,14 @@
 package compat
 
 import (
-	"context"
 	"net/http/httptest"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -36,15 +34,7 @@ func BootAWS(tb TB, d awsserver.Drivers) *AWSSession {
 	ts := httptest.NewServer(srv)
 	tb.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		tb.Fatalf("compat: load aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
 
 	s := &Session{tb: tb, provider: providerAWS, endpoint: ts.URL}
 	tb.Cleanup(s.flush)
@@ -52,9 +42,9 @@ func BootAWS(tb TB, d awsserver.Drivers) *AWSSession {
 	return &AWSSession{Session: s, cfg: cfg}
 }
 
-// Config returns the aws-sdk-go-v2 config (dummy creds + region) for building
-// any service client pointed at the emulator. Set o.BaseEndpoint = Endpoint()
-// on the client options.
+// Config returns the aws-sdk-go-v2 config (dummy creds, region and the
+// emulator as base endpoint) for building any service client pointed at the
+// emulator.
 func (a *AWSSession) Config() aws.Config { return a.cfg }
 
 // S3Client returns a real S3 client pointed at the emulator, with path-style

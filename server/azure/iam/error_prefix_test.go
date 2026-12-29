@@ -12,11 +12,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/iam"
 )
 
-// TestDeleteRoleDefinitionNotFoundMessageHasNoInternalPrefix guards the local
-// writeCErr helper in operations.go: deleting a role definition that does not
-// exist must surface a clean message, not the internal "NotFound: " taxonomy
-// prefix that err.Error() on a *cerrors.Error carries.
-func TestDeleteRoleDefinitionNotFoundMessageHasNoInternalPrefix(t *testing.T) {
+// TestGetRoleDefinitionNotFoundMessageHasNoInternalPrefix checks that reading a
+// role definition that does not exist answers 404 RoleDefinitionDoesNotExist
+// with a clean message, not the internal "NotFound: " taxonomy prefix that
+// err.Error() on a *cerrors.Error carries.
+func TestGetRoleDefinitionNotFoundMessageHasNoInternalPrefix(t *testing.T) {
 	drv := azureiam.New(config.NewOptions())
 	h := iam.New(drv)
 
@@ -25,7 +25,7 @@ func TestDeleteRoleDefinitionNotFoundMessageHasNoInternalPrefix(t *testing.T) {
 
 	url := ts.URL + testScope + "/providers/Microsoft.Authorization/roleDefinitions/missing-role-id"
 
-	req, err := http.NewRequest(http.MethodDelete, url, nil)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -49,6 +49,10 @@ func TestDeleteRoleDefinitionNotFoundMessageHasNoInternalPrefix(t *testing.T) {
 
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
+	}
+
+	if body.Error.Code != "RoleDefinitionDoesNotExist" {
+		t.Errorf("code=%q want RoleDefinitionDoesNotExist", body.Error.Code)
 	}
 
 	if strings.Contains(body.Error.Message, "NotFound:") {

@@ -162,22 +162,21 @@ func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.Pu
 func (m *Mock) publishEvent(ctx context.Context, event *driver.Event, index int) string {
 	now := m.opts.Clock.Now()
 
+	if event.EventBus == "" {
+		event.EventBus = defaultBusName
+	}
+
 	event.ID = generateEventID(event, now, index)
 	if event.Time.IsZero() {
 		event.Time = now
 	}
 
 	busName := event.EventBus
-	if busName == "" {
-		busName = defaultBusName
-	}
-
-	bd, ok := m.buses.Get(busName)
-	if !ok {
+	if !m.buses.Has(busName) {
 		return event.ID
 	}
 
-	m.storeEvent(bd, event)
+	m.storeEvent(busName, event)
 	m.captureToArchives(busName, event)
 	matched := m.MatchedRules(event)
 	m.deliverToTargets(ctx, matched, event)

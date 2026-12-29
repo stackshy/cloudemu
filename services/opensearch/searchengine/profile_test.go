@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestSetProfileDoesNotWaitForASearch(t *testing.T) {
+func TestWithProfileDoesNotWaitForASearch(t *testing.T) {
 	c, _ := newTestCluster(t)
 
 	c.mu.RLock() // a running search
@@ -15,13 +15,13 @@ func TestSetProfileDoesNotWaitForASearch(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		c.SetProfile(&Profile{ClusterName: "1:d", EngineVersion: "OpenSearch_3.1", DataNodes: 1})
+		c = c.WithProfile(&Profile{ClusterName: "1:d", EngineVersion: "OpenSearch_3.1", DataNodes: 1})
 	}()
 
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("SetProfile waits for a running search")
+		t.Fatal("WithProfile waits for a running search")
 	}
 
 	if v := c.Version(); v.Major != 3 {

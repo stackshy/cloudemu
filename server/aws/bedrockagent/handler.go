@@ -50,6 +50,9 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -94,19 +97,21 @@ func New(drv badriver.BedrockAgent) *Handler {
 	return &Handler{agent: drv}
 }
 
-// Matches claims the Bedrock Agent authoring URL prefixes.
-//
-// The claimed REST roots /agents, /knowledgebases, /flows, and /prompts are
-// anchored via underPrefix. As with the sibling /custom-models and EKS
-// /clusters handlers, this means an S3 bucket named EXACTLY agents,
-// knowledgebases, flows, or prompts under path-style addressing is claimed
-// here before reaching the S3 catch-all. This is the accepted REST-vs-catch-all
-// tradeoff; callers needing those exact bucket names should use
-// virtual-host-style addressing.
-//
-// The shared /tags/{resourceArn} path is claimed only for bedrock-agent ARNs
-// (see ownsTagsPath), so other services' tag requests fall through.
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares the Bedrock Agent control plane. /tags and /resourcepolicy
+// are shared with other services, so those calls are a predicate the router
+// tries in declared order.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 5) //nolint:mnd // four roots and the shared paths.
+
+	for _, p := range []string{prefixAgents, prefixKB, prefixFlows, prefixPrompts} {
+		routes = append(routes, server.Route{Service: arnServiceBedrock, Match: server.Match{Template: p + "/**"}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: arnServiceBedrock, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	return ownsTagsPath(p) || ownsPolicyPath(p) ||
@@ -169,7 +174,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "ValidationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -188,7 +193,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "ValidationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -219,8 +224,7 @@ func writeNoContent(w http.ResponseWriter) {
 func capabilityOf[T any](d badriver.BedrockAgent, w http.ResponseWriter, op string) (T, bool) {
 	c, ok := d.(T)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "ValidationException",
-			"The operation "+op+" is not supported by this Bedrock Agent backend.")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "The operation "+op+" is not supported by this Bedrock Agent backend."))
 	}
 
 	return c, ok

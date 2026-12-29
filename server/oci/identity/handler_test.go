@@ -12,12 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
 	ociidentity "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
 	"github.com/stackshy/cloudemu/v2/server/oci/identity"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -30,25 +31,24 @@ const (
 	adminName        = "Admins"
 )
 
-// Compile-time checks that the OCI Identity mock carries the four optional
+// Compile-time checks that the OCI Identity mock carries the five optional
 // capabilities the handler discovers by type assertion.
 var (
-	_ identity.Compartments      = (*ociidentity.Mock)(nil)
-	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
-	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
-	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCICompartments      = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIDynamicGroups     = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIIdentity          = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIStatementPolicies = (*ociidentity.Mock)(nil)
+	_ iamdriver.OCIAPIKeys           = (*ociidentity.Mock)(nil)
 )
 
-func newHandler(drv iamdriver.IAM) *identity.Handler {
-	opts := config.NewOptions()
-
-	return identity.New(drv, workrequest.New(opts))
+func newHandler(mock *ociidentity.Mock) *identity.Handler {
+	return identity.New(ociidentity.NewAPI(mock, workrequests.New(config.NewOptions()).Chain, "identity"))
 }
 
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(newHandler(ociidentity.New(config.NewOptions())))
+	ts := httptest.NewServer(workrequests.Serve(newHandler(ociidentity.New(config.NewOptions()))))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -142,7 +142,7 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			assert.Equal(t, tc.want, h.Matches(req))
+			assert.Equal(t, tc.want, servetest.Claims(h, req))
 		})
 	}
 }
@@ -355,7 +355,7 @@ func TestPolicyEndpoints(t *testing.T) {
 
 	created := decode[map[string]any](t, raw)
 	assert.Len(t, created["statements"], 1)
-	assert.NotEmpty(t, created["versionDate"])
+	assert.Nil(t, created["versionDate"], "no versionDate was given, so none is reported")
 
 	id, _ := created["id"].(string)
 
@@ -371,6 +371,88 @@ func TestPolicyEndpoints(t *testing.T) {
 
 	status, _, _ = call(t, ts, http.MethodDelete, "/20160918/policies/"+id, "")
 	assert.Equal(t, http.StatusNoContent, status)
+}
+
+// TestPolicyVersionDateWire covers versionDate on the wire: OCI types it as a
+// YYYY-MM-DD date, takes it on create and update, and reports null when unset.
+func TestPolicyVersionDateWire(t *testing.T) {
+	ts := newServer(t)
+
+	const stmt = `"statements":["Allow group Admins to manage all-resources in tenancy"]`
+
+	status, _, raw := call(t, ts, http.MethodPost, "/20160918/policies",
+		`{"compartmentId":"`+tenancy+`","name":"dated","description":"d",`+stmt+`,"versionDate":"2016-08-25"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	created := decode[map[string]any](t, raw)
+	assert.Equal(t, "2016-08-25", created["versionDate"])
+
+	id, _ := created["id"].(string)
+
+	versionDateAfter := func(t *testing.T, body string) any {
+		t.Helper()
+
+		status, _, raw := call(t, ts, http.MethodPut, "/20160918/policies/"+id, body)
+		require.Equal(t, http.StatusOK, status, string(raw))
+
+		return decode[map[string]any](t, raw)["versionDate"]
+	}
+
+	assert.Equal(t, "2016-08-25", versionDateAfter(t, `{"description":"changed"}`), "absent leaves it alone")
+	assert.Equal(t, "2016-08-25", versionDateAfter(t, `{"versionDate":null}`), "null leaves it alone")
+	assert.Equal(t, "2016-08-25",
+		versionDateAfter(t, `{"statements":["Allow group Admins to read buckets in tenancy"]}`),
+		"a statement change does not restamp it")
+	assert.Equal(t, "2020-02-29", versionDateAfter(t, `{"versionDate":"2020-02-29"}`))
+	assert.Nil(t, versionDateAfter(t, `{"versionDate":""}`), "an empty string clears it")
+
+	status, _, raw = call(t, ts, http.MethodGet, "/20160918/policies/"+id, "")
+	require.Equal(t, http.StatusOK, status)
+	assert.Nil(t, decode[map[string]any](t, raw)["versionDate"])
+
+	bad := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"create with a timestamp", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"ts",` + stmt + `,"versionDate":"2016-08-25T00:00:00Z"}`},
+		{"create with an impossible date", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"feb30",` + stmt + `,"versionDate":"2016-02-30"}`},
+		{"create with a number", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"num",` + stmt + `,"versionDate":20160825}`},
+		{"update with a timestamp", http.MethodPut, "/20160918/policies/" + id,
+			`{"description":"nope","versionDate":"2016-08-25T00:00:00Z"}`},
+		{"update with a good date but a bad statement", http.MethodPut, "/20160918/policies/" + id,
+			`{"description":"nope","versionDate":"2016-08-25","statements":["do whatever you like"]}`},
+	}
+
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, raw := call(t, ts, tc.method, tc.path, tc.body)
+			require.Equal(t, http.StatusBadRequest, status, string(raw))
+			assert.Equal(t, "InvalidParameter", decode[map[string]any](t, raw)["code"])
+		})
+	}
+
+	status, _, raw = call(t, ts, http.MethodGet, "/20160918/policies?compartmentId="+tenancy, "")
+	require.Equal(t, http.StatusOK, status)
+
+	listed := decode[[]map[string]any](t, raw)
+	require.Len(t, listed, 1, "rejected creates store nothing")
+	assert.Equal(t, "changed", listed[0]["description"], "the rejected updates changed nothing")
+	assert.Nil(t, listed[0]["versionDate"])
+	assert.Equal(t, []any{"Allow group Admins to read buckets in tenancy"}, listed[0]["statements"])
+
+	for _, tc := range []struct{ name, value string }{{"null", "null"}, {"empty", `""`}} {
+		t.Run("create with "+tc.name+" stores no date", func(t *testing.T) {
+			status, _, raw := call(t, ts, http.MethodPost, "/20160918/policies",
+				`{"compartmentId":"`+tenancy+`","name":"none-`+tc.name+`",`+stmt+`,"versionDate":`+tc.value+`}`)
+			require.Equal(t, http.StatusOK, status, string(raw))
+			assert.Nil(t, decode[map[string]any](t, raw)["versionDate"])
+		})
+	}
 }
 
 func TestCompartmentEndpoints(t *testing.T) {
@@ -408,9 +490,12 @@ func TestCompartmentEndpoints(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(raw))
 	assert.Equal(t, "development", decode[map[string]any](t, raw)["name"])
 
-	// dev still holds team, so OCI refuses to delete it.
+	// dev still holds team, so its delete is accepted and fails.
 	status, _, _ = call(t, ts, http.MethodDelete, "/20160918/compartments/"+devID, "")
-	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, http.StatusAccepted, status)
+
+	_, _, raw = call(t, ts, http.MethodGet, "/20160918/compartments/"+devID, "")
+	assert.Equal(t, "ACTIVE", decode[map[string]any](t, raw)["lifecycleState"])
 }
 
 func TestPagination(t *testing.T) {
@@ -451,7 +536,7 @@ func TestRequestIDIsEchoed(t *testing.T) {
 func TestDriverWithoutTheOCICapabilities(t *testing.T) {
 	// The GCP IAM mock satisfies driver.IAM but models none of the OCI-shaped
 	// capabilities, so every endpoint answers 501 rather than a wrong shape.
-	ts := httptest.NewServer(newHandler(gcpiam.New(config.NewOptions())))
+	ts := httptest.NewServer(identity.New(gcpiam.New(config.NewOptions())))
 	defer ts.Close()
 
 	for _, path := range []string{usersPath, "/20160918/groups", "/20160918/userGroupMemberships",
@@ -528,7 +613,7 @@ func TestMalformedPathIsRejected(t *testing.T) {
 	h := newHandler(ociidentity.New(config.NewOptions()))
 	rec := httptest.NewRecorder()
 
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/users/a/b", nil))
+	workrequests.Serve(h).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/users/a/b", nil))
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }

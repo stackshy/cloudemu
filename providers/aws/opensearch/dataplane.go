@@ -15,9 +15,8 @@ import (
 // only accept Elasticsearch.
 const optionOverrideVersion = "override_main_response_version"
 
-// profileLocked describes the domain's cluster to the search engine. The
-// caller holds dd.mu.
-func (m *Mock) profileLocked(dd *domainData) *searchengine.Profile {
+// profileOf describes the domain's cluster to the search engine.
+func (m *Mock) profileOf(dd *domainData) *searchengine.Profile {
 	cfg := &dd.status.ClusterConfig
 
 	masters := 0
@@ -28,11 +27,25 @@ func (m *Mock) profileLocked(dd *domainData) *searchengine.Profile {
 	return &searchengine.Profile{
 		ClusterName:   m.opts.AccountID + ":" + dd.status.DomainName,
 		EngineVersion: dd.status.EngineVersion,
-		// A domain in an older snapshot may have no node count.
+		// UpdateDomainConfig takes a node count of 0.
 		DataNodes:     max(int(cfg.InstanceCount), 1),
 		MasterNodes:   masters,
 		CompatVersion: dd.status.AdvancedOptions[optionOverrideVersion] == "true",
 	}
+}
+
+// clusterOf returns the cluster of a stored domain, with the configuration the
+// domain has in dd.
+func (m *Mock) clusterOf(dd *domainData) (*searchengine.Cluster, error) {
+	m.lifeMu.RLock()
+	defer m.lifeMu.RUnlock()
+
+	c, ok := m.clusters[dd.status.DomainName]
+	if !ok {
+		return nil, notFound("Domain not found: %s", dd.status.DomainName)
+	}
+
+	return c.WithProfile(m.profileOf(dd)), nil
 }
 
 func masterEligible(p *searchengine.Profile) int {
@@ -70,9 +83,6 @@ func (m *Mock) DomainForHost(host string) (name string, ok bool) {
 		return "", false
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	return label[:i], host == dd.status.Endpoint || host == dd.status.Endpoints["vpc"]
 }
 
@@ -86,9 +96,6 @@ func (m *Mock) Cluster(_ context.Context, domainName string) (*searchengine.Clus
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	if state := domainStateAt(dd, m.now()); state != driver.ProcessingActive {
 		return nil, dependencyFailure("The domain %s is in the %s state and does not serve requests", domainName, state)
 	}
@@ -97,10 +104,7 @@ func (m *Mock) Cluster(_ context.Context, domainName string) (*searchengine.Clus
 		return nil, searchengine.Unsupported("the data plane of %s (use Elasticsearch 7 or OpenSearch)", dd.status.EngineVersion)
 	}
 
-	// Set under dd.mu, so an older configuration never replaces a newer one.
-	dd.cluster.SetProfile(m.profileLocked(dd))
-
-	return dd.cluster, nil
+	return m.clusterOf(dd)
 }
 
 // indexCluster validates the common input of the index operations and opens

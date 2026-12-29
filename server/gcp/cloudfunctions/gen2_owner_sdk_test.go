@@ -15,7 +15,9 @@ import (
 	run "google.golang.org/api/run/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -27,6 +29,8 @@ func serveFunctionsAndRun(t *testing.T, cloud *gcpprov.Provider) (*cloudfunction
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		CloudRun:       cloud.CloudRun,
+		Operations:     cloud.Operations,
+		ResourceIAM:    cloud.ResourceIAM,
 	}))
 	t.Cleanup(ts.Close)
 
@@ -89,7 +93,7 @@ func TestSDKGen2LeavesOtherOwnersServiceAlone(t *testing.T) {
 
 func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	fns, _, ts := serveFunctionsAndRun(t, src)
 	name := runParent + "/functions/kept"
 
@@ -105,15 +109,7 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 		t.Fatalf("Create v1: %v", err)
 	}
 
-	dst := cloudemu.NewGCP()
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": src.SnapshotServices()}, persist.Options{})
-	if err != nil {
-		t.Fatalf("export: %v", err)
-	}
-
-	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
+	dst := restored(t, src)
 
 	fns, _, ts = serveFunctionsAndRun(t, dst)
 
@@ -128,11 +124,13 @@ func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
 	}
 
 	// A function lost while its service remained is redeployed onto it.
-	dst.CloudFunctions.DeleteDocument("gen2/" + name)
+	dst.CloudFunctions.SetRun(nil)
 
-	if err := dst.CloudFunctions.DeleteFunction(ctx, "kept"); err != nil {
+	if _, err := dst.CloudFunctions.DeleteGen2Function(ctx, name); err != nil {
 		t.Fatalf("drop function: %v", err)
 	}
+
+	dst.CloudFunctions.SetRun(dst.CloudRun.Mock)
 
 	body := gen2Body()
 	body.ServiceConfig = &cloudfunctions2.ServiceConfig{EnvironmentVariables: map[string]string{"NEW": "1"}}
@@ -213,7 +211,7 @@ func TestSDKV1ListFirstGenOnly(t *testing.T) {
 }
 
 func TestSDKGen2RunSideEffects(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	fns, runs, ts := serveFunctionsAndRun(t, cloud)
 	ctx := context.Background()
 	long := "f" + strings.Repeat("a", 62)
@@ -306,4 +304,32 @@ func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
 	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
 		t.Fatalf("other region's service = %+v, %v", svc, err)
 	}
+}
+
+// restored returns a new provider with the state of src.
+func restored(t *testing.T, src *gcpprov.Provider) *gcpprov.Provider {
+	t.Helper()
+
+	dst := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+
+	from, err := src.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	to, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := persisttest.Export(t.Context(), map[string]persist.Services{"gcp": from}, persist.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err := persisttest.Restore(t.Context(), snap, map[string]persist.Services{"gcp": to}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	return dst
 }

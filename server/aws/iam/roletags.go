@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 type tagMemberXML struct {
@@ -33,8 +34,8 @@ type listRoleTagsResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) roleTags() (roleTagManager, bool) {
-	m, ok := h.iam.(roleTagManager)
+func (h *Handler) roleTags() (iamdriver.RoleTagger, bool) {
+	m, ok := h.iam.(iamdriver.RoleTagger)
 
 	return m, ok
 }

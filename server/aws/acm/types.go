@@ -189,6 +189,12 @@ type certArnRequest struct {
 	CertificateArn string `json:"CertificateArn"`
 }
 
+type resendValidationEmailRequest struct {
+	CertificateArn   string `json:"CertificateArn"`
+	Domain           string `json:"Domain"`
+	ValidationDomain string `json:"ValidationDomain"`
+}
+
 type listFiltersJSON struct {
 	KeyTypes []string `json:"keyTypes"`
 }

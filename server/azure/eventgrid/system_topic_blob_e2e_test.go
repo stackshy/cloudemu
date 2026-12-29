@@ -9,6 +9,7 @@ package eventgrid_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,16 +26,19 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
-// blobSource is a Microsoft.Storage system-topic source whose leaf is the
-// emulator's fixed storage account name ("cloudemu"), which is the key the Blob
-// Storage producer stamps on the events it emits, so a subscription registered
-// against this source's delivery bus receives them.
+// blobAccount is the storage account the system topic is sourced on. The Blob
+// Storage producer stamps the account name on the events it emits, so a
+// subscription registered against this source's delivery bus receives them.
+const blobAccount = "egblobsrc"
+
+// blobSource is the Microsoft.Storage system-topic source: blobAccount's id.
 const blobSource = "/subscriptions/" + testSub +
-	"/resourceGroups/" + testRG + "/providers/Microsoft.Storage/storageAccounts/cloudemu"
+	"/resourceGroups/" + testRG + "/providers/Microsoft.Storage/storageAccounts/" + blobAccount
 
 // egWebhookReceiver records every Event Grid batch POSTed to it.
 type egWebhookReceiver struct {
@@ -88,11 +92,14 @@ func (rc *egWebhookReceiver) events() []deliveredBlobEvent {
 // Event Grid + azblob data plane) mounted on one server, so a blob write routes
 // through the same in-memory Event Grid the subscriptions were created against.
 type blobEGServer struct {
+	closer     io.Closer // the provider; Close stops its background work
 	serviceBus sbQueueReader
 	systems    *armeventgrid.SystemTopicsClient
 	subs       *armeventgrid.SystemTopicEventSubscriptionsClient
 	topics     *armeventgrid.TopicsClient
 	topicSubs  *armeventgrid.TopicEventSubscriptionsClient
+	scoped     *armeventgrid.EventSubscriptionsClient
+	topicTypes *armeventgrid.TopicTypesClient
 	blob       *azblob.Client
 	ts         *httptest.Server
 }
@@ -111,6 +118,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 	srv := azureserver.New(azureserver.Drivers{
 		BlobStorage: cloudP.BlobStorage,
 		EventGrid:   cloudP.EventGrid,
+		Monitor:     cloudP.Monitor,
 		ServiceBus:  cloudP.ServiceBus,
 	})
 
@@ -118,6 +126,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, testSub, testRG)
+	ensureStorageAccount(t, ts, blobAccount)
 
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
@@ -134,31 +143,34 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, armOpts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), armOpts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}
 
-	blobClient, err := azblob.NewClientWithNoCredential(ts.URL+"/", &azblob.ClientOptions{
-		ClientOptions: policy.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
+	blobClient, err := azblob.NewClientWithNoCredential("https://"+blobAccount+".blob.core.windows.net/", &azblob.ClientOptions{
+		ClientOptions: policy.ClientOptions{Transport: hostRewriter{ts: ts}, Retry: policy.RetryOptions{MaxRetries: -1}},
 	})
 	if err != nil {
 		t.Fatalf("azblob.NewClientWithNoCredential: %v", err)
 	}
 
 	return &blobEGServer{
+		closer:     cloudP,
 		serviceBus: cloudP.ServiceBus,
 		systems:    cf.NewSystemTopicsClient(),
 		subs:       cf.NewSystemTopicEventSubscriptionsClient(),
 		topics:     cf.NewTopicsClient(),
 		topicSubs:  cf.NewTopicEventSubscriptionsClient(),
+		scoped:     cf.NewEventSubscriptionsClient(),
+		topicTypes: cf.NewTopicTypesClient(),
 		blob:       blobClient,
 		ts:         ts,
 	}
 }
 
 // createCustomTopic creates a user-facing custom Event Grid topic over the ARM
-// SDK (used to force the "cloudemu" name collision with the system delivery bus).
+// SDK (used to force the account-name collision with the system delivery bus).
 func (s *blobEGServer) createCustomTopic(ctx context.Context, t *testing.T, name string) {
 	t.Helper()
 
@@ -217,6 +229,7 @@ func (s *blobEGServer) publishCustomEvent(ctx context.Context, t *testing.T, top
 
 	req.Host = topic + ".eastus-1.eventgrid.azure.net"
 	req.Header.Set("Content-Type", "application/json")
+	setTopicKey(t, s.ts, req, topic)
 
 	resp, err := s.ts.Client().Do(req)
 	if err != nil {
@@ -294,8 +307,8 @@ func (s *blobEGServer) uploadBlob(ctx context.Context, t *testing.T, container, 
 }
 
 // eventuallyEvents polls the receiver until it has at least want events or the
-// deadline elapses, returning whatever it saw (delivery is synchronous, so this
-// only guards against scheduling jitter, not real asynchrony).
+// deadline elapses, returning whatever it saw. Deliveries run after the write
+// returned.
 func eventuallyEvents(rc *egWebhookReceiver, want int) []deliveredBlobEvent {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -337,7 +350,7 @@ func TestSDKSystemTopicBlobWebhookE2E(t *testing.T) {
 
 	// The delivered topic is the storage account (the source), not the Event
 	// Grid resource the subscription hangs off.
-	if !strings.Contains(got[0].Topic, "/providers/Microsoft.Storage/storageAccounts/cloudemu") {
+	if !strings.Contains(got[0].Topic, "/providers/Microsoft.Storage/storageAccounts/"+blobAccount) {
 		t.Fatalf("topic = %q, want the storage account id", got[0].Topic)
 	}
 }
@@ -462,7 +475,7 @@ func TestSDKSystemTopicBlobDeleteStopsDelivery(t *testing.T) {
 }
 
 // TestSDKSystemTopicBlobCollisionForward is the forward collision case: a real
-// custom Event Grid topic named "cloudemu" (the same name the Blob system
+// custom Event Grid topic named after the account (the same name the Blob system
 // delivery bus keys on) coexists with the system topic without either leaking
 // into the other. Blob events reach only the system subscriber; a custom-topic
 // publish reaches only the custom subscriber; the custom topic stays a normal,
@@ -474,8 +487,8 @@ func TestSDKSystemTopicBlobCollisionForward(t *testing.T) {
 	customRC := newEGWebhookReceiver(t)
 
 	// A user creates a custom topic that collides with the storage-account name.
-	s.createCustomTopic(ctx, t, "cloudemu")
-	s.createCustomWebhookSub(ctx, t, "cloudemu", "cust-sub", customRC.URL)
+	s.createCustomTopic(ctx, t, blobAccount)
+	s.createCustomWebhookSub(ctx, t, blobAccount, "cust-sub", customRC.URL)
 
 	// The Blob system topic + subscription is created alongside it.
 	s.createSystemTopic(ctx, t, "storage-events")
@@ -484,7 +497,7 @@ func TestSDKSystemTopicBlobCollisionForward(t *testing.T) {
 
 	// The custom topic was neither clobbered nor re-scoped: it is still gettable
 	// and listed exactly once.
-	if _, err := s.topics.Get(ctx, testRG, "cloudemu", nil); err != nil {
+	if _, err := s.topics.Get(ctx, testRG, blobAccount, nil); err != nil {
 		t.Fatalf("custom topic Get after system topic create: %v", err)
 	}
 
@@ -506,7 +519,7 @@ func TestSDKSystemTopicBlobCollisionForward(t *testing.T) {
 
 	// A custom-topic publish reaches the custom subscriber only, never the
 	// system one.
-	s.publishCustomEvent(ctx, t, "cloudemu")
+	s.publishCustomEvent(ctx, t, blobAccount)
 
 	custGot := eventuallyEvents(customRC, 1)
 	if len(custGot) != 1 || custGot[0].EventType != "Order.Created" {
@@ -520,7 +533,7 @@ func TestSDKSystemTopicBlobCollisionForward(t *testing.T) {
 
 // TestSDKSystemTopicBlobCollisionReverse is the reverse collision case: the
 // system topic exists first, then a user creates, and deletes, a custom topic
-// named "cloudemu". Neither operation disturbs system-topic Blob delivery.
+// named after the account. Neither operation disturbs system-topic Blob delivery.
 func TestSDKSystemTopicBlobCollisionReverse(t *testing.T) {
 	ctx := context.Background()
 	s := newBlobEGServer(t)
@@ -536,9 +549,9 @@ func TestSDKSystemTopicBlobCollisionReverse(t *testing.T) {
 	}
 
 	// A user creates then deletes a colliding custom topic.
-	s.createCustomTopic(ctx, t, "cloudemu")
+	s.createCustomTopic(ctx, t, blobAccount)
 
-	delPoller, err := s.topics.BeginDelete(ctx, testRG, "cloudemu", nil)
+	delPoller, err := s.topics.BeginDelete(ctx, testRG, blobAccount, nil)
 	if err != nil {
 		t.Fatalf("custom topic BeginDelete: %v", err)
 	}
@@ -575,4 +588,41 @@ func (s *blobEGServer) countCustomTopics(ctx context.Context, t *testing.T) int 
 	}
 
 	return n
+}
+
+// TestSDKSystemTopicsShareSourceAndSubscriptionName: two system topics on one
+// storage account, each with an event subscription of the same name, deliver to
+// their own endpoint, and deleting one leaves the other.
+func TestSDKSystemTopicsShareSourceAndSubscriptionName(t *testing.T) {
+	ctx := context.Background()
+	s := newBlobEGServer(t)
+	first, second := newEGWebhookReceiver(t), newEGWebhookReceiver(t)
+
+	for topic, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		s.createSystemTopic(ctx, t, topic)
+		s.createWebhookSub(ctx, t, topic, "to-hook", rc.URL, []string{"Microsoft.Storage.BlobCreated"})
+	}
+
+	s.uploadBlob(ctx, t, "ctr", "one", []byte("1"))
+
+	for name, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		if got := eventuallyEvents(rc, 1); len(got) != 1 {
+			t.Fatalf("%s delivered %d events, want 1", name, len(got))
+		}
+	}
+
+	finish[armeventgrid.SystemTopicEventSubscriptionsClientDeleteResponse](t, "delete subscription")(
+		s.subs.BeginDelete(ctx, testRG, "topic-a", "to-hook", nil))
+
+	if _, err := s.blob.UploadBuffer(ctx, "ctr", "two", []byte("2"), nil); err != nil {
+		t.Fatalf("UploadBuffer: %v", err)
+	}
+
+	if got := eventuallyEvents(second, 2); len(got) != 2 {
+		t.Fatalf("topic-b delivered %d events after the delete on topic-a, want 2", len(got))
+	}
+
+	if got := first.events(); len(got) != 1 {
+		t.Fatalf("topic-a delivered %d events after its delete, want it to stay at 1", len(got))
+	}
 }

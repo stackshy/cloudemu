@@ -24,19 +24,11 @@ const (
 // request field that fails the API's constraints.
 const ReasonFieldValidationFailed = "FIELD_VALIDATION_FAILED"
 
-// APIError tags a canonical cloudemu error with the CodeArtifact exception name
-// it concerns, so the server can emit the right X-Amzn-Errortype while the
-// canonical code still resolves the HTTP status through Unwrap. ResourceID and
-// ResourceType identify the resource of a ResourceNotFound, Conflict or
-// ServiceQuotaExceeded error and Reason is the ValidationException reason; the
-// server maps them to the fields of the same name in the error body.
-type APIError struct {
-	Exception    string
-	Err          error
+// ResourceDetail holds the members a CodeArtifact exception has besides its
+// message. ResourceID and ResourceType identify the resource of a not-found,
+// conflict or quota exception and Reason is the ValidationException reason.
+type ResourceDetail struct {
 	ResourceID   string
 	ResourceType string
 	Reason       string
 }
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }

@@ -2,6 +2,7 @@ package notificationhubs
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -15,9 +16,11 @@ var pnsCredentialKeys = []string{ //nolint:gochecknoglobals // static lookup tab
 	"admCredential",
 	"apnsCredential",
 	"baiduCredential",
+	"browserCredential",
 	"gcmCredential",
 	"mpnsCredential",
 	"wnsCredential",
+	"xiaomiCredential",
 }
 
 // hubPutBody decodes a hub CreateOrUpdate request, keeping the properties block
@@ -54,20 +57,31 @@ type pnsCredentialsResource struct {
 	Properties map[string]json.RawMessage `json:"properties"`
 }
 
-// storePnsCredentials persists the credential-bearing properties supplied at hub
-// create/update. It stores nothing when the driver lacks the Azure capability or
-// the request carried no credentials, so a hub without credentials reports none.
+// storePnsCredentials merges the credentials in a hub PUT or PATCH into the
+// stored ones. A platform the request does not mention keeps its credential,
+// which is why azurerm recreates a hub to remove one.
 func (h *Handler) storePnsCredentials(r *http.Request, hubKey string, rawProps json.RawMessage) {
 	az, ok := h.az()
 	if !ok || len(rawProps) == 0 {
 		return
 	}
 
-	if len(extractPnsCredentials(rawProps)) == 0 {
+	supplied := extractPnsCredentials(rawProps)
+	if len(supplied) == 0 {
 		return
 	}
 
-	_ = az.SetPnsCredentials(r.Context(), hubKey, string(rawProps))
+	stored, err := az.GetPnsCredentials(r.Context(), hubKey)
+	if err != nil {
+		return
+	}
+
+	merged := extractPnsCredentials(json.RawMessage(stored))
+	maps.Copy(merged, supplied)
+
+	if data, err := json.Marshal(merged); err == nil {
+		_ = az.SetPnsCredentials(r.Context(), hubKey, string(data))
+	}
 }
 
 // extractPnsCredentials returns the platform credential fields present in a raw

@@ -5,8 +5,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -24,10 +25,9 @@ func (p panicProv) Delete(ctx context.Context, physicalID string, props map[stri
 	return p.slowProv.Delete(ctx, physicalID, props)
 }
 
-// A stack saved in an *_IN_PROGRESS status with nothing pending, as an
-// older snapshot could hold, is not stranded: the gate looks at the running
-// operation, and a restore moves it to the outcome of that operation.
-func TestStrandedInProgressStackIsNotStuck(t *testing.T) {
+// An *_IN_PROGRESS status with nothing pending does not block a delete: the
+// gate looks at the running operation, not the status.
+func TestInProgressStatusWithoutOperationDoesNotBlockDelete(t *testing.T) {
 	ctx := context.Background()
 	p := newSlowProv()
 	m, fc := newSlowAsyncMock(p)
@@ -35,58 +35,61 @@ func TestStrandedInProgressStackIsNotStuck(t *testing.T) {
 	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
 	requireNoError(t, err)
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
-	sd := m.mustData(t, "s")
-	sd.mu.Lock()
-	sd.stack.Status = cfn.StatusUpdateCompleteCleanupInProgress
-	sd.mu.Unlock()
+	m.ref(m.mustData(t, "s")).edit(func(cur *stackData) {
+		cur.stack.Status = cfn.StatusUpdateCompleteCleanupInProgress
+	})
 
-	data, err := m.Snapshot(ctx, false)
-	requireNoError(t, err)
-
-	restored, _ := newSlowAsyncMock(p)
-	requireNoError(t, restored.Restore(ctx, data))
-
-	st := stackStatus(t, restored, "s")
-	assertEqual(t, st.Status, cfn.StatusUpdateComplete, "restored status")
-	assertEqual(t, st.StatusReason, reasonInternalFailure, "restored reason")
-
-	_, err = restored.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: slowTemplate("a2")})
-	requireNoError(t, err)
-
-	// Without a restore, the stranded status alone does not block a delete.
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 }
 
-// Snapshot waits for a phase that is still running instead of capturing it
-// halfway.
-func TestSnapshotWaitsForARunningPhase(t *testing.T) {
-	ctx := context.Background()
-	m, _ := newSlowAsyncMock(newSlowProv())
+// stuckCreate holds the Create of the resource b halfway.
+type stuckCreate struct {
+	slowProv
+	entered, release chan struct{}
+}
 
-	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a")})
-	requireNoError(t, err)
-
-	sd := m.mustData(t, "s")
-	sd.opMu.Lock()
-
-	done := make(chan struct{})
-
-	go func() {
-		_, _ = m.Snapshot(ctx, false)
-
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		t.Fatal("Snapshot ran while the stack's phase held opMu")
-	case <-time.After(50 * time.Millisecond):
+func (p stuckCreate) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
+	if cfn.PropString(req.Properties, "Name") == "b" {
+		close(p.entered)
+		<-p.release
 	}
 
-	sd.opMu.Unlock()
-	<-done
+	return p.slowProv.Create(ctx, req)
+}
+
+// A snapshot taken while a stack is created has the stack as a failed create
+// with the resources made so far, not in a status nothing will finish.
+func TestSnapshotDuringCreate(t *testing.T) {
+	ctx := context.Background()
+	p := stuckCreate{slowProv: newSlowProv(), entered: make(chan struct{}), release: make(chan struct{})}
+	m, _ := newSlowAsyncMock(p.slowProv)
+	m.SetRegistry(cfn.Registry{"Test::Slow": p})
+
+	created := make(chan error, 1)
+
+	go func() {
+		_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "s", TemplateBody: slowTemplate("a", "b")})
+		created <- err
+	}()
+
+	<-p.entered
+
+	saved, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored, fc := newSlowAsyncMock(p.slowProv)
+	requireNoError(t, restored.Restore(ctx, saved))
+	assertEqual(t, stackStatus(t, restored, "s").Status, cfn.StatusCreateFailed, "status after the restore")
+
+	requireNoError(t, restored.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
+	fc.Advance(settled)
+	restored.Tick(ctx, fc.Now())
+	assertDeletedOnce(t, p.slowProv, "a")
+
+	close(p.release)
+	requireNoError(t, <-created)
 }
 
 // A provisioner that panics while a phase settles fails the stack instead
@@ -107,7 +110,7 @@ func TestPanicWhileSettlingFailsTheStack(t *testing.T) {
 	p.armed.Store(true)
 	fc.Advance(settled)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick should run the cleanup phase")
 	}
 
@@ -125,12 +128,12 @@ func TestPanicWhileSettlingFailsTheStack(t *testing.T) {
 	_, err = m.UpdateStack(ctx, &cfn.UpdateStackInput{StackName: "s", TemplateBody: slowTemplate("a3")})
 	requireNoError(t, err)
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertEqual(t, stackStatus(t, m, "s").Status, cfn.StatusUpdateComplete, "next update")
 
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 
 	if live, _ := p.state(); len(live) != 0 {
 		t.Fatalf("resources orphaned after the delete: %v", live)

@@ -111,17 +111,11 @@ type RequestBody struct {
 	Properties  []Parameter
 }
 
-// ResourceError is an error about a resource the operation depends on; the
-// wire layer reports ResourceName (DependencyFailedException.resourceName).
-type ResourceError struct {
-	Err          error
+// ErrorDetails names the resource a failed operation depends on, which the server
+// reports as DependencyFailedException.resourceName.
+type ErrorDetails struct {
 	ResourceName string
 }
-
-func (e *ResourceError) Error() string { return e.Err.Error() }
-
-// Unwrap returns the underlying error, so its code is still read.
-func (e *ResourceError) Unwrap() error { return e.Err }
 
 // ReturnControl hands an action-group call back to the caller.
 type ReturnControl struct {
@@ -265,6 +259,8 @@ type RetrieveAndGenerateResult struct {
 
 // BedrockAgentRuntime is the interface that Bedrock Agent runtime
 // implementations must satisfy.
+//
+//cloudemu:primary
 type BedrockAgentRuntime interface {
 	InvokeAgent(ctx context.Context, in InvokeAgentInput) (*InvokeAgentResult, error)
 	Retrieve(ctx context.Context, in RetrieveInput) (*RetrieveResult, error)

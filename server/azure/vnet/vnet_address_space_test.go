@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Real ARM rejects a virtual network whose addressSpace holds a prefix that is
@@ -34,7 +36,7 @@ func TestSDKVNetInvalidAddressPrefixRejected(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	for _, bad := range []string{"bogus", "10.0.0.0", "10.0.0.0/33", "10.0.0.1/16", "10.0.0.0/", ""} {
 		err := putVNetPrefixes(ctx, vnets, "vnet-bad", bad)
@@ -72,7 +74,7 @@ func TestSDKVNetMixedAddressPrefixesRejected(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	err := putVNetPrefixes(ctx, vnets, "vnet-mixed", "10.0.0.0/16", "not-a-cidr")
 	if err == nil {
@@ -88,7 +90,7 @@ func TestSDKVNetValidAddressPrefixesAccepted(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
 	p, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", "vnet-ok", armnetwork.VirtualNetwork{
 		Location: to.Ptr("eastus"),

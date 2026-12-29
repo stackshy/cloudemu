@@ -16,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -237,7 +238,7 @@ func TestKeyVaultCertificateMintsSecretAndKey(t *testing.T) {
 	ctx := context.Background()
 
 	// The addressable secret returns the certificate value and is managed.
-	secrets, err := azsecrets.NewClient(ts.URL+"/default", fakeCred{}, &azsecrets.ClientOptions{
+	secrets, err := azsecrets.NewClient(ts.URL+"/default", sdkconfig.AzureCredential(), &azsecrets.ClientOptions{
 		ClientOptions:                        azcore.ClientOptions{Transport: httpClient, Retry: policy.RetryOptions{MaxRetries: -1}},
 		DisableChallengeResourceVerification: true,
 	})
@@ -250,8 +251,13 @@ func TestKeyVaultCertificateMintsSecretAndKey(t *testing.T) {
 		t.Fatalf("GetSecret(tls-cert): %v", err)
 	}
 
-	if sec.Value == nil || !strings.Contains(*sec.Value, "BEGIN CERTIFICATE") {
-		t.Fatalf("managed secret value does not carry the certificate PEM: %v", sec.Value)
+	// The policy asks for application/x-pkcs12, so the value is a base64 PFX.
+	if sec.ContentType == nil || *sec.ContentType != "application/x-pkcs12" || sec.Value == nil {
+		t.Fatalf("managed secret content type = %v, want application/x-pkcs12", sec.ContentType)
+	}
+
+	if sec.KID == nil || !strings.Contains(string(*sec.KID), "/keys/tls-cert/") {
+		t.Fatalf("managed secret kid = %v, want the certificate key", sec.KID)
 	}
 
 	if sec.Managed == nil || !*sec.Managed {
@@ -259,7 +265,7 @@ func TestKeyVaultCertificateMintsSecretAndKey(t *testing.T) {
 	}
 
 	// The addressable key exposes the certificate's key and is managed.
-	keys, err := azkeys.NewClient(ts.URL+"/default", fakeCred{}, &azkeys.ClientOptions{
+	keys, err := azkeys.NewClient(ts.URL+"/default", sdkconfig.AzureCredential(), &azkeys.ClientOptions{
 		ClientOptions:                        azcore.ClientOptions{Transport: httpClient, Retry: policy.RetryOptions{MaxRetries: -1}},
 		DisableChallengeResourceVerification: true,
 	})

@@ -1,0 +1,6 @@
+status: 404
+Content-Type: application/xml
+X-Ms-Error-Code: BlobNotFound
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>BlobNotFound</Code><Message>blob &#34;missing.txt&#34; not found in container &#34;x10&#34;</Message></Error>

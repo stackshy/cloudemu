@@ -1,19 +1,23 @@
 // Package dtest holds the shared test helpers the engine e2es import: a
-// docker-up skip check and the Azure ARM client plumbing (options + a fake
+// docker-up check and the Azure ARM client plumbing (options + a fake
 // credential). It is a normal (importable) package, not a _test package, so
 // every engine's external test package can share one copy.
 package dtest
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 
 	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
 )
@@ -21,9 +25,17 @@ import (
 // dockerInfoTimeout bounds the `docker info` daemon probe.
 const dockerInfoTimeout = 10 * time.Second
 
-// DockerUp reports whether the docker CLI is present AND its daemon answers, so
-// the real-Docker e2es skip cleanly on a host without a running daemon.
-func DockerUp() bool {
+// RequireDocker skips the test on a host without the docker CLI or a daemon that
+// answers. It skips through servetest, so runcheck fails the CI step on it.
+func RequireDocker(tb testing.TB) {
+	tb.Helper()
+
+	if !dockerUp() {
+		servetest.ToolUnusable(tb, dockerx.Binary, "the daemon does not answer")
+	}
+}
+
+func dockerUp() bool {
 	if !dockerx.Available() {
 		return false
 	}
@@ -58,5 +70,32 @@ func ARMOptions(ts *httptest.Server) *arm.ClientOptions {
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},
 		},
+	}
+}
+
+// CreateResourceGroup creates resource group rg of subscription sub on ts,
+// like `az group create`: Azure refuses a resource in a group that does not
+// exist, so every ARM flow starts with its group.
+func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("resource group request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer fake")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("create resource group %s: %v", rg, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create resource group %s: status %d", rg, resp.StatusCode)
 	}
 }

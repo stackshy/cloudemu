@@ -34,7 +34,7 @@ func (m *Mock) CreateApplication(_ context.Context, in driver.CreateApplicationI
 		ARN:                      idgen.AWSARN("es", m.opts.Region, m.opts.AccountID, "application/"+id),
 		Name:                     in.Name,
 		Endpoint:                 "https://" + id + "." + m.opts.Region + ".opensearch.amazonaws.com",
-		Status:                   "ACTIVE",
+		Status:                   statusActive,
 		CreatedAt:                now,
 		LastUpdatedAt:            now,
 		DataSources:              copyRawSlice(in.DataSources),

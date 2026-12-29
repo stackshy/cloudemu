@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // OCI request/response headers.
@@ -18,9 +19,6 @@ const (
 	HeaderWorkRequestID = "opc-work-request-id"
 	HeaderRetryToken    = "opc-retry-token" //nolint:gosec // header name, not a credential
 )
-
-// codeInternalServerError is OCI's error code for an unmapped failure.
-const codeInternalServerError = "InternalServerError"
 
 // Page size bounds. Real OCI caps a page at 1000 regardless of what the
 // caller asks for.
@@ -49,59 +47,91 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	json.NewEncoder(w).Encode(v) //nolint:errcheck // best-effort response
 }
 
-// WriteError writes an OCI error response.
-func WriteError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
+// writeError writes the answer e.
+func writeError(w http.ResponseWriter, r *http.Request, e Entry, message string) {
+	wire.NoteError(w, e.Code, message)
 	w.Header().Set("Content-Type", "application/json")
 	setRequestID(w, r)
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 
 	json.NewEncoder(w).Encode(ErrorBody{ //nolint:errcheck // best-effort response
-		Code:    code,
+		Code:    e.Code,
 		Message: message,
 	})
 }
 
-// WriteDriverError maps a driver error onto OCI's status and error code.
-func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
-	status, code := statusFor(cerrors.GetCode(err))
-	WriteError(w, r, status, code, cerrors.Message(err))
+// Entry is how OCI answers one error: the HTTP status and the error code.
+type Entry struct {
+	Status int
+	Code   string
 }
 
-// statusFor maps a canonical error code onto OCI's HTTP status and error code.
+// OCI codes that answer more than one error.
+const (
+	codeInvalidParameter        = "InvalidParameter"
+	codeNotAuthenticated        = "NotAuthenticated"
+	codeNotAuthorizedOrNotFound = "NotAuthorizedOrNotFound"
+	codeTooManyRequests         = "TooManyRequests"
+)
+
+// Reasons of a request OCI refuses with an answer of its own.
+const (
+	ReasonIfMatchFailed    = "IfMatchFailed"
+	ReasonInvalidRange     = "InvalidRange"
+	ReasonMethodNotAllowed = "MethodNotAllowed"
+	// ReasonNotAuthenticated is a signed URL that does not grant the call, a 403.
+	ReasonNotAuthenticated = "URLNotAuthenticated"
+	// ReasonNotFound is a path with nothing behind it.
+	ReasonNotFound = "NotFound"
+	ReasonTooLarge = "RequestTooLarge"
+)
+
+// Errors holds the OCI answer of every cerrors code.
+// https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
 //
 // NotFound and PermissionDenied both yield 404 NotAuthorizedOrNotFound: OCI
 // does not distinguish them, so a caller cannot probe for a resource's
 // existence across a compartment boundary.
-func statusFor(code cerrors.Code) (status int, ociCode string) {
-	switch code {
-	case cerrors.OK:
-		return http.StatusOK, ""
-	case cerrors.NotFound, cerrors.PermissionDenied:
-		return http.StatusNotFound, "NotAuthorizedOrNotFound"
-	case cerrors.AlreadyExists:
-		return http.StatusConflict, "Conflict"
-	case cerrors.InvalidArgument:
-		return http.StatusBadRequest, "InvalidParameter"
-	case cerrors.FailedPrecondition:
-		return http.StatusConflict, "IncorrectState"
-	case cerrors.Throttled, cerrors.ResourceExhausted:
-		return http.StatusTooManyRequests, "TooManyRequests"
-	case cerrors.Unimplemented:
-		return http.StatusNotImplemented, "NotImplemented"
-	case cerrors.Unavailable:
-		return http.StatusServiceUnavailable, "ServiceUnavailable"
-	case cerrors.Internal:
-		return http.StatusInternalServerError, codeInternalServerError
-	default:
-		return http.StatusInternalServerError, codeInternalServerError
-	}
+func Errors() wire.Table[Entry] {
+	return wire.Table[Entry]{Codes: map[cerrors.Code]Entry{
+		cerrors.NotFound:           {http.StatusNotFound, codeNotAuthorizedOrNotFound},
+		cerrors.AlreadyExists:      {http.StatusConflict, "Conflict"},
+		cerrors.InvalidArgument:    {http.StatusBadRequest, codeInvalidParameter},
+		cerrors.FailedPrecondition: {http.StatusConflict, "IncorrectState"},
+		cerrors.PermissionDenied:   {http.StatusNotFound, codeNotAuthorizedOrNotFound},
+		cerrors.Throttled:          {http.StatusTooManyRequests, codeTooManyRequests},
+		cerrors.Internal:           {http.StatusInternalServerError, "InternalServerError"},
+		cerrors.Unimplemented:      {http.StatusNotImplemented, "NotImplemented"},
+		cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeTooManyRequests},
+		cerrors.Unavailable:        {http.StatusServiceUnavailable, "ServiceUnavailable"},
+		cerrors.Unauthenticated:    {http.StatusUnauthorized, codeNotAuthenticated},
+		cerrors.Aborted:            {http.StatusPreconditionFailed, "NoEtagMatch"},
+	}, Reasons: map[string]Entry{
+		ReasonMethodNotAllowed: {http.StatusMethodNotAllowed, ReasonMethodNotAllowed},
+		ReasonNotFound:         {http.StatusNotFound, ReasonNotFound},
+		ReasonNotAuthenticated: {http.StatusForbidden, codeNotAuthenticated},
+		ReasonIfMatchFailed:    {http.StatusPreconditionFailed, ReasonIfMatchFailed},
+		ReasonInvalidRange:     {http.StatusRequestedRangeNotSatisfiable, ReasonInvalidRange},
+		ReasonTooLarge:         {http.StatusRequestEntityTooLarge, codeInvalidParameter},
+	}}
+}
+
+// WriteDriverError maps a driver error onto OCI's status and error code.
+func WriteDriverError(w http.ResponseWriter, r *http.Request, err error) {
+	WriteDriverErrorFrom(w, r, Errors(), err)
+}
+
+// WriteDriverErrorFrom maps a driver error as errs answers it: the shared
+// answers with the service's own ones.
+func WriteDriverErrorFrom(w http.ResponseWriter, r *http.Request, errs wire.Table[Entry], err error) {
+	writeError(w, r, errs.Resolve(err), cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v, writing an error response and
 // returning false if it cannot be decoded.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "invalid JSON: "+err.Error())
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -119,7 +149,7 @@ func CompartmentID(r *http.Request) string {
 func RequireCompartmentID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := CompartmentID(r)
 	if id == "" {
-		WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "compartmentId is required")
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "compartmentId is required"))
 		return "", false
 	}
 
@@ -175,4 +205,46 @@ func setRequestID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set(HeaderRequestID, idgen.GenerateID("cloudemu"))
+}
+
+// PageOffset reads the page cursor of a listing that is cut by offset: the
+// offset the next page starts at, or 0 without one. A cursor the listing never
+// issued is a 400 ending in foreign, not a silent restart from page one, which
+// would loop a paginating client forever.
+func PageOffset(w http.ResponseWriter, r *http.Request, foreign string) (int, bool) {
+	token := Page(r)
+	if token == "" {
+		return 0, true
+	}
+
+	n, err := strconv.Atoi(token)
+	if err != nil || n < 0 {
+		WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "page "+strconv.Quote(token)+" "+foreign))
+
+		return 0, false
+	}
+
+	return n, true
+}
+
+// Paginate cuts one page out of a full listing by OCI's limit and page
+// parameters and stamps opc-next-page when more remain. See PageOffset for
+// foreign.
+func Paginate[T any](w http.ResponseWriter, r *http.Request, items []T, foreign string) ([]T, bool) {
+	start, ok := PageOffset(w, r, foreign)
+	if !ok {
+		return nil, false
+	}
+
+	// items[:0] rather than nil: an empty page is [] on the wire, not null.
+	if start >= len(items) {
+		return items[:0], true
+	}
+
+	end := min(start+Limit(r), len(items))
+	if end < len(items) {
+		SetNextPage(w, strconv.Itoa(end))
+	}
+
+	return items[start:end], true
 }

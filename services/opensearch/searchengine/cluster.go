@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -45,14 +44,18 @@ type Profile struct {
 	CompatVersion bool
 }
 
-// Cluster is the data plane of one domain. It is safe for concurrent use.
+// Cluster is the data plane of one domain, seen with one configuration of it.
+// It is safe for concurrent use.
 type Cluster struct {
+	*state
 	clock Clock
+	// profile is never modified. It has no part in mu, so a configuration change
+	// does not wait for a running search.
+	profile *Profile
+}
 
-	// profile has no part in mu, so a configuration change does not wait for a
-	// running search. A stored Profile is never modified.
-	profile atomic.Pointer[Profile]
-
+// state is what every view of a cluster shares.
+type state struct {
 	mu      sync.RWMutex
 	uuid    string
 	indexes map[string]*index
@@ -99,21 +102,18 @@ const (
 
 // New returns an empty cluster.
 func New(clock Clock) *Cluster {
-	c := &Cluster{clock: clock, uuid: randomID(uuidBytes), indexes: map[string]*index{}}
-	c.profile.Store(&Profile{})
-
-	return c
+	return &Cluster{
+		clock: clock, profile: &Profile{},
+		state: &state{uuid: randomID(uuidBytes), indexes: map[string]*index{}},
+	}
 }
 
-// SetProfile updates the domain configuration the cluster reports. It never
-// waits for a running request.
-func (c *Cluster) SetProfile(p *Profile) {
-	if *c.profile.Load() == *p {
-		return
-	}
+// WithProfile returns the same cluster reporting the domain configuration p. It
+// never waits for a running request.
+func (c *Cluster) WithProfile(p *Profile) *Cluster {
+	profile := *p
 
-	next := *p
-	c.profile.Store(&next)
+	return &Cluster{state: c.state, clock: c.clock, profile: &profile}
 }
 
 func randomID(n int) string {
@@ -184,7 +184,7 @@ func (v Version) internalID() int {
 
 // Version returns the engine version.
 func (c *Cluster) Version() Version {
-	return ParseVersion(c.profile.Load().EngineVersion)
+	return ParseVersion(c.profile.EngineVersion)
 }
 
 // Info is the answer to GET /.
@@ -192,7 +192,7 @@ func (c *Cluster) Info() map[string]any {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	p := c.profile.Load()
+	p := c.profile
 	v := ParseVersion(p.EngineVersion)
 	version := map[string]any{"number": v.Number, "build_snapshot": false}
 	tagline := "The OpenSearch Project: https://opensearch.org/"
@@ -307,7 +307,7 @@ func (c *Cluster) Health(names string) (*Health, error) {
 		return nil, err
 	}
 
-	p := c.profile.Load()
+	p := c.profile
 
 	h := &Health{
 		ClusterName: p.ClusterName, Status: healthGreen,
@@ -390,7 +390,7 @@ func (c *Cluster) CatIndices(names string) ([]CatIndex, error) {
 
 	out := make([]CatIndex, 0, len(found))
 
-	p := c.profile.Load()
+	p := c.profile
 
 	for _, x := range found {
 		row := CatIndex{

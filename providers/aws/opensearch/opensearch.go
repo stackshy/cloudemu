@@ -1,8 +1,7 @@
 // Package opensearch provides an in-memory mock implementation of Amazon
 // OpenSearch Service: domains with a working search data plane (see
 // services/opensearch/searchengine) and CloudWatch metrics, domain
-// configuration, tags, packages and their domain
-// associations, VPC endpoints, cross-cluster inbound/outbound connections,
+// configuration, tags, packages and their domain associations, VPC endpoints, cross-cluster inbound/outbound connections,
 // per-domain and direct-query data sources, applications, reserved instances,
 // upgrades, and read-only version/instance-type catalogs.
 //
@@ -46,13 +45,17 @@ const (
 	defaultEngine = "OpenSearch_2.11"
 	// defaultMaxResults caps a page when the caller requests none.
 	defaultMaxResults = 100
+	// statusActive is the ACTIVE status of applications, data sources and
+	// package associations.
+	statusActive = "ACTIVE"
 )
 
 // domainNameRe is the OpenSearch domain-name rule: start with a lowercase
 // letter, then lowercase letters, digits, and hyphens.
 var domainNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]+$`)
 
-// domainData is the full server-side state of a domain plus its own lock.
+// domainData is the full server-side state of a domain. A stored domain is
+// never edited in place: writers go through editDomain, which edits a clone.
 type domainData struct {
 	status   driver.DomainStatus
 	config   driver.DomainConfig
@@ -63,10 +66,6 @@ type domainData struct {
 	readyAt, deleteAt time.Time
 	// metricsSampleAt is when the domain's gauges were last published.
 	metricsSampleAt time.Time
-	// cluster holds the indexes and documents. It has its own lock and is never
-	// replaced.
-	cluster *searchengine.Cluster
-	mu      sync.RWMutex
 }
 
 // Mock is an in-memory implementation of Amazon OpenSearch Service.
@@ -89,9 +88,12 @@ type Mock struct {
 	defaultAppMu  sync.RWMutex
 	defaultAppSet map[string]json.RawMessage
 
-	// lifeMu serializes claiming and releasing a domain name. It is taken before
-	// a domain's own lock.
-	lifeMu sync.Mutex
+	// lifeMu guards clusters and serializes claiming and releasing a domain name,
+	// so every stored domain has a cluster.
+	lifeMu sync.RWMutex
+	// clusters holds the indexes and documents of each domain by its name. A
+	// cluster has its own lock, so it is no part of the stored domain.
+	clusters map[string]*searchengine.Cluster
 
 	monitoring mondriver.Monitoring
 	opts       *config.Options
@@ -112,6 +114,7 @@ func New(opts *config.Options) *Mock {
 		pkgNames:      memstore.New[string](),
 		appNames:      memstore.New[string](),
 		defaultAppSet: map[string]json.RawMessage{},
+		clusters:      map[string]*searchengine.Cluster{},
 		opts:          opts,
 	}
 }
@@ -144,6 +147,19 @@ func (m *Mock) getDomain(name string) (*domainData, error) {
 	}
 
 	return dd, nil
+}
+
+// editDomain runs fn on a clone of dd's stored domain under the store's
+// lock; the clone replaces the stored domain when fn succeeds.
+func (m *Mock) editDomain(dd *domainData, fn func(*domainData) error) error {
+	name := dd.status.DomainName
+
+	found, err := m.domains.Mutate(name, func(p **domainData) error { return fn(*p) })
+	if !found {
+		return notFound("Domain not found: %s", name)
+	}
+
+	return err
 }
 
 // validateDomainName enforces OpenSearch's domain-name rules.

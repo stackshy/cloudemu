@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -62,7 +62,7 @@ func (m *Mock) secretValue(ctx context.Context, project, name, version string) (
 		version = ""
 	}
 
-	v, err := m.secrets.GetSecretValue(projectctx.WithProject(ctx, project), id, version)
+	v, err := m.secrets.GetSecretValue(scope.WithProject(ctx, project), id, version)
 	if err != nil {
 		return "", cerrors.Newf(cerrors.FailedPrecondition, "secret %q: %s", id, cerrors.Message(err))
 	}

@@ -61,7 +61,7 @@ type normRecord struct {
 
 // WriteRecords ingests records into a table. Records that fail the documented
 // limits, fall outside the ingestion window, or conflict on version are
-// collected into a RejectedRecordsError while every other record of the request
+// collected into a RejectedRecordsException while every other record of the request
 // is still written. A malformed request is a ValidationException and writes
 // nothing.
 func (m *Mock) WriteRecords(_ context.Context, in *driver.WriteRecordsInput) (*driver.RecordsIngested, error) {
@@ -89,7 +89,7 @@ func (m *Mock) WriteRecords(_ context.Context, in *driver.WriteRecordsInput) (*d
 	}
 
 	if len(rejected) > 0 {
-		return nil, &driver.RejectedRecordsError{Records: rejected}
+		return nil, driver.RejectedRecords(rejected)
 	}
 
 	return ingested, nil

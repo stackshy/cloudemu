@@ -30,7 +30,7 @@ func TestCreateBucket(t *testing.T) {
 		errSubstr string
 	}{
 		{name: "success", bucket: "my-bucket"},
-		{name: "empty name", bucket: "", wantErr: true, errSubstr: "Invalid bucket name"},
+		{name: "empty name", bucket: "", wantErr: true, errSubstr: "bucket name required"},
 		{name: "duplicate", bucket: "my-bucket", wantErr: true, errSubstr: "already exists"},
 	}
 

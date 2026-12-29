@@ -6,13 +6,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsct "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	awsca "github.com/aws/aws-sdk-go-v2/service/codeartifact"
 	awsvpcl "github.com/aws/aws-sdk-go-v2/service/vpclattice"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -25,12 +24,9 @@ func TestRecordsLatticeEvents(t *testing.T) {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
+
+	var err error
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 	lattice := awsvpcl.NewFromConfig(cfg)
@@ -76,12 +72,9 @@ func TestRecordsCodeArtifactEvents(t *testing.T) {
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
+
+	var err error
 
 	cfg.BaseEndpoint = aws.String(ts.URL)
 	artifact := awsca.NewFromConfig(cfg)

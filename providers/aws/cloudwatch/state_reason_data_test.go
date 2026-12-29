@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -96,7 +98,7 @@ func TestSnapshotKeepsStateReasonData(t *testing.T) {
 	createReasonDataAlarm(t, src)
 	requireNoError(t, src.SetAlarmStateWithData(ctx, "a1", "ALARM", "manual", `{"k":1}`))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()

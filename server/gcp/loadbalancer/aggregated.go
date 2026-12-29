@@ -4,6 +4,7 @@ package loadbalancer
 // grouped under "global", "regions/{r}" or "zones/{z}".
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"regexp"
@@ -146,10 +147,7 @@ func (h *Handler) aggregatedForwardingRules(ctx context.Context, project, host s
 	out := make([]gcplist.Scoped[map[string]any], 0, len(lbs))
 
 	for i := range lbs {
-		scope := lbs[i].Tags[frScopeTag]
-		if scope == "" {
-			scope = gcprest.ScopeGlobal
-		}
+		scope := cmp.Or(lbs[i].Tags[frScopeTag], gcprest.ScopeGlobal)
 
 		item, err := toMap(h.toForwardingRuleResponse(ctx, &lbs[i], scopedPath(project, scope, resourceForwardingRules), host))
 		if err != nil {
@@ -172,10 +170,7 @@ func (h *Handler) aggregatedBackendServices(ctx context.Context, project, host s
 	out := make([]gcplist.Scoped[map[string]any], 0, len(tgs))
 
 	for i := range tgs {
-		scope := tgs[i].Tags[bsScopeTag]
-		if scope == "" {
-			scope = gcprest.ScopeGlobal
-		}
+		scope := cmp.Or(tgs[i].Tags[bsScopeTag], gcprest.ScopeGlobal)
 
 		path := scopedPath(project, scope, resourceBackendServices)
 		out = append(out, gcplist.Scoped[map[string]any]{

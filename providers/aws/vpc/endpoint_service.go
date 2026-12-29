@@ -30,7 +30,7 @@ func (m *Mock) CreateVPCEndpointServiceConfiguration(
 	}
 	m.endpointServices.Set(id, svc)
 
-	out := cloneEndpointService(svc)
+	out := *svc.Clone()
 
 	return &out, nil
 }
@@ -50,15 +50,6 @@ func (m *Mock) DescribeVPCEndpointServiceConfigurations(_ context.Context, ids [
 	defer m.mu.RUnlock()
 
 	return describeResources(m.endpointServices, ids, cloneEndpointService), nil
-}
-
-func cloneEndpointService(s *driver.EndpointService) driver.EndpointService {
-	out := *s
-	out.NetworkLoadBalancerARNs = append([]string(nil), s.NetworkLoadBalancerARNs...)
-	out.AvailabilityZones = append([]string(nil), s.AvailabilityZones...)
-	out.Tags = copyTags(s.Tags)
-
-	return out
 }
 
 // ModifyVPCEndpointServicePermissions adds/removes allowed principals on a service.
@@ -102,3 +93,5 @@ func (m *Mock) DescribeVPCEndpointServicePermissions(_ context.Context, serviceI
 
 	return append([]string(nil), m.endpointServicePerms[serviceID]...), nil
 }
+
+func cloneEndpointService(x *driver.EndpointService) driver.EndpointService { return *x.Clone() }

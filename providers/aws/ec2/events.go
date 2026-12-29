@@ -29,7 +29,7 @@ func (m *Mock) SetEventPublisher(p awsevents.Publisher) {
 // emitStateChanges publishes one state-change notification per state the
 // instance passed through, in order (e.g. "pending" then "running"), matching
 // real EC2, which emits an event for every transition. It must be called
-// outside inst.mu.
+// outside a store write.
 func (m *Mock) emitStateChanges(ctx context.Context, instanceID string, states ...string) {
 	arn := "arn:aws:ec2:" + m.opts.Region + ":" + m.opts.AccountID + ":instance/" + instanceID
 

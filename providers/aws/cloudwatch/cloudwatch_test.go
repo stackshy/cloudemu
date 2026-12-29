@@ -7,7 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -190,8 +190,8 @@ func TestDescribeAlarms(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-1", Namespace: "NS", MetricName: "M"})
-	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-2", Namespace: "NS", MetricName: "M"})
+	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-1", Namespace: "NS", MetricName: "M", Stat: "Sum"})
+	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-2", Namespace: "NS", MetricName: "M", Stat: "Sum"})
 
 	t.Run("all alarms", func(t *testing.T) {
 		alarms, err := m.DescribeAlarms(ctx, nil)
@@ -217,7 +217,7 @@ func TestDescribeAlarms(t *testing.T) {
 func TestDeleteAlarm(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
-	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-1", Namespace: "NS", MetricName: "M"})
+	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "alarm-1", Namespace: "NS", MetricName: "M", Stat: "Sum"})
 
 	t.Run("success", func(t *testing.T) {
 		err := m.DeleteAlarm(ctx, "alarm-1")
@@ -233,7 +233,7 @@ func TestDeleteAlarm(t *testing.T) {
 func TestSetAlarmState(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
-	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "a1", Namespace: "NS", MetricName: "M"})
+	_ = m.CreateAlarm(ctx, driver.AlarmConfig{Name: "a1", Namespace: "NS", MetricName: "M", Stat: "Sum"})
 
 	t.Run("success", func(t *testing.T) {
 		err := m.SetAlarmState(ctx, "a1", "ALARM", "manual trigger")

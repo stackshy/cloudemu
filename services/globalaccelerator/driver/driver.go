@@ -206,6 +206,8 @@ type UpdateEndpointGroupInput struct {
 
 // GlobalAccelerator is the Global Accelerator control-plane surface: accelerators
 // and their attributes, listeners, endpoint groups and resource tags.
+//
+//cloudemu:primary
 type GlobalAccelerator interface {
 	CreateAccelerator(ctx context.Context, in *CreateAcceleratorInput) (*Accelerator, error)
 	DescribeAccelerator(ctx context.Context, arn string) (*Accelerator, error)

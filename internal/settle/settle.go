@@ -79,6 +79,11 @@ const (
 
 	DefaultFlowOperationSettle = 2 * time.Second // Network Firewall flow operation IN_PROGRESS->COMPLETED
 
+	// DefaultFlowRunSettle is how long an AppFlow run stays InProgress. It is long
+	// enough for a real CLI or SDK client to call CancelFlowExecutions on it.
+	DefaultFlowRunSettle    = 5 * time.Second
+	DefaultFlowCancelSettle = 1 * time.Second // AppFlow run CancelStarted->Canceled
+
 	DefaultExportTaskPendingSettle = 1 * time.Second // CloudWatch Logs export task PENDING->RUNNING
 	DefaultExportTaskRunSettle     = 2 * time.Second // CloudWatch Logs export task RUNNING->COMPLETED
 
@@ -107,6 +112,8 @@ const (
 
 	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
 )
 
 // Window is a read-time overlay describing a resource still settling into its

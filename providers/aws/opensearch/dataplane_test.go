@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -20,8 +23,7 @@ import (
 func wantException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	if cerrors.ReasonOf(err) != want {
 		t.Fatalf("error = %v, want %s", err, want)
 	}
 }
@@ -143,11 +145,11 @@ func TestTickReapsDeletedDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if m.Tick(clock.Now()) {
+	if m.Tick(context.Background(), clock.Now()) {
 		t.Fatal("Tick removed a domain inside its delete window")
 	}
 
-	if !m.Tick(clock.Now().Add(time.Minute)) {
+	if !m.Tick(context.Background(), clock.Now().Add(time.Minute)) {
 		t.Fatal("Tick did not remove the deleted domain")
 	}
 
@@ -273,7 +275,7 @@ func TestMetrics(t *testing.T) {
 
 	createDomain(t, m, "dom")
 
-	if m.Tick(clock.Now()) {
+	if m.Tick(context.Background(), clock.Now()) {
 		t.Fatal("Tick published without a backend")
 	}
 
@@ -288,7 +290,7 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !m.Tick(clock.Now()) || m.Tick(clock.Now().Add(10*time.Second)) {
+	if !m.Tick(context.Background(), clock.Now()) || m.Tick(context.Background(), clock.Now().Add(10*time.Second)) {
 		t.Fatal("cluster metrics are due once a minute")
 	}
 
@@ -334,7 +336,7 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,20 +359,6 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 	}
 }
 
-func TestRestoreSnapshotWithoutCluster(t *testing.T) {
-	m := newMock(t)
-	ctx := context.Background()
-
-	old := `{"domains":{"dom":{"status":{"DomainName":"dom","EngineVersion":"OpenSearch_2.11","DomainProcessingStatus":"Active"},"config":{}}}}`
-	if err := m.Restore(ctx, json.RawMessage(old)); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := m.CreateIndex(ctx, "dom", "i", map[string]json.RawMessage{}); err != nil {
-		t.Fatalf("CreateIndex after restoring an old snapshot: %v", err)
-	}
-}
-
 func TestDomainRaces(t *testing.T) {
 	m := newMock(t)
 	m.SetMonitoring(cloudwatch.New(config.NewOptions()))
@@ -384,8 +372,8 @@ func TestDomainRaces(t *testing.T) {
 				_, _ = m.CreateDomain(ctx, driver.CreateDomainInput{DomainName: "race", Tags: map[string]string{"a": "b"}})
 				_, _ = m.CreateIndex(ctx, "race", "i", map[string]json.RawMessage{})
 				_ = m.AddTags(ctx, "arn:aws:es:us-east-1:123456789012:domain/race", map[string]string{"c": "d"})
-				_, _ = m.Snapshot(ctx, false)
-				m.Tick(time.Now())
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
+				m.Tick(context.Background(), time.Now())
 				_, _ = m.DeleteDomain(ctx, "race")
 			}
 		})

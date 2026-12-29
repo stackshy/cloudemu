@@ -4,11 +4,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -57,7 +55,7 @@ func requestHost(host string) string {
 func (h *Handler) serveServiceInvoke(w http.ResponseWriter, r *http.Request) {
 	host := requestHost(r.Host)
 
-	svc, err := h.resolveServiceByHost(r, host)
+	svc, err := h.cr.FindServiceByHost(r.Context(), host)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -105,34 +103,6 @@ func inboundDepth(r *http.Request) int {
 	}
 
 	return d
-}
-
-// resolveServiceByHost finds the stored service whose generated URL host
-// matches host, or a NotFound error when none does, the shape a real Cloud
-// Run host that addresses no deployed service would 404 as.
-func (h *Handler) resolveServiceByHost(r *http.Request, host string) (*driver.Service, error) {
-	svcs, err := h.cr.ListServices(r.Context())
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range svcs {
-		if uriHost(svcs[i].URI) == host {
-			return &svcs[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "no Cloud Run service found for host %q", host)
-}
-
-// uriHost extracts and lower-cases the host of a service's serving URL.
-func uriHost(uri string) string {
-	u, err := url.Parse(uri)
-	if err != nil {
-		return ""
-	}
-
-	return strings.ToLower(u.Host)
 }
 
 // writeInvokeResponse writes a driver.InvokeResponse to w verbatim: status

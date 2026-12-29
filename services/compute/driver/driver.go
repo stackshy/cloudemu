@@ -1,7 +1,10 @@
 // Package driver defines the interface for compute service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // InstanceConfig describes a virtual machine instance to create.
 type InstanceConfig struct {
@@ -42,6 +45,20 @@ type InstanceConfig struct {
 	// reference to the profile's ARN and ID. Ignored by Azure/GCP.
 	IamInstanceProfileARN  string
 	IamInstanceProfileName string
+	// DisableAPITermination launches the instance with termination protection
+	// (AWS). Ignored by Azure/GCP.
+	DisableAPITermination bool
+	// LaunchTemplateID and LaunchTemplateVersion name the launch template the
+	// values come from (AWS). The instance gets them as aws:ec2launchtemplate tags.
+	LaunchTemplateID      string
+	LaunchTemplateVersion string
+	// MinCount is the least number of instances the caller takes (AWS). Zero is
+	// the count of the call.
+	MinCount int
+	// TagSpecifications are the tags by resource type, in the order given (AWS).
+	// A launch template shows them all, with the ones of the instance, which
+	// Tags holds too. A launch gives the volumes theirs.
+	TagSpecifications []TagSpecification
 	// Identity is the ARM managed-identity block to attach at launch (Azure
 	// VM identity.type / identity.userAssignedIdentities), when set. Only
 	// Type and UserAssigned (the caller-supplied identity resource IDs) are
@@ -74,6 +91,28 @@ type InstanceConfig struct {
 	// nil (as Azure/GCP do today) keeps the pre-existing behavior: the AWS
 	// provider then synthesizes a single default root volume.
 	BlockDeviceMappings []BlockDeviceMapping
+	// NetworkInterfaceIDs are the ids of the network interfaces to attach
+	// (Azure), used when NetworkInterfaces is empty. The provider refuses one
+	// that does not exist. Ignored by AWS/GCP.
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID name the network and subnetwork the instance
+	// attaches to (GCP): a URL, a path or a bare name. Either follows from the
+	// other, and with neither the instance attaches to the network "default".
+	// SubnetID also names the subnetwork. Ignored by AWS/Azure.
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags are the tags firewall rules and routes select the instance by
+	// (GCP). ServiceAccounts are the emails of its service accounts and
+	// ServiceAccountScopes the OAuth scopes they get. Ignored by AWS/Azure.
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
+}
+
+// TagSpecification holds the tags for one type of resource, such as "volume".
+type TagSpecification struct {
+	ResourceType string
+	Tags         map[string]string
 }
 
 // BlockDeviceMapping is one client-supplied block/boot disk request on instance
@@ -159,8 +198,23 @@ type Instance struct {
 	// LicenseType is a bring-your-own-license / hybrid-benefit marker
 	// ("Windows_Server"/"RHEL_BYOS"), when set.
 	LicenseType string
+	// OCPUs and MemoryInGBs are the size of the instance (OCI, where a flexible
+	// shape does not fix it). Zero when the instance type says it all.
+	OCPUs       float64
+	MemoryInGBs float64
 	// Zones are the availability zones the instance occupies, when known.
 	Zones []string
+	// NetworkInterfaceIDs are the ids of the attached network interfaces (Azure).
+	NetworkInterfaceIDs []string
+	// NetworkID and SubnetworkID are the paths of the network and subnetwork the
+	// instance is in, relative to the Compute Engine API (GCP).
+	NetworkID    string
+	SubnetworkID string
+	// NetworkTags, ServiceAccounts and ServiceAccountScopes are as in
+	// InstanceConfig (GCP).
+	NetworkTags          []string
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
 	// Region / ResourceGroup echo where the instance lives (Azure location and
 	// resource group), when known; empty falls back to the emulator defaults.
 	Region        string
@@ -410,6 +464,12 @@ type LaunchTemplateVersioner interface {
 	GetLaunchTemplateData(ctx context.Context, instanceID string) (*InstanceConfig, error)
 }
 
+// LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
+// template by its id as well as by its name. An id no template has is NotFound.
+type LaunchTemplateFinder interface {
+	LaunchTemplateByID(ctx context.Context, id string) (*LaunchTemplate, error)
+}
+
 // ModifyLaunchTemplateInput carries the parameters for ModifyLaunchTemplate.
 // Exactly one of Name/ID identifies the template; DefaultVersion is the version
 // number (or "$Latest"/"$Default") to promote to the template's default.
@@ -452,6 +512,9 @@ type VolumeConfig struct {
 	// top-level "location"), persisted so Get/List report where it lives.
 	// Empty for AWS/GCP, which locate volumes by AvailabilityZone.
 	Location string
+	// AzureCreation is the creationData of an ARM disk. Nil creates or updates
+	// the disk from the fields above alone.
+	AzureCreation *AzureDiskCreation
 }
 
 // VolumeInfo describes a block storage volume.
@@ -651,6 +714,8 @@ type KeyPairInfo struct {
 }
 
 // Compute is the interface that compute provider implementations must satisfy.
+//
+//cloudemu:primary
 type Compute interface {
 	RunInstances(ctx context.Context, config InstanceConfig, count int) ([]Instance, error)
 	StartInstances(ctx context.Context, instanceIDs []string) error
@@ -771,12 +836,17 @@ type AzureVMDeleter interface {
 	DeleteInstances(ctx context.Context, instanceIDs []string) error
 }
 
-// AzureResourceGroupPurger is an optional Azure-only capability that tears down
-// every compute resource recorded under a resource group of a subscription:
-// VMs, scale sets, managed disks, snapshots, images and SSH public keys. It
-// backs the ARM resource-group delete cascade.
-type AzureResourceGroupPurger interface {
-	PurgeComputeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+// AzureCommandOutput is what a run command printed in the guest of a VM.
+type AzureCommandOutput struct {
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+}
+
+// AzurePatchAssessment is the outcome of a patch assessment of a VM.
+type AzurePatchAssessment struct {
+	InstanceID string    `json:"instanceId"`
+	OSType     string    `json:"osType"`
+	Started    time.Time `json:"started"`
 }
 
 // AzureVMController is an optional Azure-only capability supporting the ARM
@@ -1018,6 +1088,248 @@ type AzureDiskEncryptionSets interface {
 	DeleteDiskEncryptionSet(ctx context.Context, subscription, resourceGroup, name string) error
 }
 
+// AzureDedicatedHostGroup is a Microsoft.Compute/hostGroups resource.
+type AzureDedicatedHostGroup struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	Zones         []string
+	// PlatformFaultDomainCount is the number of fault domains the group
+	// spans (1 to 5). It cannot change after creation.
+	PlatformFaultDomainCount  int
+	SupportAutomaticPlacement bool
+	UltraSSDEnabled           bool
+}
+
+// AzureDedicatedHost is a Microsoft.Compute/hostGroups/hosts resource.
+type AzureDedicatedHost struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	HostGroup     string
+	Location      string
+	Tags          map[string]string
+	// SKUName is the host type, e.g. "DSv3-Type1". It cannot change.
+	SKUName string
+	// PlatformFaultDomain is the host's fault domain in its group. It cannot
+	// change.
+	PlatformFaultDomain int
+	// AutoReplaceOnFailure is nil on input when the caller left it unset; the
+	// provider defaults it to true.
+	AutoReplaceOnFailure *bool
+	LicenseType          string
+	// HostID, TimeCreated and ProvisioningTime are set by the provider.
+	HostID           string
+	TimeCreated      string
+	ProvisioningTime string
+}
+
+// AzureDedicatedHosts is an optional Azure-only capability for dedicated host
+// groups and their hosts. Only the Azure VM mock implements it.
+//
+//nolint:dupl // same parent/child CRUD shape as the other Azure compute capabilities, different resource.
+type AzureDedicatedHosts interface {
+	// PutDedicatedHostGroup creates or replaces a group. A fault domain count
+	// out of range, or a change to it or to the zones, is InvalidArgument.
+	PutDedicatedHostGroup(ctx context.Context, group AzureDedicatedHostGroup) (*AzureDedicatedHostGroup, error)
+	GetDedicatedHostGroup(ctx context.Context, subscription, resourceGroup, name string) (*AzureDedicatedHostGroup, error)
+	// ListDedicatedHostGroups lists the groups of a subscription, narrowed to
+	// one resource group when resourceGroup is set.
+	ListDedicatedHostGroups(ctx context.Context, subscription, resourceGroup string) ([]AzureDedicatedHostGroup, error)
+	// DeleteDedicatedHostGroup is FailedPrecondition while the group still
+	// has hosts.
+	DeleteDedicatedHostGroup(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutDedicatedHost creates or replaces a host. The group must exist
+	// (NotFound otherwise).
+	PutDedicatedHost(ctx context.Context, host AzureDedicatedHost) (*AzureDedicatedHost, error)
+	GetDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) (*AzureDedicatedHost, error)
+	ListDedicatedHosts(ctx context.Context, subscription, resourceGroup, group string) ([]AzureDedicatedHost, error)
+	DeleteDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
+	// RedeployDedicatedHost moves a host to another node.
+	RedeployDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
+}
+
+// AzureCapacityReservationGroup is a Microsoft.Compute/capacityReservationGroups
+// resource.
+type AzureCapacityReservationGroup struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	// Zones cannot change after creation.
+	Zones []string
+	// SharedSubscriptionIDs is sharingProfile.subscriptionIds.
+	SharedSubscriptionIDs []string
+}
+
+// AzureCapacityReservation is a
+// Microsoft.Compute/capacityReservationGroups/capacityReservations resource.
+type AzureCapacityReservation struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Group         string
+	Location      string
+	Tags          map[string]string
+	// Zones holds at most one zone, which must be one of the group's.
+	Zones []string
+	// SKUName is the VM size reserved; it cannot change.
+	SKUName  string
+	Capacity int64
+	// ReservationID, PlatformFaultDomainCount, TimeCreated and
+	// ProvisioningTime are set by the provider.
+	ReservationID            string
+	PlatformFaultDomainCount int
+	TimeCreated              string
+	ProvisioningTime         string
+}
+
+// AzureCapacityReservations is an optional Azure-only capability for capacity
+// reservation groups and their reservations. Only the Azure VM mock
+// implements it.
+//
+//nolint:dupl // same parent/child CRUD shape as the other Azure compute capabilities, different resource.
+type AzureCapacityReservations interface {
+	// PutCapacityReservationGroup creates or replaces a group. A change to
+	// the zones is InvalidArgument.
+	PutCapacityReservationGroup(
+		ctx context.Context, group AzureCapacityReservationGroup,
+	) (*AzureCapacityReservationGroup, error)
+	GetCapacityReservationGroup(
+		ctx context.Context, subscription, resourceGroup, name string,
+	) (*AzureCapacityReservationGroup, error)
+	ListCapacityReservationGroups(
+		ctx context.Context, subscription, resourceGroup string,
+	) ([]AzureCapacityReservationGroup, error)
+	// DeleteCapacityReservationGroup is FailedPrecondition while the group
+	// still has reservations.
+	DeleteCapacityReservationGroup(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutCapacityReservation creates or replaces a reservation. The group
+	// must exist (NotFound otherwise).
+	PutCapacityReservation(ctx context.Context, res AzureCapacityReservation) (*AzureCapacityReservation, error)
+	GetCapacityReservation(
+		ctx context.Context, subscription, resourceGroup, group, name string,
+	) (*AzureCapacityReservation, error)
+	ListCapacityReservations(
+		ctx context.Context, subscription, resourceGroup, group string,
+	) ([]AzureCapacityReservation, error)
+	DeleteCapacityReservation(ctx context.Context, subscription, resourceGroup, group, name string) error
+}
+
+// AzureGallery is a Microsoft.Compute/galleries (Azure Compute Gallery)
+// resource.
+type AzureGallery struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	Description   string
+	// SharingPermission is sharingProfile.permissions: Private, Groups or
+	// Community; empty when the gallery has no sharing profile.
+	SharingPermission string
+	// SoftDeleteEnabled is softDeletePolicy.isSoftDeleteEnabled; nil when
+	// the gallery has no policy.
+	SoftDeleteEnabled *bool
+}
+
+// AzureGalleryImage is a Microsoft.Compute/galleries/images (image
+// definition) resource.
+type AzureGalleryImage struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Gallery       string
+	Location      string
+	Tags          map[string]string
+	// OSType, OSState, the publisher/offer/sku identifier, HyperVGeneration
+	// and Architecture cannot change after creation.
+	OSType           string
+	OSState          string
+	Publisher        string
+	Offer            string
+	SKU              string
+	HyperVGeneration string
+	Architecture     string
+	// Properties holds the other definition properties (description, eula,
+	// features, recommended, ...) as the caller sent them.
+	Properties map[string]any
+}
+
+// AzureGalleryTargetRegion is one publishingProfile.targetRegions entry.
+type AzureGalleryTargetRegion struct {
+	Name                 string
+	RegionalReplicaCount int
+	StorageAccountType   string
+	ExcludeFromLatest    bool
+}
+
+// AzureGalleryImageVersion is a Microsoft.Compute/galleries/images/versions
+// resource.
+type AzureGalleryImageVersion struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Gallery       string
+	Image         string
+	Location      string
+	Tags          map[string]string
+	// SourceID is storageProfile.source.id; OSDiskSourceID is
+	// storageProfile.osDiskImage.source.id. One of them is required and
+	// neither can change.
+	SourceID          string
+	OSDiskSourceID    string
+	OSDiskSizeGB      int
+	OSDiskHostCaching string
+	TargetRegions     []AzureGalleryTargetRegion
+	ReplicaCount      int
+	// StorageAccountType and ReplicationMode default to Standard_LRS and
+	// Full.
+	StorageAccountType string
+	ReplicationMode    string
+	ExcludeFromLatest  bool
+	EndOfLifeDate      string
+	// PublishedDate is set by the provider.
+	PublishedDate                      string
+	AllowDeletionOfReplicatedLocations bool
+}
+
+// AzureGalleries is an optional Azure-only capability for Azure Compute
+// Galleries, their image definitions and image versions. Only the Azure VM
+// mock implements it.
+type AzureGalleries interface {
+	// PutGallery creates or replaces a gallery. An invalid name is
+	// InvalidArgument.
+	PutGallery(ctx context.Context, gallery AzureGallery) (*AzureGallery, error)
+	GetGallery(ctx context.Context, subscription, resourceGroup, name string) (*AzureGallery, error)
+	ListGalleries(ctx context.Context, subscription, resourceGroup string) ([]AzureGallery, error)
+	// DeleteGallery is FailedPrecondition while the gallery has image
+	// definitions.
+	DeleteGallery(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutGalleryImage creates or replaces an image definition. The gallery
+	// must exist (NotFound); a second definition with the same identifier is
+	// AlreadyExists.
+	PutGalleryImage(ctx context.Context, image AzureGalleryImage) (*AzureGalleryImage, error)
+	GetGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) (*AzureGalleryImage, error)
+	ListGalleryImages(ctx context.Context, subscription, resourceGroup, gallery string) ([]AzureGalleryImage, error)
+	// DeleteGalleryImage is FailedPrecondition while the definition has
+	// versions.
+	DeleteGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) error
+	// PutGalleryImageVersion creates or replaces a version. The image
+	// definition must exist (NotFound).
+	PutGalleryImageVersion(ctx context.Context, version AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+	GetGalleryImageVersion(
+		ctx context.Context, subscription, resourceGroup, gallery, image, name string,
+	) (*AzureGalleryImageVersion, error)
+	ListGalleryImageVersions(
+		ctx context.Context, subscription, resourceGroup, gallery, image string,
+	) ([]AzureGalleryImageVersion, error)
+	DeleteGalleryImageVersion(ctx context.Context, subscription, resourceGroup, gallery, image, name string) error
+}
+
 // KeyPairGenerator is an optional Azure-only capability for the ARM
 // sshPublicKeys generateKeyPair action, which generates a fresh RSA key pair
 // server-side, stores the public key on the resource, and returns both the
@@ -1033,6 +1345,13 @@ type KeyPairGenerator interface {
 // do not support console output (Azure, GCP) are unaffected.
 type ConsoleReader interface {
 	GetConsoleOutput(ctx context.Context, instanceID string) ([]byte, error)
+}
+
+// ConsoleOutput is an instance's console output and when it was last updated,
+// the two values AWS GetConsoleOutput returns.
+type ConsoleOutput struct {
+	Output    []byte
+	Timestamp time.Time
 }
 
 // CopySnapshotInput describes an AWS EC2 CopySnapshot request. SourceRegion is

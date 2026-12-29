@@ -36,9 +36,9 @@ type AzureFrontDoorProfile struct {
 	ResourceGroup string
 	Location      string
 	SKUName       string
-	Identity      map[string]any
+	Identity      map[string]any //clonegen:tree
 	Tags          map[string]string
-	OtherProps    map[string]any
+	OtherProps    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -52,7 +52,7 @@ type AzureFrontDoorEndpoint struct {
 	Profile       string
 	Location      string
 	Tags          map[string]string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -65,7 +65,7 @@ type AzureFrontDoorOriginGroup struct {
 	Name          string
 	ResourceGroup string
 	Profile       string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -76,6 +76,8 @@ type AzureFrontDoorOriginGroup struct {
 // profile returns NotFound. An empty resourceGroup on a profile list means
 // subscription-wide. Deleting a profile cascades to its endpoints and origin
 // groups.
+//
+//cloudemu:primary
 type AzureFrontDoorProfiles interface {
 	// CreateOrUpdateProfile stores p as a full replace and reports whether it did
 	// not previously exist (created==true → HTTP 201, else 200). The returned value

@@ -4,7 +4,6 @@ import (
 	"encoding/xml"
 	"net/http"
 	"strconv"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -122,19 +121,13 @@ func (h *Handler) deleteNetworkACL(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeNetworkACLs(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkAclId")
 
-	acls, err := h.vpc.DescribeNetworkACLs(r.Context(), ids)
+	acls, err := describeNetwork(h, r, ids, h.vpc.DescribeNetworkACLs, netdriver.FilteredDescriber.DescribeNetworkACLsFiltered)
 	if err != nil {
 		writeNetworkACLErr(w, err)
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, naclFilterMatch); err != nil {
-		writeNetworkACLErr(w, err)
-		return
-	}
-
-	out := filterXML(acls, filters, naclMatchesFilters, h.toNetworkACLXML)
+	out := mapXML(acls, h.toNetworkACLXML)
 	page, next := pageNetworkingXML(out, r, func(a networkACLXML) string { return a.NetworkACLID })
 
 	awsquery.WriteXMLResponse(w, describeNetworkACLsResponseXML{
@@ -237,8 +230,7 @@ func (h *Handler) deleteNetworkACLEntry(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) replaceNetworkACLAssociation(w http.ResponseWriter, r *http.Request) {
 	assoc, ok := h.vpc.(netdriver.NetworkACLAssociator)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
-			"ReplaceNetworkAclAssociation is not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ReplaceNetworkAclAssociation is not supported"))
 
 		return
 	}
@@ -255,25 +247,6 @@ func (h *Handler) replaceNetworkACLAssociation(w http.ResponseWriter, r *http.Re
 		RequestID:        awsquery.RequestID,
 		NewAssociationID: out.ID,
 	})
-}
-
-// writeNetworkACLAssocErr maps the two distinct not-found cases to the codes
-// real EC2 uses: a missing NetworkAclId -> InvalidNetworkAclID.NotFound, a
-// missing AssociationId -> InvalidAssociationID.NotFound.
-func writeNetworkACLAssocErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsInvalidArgument(err):
-		// Cross-VPC association attempt.
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", cerrors.Message(err))
-	case cerrors.IsNotFound(err) && !strings.Contains(err.Error(), "network ACL association"):
-		// A missing ACL, not a missing association. Matching the contiguous fixed
-		// phrase "network ACL association" is robust: the ACL-not-found message is
-		// `network ACL "<id>" not found`, so a caller-supplied id containing
-		// "association" cannot forge the phrase (the quote breaks it).
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkAclID.NotFound", cerrors.Message(err))
-	default:
-		writeErrWithNotFound(w, err, "InvalidAssociationID.NotFound", "DependencyViolation")
-	}
 }
 
 func (h *Handler) toNetworkACLXML(a *netdriver.NetworkACL) networkACLXML {
@@ -313,54 +286,4 @@ func (h *Handler) toNetworkACLXML(a *netdriver.NetworkACL) networkACLXML {
 	}
 
 	return x
-}
-
-func naclMatchesFilters(a *netdriver.NetworkACL, filters []awsquery.Filter) bool {
-	return matchNetworkingFilters(a, filters, naclFilterMatch)
-}
-
-// naclFilterMatch reports whether a satisfies filter f and whether f is a filter
-// DescribeNetworkAcls recognizes. Terraform's aws_network_acl data source looks a
-// network ACL up by vpc-id / association.subnet-id and expects only the matching
-// ACL back; without honoring the filter every ACL in the account is returned.
-func naclFilterMatch(a *netdriver.NetworkACL, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "network-acl-id":
-		return containsString(f.Values, a.ID), true
-	case filterVPCID:
-		return containsString(f.Values, a.VPCID), true
-	case "default":
-		return containsString(f.Values, boolFilterValue(a.IsDefault)), true
-	case filterAssocSubnetID:
-		for i := range a.Associations {
-			if containsString(f.Values, a.Associations[i].SubnetID) {
-				return true, true
-			}
-		}
-
-		return false, true
-	default:
-		return tagFilterMatch(f.Name, f.Values, a.Tags)
-	}
-}
-
-func writeNetworkACLErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidNetworkAclID.NotFound", "DependencyViolation")
-}
-
-// writeNetworkACLEntryErr maps the per-entry actions (create/delete/replace).
-// The ACL and the entry are distinct resources: a missing entry on an existing
-// ACL is InvalidNetworkAclEntry.NotFound (not InvalidNetworkAclID.NotFound), and
-// a duplicate (ruleNumber, egress) is NetworkAclEntryAlreadyExists (not the
-// generic ResourceAlreadyExists). A missing ACL still maps through
-// writeNetworkACLErr to InvalidNetworkAclID.NotFound.
-func writeNetworkACLEntryErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err) && strings.Contains(err.Error(), "not found in network ACL"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkAclEntry.NotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "NetworkAclEntryAlreadyExists", cerrors.Message(err))
-	default:
-		writeNetworkACLErr(w, err)
-	}
 }

@@ -25,14 +25,14 @@ const (
 func (m *Mock) availableGroup(id string) (cachedriver.ReplicationGroup, error) {
 	rg, err := m.mutableReplicationGroup(id)
 	if err != nil {
-		return rg, err
+		return cachedriver.ReplicationGroup{}, err
 	}
 
 	if st := m.settleRGStatus(id, rg.Status); st != statusAvailable {
-		return rg, rgInvalidState(id, st)
+		return cachedriver.ReplicationGroup{}, rgInvalidState(id, st)
 	}
 
-	return cloneReplicationGroup(&rg), nil
+	return rg.Clone(), nil
 }
 
 // commitGroupChange stores a modified group and starts its modifying window,
@@ -42,7 +42,7 @@ func (m *Mock) commitGroupChange(rg *cachedriver.ReplicationGroup) *cachedriver.
 	m.replicationGroups.Set(rg.ID, *rg)
 	m.rgSettle.Begin(rg.ID, statusModifying, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	out := cloneReplicationGroup(rg)
+	out := rg.Clone()
 	out.Status = m.settleRGStatus(rg.ID, out.Status)
 
 	return &out
@@ -51,7 +51,7 @@ func (m *Mock) commitGroupChange(rg *cachedriver.ReplicationGroup) *cachedriver.
 // ModifyReplicationGroupShardConfiguration scales a cluster-mode-enabled group
 // in or out, or rebalances its keyspace.
 func (m *Mock) ModifyReplicationGroupShardConfiguration(
-	_ context.Context, id string, ch *cachedriver.ShardConfigChange,
+	ctx context.Context, id string, ch *cachedriver.ShardConfigChange,
 ) (*cachedriver.ReplicationGroup, error) {
 	m.mu.Lock()
 
@@ -74,7 +74,7 @@ func (m *Mock) ModifyReplicationGroupShardConfiguration(
 	if len(rg.MemberClusters) > 0 && len(flattenMembers(rg.NodeGroups)) > maxClusterNodes {
 		m.mu.Unlock()
 
-		return nil, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+		return nil, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeQuotaForClusterExceeded,
 			"the requested node count exceeds the limit of %d nodes per cluster", maxClusterNodes)
 	}
 
@@ -85,7 +85,7 @@ func (m *Mock) ModifyReplicationGroupShardConfiguration(
 	m.recordEvent(sourceReplicationGroup, id, "Finished modifying "+change)
 	m.mu.Unlock()
 
-	m.emitMemberMetrics(out, added)
+	m.emitMemberMetrics(ctx, out, added)
 
 	return out, nil
 }
@@ -101,7 +101,7 @@ func (m *Mock) applyShardChange(rg *cachedriver.ReplicationGroup, ch *cachedrive
 	case ch.NodeGroupCount < 1:
 		return nil, invalidValue("NodeGroupCount must be at least 1")
 	case ch.NodeGroupCount > maxNodeGroups:
-		return nil, newFault(cerrors.InvalidArgument, FaultNodeGroupsQuotaExceeded,
+		return nil, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeGroupsQuotaExceeded,
 			"NodeGroupCount must be at most %d", maxNodeGroups)
 	}
 
@@ -295,7 +295,7 @@ func assignSlots(rg *cachedriver.ReplicationGroup) {
 
 // SetReplicaCount implements IncreaseReplicaCount / DecreaseReplicaCount.
 func (m *Mock) SetReplicaCount(
-	_ context.Context, id string, ch *cachedriver.ReplicaCountChange,
+	ctx context.Context, id string, ch *cachedriver.ReplicaCountChange,
 ) (*cachedriver.ReplicationGroup, error) {
 	m.mu.Lock()
 
@@ -306,8 +306,6 @@ func (m *Mock) SetReplicaCount(
 		return nil, err
 	}
 
-	before := len(rg.MemberClusters)
-
 	added, removed, err := m.applyReplicaChange(&rg, ch)
 	if err != nil {
 		m.mu.Unlock()
@@ -315,17 +313,11 @@ func (m *Mock) SetReplicaCount(
 		return nil, err
 	}
 
-	for _, r := range removed {
-		m.recordEvent(sourceCacheCluster, r.ClusterID, "Removed cache node "+r.NodeID+" in availability zone "+r.AvailabilityZone)
-	}
+	m.recordMemberChanges(added, removed)
 
-	for _, a := range added {
-		m.recordEvent(sourceCacheCluster, a.ClusterID, "Added cache node "+a.NodeID+" in availability zone "+a.AvailabilityZone)
-	}
-
+	// The node-count summary is documented as a cache-cluster (Memcached)
+	// event, so a replica change logs only the member clusters it adds or removes.
 	out := m.commitGroupChange(&rg)
-	m.recordEvent(sourceReplicationGroup, id,
-		fmt.Sprintf("Finished modifying number of nodes from %d to %d", before, len(out.MemberClusters)))
 	m.mu.Unlock()
 
 	ids := make([]string, 0, len(added))
@@ -333,7 +325,7 @@ func (m *Mock) SetReplicaCount(
 		ids = append(ids, a.ClusterID)
 	}
 
-	m.emitMemberMetrics(out, ids)
+	m.emitMemberMetrics(ctx, out, ids)
 
 	return out, nil
 }
@@ -371,7 +363,7 @@ func (m *Mock) applyReplicaChange(
 	}
 
 	if len(flattenMembers(rg.NodeGroups)) > maxClusterNodes {
-		return nil, nil, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+		return nil, nil, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeQuotaForClusterExceeded,
 			"the requested node count exceeds the limit of %d nodes per cluster", maxClusterNodes)
 	}
 
@@ -428,7 +420,7 @@ func replicaTargets(rg *cachedriver.ReplicationGroup, ch *cachedriver.ReplicaCou
 		for _, ps := range ch.PerShard {
 			i := findNodeGroup(rg, padNodeGroupID(ps.NodeGroupID))
 			if !validNodeGroupID(ps.NodeGroupID) || i < 0 {
-				return nil, newFault(cerrors.NotFound, FaultNodeGroupNotFound, "node group %q not found", ps.NodeGroupID)
+				return nil, newFault(cerrors.NotFound, cachedriver.FaultNodeGroupNotFound, "node group %q not found", ps.NodeGroupID)
 			}
 
 			targets = append(targets, replicaTarget{idx: i, want: ps.NewReplicaCount, azs: ps.AZs})
@@ -514,7 +506,7 @@ func checkReplicaTarget(rg *cachedriver.ReplicationGroup, ch *cachedriver.Replic
 	case t.want < 0 || t.want > maxReplicasPerShard:
 		return invalidValue("NewReplicaCount must be between 0 and %d", maxReplicasPerShard)
 	case t.want == cur:
-		return newFault(cerrors.FailedPrecondition, FaultNoOperation, "the replica count is already %d", cur)
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultNoOperation, "the replica count is already %d", cur)
 	case ch.Increase:
 		return checkIncrease(t.want, cur)
 	default:
@@ -544,6 +536,10 @@ func checkDecrease(rg *cachedriver.ReplicationGroup, want, cur int) error {
 // TestFailover promotes a replica of the shard to primary and demotes the old
 // primary, as ElastiCache's TestFailover does.
 func (m *Mock) TestFailover(_ context.Context, id, nodeGroupID string) (*cachedriver.ReplicationGroup, error) {
+	if nodeGroupID == "" {
+		return nil, invalidValue("NodeGroupId is required")
+	}
+
 	if !validNodeGroupID(nodeGroupID) {
 		return nil, invalidValue("Invalid NodeGroupId: %s", nodeGroupID)
 	}
@@ -558,7 +554,8 @@ func (m *Mock) TestFailover(_ context.Context, id, nodeGroupID string) (*cachedr
 
 	idx := findNodeGroup(&rg, padNodeGroupID(nodeGroupID))
 	if idx < 0 {
-		return nil, newFault(cerrors.NotFound, FaultNodeGroupNotFound, "node group %q not found in replication group %q", nodeGroupID, id)
+		return nil, newFault(cerrors.NotFound, cachedriver.FaultNodeGroupNotFound,
+			"node group %q not found in replication group %q", nodeGroupID, id)
 	}
 
 	if rg.AutomaticFailover != statusEnabled || len(rg.NodeGroups[idx].Members) < 2 {
@@ -590,7 +587,7 @@ func (m *Mock) takeFailoverSlot() error {
 	m.failovers = slices.DeleteFunc(m.failovers, func(t time.Time) bool { return now.Sub(t) >= failoverWindow })
 
 	if len(m.failovers) >= failoverLimit {
-		return newFault(cerrors.Throttled, FaultAPICallRateExceeded,
+		return newFault(cerrors.Throttled, cachedriver.FaultAPICallRateExceeded,
 			"TestFailover is limited to %d node groups per rolling 24 hours", failoverLimit)
 	}
 

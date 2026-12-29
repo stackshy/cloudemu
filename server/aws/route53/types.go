@@ -10,13 +10,6 @@ import (
 // xmlns is the Route 53 XML namespace stamped on every response root element.
 const xmlns = "https://route53.amazonaws.com/doc/2013-04-01/"
 
-// Change actions accepted in a ChangeResourceRecordSets batch.
-const (
-	actionCreate = "CREATE"
-	actionUpsert = "UPSERT"
-	actionDelete = "DELETE"
-)
-
 // changeStatusInsync is the terminal ChangeInfo status; our mock applies
 // changes synchronously so every change is immediately INSYNC.
 const changeStatusInsync = "INSYNC"
@@ -273,19 +266,6 @@ type listResourceRecordSetsResponse struct {
 	// resumes from so a multi-value group is never re-emitted or skipped.
 	NextRecordIdentifier string `xml:"NextRecordIdentifier,omitempty"`
 	MaxItems             int32  `xml:"MaxItems"`
-}
-
-// errorResponse is the Route 53 XML error body the SDK maps to a typed
-// exception via its <Error><Code> element.
-type errorResponse struct {
-	XMLName xml.Name `xml:"ErrorResponse"`
-	Xmlns   string   `xml:"xmlns,attr"`
-	Error   errorXML `xml:"Error"`
-}
-
-type errorXML struct {
-	Code    string `xml:"Code"`
-	Message string `xml:"Message"`
 }
 
 // invalidChangeBatchResponse is the body real Route 53 sends for a rejected
