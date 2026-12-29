@@ -6,13 +6,12 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	wafdriver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
 // This file implements WAFv2's read-only catalog and analytics operations. They
 // depend on AWS-managed vendor catalogs (managed rule groups/products, mobile
-// SDK releases, managed rule sets) or on live request traffic and monetization
+// SDK releases) or on live request traffic and monetization
 // data (sampled requests, top-path/revenue statistics, settlement records) that
 // the emulator does not model. Each returns a plausible empty (or, where the SDK
 // requires a value, synthesized) result so SDK/CLI calls succeed and round-trip.
@@ -21,16 +20,6 @@ import (
 const mobileSdkReleaseURLTemplate = "https://waf-mobile-sdk.s3.amazonaws.com/emulated/"
 
 func emptyRaw() []json.RawMessage { return []json.RawMessage{} }
-
-// managedRuleSets returns the driver's managed rule set operations.
-func (h *Handler) managedRuleSets() (wafdriver.ManagedRuleSets, error) {
-	sets, ok := h.waf.(wafdriver.ManagedRuleSets)
-	if !ok {
-		return nil, cerrors.New(cerrors.Unimplemented, "managed rule sets are not supported")
-	}
-
-	return sets, nil
-}
 
 func (h *Handler) describeAllManagedProducts(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *scopeRequest) (any, error) {
@@ -82,45 +71,6 @@ func (h *Handler) listAvailableManagedRuleGroups(w http.ResponseWriter, r *http.
 func (h *Handler) listAvailableManagedRuleGroupVersions(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *listAvailableManagedRuleGroupVersionsRequest) (any, error) {
 		return listAvailableManagedRuleGroupVersionsResponse{Versions: emptyRaw()}, nil
-	})
-}
-
-func (h *Handler) listManagedRuleSets(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *scopeRequest) (any, error) {
-		return listManagedRuleSetsResponse{ManagedRuleSets: emptyRaw()}, nil
-	})
-}
-
-func (h *Handler) getManagedRuleSet(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getManagedRuleSetRequest) (any, error) {
-		sets, err := h.managedRuleSets()
-		if err != nil {
-			return nil, err
-		}
-
-		return nil, sets.GetManagedRuleSet(ctx, req.Scope, req.Name, req.ID)
-	})
-}
-
-func (h *Handler) putManagedRuleSetVersions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *putManagedRuleSetVersionsRequest) (any, error) {
-		sets, err := h.managedRuleSets()
-		if err != nil {
-			return nil, err
-		}
-
-		return nil, sets.PutManagedRuleSetVersions(ctx, req.Scope, req.Name, req.ID)
-	})
-}
-
-func (h *Handler) updateManagedRuleSetVersionExpiryDate(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *updateManagedRuleSetVersionExpiryDateRequest) (any, error) {
-		sets, err := h.managedRuleSets()
-		if err != nil {
-			return nil, err
-		}
-
-		return nil, sets.UpdateManagedRuleSetVersionExpiryDate(ctx, req.Scope, req.Name, req.ID)
 	})
 }
 
