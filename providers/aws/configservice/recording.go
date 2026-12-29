@@ -75,26 +75,84 @@ func (m *Mock) syncResources(ctx context.Context) bool {
 	return true
 }
 
+// readOrder numbers the inventory reads in the order they start, so that one
+// read never overwrites what a newer one recorded.
+type readOrder struct {
+	started  uint64 // number of the last read that started
+	recorded uint64 // highest number among the recorded reads
+	count    uint64 // how many reads were recorded
+}
+
+// inventoryRead is one read of the inventory: its number, and how many reads
+// were recorded when it started.
+type inventoryRead struct {
+	number uint64
+	after  uint64
+}
+
+func (m *Mock) startRead() inventoryRead {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	m.reads.started++
+
+	return inventoryRead{number: m.reads.started, after: m.reads.count}
+}
+
 // recordChanges diffs the inventory against the recorded items and stores the
 // difference. A failed inventory read records nothing; the next sync retries.
+// The inventory is read without a lock, so another read can be recorded
+// meanwhile. When that one started later, it saw all this one had to see, and
+// this one is dropped. When it started earlier, either may be the newer one for
+// a given resource, so the inventory is read again.
 func (m *Mock) recordChanges(ctx context.Context) []itemChange {
 	if m.inventory == nil {
 		return nil
 	}
 
+	for {
+		if m.activeRecordingGroup() == nil {
+			return nil
+		}
+
+		read := m.startRead()
+
+		found, err := m.inventory(ctx)
+		if err != nil {
+			return nil
+		}
+
+		if changes, done := m.recordRead(read, found); done {
+			return changes
+		}
+	}
+}
+
+// recordRead stores what the inventory returned for read. done is false when the
+// inventory has to be read again.
+func (m *Mock) recordRead(read inventoryRead, found []driver.ConfigurationItem) (changes []itemChange, done bool) {
 	m.recMu.Lock()
 	defer m.recMu.Unlock()
 
+	// The recorder may have stopped since the read started.
 	group := m.activeRecordingGroup()
-	if group == nil {
-		return nil
+	if group == nil || m.reads.recorded > read.number {
+		return nil, true
 	}
 
-	found, err := m.inventory(ctx)
-	if err != nil {
-		return nil
+	if m.reads.count != read.after {
+		return nil, false
 	}
 
+	m.reads.recorded = read.number
+	m.reads.count++
+
+	return m.recordInventory(group, found), true
+}
+
+// recordInventory stores the difference between found and the recorded items.
+// The caller holds recMu.
+func (m *Mock) recordInventory(group *driver.RecordingGroup, found []driver.ConfigurationItem) []itemChange {
 	seen := make(map[string]bool, len(found))
 
 	var changes []itemChange

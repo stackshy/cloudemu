@@ -11,10 +11,13 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	psdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 func check(t *testing.T, err error) {
@@ -150,5 +153,61 @@ func TestConfigSkipsSystemKeyspaces(t *testing.T) {
 
 	if got := recorded(t, p, "AWS::Cassandra::Keyspace"); len(got) != 1 || got[0].ResourceID != "orders" {
 		t.Errorf("keyspaces: %v", got)
+	}
+}
+
+// TestConfigReadFromAnEventOfItsOwnRead lets a parameter expire while Config
+// lists the parameters. The event of the expiration runs a function that reads
+// Config again, in the middle of the first read.
+func TestConfigReadFromAnEventOfItsOwnRead(t *testing.T) {
+	ctx := context.Background()
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	p := aws.New(config.WithRegion("us-east-1"), config.WithClock(clock))
+
+	check(t, p.S3.CreateBucket(ctx, "data"))
+	startConfig(t, p, "data")
+
+	fn, err := p.Lambda.CreateFunction(ctx, serverlessdriver.FunctionConfig{
+		Name: "reader", Runtime: "go1.x", Handler: "main", Role: "arn:aws:iam::123456789012:role/reader",
+	})
+	check(t, err)
+
+	invoked := make(chan struct{}, 1)
+
+	p.Lambda.RegisterHandler("reader", func(ctx context.Context, _ []byte) ([]byte, error) {
+		_, _, err := p.Config.ListDiscoveredResources(ctx, "", nil, cfgdriver.Page{})
+
+		invoked <- struct{}{}
+
+		return []byte("{}"), err
+	})
+
+	_, err = p.EventBridge.PutRule(ctx, &ebdriver.RuleConfig{
+		Name: "expired", EventPattern: `{"detail-type":["Parameter Store Policy Action"]}`,
+	})
+	check(t, err)
+	check(t, p.EventBridge.PutTargets(ctx, "", "expired", []ebdriver.Target{{ID: "fn", ARN: fn.ARN}}))
+
+	policy := `[{"Type":"Expiration","Version":"1.0","Attributes":{"Timestamp":"2026-01-01T00:10:00Z"}}]`
+	_, _, err = p.SSM.PutParameter(ctx, psdriver.PutConfig{
+		Name: "/app/ttl", Value: "v", Type: "String", Tier: "Advanced", Policies: &policy,
+	})
+	check(t, err)
+	clock.Advance(time.Hour)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _, _ = p.Config.ListDiscoveredResources(ctx, "", nil, cfgdriver.Page{})
+	}()
+
+	for name, ch := range map[string]chan struct{}{"function": invoked, "read": done} {
+		select {
+		case <-ch:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("the %s hangs or did not run", name)
+		}
 	}
 }

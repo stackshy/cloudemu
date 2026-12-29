@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -800,5 +801,125 @@ func TestConcurrentRecordingAndRules(t *testing.T) {
 	got, _, _ := m.GetComplianceDetailsByConfigRule(ctx, "ssh", driver.Page{})
 	if len(got) != 4 {
 		t.Fatalf("%d evaluations, want 4", len(got))
+	}
+}
+
+// within fails the test when fn takes too long, as it does when a lock is taken
+// twice.
+func within(t *testing.T, fn func()) {
+	t.Helper()
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		fn()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read hangs")
+	}
+}
+
+// TestInventoryMayReadConfig lists an inventory that reads Config itself, as the
+// target of an event published by the listing does.
+func TestInventoryMayReadConfig(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+
+	startRecorder(t, m, "")
+	a.set(securityGroup("sg-1", nil))
+
+	nested := false
+
+	m.SetInventory(func(ctx context.Context) ([]driver.ConfigurationItem, error) {
+		if !nested {
+			nested = true
+
+			if keys, _, err := m.ListDiscoveredResources(ctx, "", nil, driver.Page{}); err != nil || len(keys) != 1 {
+				t.Errorf("nested read: %v, %v", keys, err)
+			}
+		}
+
+		return a.list(ctx)
+	})
+
+	within(t, func() {
+		if keys, _, err := m.ListDiscoveredResources(ctx, "", nil, driver.Page{}); err != nil || len(keys) != 1 {
+			t.Errorf("read: %v, %v", keys, err)
+		}
+	})
+
+	if n := len(a.take(eventItemChange)); n != 1 {
+		t.Errorf("%d change events, want 1", n)
+	}
+}
+
+// TestOverlappingReadsKeepTheNewest overlaps two reads of the inventory, one of
+// which does not see the new resource yet. That one must not record a deletion,
+// whether it started first or last.
+func TestOverlappingReadsKeepTheNewest(t *testing.T) {
+	sg := securityGroup("sg-1", nil)
+	tests := map[string]struct {
+		first, second []driver.ConfigurationItem
+		finish        []int // the order the two reads return in
+		reads         int32 // a dropped read is not repeated, an uncertain one is
+	}{
+		"older read returns last":            {second: []driver.ConfigurationItem{sg}, finish: []int{1, 0}, reads: 2},
+		"older read lists the resource last": {first: []driver.ConfigurationItem{sg}, finish: []int{0, 1}, reads: 3},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, _, _ := newAccount(t)
+			ctx := context.Background()
+
+			startRecorder(t, m, "")
+
+			views := [][]driver.ConfigurationItem{tc.first, tc.second}
+			started := make(chan struct{})
+			release := []chan struct{}{make(chan struct{}), make(chan struct{})}
+			done := []chan struct{}{make(chan struct{}), make(chan struct{})}
+
+			var calls atomic.Int32
+
+			m.SetInventory(func(context.Context) ([]driver.ConfigurationItem, error) {
+				n := int(calls.Add(1)) - 1
+				if n >= len(views) {
+					return []driver.ConfigurationItem{copyItem(&sg)}, nil
+				}
+
+				started <- struct{}{}
+				<-release[n]
+
+				return views[n], nil
+			})
+
+			within(t, func() {
+				for i := range views {
+					go func() {
+						defer close(done[i])
+						m.syncResources(ctx)
+					}()
+					<-started
+				}
+
+				for _, i := range tc.finish {
+					close(release[i])
+					<-done[i]
+				}
+			})
+
+			past, _ := m.history.Get(resourceKey(typeSecurityGroup, "sg-1"))
+			if len(past) != 1 || past[0].ConfigurationState != driver.ItemStatusDiscovered {
+				t.Fatalf("history %+v, want only the discovery", past)
+			}
+
+			if n := calls.Load(); n != tc.reads {
+				t.Errorf("the inventory was read %d times, want %d", n, tc.reads)
+			}
+		})
 	}
 }

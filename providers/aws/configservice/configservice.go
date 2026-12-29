@@ -127,9 +127,13 @@ type Mock struct {
 	// resources. It outlives the resource.
 	history *memstore.Store[[]driver.ConfigurationItem]
 
-	// recMu serializes changes to resources and history. It is held while the
-	// inventory is read, so nothing the inventory calls may take it.
+	// recMu serializes changes to resources and history. It is never held while
+	// the inventory is read: listing another service can publish an event whose
+	// target reads Config again.
 	recMu sync.Mutex
+
+	// reads orders the inventory reads. Guarded by recMu.
+	reads readOrder
 
 	// evalMu serializes managed-rule evaluation, so an evaluation that read older
 	// items never overwrites the result of a newer one.
