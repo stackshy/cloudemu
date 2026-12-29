@@ -178,3 +178,70 @@ func TestARMLoadBalancerDeleteRemovesDiscoveryRecord(t *testing.T) {
 	assert.False(t, lbRGHas(subIDs, lbARMID("cloud-mock", "lb1")),
 		"after delete, subscription resources = %v, lb1 should be gone", subIDs)
 }
+
+func TestARMLoadBalancersWithSameNameInDifferentResourceGroups(t *testing.T) {
+	client, base := lbRGClient(t)
+	createLBRG(t, client, base, "rg1")
+	createLBRG(t, client, base, "rg2")
+	putLB(t, client, base, "rg1", "web")
+	putLB(t, client, base, "rg2", "web")
+
+	first, second := lbARMID("rg1", "web"), lbARMID("rg2", "web")
+
+	assert.Equal(t, []string{second}, listGroupResources(t, client, base, "rg2"),
+		"resourceGroups/rg2/resources should list only rg2's web")
+
+	subIDs := listSubscriptionResources(t, client, base)
+	assert.True(t, lbRGHas(subIDs, first), "subscription resources = %v, want %s", subIDs, first)
+	assert.True(t, lbRGHas(subIDs, second), "subscription resources = %v, want %s", subIDs, second)
+
+	// Resource group names are case-insensitive: re-PUT must not duplicate the record.
+	putLB(t, client, base, "RG2", "web")
+
+	count := 0
+	for _, id := range listSubscriptionResources(t, client, base) {
+		if strings.EqualFold(id, second) {
+			count++
+		}
+	}
+
+	assert.Equal(t, 1, count, "re-PUT with different casing should not duplicate the discovery record")
+
+	status, body := lbRGDo(t, client, http.MethodDelete, base+lbARMID("RG2", "web")+"?api-version=2023-09-01", "")
+	require.Contains(t, []int{http.StatusOK, http.StatusNoContent, http.StatusAccepted}, status, body)
+
+	assert.Empty(t, listGroupResources(t, client, base, "rg2"))
+
+	groupIDs := listGroupResources(t, client, base, "rg1")
+	assert.True(t, lbRGHas(groupIDs, first),
+		"after deleting rg2's web, resourceGroups/rg1/resources = %v, want %s", groupIDs, first)
+
+	subIDs = listSubscriptionResources(t, client, base)
+	assert.True(t, lbRGHas(subIDs, first), "subscription resources = %v, want %s", subIDs, first)
+	assert.False(t, lbRGHas(subIDs, second), "subscription resources = %v, %s should be gone", subIDs, second)
+
+	status, body = lbRGDo(t, client, http.MethodGet, base+first+"?api-version=2023-09-01", "")
+	assert.Equal(t, http.StatusOK, status, body)
+}
+
+func TestResourceGroupDeleteKeepsSameNameLoadBalancerInOtherGroup(t *testing.T) {
+	client, base := lbRGClient(t)
+	createLBRG(t, client, base, "rg1")
+	createLBRG(t, client, base, "rg2")
+	putLB(t, client, base, "rg1", "web")
+	putLB(t, client, base, "rg2", "web")
+
+	status, body := lbRGDo(t, client, http.MethodDelete,
+		base+"/subscriptions/"+lbRGSub+"/resourceGroups/RG2?api-version=2021-04-01", "")
+	require.Contains(t, []int{http.StatusOK, http.StatusNoContent, http.StatusAccepted}, status, body)
+
+	first, second := lbARMID("rg1", "web"), lbARMID("rg2", "web")
+
+	groupIDs := listGroupResources(t, client, base, "rg1")
+	assert.True(t, lbRGHas(groupIDs, first),
+		"after deleting rg2, resourceGroups/rg1/resources = %v, want %s", groupIDs, first)
+
+	subIDs := listSubscriptionResources(t, client, base)
+	assert.True(t, lbRGHas(subIDs, first), "subscription resources = %v, want %s", subIDs, first)
+	assert.False(t, lbRGHas(subIDs, second), "subscription resources = %v, %s should be gone", subIDs, second)
+}

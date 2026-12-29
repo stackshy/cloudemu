@@ -139,7 +139,7 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	if lb, found := h.findGenericLB(r.Context(), rp.ResourceName); found {
+	if lb, found := h.findGenericLB(r.Context(), rp.ResourceGroup, rp.ResourceName); found {
 		_ = h.lb.DeleteLoadBalancer(r.Context(), lb.ARN)
 	}
 
@@ -589,7 +589,7 @@ func outboundRulesJSON(lbID string, in []lbdriver.AzureLBOutboundRule) []outboun
 // syncGenericLB ensures a minimal cross-cloud LB record exists for name so
 // resource discovery can still enumerate the load balancer.
 func (h *Handler) syncGenericLB(ctx context.Context, resourceGroup, name string, body *loadBalancerJSON) {
-	if _, ok := h.findGenericLB(ctx, name); ok {
+	if _, ok := h.findGenericLB(ctx, resourceGroup, name); ok {
 		return
 	}
 
@@ -602,15 +602,20 @@ func (h *Handler) syncGenericLB(ctx context.Context, resourceGroup, name string,
 	})
 }
 
-// findGenericLB resolves the cross-cloud LB record by its user-assigned name.
-func (h *Handler) findGenericLB(ctx context.Context, name string) (*lbdriver.LBInfo, bool) {
+// findGenericLB resolves the cross-cloud LB record by its resource group and
+// user-assigned name. The resource group is read from the record's ARM id.
+func (h *Handler) findGenericLB(ctx context.Context, resourceGroup, name string) (*lbdriver.LBInfo, bool) {
 	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
 	if err != nil {
 		return nil, false
 	}
 
 	for i := range lbs {
-		if strings.EqualFold(lbs[i].Name, name) {
+		if !strings.EqualFold(lbs[i].Name, name) {
+			continue
+		}
+
+		if rp, ok := azurearm.ParsePath(lbs[i].ARN); ok && strings.EqualFold(rp.ResourceGroup, resourceGroup) {
 			return &lbs[i], true
 		}
 	}
