@@ -4420,6 +4420,63 @@
         ]
       },
       {
+        "name": "CacheModifier",
+        "doc": "CacheModifier is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "ModifyCache"
+          }
+        ]
+      },
+      {
+        "name": "CacheRebooter",
+        "doc": "CacheRebooter is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "RebootCache"
+          }
+        ]
+      },
+      {
+        "name": "ElastiCacheParameterGroups",
+        "doc": "ElastiCacheParameterGroups is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateCacheParameterGroup"
+          },
+          {
+            "name": "DeleteCacheParameterGroup"
+          },
+          {
+            "name": "DescribeCacheParameterGroups"
+          },
+          {
+            "name": "DescribeCacheParameters"
+          },
+          {
+            "name": "ModifyCacheParameterGroup"
+          },
+          {
+            "name": "ResetCacheParameterGroup"
+          }
+        ]
+      },
+      {
+        "name": "ElastiCacheTagger",
+        "doc": "ElastiCacheTagger is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "AddTags"
+          },
+          {
+            "name": "ListTags"
+          },
+          {
+            "name": "RemoveTags"
+          }
+        ]
+      },
+      {
         "name": "EventLog",
         "doc": "EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.",
         "operations": [
@@ -4519,11 +4576,38 @@
         ]
       },
       {
+        "name": "ReplicationGroupDescriptionModifier",
+        "doc": "ReplicationGroupDescriptionModifier is an OPTIONAL capability, discovered by",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupDescription"
+          }
+        ]
+      },
+      {
+        "name": "ReplicationGroupParameterGroupModifier",
+        "doc": "ReplicationGroupParameterGroupModifier is an OPTIONAL capability, discovered",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupParameterGroup"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroupSettingsChecker",
         "doc": "ReplicationGroupSettingsChecker checks a settings change of a replication",
         "operations": [
           {
             "name": "CheckReplicationGroupSettings"
+          }
+        ]
+      },
+      {
+        "name": "ReplicationGroupSettingsModifier",
+        "doc": "ReplicationGroupSettingsModifier is an OPTIONAL capability, discovered by",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupSettings"
           }
         ]
       },
@@ -7959,12 +8043,85 @@
         ]
       },
       {
+        "name": "ImageScanFindingsReader",
+        "doc": "ImageScanFindingsReader is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ImageScanFindings"
+          }
+        ]
+      },
+      {
         "name": "ImageSelector",
         "doc": "ImageSelector is an OPTIONAL capability, discovered by type assertion: AWS",
         "operations": [
           {
             "name": "SelectImages",
             "doc": "SelectImages returns the images ids name, or every image with the tag"
+          }
+        ]
+      },
+      {
+        "name": "LayerAPI",
+        "doc": "LayerAPI is an OPTIONAL capability, discovered by type assertion: what the",
+        "operations": [
+          {
+            "name": "CancelLayerUpload"
+          },
+          {
+            "name": "CheckLayers",
+            "doc": "CheckLayers reports each digest in the order asked for."
+          },
+          {
+            "name": "CompleteLayerUpload"
+          },
+          {
+            "name": "FinishLayerUpload",
+            "doc": "FinishLayerUpload stores the upload as a layer and returns its digest."
+          },
+          {
+            "name": "LayerUploadStatus"
+          },
+          {
+            "name": "StartLayerUpload"
+          },
+          {
+            "name": "UploadLayerPart",
+            "doc": "UploadLayerPart appends data at start and returns the size so far."
+          }
+        ]
+      },
+      {
+        "name": "LayerBlobs",
+        "doc": "LayerBlobs is an OPTIONAL capability, discovered by type assertion: the blobs",
+        "operations": [
+          {
+            "name": "GetBlob"
+          },
+          {
+            "name": "GetSignedBlob",
+            "doc": "GetSignedBlob returns the blob a signed link names, if its signature holds."
+          },
+          {
+            "name": "MountBlob"
+          },
+          {
+            "name": "PresignBlobDownload"
+          },
+          {
+            "name": "PutBlob"
+          },
+          {
+            "name": "StatBlob"
+          }
+        ]
+      },
+      {
+        "name": "LayerDownloadPresigner",
+        "doc": "LayerDownloadPresigner is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "PresignLayerDownload"
           }
         ]
       },
@@ -7983,6 +8140,70 @@
         ]
       },
       {
+        "name": "LayerUploads",
+        "doc": "LayerUploads is an OPTIONAL capability, discovered by type assertion: AWS ECR",
+        "operations": [
+          {
+            "name": "CancelLayerUpload"
+          },
+          {
+            "name": "CompleteLayerUpload"
+          },
+          {
+            "name": "LayerUploadStatus"
+          },
+          {
+            "name": "StartLayerUpload"
+          },
+          {
+            "name": "UploadLayerPart",
+            "doc": "UploadLayerPart appends data at start and returns the size so far."
+          }
+        ]
+      },
+      {
+        "name": "LifecyclePolicyPreviewer",
+        "doc": "LifecyclePolicyPreviewer is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "GetLifecyclePolicyPreview"
+          },
+          {
+            "name": "StartLifecyclePolicyPreview"
+          }
+        ]
+      },
+      {
+        "name": "PullThroughCacheRules",
+        "doc": "PullThroughCacheRules is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreatePullThroughCacheRule"
+          },
+          {
+            "name": "DeletePullThroughCacheRule"
+          },
+          {
+            "name": "DescribePullThroughCacheRules"
+          },
+          {
+            "name": "UpdatePullThroughCacheRule"
+          }
+        ]
+      },
+      {
+        "name": "RegistryAccountSettings",
+        "doc": "RegistryAccountSettings is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "GetAccountSetting"
+          },
+          {
+            "name": "PutAccountSetting"
+          }
+        ]
+      },
+      {
         "name": "RegistryCredentials",
         "doc": "RegistryCredentials issues and checks the credentials of an ECR registry. It",
         "operations": [
@@ -7993,6 +8214,236 @@
           {
             "name": "GetAuthorizationToken",
             "doc": "GetAuthorizationToken returns a token that acts as holder for 12 hours."
+          }
+        ]
+      },
+      {
+        "name": "RegistryDataPlane",
+        "doc": "RegistryDataPlane is an OPTIONAL capability, discovered by type assertion: what",
+        "operations": [
+          {
+            "name": "CancelLayerUpload"
+          },
+          {
+            "name": "CompleteLayerUpload"
+          },
+          {
+            "name": "CreateRepository",
+            "doc": "Repository management"
+          },
+          {
+            "name": "DeleteImage"
+          },
+          {
+            "name": "DeleteLifecyclePolicy",
+            "doc": "DeleteLifecyclePolicy removes the repository's lifecycle policy and returns"
+          },
+          {
+            "name": "DeleteRepository"
+          },
+          {
+            "name": "EvaluateLifecyclePolicy"
+          },
+          {
+            "name": "GetAccountSetting"
+          },
+          {
+            "name": "GetBlob"
+          },
+          {
+            "name": "GetImage"
+          },
+          {
+            "name": "GetImageScanResults"
+          },
+          {
+            "name": "GetLifecyclePolicy"
+          },
+          {
+            "name": "GetRepository"
+          },
+          {
+            "name": "GetSignedBlob",
+            "doc": "GetSignedBlob returns the blob a signed link names, if its signature holds."
+          },
+          {
+            "name": "LayerUploadStatus"
+          },
+          {
+            "name": "ListImages"
+          },
+          {
+            "name": "ListRepositories"
+          },
+          {
+            "name": "LookupImage",
+            "doc": "LookupImage returns an image without counting a pull."
+          },
+          {
+            "name": "MountBlob"
+          },
+          {
+            "name": "PresignBlobDownload"
+          },
+          {
+            "name": "PutAccountSetting"
+          },
+          {
+            "name": "PutBlob"
+          },
+          {
+            "name": "PutImage",
+            "doc": "Image management"
+          },
+          {
+            "name": "PutLifecyclePolicy",
+            "doc": "Lifecycle policies"
+          },
+          {
+            "name": "StartImageScan",
+            "doc": "Image scanning"
+          },
+          {
+            "name": "StartLayerUpload"
+          },
+          {
+            "name": "StatBlob"
+          },
+          {
+            "name": "TagImage"
+          },
+          {
+            "name": "UploadLayerPart",
+            "doc": "UploadLayerPart appends data at start and returns the size so far."
+          }
+        ]
+      },
+      {
+        "name": "RegistryPolicies",
+        "doc": "RegistryPolicies is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DeleteRegistryPolicy"
+          },
+          {
+            "name": "GetRegistryPolicy"
+          },
+          {
+            "name": "PutRegistryPolicy"
+          }
+        ]
+      },
+      {
+        "name": "RegistryReplication",
+        "doc": "RegistryReplication is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DescribeRegistry"
+          },
+          {
+            "name": "PutReplicationConfiguration"
+          }
+        ]
+      },
+      {
+        "name": "RegistryScanning",
+        "doc": "RegistryScanning is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "GetRegistryScanningConfiguration"
+          },
+          {
+            "name": "PutRegistryScanningConfiguration"
+          }
+        ]
+      },
+      {
+        "name": "RegistryStatus",
+        "doc": "RegistryStatus is an OPTIONAL capability, discovered by type assertion: what",
+        "operations": [
+          {
+            "name": "BatchGetRepositoryScanningConfiguration"
+          },
+          {
+            "name": "DescribeImageReplicationStatus"
+          },
+          {
+            "name": "ValidatePullThroughCacheRule"
+          }
+        ]
+      },
+      {
+        "name": "RepositoryCreationTemplates",
+        "doc": "RepositoryCreationTemplates is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateRepositoryCreationTemplate"
+          },
+          {
+            "name": "DeleteRepositoryCreationTemplate"
+          },
+          {
+            "name": "DescribeRepositoryCreationTemplates"
+          },
+          {
+            "name": "UpdateRepositoryCreationTemplate"
+          }
+        ]
+      },
+      {
+        "name": "RepositoryPolicies",
+        "doc": "RepositoryPolicies is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DeleteRepositoryPolicy"
+          },
+          {
+            "name": "GetRepositoryPolicy"
+          },
+          {
+            "name": "SetRepositoryPolicy"
+          }
+        ]
+      },
+      {
+        "name": "RepositoryTagger",
+        "doc": "RepositoryTagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListRepositoryTags"
+          },
+          {
+            "name": "TagRepository"
+          },
+          {
+            "name": "UntagRepository"
+          }
+        ]
+      },
+      {
+        "name": "ScanOnPushSetter",
+        "doc": "ScanOnPushSetter is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "PutImageScanningConfiguration"
+          }
+        ]
+      },
+      {
+        "name": "TagMutabilitySetter",
+        "doc": "TagMutabilitySetter is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "PutImageTagMutability"
+          }
+        ]
+      },
+      {
+        "name": "TemplateRepositoryCreator",
+        "doc": "TemplateRepositoryCreator is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateRepositoryFromTemplate"
           }
         ]
       }
@@ -9991,6 +10442,18 @@
         ]
       },
       {
+        "name": "ChangeTracker",
+        "doc": "ChangeTracker is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "GetChange"
+          },
+          {
+            "name": "NewChange"
+          }
+        ]
+      },
+      {
         "name": "GCPExtras",
         "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
         "operations": [
@@ -10107,11 +10570,44 @@
         ]
       },
       {
+        "name": "Route53Tagger",
+        "doc": "Route53Tagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ChangeResourceTags"
+          },
+          {
+            "name": "ListResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "VPCAssociator",
+        "doc": "VPCAssociator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "AssociateVPC"
+          },
+          {
+            "name": "DisassociateVPC"
+          }
+        ]
+      },
+      {
         "name": "VPCZoneLister",
         "doc": "VPCZoneLister is an OPTIONAL capability, discovered by type assertion:",
         "operations": [
           {
             "name": "ListZonesByVPC"
+          }
+        ]
+      },
+      {
+        "name": "ZoneCommentUpdater",
+        "doc": "ZoneCommentUpdater is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "UpdateZoneComment"
           }
         ]
       }
@@ -10599,6 +11095,23 @@
         "name": "UpdateNodegroupVersion"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "ResourceTagger",
+        "doc": "ResourceTagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListResourceTags"
+          },
+          {
+            "name": "TagResource"
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "EKS"
     }
@@ -10824,6 +11337,123 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "Archives",
+        "doc": "Archives is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CancelReplay"
+          },
+          {
+            "name": "CreateArchive"
+          },
+          {
+            "name": "DeleteArchive"
+          },
+          {
+            "name": "DescribeArchive"
+          },
+          {
+            "name": "DescribeReplay"
+          },
+          {
+            "name": "ListArchives"
+          },
+          {
+            "name": "ListReplays"
+          },
+          {
+            "name": "StartReplay"
+          },
+          {
+            "name": "UpdateArchive"
+          }
+        ]
+      },
+      {
+        "name": "BusPermissions",
+        "doc": "BusPermissions is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "PutPermission"
+          },
+          {
+            "name": "RemovePermission"
+          }
+        ]
+      },
+      {
+        "name": "Connections",
+        "doc": "Connections is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CreateAPIDestination"
+          },
+          {
+            "name": "CreateConnection"
+          },
+          {
+            "name": "DeauthorizeConnection"
+          },
+          {
+            "name": "DeleteAPIDestination"
+          },
+          {
+            "name": "DeleteConnection"
+          },
+          {
+            "name": "DescribeAPIDestination"
+          },
+          {
+            "name": "DescribeConnection"
+          },
+          {
+            "name": "ListAPIDestinations"
+          },
+          {
+            "name": "ListConnections"
+          },
+          {
+            "name": "UpdateAPIDestination"
+          },
+          {
+            "name": "UpdateConnection"
+          }
+        ]
+      },
+      {
+        "name": "EndpointEventPublisher",
+        "doc": "EndpointEventPublisher is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "PutEndpointEventEntries"
+          }
+        ]
+      },
+      {
+        "name": "EventBridgeTagger",
+        "doc": "EventBridgeTagger is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "ListResourceTags"
+          },
+          {
+            "name": "TagResource"
+          },
+          {
+            "name": "UntagResource"
+          }
+        ]
+      },
+      {
+        "name": "EventEntryPublisher",
+        "doc": "EventEntryPublisher is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "PutEventEntries"
+          }
+        ]
+      },
       {
         "name": "EventGrid",
         "doc": "EventGrid is what Azure Event Grid adds to the portable driver: the resources",
@@ -11359,6 +11989,73 @@
           {
             "name": "PutEventarcTrigger",
             "doc": "PutEventarcTrigger stores a trigger, replacing any previous one, and"
+          }
+        ]
+      },
+      {
+        "name": "GlobalEndpoints",
+        "doc": "GlobalEndpoints is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CreateEndpoint"
+          },
+          {
+            "name": "DeleteEndpoint"
+          },
+          {
+            "name": "DescribeEndpoint"
+          },
+          {
+            "name": "ListEndpoints"
+          },
+          {
+            "name": "UpdateEndpoint"
+          }
+        ]
+      },
+      {
+        "name": "PartnerEventSources",
+        "doc": "PartnerEventSources is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "ActivateEventSource"
+          },
+          {
+            "name": "CreatePartnerEventSource"
+          },
+          {
+            "name": "DeactivateEventSource"
+          },
+          {
+            "name": "DeletePartnerEventSource"
+          },
+          {
+            "name": "DescribeEventSource"
+          },
+          {
+            "name": "DescribePartnerEventSource"
+          },
+          {
+            "name": "ListEventSources"
+          },
+          {
+            "name": "ListPartnerEventSourceAccounts"
+          },
+          {
+            "name": "ListPartnerEventSources"
+          },
+          {
+            "name": "PutPartnerEventEntries"
+          }
+        ]
+      },
+      {
+        "name": "TargetRuleFinder",
+        "doc": "TargetRuleFinder is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "ListRuleNamesByTarget",
+            "doc": "ListRuleNamesByTarget returns the names, sorted, of the rules on a bus (\"\" is"
           }
         ]
       }
@@ -13527,6 +14224,15 @@
         ]
       },
       {
+        "name": "AccessKeyUpdater",
+        "doc": "AccessKeyUpdater is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "UpdateAccessKey"
+          }
+        ]
+      },
+      {
         "name": "AccessTokens",
         "doc": "AccessTokens is an optional, GCP-only capability: the OAuth 2.0 access",
         "operations": [
@@ -13545,6 +14251,39 @@
           {
             "name": "RevokeAccountTokens",
             "doc": "RevokeAccountTokens ends every token of the service account email."
+          }
+        ]
+      },
+      {
+        "name": "AccountPasswordPolicies",
+        "doc": "AccountPasswordPolicies is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DeleteAccountPasswordPolicy"
+          },
+          {
+            "name": "GetAccountPasswordPolicy"
+          },
+          {
+            "name": "UpdateAccountPasswordPolicy"
+          }
+        ]
+      },
+      {
+        "name": "AccountSummarizer",
+        "doc": "AccountSummarizer is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "AccountSummary"
+          }
+        ]
+      },
+      {
+        "name": "AssumeRoleTrust",
+        "doc": "AssumeRoleTrust is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "EvaluateAssumeRoleTrust"
           }
         ]
       },
@@ -13741,6 +14480,66 @@
         ]
       },
       {
+        "name": "GroupMemberLister",
+        "doc": "GroupMemberLister is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ListGroupMembers"
+          }
+        ]
+      },
+      {
+        "name": "GroupPolicies",
+        "doc": "GroupPolicies is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "AttachGroupPolicy"
+          },
+          {
+            "name": "DeleteGroupPolicy"
+          },
+          {
+            "name": "DetachGroupPolicy"
+          },
+          {
+            "name": "GetGroupPolicy"
+          },
+          {
+            "name": "ListAttachedGroupPolicies"
+          },
+          {
+            "name": "ListGroupPolicies"
+          },
+          {
+            "name": "PutGroupPolicy"
+          }
+        ]
+      },
+      {
+        "name": "MFADevices",
+        "doc": "MFADevices is an OPTIONAL capability, discovered by type assertion: the MFA",
+        "operations": [
+          {
+            "name": "CreateVirtualMFADevice"
+          },
+          {
+            "name": "DeactivateMFADevice"
+          },
+          {
+            "name": "DeleteVirtualMFADevice"
+          },
+          {
+            "name": "EnableMFADevice"
+          },
+          {
+            "name": "ListMFADevices"
+          },
+          {
+            "name": "ListVirtualMFADevices"
+          }
+        ]
+      },
+      {
         "name": "OCIAPIKeys",
         "doc": "OCIAPIKeys is an optional capability: the API signing keys of OCI users.",
         "operations": [
@@ -13785,6 +14584,39 @@
         ]
       },
       {
+        "name": "PermissionsBoundaries",
+        "doc": "PermissionsBoundaries is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DeleteRolePermissionsBoundary"
+          },
+          {
+            "name": "DeleteUserPermissionsBoundary"
+          },
+          {
+            "name": "PutRolePermissionsBoundary"
+          },
+          {
+            "name": "PutUserPermissionsBoundary"
+          },
+          {
+            "name": "RolePermissionsBoundary"
+          },
+          {
+            "name": "UserPermissionsBoundary"
+          }
+        ]
+      },
+      {
+        "name": "PolicyAttachmentCounter",
+        "doc": "PolicyAttachmentCounter is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "PolicyAttachmentCount"
+          }
+        ]
+      },
+      {
         "name": "PolicyChecks",
         "doc": "PolicyChecks is the optional AWS capability that checks policy documents and",
         "operations": [
@@ -13799,6 +14631,15 @@
         ]
       },
       {
+        "name": "PolicyEntityLister",
+        "doc": "PolicyEntityLister is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "ListEntitiesForPolicy"
+          }
+        ]
+      },
+      {
         "name": "PolicyInspector",
         "doc": "PolicyInspector is an optional capability: an IAM implementation that can",
         "operations": [
@@ -13808,11 +14649,77 @@
         ]
       },
       {
+        "name": "PolicySimulator",
+        "doc": "PolicySimulator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "SimulateCustomPolicy"
+          },
+          {
+            "name": "SimulatePrincipalPolicy"
+          }
+        ]
+      },
+      {
         "name": "RoleBoundaryEvaluator",
         "doc": "RoleBoundaryEvaluator is an optional capability: an IAM implementation",
         "operations": [
           {
             "name": "EvaluateRoleBoundary"
+          }
+        ]
+      },
+      {
+        "name": "RolePolicies",
+        "doc": "RolePolicies is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DeleteRolePolicy"
+          },
+          {
+            "name": "GetRolePolicy"
+          },
+          {
+            "name": "ListRolePolicies"
+          },
+          {
+            "name": "PutRolePolicy"
+          }
+        ]
+      },
+      {
+        "name": "RoleTagger",
+        "doc": "RoleTagger is an OPTIONAL capability, discovered by type assertion: the tags",
+        "operations": [
+          {
+            "name": "ListRoleTags"
+          },
+          {
+            "name": "TagRole"
+          },
+          {
+            "name": "UntagRole"
+          }
+        ]
+      },
+      {
+        "name": "RoleUpdater",
+        "doc": "RoleUpdater is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "UpdateAssumeRolePolicy"
+          },
+          {
+            "name": "UpdateRole"
+          }
+        ]
+      },
+      {
+        "name": "ServiceLinkedRoleCreator",
+        "doc": "ServiceLinkedRoleCreator is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateServiceLinkedRole"
           }
         ]
       },
@@ -13879,6 +14786,39 @@
         "operations": [
           {
             "name": "EvaluateTrust"
+          }
+        ]
+      },
+      {
+        "name": "UserPolicies",
+        "doc": "UserPolicies is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DeleteUserPolicy"
+          },
+          {
+            "name": "GetUserPolicy"
+          },
+          {
+            "name": "ListUserPolicies"
+          },
+          {
+            "name": "PutUserPolicy"
+          }
+        ]
+      },
+      {
+        "name": "UserTagger",
+        "doc": "UserTagger is an OPTIONAL capability, discovered by type assertion: the tags",
+        "operations": [
+          {
+            "name": "ListUserTags"
+          },
+          {
+            "name": "TagUser"
+          },
+          {
+            "name": "UntagUser"
           }
         ]
       }
@@ -15626,6 +16566,18 @@
         ]
       },
       {
+        "name": "ELBTagger",
+        "doc": "ELBTagger is an OPTIONAL capability, discovered by type assertion: it changes",
+        "operations": [
+          {
+            "name": "AddResourceTags"
+          },
+          {
+            "name": "RemoveResourceTags"
+          }
+        ]
+      },
+      {
         "name": "GCPBackendBucketStore",
         "doc": "GCPBackendBucketStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -17294,6 +18246,30 @@
         ]
       },
       {
+        "name": "DeadLetterSourceLister",
+        "doc": "DeadLetterSourceLister is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ListDeadLetterSourceQueues"
+          }
+        ]
+      },
+      {
+        "name": "MessageMover",
+        "doc": "MessageMover is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "CancelMessageMoveTask"
+          },
+          {
+            "name": "ListMessageMoveTasks"
+          },
+          {
+            "name": "StartMessageMoveTask"
+          }
+        ]
+      },
+      {
         "name": "PubSubCursors",
         "doc": "PubSubCursors reads and moves the cursors of subscriptions directly.",
         "operations": [
@@ -17550,6 +18526,42 @@
         "operations": [
           {
             "name": "GetQueueURL"
+          }
+        ]
+      },
+      {
+        "name": "SQSAttributeSetter",
+        "doc": "SQSAttributeSetter is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "SetQueueAttributesRaw"
+          }
+        ]
+      },
+      {
+        "name": "SQSPermissions",
+        "doc": "SQSPermissions is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "AddPermission"
+          },
+          {
+            "name": "RemovePermission"
+          }
+        ]
+      },
+      {
+        "name": "SQSTagger",
+        "doc": "SQSTagger is an OPTIONAL capability, discovered by type assertion: the tags",
+        "operations": [
+          {
+            "name": "ListQueueTags"
+          },
+          {
+            "name": "TagQueue"
+          },
+          {
+            "name": "UntagQueue"
           }
         ]
       }
@@ -19922,6 +20934,45 @@
             "doc": "FindOCITopics returns the topics filter selects, in its order. A key or"
           }
         ]
+      },
+      {
+        "name": "SNSTagger",
+        "doc": "SNSTagger is an OPTIONAL capability, discovered by type assertion: it changes",
+        "operations": [
+          {
+            "name": "TagTopic"
+          },
+          {
+            "name": "UntagTopic"
+          }
+        ]
+      },
+      {
+        "name": "SNSTopics",
+        "doc": "SNSTopics is an OPTIONAL capability, discovered by type assertion: what only",
+        "operations": [
+          {
+            "name": "AddTopicPermission"
+          },
+          {
+            "name": "ConfirmSubscription"
+          },
+          {
+            "name": "GetDataProtectionPolicy"
+          },
+          {
+            "name": "GetSubscription"
+          },
+          {
+            "name": "PutDataProtectionPolicy"
+          },
+          {
+            "name": "RemoveTopicPermission"
+          },
+          {
+            "name": "SetSubscriptionAttribute"
+          }
+        ]
       }
     ],
     "providers": {
@@ -21717,6 +22768,111 @@
           },
           {
             "name": "PromoteReadReplica"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftCredentials",
+        "doc": "RedshiftCredentials is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "GetClusterCredentials"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftEventSubscriptions",
+        "doc": "RedshiftEventSubscriptions is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateEventSubscription"
+          },
+          {
+            "name": "DeleteEventSubscription"
+          },
+          {
+            "name": "DescribeEventSubscriptions"
+          },
+          {
+            "name": "ModifyEventSubscription"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftGroups",
+        "doc": "RedshiftGroups is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CreateClusterParameterGroup"
+          },
+          {
+            "name": "CreateClusterSubnetGroup"
+          },
+          {
+            "name": "DeleteClusterParameterGroup"
+          },
+          {
+            "name": "DeleteClusterSubnetGroup"
+          },
+          {
+            "name": "DescribeClusterParameterGroups"
+          },
+          {
+            "name": "DescribeClusterParameters"
+          },
+          {
+            "name": "DescribeClusterSubnetGroups"
+          },
+          {
+            "name": "ModifyClusterParameterGroup"
+          },
+          {
+            "name": "ResetClusterParameterGroup"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftIAMRoles",
+        "doc": "RedshiftIAMRoles is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ModifyClusterIamRoles"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftPauser",
+        "doc": "RedshiftPauser is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "PauseCluster"
+          },
+          {
+            "name": "ResumeCluster"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftSnapshotModifier",
+        "doc": "RedshiftSnapshotModifier is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ModifyClusterSnapshot"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftTagger",
+        "doc": "RedshiftTagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CreateTags"
+          },
+          {
+            "name": "DeleteTags"
+          },
+          {
+            "name": "DescribeTags"
           }
         ]
       },
@@ -24716,6 +25872,102 @@
             "doc": "ValidateResourcePolicy returns what is wrong with policy, nothing when it"
           }
         ]
+      },
+      {
+        "name": "SecretPageLister",
+        "doc": "SecretPageLister is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ListSecretsPage"
+          }
+        ]
+      },
+      {
+        "name": "SecretPolicies",
+        "doc": "SecretPolicies is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DeleteResourcePolicy"
+          },
+          {
+            "name": "GetResourcePolicy"
+          },
+          {
+            "name": "PutResourcePolicy"
+          }
+        ]
+      },
+      {
+        "name": "SecretReplicator",
+        "doc": "SecretReplicator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "RemoveRegionsFromReplication"
+          },
+          {
+            "name": "ReplicateSecretToRegions"
+          },
+          {
+            "name": "StopReplicationToReplica"
+          }
+        ]
+      },
+      {
+        "name": "SecretUpdater",
+        "doc": "SecretUpdater is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "TagSecret"
+          },
+          {
+            "name": "UntagSecret"
+          },
+          {
+            "name": "UpdateSecret"
+          }
+        ]
+      },
+      {
+        "name": "SecretVersions",
+        "doc": "SecretVersions is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "CancelRotateSecret"
+          },
+          {
+            "name": "DeleteSecretWithOptions"
+          },
+          {
+            "name": "GetSecretValueStage"
+          },
+          {
+            "name": "MarkVersionBinary"
+          },
+          {
+            "name": "PutSecretValueStaged"
+          },
+          {
+            "name": "RestoreSecret"
+          },
+          {
+            "name": "RotateSecret"
+          },
+          {
+            "name": "SecretDeletionDate"
+          },
+          {
+            "name": "SecretMetadata"
+          },
+          {
+            "name": "SecretRotationDetails"
+          },
+          {
+            "name": "SecretVersionStages"
+          },
+          {
+            "name": "UpdateSecretVersionStage"
+          }
+        ]
       }
     ],
     "providers": {
@@ -25083,6 +26335,186 @@
         ]
       },
       {
+        "name": "LambdaAccountSettings",
+        "doc": "LambdaAccountSettings is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "GetAccountSettings"
+          }
+        ]
+      },
+      {
+        "name": "LambdaCodeSigning",
+        "doc": "LambdaCodeSigning is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CreateCodeSigningConfig"
+          },
+          {
+            "name": "DeleteCodeSigningConfig"
+          },
+          {
+            "name": "DeleteFunctionCodeSigningConfig"
+          },
+          {
+            "name": "GetCodeSigningConfig"
+          },
+          {
+            "name": "GetFunctionCodeSigningConfig"
+          },
+          {
+            "name": "ListCodeSigningConfigs"
+          },
+          {
+            "name": "ListFunctionsByCodeSigningConfig"
+          },
+          {
+            "name": "PutFunctionCodeSigningConfig"
+          },
+          {
+            "name": "UpdateCodeSigningConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaCodeSigningTagger",
+        "doc": "LambdaCodeSigningTagger is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ListCodeSigningConfigTags"
+          },
+          {
+            "name": "TagCodeSigningConfig"
+          },
+          {
+            "name": "UntagCodeSigningConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaConfigurations",
+        "doc": "LambdaConfigurations is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "GetFunctionAWSConfig"
+          },
+          {
+            "name": "SetFunctionAWSConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaEventInvokeConfigs",
+        "doc": "LambdaEventInvokeConfigs is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DeleteFunctionEventInvokeConfig"
+          },
+          {
+            "name": "GetFunctionEventInvokeConfig"
+          },
+          {
+            "name": "ListFunctionEventInvokeConfigs"
+          },
+          {
+            "name": "PutFunctionEventInvokeConfig"
+          },
+          {
+            "name": "UpdateFunctionEventInvokeConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaFunctionURLResolver",
+        "doc": "LambdaFunctionURLResolver is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "ResolveFunctionURL"
+          },
+          {
+            "name": "ResolveFunctionURLRequest"
+          }
+        ]
+      },
+      {
+        "name": "LambdaFunctionURLs",
+        "doc": "LambdaFunctionURLs is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CreateFunctionURLConfig"
+          },
+          {
+            "name": "DeleteFunctionURLConfig"
+          },
+          {
+            "name": "GetFunctionURLConfig"
+          },
+          {
+            "name": "ListFunctionURLConfigs"
+          },
+          {
+            "name": "UpdateFunctionURLConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaLayerPermissions",
+        "doc": "LambdaLayerPermissions is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "AddLayerVersionPermission"
+          },
+          {
+            "name": "GetLayerVersionPolicy"
+          },
+          {
+            "name": "RemoveLayerVersionPermission"
+          }
+        ]
+      },
+      {
+        "name": "LambdaPermissions",
+        "doc": "LambdaPermissions is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "AddPermission"
+          },
+          {
+            "name": "GetPolicy"
+          },
+          {
+            "name": "RemovePermission"
+          }
+        ]
+      },
+      {
+        "name": "LambdaPolicyStatements",
+        "doc": "LambdaPolicyStatements is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "PolicyStatements"
+          }
+        ]
+      },
+      {
+        "name": "LambdaProvisionedConcurrency",
+        "doc": "LambdaProvisionedConcurrency is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DeleteFunctionProvisionedConcurrencyConfig"
+          },
+          {
+            "name": "GetFunctionProvisionedConcurrencyConfig"
+          },
+          {
+            "name": "ListFunctionProvisionedConcurrencyConfigs"
+          },
+          {
+            "name": "PutFunctionProvisionedConcurrencyConfig"
+          }
+        ]
+      },
+      {
         "name": "LambdaRequests",
         "doc": "LambdaRequests is the optional AWS capability that checks Lambda requests",
         "operations": [
@@ -25109,6 +26541,48 @@
           {
             "name": "UpdateFunctionCode",
             "doc": "UpdateFunctionCode deploys a new package. Without architectures the"
+          }
+        ]
+      },
+      {
+        "name": "LambdaTagger",
+        "doc": "LambdaTagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListFunctionTags"
+          },
+          {
+            "name": "TagFunction"
+          },
+          {
+            "name": "UntagFunction"
+          }
+        ]
+      },
+      {
+        "name": "LambdaVersionConfigurations",
+        "doc": "LambdaVersionConfigurations is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "GetVersionAWSConfig"
+          }
+        ]
+      },
+      {
+        "name": "LambdaVersionDeleter",
+        "doc": "LambdaVersionDeleter is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "DeleteVersion"
+          }
+        ]
+      },
+      {
+        "name": "LambdaWritePublisher",
+        "doc": "LambdaWritePublisher is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "PublishVersionOnWrite"
           }
         ]
       },
@@ -26680,6 +28154,28 @@
         ]
       },
       {
+        "name": "BucketHeader",
+        "doc": "BucketHeader is an OPTIONAL capability, discovered by type assertion: AWS S3",
+        "operations": [
+          {
+            "name": "HeadBucket",
+            "doc": "HeadBucket returns the bucket; its Region is always set."
+          }
+        ]
+      },
+      {
+        "name": "BucketNotifications",
+        "doc": "BucketNotifications is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "GetBucketNotification"
+          },
+          {
+            "name": "PutBucketNotification"
+          }
+        ]
+      },
+      {
         "name": "BucketUsage",
         "doc": "BucketUsage is an optional capability: how many bytes a bucket stores, for",
         "operations": [
@@ -26799,6 +28295,15 @@
           {
             "name": "PutBucketMetricsConfiguration",
             "doc": "PutBucketMetricsConfiguration adds cfg, or replaces the one with its ID."
+          }
+        ]
+      },
+      {
+        "name": "MultipartTagger",
+        "doc": "MultipartTagger is an OPTIONAL capability, discovered by type assertion: AWS",
+        "operations": [
+          {
+            "name": "CreateMultipartUploadWithTagging"
           }
         ]
       },
@@ -27050,6 +28555,15 @@
         ]
       },
       {
+        "name": "PartCopier",
+        "doc": "PartCopier is an OPTIONAL capability, discovered by type assertion: AWS S3",
+        "operations": [
+          {
+            "name": "UploadPartCopy"
+          }
+        ]
+      },
+      {
         "name": "PostPolicyChecker",
         "doc": "PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:",
         "operations": [
@@ -27114,6 +28628,23 @@
           {
             "name": "TakeResumableUpload",
             "doc": "TakeResumableUpload closes the session and returns the object and its bytes."
+          }
+        ]
+      },
+      {
+        "name": "S3Requests",
+        "doc": "S3Requests is an OPTIONAL capability, discovered by type assertion: AWS S3",
+        "operations": [
+          {
+            "name": "CheckCopy",
+            "doc": "CheckCopy refuses a copy of an object onto itself that changes nothing."
+          },
+          {
+            "name": "CheckPartNumber"
+          },
+          {
+            "name": "CheckParts",
+            "doc": "CheckParts refuses to complete a multipart upload without parts. S3 says so"
           }
         ]
       },
@@ -29110,6 +30641,23 @@
       },
       {
         "name": "UpdateWebACL"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "ManagedRuleSets",
+        "doc": "ManagedRuleSets is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "GetManagedRuleSet"
+          },
+          {
+            "name": "PutManagedRuleSetVersions"
+          },
+          {
+            "name": "UpdateManagedRuleSetVersionExpiryDate"
+          }
+        ]
       }
     ],
     "providers": {
