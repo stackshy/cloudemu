@@ -582,24 +582,75 @@ func (m *Mock) GetComplianceSummaryByResourceType(
 ) (compliant, nonCompliant int32, err error) {
 	m.syncResources(ctx)
 
-	evals := map[string][]driver.Evaluation{}
-
-	for _, e := range m.allEvaluations() {
-		if len(resourceTypes) == 0 || containsString(resourceTypes, e.ComplianceResourceType) {
-			evals[evaluationKey(&e)] = append(evals[evaluationKey(&e)], e)
-		}
-	}
-
-	for _, of := range evals {
-		switch rollUpCompliance(of) {
-		case driver.ComplianceNonCompliant:
-			nonCompliant++
-		case driver.ComplianceCompliant:
-			compliant++
+	byType := m.complianceByType()
+	for t, s := range byType {
+		if matches(resourceTypes, t) {
+			compliant += s.Compliant
+			nonCompliant += s.NonCompliant
 		}
 	}
 
 	return compliant, nonCompliant, nil
+}
+
+// GetComplianceSummariesByResourceType returns one summary per given type, or
+// one total without a type when none is given. All of them describe the same
+// moment.
+//
+//cloudemu:name GetComplianceSummaryByResourceType
+func (m *Mock) GetComplianceSummariesByResourceType(
+	ctx context.Context, resourceTypes []string,
+) ([]driver.ComplianceSummary, error) {
+	m.syncResources(ctx)
+
+	byType := m.complianceByType()
+
+	if len(resourceTypes) == 0 {
+		var all driver.ComplianceSummary
+
+		for _, s := range byType {
+			all.Compliant += s.Compliant
+			all.NonCompliant += s.NonCompliant
+		}
+
+		return []driver.ComplianceSummary{all}, nil
+	}
+
+	out := make([]driver.ComplianceSummary, 0, len(resourceTypes))
+
+	for _, t := range resourceTypes {
+		s := byType[t]
+		s.ResourceType = t
+		out = append(out, s)
+	}
+
+	return out, nil
+}
+
+// complianceByType tallies the evaluated resources of every type.
+func (m *Mock) complianceByType() map[string]driver.ComplianceSummary {
+	evals := map[string][]driver.Evaluation{}
+
+	for _, e := range m.allEvaluations() {
+		evals[evaluationKey(&e)] = append(evals[evaluationKey(&e)], e)
+	}
+
+	out := map[string]driver.ComplianceSummary{}
+
+	for _, of := range evals {
+		s := out[of[0].ComplianceResourceType]
+
+		switch rollUpCompliance(of) {
+		case driver.ComplianceNonCompliant:
+			s.NonCompliant++
+		case driver.ComplianceCompliant:
+			s.Compliant++
+		}
+
+		out[of[0].ComplianceResourceType] = s
+	}
+
+	return out
 }
 
 // StartResourceEvaluation starts an on-demand evaluation, returning a synthesized

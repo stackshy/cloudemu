@@ -822,6 +822,21 @@ func (a *API) GetComplianceDetailsByResource(ctx context.Context, resourceType s
 		})
 }
 
+func (a *API) GetComplianceSummariesByResourceType(ctx context.Context, resourceTypes []string) ([]driver.ComplianceSummary, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetComplianceSummariesByResourceType(ctx, resourceTypes)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "configservice", Native: a.native, Operation: "GetComplianceSummaryByResourceType", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceTypes": resourceTypes} },
+		func(ctx context.Context) ([]driver.ComplianceSummary, error) {
+			return a.Mock.GetComplianceSummariesByResourceType(ctx, resourceTypes)
+		})
+}
+
 func (a *API) GetComplianceSummaryByConfigRule(ctx context.Context) (int32, int32, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

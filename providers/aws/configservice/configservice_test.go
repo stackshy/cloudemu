@@ -3,10 +3,12 @@ package configservice
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -949,5 +951,158 @@ func TestSelectResourceConfigWhereAnd(t *testing.T) {
 		if got := apiException(t, err); got != driver.ExInvalidExpression {
 			t.Errorf("WHERE %q: want InvalidExpressionException, got %q (%v)", where, got, err)
 		}
+	}
+}
+
+func TestComplianceSummariesByResourceType(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+
+	startRecorder(t, m, "")
+	a.set(securityGroup("sg-1", nil, "0.0.0.0/0"))
+	a.set(securityGroup("sg-2", nil))
+
+	if err := m.PutConfigRule(ctx, managed("ssh", "INCOMING_SSH_DISABLED", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	reads := 0
+
+	m.SetInventory(func(ctx context.Context) ([]driver.ConfigurationItem, error) {
+		reads++
+		return a.list(ctx)
+	})
+
+	got, err := m.GetComplianceSummariesByResourceType(ctx, []string{typeBucket, typeSecurityGroup})
+	want := []driver.ComplianceSummary{
+		{ResourceType: typeBucket}, {ResourceType: typeSecurityGroup, Compliant: 1, NonCompliant: 1},
+	}
+
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("summaries %+v, %v, want %+v", got, err, want)
+	}
+
+	if reads != 1 {
+		t.Errorf("the account was recorded %d times for one answer", reads)
+	}
+
+	got, err = m.GetComplianceSummariesByResourceType(ctx, nil)
+	if err != nil || !slices.Equal(got, []driver.ComplianceSummary{{Compliant: 1, NonCompliant: 1}}) {
+		t.Errorf("total %+v, %v", got, err)
+	}
+}
+
+func TestAggregateCountsGroupByKey(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	for _, id := range []string{"a", "b"} {
+		if err := m.PutResourceConfig(ctx, driver.ConfigurationItem{ResourceType: "My::T", ResourceID: id, Configuration: "{}"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	account, region := m.opts.AccountID, m.opts.Region
+
+	if _, err := m.PutConfigurationAggregator(ctx, driver.ConfigurationAggregator{
+		Name: "agg", AccountSources: []driver.AccountAggregationSource{{AccountIDs: []string{account}, AllAwsRegions: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.PutAggregationAuthorization(ctx, account, region, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for key, want := range map[string]driver.ResourceCount{
+		"":                         {ResourceType: "My::T", Count: 2},
+		driver.GroupByResourceType: {ResourceType: "My::T", Count: 2, GroupName: "My::T"},
+		driver.GroupByAccountID:    {Count: 2, GroupName: account},
+		driver.GroupByAwsRegion:    {Count: 2, GroupName: region},
+	} {
+		page := driver.Page{Filter: &driver.Filter{GroupByKey: key}}
+
+		total, got, _, err := m.GetAggregateDiscoveredResourceCounts(ctx, "agg", page)
+		if err != nil || total != 2 || !slices.Equal(got, []driver.ResourceCount{want}) {
+			t.Errorf("group by %q: %d %+v, %v", key, total, got, err)
+		}
+	}
+
+	page := driver.Page{Filter: &driver.Filter{GroupByKey: "BOGUS"}}
+	if _, _, _, err := m.GetAggregateDiscoveredResourceCounts(ctx, "agg", page); apiException(t, err) != driver.ExValidation {
+		t.Errorf("unknown key: %v", err)
+	}
+}
+
+func TestRemediationParametersAreJSON(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if err := m.PutConfigRule(ctx, managed("r", "INCOMING_SSH_DISABLED", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	put := func(value string) error {
+		_, err := m.PutRemediationConfigurations(ctx, []driver.RemediationConfiguration{
+			{ConfigRuleName: "r", TargetID: "Doc", TargetType: "SSM_DOCUMENT", Parameters: map[string]string{"p": value}},
+		})
+
+		return err
+	}
+
+	if got := apiException(t, put("plain text")); got != driver.ExInvalidParameterValue {
+		t.Errorf("not JSON: %s", got)
+	}
+
+	if err := put(`{"StaticValue":{"Values":["x"]}}`); err != nil {
+		t.Errorf("JSON: %v", err)
+	}
+}
+
+func TestStreamStatusWithoutTopic(t *testing.T) {
+	m, a, _ := newAccount(t)
+	ctx := context.Background()
+
+	startRecorder(t, m, "arn:aws:sns:us-east-1:123456789012:cfg")
+	a.set(securityGroup("sg-1", nil))
+	m.Tick(ctx, time.Time{})
+
+	st, err := m.DescribeDeliveryChannelStatus(ctx, nil)
+	if err != nil || st[0].LastStatus != driver.DeliverySuccess {
+		t.Fatalf("status with a topic: %+v, %v", st, err)
+	}
+
+	if err := m.PutDeliveryChannel(ctx, driver.DeliveryChannel{Name: "default", S3BucketName: "bkt"}); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = m.DescribeDeliveryChannelStatus(ctx, nil)
+	if err != nil || st[0].LastStatus != driver.DeliveryNotApplicable || !st[0].LastStatusChangeTime.IsZero() {
+		t.Fatalf("status without a topic: %+v, %v", st, err)
+	}
+}
+
+func TestHistoryOrder(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	for _, doc := range []string{`{"v":1}`, `{"v":2}`} {
+		if err := m.PutResourceConfig(ctx, driver.ConfigurationItem{ResourceType: "My::T", ResourceID: "a", Configuration: doc}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for order, first := range map[string]string{"": `{"v":2}`, driver.OrderReverse: `{"v":2}`, driver.OrderForward: `{"v":1}`} {
+		page := driver.Page{Filter: &driver.Filter{Window: driver.HistoryWindow{Order: order}}}
+
+		items, _, err := m.GetResourceConfigHistory(ctx, "My::T", "a", page)
+		if err != nil || len(items) != 2 || items[0].Configuration != first {
+			t.Errorf("order %q: %+v, %v", order, items, err)
+		}
+	}
+
+	page := driver.Page{Filter: &driver.Filter{Window: driver.HistoryWindow{Order: "forward"}}}
+	if _, _, err := m.GetResourceConfigHistory(ctx, "My::T", "a", page); apiException(t, err) != driver.ExValidation {
+		t.Errorf("unknown order: %v", err)
 	}
 }

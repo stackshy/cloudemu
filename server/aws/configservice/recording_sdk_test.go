@@ -435,3 +435,70 @@ func TestSDKRecorderDefaultsAndQueries(t *testing.T) {
 		t.Errorf("aggregate resources: %+v", ids)
 	}
 }
+
+// TestSDKAnswersComeFromTheProvider checks the answers the handler used to make
+// up itself.
+func TestSDKAnswersComeFromTheProvider(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+
+	topic := must(w.sns.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("cfg")}))(t).TopicArn
+	w.record(t, topic)
+	must(w.s3.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("more")}))(t)
+	must(w.config.PutConfigRule(ctx, managedRule("logging", "S3_BUCKET_LOGGING_ENABLED")))(t)
+
+	sums := must(w.config.GetComplianceSummaryByResourceType(ctx, &cfgsdk.GetComplianceSummaryByResourceTypeInput{
+		ResourceTypes: []string{"AWS::EC2::Volume", "AWS::S3::Bucket"},
+	}))(t).ComplianceSummariesByResourceType
+	if len(sums) != 2 || aws.ToString(sums[0].ResourceType) != "AWS::EC2::Volume" ||
+		sums[0].ComplianceSummary.NonCompliantResourceCount.CappedCount != 0 ||
+		sums[1].ComplianceSummary.NonCompliantResourceCount.CappedCount != 2 {
+		t.Errorf("summaries: %+v", sums)
+	}
+
+	total := must(w.config.GetComplianceSummaryByResourceType(ctx, &cfgsdk.GetComplianceSummaryByResourceTypeInput{}))(t)
+	if all := total.ComplianceSummariesByResourceType; len(all) != 1 || all[0].ResourceType != nil ||
+		all[0].ComplianceSummary.NonCompliantResourceCount.CappedCount != 2 {
+		t.Errorf("total summary: %+v", all)
+	}
+
+	counts := func(key cfgtypes.ResourceCountGroupKey) (*cfgsdk.GetAggregateDiscoveredResourceCountsOutput, error) {
+		return w.config.GetAggregateDiscoveredResourceCounts(ctx, &cfgsdk.GetAggregateDiscoveredResourceCountsInput{
+			ConfigurationAggregatorName: aws.String("agg"), GroupByKey: key,
+		})
+	}
+
+	must(w.config.PutConfigurationAggregator(ctx, &cfgsdk.PutConfigurationAggregatorInput{
+		ConfigurationAggregatorName: aws.String("agg"),
+		AccountAggregationSources: []cfgtypes.AccountAggregationSource{{
+			AccountIds: []string{"123456789012"}, AllAwsRegions: true,
+		}},
+	}))(t)
+	must(w.config.PutAggregationAuthorization(ctx, &cfgsdk.PutAggregationAuthorizationInput{
+		AuthorizedAccountId: aws.String("123456789012"), AuthorizedAwsRegion: aws.String("us-east-1"),
+	}))(t)
+
+	byRegion := must(counts(cfgtypes.ResourceCountGroupKeyAwsRegion))(t)
+	if g := byRegion.GroupedResourceCounts; len(g) != 1 || aws.ToString(g[0].GroupName) != "us-east-1" ||
+		g[0].ResourceCount != byRegion.TotalDiscoveredResources || g[0].ResourceCount == 0 {
+		t.Errorf("counts by region: %+v", g)
+	}
+
+	_, err := counts("BOGUS")
+	wantCode(t, err, "ValidationException")
+
+	_, err = w.config.GetResourceConfigHistory(ctx, &cfgsdk.GetResourceConfigHistoryInput{
+		ResourceType: cfgtypes.ResourceTypeBucket, ResourceId: aws.String("more"), ChronologicalOrder: "BOGUS",
+	})
+	wantCode(t, err, "ValidationException")
+
+	channel := must(w.config.DescribeDeliveryChannels(ctx, &cfgsdk.DescribeDeliveryChannelsInput{}))(t).DeliveryChannels[0]
+	channel.SnsTopicARN = nil
+	must(w.config.PutDeliveryChannel(ctx, &cfgsdk.PutDeliveryChannelInput{DeliveryChannel: &channel}))(t)
+
+	st := must(w.config.DescribeDeliveryChannelStatus(ctx, &cfgsdk.DescribeDeliveryChannelStatusInput{}))(t).DeliveryChannelsStatus[0]
+	if info := st.ConfigStreamDeliveryInfo; info == nil || info.LastStatus != cfgtypes.DeliveryStatusNotApplicable ||
+		info.LastStatusChangeTime != nil {
+		t.Errorf("stream status without a topic: %+v", info)
+	}
+}

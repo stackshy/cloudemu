@@ -1698,6 +1698,7 @@ services/configservice/driver.Config.GetAggregateDiscoveredResourceCounts(contex
 services/configservice/driver.Config.GetAggregateResourceConfig(context.Context, string, string, string) (*ConfigurationItem, error)
 services/configservice/driver.Config.GetComplianceDetailsByConfigRule(context.Context, string, Page) ([]Evaluation, string, error)
 services/configservice/driver.Config.GetComplianceDetailsByResource(context.Context, string, string, Page) ([]Evaluation, string, error)
+services/configservice/driver.Config.GetComplianceSummariesByResourceType(context.Context, []string) ([]ComplianceSummary, error)
 services/configservice/driver.Config.GetComplianceSummaryByConfigRule(context.Context) (int32, int32, error)
 services/configservice/driver.Config.GetComplianceSummaryByResourceType(context.Context, []string) (int32, int32, error)
 services/configservice/driver.Config.GetConformancePackComplianceDetails(context.Context, string, Page) ([]Evaluation, string, error)

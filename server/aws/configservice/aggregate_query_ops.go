@@ -10,9 +10,6 @@ import (
 // keyGroupBy is the response key naming how an aggregate is grouped.
 const keyGroupBy = "GroupByKey"
 
-// groupByAccount groups an aggregate by source account.
-const groupByAccount = "ACCOUNT_ID"
-
 type aggQueryReq struct {
 	ConfigurationAggregatorName string `json:"ConfigurationAggregatorName"`
 	NextToken                   string `json:"NextToken"`
@@ -124,7 +121,7 @@ func (h *Handler) getAggregateConfigRuleComplianceSummary(w http.ResponseWriter,
 		}
 
 		return map[string]any{
-			keyGroupBy: groupByAccount,
+			keyGroupBy: cfgdriver.GroupByAccountID,
 			"AggregateComplianceCounts": []map[string]any{
 				{"GroupName": h.accountID, "ComplianceSummary": summary(c, nc)},
 			},
@@ -141,7 +138,7 @@ func (h *Handler) getAggregateConformancePackComplianceSummary(w http.ResponseWr
 		}
 
 		return map[string]any{
-			keyGroupBy: groupByAccount,
+			keyGroupBy: cfgdriver.GroupByAccountID,
 			"AggregateConformancePackComplianceSummaries": []map[string]any{
 				{"GroupName": h.accountID, "ComplianceSummary": map[string]any{
 					"CompliantConformancePackCount": c, "NonCompliantConformancePackCount": nc,
@@ -163,38 +160,26 @@ type groupedCountJSON struct {
 	ResourceCount int64  `json:"ResourceCount"`
 }
 
-// groupCounts groups the per-type counts by key. The account and region groups
-// have one entry: the emulator is a single source.
-func (h *Handler) groupCounts(key string, total int64, counts []cfgdriver.ResourceCount) []groupedCountJSON {
-	out := []groupedCountJSON{}
-
-	switch {
-	case total == 0:
-	case key == groupByAccount:
-		out = append(out, groupedCountJSON{GroupName: h.accountID, ResourceCount: total})
-	case key == "AWS_REGION":
-		out = append(out, groupedCountJSON{GroupName: h.region, ResourceCount: total})
-	default:
-		for i := range counts {
-			out = append(out, groupedCountJSON{GroupName: counts[i].ResourceType, ResourceCount: counts[i].Count})
-		}
-	}
-
-	return out
-}
-
 func (h *Handler) getAggregateDiscoveredResourceCounts(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *aggCountsReq) (any, error) {
-		total, counts, next, err := h.cfg.GetAggregateDiscoveredResourceCounts(
-			ctx, req.ConfigurationAggregatorName, pageFrom(req.NextToken, req.Limit))
+		page := pageFrom(req.NextToken, req.Limit)
+		page.Filter = &cfgdriver.Filter{GroupByKey: req.GroupByKey}
+
+		total, counts, next, err := h.cfg.GetAggregateDiscoveredResourceCounts(ctx, req.ConfigurationAggregatorName, page)
 		if err != nil {
 			return nil, err
 		}
 
 		resp := map[string]any{"TotalDiscoveredResources": total, keyNextToken: next}
+
 		if req.GroupByKey != "" {
+			groups := make([]groupedCountJSON, 0, len(counts))
+			for i := range counts {
+				groups = append(groups, groupedCountJSON{GroupName: counts[i].GroupName, ResourceCount: counts[i].Count})
+			}
+
 			resp[keyGroupBy] = req.GroupByKey
-			resp["GroupedResourceCounts"] = h.groupCounts(req.GroupByKey, total, counts)
+			resp["GroupedResourceCounts"] = groups
 		}
 
 		return resp, nil

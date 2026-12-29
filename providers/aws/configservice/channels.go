@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -91,7 +92,15 @@ func (m *Mock) allChannels() []driver.DeliveryChannel {
 			continue
 		}
 
-		out = append(out, copyChannel(&cd.ch))
+		ch := copyChannel(&cd.ch)
+
+		// Without a topic nothing is streamed, whatever an earlier one reported.
+		if ch.SnsTopicARN == "" {
+			ch.LastStatus, ch.LastStatusChangeTime = driver.DeliveryNotApplicable, time.Time{}
+			ch.StreamErrorCode, ch.StreamErrorMessage = "", ""
+		}
+
+		out = append(out, ch)
 	}
 
 	return out

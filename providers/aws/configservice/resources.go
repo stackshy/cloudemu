@@ -103,6 +103,14 @@ func (m *Mock) GetResourceConfigHistory(
 		return nil, "", invalidParameter("resourceType and resourceId are required")
 	}
 
+	window := page.Narrow().Window
+
+	switch window.Order {
+	case "", driver.OrderForward, driver.OrderReverse:
+	default:
+		return nil, "", validation("the chronologicalOrder %q is not valid", window.Order)
+	}
+
 	m.syncResources(ctx)
 
 	past, _ := m.history.Get(resourceKey(resourceType, resourceID))
@@ -111,7 +119,7 @@ func (m *Mock) GetResourceConfigHistory(
 			"resource %s/%s has not been discovered", resourceType, resourceID)
 	}
 
-	return paginate(windowItems(past, page.Narrow().Window), page)
+	return paginate(windowItems(past, window), page)
 }
 
 // windowItems copies the items inside w in the order it asks for. past is
@@ -128,7 +136,7 @@ func windowItems(past []driver.ConfigurationItem, w driver.HistoryWindow) []driv
 		out = append(out, copyItem(&past[i]))
 	}
 
-	if !w.Forward {
+	if w.Order != driver.OrderForward {
 		slices.Reverse(out)
 	}
 
@@ -286,24 +294,17 @@ func (m *Mock) deletedItems(resourceType string) []driver.ConfigurationItem {
 	return out
 }
 
-func (m *Mock) discoveredCounts(
-	resourceTypes []string, page driver.Page,
-) (total int64, counts []driver.ResourceCount, next string, err error) {
-	want := map[string]bool{}
-	for _, t := range resourceTypes {
-		want[t] = true
-	}
-
+// countByType counts the recorded resources of the given types (all when empty),
+// in type order.
+func (m *Mock) countByType(resourceTypes []string) (total int64, counts []driver.ResourceCount) {
 	byType := map[string]int64{}
 	all := m.allItems()
 
 	for i := range all {
-		if len(want) > 0 && !want[all[i].ResourceType] {
-			continue
+		if matches(resourceTypes, all[i].ResourceType) {
+			byType[all[i].ResourceType]++
+			total++
 		}
-
-		byType[all[i].ResourceType]++
-		total++
 	}
 
 	keys := make([]string, 0, len(byType))
@@ -311,20 +312,27 @@ func (m *Mock) discoveredCounts(
 		keys = append(keys, t)
 	}
 
-	rows := make([]driver.ResourceCount, 0, len(keys))
+	counts = make([]driver.ResourceCount, 0, len(keys))
 	for _, t := range sortedKeys(keys) {
-		rows = append(rows, driver.ResourceCount{ResourceType: t, Count: byType[t]})
+		counts = append(counts, driver.ResourceCount{ResourceType: t, Count: byType[t]})
 	}
 
-	// Counts are not further limited beyond the page window default.
+	return total, counts
+}
+
+// pageCounts pages rows. Counts are not further limited beyond the page window
+// default.
+func pageCounts(
+	total int64, rows []driver.ResourceCount, page driver.Page,
+) (sum int64, counts []driver.ResourceCount, next string, err error) {
 	page.Limit = 0
 
-	paged, next, perr := paginate(rows, page)
-	if perr != nil {
-		return 0, nil, "", perr
+	counts, next, err = paginate(rows, page)
+	if err != nil {
+		return 0, nil, "", err
 	}
 
-	return total, paged, next, nil
+	return total, counts, next, nil
 }
 
 // GetDiscoveredResourceCounts returns per-type counts of recorded resources.
@@ -333,7 +341,9 @@ func (m *Mock) GetDiscoveredResourceCounts(
 ) (total int64, counts []driver.ResourceCount, next string, err error) {
 	m.syncResources(ctx)
 
-	return m.discoveredCounts(resourceTypes, page)
+	total, counts = m.countByType(resourceTypes)
+
+	return pageCounts(total, counts, page)
 }
 
 // selectResultsFiltered applies a parsed SELECT query (WHERE filter

@@ -217,12 +217,18 @@ type DiscoveredFilter struct {
 }
 
 // HistoryWindow narrows and orders GetResourceConfigHistory. Zero times do not
-// bound the window; the default order is newest first.
+// bound the window; an empty Order is OrderReverse.
 type HistoryWindow struct {
 	Earlier time.Time
 	Later   time.Time
-	Forward bool
+	Order   string
 }
+
+// Orders of a resource's history.
+const (
+	OrderReverse = "Reverse" // newest first
+	OrderForward = "Forward" // oldest first
+)
 
 // OrganizationConfigRule is an org-wide managed/custom rule.
 type OrganizationConfigRule struct {
@@ -377,10 +383,27 @@ type ResourceKey struct {
 	DeletionTime time.Time
 }
 
-// ResourceCount is a per-type discovered-resource count.
+// ResourceCount is the number of discovered resources of a type, or of a group
+// when the counts were asked for with a GroupByKey.
 type ResourceCount struct {
-	ResourceType string
+	ResourceType string // empty in a group by account or region
 	Count        int64
+	GroupName    string // empty without a GroupByKey
+}
+
+// Keys GetAggregateDiscoveredResourceCounts groups by.
+const (
+	GroupByResourceType = "RESOURCE_TYPE"
+	GroupByAccountID    = "ACCOUNT_ID"
+	GroupByAwsRegion    = "AWS_REGION"
+)
+
+// ComplianceSummary tallies the evaluated resources of one type, or of all types
+// when ResourceType is empty.
+type ComplianceSummary struct {
+	ResourceType string
+	Compliant    int32
+	NonCompliant int32
 }
 
 // Tag is a key/value pair. Config uses lists on the wire; the driver uses maps
@@ -420,4 +443,6 @@ type Filter struct {
 	Discovered DiscoveredFilter
 	// Window is for GetResourceConfigHistory.
 	Window HistoryWindow
+	// GroupByKey is for GetAggregateDiscoveredResourceCounts.
+	GroupByKey string
 }

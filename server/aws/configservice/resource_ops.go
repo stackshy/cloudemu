@@ -57,7 +57,7 @@ func (h *Handler) getResourceConfigHistory(w http.ResponseWriter, r *http.Reques
 		page := pageFrom(req.NextToken, req.Limit)
 		page.Filter = &cfgdriver.Filter{Window: cfgdriver.HistoryWindow{
 			Earlier: timeFromEpoch(req.EarlierTime), Later: timeFromEpoch(req.LaterTime),
-			Forward: req.ChronologicalOrder == "Forward",
+			Order: req.ChronologicalOrder,
 		}}
 
 		items, next, err := h.cfg.GetResourceConfigHistory(ctx, req.ResourceType, req.ResourceID, page)

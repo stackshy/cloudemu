@@ -8015,6 +8015,10 @@
         "name": "GetComplianceDetailsByResource"
       },
       {
+        "name": "GetComplianceSummariesByResourceType",
+        "doc": "GetComplianceSummariesByResourceType is GetComplianceSummaryByResourceType"
+      },
+      {
         "name": "GetComplianceSummaryByConfigRule"
       },
       {

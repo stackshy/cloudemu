@@ -176,25 +176,25 @@ type summaryByTypeResp struct {
 // one total without a type when the request names none.
 func (h *Handler) getComplianceSummaryByResourceType(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *summaryByTypeReq) (any, error) {
-		types := req.ResourceTypes
-		if len(types) == 0 {
-			types = []string{""}
-		}
-
-		out := make([]summaryByTypeJSON, 0, len(types))
-
-		for _, t := range types {
-			var only []string
-			if t != "" {
-				only = []string{t}
-			}
-
-			c, nc, err := h.cfg.GetComplianceSummaryByResourceType(ctx, only)
+		if len(req.ResourceTypes) == 0 {
+			c, nc, err := h.cfg.GetComplianceSummaryByResourceType(ctx, nil)
 			if err != nil {
 				return nil, err
 			}
 
-			out = append(out, summaryByTypeJSON{ResourceType: t, ComplianceSummary: summary(c, nc)})
+			return summaryByTypeResp{ComplianceSummariesByResourceType: []summaryByTypeJSON{{ComplianceSummary: summary(c, nc)}}}, nil
+		}
+
+		summaries, err := h.cfg.GetComplianceSummariesByResourceType(ctx, req.ResourceTypes)
+		if err != nil {
+			return nil, err
+		}
+
+		out := make([]summaryByTypeJSON, 0, len(summaries))
+		for _, s := range summaries {
+			out = append(out, summaryByTypeJSON{
+				ResourceType: s.ResourceType, ComplianceSummary: summary(s.Compliant, s.NonCompliant),
+			})
 		}
 
 		return summaryByTypeResp{ComplianceSummariesByResourceType: out}, nil

@@ -15,7 +15,8 @@ import "context"
 
 // Config is the interface an AWS Config backend implements. Every method name
 // matches its aws-sdk-go-v2/service/configservice Client operation so the
-// coverage generator can map them one-to-one.
+// coverage generator can map them one-to-one. A second method of an
+// operation says so.
 //
 //nolint:interfacebloat // AWS Config exposes 100+ operations; full-parity emulation requires them all.
 //cloudemu:primary
@@ -59,6 +60,9 @@ type Config interface {
 	GetComplianceDetailsByResource(ctx context.Context, resourceType, resourceID string, page Page) ([]Evaluation, string, error)
 	GetComplianceSummaryByConfigRule(ctx context.Context) (compliant, nonCompliant int32, err error)
 	GetComplianceSummaryByResourceType(ctx context.Context, resourceTypes []string) (compliant, nonCompliant int32, err error)
+	// GetComplianceSummariesByResourceType is GetComplianceSummaryByResourceType
+	// with one summary per given type, or one total when none is given.
+	GetComplianceSummariesByResourceType(ctx context.Context, resourceTypes []string) ([]ComplianceSummary, error)
 
 	// Conformance packs.
 	PutConformancePack(ctx context.Context, pack ConformancePack) (arn string, err error)

@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Config on AWS. In Go, it is the interface `driver.Config` of the `configservice` service. See also [all AWS services](./README.md).
 
-## Operations (102)
+## Operations (103)
 
 - `AssociateResourceTypes`: Recorder resource-type association.
 - `BatchGetAggregateResourceConfig`
@@ -59,6 +59,7 @@ This page lists what CloudEmu can do for Config on AWS. In Go, it is the interfa
 - `GetAggregateResourceConfig`
 - `GetComplianceDetailsByConfigRule`
 - `GetComplianceDetailsByResource`
+- `GetComplianceSummariesByResourceType`: GetComplianceSummariesByResourceType is GetComplianceSummaryByResourceType
 - `GetComplianceSummaryByConfigRule`
 - `GetComplianceSummaryByResourceType`
 - `GetConformancePackComplianceDetails`

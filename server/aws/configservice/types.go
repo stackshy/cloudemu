@@ -207,10 +207,6 @@ func channelStatusToWire(c *cfgdriver.DeliveryChannel) channelStatusJSON {
 		},
 	}
 
-	if c.SnsTopicARN == "" {
-		out.ConfigStreamDeliveryInfo = &streamDeliveryJSON{LastStatus: cfgdriver.DeliveryNotApplicable}
-	}
-
 	if d := c.SnapshotDelivery; d != nil {
 		out.ConfigSnapshotDeliveryInfo = &exportDeliveryJSON{
 			LastStatus:         d.LastStatus,

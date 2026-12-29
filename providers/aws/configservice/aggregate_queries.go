@@ -180,10 +180,19 @@ func (m *Mock) GetAggregateConformancePackComplianceSummary(
 }
 
 // GetAggregateDiscoveredResourceCounts returns local discovered-resource counts,
-// gated on the local source being authorized.
+// gated on the local source being authorized. The counts are per type, or per
+// group of the page's GroupByKey.
 func (m *Mock) GetAggregateDiscoveredResourceCounts(
 	ctx context.Context, aggregatorName string, page driver.Page,
 ) (total int64, counts []driver.ResourceCount, next string, err error) {
+	key := page.Narrow().GroupByKey
+
+	switch key {
+	case "", driver.GroupByResourceType, driver.GroupByAccountID, driver.GroupByAwsRegion:
+	default:
+		return 0, nil, "", validation("the GroupByKey %q is not valid", key)
+	}
+
 	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return 0, nil, "", err
@@ -193,7 +202,36 @@ func (m *Mock) GetAggregateDiscoveredResourceCounts(
 		return 0, nil, "", nil
 	}
 
-	return m.discoveredCounts(nil, page)
+	total, counts = m.countByType(nil)
+
+	return pageCounts(total, m.groupCounts(key, total, counts), page)
+}
+
+// groupCounts groups the per-type counts by key. The account and region groups
+// have one entry: the emulator is a single source.
+func (m *Mock) groupCounts(key string, total int64, byType []driver.ResourceCount) []driver.ResourceCount {
+	name := ""
+
+	switch key {
+	case driver.GroupByAccountID:
+		name = m.opts.AccountID
+	case driver.GroupByAwsRegion:
+		name = m.opts.Region
+	case driver.GroupByResourceType:
+		for i := range byType {
+			byType[i].GroupName = byType[i].ResourceType
+		}
+
+		return byType
+	default:
+		return byType
+	}
+
+	if total == 0 {
+		return nil
+	}
+
+	return []driver.ResourceCount{{GroupName: name, Count: total}}
 }
 
 // GetAggregateResourceConfig returns a locally-recorded resource item, gated on
