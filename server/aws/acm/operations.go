@@ -143,17 +143,10 @@ func (h *Handler) renewCertificate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// domainEmailResender is the optional driver capability that also checks the
-// domains of a ResendValidationEmail request. It stays off the ACM interface so
-// existing implementations of that keep compiling.
-type domainEmailResender interface {
-	ResendValidationEmailFor(ctx context.Context, arn, domain, validationDomain string) error
-}
-
 func (h *Handler) resendValidationEmail(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resendValidationEmailRequest) (any, error) {
 		var err error
-		if d, ok := h.acm.(domainEmailResender); ok {
+		if d, ok := h.acm.(acmdriver.DomainEmailResender); ok {
 			err = d.ResendValidationEmailFor(ctx, req.CertificateArn, req.Domain, req.ValidationDomain)
 		} else {
 			err = h.acm.ResendValidationEmail(ctx, req.CertificateArn)
