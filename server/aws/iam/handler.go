@@ -10,7 +10,6 @@
 package iam
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -115,45 +114,6 @@ var iamActions = map[string]entityKind{
 	"DeactivateMFADevice":            kindUser,
 	"DeleteVirtualMFADevice":         kindMFASerial,
 	"ListVirtualMFADevices":          kindAccount,
-}
-
-// roleTagManager is the AWS-specific role-tagging surface, asserted against the
-// provider (not part of the portable IAM driver).
-type roleTagManager interface {
-	TagRole(ctx context.Context, roleName string, tags map[string]string) error
-	UntagRole(ctx context.Context, roleName string, keys []string) error
-	ListRoleTags(ctx context.Context, roleName string) (map[string]string, error)
-}
-
-// rolePolicyManager is the AWS-specific inline-role-policy surface. It's not
-// part of the portable IAM driver, so the handler type-asserts for it.
-type rolePolicyManager interface {
-	PutRolePolicy(ctx context.Context, roleName, policyName, policyDocument string) error
-	GetRolePolicy(ctx context.Context, roleName, policyName string) (string, error)
-	DeleteRolePolicy(ctx context.Context, roleName, policyName string) error
-	ListRolePolicies(ctx context.Context, roleName string) ([]string, error)
-}
-
-// groupPolicyManager is the AWS-specific group managed- and inline-policy
-// surface. It's not part of the portable IAM driver, so the handler
-// type-asserts for it.
-type groupPolicyManager interface {
-	AttachGroupPolicy(ctx context.Context, groupName, policyARN string) error
-	DetachGroupPolicy(ctx context.Context, groupName, policyARN string) error
-	ListAttachedGroupPolicies(ctx context.Context, groupName string) ([]string, error)
-	PutGroupPolicy(ctx context.Context, groupName, policyName, policyDocument string) error
-	GetGroupPolicy(ctx context.Context, groupName, policyName string) (string, error)
-	DeleteGroupPolicy(ctx context.Context, groupName, policyName string) error
-	ListGroupPolicies(ctx context.Context, groupName string) ([]string, error)
-}
-
-// userPolicyManager is the AWS-specific inline-user-policy surface. It's not
-// part of the portable IAM driver, so the handler type-asserts for it.
-type userPolicyManager interface {
-	PutUserPolicy(ctx context.Context, userName, policyName, policyDocument string) error
-	GetUserPolicy(ctx context.Context, userName, policyName string) (string, error)
-	DeleteUserPolicy(ctx context.Context, userName, policyName string) error
-	ListUserPolicies(ctx context.Context, userName string) ([]string, error)
 }
 
 // defaultAccountID is used when the server was configured without one, so a
