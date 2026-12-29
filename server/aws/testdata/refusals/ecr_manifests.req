@@ -1,0 +1,192 @@
+# setup a repository
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AmazonEC2ContainerRegistry_V20150921.CreateRepository
+{"repositoryName":"app"}
+
+# setup an immutable repository
+POST http://localhost/
+Content-Type: application/x-amz-json-1.1
+X-Amz-Target: AmazonEC2ContainerRegistry_V20150921.CreateRepository
+{"repositoryName":"fixed","imageTagMutability":"IMMUTABLE"}
+
+# setup the config of app
+POST http://localhost/v2/app/blobs/uploads/?digest=sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+Content-Type: application/octet-stream
+hello
+
+# setup the config of fixed
+POST http://localhost/v2/fixed/blobs/uploads/?digest=sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+Content-Type: application/octet-stream
+hello
+
+# no JSON
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{
+
+# no JSON for a missing repository
+PUT http://localhost/v2/ghost/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{
+
+# no JSON with a bad tag
+PUT http://localhost/v2/app/manifests/-x
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{
+
+# schema 1
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":1,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# no schema
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{}
+
+# schema 1 of another type
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":1,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# another content type
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.docker.distribution.manifest.v2+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# another content type and no config
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.docker.distribution.manifest.v2+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":null,"layers":[]}
+
+# no config
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":null,"layers":[]}
+
+# no config in a missing repository
+PUT http://localhost/v2/ghost/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":null,"layers":[]}
+
+# an empty config digest
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{},"layers":[]}
+
+# a missing config
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":5},"layers":[]}
+
+# a missing layer
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1}]}
+
+# a layer that is no digest
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[{"digest":"x","size":1}]}
+
+# a manifest of a missing repository
+PUT http://localhost/v2/ghost/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# an index with a tag for a digest
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"v1","size":1}]}
+
+# an index with a missing child
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1}]}
+
+# an index with a missing child and a bad digest
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1},{"digest":"x","size":1}]}
+
+# an index of a missing repository
+PUT http://localhost/v2/ghost/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1}]}
+
+# an index with a bad digest of a missing repository
+PUT http://localhost/v2/ghost/manifests/v1
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"x","size":1}]}
+
+# an empty index
+PUT http://localhost/v2/app/manifests/empty
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}
+
+# a tag that does not match the digest
+PUT http://localhost/v2/app/manifests/sha256:0000000000000000000000000000000000000000000000000000000000000000
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# a manifest
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# the manifest again
+PUT http://localhost/v2/app/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# the manifest by digest
+PUT http://localhost/v2/app/manifests/sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# the manifest as JSON
+PUT http://localhost/v2/app/manifests/v2
+Content-Type: application/json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# the manifest without a type
+PUT http://localhost/v2/app/manifests/v3
+{"schemaVersion":2,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# an index
+PUT http://localhost/v2/app/manifests/all
+Content-Type: application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915","size":1}]}
+
+# an index without a type
+PUT http://localhost/v2/app/manifests/all2
+{"schemaVersion":2,"manifests":[{"digest":"sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915","size":1}]}
+
+# an immutable tag
+PUT http://localhost/v2/fixed/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+
+# an immutable tag with another image
+PUT http://localhost/v2/fixed/manifests/v1
+Content-Type: application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[{"digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5}]}
+
+# pull v1
+GET http://localhost/v2/app/manifests/v1
+
+# pull v2
+GET http://localhost/v2/app/manifests/v2
+
+# pull v3
+GET http://localhost/v2/app/manifests/v3
+
+# pull all
+GET http://localhost/v2/app/manifests/all
+
+# pull all2
+GET http://localhost/v2/app/manifests/all2
+
+# pull empty
+GET http://localhost/v2/app/manifests/empty
