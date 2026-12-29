@@ -43,7 +43,9 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "120"
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces the running one. The event keeps a push from stopping
+  # the night run, which has the same ref.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   # A new title or description is an edit too: it waits instead of stopping the run.
   cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from != '' }}
 
@@ -78,18 +80,26 @@ jobs:
     outputs:
       code: ${{ steps.classify.outputs.code }}
       root: ${{ steps.classify.outputs.root }}
-      contrib_testcontainers: ${{ steps.classify.outputs.contrib_testcontainers }}
-      contrib_realengine: ${{ steps.classify.outputs.contrib_realengine }}
-      contrib_dockerengine: ${{ steps.classify.outputs.contrib_dockerengine }}
-      contrib_server: ${{ steps.classify.outputs.contrib_server }}
-      contrib_terraform: ${{ steps.classify.outputs.contrib_terraform }}
+      contrib_testcontainers: ${{ steps.select.outputs.contrib_testcontainers || steps.classify.outputs.contrib_testcontainers }}
+      contrib_realengine: ${{ steps.select.outputs.contrib_realengine || steps.classify.outputs.contrib_realengine }}
+      contrib_dockerengine: ${{ steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
+      contrib_server: ${{ steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
+      contrib_terraform: ${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
       race_shards: ${{ steps.classify.outputs.race_shards }}
+      realuser: ${{ steps.select.outputs.realuser || steps.classify.outputs.root }}
+      # Empty when everything runs.
+      tests: ${{ steps.select.outputs.tests }}
+      clouds: ${{ steps.select.outputs.clouds }}
+      shards: ${{ steps.select.outputs.shards }}
+      legs: ${{ steps.select.outputs.legs }}
+      terraform_legs: ${{ steps.select.outputs.terraform_legs }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: classify
         env:
+          BASE_REF: ${{ github.base_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -108,12 +118,13 @@ jobs:
           # change; the whole tree and a change across many directories need 8.
           few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
           race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          # A pull request to master is a release: everything runs.
+          if [ "${{ github.event_name }}" != "pull_request" ] || [ "${BASE_REF:-}" = master ]; then
             case "${{ github.event_name }}" in
-              schedule|workflow_dispatch) race_shards "$many" ;;
+              pull_request|schedule|workflow_dispatch) race_shards "$many" ;;
               *) race_shards "$few" ;;
             esac
-            echo "non-PR event (${{ github.event_name }}) → run full pipeline"
+            echo "${{ github.event_name }} ${BASE_REF:-} → run full pipeline"
             # shellcheck disable=SC2086
             emit true true $mods; exit 0
           fi
@@ -150,6 +161,27 @@ jobs:
           echo "root=false code=$code contrib:$touched"
           # shellcheck disable=SC2086 # word-splitting the module list is intended
           emit false "$code" $touched
+      # What of the root jobs a pull request to development can break, by the
+      # import graph (internal/ciselect). Every other run, a pull request to
+      # master included, runs everything. A failure here turns the gates red.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-
+      - id: select
+        name: pick what the change can break
+        if: github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"
 
   build-vet:
     name: Build
@@ -324,7 +356,7 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.root != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.realuser != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -784,7 +816,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [aws-inprocess, aws-serve, azure, gcp, k8s, oci]
+        leg: ${{ fromJSON(needs.changes.outputs.terraform_legs || '["aws-inprocess", "aws-serve", "azure", "gcp", "k8s", "oci"]') }}
     env:
       CLOUDEMU_REQUIRE_TOOLS: tofu
       CLOUDEMU_TF_LEG: ${{ matrix.leg }}
@@ -907,7 +939,10 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: legs result
+        env:
+          LEGS: ${{ needs.changes.outputs.terraform_legs }}
         run: |
+          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
           echo "changes.result=${{ needs.changes.result }} contrib_terraform=${{ needs.changes.outputs.contrib_terraform }} terraform.result=${{ needs.terraform.result }}"
           [ "${{ needs.terraform.result }}" = success ] && exit 0
           [ "${{ needs.terraform.result }}" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.changes.outputs.contrib_terraform }}" = false ] && exit 0
@@ -932,7 +967,8 @@ jobs:
         # the shard count from the strategy, so this list is the only place
         # that sets them; TestGuardShardsCoverEveryPackage runs the step's
         # script for every shard and wants each package in exactly one.
-        shard: [1, 2, 3, 4, 5, 6]
+        # A pull request gets as many as the packages it can break need.
+        shard: ${{ fromJSON(needs.changes.outputs.shards || '[1, 2, 3, 4, 5, 6]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -958,6 +994,7 @@ jobs:
         # tests run in the Real-user legs.
         env:
           CLOUDEMU_SERVE: guards
+          TESTS: ${{ needs.changes.outputs.tests || './...' }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -968,7 +1005,8 @@ jobs:
           # line number modulo total. Each package lands in exactly one shard.
           heavy="internal/servetest server internal/archguard cmd/cloudemu internal/coveragegen server/serverkit"
           heavy="$heavy server/aws/cloudwatchlogs providers/aws/sns providers/aws/eks persist internal/interceptgen server/azure"
-          pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" -v heavy="$heavy" '
+          # shellcheck disable=SC2086 # word-splitting the package list is intended
+          pkgs="$(go list $TESTS | awk -v s="$shard" -v t="$total" -v heavy="$heavy" '
             BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
             { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }')"
           if [ -z "$pkgs" ]; then
@@ -1015,7 +1053,10 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: jobs result
+        env:
+          TESTS: ${{ needs.changes.outputs.tests }}
         run: |
+          echo "packages the change can break: ${TESTS:-all}. The summary of Detect changes says why."
           changes_result="${{ needs.changes.result }}"
           changes_root="${{ needs.changes.outputs.root }}"
           echo "changes.result=$changes_result changes.root=$changes_root"
@@ -1059,12 +1100,12 @@ jobs:
     name: Real-user (${{ matrix.leg }})
     runs-on: ubuntu-latest
     needs: [changes, build-vet]
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.realuser != 'false' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        leg: [aws, aws-state, azure, gcp, other]
+        leg: ${{ fromJSON(needs.changes.outputs.legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1169,12 +1210,12 @@ jobs:
     name: Real-user image (${{ matrix.leg }})
     runs-on: ubuntu-latest
     needs: [changes, build-vet, image]
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.realuser != 'false' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        leg: [aws, aws-state, azure, gcp, other]
+        leg: ${{ fromJSON(needs.changes.outputs.legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1293,14 +1334,17 @@ jobs:
     if: ${{ !cancelled() }}
     steps:
       - name: legs result
+        env:
+          LEGS: ${{ needs.changes.outputs.legs }}
         run: |
-          echo "changes.result=${{ needs.changes.result }} changes.root=${{ needs.changes.outputs.root }}"
+          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
+          echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }}"
           failed=""
           for legs in "binary ${{ needs.realuser.result }}" "image ${{ needs.realuser-image.result }}"; do
             echo "$legs"
             case "$legs" in
               *" success") ;;
-              *" skipped") [ "${{ needs.changes.result }} ${{ needs.changes.outputs.root }}" = "success false" ] || failed="$failed ${legs% *}" ;;
+              *" skipped") [ "${{ needs.changes.result }} ${{ needs.changes.outputs.realuser }}" = "success false" ] || failed="$failed ${legs% *}" ;;
               *) failed="$failed ${legs% *}" ;;
             esac
           done
@@ -1483,10 +1527,12 @@ jobs:
       # As in the Test job, serve starts only for guards and harness
       # self-tests. The load rows are the exception: on PRs they run here on a
       # serve the harness builds with -race, nightly in Real-user nightly.
-      - name: race (changed packages and a fast subset on PRs, full tree nightly)
+      - name: race (changed packages and a fast subset on PRs, full tree nightly and to master)
         env:
+          BASE_REF: ${{ github.base_ref }}
           CLOUDEMU_SERVE: guards
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CLOUDS: ${{ needs.changes.outputs.clouds }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -1498,13 +1544,15 @@ jobs:
               BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
               { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
           }
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${BASE_REF:-}" = master ]; then
             tree="$(go list ./... | mine)"
-            echo "nightly: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
+            echo "nightly or to master: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
             # shellcheck disable=SC2086 # word-splitting the package list is intended
             go test -race -count=1 -timeout 40m $tree
             exit 0
           fi
+          # reached is true when the change can break the cloud.
+          reached() { [ -z "${CLOUDS:-}" ] || [[ " $CLOUDS " == *" $1 "* ]]; }
           # turn is true for one shard in turn: each command below runs in one shard.
           n=0
           turn() { n=$((n + 1)); [ $(((n - 1) % total + 1)) = "$shard" ]; }
@@ -1557,22 +1605,22 @@ jobs:
           if turn; then
             go test -race -count=1 ./features/intercept ./features/chaos ./features/recorder ./features/metrics ./features/ratelimit ./features/inject ./server/admin
           fi
-          if turn; then
+          if reached aws && turn; then
             echo "PR: concurrent writers on the migrated AWS stores (A10)"
             go test -race -count=1 -run TestConcurrent ./providers/aws/ec2 ./providers/aws/ecs ./providers/aws/eks ./providers/aws/lambda ./providers/aws/batch ./providers/aws/apprunner ./providers/aws/s3 ./providers/aws/efs ./providers/aws/dynamodb ./providers/aws/sqs ./providers/aws/sns ./providers/aws/eventbridge ./providers/aws/kinesis ./providers/aws/sfn ./providers/aws/sesv2 ./providers/aws/route53resolver
           fi
-          if turn; then
+          if reached aws && turn; then
             echo "PR: concurrent writers on the migrated AWS analytics, security and management stores (A10)"
             go test -race -count=1 -run TestConcurrent ./providers/aws/glue ./providers/aws/emr ./providers/aws/redshift ./providers/aws/kafka ./providers/aws/appflow ./providers/aws/iam ./providers/aws/kms ./providers/aws/secretsmanager ./providers/aws/cognito ./providers/aws/cloudtrail ./providers/aws/ssm ./providers/aws/cloudformation ./providers/aws/configservice ./providers/aws/acm ./providers/aws/cloudwatchlogs ./providers/aws/kendra ./providers/aws/rds ./providers/aws/opensearch ./providers/aws/wafv2 ./providers/aws/elasticache ./providers/aws/codeartifact ./providers/aws/cloudwatch ./providers/aws/guardduty ./providers/aws/appsync ./providers/aws/apigatewayv2 ./providers/aws/apigateway
           fi
-          if turn; then
+          if reached aws && turn; then
             go test -race -count=1 -run 'TestCreateDeleteDataCatalogRaceLeavesNoTags|TestCatalogSeamReentrantConcurrent' ./providers/aws/athena
           fi
-          if turn; then
+          if reached azure && turn; then
             echo "PR: concurrent writers on the migrated Azure stores (A10)"
             go test -race -count=1 -run TestConcurrent ./providers/azure/acr ./providers/azure/apimanagement ./providers/azure/blobstorage ./providers/azure/containerapps ./providers/azure/containerinstances ./providers/azure/cosmospostgresql ./providers/azure/eventgrid ./providers/azure/functions ./providers/azure/iam ./providers/azure/keyvault ./providers/azure/loganalytics ./providers/azure/monitor ./providers/azure/mysqlflex ./providers/azure/notificationhubs ./providers/azure/predefinedtags ./providers/azure/servicebus ./providers/azure/virtualmachines
           fi
-          if turn; then
+          if reached gcp && turn; then
             echo "PR: concurrent writers on the migrated GCP stores (A10)"
             go test -race -count=1 -run TestConcurrent ./providers/gcp/artifactregistry ./providers/gcp/bigquery ./providers/gcp/cloudfunctions ./providers/gcp/cloudrun ./providers/gcp/compute ./providers/gcp/eventarc ./providers/gcp/fcm ./providers/gcp/gcs ./providers/gcp/iam ./providers/gcp/memorystore ./providers/gcp/monitoring ./providers/gcp/pubsub ./providers/gcp/secretmanager ./providers/gcp/vertexai ./providers/gcp/vpc ./providers/gcp/apigateway ./providers/gcp/binaryauthorization ./providers/gcp/certificatemanager ./providers/gcp/cloudids ./providers/gcp/cloudtasks ./providers/gcp/composer ./providers/gcp/datacatalog ./providers/gcp/datafusion ./providers/gcp/metastore ./providers/gcp/privateca ./providers/gcp/vpcaccess ./providers/gcp/workflows
           fi
@@ -1842,3 +1890,38 @@ jobs:
         with:
           path: ~/.cache/golangci-lint
           key: ${{ steps.lintcache.outputs.cache-primary-key }}
+
+  # The full run on development went red: name the merged pull requests whose
+  # selection had left the red tests out. It reports only. No gate needs it, and
+  # the red jobs stay red.
+  missed:
+    name: Missed by the selection
+    runs-on: ubuntu-latest
+    needs:
+      [changes, build-vet, go-cache, release-builds, image, contrib-testcontainers, contrib-realengine,
+       contrib-dockerengine, contrib-server, terraform, contrib-terraform, test, test-gate, realuser,
+       realuser-image, realuser-gate, realuser-nightly, race, tidy, generate, compat,
+       structure, format, ratchets, lint]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/development' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    permissions:
+      contents: read
+      actions: read # the jobs of this run, their logs and the last green run
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the merges since the last green run
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-
+      - name: name what the selection missed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./internal/ciselect -missed "$GITHUB_RUN_ID"
