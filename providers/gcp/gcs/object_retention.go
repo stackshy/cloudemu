@@ -2,7 +2,6 @@ package gcs
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -12,6 +11,7 @@ import (
 const (
 	retentionUnlocked   = "Unlocked"
 	retentionLockedMode = "Locked"
+
 	// maxRetentionYears bounds retainUntilTime.
 	maxRetentionYears = 100
 )
@@ -19,42 +19,29 @@ const (
 // EnableObjectRetentionGCS turns on per-object retention for a bucket. It
 // cannot be turned off again.
 func (m *Mock) EnableObjectRetentionGCS(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.objectRetention = true
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	bkt.objectRetention = true
-
-	return nil
+		return nil
+	})
 }
 
 // ObjectRetentionEnabledGCS reports whether objects may carry retention.
 func (m *Mock) ObjectRetentionEnabledGCS(_ context.Context, bucket string) (bool, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	return bkt.objectRetention, nil
+	return s.objectRetention, nil
 }
 
 func (m *Mock) checkRetention(bkt *bucketMeta, eventHold bool, r *driver.GCSObjectRetention) error {
-	bkt.mu.Lock()
-	enabled := bkt.objectRetention
-	bkt.mu.Unlock()
-
 	now := m.opts.Clock.Now()
 	until, ok := parseTime(r.RetainUntilTime)
 
 	switch {
-	case !enabled:
+	case !bkt.settings.Load().objectRetention:
 		return invalidRetention("The bucket does not have object retention enabled.")
 	case r.Mode != retentionUnlocked && r.Mode != retentionLockedMode:
 		return invalidRetention("Retention mode must be Unlocked or Locked.")
@@ -132,8 +119,5 @@ func invalidRetention(message string) error {
 }
 
 func forbiddenRetention(message string) error {
-	return &driver.GCSAPIError{
-		Status: http.StatusForbidden, Reason: "forbidden", Message: message,
-		Cause: cerrors.New(cerrors.PermissionDenied, message),
-	}
+	return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonForbidden, message)
 }

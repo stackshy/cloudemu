@@ -394,4 +394,30 @@ type Tag struct {
 type Page struct {
 	NextToken string
 	Limit     int32
+	// Filter narrows what the list returns; nil returns everything.
+	Filter *Filter
+}
+
+// Narrow returns the filter of p, the empty one when p has none.
+func (p Page) Narrow() Filter {
+	if p.Filter == nil {
+		return Filter{}
+	}
+
+	return *p.Filter
+}
+
+// Filter narrows a list read. Each field is read only by the operations it
+// names, and its zero value does not filter.
+type Filter struct {
+	// ComplianceTypes is for DescribeComplianceByConfigRule and ByResource, and
+	// for GetComplianceDetailsByConfigRule and ByResource.
+	ComplianceTypes []string
+	// Pack is for GetConformancePackComplianceDetails and
+	// DescribeConformancePackCompliance.
+	Pack ComplianceFilter
+	// Discovered is for ListDiscoveredResources.
+	Discovered DiscoveredFilter
+	// Window is for GetResourceConfigHistory.
+	Window HistoryWindow
 }

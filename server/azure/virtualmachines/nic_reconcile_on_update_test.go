@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -93,7 +94,7 @@ func newReconcileFixture(t *testing.T) (*armcompute.VirtualMachinesClient, *armn
 
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

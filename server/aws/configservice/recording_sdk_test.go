@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	cfgsdk "github.com/aws/aws-sdk-go-v2/service/configservice"
 	cfgtypes "github.com/aws/aws-sdk-go-v2/service/configservice/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -28,6 +27,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -48,10 +48,7 @@ func newWorld(t *testing.T) *world {
 	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
 	t.Cleanup(ts.Close)
 
-	cfg := aws.Config{
-		Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
-		BaseEndpoint: aws.String(ts.URL),
-	}
+	cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
 
 	return &world{
 		url: ts.URL, config: cfgsdk.NewFromConfig(cfg), ec2: ec2.NewFromConfig(cfg),

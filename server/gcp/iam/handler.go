@@ -22,7 +22,11 @@
 //	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
 //	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
-// All state lives in the IAM driver:
+// iamcredentials.googleapis.com shares the service-account paths
+// (:generateAccessToken, :signBlob, :signJwt). The public keys that verify the
+// signatures are served on the www.googleapis.com paths of publicKeyPrefixes.
+//
+// All state lives in the shared iamdriver.IAM:
 //
 //   - Driver Users back ServiceAccounts (driver User.Name == SA email, User.ID
 //     == uniqueId).
@@ -39,13 +43,13 @@ package iam
 import (
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -61,17 +65,13 @@ const (
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
 	iam      iamdriver.IAM
-	tokens   *oauth.Store
+	tokens   iamdriver.AccessTokens
 	policies gcpiam.Store
-
-	// replaceMu serializes the read-modify-write updates of an account or role,
-	// so concurrent PATCHes do not lose a change or a revision bump.
-	replaceMu sync.Mutex
 }
 
 // New returns an IAM handler backed by drv.
 func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{iam: drv, policies: resourceiam.New()}
+	h := &Handler{iam: drv}
 
 	for _, opt := range opts {
 		opt(h)
@@ -94,12 +94,20 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
-// path. The catch-all match is safe because the GCP server registers more
-// specific handlers (compute, networks, gcs, …) ahead of this one. There's
-// no other IAM handler in the GCP namespace that this would shadow.
-func (*Handler) Matches(r *http.Request) bool {
-	if isGlobalPath(r.URL.Path) {
+// credentialRules returns the rules of GCP on keys and tokens, writing a 501
+// when the driver does not have them.
+func (h *Handler) credentialRules(w http.ResponseWriter) (iamdriver.GCPCredentialRules, bool) {
+	s, ok := h.iam.(iamdriver.GCPCredentialRules)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
+}
+
+// claims recognizes IAM resources and public keys addressed by account email.
+func (*Handler) claims(r *http.Request) bool {
+	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
 
@@ -121,6 +129,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return parts[1] == serviceAccountsSeg || parts[1] == rolesSeg
+}
+
+// Routes declares the roles, the service accounts and the public keys of an
+// account.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("iam", h.claims,
+		globalRolesPath+"/**",
+		queryGrantablePath,
+		queryTestablePath,
+		orgPathPrefix+"{organization}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+serviceAccountsSeg+"/**",
+		"/service_accounts/v1/**",
+		"/robot/v1/**",
+	))
 }
 
 // route is the parsed shape of an IAM URL after the /v1/projects/{p}/ prefix.
@@ -186,6 +209,11 @@ func parseRoute(urlPath string) (route, bool) {
 
 // ServeHTTP routes by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if IsPublicKeyPath(r.URL.Path) {
+		h.servePublicKeys(w, r)
+		return
+	}
+
 	if isGlobalPath(r.URL.Path) {
 		h.serveGlobal(w, r)
 		return
@@ -197,7 +225,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.project))
 
 	switch rt.kind {
 	case serviceAccountsSeg:
@@ -383,7 +411,7 @@ func roleScopeOf(roleName string) string {
 		return ""
 	}
 
-	return projectctx.FromPath(roleName)
+	return scope.FromPath(roleName)
 }
 
 // stripVerb drops a trailing ":method" from a path segment.

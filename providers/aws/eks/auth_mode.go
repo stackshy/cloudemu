@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // Cluster authentication modes. The order is the only direction EKS allows:

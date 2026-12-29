@@ -12,6 +12,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -199,7 +201,7 @@ func TestRecorderDiscoversUpdatesAndDeletes(t *testing.T) {
 	a.set(securityGroup("sg-1", map[string]string{"env": "dev"}))
 	clock.Advance(time.Minute)
 
-	if !m.Tick(clock.Now()) || m.Tick(clock.Now()) {
+	if !m.Tick(ctx, clock.Now()) || m.Tick(ctx, clock.Now()) {
 		t.Fatal("Tick must record the change once")
 	}
 
@@ -308,7 +310,7 @@ func TestManagedRuleFollowsTheResource(t *testing.T) {
 		t.Fatalf("compliance %s", got)
 	}
 
-	bad, _, _ := m.GetComplianceDetailsByConfigRule(ctx, "ssh", driver.Page{}, driver.ComplianceNonCompliant)
+	bad, _, _ := m.GetComplianceDetailsByConfigRule(ctx, "ssh", driver.Page{Filter: &driver.Filter{ComplianceTypes: []string{driver.ComplianceNonCompliant}}})
 	if len(bad) != 1 || bad[0].ComplianceResourceID != "sg-1" || bad[0].ConfigRuleName != "ssh" || bad[0].Annotation == "" {
 		t.Fatalf("non-compliant details: %+v", bad)
 	}
@@ -543,8 +545,9 @@ func TestConformancePackDeploysItsRules(t *testing.T) {
 		t.Errorf("changing a pack rule: %s", got)
 	}
 
-	bad, _, err := m.GetConformancePackComplianceDetails(ctx, "p", driver.Page{},
-		driver.ComplianceFilter{ComplianceType: driver.ComplianceNonCompliant})
+	bad, _, err := m.GetConformancePackComplianceDetails(ctx, "p", driver.Page{
+		Filter: &driver.Filter{Pack: driver.ComplianceFilter{ComplianceType: driver.ComplianceNonCompliant}},
+	})
 	if err != nil || len(bad) != 1 || bad[0].ConfigRuleName != ssh {
 		t.Fatalf("details: %+v %v", bad, err)
 	}
@@ -670,7 +673,7 @@ func TestNotificationFailureIsReported(t *testing.T) {
 
 	startRecorder(t, m, "arn:aws:sns:us-east-1:123456789012:gone")
 	a.set(securityGroup("sg-1", nil))
-	m.Tick(time.Time{})
+	m.Tick(context.Background(), time.Time{})
 
 	st, _ := m.DescribeDeliveryChannelStatus(context.Background(), nil)
 	if st[0].LastStatus != driver.DeliveryFailure || st[0].StreamErrorCode == "" {
@@ -737,9 +740,9 @@ func TestSnapshotKeepsRecordedState(t *testing.T) {
 	}
 
 	a.set(securityGroup("sg-1", map[string]string{"owner": "y"}, "0.0.0.0/0"))
-	m.Tick(time.Time{})
+	m.Tick(ctx, time.Time{})
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,14 +775,14 @@ func TestOlderSnapshotLoads(t *testing.T) {
 
 	startRecorder(t, m, "")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Older snapshots have no history and no recording defaults.
 	var doc map[string]any
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := json.Unmarshal(data.State, &doc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -791,7 +794,7 @@ func TestOlderSnapshotLoads(t *testing.T) {
 	b.items = a.items
 	b.set(securityGroup("sg-1", nil))
 
-	if err := n.Restore(ctx, old); err != nil {
+	if err := n.Restore(ctx, snapshot.Segment{State: old}); err != nil {
 		t.Fatal(err)
 	}
 

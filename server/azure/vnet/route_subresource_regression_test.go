@@ -8,6 +8,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKStandaloneRouteSubresource drives the real armnetwork RoutesClient
@@ -20,7 +22,7 @@ func TestSDKStandaloneRouteSubresource(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestSDKStandaloneRouteSubresource(t *testing.T) {
 
 	pollDone(t, cp)
 
-	routes, err := armnetwork.NewRoutesClient(rtSubID, fakeCred{}, opts)
+	routes, err := armnetwork.NewRoutesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +118,7 @@ func TestSDKRouteDisableBgpPropagation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +177,7 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +191,7 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 
 	pollDone(t, cp)
 
-	routes, err := armnetwork.NewRoutesClient(rtSubID, fakeCred{}, opts)
+	routes, err := armnetwork.NewRoutesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

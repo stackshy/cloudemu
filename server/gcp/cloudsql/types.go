@@ -2,13 +2,16 @@ package cloudsql
 
 import (
 	"crypto/sha1" //nolint:gosec // SHA-1 fingerprints are the Cloud SQL cert identifier format, not a security control.
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
-	"time"
+	"strconv"
+	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -70,6 +73,7 @@ const (
 // sqlInstance is the JSON shape Cloud SQL expects for DatabaseInstance.
 type sqlInstance struct {
 	Kind               string       `json:"kind,omitempty"`
+	Etag               string       `json:"etag,omitempty"`
 	Name               string       `json:"name,omitempty"`
 	Project            string       `json:"project,omitempty"`
 	Region             string       `json:"region,omitempty"`
@@ -90,7 +94,10 @@ type sqlInstance struct {
 }
 
 type sqlSettings struct {
-	Tier             string            `json:"tier,omitempty"`
+	Tier string `json:"tier,omitempty"`
+	// SettingsVersion is server-managed optimistic-concurrency state: Cloud SQL
+	// reports it on every read and rejects an update carrying a stale value.
+	SettingsVersion  int64String       `json:"settingsVersion,omitempty"`
 	ActivationPolicy string            `json:"activationPolicy,omitempty"`
 	DataDiskSizeGb   int               `json:"dataDiskSizeGb,string,omitempty"`
 	DataDiskType     string            `json:"dataDiskType,omitempty"`
@@ -121,10 +128,38 @@ type sqlSettings struct {
 	extra map[string]json.RawMessage
 }
 
+// errInvalidInt64 reports a JSON int64 field that is not a number.
+var errInvalidInt64 = errors.New("invalid int64 value")
+
+// int64String is an int64 that is written as a JSON string, the way Google APIs
+// encode int64, and read from either a string or a number, as they accept both.
+type int64String int64
+
+func (v int64String) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strconv.FormatInt(int64(v), 10))
+}
+
+func (v *int64String) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		*v = 0
+		return nil
+	}
+
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return fmt.Errorf("%w %s", errInvalidInt64, b)
+	}
+
+	*v = int64String(n)
+
+	return nil
+}
+
 // isModeledSettingsKey reports whether a settings JSON key is one this wire type
 // models with a typed field (and therefore must NOT be captured into extra).
-// settingsVersion and kind are stripped too: they are server-managed, so echoing
-// a client-supplied value would be wrong.
+// settingsVersion and kind are stripped too: they are server-managed and
+// modeled (settingsVersion) or ignored (kind), never round-tripped as extras.
 func isModeledSettingsKey(k string) bool {
 	switch k {
 	case "tier", "activationPolicy", "dataDiskSizeGb", "dataDiskType",
@@ -247,42 +282,15 @@ type operation struct {
 	TargetProject string `json:"targetProject,omitempty"`
 	TargetLink    string `json:"targetLink,omitempty"`
 	SelfLink      string `json:"selfLink,omitempty"`
-}
-
-// operationsList is the Cloud SQL Admin operations.list response envelope.
-type operationsList struct {
-	Kind  string      `json:"kind,omitempty"`
-	Items []operation `json:"items,omitempty"`
-}
-
-// doneOperationWithTarget builds a DONE operation that carries the full record
-// a real Cloud SQL operation exposes: the affected resource (targetId /
-// targetLink), the acting user, insert/start/end timestamps, and its own
-// selfLink. Mutating handlers persist the result so a later Operations.Get
-// returns this same record rather than a synthetic stand-in.
-func doneOperationWithTarget(project, name, opType, resourceType, target string) operation {
-	now := time.Now().UTC().Format(rfc3339Milli)
-
-	return operation{
-		Kind:          "sql#operation",
-		Name:          name,
-		OperationType: opType,
-		Status:        "DONE",
-		User:          operationUser,
-		InsertTime:    now,
-		StartTime:     now,
-		EndTime:       now,
-		TargetID:      target,
-		TargetProject: project,
-		TargetLink:    selfLinkBase + project + "/" + resourceType + "/" + target,
-		SelfLink:      selfLinkBase + project + "/operations/" + name,
-	}
+	// BackupContext is set on backup and restore operations.
+	BackupContext *backupContext `json:"backupContext,omitempty"`
 }
 
 // toSQLInstance converts a portable Instance to the wire shape.
 func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 	return sqlInstance{
 		Kind:            "sql#instance",
+		Etag:            instanceEtag(inst),
 		Name:            inst.ID,
 		Project:         project,
 		Region:          inst.AvailabilityZone,
@@ -309,6 +317,7 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 		},
 		Settings: &sqlSettings{
 			Tier:                      inst.InstanceClass,
+			SettingsVersion:           int64String(currentSettingsVersion(inst)),
 			DataDiskSizeGb:            inst.AllocatedStorage,
 			DataDiskType:              inst.StorageType,
 			UserLabels:                inst.Tags,
@@ -325,6 +334,20 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 		ServerCaCert: serverCaCertFor(inst),
 		CreateTime:   inst.CreatedAt.UTC().Format(rfc3339Milli),
 	}
+}
+
+// currentSettingsVersion reports settings.settingsVersion, treating zero (an
+// instance restored from a backup run starts there) as the initial version.
+func currentSettingsVersion(inst *rdsdriver.Instance) int64 {
+	return max(inst.GCPSettingsVersion, 1)
+}
+
+// instanceEtag derives a stable etag that changes whenever the settings do.
+func instanceEtag(inst *rdsdriver.Instance) string {
+	seed := inst.ID + "/" + strconv.FormatInt(currentSettingsVersion(inst), 10)
+	sum := sha1.Sum([]byte(seed)) //nolint:gosec // etag, not a security control.
+
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // instanceTypeFor reports the top-level instanceType: READ_REPLICA_INSTANCE when
@@ -492,34 +515,43 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	gcprest.NoteError(w, reason, msg)
+	writeErrorReason(w, status, reason, legacyReason(status), msg)
+}
+
+// writeErrorReason writes the error envelope with an explicit errors[].reason.
+func writeErrorReason(w http.ResponseWriter, status int, reason, legacy, msg string) {
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,
 			"message": msg,
 			"status":  reason,
+			// Cloud SQL's legacy google.rpc-less envelope: errors[] carries the
+			// machine-readable reason clients (e.g. googleapi.Error.Errors) read.
+			"errors": []map[string]string{{
+				"message": msg,
+				"domain":  "global",
+				"reason":  legacy,
+			}},
 		},
 	})
 }
 
-func writeErr(w http.ResponseWriter, err error) {
-	// cerrors.Message strips the internal code-name prefix (e.g. "NotFound: ")
-	// that Error() prepends. Real Cloud SQL never leaks its error taxonomy into
-	// the wire message, only the human-readable text.
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		// Google's canonical error mapping puts FAILED_PRECONDITION at HTTP 400
-		// (e.g. Cloud SQL's deletion-protection guard), not 409.
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+// legacyReason maps an HTTP status to the reason string Cloud SQL puts in
+// error.errors[].reason.
+func legacyReason(status int) string {
+	switch status {
+	case http.StatusNotFound:
+		return "notFound"
+	case http.StatusConflict:
+		return reasonConflict
+	case http.StatusPreconditionFailed:
+		return reasonStaleData
+	case http.StatusMethodNotAllowed:
+		return "httpMethodNotAllowed"
+	case http.StatusBadRequest:
+		return reasonInvalid
 	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+		return "internalError"
 	}
 }

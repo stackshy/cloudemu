@@ -8,7 +8,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/providers/aws/configservice"
 	"github.com/stackshy/cloudemu/v2/providers/aws/keyspaces"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -64,6 +63,8 @@ const (
 	propGroupID            = "groupId"
 	propFifoQueue          = "FifoQueue"
 	propFifoTopic          = "FifoTopic"
+	propQueueName          = "QueueName"
+	propTopicName          = "TopicName"
 	keyTypeHash            = "HASH"
 	propGroupName          = "groupName"
 	propPath               = "path"
@@ -191,9 +192,9 @@ func (d configDetails) add(typ, key string, detail *configDetail) {
 // list returns every recordable resource of the provider's account and region.
 func (c configInventory) list(ctx context.Context) ([]configdriver.ConfigurationItem, error) {
 	// Some services scope their listings by the region of the request.
-	ctx = regionctx.WithRegion(ctx, c.p.Region)
+	ctx = scope.WithRegion(ctx, c.p.Region)
 
-	rows, err := c.p.ResourceDiscovery.ListAll(ctx)
+	rows, err := c.p.ResourceDiscovery.Raw().ListAll(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -347,12 +348,12 @@ func createdAt(s string) time.Time {
 }
 
 func (c configInventory) instances(ctx context.Context, out configDetails) error {
-	list, err := c.p.EC2.DescribeInstances(ctx, nil, nil, computedriver.DescribeInstancesOptions{IncludeManagedResources: true})
+	list, err := c.p.EC2.Mock.DescribeInstances(ctx, nil, nil, computedriver.DescribeInstancesOptions{IncludeManagedResources: true})
 	if err != nil {
 		return err
 	}
 
-	addrs, err := c.p.VPC.DescribeAddresses(ctx, nil)
+	addrs, err := c.p.VPC.Mock.DescribeAddresses(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -424,7 +425,7 @@ func instanceConfiguration(in *computedriver.Instance) map[string]any {
 }
 
 func (c configInventory) volumes(ctx context.Context, out configDetails) error {
-	list, err := c.p.EC2.DescribeVolumes(ctx, nil)
+	list, err := c.p.EC2.Mock.DescribeVolumes(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -454,7 +455,7 @@ func (c configInventory) volumes(ctx context.Context, out configDetails) error {
 }
 
 func (c configInventory) networks(ctx context.Context, out configDetails) error {
-	vpcs, err := c.p.VPC.DescribeVPCs(ctx, nil)
+	vpcs, err := c.p.VPC.Mock.DescribeVPCs(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -467,7 +468,7 @@ func (c configInventory) networks(ctx context.Context, out configDetails) error 
 		}})
 	}
 
-	subnets, err := c.p.VPC.DescribeSubnets(ctx, nil)
+	subnets, err := c.p.VPC.Mock.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -480,7 +481,7 @@ func (c configInventory) networks(ctx context.Context, out configDetails) error 
 		}})
 	}
 
-	ifaces, err := c.p.VPC.DescribeNetworkInterfaces(ctx, nil)
+	ifaces, err := c.p.VPC.Mock.DescribeNetworkInterfaces(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -498,7 +499,7 @@ func (c configInventory) networks(ctx context.Context, out configDetails) error 
 }
 
 func (c configInventory) securityGroups(ctx context.Context, out configDetails) error {
-	list, err := c.p.VPC.DescribeSecurityGroups(ctx, nil)
+	list, err := c.p.VPC.Mock.DescribeSecurityGroups(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -549,7 +550,7 @@ func permissions(rules []netdriver.SecurityRule) []map[string]any {
 }
 
 func (c configInventory) addresses(ctx context.Context, out configDetails) error {
-	list, err := c.p.VPC.DescribeAddresses(ctx, nil)
+	list, err := c.p.VPC.Mock.DescribeAddresses(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -566,7 +567,7 @@ func (c configInventory) addresses(ctx context.Context, out configDetails) error
 }
 
 func (c configInventory) buckets(ctx context.Context, out configDetails) error {
-	list, err := c.p.S3.ListBuckets(ctx)
+	list, err := c.p.S3.Mock.ListBuckets(ctx)
 	if err != nil {
 		return err
 	}
@@ -574,7 +575,7 @@ func (c configInventory) buckets(ctx context.Context, out configDetails) error {
 	for i := range list {
 		b := &list[i]
 
-		status, err := c.p.S3.VersioningStatus(ctx, b.Name)
+		status, err := c.p.S3.Mock.VersioningStatus(ctx, b.Name)
 		if cerrors.IsNotFound(err) {
 			continue
 		}
@@ -606,7 +607,7 @@ func (c configInventory) buckets(ctx context.Context, out configDetails) error {
 // bucketDocument reads one stored bucket configuration into v. It reports false
 // when the bucket has none.
 func (c configInventory) bucketDocument(ctx context.Context, bucket, name string, v any) bool {
-	doc, err := c.p.S3.GetBucketConfig(ctx, bucket, name)
+	doc, err := c.p.S3.Mock.GetBucketConfig(ctx, bucket, name)
 
 	return err == nil && xml.Unmarshal(doc, v) == nil
 }
@@ -669,13 +670,13 @@ func (c configInventory) bucketLogging(ctx context.Context, bucket string) any {
 }
 
 func (c configInventory) tables(ctx context.Context, out configDetails) error {
-	names, err := c.p.DynamoDB.ListTables(ctx)
+	names, err := c.p.DynamoDB.Mock.ListTables(ctx)
 	if err != nil {
 		return err
 	}
 
 	for _, name := range names {
-		t, err := c.p.DynamoDB.DescribeTable(ctx, name)
+		t, err := c.p.DynamoDB.Mock.DescribeTable(ctx, name)
 		if cerrors.IsNotFound(err) {
 			continue
 		}
@@ -684,7 +685,7 @@ func (c configInventory) tables(ctx context.Context, out configDetails) error {
 			return err
 		}
 
-		pitr, err := c.p.DynamoDB.GetPITR(ctx, name)
+		pitr, err := c.p.DynamoDB.Mock.GetPITR(ctx, name)
 		if cerrors.IsNotFound(err) {
 			continue
 		}
@@ -723,7 +724,7 @@ func (c configInventory) tables(ctx context.Context, out configDetails) error {
 }
 
 func (c configInventory) functions(ctx context.Context, out configDetails) error {
-	list, err := c.p.Lambda.ListFunctions(ctx)
+	list, err := c.p.Lambda.Mock.ListFunctions(ctx)
 	if err != nil {
 		return err
 	}
@@ -731,7 +732,7 @@ func (c configInventory) functions(ctx context.Context, out configDetails) error
 	for i := range list {
 		f := &list[i]
 
-		aws, err := c.p.Lambda.GetFunctionAWSConfig(ctx, f.Name)
+		aws, err := c.p.Lambda.Mock.GetFunctionAWSConfig(ctx, f.Name)
 		if cerrors.IsNotFound(err) {
 			continue
 		}
@@ -761,7 +762,7 @@ func (c configInventory) functions(ctx context.Context, out configDetails) error
 }
 
 func (c configInventory) databases(ctx context.Context, out configDetails) error {
-	list, err := c.p.RDS.DescribeInstances(ctx, nil)
+	list, err := c.p.RDS.Mock.DescribeInstances(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -784,7 +785,7 @@ func (c configInventory) databases(ctx context.Context, out configDetails) error
 		})
 	}
 
-	clusters, err := c.p.RDS.DescribeClusters(ctx, nil)
+	clusters, err := c.p.RDS.Mock.DescribeClusters(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -806,7 +807,7 @@ func (c configInventory) databases(ctx context.Context, out configDetails) error
 }
 
 func (c configInventory) keys(ctx context.Context, out configDetails) error {
-	list, err := c.p.KMS.ListKeys(ctx)
+	list, err := c.p.KMS.Mock.ListKeys(ctx)
 	if err != nil {
 		return err
 	}
@@ -831,13 +832,13 @@ func (c configInventory) keys(ctx context.Context, out configDetails) error {
 // keyRotates reports whether automatic rotation is on. Keys that do not support
 // rotation reject the call, which is the same as off.
 func (c configInventory) keyRotates(ctx context.Context, k *kmsdriver.KeyMetadata) bool {
-	status, err := c.p.KMS.GetKeyRotationStatus(ctx, k.KeyID)
+	status, err := c.p.KMS.Mock.GetKeyRotationStatus(ctx, k.KeyID)
 
 	return err == nil && status.Enabled
 }
 
 func (c configInventory) topics(ctx context.Context, out configDetails) error {
-	list, err := c.p.SNS.ListTopics(ctx, scope.Scope{})
+	list, err := c.p.SNS.Mock.ListTopics(ctx, scope.Scope{})
 	if err != nil {
 		return err
 	}
@@ -854,7 +855,7 @@ func (c configInventory) topics(ctx context.Context, out configDetails) error {
 }
 
 func (c configInventory) queues(ctx context.Context, out configDetails) error {
-	list, err := c.p.SQS.ListQueues(ctx, "")
+	list, err := c.p.SQS.Mock.ListQueues(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -872,7 +873,7 @@ func (c configInventory) queues(ctx context.Context, out configDetails) error {
 // principals reads IAM users, roles and groups. Config identifies them by their
 // unique id, so one re-created under the same name is a new resource.
 func (c configInventory) principals(ctx context.Context, out configDetails) error {
-	users, err := c.p.IAM.ListUsers(ctx)
+	users, err := c.p.IAM.Mock.ListUsers(ctx)
 	if err != nil {
 		return err
 	}
@@ -884,7 +885,7 @@ func (c configInventory) principals(ctx context.Context, out configDetails) erro
 		}})
 	}
 
-	roles, err := c.p.IAM.ListRoles(ctx)
+	roles, err := c.p.IAM.Mock.ListRoles(ctx)
 	if err != nil {
 		return err
 	}
@@ -897,7 +898,7 @@ func (c configInventory) principals(ctx context.Context, out configDetails) erro
 		}})
 	}
 
-	groups, err := c.p.IAM.ListGroups(ctx)
+	groups, err := c.p.IAM.Mock.ListGroups(ctx)
 	if err != nil {
 		return err
 	}
@@ -915,7 +916,7 @@ func (c configInventory) principals(ctx context.Context, out configDetails) erro
 // policies reads the customer-managed policies; Config does not record the
 // AWS-managed ones.
 func (c configInventory) policies(ctx context.Context, out configDetails) error {
-	list, err := c.p.IAM.ListPolicies(ctx)
+	list, err := c.p.IAM.Mock.ListPolicies(ctx)
 	if err != nil {
 		return err
 	}
@@ -938,7 +939,7 @@ func (c configInventory) policies(ctx context.Context, out configDetails) error 
 // configTemplateFetcher reads a conformance pack template from the emulated S3.
 func configTemplateFetcher(p *Provider) configservice.TemplateFetcher {
 	return func(ctx context.Context, bucket, key string) ([]byte, error) {
-		obj, err := p.S3.GetObject(ctx, bucket, key)
+		obj, err := p.S3.Mock.GetObject(ctx, bucket, key)
 		if err != nil {
 			return nil, err
 		}

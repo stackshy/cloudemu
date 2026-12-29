@@ -111,7 +111,7 @@ func (h *Handler) releaseAddress(w http.ResponseWriter, r *http.Request) {
 		// released; real EC2 answers InvalidIPAddress.InUse. An unknown allocation
 		// id is InvalidAllocationID.NotFound, not the VPC code the generic mapper
 		// would emit.
-		writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "InvalidIPAddress.InUse")
+		writeErrWithNotFound(w, err, codeAllocationNotFound, "InvalidIPAddress.InUse")
 
 		return
 	}
@@ -124,15 +124,8 @@ func (h *Handler) releaseAddress(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "AllocationId")
 
-	eips, err := h.vpc.DescribeAddresses(r.Context(), ids)
+	eips, err := describeNetwork(h, r, ids, h.vpc.DescribeAddresses, netdriver.FilteredDescriber.DescribeAddressesFiltered)
 	if err != nil {
-		writeVPCErr(w, err)
-
-		return
-	}
-
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, addressFilterMatch); err != nil {
 		writeVPCErr(w, err)
 
 		return
@@ -141,10 +134,6 @@ func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 	out := make([]addressXML, 0, len(eips))
 
 	for i := range eips {
-		if !matchNetworkingFilters(&eips[i], filters, addressFilterMatch) {
-			continue
-		}
-
 		addr := addressXML{
 			PublicIP:           eips[i].PublicIP,
 			AllocationID:       eips[i].AllocationID,
@@ -202,26 +191,6 @@ func (h *Handler) describeAddressesAttribute(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// addressFilterMatch reports whether e satisfies filter f and whether f is a
-// filter DescribeAddresses recognizes. Every allocation is a VPC domain address
-// (EC2-Classic is retired), so a domain filter only matches "vpc".
-func addressFilterMatch(e *netdriver.ElasticIP, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "allocation-id":
-		return containsString(f.Values, e.AllocationID), true
-	case "public-ip":
-		return containsString(f.Values, e.PublicIP), true
-	case "association-id":
-		return containsString(f.Values, e.AssociationID), true
-	case "instance-id":
-		return containsString(f.Values, e.InstanceID), true
-	case "domain":
-		return containsString(f.Values, domainVPC), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, e.Tags)
-	}
-}
-
 // allocationIDForPublicIP resolves a public address back to its allocation id.
 // Returns the input unchanged when it cannot be resolved, so the caller still
 // gets a not-found naming what it asked for.
@@ -277,21 +246,12 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	instanceID := r.Form.Get("InstanceId")
 	networkInterfaceID := r.Form.Get("NetworkInterfaceId")
 
-	if instanceID != "" && networkInterfaceID != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-			"You may specify an instance ID or a network interface ID, but not both")
-
-		return
-	}
-
-	// The networking driver does not model instances, so an unknown instance is
-	// caught here against the compute driver, matching AttachNetworkInterface.
-	if instanceID != "" && h.compute != nil {
-		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
-		if err != nil || len(insts) == 0 {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidInstanceID,
-				"instance "+instanceID+" not found")
-
+	// The networking provider refuses the two together, which comes before an
+	// unknown instance. It does not model instances, so the compute one checks
+	// that.
+	if instanceID != "" && networkInterfaceID == "" {
+		if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
+			writeErr(w, err)
 			return
 		}
 	}
@@ -319,16 +279,16 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 // unknown allocation -> InvalidAllocationID.NotFound.
 func writeAssociateAddressErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "network interface") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkInterfaceID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidNetworkInterfaceID, cerrors.Message(err)))
 		return
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "Resource.AlreadyAssociated", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Resource.AlreadyAssociated", cerrors.Message(err)))
 		return
 	}
 
-	writeErrWithNotFound(w, err, "InvalidAllocationID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeAllocationNotFound, "DependencyViolation")
 }
 
 // parseOptionalBool returns nil when the query field is absent and otherwise the

@@ -1,7 +1,9 @@
+// Package oauth implements GCP request authentication for the wire server:
+// the OAuth2 token endpoint and the bearer-token authenticator of the auth
+// gate. The tokens are state of the GCP provider (iamdriver.AccessTokens).
 package oauth
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -9,6 +11,10 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/oauth2"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 //nolint:gosec // G101: public OAuth2 grant-type and endpoint URLs, not credentials.
@@ -60,23 +66,25 @@ func TokenURI(r *http.Request) string {
 // Handler serves the OAuth2 token endpoint (jwt-bearer grant), the way
 // oauth2.googleapis.com does, for emulator-created service-account keys.
 type Handler struct {
-	store *Store
-	dir   Directory
-	clock config.Clock
+	tokens iamdriver.AccessTokens
+	dir    Directory
+	clock  config.Clock
 }
 
-// NewHandler builds the token endpoint handler.
-func NewHandler(store *Store, dir Directory, clock config.Clock) *Handler {
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	return &Handler{store: store, dir: dir, clock: clock}
+// NewHandler builds the token endpoint handler, which issues its tokens
+// through tokens. clock checks the times of an assertion.
+func NewHandler(tokens iamdriver.AccessTokens, dir Directory, clock config.Clock) *Handler {
+	return &Handler{tokens: tokens, dir: dir, clock: clock}
 }
 
-// Matches claims POSTs to the token endpoint paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts POSTs to the token endpoint paths.
+func (*Handler) claims(r *http.Request) bool {
 	return r.Method == http.MethodPost && IsTokenPath(r.URL.Path)
+}
+
+// Routes declares the token endpoint.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(oauth2.Codec{}, sharedpath.Routes("oauth2", h.claims, TokenPaths()...))
 }
 
 // ServeHTTP runs the jwt-bearer grant.
@@ -87,7 +95,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		if err := r.ParseForm(); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Malformed request body.")
+			oauth2.WriteError(w, oauth2.InvalidRequest, "Malformed request body.")
 			return
 		}
 
@@ -98,13 +106,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case grant == "":
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Missing required parameter: grant_type")
+		oauth2.WriteError(w, oauth2.InvalidRequest, "Missing required parameter: grant_type")
 		return
 	case grant != grantTypeJWTBearer:
-		writeOAuthError(w, http.StatusBadRequest, "unsupported_grant_type", "Invalid grant_type: "+grant)
+		oauth2.WriteError(w, oauth2.UnsupportedGrantType, "Invalid grant_type: "+grant)
 		return
 	case form.Get("assertion") == "":
-		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "Missing required parameter: assertion")
+		oauth2.WriteError(w, oauth2.InvalidRequest, "Missing required parameter: assertion")
 		return
 	}
 
@@ -114,22 +122,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion string) {
 	j, err := parseJWT(assertion)
 	if err != nil || j.claims.Iss == "" {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 		return
 	}
 
 	if j.claims.Sub != "" && j.claims.Sub != j.claims.Iss {
-		writeOAuthError(w, http.StatusUnauthorized, "unauthorized_client", unauthorizedClientMsg)
+		oauth2.WriteError(w, oauth2.UnauthorizedClient, unauthorizedClientMsg)
 		return
 	}
 
 	if !acceptedAudience(j.claims.Aud, r.Host) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid JWT: Audience is not the token endpoint.")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid JWT: Audience is not the token endpoint.")
 		return
 	}
 
 	if !h.timesValid(&j.claims) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", shortLivedMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, shortLivedMsg)
 		return
 	}
 
@@ -140,24 +148,11 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 	}
 
 	if !j.verify(keys) {
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 		return
 	}
 
-	token, _, err := h.store.Issue(j.claims.Iss, TokenLifetime)
-	if err != nil {
-		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not issue a token")
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"access_token": token,
-		"expires_in":   ExpiresIn,
-		"token_type":   "Bearer",
-	})
+	h.issueVerifiedToken(w, r, j)
 }
 
 // timesValid applies Google's iat/exp rules: both present, at most an hour
@@ -175,13 +170,13 @@ func (h *Handler) timesValid(c *Claims) bool {
 func writeKeyError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrAccountNotFound):
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid grant: account not found")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid grant: account not found")
 	case errors.Is(err, ErrAccountDisabled):
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "Invalid grant: account disabled")
+		oauth2.WriteError(w, oauth2.InvalidGrant, "Invalid grant: account disabled")
 	default:
 		// A deleted, disabled or unknown key id looks like a bad signature to
 		// the caller, as it does on Google.
-		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 	}
 }
 
@@ -198,12 +193,4 @@ func acceptedAudience(aud, host string) bool {
 	}
 
 	return strings.EqualFold(u.Host, host) && IsTokenPath(u.Path)
-}
-
-func writeOAuthError(w http.ResponseWriter, status int, code, desc string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": desc})
 }

@@ -270,6 +270,14 @@ type Event struct {
 	CloudTrailEvent string
 	AccessKeyID     string
 	ReadOnly        string
+	// ErrorCode and ErrorMessage are the error a failed call answered with;
+	// empty for one that succeeded.
+	ErrorCode    string
+	ErrorMessage string
+	// CallerARN and CallerID are the ARN and the unique id of who made the call.
+	// Username is the name in the ARN when the recorder gives none.
+	CallerARN string
+	CallerID  string
 }
 
 // PublicKey is a digest-signing public key returned by ListPublicKeys.
@@ -289,6 +297,8 @@ type EventRecorder interface {
 }
 
 // CloudTrail is the interface a CloudTrail backend implements.
+//
+//cloudemu:primary
 type CloudTrail interface {
 	// Trails.
 	CreateTrail(ctx context.Context, in CreateTrailInput) (*Trail, error)

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -106,7 +107,8 @@ func TestAccountChildPathsNeverReachTheAccount(t *testing.T) {
 		{http.MethodGet, "/managementPolicies/default", "", http.StatusNotFound, "ManagementPolicyNotFound"},
 		{http.MethodDelete, "/managementPolicies/default", "", http.StatusNoContent, ""},
 		{http.MethodGet, "/privateEndpointConnections", "", http.StatusOK, `"value":[]`},
-		{http.MethodPut, "/encryptionScopes/e1", `{"location":"centralus"}`, http.StatusNotImplemented, ""},
+		{http.MethodPut, "/encryptionScopes/escope1", `{"location":"centralus"}`, http.StatusCreated, `"state":"Enabled"`},
+		{http.MethodDelete, "/encryptionScopes/escope1", "", http.StatusMethodNotAllowed, ""},
 		{http.MethodDelete, "/inventoryPolicies/default", "", http.StatusNotImplemented, ""},
 		{http.MethodPost, "/failover", "", http.StatusNotImplemented, ""},
 		{http.MethodPut, "/zzunknown", `{"location":"centralus"}`, http.StatusNotFound, "InvalidResourceType"},
@@ -159,7 +161,7 @@ func TestSDKManagementPolicyLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s := newSettingsServer(t)
 
-	client, err := armstorage.NewManagementPoliciesClient("sub-1", fakeCred{}, s.armOptions())
+	client, err := armstorage.NewManagementPoliciesClient("sub-1", sdkconfig.AzureCredential(), s.armOptions())
 	require.NoError(t, err)
 
 	rule := func(days float32) armstorage.ManagementPolicy {
@@ -201,7 +203,7 @@ func TestSDKManagementPolicyLifecycle(t *testing.T) {
 func TestSDKFileServicesDefaults(t *testing.T) {
 	s := newSettingsServer(t)
 
-	client, err := armstorage.NewFileServicesClient("sub-1", fakeCred{}, s.armOptions())
+	client, err := armstorage.NewFileServicesClient("sub-1", sdkconfig.AzureCredential(), s.armOptions())
 	require.NoError(t, err)
 
 	got, err := client.GetServiceProperties(context.Background(), "rg-1", "stset1", nil)

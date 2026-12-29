@@ -97,7 +97,7 @@ func (m *Mock) matchingResources(resourceType, resourceID string) []driver.Confi
 // first unless the window asks for the forward order. A deleted resource keeps
 // its history.
 func (m *Mock) GetResourceConfigHistory(
-	ctx context.Context, resourceType, resourceID string, page driver.Page, window ...driver.HistoryWindow,
+	ctx context.Context, resourceType, resourceID string, page driver.Page,
 ) ([]driver.ConfigurationItem, string, error) {
 	if resourceType == "" || resourceID == "" {
 		return nil, "", invalidParameter("resourceType and resourceId are required")
@@ -105,18 +105,13 @@ func (m *Mock) GetResourceConfigHistory(
 
 	m.syncResources(ctx)
 
-	past := m.historyOf(resourceKey(resourceType, resourceID))
+	past, _ := m.history.Get(resourceKey(resourceType, resourceID))
 	if len(past) == 0 {
 		return nil, "", tagged(driver.ExResourceNotDiscovered, notFoundCode,
 			"resource %s/%s has not been discovered", resourceType, resourceID)
 	}
 
-	var w driver.HistoryWindow
-	if len(window) > 0 {
-		w = window[0]
-	}
-
-	return paginate(windowItems(past, w), page)
+	return paginate(windowItems(past, page.Narrow().Window), page)
 }
 
 // windowItems copies the items inside w in the order it asks for. past is
@@ -226,12 +221,9 @@ func (m *Mock) listResourceKeys(
 // ListDiscoveredResources lists the keys of the discovered resources of a type,
 // deleted ones only when the filter asks for them.
 func (m *Mock) ListDiscoveredResources(
-	ctx context.Context, resourceType string, ids []string, page driver.Page, filter ...driver.DiscoveredFilter,
+	ctx context.Context, resourceType string, ids []string, page driver.Page,
 ) ([]driver.ResourceKey, string, error) {
-	var f driver.DiscoveredFilter
-	if len(filter) > 0 {
-		f = filter[0]
-	}
+	f := page.Narrow().Discovered
 
 	if len(ids) > 0 && f.ResourceName != "" {
 		return nil, "", validation("specify either resourceIds or resourceName, not both")
@@ -344,7 +336,7 @@ func (m *Mock) GetDiscoveredResourceCounts(
 	return m.discoveredCounts(resourceTypes, page)
 }
 
-// selectResultsFiltered applies a parsed SELECT query (WHERE resourceType filter
+// selectResultsFiltered applies a parsed SELECT query (WHERE filter
 // + projection) to the recorded items and returns the projected rows.
 func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []string, nextToken string, err error) {
 	items := m.allItems()
@@ -352,7 +344,7 @@ func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []st
 	out := make([]string, 0, len(items))
 
 	for i := range items {
-		if q.hasResFilter && items[i].ResourceType != q.resourceType {
+		if !q.matches(&items[i]) {
 			continue
 		}
 
@@ -368,7 +360,7 @@ func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []st
 }
 
 // SelectResourceConfig runs the supported subset of the Config SQL SELECT
-// grammar (projection + WHERE resourceType=...) against the recorded items.
+// grammar (projection + WHERE conditions) against the recorded items.
 // Unsupported syntax is a typed InvalidExpressionException.
 func (m *Mock) SelectResourceConfig(
 	ctx context.Context, expression string, page driver.Page,

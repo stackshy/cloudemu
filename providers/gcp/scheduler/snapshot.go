@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // schedulerSnapshot is the full serialized state of the Cloud Scheduler mock.
 // The jobs store holds fully-exported driver.Job value types keyed by resource
@@ -18,9 +18,12 @@ type schedulerSnapshot struct {
 	Jobs json.RawMessage `json:"jobs,omitempty"`
 }
 
-// Snapshot captures every job as JSON. includeAssets is unused: Cloud
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every job as JSON. IncludeBodies is unused: Cloud
 // Scheduler holds no object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -29,13 +32,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("scheduler: snapshot jobs: %w", err)
 	}
 
-	return json.Marshal(schedulerSnapshot{Jobs: jobs})
+	return snapshot.Encoded(schedulerSnapshot{Jobs: jobs})
 }
 
 // Restore rebuilds every job under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap schedulerSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("scheduler: parse snapshot: %w", err)
 	}
 

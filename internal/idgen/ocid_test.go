@@ -137,3 +137,17 @@ func TestOCIDSharesCounterWithOtherGenerators(t *testing.T) {
 
 	assert.NotEqual(t, first, second)
 }
+
+func TestOCIDType(t *testing.T) {
+	for id, want := range map[string]string{
+		"ocid1.vcn.oc1.iad.aaaa":      "vcn",
+		"ocid1.compartment.oc1..aaaa": "compartment",
+		"ocid1.vcn":                   "",
+		"vcn":                         "",
+		"":                            "",
+	} {
+		if got := OCIDType(id); got != want {
+			t.Errorf("OCIDType(%q) = %q, want %q", id, got, want)
+		}
+	}
+}

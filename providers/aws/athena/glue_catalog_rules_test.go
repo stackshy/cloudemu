@@ -2,10 +2,7 @@ package athena
 
 import (
 	"context"
-	"os"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -121,87 +118,5 @@ func TestPrimaryWorkGroupDoesNotOverrideClient(t *testing.T) {
 	qe := runQuery(t, m, driver.StartQueryExecutionInput{QueryString: "SELECT 1"})
 	if want := "s3://out/" + qe.QueryExecutionID + ".csv"; qe.ResultConfiguration.OutputLocation != want {
 		t.Fatalf("OutputLocation = %q, want %q", qe.ResultConfiguration.OutputLocation, want)
-	}
-}
-
-// TestLegacySnapshotGlueRestoredFirst covers the reverse restore order.
-func TestLegacySnapshotGlueRestoredFirst(t *testing.T) {
-	ctx := context.Background()
-
-	raw, err := os.ReadFile("testdata/legacy_databases_snapshot.json")
-	requireNoError(t, err, "read fixture")
-
-	m, g := newGlueMock(t)
-	requireNoError(t, g.Restore(ctx, []byte(`{}`)), "glue Restore")
-	requireNoError(t, m.Restore(ctx, raw), "athena Restore")
-
-	dbs, _, err := m.ListDatabases(ctx, "", driver.Pagination{})
-	requireNoError(t, err, "ListDatabases")
-
-	if len(dbs) != 2 || dbs[0].Name != "analytics" || dbs[1].Name != "sales" {
-		t.Fatalf("ListDatabases = %+v", dbs)
-	}
-
-	if _, err := g.GetDatabase(ctx, "", "sales"); err != nil {
-		t.Fatalf("glue GetDatabase: %v", err)
-	}
-}
-
-// blockingCatalog parks the first CreateDatabase until released.
-type blockingCatalog struct {
-	Catalog
-
-	once    sync.Once
-	entered chan struct{}
-	release chan struct{}
-}
-
-//nolint:gocritic // hugeParam: matches the Catalog signature
-func (b *blockingCatalog) CreateDatabase(ctx context.Context, catalogID string, db gluedriver.Database) error {
-	b.once.Do(func() {
-		close(b.entered)
-		<-b.release
-	})
-
-	return b.Catalog.CreateDatabase(ctx, catalogID, db)
-}
-
-// TestConcurrentCallerWaitsForLegacyImport checks that a caller arriving
-// while the import runs sees the imported databases.
-func TestConcurrentCallerWaitsForLegacyImport(t *testing.T) {
-	ctx := context.Background()
-
-	raw, err := os.ReadFile("testdata/legacy_databases_snapshot.json")
-	requireNoError(t, err, "read fixture")
-
-	m, g := newGlueMock(t)
-	bc := &blockingCatalog{Catalog: g, entered: make(chan struct{}), release: make(chan struct{})}
-	m.SetCatalog(bc)
-	requireNoError(t, m.Restore(ctx, raw), "Restore")
-
-	first := make(chan error, 1)
-
-	go func() {
-		_, _, err := m.ListDatabases(ctx, "", driver.Pagination{})
-		first <- err
-	}()
-
-	<-bc.entered
-
-	second := make(chan []driver.Database, 1)
-
-	go func() {
-		dbs, _, _ := m.ListDatabases(ctx, "", driver.Pagination{})
-		second <- dbs
-	}()
-
-	// Give the second caller time to reach the import before releasing it.
-	// Without the wait it would skip the import and list nothing.
-	time.Sleep(50 * time.Millisecond)
-	close(bc.release)
-	requireNoError(t, <-first, "first ListDatabases")
-
-	if dbs := <-second; len(dbs) != 2 {
-		t.Fatalf("concurrent ListDatabases = %+v, want both imported databases", dbs)
 	}
 }

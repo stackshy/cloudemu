@@ -3,6 +3,7 @@ package configservice
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
@@ -10,7 +11,7 @@ import (
 
 // issueResultToken generates a fresh opaque result token for a rule and records
 // the token -> rule-name mapping in the registry, dropping the rule's previous
-// token. The caller must NOT hold the rule's lock.
+// token. The caller must not be inside an edit of the rule.
 func (m *Mock) issueResultToken(ruleName string) string {
 	token := idgen.GenerateID("config-result-token-")
 
@@ -31,9 +32,6 @@ func (m *Mock) ResultTokenForRule(ruleName string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
 
 	if rd.resultToken == "" {
 		return "", false
@@ -88,12 +86,23 @@ func (m *Mock) PutEvaluations(
 func (m *Mock) reportEvaluations(rd *ruleData, evals []driver.Evaluation) []complianceChange {
 	now := m.now()
 
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
-
-	next := append([]driver.Evaluation(nil), rd.evals...)
-
 	var changes []complianceChange
+
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		cur.evals, changes = supersede(cur, evals, now)
+		cur.rule.Compliance = rollUpCompliance(cur.evals)
+		cur.rule.LastSuccessfulEval = now
+
+		return nil
+	})
+
+	return changes
+}
+
+// supersede merges reported evaluations into the stored ones of rd and returns
+// the result with the compliance changes. It leaves rd as it is.
+func supersede(rd *ruleData, evals []driver.Evaluation, now time.Time) (next []driver.Evaluation, changes []complianceChange) {
+	next = append([]driver.Evaluation(nil), rd.evals...)
 
 	for i := range evals {
 		e := evals[i]
@@ -122,11 +131,7 @@ func (m *Mock) reportEvaluations(rd *ruleData, evals []driver.Evaluation) []comp
 		}
 	}
 
-	rd.evals = next
-	rd.rule.Compliance = rollUpCompliance(next)
-	rd.rule.LastSuccessfulEval = now
-
-	return changes
+	return next, changes
 }
 
 func evaluationKey(e *driver.Evaluation) string {
@@ -166,31 +171,56 @@ func (m *Mock) evaluateRules(ctx context.Context, names []string, refresh bool) 
 
 // evaluateRule runs one rule over items. The caller holds evalMu.
 func (m *Mock) evaluateRule(rd *ruleData, items []driver.ConfigurationItem, refresh bool) []complianceChange {
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
-
-	mr, ok := managedRuleFor(&rd.rule)
-	if !ok {
-		return nil
-	}
-
-	params, err := ruleParameters(rd.rule.InputParameters)
-	if err != nil {
+	if _, ok := managedRuleFor(&rd.rule); !ok {
 		return nil
 	}
 
 	now := m.now()
-	results := map[string]driver.Evaluation{}
+
+	var changes []complianceChange
+
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		results, ok := checkItems(&cur.rule, items, now)
+		if !ok {
+			return nil
+		}
+
+		cur.evals, changes = m.mergeResults(cur, results, refresh)
+		cur.rule.Compliance = rollUpCompliance(cur.evals)
+		cur.rule.LastSuccessfulEval = now
+
+		return nil
+	})
+
+	return changes
+}
+
+// checkItems runs a managed rule over items and returns the results by resource.
+// ok is false when the rule is not evaluated here.
+func checkItems(
+	rule *driver.ConfigRule, items []driver.ConfigurationItem, now time.Time,
+) (results map[string]driver.Evaluation, ok bool) {
+	mr, ok := managedRuleFor(rule)
+	if !ok {
+		return nil, false
+	}
+
+	params, err := ruleParameters(rule.InputParameters)
+	if err != nil {
+		return nil, false
+	}
+
+	results = map[string]driver.Evaluation{}
 
 	for i := range items {
 		it := &items[i]
-		if !it.Discovered || !containsString(mr.types, it.ResourceType) || !inScope(rd.rule.Scope, it) {
+		if !it.Discovered || !containsString(mr.types, it.ResourceType) || !inScope(rule.Scope, it) {
 			continue
 		}
 
 		if v := mr.check(&ruleInput{item: it, params: params}); v.compliance != "" {
 			results[resourceKey(it.ResourceType, it.ResourceID)] = driver.Evaluation{
-				ConfigRuleName:         rd.rule.ConfigRuleName,
+				ConfigRuleName:         rule.ConfigRuleName,
 				ComplianceResourceType: it.ResourceType,
 				ComplianceResourceID:   it.ResourceID,
 				ComplianceType:         v.compliance,
@@ -200,18 +230,13 @@ func (m *Mock) evaluateRule(rd *ruleData, items []driver.ConfigurationItem, refr
 		}
 	}
 
-	next, changes := m.mergeResults(rd, results, refresh)
-	rd.evals = next
-	rd.rule.Compliance = rollUpCompliance(next)
-	rd.rule.LastSuccessfulEval = now
-
-	return changes
+	return results, true
 }
 
 // mergeResults combines a rule's stored evaluations with fresh results. A
 // NOT_APPLICABLE result is not stored: Config drops the resource from the rule.
-// Results a caller reported for resources the recorder never saw are kept. The
-// caller holds rd.mu.
+// Results a caller reported for resources the recorder never saw are kept. It
+// leaves rd as it is.
 func (m *Mock) mergeResults(
 	rd *ruleData, results map[string]driver.Evaluation, refresh bool,
 ) (next []driver.Evaluation, changes []complianceChange) {
@@ -304,22 +329,17 @@ func (m *Mock) dropDeletedEvaluations(changes []itemChange) {
 			continue
 		}
 
-		rd.mu.Lock()
-
-		kept := make([]driver.Evaluation, 0, len(rd.evals))
-
-		for i := range rd.evals {
-			if !gone[evaluationKey(&rd.evals[i])] {
-				kept = append(kept, rd.evals[i])
-			}
+		isGone := func(e driver.Evaluation) bool { return gone[evaluationKey(&e)] }
+		if !slices.ContainsFunc(rd.evals, isGone) {
+			continue
 		}
 
-		if len(kept) != len(rd.evals) {
-			rd.evals = kept
-			rd.rule.Compliance = rollUpCompliance(kept)
-		}
+		_ = m.editRule(rd, func(cur *ruleData) error {
+			cur.evals = slices.DeleteFunc(cur.evals, isGone)
+			cur.rule.Compliance = rollUpCompliance(cur.evals)
 
-		rd.mu.Unlock()
+			return nil
+		})
 	}
 }
 
@@ -392,10 +412,12 @@ func (m *Mock) DeleteEvaluationResults(_ context.Context, ruleName string) error
 		return noSuchConfigRule(ruleName)
 	}
 
-	rd.mu.Lock()
-	rd.evals = nil
-	rd.rule.Compliance = driver.ComplianceInsufficientData
-	rd.mu.Unlock()
+	_ = m.editRule(rd, func(cur *ruleData) error {
+		cur.evals = nil
+		cur.rule.Compliance = driver.ComplianceInsufficientData
+
+		return nil
+	})
 
 	return nil
 }
@@ -403,7 +425,7 @@ func (m *Mock) DeleteEvaluationResults(_ context.Context, ruleName string) error
 // DescribeComplianceByConfigRule returns rules with their aggregate compliance,
 // optionally only those with one of the given compliance types.
 func (m *Mock) DescribeComplianceByConfigRule(
-	ctx context.Context, names []string, page driver.Page, complianceTypes ...string,
+	ctx context.Context, names []string, page driver.Page,
 ) ([]driver.ConfigRule, string, error) {
 	m.syncResources(ctx)
 
@@ -412,14 +434,14 @@ func (m *Mock) DescribeComplianceByConfigRule(
 		return nil, "", err
 	}
 
-	return paginate(filterByNames(rules, func(r driver.ConfigRule) string { return r.Compliance }, complianceTypes), page)
+	return paginate(filterByNames(rules, func(r driver.ConfigRule) string { return r.Compliance }, page.Narrow().ComplianceTypes), page)
 }
 
 // DescribeComplianceByResource returns the recorded and the evaluated resources
 // with their compliance across all rules: NON_COMPLIANT when any rule says so,
 // INSUFFICIENT_DATA when no rule has a result.
 func (m *Mock) DescribeComplianceByResource(
-	ctx context.Context, resourceType, resourceID string, page driver.Page, complianceTypes ...string,
+	ctx context.Context, resourceType, resourceID string, page driver.Page,
 ) ([]driver.ConfigurationItem, string, error) {
 	m.syncResources(ctx)
 
@@ -452,7 +474,7 @@ func (m *Mock) DescribeComplianceByResource(
 		})
 	}
 
-	return paginate(filterByNames(items, func(i driver.ConfigurationItem) string { return i.Compliance }, complianceTypes), page)
+	return paginate(filterByNames(items, func(i driver.ConfigurationItem) string { return i.Compliance }, page.Narrow().ComplianceTypes), page)
 }
 
 func sortedEvaluationKeys(evals map[string][]driver.Evaluation) []string {
@@ -480,9 +502,6 @@ func (m *Mock) allEvaluations() []driver.Evaluation {
 // evaluations returns a copy of the rule's evaluations. The rule name is filled
 // in for evaluations restored from a snapshot that did not carry it.
 func (rd *ruleData) evaluations() []driver.Evaluation {
-	rd.mu.RLock()
-	defer rd.mu.RUnlock()
-
 	out := append([]driver.Evaluation(nil), rd.evals...)
 	for i := range out {
 		out[i].ConfigRuleName = rd.rule.ConfigRuleName
@@ -508,22 +527,22 @@ func withCompliance(evals []driver.Evaluation, types []string) []driver.Evaluati
 // GetComplianceDetailsByConfigRule returns the per-resource evaluations recorded
 // for a rule, optionally only those with one of the given compliance types.
 func (m *Mock) GetComplianceDetailsByConfigRule(
-	ctx context.Context, ruleName string, page driver.Page, complianceTypes ...string,
+	ctx context.Context, ruleName string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
+	m.syncResources(ctx)
+
 	rd, ok := m.rules.Get(ruleName)
 	if !ok {
 		return nil, "", noSuchConfigRule(ruleName)
 	}
 
-	m.syncResources(ctx)
-
-	return paginate(withCompliance(rd.evaluations(), complianceTypes), page)
+	return paginate(withCompliance(rd.evaluations(), page.Narrow().ComplianceTypes), page)
 }
 
 // GetComplianceDetailsByResource returns the evaluations of one resource across
 // all rules, optionally only those with one of the given compliance types.
 func (m *Mock) GetComplianceDetailsByResource(
-	ctx context.Context, resourceType, resourceID string, page driver.Page, complianceTypes ...string,
+	ctx context.Context, resourceType, resourceID string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
 	m.syncResources(ctx)
 
@@ -535,7 +554,7 @@ func (m *Mock) GetComplianceDetailsByResource(
 		}
 	}
 
-	return paginate(withCompliance(out, complianceTypes), page)
+	return paginate(withCompliance(out, page.Narrow().ComplianceTypes), page)
 }
 
 // GetComplianceSummaryByConfigRule tallies compliant vs non-compliant rules.

@@ -1,8 +1,10 @@
 package notificationhubs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -10,7 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // nhSnapshot is the full serialized state of the Notification Hubs mock: every
 // topic (hub) keyed by name, plus the Azure-only namespace metadata, SAS rules,
@@ -25,6 +27,8 @@ type nhSnapshot struct {
 	SASRules      json.RawMessage           `json:"sasRules,omitempty"`
 	Registrations json.RawMessage           `json:"registrations,omitempty"`
 	PNSCreds      json.RawMessage           `json:"pnsCreds,omitempty"`
+	// DefaultRules is always true: the SAS rules include the default ones.
+	DefaultRules bool `json:"defaultRules,omitempty"`
 }
 
 // topicSnapshot mirrors topicData, promoting its nested subscription store and
@@ -35,10 +39,16 @@ type topicSnapshot struct {
 	Messages      []publishedMessage `json:"messages,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Notification Hubs holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := nhSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len())}
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	snap := nhSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len()), DefaultRules: true}
 
 	for name, td := range m.topics.All() {
 		ts, err := snapshotTopic(td)
@@ -57,7 +67,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
@@ -84,9 +94,6 @@ func (m *Mock) snapshotAzureStores(snap *nhSnapshot) error {
 }
 
 func snapshotTopic(td *topicData) (*topicSnapshot, error) {
-	td.mu.RLock()
-	defer td.mu.RUnlock()
-
 	subs, err := td.subscriptions.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("notificationhubs: snapshot subscriptions: %w", err)
@@ -102,54 +109,72 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 	return ts, nil
 }
 
-// Restore rebuilds every topic under its original name (subscriptions under
-// their original ids) and every Azure store under its original keys.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// Restore replaces the mock's state with the snapshot. State the snapshot does
+// not have is cleared.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap nhSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("notificationhubs: parse snapshot: %w", err)
 	}
 
-	for name, ts := range snap.Topics {
-		td, err := restoreTopic(ts)
+	topics := make(map[string]*topicData, len(snap.Topics))
+
+	for key, ts := range snap.Topics {
+		td, err := restoreTopic(ts, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
 
-		m.topics.Set(name, td)
+		topics[key] = td
 	}
 
-	return m.restoreAzureStores(&snap)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.topics.Clear()
+
+	for key, td := range topics {
+		m.topics.Set(key, td)
+	}
+
+	err := errors.Join(
+		loadStore(m.nsMeta, snap.NSMeta),
+		loadStore(m.sasRules, snap.SASRules),
+		loadStore(m.registrations, snap.Registrations),
+		loadStore(m.pnsCreds, snap.PNSCreds),
+	)
+
+	// Older states can hold registrations without a platform.
+	for _, key := range m.registrations.Keys() {
+		m.registrations.Update(key, func(reg driver.AzureRegistration) driver.AzureRegistration {
+			reg.Platform = cmp.Or(reg.Platform, defaultPlatform)
+
+			return reg
+		})
+	}
+
+	return err
 }
 
-func (m *Mock) restoreAzureStores(snap *nhSnapshot) error {
-	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
-	}{
-		{snap.NSMeta, m.nsMeta.LoadSnapshot},
-		{snap.SASRules, m.sasRules.LoadSnapshot},
-		{snap.Registrations, m.registrations.LoadSnapshot},
-		{snap.PNSCreds, m.pnsCreds.LoadSnapshot},
+// loadStore replaces a store's content with the snapshot's.
+func loadStore[V any](s *memstore.Store[V], data json.RawMessage) error {
+	s.Clear()
+
+	if len(data) == 0 {
+		return nil
 	}
 
-	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
-
-		if err := l.fn(l.src); err != nil {
-			return fmt.Errorf("notificationhubs: restore store: %w", err)
-		}
+	if err := s.LoadSnapshot(data); err != nil {
+		return fmt.Errorf("notificationhubs: restore store: %w", err)
 	}
 
 	return nil
 }
 
-func restoreTopic(ts *topicSnapshot) (*topicData, error) {
+func restoreTopic(ts *topicSnapshot, counted memstore.Option) (*topicData, error) {
 	td := &topicData{
 		info:          ts.Info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](counted),
 	}
 
 	if len(ts.Subscriptions) > 0 {

@@ -2,9 +2,7 @@ package configservice
 
 import (
 	"context"
-	"maps"
 	"net/http"
-	"slices"
 
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -42,28 +40,6 @@ func (h *Handler) putConformancePack(w http.ResponseWriter, r *http.Request) {
 
 		return putPackResp{ConformancePackArn: arn}, nil
 	})
-}
-
-func packParamsToMap(in []packInputParamJSON) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-
-	out := make(map[string]string, len(in))
-	for _, p := range in {
-		out[p.ParameterName] = p.ParameterValue
-	}
-
-	return out
-}
-
-func packParamsToWire(in map[string]string) []packInputParamJSON {
-	out := make([]packInputParamJSON, 0, len(in))
-	for _, name := range slices.Sorted(maps.Keys(in)) {
-		out = append(out, packInputParamJSON{ParameterName: name, ParameterValue: in[name]})
-	}
-
-	return out
 }
 
 type packNamesReq struct {
@@ -151,11 +127,14 @@ type packComplianceReq struct {
 	Limit     int32  `json:"Limit"`
 }
 
-func (q *packComplianceReq) filter() cfgdriver.ComplianceFilter {
-	return cfgdriver.ComplianceFilter{
+func (q *packComplianceReq) page() cfgdriver.Page {
+	page := pageFrom(q.NextToken, q.Limit)
+	page.Filter = &cfgdriver.Filter{Pack: cfgdriver.ComplianceFilter{
 		ConfigRuleNames: q.Filters.ConfigRuleNames, ComplianceType: q.Filters.ComplianceType,
 		ResourceType: q.Filters.ResourceType, ResourceIDs: q.Filters.ResourceIDs,
-	}
+	}}
+
+	return page
 }
 
 type packComplianceDetailsResp struct {
@@ -167,7 +146,7 @@ type packComplianceDetailsResp struct {
 func (h *Handler) getConformancePackComplianceDetails(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packComplianceReq) (any, error) {
 		evals, next, err := h.cfg.GetConformancePackComplianceDetails(
-			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit), req.filter())
+			ctx, req.ConformancePackName, req.page())
 		if err != nil {
 			return nil, err
 		}
@@ -228,7 +207,7 @@ type describePackComplianceResp struct {
 func (h *Handler) describeConformancePackCompliance(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packComplianceReq) (any, error) {
 		rules, next, err := h.cfg.DescribeConformancePackCompliance(
-			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit), req.filter())
+			ctx, req.ConformancePackName, req.page())
 		if err != nil {
 			return nil, err
 		}

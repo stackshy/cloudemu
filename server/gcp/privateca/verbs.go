@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
@@ -52,7 +53,7 @@ func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	case certificatesColl:
 		h.serveCertificateVerb(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb for "+rt.coll)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb for "+rt.coll))
 	}
 }
 
@@ -92,7 +93,7 @@ func (h *Handler) serveAuthorityVerb(w http.ResponseWriter, r *http.Request, rt 
 	case verbFetch:
 		h.fetchAuthorityCSR(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported certificateAuthorities verb: "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported certificateAuthorities verb: "+rt.verb))
 	}
 }
 
@@ -105,7 +106,7 @@ func (h *Handler) runTransition(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // activateAuthority reads the signed pemCaCertificate and activates a subordinate
@@ -123,7 +124,7 @@ func (h *Handler) activateAuthority(w http.ResponseWriter, r *http.Request, rt *
 		return
 	}
 
-	h.writeResourceOperation(w, m, op, res)
+	writeResourceOperation(w, m, op, res)
 }
 
 // fetchAuthorityCSR returns the deterministic PEM CSR of a subordinate CA awaiting
@@ -142,7 +143,7 @@ func (h *Handler) fetchAuthorityCSR(w http.ResponseWriter, r *http.Request, rt *
 // synchronously and returns the updated certificate.
 func (h *Handler) serveCertificateVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.verb != "revoke" {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported certificates verb: "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported certificates verb: "+rt.verb))
 		return
 	}
 
@@ -165,7 +166,7 @@ func (h *Handler) serveCertificateVerb(w http.ResponseWriter, r *http.Request, r
 func decodeVerbBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return false
 	}
 
@@ -174,7 +175,7 @@ func decodeVerbBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(raw), dst); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 		return false
 	}
 

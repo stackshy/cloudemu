@@ -64,12 +64,14 @@ func (m *Mock) storeRecorder(rec *driver.ConfigurationRecorder) error {
 	}
 
 	if existing, ok := m.recorders.Get(rec.Name); ok {
-		existing.mu.Lock()
-		existing.rec.RoleARN = rec.RoleARN
-		existing.rec.RecordingGroup = rec.RecordingGroup
-		existing.rec.RecordingMode = rec.RecordingMode
-		existing.rec.Tags = copyTags(rec.Tags)
-		existing.mu.Unlock()
+		_ = m.editRecorder(existing, func(cur *recorderData) error {
+			cur.rec.RoleARN = rec.RoleARN
+			cur.rec.RecordingGroup = rec.RecordingGroup
+			cur.rec.RecordingMode = rec.RecordingMode
+			cur.rec.Tags = copyTags(rec.Tags)
+
+			return nil
+		})
 
 		return nil
 	}
@@ -160,9 +162,7 @@ func (m *Mock) allRecorders() []driver.ConfigurationRecorder {
 			continue
 		}
 
-		rd.mu.RLock()
 		out = append(out, copyRecorder(&rd.rec))
-		rd.mu.RUnlock()
 	}
 
 	return out
@@ -234,12 +234,14 @@ func (m *Mock) StartConfigurationRecorder(ctx context.Context, name string) erro
 
 	now := m.now()
 
-	rd.mu.Lock()
-	rd.rec.Recording = true
-	rd.rec.LastStatus = driver.RecorderStatusSuccess
-	rd.rec.LastStartTime = now
-	rd.rec.LastStatusChangeTime = now
-	rd.mu.Unlock()
+	_ = m.editRecorder(rd, func(cur *recorderData) error {
+		cur.rec.Recording = true
+		cur.rec.LastStatus = driver.RecorderStatusSuccess
+		cur.rec.LastStartTime = now
+		cur.rec.LastStatusChangeTime = now
+
+		return nil
+	})
 
 	m.syncResources(ctx)
 
@@ -258,11 +260,13 @@ func (m *Mock) StopConfigurationRecorder(ctx context.Context, name string) error
 
 	now := m.now()
 
-	rd.mu.Lock()
-	rd.rec.Recording = false
-	rd.rec.LastStopTime = now
-	rd.rec.LastStatusChangeTime = now
-	rd.mu.Unlock()
+	_ = m.editRecorder(rd, func(cur *recorderData) error {
+		cur.rec.Recording = false
+		cur.rec.LastStopTime = now
+		cur.rec.LastStatusChangeTime = now
+
+		return nil
+	})
 
 	return nil
 }
@@ -275,9 +279,7 @@ func (m *Mock) recorderByArn(arn string) (*recorderData, error) {
 			continue
 		}
 
-		rd.mu.RLock()
 		match := rd.rec.Arn == arn
-		rd.mu.RUnlock()
 
 		if match {
 			return rd, nil
@@ -317,18 +319,22 @@ func (m *Mock) changeResourceTypes(
 
 	m.syncResources(ctx)
 
-	rd.mu.Lock()
+	var out driver.ConfigurationRecorder
 
-	group, err := withResourceTypes(rd.rec.RecordingGroup, types, record)
+	err = m.editRecorder(rd, func(cur *recorderData) error {
+		group, groupErr := withResourceTypes(cur.rec.RecordingGroup, types, record)
+		if groupErr != nil {
+			return groupErr
+		}
+
+		cur.rec.RecordingGroup = group
+		out = copyRecorder(&cur.rec)
+
+		return nil
+	})
 	if err != nil {
-		rd.mu.Unlock()
-
 		return driver.ConfigurationRecorder{}, err
 	}
-
-	rd.rec.RecordingGroup = group
-	out := copyRecorder(&rd.rec)
-	rd.mu.Unlock()
 
 	m.recordingGroupChanged(ctx)
 
@@ -404,9 +410,7 @@ func (m *Mock) PutServiceLinkedConfigurationRecorder(
 	}
 
 	if existing, ok := m.recorders.Get(name); ok {
-		existing.mu.RLock()
 		arn = existing.rec.Arn
-		existing.mu.RUnlock()
 
 		return arn, name, nil
 	}
@@ -442,9 +446,7 @@ func (m *Mock) DeleteServiceLinkedConfigurationRecorder(
 		return "", "", noSuchRecorder(name)
 	}
 
-	rd.mu.RLock()
 	arn = rd.rec.Arn
-	rd.mu.RUnlock()
 
 	m.recorders.Delete(name)
 

@@ -24,11 +24,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -70,7 +71,10 @@ const (
 	metricClusterAPIErrors = 0.0
 )
 
-var _ eksdriver.EKS = (*Mock)(nil)
+var (
+	_ eksdriver.EKS            = (*Mock)(nil)
+	_ eksdriver.ResourceTagger = (*Mock)(nil)
+)
 
 // Mock is the in-memory AWS EKS implementation.
 type Mock struct {
@@ -131,6 +135,8 @@ const updateStatusInProgress = "InProgress"
 
 // New creates a new AWS EKS mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
 		clusters:        memstore.New[eksdriver.Cluster](),
 		nodegroups:      memstore.New[eksdriver.Nodegroup](),
@@ -179,27 +185,6 @@ func fargateKey(clusterName, profileName string) string {
 func addonKey(clusterName, addonName string) string {
 	return clusterName + "/" + addonName
 }
-
-// stubCertificate returns the base64 PEM CA blob DescribeCluster advertises.
-//
-// It is a REAL self-signed certificate, not a placeholder string. The previous
-// stub assumed "SDK clients only base64-decode it for the kubeconfig", which
-// holds for the raw SDK but not for anything that then builds a TLS config:
-// client-go calls AppendCertsFromPEM and fails with "unable to parse bytes as
-// PEM block", an error raised at kubernetes.NewForConfig, far from EKS, that
-// gives no hint the CA was synthetic. Any tool deriving a kubeconfig from
-// DescribeCluster (which is the documented way to reach an EKS cluster) hits
-// this immediately.
-//
-// Generated once per process and cached: certificate generation is not free,
-// and a stable CA across calls matches real EKS, where a cluster's CA does not
-// change between DescribeCluster invocations.
-
-// generateSelfSignedCA builds a throwaway CA certificate and returns it
-// base64-encoded, matching the shape real EKS returns. Failure falls back to
-// an empty string rather than panicking: an empty CA makes client-go use the
-// system roots, which is a recoverable state, whereas a panic would take down
-// an emulator whose whole purpose is to keep tests running.
 
 func newUpdateID() string {
 	var b [16]byte
@@ -706,7 +691,7 @@ func nodegroupDefaults(cfg *eksdriver.NodegroupConfig) (instanceTypes []string, 
 	return instanceTypes, amiType, diskSize
 }
 
-func (m *Mock) emitClusterMetrics(name string) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, name string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -714,7 +699,7 @@ func (m *Mock) emitClusterMetrics(name string) {
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"ClusterName": name}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{
 			Namespace: namespaceEKS, MetricName: "CPUUtilization", Value: metricClusterCPU,
 			Unit: "Percent", Dimensions: dims, Timestamp: now,
@@ -735,7 +720,9 @@ func (m *Mock) emitClusterMetrics(name string) {
 			Namespace: namespaceEKS, MetricName: "apiserver_request_total", Value: metricClusterAPIErrors,
 			Unit: "Count", Dimensions: dims, Timestamp: now,
 		},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // CreateCluster creates a new cluster.
@@ -745,6 +732,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "cluster name is required")
 	}
+
+	vpcID := m.resolveVpcID(ctx, cfg.VPCConfig.SubnetIDs)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -772,17 +761,16 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 		version = defaultKubernetesVersion
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	cluster := eksdriver.Cluster{
-		Name:                 cfg.Name,
-		ARN:                  m.clusterARN(region, cfg.Name),
-		Version:              version,
-		PlatformVersion:      defaultPlatformVersion,
-		RoleArn:              cfg.RoleArn,
-		Endpoint:             wavePlaceholderEndpoint,
-		CertificateAuthority: stubCertificate(),
-		Status:               eksdriver.ClusterStatusActive,
-		OIDCIssuer:           m.oidcIssuer(region, cfg.Name),
+		Name:            cfg.Name,
+		ARN:             m.clusterARN(region, cfg.Name),
+		Version:         version,
+		PlatformVersion: defaultPlatformVersion,
+		RoleArn:         cfg.RoleArn,
+		Endpoint:        wavePlaceholderEndpoint,
+		Status:          eksdriver.ClusterStatusActive,
+		OIDCIssuer:      m.oidcIssuer(region, cfg.Name),
 		VPCConfig: eksdriver.VPCConfig{
 			SubnetIDs:              copyStrings(cfg.VPCConfig.SubnetIDs),
 			SecurityGroupIDs:       copyStrings(cfg.VPCConfig.SecurityGroupIDs),
@@ -790,7 +778,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 			EndpointPrivateAccess:  cfg.VPCConfig.EndpointPrivateAccess,
 			PublicAccessCidrs:      copyStrings(cfg.VPCConfig.PublicAccessCidrs),
 			ClusterSecurityGroupID: m.clusterSecurityGroupID(cfg.Name),
-			VpcID:                  m.resolveVpcID(ctx, cfg.VPCConfig.SubnetIDs),
+			VpcID:                  vpcID,
 		},
 		Logging:       resolveClusterLogging(cfg.Logging),
 		NetworkConfig: resolveNetworkConfig(cfg.NetworkConfig),
@@ -807,13 +795,15 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	if m.k8sAPI != nil {
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[cfg.Name] = uid
-		m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionEKS, serverPatchVersion(version))
+		// The EKS authenticate stage binds a token to this name.
+		m.k8sAPI.SetClusterOwner(uid, k8sdriver.DistributionEKS, cfg.Name)
+		m.k8sAPI.SetClusterVersion(uid, k8sdriver.DistributionEKS, serverPatchVersion(version))
 	}
 
 	m.clusters.Set(cfg.Name, cluster)
 	m.bootstrapCreatorEntryLocked(&cluster)
 
-	m.emitClusterMetrics(cfg.Name)
+	m.emitClusterMetrics(ctx, cfg.Name)
 
 	// Under AsyncSettle a fresh cluster reports CREATING until the window
 	// elapses, matching real EKS (CreateCluster -> CREATING -> ACTIVE). With
@@ -830,7 +820,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 	return &out, nil
 }
 
-// withK8sEndpoint mutates c.Endpoint in place to point at the per-cluster
+// withK8sEndpoint sets the CA the cluster advertises, which is never stored,
+// and mutates c.Endpoint in place to point at the per-cluster
 // Kubernetes data-plane URL when a shared APIServer is wired and the cluster
 // has an associated UID. Falls back to the Wave 1 sentinel otherwise so
 // existing test fixtures keep working.
@@ -839,6 +830,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg eksdriver.ClusterConfig) (
 // eksdriver.Cluster is a heavy struct (slice + map fields); the caller
 // usually wraps this with `out := <local copy>; m.withK8sEndpoint(&out)`.
 func (m *Mock) withK8sEndpoint(c *eksdriver.Cluster) {
+	c.CertificateAuthority = m.opts.ClusterCAData()
+
 	if m.k8sAPI == nil {
 		return
 	}
@@ -854,9 +847,6 @@ func (m *Mock) withK8sEndpoint(c *eksdriver.Cluster) {
 	}
 
 	c.Endpoint = base + "/k8s/" + uid
-
-	// The advertised CA certifies this endpoint when the data plane is served
-	// with ServingTLSConfig, so a caller can validate what it dials.
 }
 
 // clusterStatusLocked returns c's current status, overlaid with any active
@@ -1100,7 +1090,7 @@ func (m *Mock) UpdateClusterVersion(
 	m.clusters.Set(name, c)
 
 	if uid, ok := m.k8sUIDs[name]; ok && m.k8sAPI != nil {
-		m.k8sAPI.SetClusterVersionAt(uid, kubernetes.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
+		m.k8sAPI.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, serverPatchVersion(version), m.opts.Clock, now.Add(d))
 	}
 
 	m.clusterSettle.Begin(name, eksdriver.ClusterStatusUpdating, now, d)
@@ -1223,7 +1213,7 @@ func (m *Mock) ListUpdates(_ context.Context, clusterName, nodegroupName, addonN
 // CreateNodegroup creates a new managed node group.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig) (*eksdriver.Nodegroup, error) {
+func (m *Mock) CreateNodegroup(ctx context.Context, cfg eksdriver.NodegroupConfig) (*eksdriver.Nodegroup, error) {
 	if cfg.ClusterName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "clusterName is required")
 	}
@@ -1231,6 +1221,8 @@ func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig)
 	if cfg.NodegroupName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "nodegroupName is required")
 	}
+
+	zones := m.subnetZones(ctx, cfg.Subnets)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1294,7 +1286,7 @@ func (m *Mock) CreateNodegroup(_ context.Context, cfg eksdriver.NodegroupConfig)
 
 	m.nodegroups.Set(key, ng)
 	m.addNodeEntryLocked(&parent, ng.NodeRole, nodegroupEntryType(ng.AmiType))
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	// Under AsyncSettle a fresh nodegroup reports CREATING until the window
 	// elapses, matching real EKS. With the default (AsyncSettle off)
@@ -1353,9 +1345,11 @@ func (m *Mock) ListNodegroups(_ context.Context, clusterName string) ([]string, 
 //
 //nolint:gocritic // upd matches the driver interface signature; copied once on entry.
 func (m *Mock) UpdateNodegroupConfig(
-	_ context.Context, clusterName, nodegroupName string,
+	ctx context.Context, clusterName, nodegroupName string,
 	upd eksdriver.NodegroupConfigUpdate,
 ) (*eksdriver.ClusterUpdate, error) {
+	zones := m.nodegroupSubnetZones(ctx, clusterName, nodegroupName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1395,7 +1389,7 @@ func (m *Mock) UpdateNodegroupConfig(
 	ng.ModifiedAt = m.opts.Clock.Now().UTC()
 
 	m.nodegroups.Set(key, ng)
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	d := m.opts.SettleDuration(settle.DefaultClusterSettle)
 	m.nodegroupSettle.Begin(key, eksdriver.NodegroupStatusUpdating, m.opts.Clock.Now(), d)
@@ -1412,9 +1406,11 @@ func (m *Mock) UpdateNodegroupConfig(
 
 // UpdateNodegroupVersion bumps the Kubernetes version of a nodegroup.
 func (m *Mock) UpdateNodegroupVersion(
-	_ context.Context, clusterName, nodegroupName string, upd eksdriver.NodegroupVersionUpdate,
+	ctx context.Context, clusterName, nodegroupName string, upd eksdriver.NodegroupVersionUpdate,
 ) (*eksdriver.ClusterUpdate, error) {
 	version, releaseVersion := upd.Version, upd.ReleaseVersion
+
+	zones := m.nodegroupSubnetZones(ctx, clusterName, nodegroupName)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1466,7 +1462,7 @@ func (m *Mock) UpdateNodegroupVersion(
 	ng.ModifiedAt = m.opts.Clock.Now().UTC()
 
 	m.nodegroups.Set(key, ng)
-	m.syncNodegroupNodesLocked(&ng, ng.ScalingConfig.DesiredSize)
+	m.syncNodegroupNodesLocked(&ng, zones, ng.ScalingConfig.DesiredSize)
 
 	m.nodegroupSettle.Begin(key, eksdriver.NodegroupStatusUpdating, now, d)
 
@@ -1499,7 +1495,7 @@ func (m *Mock) DeleteNodegroup(_ context.Context, clusterName, nodegroupName str
 	m.nodegroupSettle.Clear(key)
 	delete(m.nodegroupOldVersions, key)
 	m.removeNodeEntryLocked(clusterName, ng.NodeRole)
-	m.syncNodegroupNodesLocked(&ng, 0)
+	m.syncNodegroupNodesLocked(&ng, nil, 0)
 
 	out := ng
 

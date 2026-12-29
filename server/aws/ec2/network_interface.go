@@ -1,8 +1,10 @@
 package ec2
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +29,7 @@ type networkInterfaceXML struct {
 	PrivateIPAddress   string            `xml:"privateIpAddress,omitempty"`
 	MacAddress         string            `xml:"macAddress,omitempty"`
 	SourceDestCheck    bool              `xml:"sourceDestCheck"`
+	Groups             []groupItem       `xml:"groupSet>item,omitempty"`
 	Attachment         *eniAttachmentXML `xml:"attachment,omitempty"`
 	Tags               []tagItem         `xml:"tagSet>item,omitempty"`
 }
@@ -75,17 +78,9 @@ type deleteNetworkInterfaceResponseXML struct {
 	Return    bool     `xml:"return"`
 }
 
-// describeNetworkInterfaces answers by id and by the filters listed in
-// eniFilterField. Filters it does not implement are rejected rather than
-// ignored; see validateENIFilters.
+// describeNetworkInterfaces answers by id and by filters.
 func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NetworkInterfaceId")
-	filters := awsquery.Filters(r.Form)
-
-	if err := validateENIFilters(filters); err != nil {
-		writeENIErr(w, err)
-		return
-	}
 
 	store, ok := h.networkInterfaces()
 	if !ok {
@@ -93,20 +88,23 @@ func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	enis, err := store.DescribeNetworkInterfaces(r.Context(), ids)
+	enis, err := describeNetwork(h, r, ids, store.DescribeNetworkInterfaces, netdriver.FilteredDescriber.DescribeNetworkInterfacesFiltered)
 	if err != nil {
 		writeENIErr(w, err)
 		return
 	}
 
-	out := make([]networkInterfaceXML, 0, len(enis))
-
+	var groups []string
 	for i := range enis {
-		if !eniMatchesFilters(&enis[i], filters) {
-			continue
-		}
+		groups = append(groups, enis[i].SecurityGroups...)
+	}
 
-		out = append(out, toNetworkInterfaceXML(&enis[i]))
+	slices.Sort(groups)
+	names := h.securityGroupNames(r.Context(), slices.Compact(groups))
+
+	out := make([]networkInterfaceXML, 0, len(enis))
+	for i := range enis {
+		out = append(out, toNetworkInterfaceXML(&enis[i], names))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(e networkInterfaceXML) string { return e.NetworkInterfaceID })
@@ -119,106 +117,6 @@ func (h *Handler) describeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// eniFilterField maps a supported filter name to the field it selects on.
-// The second result reports whether the filter is recognized at all.
-func eniFilterField(eni *netdriver.NetworkInterface, name string) (string, bool) {
-	switch name {
-	case filterVPCID:
-		return eni.VPCID, true
-	case "subnet-id":
-		return eni.SubnetID, true
-	case "status":
-		return eni.Status, true
-	case "network-interface-id":
-		return eni.ID, true
-	case filterDescription:
-		return eni.Description, true
-	case "group-id":
-		// ENIs don't model security-group membership, so this filter is
-		// recognized but matches no interface. That is what the SG-delete
-		// preflight (Terraform lists group-id ENIs before dropping a group)
-		// needs: no interface uses the group, so the delete proceeds.
-		return "", true
-	case "source-dest-check":
-		return boolFilterValue(eni.SourceDestCheck), true
-	default:
-		if strings.HasPrefix(name, "attachment.") {
-			return eniAttachmentFilterField(eni, name)
-		}
-
-		return "", false
-	}
-}
-
-// eniAttachmentFilterField answers the attachment.* filters, which all read
-// off the interface's attachment record.
-func eniAttachmentFilterField(eni *netdriver.NetworkInterface, name string) (string, bool) {
-	switch name {
-	case "attachment.instance-id":
-		return eni.InstanceID, true
-	case "attachment.device-index":
-		return strconv.Itoa(eni.DeviceIndex), true
-	case "attachment.attachment-id":
-		return eni.AttachmentID, true
-	case "attachment.status":
-		// CloudEmu attaches synchronously, so an interface with an instance
-		// attachment is always "attached". There is no transient
-		// attaching/detaching window to report.
-		if eni.InstanceID == "" {
-			return "", true
-		}
-
-		return "attached", true
-	default:
-		return "", false
-	}
-}
-
-// validateENIFilters rejects filter names this emulator does not implement.
-//
-// Real EC2 answers InvalidParameterValue for an unrecognized filter, and that
-// is the safe behavior to copy: silently returning nothing would tell a
-// caller draining a VPC that there is nothing left to drain, so it would
-// proceed to a VPC delete that then fails with DependencyViolation. Matching
-// everything instead is equally bad: it hands back interfaces the caller
-// never asked for and may delete. An explicit error is the only answer that
-// cannot be mistaken for a result.
-func validateENIFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if _, ok := eniFilterField(&netdriver.NetworkInterface{}, f.Name); !ok {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"The filter '%s' is invalid", f.Name)
-		}
-	}
-
-	return nil
-}
-
-func eniMatchesFilters(eni *netdriver.NetworkInterface, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		field, ok := eniFilterField(eni, f.Name)
-		if !ok {
-			return false
-		}
-
-		if !containsString(f.Values, field) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func containsString(values []string, want string) bool {
-	for _, v := range values {
-		if v == want {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request) {
 	creator, ok := h.vpc.(netdriver.NetworkInterfaceCreator)
 	if !ok {
@@ -226,13 +124,7 @@ func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	subnetID := r.Form.Get("SubnetId")
-	if subnetID == "" {
-		writeENIErr(w, cerrors.New(cerrors.InvalidArgument, "SubnetId is required"))
-		return
-	}
-
-	eni, err := creator.CreateNetworkInterface(r.Context(), subnetID, r.Form.Get("Description"),
+	eni, err := creator.CreateNetworkInterface(r.Context(), r.Form.Get("SubnetId"), r.Form.Get("Description"),
 		awsquery.ListStrings(r.Form, "SecurityGroupId"),
 		mergeTagSpecs(awsquery.TagSpecs(r.Form), "network-interface"))
 	if err != nil {
@@ -243,7 +135,7 @@ func (h *Handler) createNetworkInterface(w http.ResponseWriter, r *http.Request)
 	awsquery.WriteXMLResponse(w, createNetworkInterfaceResponseXML{
 		Xmlns:            awsquery.Namespace,
 		RequestID:        awsquery.RequestID,
-		NetworkInterface: toNetworkInterfaceXML(eni),
+		NetworkInterface: toNetworkInterfaceXML(eni, h.securityGroupNames(r.Context(), eni.SecurityGroups)),
 	})
 }
 
@@ -259,14 +151,9 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	}
 
 	instanceID := r.Form.Get("InstanceId")
-	if h.compute != nil {
-		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
-		if err != nil || len(insts) == 0 {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidInstanceID,
-				"instance "+instanceID+" not found")
-
-			return
-		}
+	if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	deviceIndex, _ := strconv.Atoi(r.Form.Get("DeviceIndex"))
@@ -285,13 +172,27 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// checkInstanceExists refuses an unknown instance. The networking provider does
+// not model instances and takes any id.
+func (h *Handler) checkInstanceExists(ctx context.Context, instanceID string) error {
+	if h.compute == nil {
+		return nil
+	}
+
+	if insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
+		return cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found")
+	}
+
+	return nil
+}
+
 // writeENIAttachErr maps an already-attached interface to InvalidNetworkInterface.InUse
 // (real EC2's code), falling back to the shared ENI error mapping otherwise.
 // Matched on the driver's clean message text: "is already attached to
 // instance" appears only in this case.
 func writeENIAttachErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is already attached to instance") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkInterface.InUse", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidNetworkInterface.InUse", cerrors.Message(err)))
 		return
 	}
 
@@ -382,14 +283,16 @@ func (h *Handler) modifyNetworkInterfaceAttribute(w http.ResponseWriter, r *http
 // "is currently in use and cannot be deleted" appears only in this case.
 func writeENIDeleteErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "is currently in use and cannot be deleted") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidNetworkInterface.InUse", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidNetworkInterface.InUse", cerrors.Message(err)))
 		return
 	}
 
 	writeENIErr(w, err)
 }
 
-func toNetworkInterfaceXML(e *netdriver.NetworkInterface) networkInterfaceXML {
+// toNetworkInterfaceXML renders e. groupNames maps the ids of its security
+// groups to their names.
+func toNetworkInterfaceXML(e *netdriver.NetworkInterface, groupNames map[string]string) networkInterfaceXML {
 	x := networkInterfaceXML{
 		NetworkInterfaceID: e.ID,
 		VpcID:              e.VPCID,
@@ -411,11 +314,15 @@ func toNetworkInterfaceXML(e *netdriver.NetworkInterface) networkInterfaceXML {
 		}
 	}
 
+	for _, id := range e.SecurityGroups {
+		x.Groups = append(x.Groups, groupItem{GroupID: id, GroupName: groupNames[id]})
+	}
+
 	return x
 }
 
 func writeENIErr(w http.ResponseWriter, err error) {
-	writeErrWithNotFound(w, err, "InvalidNetworkInterfaceID.NotFound", "DependencyViolation")
+	writeErrWithNotFound(w, err, codeInvalidNetworkInterfaceID, "DependencyViolation")
 }
 
 // networkInterfaces reports whether the configured driver models interfaces.
@@ -429,6 +336,5 @@ func (h *Handler) networkInterfaces() (netdriver.NetworkInterfaces, bool) {
 }
 
 func writeUnsupportedENI(w http.ResponseWriter) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction",
-		"this driver does not model network interfaces")
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model network interfaces"))
 }

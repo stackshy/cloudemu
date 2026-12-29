@@ -371,15 +371,15 @@ func TestAPIKeyLifecycle(t *testing.T) {
 }
 
 func isOptimisticLock(err error) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return stderrors.As(err, &apiErr) && apiErr.Exception == driver.ExOptimisticLock
+	return stderrors.As(err, &apiErr) && apiErr.Reason == driver.ExOptimisticLock
 }
 
 func isAssociatedItem(err error) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 
-	return stderrors.As(err, &apiErr) && apiErr.Exception == driver.ExAssociatedItem
+	return stderrors.As(err, &apiErr) && apiErr.Reason == driver.ExAssociatedItem
 }
 
 func TestARNShape(t *testing.T) {

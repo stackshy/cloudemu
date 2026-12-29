@@ -15,16 +15,9 @@ func (m *Mock) ingressARN(name, id string) string {
 	return idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "vpcingressconnection/"+name+"/"+id)
 }
 
-func copyIngress(c *driver.VpcIngressConnection) driver.VpcIngressConnection {
-	out := *c
-	out.Tags = copyTags(c.Tags)
-
-	return out
-}
-
 // viewIngress copies a connection with its status overlaid by any settle window.
 func (m *Mock) viewIngress(c *driver.VpcIngressConnection) driver.VpcIngressConnection {
-	out := copyIngress(c)
+	out := c.Clone()
 	out.Status = m.settling.State(c.VpcIngressConnectionArn, m.opts.Clock.Now(), c.Status)
 
 	return out
@@ -163,7 +156,7 @@ func (m *Mock) DeleteVpcIngressConnection(_ context.Context, arn string) (*drive
 	m.ingress.Delete(arn)
 	m.settling.Clear(arn)
 
-	out := copyIngress(&c)
+	out := c.Clone()
 	out.Status = driver.IngressStatusDeleted
 	out.DeletedAt = m.now()
 

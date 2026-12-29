@@ -8,6 +8,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -26,7 +27,7 @@ func recorderWith(g *driver.RecordingGroup) driver.ConfigurationRecorder {
 func listed(t *testing.T, m *Mock, typ string, f driver.DiscoveredFilter) []driver.ResourceKey {
 	t.Helper()
 
-	keys, _, err := m.ListDiscoveredResources(context.Background(), typ, nil, driver.Page{}, f)
+	keys, _, err := m.ListDiscoveredResources(context.Background(), typ, nil, driver.Page{Filter: &driver.Filter{Discovered: f}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,10 +216,11 @@ func TestRestoreRepairsInvalidGroup(t *testing.T) {
 			startRecorder(t, m, "")
 
 			rd, _ := m.recorders.Get("default")
-			rd.rec.RecordingGroup = g
+			rec := copyRecorder(&rd.rec)
+			rec.RecordingGroup = g
 
 			data, err := json.Marshal(configSnapshot{
-				Recorders: map[string]*recorderSnapshot{"default": {Rec: rd.rec}},
+				Recorders: map[string]*recorderSnapshot{"default": {Rec: rec}},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -227,7 +229,7 @@ func TestRestoreRepairsInvalidGroup(t *testing.T) {
 			n, b, _ := newAccount(t)
 			b.items = a.items
 
-			if err := n.Restore(context.Background(), data); err != nil {
+			if err := n.Restore(context.Background(), snapshot.Segment{State: data}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -329,8 +331,9 @@ func TestListDiscoveredResourcesFilters(t *testing.T) {
 		t.Fatalf("after it came back: %+v", got)
 	}
 
-	_, _, err := m.ListDiscoveredResources(ctx, typeSecurityGroup, []string{"sg-a"}, driver.Page{},
-		driver.DiscoveredFilter{ResourceName: "name-a"})
+	_, _, err := m.ListDiscoveredResources(ctx, typeSecurityGroup, []string{"sg-a"}, driver.Page{
+		Filter: &driver.Filter{Discovered: driver.DiscoveredFilter{ResourceName: "name-a"}},
+	})
 	if ex := apiException(t, err); ex != driver.ExValidation {
 		t.Fatalf("ids and name: %s", ex)
 	}

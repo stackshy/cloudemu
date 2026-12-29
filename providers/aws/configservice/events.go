@@ -426,12 +426,13 @@ func (m *Mock) recordStream(channel string, err error) {
 		status, code, msg = driver.DeliveryFailure, errorCode(err), errors.Message(err)
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	_ = m.editChannel(cd, func(cur *channelData) error {
+		if cur.ch.LastStatus != status {
+			cur.ch.LastStatusChangeTime = m.now()
+		}
 
-	if cd.ch.LastStatus != status {
-		cd.ch.LastStatusChangeTime = m.now()
-	}
+		cur.ch.LastStatus, cur.ch.StreamErrorCode, cur.ch.StreamErrorMessage = status, code, msg
 
-	cd.ch.LastStatus, cd.ch.StreamErrorCode, cd.ch.StreamErrorMessage = status, code, msg
+		return nil
+	})
 }

@@ -1,7 +1,6 @@
 package alloydb
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
@@ -19,7 +18,7 @@ const (
 
 // GKENamer reports whether GKE holds a cluster named id in any location.
 type GKENamer interface {
-	HasClusterNamed(ctx context.Context, id string) bool
+	HasClusterNamed(id string) bool
 }
 
 // SetSharedPath turns on the shared clusters rules against GKE's view. Nil
@@ -49,9 +48,7 @@ func (h *Handler) matchesShared(r *http.Request, collection string) bool {
 		return true
 	}
 
-	ctx := r.Context()
-
-	return h.ownsCluster(ctx, p.clusterID) && !h.gke.HasClusterNamed(ctx, p.clusterID)
+	return h.ownsCluster(p.clusterID) && !h.gke.HasClusterNamed(p.clusterID)
 }
 
 // claimsSharedCollection claims the collection verbs GKE lacks and a create
@@ -63,7 +60,7 @@ func (h *Handler) claimsSharedCollection(r *http.Request, p *alloyPath) bool {
 	case "":
 		id := r.URL.Query().Get(clusterIDParam)
 
-		return r.Method == http.MethodPost && id != "" && !h.gke.HasClusterNamed(r.Context(), id)
+		return r.Method == http.MethodPost && id != "" && !h.gke.HasClusterNamed(id)
 	default:
 		return false
 	}
@@ -76,8 +73,8 @@ func isClusterPatch(r *http.Request, p *alloyPath) bool {
 		(p.clusterAction == "" || p.clusterAction == actionUpgradeClstr)
 }
 
-func (h *Handler) ownsCluster(ctx context.Context, id string) bool {
-	found, err := h.db.DescribeClusters(ctx, []string{id})
+func (h *Handler) ownsCluster(id string) bool {
+	alloy, ok := h.alloyCap()
 
-	return err == nil && len(found) > 0
+	return ok && alloy.OwnsCluster(id)
 }

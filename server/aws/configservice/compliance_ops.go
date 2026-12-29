@@ -9,6 +9,13 @@ import (
 
 type cfgEvaluation = cfgdriver.Evaluation
 
+func compliancePage(nextToken string, limit int32, types []string) cfgdriver.Page {
+	page := pageFrom(nextToken, limit)
+	page.Filter = &cfgdriver.Filter{ComplianceTypes: types}
+
+	return page
+}
+
 type complianceByRuleReq struct {
 	ConfigRuleNames []string `json:"ConfigRuleNames"`
 	ComplianceTypes []string `json:"ComplianceTypes"`
@@ -23,7 +30,7 @@ type describeComplianceByRuleResp struct {
 func (h *Handler) describeComplianceByConfigRule(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *complianceByRuleReq) (any, error) {
 		rules, next, err := h.cfg.DescribeComplianceByConfigRule(
-			ctx, req.ConfigRuleNames, pageFrom(req.NextToken, 0), req.ComplianceTypes...)
+			ctx, req.ConfigRuleNames, compliancePage(req.NextToken, 0, req.ComplianceTypes))
 		if err != nil {
 			return nil, err
 		}
@@ -62,7 +69,7 @@ type describeComplianceByResourceResp struct {
 func (h *Handler) describeComplianceByResource(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceComplianceReq) (any, error) {
 		items, next, err := h.cfg.DescribeComplianceByResource(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
+			ctx, req.ResourceType, req.ResourceID, compliancePage(req.NextToken, req.Limit, req.ComplianceTypes))
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +114,7 @@ type complianceDetailsResp struct {
 func (h *Handler) getComplianceDetailsByConfigRule(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *ruleNamePageReq) (any, error) {
 		evals, next, err := h.cfg.GetComplianceDetailsByConfigRule(
-			ctx, req.ConfigRuleName, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
+			ctx, req.ConfigRuleName, compliancePage(req.NextToken, req.Limit, req.ComplianceTypes))
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +126,7 @@ func (h *Handler) getComplianceDetailsByConfigRule(w http.ResponseWriter, r *htt
 func (h *Handler) getComplianceDetailsByResource(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceComplianceReq) (any, error) {
 		evals, next, err := h.cfg.GetComplianceDetailsByResource(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
+			ctx, req.ResourceType, req.ResourceID, compliancePage(req.NextToken, req.Limit, req.ComplianceTypes))
 		if err != nil {
 			return nil, err
 		}

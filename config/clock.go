@@ -2,6 +2,7 @@
 package config
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -80,9 +81,30 @@ func (c *FakeClock) Set(t time.Time) {
 }
 
 // Tickable is a service that does time-driven work, such as evaluating alarms
-// that are due. The serve binary calls Tick on a background interval. Library
-// mode never calls it, so tests stay deterministic and call Tick directly with
-// a FakeClock time. Tick reports whether any state changed.
+// that are due. The serve binary calls Tick on a background interval, with a
+// ctx that carries the tick's write scope and ends on shutdown. Library mode
+// never calls it, so tests stay deterministic and call Tick directly with a
+// FakeClock time. Tick reports whether any state changed.
 type Tickable interface {
-	Tick(now time.Time) bool
+	Tick(ctx context.Context, now time.Time) bool
+}
+
+// The phases of one background tick, in the order they run.
+const (
+	// TickPhaseProduce is for services that publish metrics and settle their
+	// own work. It is the phase of a Tickable that is no TickPhaser.
+	TickPhaseProduce = iota
+	// TickPhaseMonitor is for the monitoring services: their alarms see the
+	// metrics the first phase just published.
+	TickPhaseMonitor
+	// TickPhaseSettle is for services that act on the result of the others.
+	TickPhaseSettle
+	// TickPhaseRecord is for services that record what all others changed.
+	TickPhaseRecord
+)
+
+// TickPhaser is a Tickable that runs in a later phase of the tick than the
+// first. Services of one phase run in no promised order.
+type TickPhaser interface {
+	TickPhase() int
 }

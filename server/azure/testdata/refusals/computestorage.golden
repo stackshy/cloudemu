@@ -1,0 +1,147 @@
+== get a missing key
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"sshPublicKey \"ghost\" not found"}}
+== update a missing key
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"sshPublicKey \"ghost\" not found"}}
+== delete a missing key
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"sshPublicKey \"ghost\" not found"}}
+== generate a pair for a missing key
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"sshPublicKey \"ghost\" not found"}}
+== create a key without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/key","name":"key","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-rsa AAAA"}}
+== create a key in another region
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"westus","properties":{"publicKey":"ssh-rsa AAAA"}}
+== get the key of another region
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-rsa AAAA"}}
+== create an empty disk without a size
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."}}
+== create a disk without creation data or size
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."}}
+== create a disk without a create option
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d","name":"d","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}
+== get the disk without a location
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/d","name":"d","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"225a677a-b636-0209-4080-892f4cfc1b16"}}
+== create a disk in another region
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+== repeat the disk without a location
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":12,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+== get the disk of another region
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/west","name":"west","type":"Microsoft.Compute/disks","location":"westus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":12,"diskState":"Unattached","creationData":{"createOption":"Empty"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"86599034-4c67-d19d-2651-9a71010fc13f"}}
+== get a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk ghost not found"}}
+== get a disk of another group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk d not found"}}
+== delete a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk ghost not found"}}
+== grant access to a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk ghost not found"}}
+== revoke access to a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk ghost not found"}}
+== grant access to a disk without a level or duration
+200 application/json
+{"accessSAS":"https://md-225a677ab636.blob.storage.azure.net/02094080892f/abcd?sv=2018-03-28\u0026sr=b\u0026si=\u0026sig=cloudemu\u0026st=2026-01-02T03:04:05Z\u0026se=2026-01-02T04:04:05Z\u0026sp=r"}
+== grant access to a disk with a negative duration
+200 application/json
+{"accessSAS":"https://md-225a677ab636.blob.storage.azure.net/02094080892f/abcd?sv=2018-03-28\u0026sr=b\u0026si=\u0026sig=cloudemu\u0026st=2026-01-02T03:04:05Z\u0026se=2026-01-02T04:04:05Z\u0026sp=rw"}
+== create a disk from a missing snapshot
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/copy","name":"copy","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":0,"diskState":"Unattached","creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/ghost"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"be1e2061-72b7-49c9-1960-011374d48c2f"}}
+== create a disk from a disk
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/disks/copy2","name":"copy2","type":"Microsoft.Compute/disks","location":"eastus","sku":{"name":"Premium_LRS"},"properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"Unattached","creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"},"timeCreated":"2026-01-02T03:04:05Z","uniqueId":"b047061c-6795-801a-113b-3c2542b567c9"}}
+== create a snapshot without a source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"creationData.sourceResourceId is required"}}
+== create a snapshot of a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"source disk ghost not found"}}
+== create a snapshot of an id that is no disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"disk \"vol-1\" not found"}}
+== create a snapshot without a location
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/snapshots/s","name":"s","type":"Microsoft.Compute/snapshots","location":"eastus","properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"ReadyToUpload","creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+== create a snapshot in another region
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/snapshots/west","name":"west","type":"Microsoft.Compute/snapshots","location":"westus","properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"ReadyToUpload","creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+== get the snapshot of another region
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/snapshots/west","name":"west","type":"Microsoft.Compute/snapshots","location":"eastus","properties":{"provisioningState":"Succeeded","diskSizeGB":10,"diskState":"ReadyToUpload","creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+== get a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"snapshot ghost not found"}}
+== update a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"snapshot ghost not found"}}
+== delete a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"snapshot ghost not found"}}
+== grant access to a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"snapshot ghost not found"}}
+== revoke access to a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"snapshot ghost not found"}}
+== grant access to a snapshot without a level or duration
+200 application/json
+{"accessSAS":"https://md-b80c3e7b87f4.blob.storage.azure.net/f6ab0112dcae/abcd?sv=2018-03-28\u0026sr=b\u0026si=\u0026sig=cloudemu\u0026st=2026-01-02T03:04:05Z\u0026se=2026-01-02T04:04:05Z\u0026sp=r"}
+== create an image without a source
+400 application/json
+{"error":{"code":"InvalidParameter","message":"sourceVirtualMachine.id or storageProfile.osDisk.managedDisk.id is required"}}
+== create an image of a missing machine
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"source VM ghost not found"}}
+== create an image of an id that is no machine
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"VM \"i-1\" not found"}}
+== create an image from a malformed snapshot id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"storageProfile.osDisk.snapshot.id is malformed"}}
+== create an image from a missing snapshot
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"source snapshot ghost not found"}}
+== create an image from a malformed disk id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"storageProfile.osDisk.managedDisk.id is malformed"}}
+== create an image from a missing disk
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"source disk ghost not found"}}
+== create an image from a disk of another group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"source disk d not found"}}
+== create an image from a disk
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/i","name":"i","type":"Microsoft.Compute/images","location":"eastus","properties":{"provisioningState":"Succeeded","storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"},"diskSizeGB":10,"storageAccountType":"Standard_LRS"}}}}
+== create an image from a snapshot
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/snap","name":"snap","type":"Microsoft.Compute/images","location":"westus","properties":{"provisioningState":"Succeeded","storageProfile":{"osDisk":{"osType":"Windows","osState":"Specialized","snapshot":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/s"},"diskSizeGB":10,"storageAccountType":"Standard_LRS"}}}}
+== get the image of another region
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/snap","name":"snap","type":"Microsoft.Compute/images","location":"eastus","properties":{"provisioningState":"Succeeded","storageProfile":{"osDisk":{"osType":"Windows","osState":"Specialized","snapshot":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/s"},"diskSizeGB":10,"storageAccountType":"Standard_LRS"}}}}
+== get a missing image
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"image ghost not found"}}
+== update a missing image
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"image ghost not found"}}
+== delete a missing image
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"image ghost not found"}}

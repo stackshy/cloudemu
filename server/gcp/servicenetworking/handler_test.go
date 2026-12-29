@@ -5,14 +5,20 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
+	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
+
+const peeringName = driver.PeeringName
 
 const connPath = "/v1/services/servicenetworking.googleapis.com/connections"
 
 func newTestHandler(t *testing.T) *Handler {
 	t.Helper()
 
-	h := New()
+	h := New(snprov.New(config.NewOptions()))
 
 	for _, network := range []string{"projects/p/global/networks/a", "projects/p/global/networks/b"} {
 		req := httptest.NewRequest(http.MethodPatch, connPath+"?network="+network,
@@ -32,10 +38,18 @@ func newTestHandler(t *testing.T) *Handler {
 func connectionCount(t *testing.T, h *Handler) int {
 	t.Helper()
 
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	return len(connections(t, h, driver.AllNetworks))
+}
 
-	return len(h.connections)
+func connections(t *testing.T, h *Handler, network string) []driver.Connection {
+	t.Helper()
+
+	conns, err := h.sn.ListConnections(t.Context(), network)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return conns
 }
 
 // TestRemove_RequiresNetwork pins the data-loss fix: a DELETE with no network
@@ -97,11 +111,7 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 		t.Fatalf("got %d connections left, want 1", got)
 	}
 
-	h.mu.RLock()
-	_, survived := h.connections["projects/p/global/networks/b"]
-	h.mu.RUnlock()
-
-	if !survived {
+	if len(connections(t, h, "projects/p/global/networks/b")) != 1 {
 		t.Error("the delete removed the wrong network's connection")
 	}
 }
@@ -111,9 +121,9 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 func TestUpsert_BodyIsCapped(t *testing.T) {
 	t.Parallel()
 
-	h := New()
+	h := New(snprov.New(config.NewOptions()))
 
-	huge := `{"x":"` + strings.Repeat("a", 2<<20) + `"}`
+	huge := `{"reservedPeeringRanges":["` + strings.Repeat("a", 2<<20) + `"]}`
 	req := httptest.NewRequest(http.MethodPatch, connPath+"?network=projects/p/global/networks/a",
 		strings.NewReader(huge))
 	rec := httptest.NewRecorder()
@@ -123,12 +133,9 @@ func TestUpsert_BodyIsCapped(t *testing.T) {
 	// The decode is deliberately tolerant of an unreadable body, so the
 	// request still completes. What matters is that the stored body is the
 	// empty fallback rather than the multi-megabyte payload.
-	h.mu.RLock()
-	stored := h.connections["projects/p/global/networks/a"]
-	h.mu.RUnlock()
-
-	if len(stored) > int(1<<20) {
-		t.Errorf("stored %d bytes — the body cap did not apply", len(stored))
+	stored := connections(t, h, "projects/p/global/networks/a")
+	if len(stored) != 1 || len(stored[0].ReservedPeeringRanges) != 0 {
+		t.Errorf("stored %d connections, or a range of the oversized body: the body cap did not apply", len(stored))
 	}
 }
 
@@ -153,7 +160,7 @@ func TestCreateListDelete_KeyedByBodyNetwork(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := New()
+			h := New(snprov.New(config.NewOptions()))
 			serve := func(method, path, body string) string {
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -205,7 +212,7 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := New()
+			h := New(snprov.New(config.NewOptions()))
 
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, connPath,

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
@@ -50,9 +51,12 @@ type itemChange struct {
 // Tick records resource changes made since the last read, so change events
 // reach EventBridge and SNS without anyone querying Config. It does nothing
 // while no recorder is recording.
-func (m *Mock) Tick(_ time.Time) bool {
-	return m.syncResources(context.Background())
+func (m *Mock) Tick(ctx context.Context, _ time.Time) bool {
+	return m.syncResources(ctx)
 }
+
+// TickPhase records after every other service, so one tick sees what they changed.
+func (*Mock) TickPhase() int { return config.TickPhaseRecord }
 
 // syncResources records what changed in the account since the last sync, then
 // publishes the changes and re-evaluates the rules they affect. It reports
@@ -214,27 +218,14 @@ func (m *Mock) stamp(key string, item *driver.ConfigurationItem) {
 	item.StateID = strconv.FormatInt(id, 10)
 }
 
-// appendHistory adds a copy of item to the resource's history, oldest first. A
-// resource restored from a snapshot that predates history starts from its
-// current item. The slice is replaced, never appended in place, so readers can
-// use the one they hold.
+// appendHistory adds a copy of item to the resource's history, oldest first.
+// The slice is replaced, never appended in place, so readers can use the one
+// they hold.
 func (m *Mock) appendHistory(key string, item *driver.ConfigurationItem) {
-	past := m.historyOf(key)
+	past, _ := m.history.Get(key)
 	next := make([]driver.ConfigurationItem, 0, len(past)+1)
 	next = append(next, past...)
 	m.history.Set(key, append(next, copyItem(item)))
-}
-
-func (m *Mock) historyOf(key string) []driver.ConfigurationItem {
-	if past, ok := m.history.Get(key); ok {
-		return past
-	}
-
-	if cur, ok := m.resources.Get(key); ok {
-		return []driver.ConfigurationItem{*cur}
-	}
-
-	return nil
 }
 
 func sameConfiguration(a, b *driver.ConfigurationItem) bool {

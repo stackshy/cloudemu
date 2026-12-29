@@ -7,6 +7,8 @@ import (
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
+const keyResourceEvaluationID = "ResourceEvaluationId"
+
 type putResourceConfigReq struct {
 	ResourceType    string            `json:"ResourceType"`
 	SchemaVersionID string            `json:"SchemaVersionId"`
@@ -52,12 +54,13 @@ type resourceHistoryResp struct {
 
 func (h *Handler) getResourceConfigHistory(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceHistoryReq) (any, error) {
-		items, next, err := h.cfg.GetResourceConfigHistory(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit),
-			cfgdriver.HistoryWindow{
-				Earlier: timeFromEpoch(req.EarlierTime), Later: timeFromEpoch(req.LaterTime),
-				Forward: req.ChronologicalOrder == "Forward",
-			})
+		page := pageFrom(req.NextToken, req.Limit)
+		page.Filter = &cfgdriver.Filter{Window: cfgdriver.HistoryWindow{
+			Earlier: timeFromEpoch(req.EarlierTime), Later: timeFromEpoch(req.LaterTime),
+			Forward: req.ChronologicalOrder == "Forward",
+		}}
+
+		items, next, err := h.cfg.GetResourceConfigHistory(ctx, req.ResourceType, req.ResourceID, page)
 		if err != nil {
 			return nil, err
 		}
@@ -125,9 +128,12 @@ type listDiscoveredReq struct {
 
 func (h *Handler) listDiscoveredResources(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *listDiscoveredReq) (any, error) {
-		keys, next, err := h.cfg.ListDiscoveredResources(
-			ctx, req.ResourceType, req.ResourceIDs, pageFrom(req.NextToken, req.Limit),
-			cfgdriver.DiscoveredFilter{ResourceName: req.ResourceName, IncludeDeleted: req.IncludeDeletedResources})
+		page := pageFrom(req.NextToken, req.Limit)
+		page.Filter = &cfgdriver.Filter{Discovered: cfgdriver.DiscoveredFilter{
+			ResourceName: req.ResourceName, IncludeDeleted: req.IncludeDeletedResources,
+		}}
+
+		keys, next, err := h.cfg.ListDiscoveredResources(ctx, req.ResourceType, req.ResourceIDs, page)
 		if err != nil {
 			return nil, err
 		}
@@ -225,7 +231,7 @@ func (h *Handler) startResourceEvaluation(w http.ResponseWriter, r *http.Request
 			return nil, err
 		}
 
-		return map[string]any{"ResourceEvaluationId": id}, nil
+		return map[string]any{keyResourceEvaluationID: id}, nil
 	})
 }
 
@@ -241,9 +247,9 @@ func (h *Handler) getResourceEvaluationSummary(w http.ResponseWriter, r *http.Re
 		}
 
 		return map[string]any{
-			"ResourceEvaluationId": req.ResourceEvaluationID,
-			"EvaluationStatus":     map[string]any{"Status": status},
-			"ResourceDetails":      map[string]any{"ResourceType": resourceType},
+			keyResourceEvaluationID: req.ResourceEvaluationID,
+			"EvaluationStatus":      map[string]any{"Status": status},
+			"ResourceDetails":       map[string]any{"ResourceType": resourceType},
 		}, nil
 	})
 }
@@ -258,7 +264,7 @@ func (h *Handler) listResourceEvaluations(w http.ResponseWriter, r *http.Request
 
 		out := make([]map[string]any, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, map[string]any{"ResourceEvaluationId": id})
+			out = append(out, map[string]any{keyResourceEvaluationID: id})
 		}
 
 		return map[string]any{"ResourceEvaluations": out, keyNextToken: next}, nil

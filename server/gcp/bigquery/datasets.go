@@ -3,6 +3,7 @@ package bigquery
 import (
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -84,6 +85,8 @@ func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, rt route,
 		return
 	}
 
+	patch.Etag = expectedEtag(r, patch.Etag)
+
 	var (
 		ds  *driver.Dataset
 		err error
@@ -113,7 +116,7 @@ func (h *Handler) deleteDataset(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.iam.Delete(datasetResource(rt))
+	gcpiam.DeletePolicies(r.Context(), h.iam, datasetResource(rt))
 
 	w.WriteHeader(http.StatusNoContent)
 }

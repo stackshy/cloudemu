@@ -9,7 +9,7 @@ import (
 // The aggregate query surface is synthesized: the emulator has no cross-account
 // aggregation pipeline, so these validate the aggregator exists and return the
 // local account's own recorded state (rules/resources) or plausible empty
-// results. Documented in docs/services.md.
+// results. Documented in docs/coverage/nongoals/configservice.md.
 //
 // Authorization: aggregated results only include a source's data when the
 // aggregator selects that source AND the source has an AggregationAuthorization
@@ -30,9 +30,7 @@ func (m *Mock) localSourceAuthorized(ctx context.Context, aggregatorName string)
 		return false, noSuchAggregator(aggregatorName)
 	}
 
-	ad.mu.RLock()
 	selected := aggregatorSelectsLocal(&ad.agg, m.opts.AccountID, m.opts.Region)
-	ad.mu.RUnlock()
 
 	if !selected {
 		return false, nil

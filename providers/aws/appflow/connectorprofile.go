@@ -19,10 +19,6 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 		return nil, validation("connectorType is required")
 	}
 
-	if m.profiles.Has(in.ConnectorProfileName) {
-		return nil, conflict("connector profile %s already exists", in.ConnectorProfileName)
-	}
-
 	now := m.now()
 
 	profile := driver.ConnectorProfile{
@@ -37,7 +33,9 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 		Extra:                copyExtra(in.Extra),
 	}
 
-	m.profiles.Set(in.ConnectorProfileName, profile)
+	if !m.profiles.SetIfAbsent(in.ConnectorProfileName, profile) {
+		return nil, conflict("connector profile %s already exists", in.ConnectorProfileName)
+	}
 
 	out := copyProfile(&profile)
 

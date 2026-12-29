@@ -55,30 +55,8 @@ const (
 // AWS ARN: arn:partition:service:region:account:resource.
 const arnParts = 6
 
-// TagResourceByARN merges tags into the resource identified by arn. The arn
-// is parsed to determine the underlying service and resource type, then
-// dispatched to the matching driver's tag-mutation method. Tagging is
-// additive: existing tags are preserved and overlapping keys are overwritten.
-//
-// Supported AWS resources:
-//   - S3 bucket:            arn:aws:s3:::name
-//   - DynamoDB table:       arn:aws:dynamodb:region:account:table/name
-//   - EC2 compute:          arn:aws:ec2:region:account:{instance,volume,snapshot,image}/id
-//   - EC2 networking:       arn:aws:ec2:region:account:{vpc,subnet,security-group}/id
-//   - Lambda function:      arn:aws:lambda:region:account:function:name
-//   - Secrets Manager:      arn:aws:secretsmanager:region:account:secret:name
-//   - SNS topic:            arn:aws:sns:region:account:name
-//   - SQS queue:            arn:aws:sqs:region:account:name
-//   - ElastiCache:          arn:aws:elasticache:region:account:cluster:name
-//   - ECR repository:       arn:aws:ecr:region:account:repository/name
-//   - CloudWatch Logs:      arn:aws:logs:region:account:log-group:name
-//   - RDS:                  arn:aws:rds:region:account:db:name
-//   - IAM role/user:        arn:aws:iam::account:{role,user}/name
-//
-// Returns InvalidArgument for services/resource types without a tag store
-// (e.g. CloudWatch alarms, Route 53 zones, IAM policies/groups) or for
-// unparseable ARNs.
-func (e *Engine) TagResourceByARN(ctx context.Context, arn string, tags map[string]string) error {
+// tagByARN is TagResourceByARN below the chain.
+func (e *Engine) tagByARN(ctx context.Context, arn string, tags map[string]string) error {
 	res, err := parseSupportedARN(arn)
 	if err == nil {
 		return e.dispatchTag(ctx, res, tags, true /* set */, nil)
@@ -94,9 +72,8 @@ func (e *Engine) TagResourceByARN(ctx context.Context, arn string, tags map[stri
 	return err
 }
 
-// UntagResourceByARN removes the given tag keys from the resource identified
-// by arn. ARN parsing rules match TagResourceByARN.
-func (e *Engine) UntagResourceByARN(ctx context.Context, arn string, keys []string) error {
+// untagByARN is UntagResourceByARN below the chain.
+func (e *Engine) untagByARN(ctx context.Context, arn string, keys []string) error {
 	res, err := parseSupportedARN(arn)
 	if err == nil {
 		return e.dispatchTag(ctx, res, nil, false /* set */, keys)
@@ -760,4 +737,51 @@ func driverAs[T any](driver any, name string) (T, error) {
 	}
 
 	return tagger, nil
+}
+
+// maxTagARNs is the most ARNs TagResources and UntagResources take in one call.
+const maxTagARNs = 20
+
+// TagResources is TagResourceByARN for 1 to 20 resources, the bound AWS sets.
+// It returns the error of each resource that could not be tagged. Throttling
+// stops the call, as AWS throttles the request and not one resource.
+func (e *Engine) TagResources(ctx context.Context, arns []string, tags map[string]string) (map[string]error, error) {
+	return eachARN(arns, func(arn string) error { return e.TagResourceByARN(ctx, arn, tags) })
+}
+
+// UntagResources is UntagResourceByARN for 1 to 20 resources. It answers like
+// TagResources.
+func (e *Engine) UntagResources(ctx context.Context, arns, keys []string) (map[string]error, error) {
+	return eachARN(arns, func(arn string) error { return e.UntagResourceByARN(ctx, arn, keys) })
+}
+
+func eachARN(arns []string, call func(arn string) error) (map[string]error, error) {
+	if len(arns) == 0 {
+		return nil, validationErr("1 validation error detected: ResourceARNList must have at least 1 element")
+	}
+
+	if len(arns) > maxTagARNs {
+		return nil, validationErr(fmt.Sprintf("1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
+			"constraint: Member must have length less than or equal to %d", maxTagARNs))
+	}
+
+	failed := map[string]error{}
+
+	for _, arn := range arns {
+		err := call(arn)
+		if cerrors.IsThrottled(err) {
+			return nil, err
+		}
+
+		if err != nil {
+			failed[arn] = err
+		}
+	}
+
+	return failed, nil
+}
+
+// validationErr is the refusal of the Resource Groups Tagging API.
+func validationErr(msg string) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", msg)
 }

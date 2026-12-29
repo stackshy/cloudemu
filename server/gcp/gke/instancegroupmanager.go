@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // InstanceGroupManagerRegistrar is the compute-side capability the GKE handler
@@ -21,8 +21,8 @@ import (
 // at (via compute instanceGroupManagers.list). With no MIG behind the pool, that
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
-	UpsertInstanceGroupManagerGCP(igm gcecompute.InstanceGroupManager)
-	DeleteInstanceGroupManagerGCP(project, zone, name string) error
+	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager)
+	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
 }
 
 // SetInstanceGroupManagers wires the compute-side MIG registrar. Called from the
@@ -44,7 +44,7 @@ func migName(location, cluster, pool string) string {
 // in, every one with targetSize equal to the pool's node count (GKE's node count
 // is per zone). A no-op when no compute registrar is wired. project is the
 // project the request addressed.
-func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
+func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedriver.NodePool) {
 	if h.migs == nil || np == nil {
 		return
 	}
@@ -52,7 +52,7 @@ func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
 	name := migName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range np.Zones() {
-		h.migs.UpsertInstanceGroupManagerGCP(gcecompute.InstanceGroupManager{
+		h.migs.UpsertInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
 			Project:          project,
 			Name:             name,
 			Zone:             zone,
@@ -64,13 +64,13 @@ func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
 
 // removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
 // no-op when no registrar is wired.
-func (h *Handler) removeNodePoolMIG(project string, zones []string, location, cluster, pool string) {
+func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones []string, location, cluster, pool string) {
 	if h.migs == nil {
 		return
 	}
 
 	for _, zone := range zones {
-		_ = h.migs.DeleteInstanceGroupManagerGCP(project, zone, migName(location, cluster, pool))
+		_ = h.migs.DeleteInstanceGroupManagerGCP(ctx, project, zone, migName(location, cluster, pool))
 	}
 }
 
@@ -88,7 +88,7 @@ func (h *Handler) reconcileClusterMIGs(ctx context.Context, project, location, c
 	}
 
 	for i := range pools {
-		h.syncNodePoolMIG(project, &pools[i])
+		h.syncNodePoolMIG(ctx, project, &pools[i])
 	}
 }
 
@@ -105,7 +105,7 @@ func (h *Handler) removeClusterMIGs(ctx context.Context, project, location, clus
 	}
 
 	for i := range pools {
-		h.removeNodePoolMIG(project, pools[i].Zones(), pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.removeNodePoolMIG(ctx, project, pools[i].Zones(), pools[i].Location, pools[i].ClusterName, pools[i].Name)
 	}
 }
 
@@ -155,8 +155,8 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 			}
 		}
 
-		h.removeNodePoolMIG(p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
-		h.syncNodePoolMIG(p.project, &pools[i])
+		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.syncNodePoolMIG(ctx, p.project, &pools[i])
 	}
 }
 
@@ -167,7 +167,7 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 // scheme+host; the host prefix is irrelevant to the provider's regex match (it
 // keys on the projects/.../instanceGroupManagers/<name> substring), but a real
 // absolute URL is emitted for fidelity.
-func (h *Handler) instanceGroupUrls(host, project string, np *gke.NodePool) []string {
+func (h *Handler) instanceGroupUrls(host, project string, np *gkedriver.NodePool) []string {
 	if h.migs == nil {
 		return nil
 	}
@@ -186,8 +186,8 @@ func (h *Handler) instanceGroupUrls(host, project string, np *gke.NodePool) []st
 // igmURLsFunc returns a closure that builds a node pool's instanceGroupUrls,
 // binding the request host and project. Passed to toClusterResource so each
 // embedded node pool carries its backing MIG URL.
-func (h *Handler) igmURLsFunc(host, project string) func(np *gke.NodePool) []string {
-	return func(np *gke.NodePool) []string {
+func (h *Handler) igmURLsFunc(host, project string) func(np *gkedriver.NodePool) []string {
+	return func(np *gkedriver.NodePool) []string {
 		return h.instanceGroupUrls(host, project, np)
 	}
 }

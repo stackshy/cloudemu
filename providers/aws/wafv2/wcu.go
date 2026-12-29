@@ -194,9 +194,6 @@ func (m *Mock) ruleGroupRefWCU(scope, arn string) (int64, error) {
 		return 0, nonexistent("rule group %q not found", arn)
 	}
 
-	gd.mu.RLock()
-	defer gd.mu.RUnlock()
-
 	if gd.grp.Scope != scope {
 		return 0, invalidParameter("rule group %q is not in scope %s", arn, scope)
 	}

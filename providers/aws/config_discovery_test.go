@@ -98,7 +98,7 @@ func TestConfigRecordsOtherServices(t *testing.T) {
 
 	// Reading an idle account again records nothing: configurations are stable.
 	for range 3 {
-		if p.Config.Tick(time.Now()) {
+		if p.Config.Tick(ctx, time.Now()) {
 			t.Fatal("an idle account produced a change")
 		}
 	}

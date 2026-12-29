@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -86,12 +87,11 @@ func NewARM(h *Handler) *ARMHandler {
 	return &ARMHandler{h: h, spec: sqlAPISpec()}
 }
 
-// Matches claims only the sqlDatabases sub-tree of a database account
+// claims accepts only the sqlDatabases sub-tree of a database account
 // (.../databaseAccounts/{acct}/sqlDatabases/...). It never claims the
 // account-level path (create/get/delete/listKeys), which the cosmosaccount
-// handler serves, nor the /dbs data plane. Registered before cosmosaccount so it
-// wins the first-match over the shared databaseAccounts path.
-func (*ARMHandler) Matches(r *http.Request) bool {
+// handler serves, nor the /dbs data plane.
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -101,6 +101,11 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, armAccountType) &&
 		rp.ResourceName != "" &&
 		strings.EqualFold(rp.SubResource, sqlDatabasesSeg)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (a *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProvider, a.claims, armAccountType+"/"+sqlDatabasesSeg)
 }
 
 // sqlKind enumerates the addressable resource shapes under a database sub-tree.
@@ -115,6 +120,8 @@ const (
 	kindContainer
 	kindContainerThroughput
 	kindContainerMigrate
+	kindScriptList
+	kindScript
 )
 
 // sqlTarget is a parsed database-subtree request (the "container" field holds
@@ -124,6 +131,10 @@ type sqlTarget struct {
 	db        string
 	container string
 	migrate   string // "migratetoautoscale" | "migratetomanualthroughput"
+	// scriptSeg and script name a server-side script collection
+	// (storedProcedures, triggers, userDefinedFunctions) and one script in it.
+	scriptSeg string
+	script    string
 }
 
 // ServeHTTP parses the ARM path, verifies the parent account exists, then
@@ -132,6 +143,11 @@ type sqlTarget struct {
 func (a *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serveARMSubtree(a.h, w, r, sqlDatabasesSeg, containersSeg, "unsupported Cosmos SQL resource path",
 		func(rp *azurearm.ResourcePath, t *sqlTarget) {
+			if t.kind == kindScriptList || t.kind == kindScript {
+				a.serveScripts(w, r, rp, t)
+				return
+			}
+
 			armDispatch(a.h, w, r, rp, t, a.spec, "unsupported Cosmos SQL resource path", childOps{
 				list:   a.listContainers,
 				single: a.containerResource,
@@ -157,7 +173,7 @@ func armTail(urlPath, account string) []string {
 }
 
 // parseDBSubtree classifies the segments under an API's databases tree. seg[0]
-// is always the databases segment (guaranteed by Matches). dbSeg/childSeg name
+// is always the databases segment (guaranteed by the route). dbSeg/childSeg name
 // the API's databases and child collection segments ("sqlDatabases"/"containers"
 // or "mongodbDatabases"/"collections").
 func parseDBSubtree(seg []string, dbSeg, childSeg string) (sqlTarget, bool) {
@@ -203,6 +219,15 @@ func parseChildTail(db string, seg []string) (sqlTarget, bool) {
 		return parseThroughputTail(db, container, rest, kindContainerThroughput, kindContainerMigrate)
 	}
 
+	if _, ok := armScriptFamily(rest[0]); ok {
+		switch len(rest) {
+		case 1:
+			return sqlTarget{kind: kindScriptList, db: db, container: container, scriptSeg: rest[0]}, true
+		case scriptItemDepth:
+			return sqlTarget{kind: kindScript, db: db, container: container, scriptSeg: rest[0], script: rest[1]}, true
+		}
+	}
+
 	return sqlTarget{}, false
 }
 
@@ -240,9 +265,8 @@ func (a *ARMHandler) containerResource(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
 	armServeChild(a.h, w, r, rp, db, container, singleChildOps{
-		put:     a.createOrUpdateContainer,
-		render:  a.renderContainerAny,
-		cleanup: a.h.attrs.delete,
+		put:    a.createOrUpdateContainer,
+		render: a.renderContainerAny,
 	})
 }
 
@@ -254,8 +278,8 @@ func (a *ARMHandler) renderContainerAny(ctx context.Context, rp *azurearm.Resour
 func (a *ARMHandler) createOrUpdateContainer(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
-	if !a.h.databaseExists(rp.ResourceName, db) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", "sql database "+db+" not found")
+	if err := a.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "sql database "+db+" not found"))
 		return
 	}
 
@@ -265,8 +289,14 @@ func (a *ARMHandler) createOrUpdateContainer(
 	}
 
 	res := body.resourceOrNil()
-	if res == nil || res.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource.id is required")
+
+	id := ""
+	if res != nil {
+		id = res.ID
+	}
+
+	if err := a.h.db.Meta().CheckResourceNames(id, container); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -286,7 +316,7 @@ func (a *ARMHandler) createOrUpdateContainer(
 		return
 	}
 
-	a.h.attrs.set(table, res.DefaultTTL, res.UniqueKeyPolicy, res.IndexingPolicy)
+	a.h.setContainerAttrs(table, res.DefaultTTL, res.UniqueKeyPolicy, res.IndexingPolicy)
 
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
 		a.h.setOffer(table, st)
@@ -320,7 +350,7 @@ func (a *ARMHandler) renderContainer(
 		pk = &partitionKeyDef{Paths: []string{"/" + cfg.PartitionKey}, Kind: "Hash"}
 	}
 
-	attrs := a.h.attrs.get(table)
+	attrs := a.h.containerAttrs(table)
 	id := armChildResourceID(rp, db, container, a.spec)
 
 	return armSQLContainerGetResults{
@@ -334,8 +364,8 @@ func (a *ARMHandler) renderContainer(
 				DefaultTTL:      attrs.defaultTTL,
 				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
 				IndexingPolicy:  attrs.indexingPolicy,
-				RID:             containerRID(table),
-				TS:              a.h.clock.Now().Unix(),
+				RID:             resourceRID(table),
+				TS:              tsOf(a.h.db.Meta().ContainerUpdatedAt(table)),
 				ETag:            azurearm.ETag(id),
 			},
 		},
@@ -396,9 +426,15 @@ func offerFromThroughput(manual *int32, auto *armAutoscaleSettings) (offerState,
 	return offerState{}, false
 }
 
-// renderThroughput builds the ThroughputSettings response for an offer.
-func renderThroughput(st offerState, id, resType string) armThroughputGetResults {
-	res := &armThroughputGetResource{MinimumThroughput: "400"}
+// renderThroughput builds the ThroughputSettings response for the offer of the
+// resource named by key.
+func renderThroughput(st offerState, key, id, resType string) armThroughputGetResults {
+	res := &armThroughputGetResource{
+		MinimumThroughput: "400",
+		RID:               resourceRID(key),
+		TS:                tsOf(st.updatedAt),
+		ETag:              azurearm.ETag(id),
+	}
 
 	if st.autoscale {
 		res.AutoscaleSettings = &armAutoscaleSettingsResource{MaxThroughput: int32Ptr(st.autoscaleMax)}

@@ -72,10 +72,7 @@ func (m *Mock) DeliverConfigSnapshot(ctx context.Context, channelName string) (s
 
 	m.syncResources(ctx)
 
-	cd.mu.RLock()
 	ch := copyChannel(&cd.ch)
-	cd.mu.RUnlock()
-
 	id := idgen.UUID()
 	m.publishDelivery(ctx, &snapshotDeliveryDetail{ConfigSnapshotID: id, MessageType: snapshotStarted})
 
@@ -98,14 +95,15 @@ func (m *Mock) DeliverConfigSnapshot(ctx context.Context, channelName string) (s
 		}
 	}
 
-	cd.mu.Lock()
+	_ = m.editChannel(cd, func(cur *channelData) error {
+		if prev := cur.ch.SnapshotDelivery; prev != nil && info.LastSuccessfulTime.IsZero() {
+			info.LastSuccessfulTime = prev.LastSuccessfulTime
+		}
 
-	if prev := cd.ch.SnapshotDelivery; prev != nil && info.LastSuccessfulTime.IsZero() {
-		info.LastSuccessfulTime = prev.LastSuccessfulTime
-	}
+		cur.ch.SnapshotDelivery = &info
 
-	cd.ch.SnapshotDelivery = &info
-	cd.mu.Unlock()
+		return nil
+	})
 
 	m.publishDelivery(ctx, outcome)
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
 )
 
 func TestARMIDShapes(t *testing.T) {
@@ -45,7 +46,7 @@ func TestSkuTierDerivation(t *testing.T) {
 
 	for sku, tier := range cases {
 		name := "hub-sku-" + sku
-		in := &iothub.HubInput{SkuName: &sku, SkuCapacity: i64ptr(int64(2 + i))}
+		in := &driver.HubInput{SkuName: &sku, SkuCapacity: i64ptr(int64(2 + i))}
 		i++
 
 		h, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", name, "West US", in)
@@ -67,12 +68,12 @@ func TestScalarPassthroughAndPolicyOverride(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	in := &iothub.HubInput{
+	in := &driver.HubInput{
 		MinTLSVersion:       sptr("1.2"),
 		PublicNetworkAccess: sptr("Enabled"),
 		Features:            sptr("DeviceManagement"),
 		// Override an existing default policy's rights.
-		Policies: []iothub.SharedAccessPolicy{
+		Policies: []driver.SharedAccessPolicy{
 			{KeyName: "service", Rights: "ServiceConnect", PrimaryKey: "explicit-primary", SecondaryKey: "explicit-secondary"},
 		},
 	}

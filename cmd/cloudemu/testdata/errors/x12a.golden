@@ -1,0 +1,10 @@
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "message": "x12a-missing not found",
+    "status": "NOT_FOUND"
+  }
+}

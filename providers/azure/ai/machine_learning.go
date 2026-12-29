@@ -33,7 +33,7 @@ func cloneMLWorkspace(w *driver.MLWorkspace) *driver.MLWorkspace {
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateMLWorkspace(_ context.Context, cfg driver.MLWorkspaceConfig) (*driver.MLWorkspace, error) {
+func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConfig) (*driver.MLWorkspace, error) {
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "workspace name is required")
@@ -74,7 +74,7 @@ func (m *Mock) CreateMLWorkspace(_ context.Context, cfg driver.MLWorkspaceConfig
 		CreatedAt:         m.now(),
 	}
 	m.mlWorkspaces.Set(k, ws)
-	m.emitMetric("workspace/count", 1, map[string]string{"kind": kind})
+	m.emitMetric(ctx, "workspace/count", 1, map[string]string{dimKind: kind})
 
 	return cloneMLWorkspace(ws), nil
 }
@@ -96,7 +96,9 @@ func (m *Mock) GetMLWorkspace(_ context.Context, resourceGroup, name string) (*d
 	return cloneMLWorkspace(w), nil
 }
 
-func (m *Mock) DeleteMLWorkspace(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteMLWorkspace(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces", name)
+
 	if !m.mlWorkspaces.Delete(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "workspace %q not found", name)
 	}
@@ -221,7 +223,9 @@ func (m *Mock) GetCompute(_ context.Context, resourceGroup, workspace, name stri
 	return &out, nil
 }
 
-func (m *Mock) DeleteCompute(_ context.Context, resourceGroup, workspace, name string) error {
+func (m *Mock) DeleteCompute(ctx context.Context, resourceGroup, workspace, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.MachineLearningServices/workspaces/computes", workspace, name)
+
 	if !m.computes.Delete(key(resourceGroup, workspace, "computes", name)) {
 		return errors.Newf(errors.NotFound, "compute %q not found", name)
 	}

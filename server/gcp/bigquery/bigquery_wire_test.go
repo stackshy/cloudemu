@@ -17,7 +17,7 @@ import (
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	h := srvbq.New(provbq.New(&config.Options{}))
+	h := srvbq.New(provbq.New(config.NewOptions()))
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
 

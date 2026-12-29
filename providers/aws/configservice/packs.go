@@ -61,11 +61,9 @@ func (m *Mock) storePack(in *driver.ConformancePack, plan *packPlan) (driver.Con
 
 	switch {
 	case update:
-		existing.mu.RLock()
 		pack.ConformancePackArn = existing.pack.ConformancePackArn
 		pack.ConformancePackID = existing.pack.ConformancePackID
 		pack.Rules = copyTags(existing.pack.Rules)
-		existing.mu.RUnlock()
 	case m.packs.Len() >= maxConformancePacks:
 		return pack, tagged(driver.ExMaxNumberOfConformancePacksExceeded, failedPreconditionCode,
 			"an account supports at most %d conformance packs", maxConformancePacks)
@@ -89,14 +87,15 @@ func (m *Mock) storePack(in *driver.ConformancePack, plan *packPlan) (driver.Con
 		return copyPack(&pack), nil
 	}
 
-	existing.mu.Lock()
-	defer existing.mu.Unlock()
+	err := m.editPack(existing, func(cur *packData) error {
+		// Tags are set when the pack is created; TagResource changes them later.
+		pack.Tags = copyTags(cur.pack.Tags)
+		cur.pack = pack
 
-	// Tags are set when the pack is created; TagResource changes them later.
-	pack.Tags = copyTags(existing.pack.Tags)
-	existing.pack = pack
+		return nil
+	})
 
-	return copyPack(&pack), nil
+	return copyPack(&pack), err
 }
 
 // deployedRules returns the names of the config rules a pack deployed.
@@ -151,9 +150,7 @@ func (m *Mock) packRules(p *driver.ConformancePack) []driver.ConfigRule {
 
 	for _, name := range names {
 		if rd, ok := m.rules.Get(name); ok {
-			rd.mu.RLock()
 			out = append(out, copyRule(&rd.rule))
-			rd.mu.RUnlock()
 		}
 	}
 
@@ -226,9 +223,6 @@ func (m *Mock) findPack(name string) (driver.ConformancePack, error) {
 		return driver.ConformancePack{}, noSuchConformancePack(name)
 	}
 
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
-
 	return copyPack(&pd.pack), nil
 }
 
@@ -242,10 +236,7 @@ func (m *Mock) allPacks() []driver.ConformancePack {
 			continue
 		}
 
-		pd.mu.RLock()
 		p := copyPack(&pd.pack)
-		pd.mu.RUnlock()
-
 		m.fillCompliance(&p)
 		out = append(out, p)
 	}
@@ -299,14 +290,6 @@ func (m *Mock) DeleteConformancePack(_ context.Context, name string) error {
 	return nil
 }
 
-func firstFilter(filter []driver.ComplianceFilter) driver.ComplianceFilter {
-	if len(filter) == 0 {
-		return driver.ComplianceFilter{}
-	}
-
-	return filter[0]
-}
-
 // matches reports whether value passes a filter list; an empty list passes all.
 func matches(want []string, value string) bool {
 	return len(want) == 0 || containsString(want, value)
@@ -314,7 +297,7 @@ func matches(want []string, value string) bool {
 
 // GetConformancePackComplianceDetails returns the evaluations of a pack's rules.
 func (m *Mock) GetConformancePackComplianceDetails(
-	ctx context.Context, name string, page driver.Page, filter ...driver.ComplianceFilter,
+	ctx context.Context, name string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
 	pack, err := m.findPack(name)
 	if err != nil {
@@ -323,7 +306,7 @@ func (m *Mock) GetConformancePackComplianceDetails(
 
 	m.syncResources(ctx)
 
-	f := firstFilter(filter)
+	f := page.Narrow().Pack
 	out := []driver.Evaluation{}
 
 	for _, e := range m.packEvaluations(&pack) {
@@ -350,7 +333,7 @@ func (m *Mock) GetConformancePackComplianceSummary(
 // DescribeConformancePackCompliance returns the compliance of each rule in a
 // pack.
 func (m *Mock) DescribeConformancePackCompliance(
-	ctx context.Context, name string, page driver.Page, filter ...driver.ComplianceFilter,
+	ctx context.Context, name string, page driver.Page,
 ) ([]driver.ConfigRule, string, error) {
 	pack, err := m.findPack(name)
 	if err != nil {
@@ -359,7 +342,7 @@ func (m *Mock) DescribeConformancePackCompliance(
 
 	m.syncResources(ctx)
 
-	f := firstFilter(filter)
+	f := page.Narrow().Pack
 	out := []driver.ConfigRule{}
 
 	rules := m.packRules(&pack)

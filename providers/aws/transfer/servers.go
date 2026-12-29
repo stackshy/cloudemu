@@ -165,6 +165,14 @@ func applyServerUpdate(s *driver.Server, upd driver.ServerUpdate) {
 		s.Certificate = *upd.Certificate
 	}
 
+	if upd.PreAuthenticationLoginBanner != nil {
+		s.PreAuthenticationLoginBanner = *upd.PreAuthenticationLoginBanner
+	}
+
+	if upd.PostAuthenticationLoginBanner != nil {
+		s.PostAuthenticationLoginBanner = *upd.PostAuthenticationLoginBanner
+	}
+
 	if upd.WorkflowDetails != nil {
 		s.WorkflowDetails = copyWorkflowDetails(upd.WorkflowDetails)
 	}

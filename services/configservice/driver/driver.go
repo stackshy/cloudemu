@@ -8,7 +8,7 @@
 // The recorder records resources of the emulator's other services, and a set of
 // AWS-managed rules is evaluated against what it recorded. Aggregate queries,
 // organization statuses and proactive resource evaluations stay synthesized.
-// docs/services.md lists which is which.
+// docs/coverage/nongoals/configservice.md lists which is which.
 package driver
 
 import "context"
@@ -18,6 +18,7 @@ import "context"
 // coverage generator can map them one-to-one.
 //
 //nolint:interfacebloat // AWS Config exposes 100+ operations; full-parity emulation requires them all.
+//cloudemu:primary
 type Config interface {
 	// Configuration recorders.
 	PutConfigurationRecorder(ctx context.Context, rec ConfigurationRecorder) error
@@ -52,14 +53,10 @@ type Config interface {
 	GetCustomRulePolicy(ctx context.Context, ruleName string) (string, error)
 
 	// Compliance (synthesized from recorded rules/evaluations).
-	DescribeComplianceByConfigRule(ctx context.Context, names []string, page Page, complianceTypes ...string) ([]ConfigRule, string, error)
-	DescribeComplianceByResource(
-		ctx context.Context, resourceType, resourceID string, page Page, complianceTypes ...string,
-	) ([]ConfigurationItem, string, error)
-	GetComplianceDetailsByConfigRule(ctx context.Context, ruleName string, page Page, complianceTypes ...string) ([]Evaluation, string, error)
-	GetComplianceDetailsByResource(
-		ctx context.Context, resourceType, resourceID string, page Page, complianceTypes ...string,
-	) ([]Evaluation, string, error)
+	DescribeComplianceByConfigRule(ctx context.Context, names []string, page Page) ([]ConfigRule, string, error)
+	DescribeComplianceByResource(ctx context.Context, resourceType, resourceID string, page Page) ([]ConfigurationItem, string, error)
+	GetComplianceDetailsByConfigRule(ctx context.Context, ruleName string, page Page) ([]Evaluation, string, error)
+	GetComplianceDetailsByResource(ctx context.Context, resourceType, resourceID string, page Page) ([]Evaluation, string, error)
 	GetComplianceSummaryByConfigRule(ctx context.Context) (compliant, nonCompliant int32, err error)
 	GetComplianceSummaryByResourceType(ctx context.Context, resourceTypes []string) (compliant, nonCompliant int32, err error)
 
@@ -68,13 +65,9 @@ type Config interface {
 	DescribeConformancePacks(ctx context.Context, names []string, page Page) ([]ConformancePack, string, error)
 	DescribeConformancePackStatus(ctx context.Context, names []string, page Page) ([]ConformancePack, string, error)
 	DeleteConformancePack(ctx context.Context, name string) error
-	GetConformancePackComplianceDetails(
-		ctx context.Context, name string, page Page, filter ...ComplianceFilter,
-	) ([]Evaluation, string, error)
+	GetConformancePackComplianceDetails(ctx context.Context, name string, page Page) ([]Evaluation, string, error)
 	GetConformancePackComplianceSummary(ctx context.Context, names []string, page Page) ([]ConformancePack, string, error)
-	DescribeConformancePackCompliance(
-		ctx context.Context, name string, page Page, filter ...ComplianceFilter,
-	) ([]ConfigRule, string, error)
+	DescribeConformancePackCompliance(ctx context.Context, name string, page Page) ([]ConfigRule, string, error)
 	ListConformancePackComplianceScores(ctx context.Context, page Page) ([]ConformancePack, string, error)
 
 	// Organization config rules and conformance packs.
@@ -144,14 +137,10 @@ type Config interface {
 
 	// Resource-configuration queries (synthesized from the emulator's own state).
 	PutResourceConfig(ctx context.Context, item ConfigurationItem) error
-	GetResourceConfigHistory(
-		ctx context.Context, resourceType, resourceID string, page Page, window ...HistoryWindow,
-	) ([]ConfigurationItem, string, error)
+	GetResourceConfigHistory(ctx context.Context, resourceType, resourceID string, page Page) ([]ConfigurationItem, string, error)
 	DeleteResourceConfig(ctx context.Context, resourceType, resourceID string) error
 	BatchGetResourceConfig(ctx context.Context, keys []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
-	ListDiscoveredResources(
-		ctx context.Context, resourceType string, ids []string, page Page, filter ...DiscoveredFilter,
-	) ([]ResourceKey, string, error)
+	ListDiscoveredResources(ctx context.Context, resourceType string, ids []string, page Page) ([]ResourceKey, string, error)
 	GetDiscoveredResourceCounts(
 		ctx context.Context, resourceTypes []string, page Page,
 	) (total int64, counts []ResourceCount, next string, err error)

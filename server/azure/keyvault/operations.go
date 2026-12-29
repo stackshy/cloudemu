@@ -58,7 +58,7 @@ func (h *Handler) setSecret(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 
-	writeJSON(w, toBundle(r, kv))
+	writeJSON(w, toValueBundle(r, kv))
 }
 
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, name, version string) {
@@ -71,7 +71,7 @@ func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, name, versio
 		return
 	}
 
-	writeJSON(w, toBundle(r, kv))
+	writeJSON(w, toValueBundle(r, kv))
 }
 
 func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, name, version string) {

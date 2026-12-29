@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	cfgsdk "github.com/aws/aws-sdk-go-v2/service/configservice"
 	cfgtypes "github.com/aws/aws-sdk-go-v2/service/configservice/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cfgprovider "github.com/stackshy/cloudemu/v2/providers/aws/configservice"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -43,19 +42,13 @@ func newConfigClientWithDriver(t *testing.T) (*cfgsdk.Client, *cfgprovider.Mock)
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	client := cfgsdk.NewFromConfig(cfg, func(o *cfgsdk.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
 
-	return client, cloud.Config
+	return client, cloud.Config.Mock
 }
 
 func TestSDKRecorderAndChannelLifecycle(t *testing.T) {
@@ -714,5 +707,31 @@ func TestSDKRetentionRoundTrip(t *testing.T) {
 	if len(got.RetentionConfigurations) != 1 ||
 		aws.ToInt32(got.RetentionConfigurations[0].RetentionPeriodInDays) != 90 {
 		t.Fatalf("unexpected retention: %+v", got.RetentionConfigurations)
+	}
+}
+
+// TestSDKSelectResourceConfigWhereAnd: a second condition narrows the rows.
+func TestSDKSelectResourceConfigWhereAnd(t *testing.T) {
+	ctx := context.Background()
+	c := newConfigClient(t)
+
+	for _, id := range []string{"b1", "b2"} {
+		if _, err := c.PutResourceConfig(ctx, &cfgsdk.PutResourceConfigInput{
+			ResourceType: aws.String("MyCo::App::Thing"), ResourceId: aws.String(id), SchemaVersionId: aws.String("1"),
+			Configuration: aws.String(`{"owner":"` + id + `"}`),
+		}); err != nil {
+			t.Fatalf("PutResourceConfig: %v", err)
+		}
+	}
+
+	out, err := c.SelectResourceConfig(ctx, &cfgsdk.SelectResourceConfigInput{
+		Expression: aws.String("SELECT resourceId WHERE resourceType = 'MyCo::App::Thing' AND configuration.owner = 'b2'"),
+	})
+	if err != nil {
+		t.Fatalf("SelectResourceConfig: %v", err)
+	}
+
+	if len(out.Results) != 1 || !strings.Contains(out.Results[0], `"b2"`) {
+		t.Errorf("results = %v, want only b2", out.Results)
 	}
 }

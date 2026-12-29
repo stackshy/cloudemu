@@ -34,6 +34,10 @@ func (m *Mock) createEndpointGroup(in *driver.CreateEndpointGroupInput) (*driver
 		return nil, invalidArgument("EndpointGroupRegion is required")
 	}
 
+	if err := validateHealthCheck(in.HealthCheckIntervalSeconds, in.ThresholdCount); err != nil {
+		return nil, err
+	}
+
 	arn := endpointGroupARN(in.ListenerArn, idgen.UUID())
 
 	g := driver.EndpointGroup{
@@ -55,6 +59,21 @@ func (m *Mock) createEndpointGroup(in *driver.CreateEndpointGroupInput) (*driver
 	out := copyEndpointGroup(&g)
 
 	return &out, nil
+}
+
+// validateHealthCheck checks the health-check members the caller supplied.
+func validateHealthCheck(interval, threshold *int32) error {
+	if interval != nil && *interval != fastHealthCheckInterval && *interval != slowHealthCheckInterval {
+		return invalidArgument("HealthCheckIntervalSeconds must be %d or %d, got %d",
+			fastHealthCheckInterval, slowHealthCheckInterval, *interval)
+	}
+
+	if threshold != nil && (*threshold < minThresholdCount || *threshold > maxThresholdCount) {
+		return invalidArgument("ThresholdCount must be from %d to %d, got %d",
+			minThresholdCount, maxThresholdCount, *threshold)
+	}
+
+	return nil
 }
 
 // endpointDescriptionsFromConfig converts input endpoint configurations into the
@@ -163,6 +182,10 @@ func (m *Mock) UpdateEndpointGroup(
 		return nil, endpointGroupNotFound(in.EndpointGroupArn)
 	}
 
+	if err := updateHealthCheck(&g, in.HealthCheckIntervalSeconds, in.ThresholdCount); err != nil {
+		return nil, err
+	}
+
 	if in.EndpointConfigurations != nil {
 		g.EndpointDescriptions = endpointDescriptionsFromConfig(*in.EndpointConfigurations)
 	}
@@ -183,14 +206,6 @@ func (m *Mock) UpdateEndpointGroup(
 		g.HealthCheckPath = *in.HealthCheckPath
 	}
 
-	if in.HealthCheckIntervalSeconds != nil {
-		g.HealthCheckIntervalSeconds = copyInt32Ptr(in.HealthCheckIntervalSeconds)
-	}
-
-	if in.ThresholdCount != nil {
-		g.ThresholdCount = copyInt32Ptr(in.ThresholdCount)
-	}
-
 	if in.PortOverrides != nil {
 		g.PortOverrides = copyPortOverrides(*in.PortOverrides)
 	}
@@ -200,6 +215,23 @@ func (m *Mock) UpdateEndpointGroup(
 	out := copyEndpointGroup(&g)
 
 	return &out, nil
+}
+
+// updateHealthCheck validates and applies the health-check members the caller supplied.
+func updateHealthCheck(g *driver.EndpointGroup, interval, threshold *int32) error {
+	if err := validateHealthCheck(interval, threshold); err != nil {
+		return err
+	}
+
+	if interval != nil {
+		g.HealthCheckIntervalSeconds = copyInt32Ptr(interval)
+	}
+
+	if threshold != nil {
+		g.ThresholdCount = copyInt32Ptr(threshold)
+	}
+
+	return nil
 }
 
 // DeleteEndpointGroup removes an endpoint group.
