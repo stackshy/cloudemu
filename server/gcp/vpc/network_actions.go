@@ -17,9 +17,6 @@ const (
 	listPeeringRoutesAction     = "listPeeringRoutes"
 	switchToCustomModeAction    = "switchToCustomMode"
 
-	directionIncoming = "INCOMING"
-	directionOutgoing = "OUTGOING"
-
 	peeringRouteSubnet = "SUBNET_PEERING_ROUTE"
 )
 
@@ -144,13 +141,9 @@ type exchangedPeeringRoutesList struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listPeeringRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	direction := r.URL.Query().Get("direction")
-	if direction == "" {
-		direction = directionIncoming
-	}
-
-	if direction != directionIncoming && direction != directionOutgoing {
-		writeInvalidField(w, "direction", direction, "Must be INCOMING or OUTGOING.")
+	direction, err := netdriver.GCPPeeringDirection(r.URL.Query().Get("direction"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -191,7 +184,7 @@ func (h *Handler) exchangedRoutes(ctx context.Context, v *netdriver.VPCInfo, pro
 			continue
 		}
 
-		if direction == directionOutgoing {
+		if direction == netdriver.GCPPeeringOutgoing {
 			items = append(items, h.subnetPeeringRoutes(ctx, v.ID, false)...)
 			continue
 		}

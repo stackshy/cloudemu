@@ -45,17 +45,17 @@ func (s *addressStore) insert(ctx context.Context, project, scope, name string, 
 	return s.store.InsertGCPAddress(ctx, netdriver.GCPAddress{Project: project, Scope: scope, Name: name, Body: body})
 }
 
-func (s *addressStore) get(ctx context.Context, project, scope, name string) (json.RawMessage, bool) {
+func (s *addressStore) get(ctx context.Context, project, scope, name string) (json.RawMessage, error) {
 	if s.store == nil {
-		return nil, false
+		return nil, errAddressesUnsupported
 	}
 
 	a, err := s.store.GetGCPAddress(ctx, project, scope, name)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 
-	return a.Body, true
+	return a.Body, nil
 }
 
 func (s *addressStore) list(ctx context.Context, project, scope string) []json.RawMessage {
@@ -243,8 +243,8 @@ func enrichAddress(raw json.RawMessage, rp gcprest.ResourcePath, host, name, ip 
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getAddress(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	body, ok := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
-	if !ok {
+	body, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
+	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "address "+rp.ResourceName+" not found"))
 
 		return
@@ -338,19 +338,19 @@ func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 	// an accessConfig natIP, returning 400 resourceInUseByAnotherResource (the
 	// same in-use guard the disk/subnetwork deletes carry). The address deletes
 	// cleanly once the instance releasing it is gone.
-	body, ok := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
-	if !ok {
+	body, err := h.addresses.get(r.Context(), rp.Project, scopeOf(rp), rp.ResourceName)
+	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "address "+rp.ResourceName+" not found"))
 
 		return
 	}
 
 	if ip := addressIP(body); ip != "" {
-		if users := h.addressUsersByIP(r.Context(), host, rp.Project)[ip]; len(users) > 0 {
-			addrLink := gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName)
-			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
-				"The address resource '"+addrLink+"' is already being used by '"+users[0]+"'"))
+		link := gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, resourceAddresses, rp.ResourceName)
+		users := h.addressUsersByIP(r.Context(), host, rp.Project)[ip]
 
+		if err := netdriver.CheckGCPAddressFree(link, users); err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 	}

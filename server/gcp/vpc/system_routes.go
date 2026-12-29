@@ -7,7 +7,6 @@ import (
 	"hash/fnv"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -187,15 +186,12 @@ func (h *Handler) findSystemRoute(ctx context.Context, rp gcprest.ResourcePath, 
 }
 
 // deleteSystemRoute handles routes.delete on a system route. The default
-// internet route can be deleted (Terraform's delete_default_routes_on_create
-// does); the per-subnetwork local routes cannot.
+// internet route can be deleted; the per-subnetwork local routes cannot.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, sr systemRoute) {
-	if !sr.inet {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'route': '"+sr.name+"'. The local route cannot be deleted."))
-
+	if err := netdriver.CheckGCPSystemRouteDelete(sr.name, sr.inet); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
