@@ -56,48 +56,165 @@ This page is for people and AI agents who change the code. It explains the parts
 
 The answer goes back the same way, from the bottom to the top.
 
-## Follow one call
+## The layers, with one example
 
-Your app creates an SQS queue with the normal AWS SDK, pointed at `http://localhost:4566`.
+Each layer has one job. To see what that means, we follow one call through all of them. Somebody creates a queue with the normal AWS command-line tool:
 
-1. **The listener** takes the request on port 4566, the port for AWS.
-2. **The router** sees that the request is for SQS and picks the SQS handler.
-3. **The gates** check the call. With `--enforce-auth` this is where a wrong key or a missing permission is refused.
-4. **The handler** reads the request and calls a Go function, `CreateQueue`.
-5. **The driver** says what `CreateQueue` takes and what it returns.
-6. **The interceptors** let the call through. If your test asked for a slow or broken cloud, it happens here.
-7. **The provider** checks the name and creates the queue.
-8. **The storage** remembers it.
+```bash
+aws --endpoint-url http://localhost:4566 sqs create-queue \
+  --queue-name orders --attributes VisibilityTimeout=60
+```
 
-On the way back, the handler writes the answer the way AWS writes it. The SDK can't tell the difference.
+This is what the tool sends, without the headers we don't need here:
 
-Go code that uses CloudEmu as a library starts at step 5. From there on it's the same code, so both ways give the same result.
+```
+POST / HTTP/1.1
+Host: localhost:4566
+X-Amz-Target: AmazonSQS.CreateQueue
+Authorization: AWS4-HMAC-SHA256 Credential=test/20261229/us-east-1/sqs/aws4_request, ...
 
-## The layers
+{"QueueName": "orders", "Attributes": {"VisibilityTimeout": "60"}}
+```
 
-Each layer has one job. If you know the job, you know what belongs in it and what doesn't.
+### 1. Listener
 
-**1. Listener**, in `cmd/cloudemu/` and `server/serverkit/`. It starts CloudEmu, opens one port for each cloud and sets up HTTPS where a cloud needs it. It also loads and saves the state and serves the `/_cloudemu` pages, such as reset and health. It doesn't know what a request means.
+*The front door.* It lives in `cmd/cloudemu/` and `server/serverkit/`.
 
-**2. Router**, in `server/router.go`. Every handler tells the router which requests are its own, by path, host or header. The router compares the request with that list and picks one handler. If nobody wants the request, the caller gets a "not implemented" error.
+It starts CloudEmu, opens one port for each cloud you start and one for Kubernetes, and sets up HTTPS where it's needed. It also loads and saves the state, and answers the `/_cloudemu` pages such as reset and health. If you start it with `--latency`, it's also where every request waits.
 
-**3. Gates**, in `server/pipeline.go` and `server/<cloud>/gates.go`. These are the checks that are the same for every service of a cloud: who is calling, are they allowed, does the project exist. The first file has the order of the checks, the second one says how a cloud does them. The gates also write the activity log, such as CloudTrail.
+**In the example:** the request arrives on port 4566. That's the AWS port, so it goes to the AWS server.
 
-**4. Handler and codec**, in `server/<cloud>/<service>/` and `server/wire/`. The handler translates between HTTP and Go. The codec knows a format that many services share, such as the XML of EC2 or the JSON of Azure, so a handler doesn't have to write it again. A handler keeps no data and makes no decisions.
+**Doesn't belong here:** anything about a single service. The listener doesn't know what a queue is.
 
-**5. Driver**, in `services/<service>/driver/`. A Go interface: the list of things a service can do. It has no code that does the work. The handler calls it and the provider implements it. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
+### 2. Router
 
-**6. Interceptors**, in `features/`. They stand between the driver and the provider and see every call. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
+*The receptionist.* It lives in `server/router.go`.
 
-**7. Provider**, in `providers/<cloud>/<service>/`. The service itself. All the rules live here: which names are allowed, what the default values are, when a delete is refused. When something happens in one service that another one should notice, such as a file in S3 that starts a Lambda, the provider passes it on. It has never heard of HTTP.
+Every handler tells the router which requests are its own, for example by path, host or header. The router looks for the best match and picks one handler.
 
-**8. Storage**, in `internal/memstore/`. A map in memory that many calls can use at the same time. Every provider has its own, and nobody else touches it. `persist/` writes all of it to a file when you ask for it and reads it back later.
+**In the example:** the SQS handler has asked for every request whose `X-Amz-Target` starts with `AmazonSQS.`. This one does, so SQS gets it.
 
-One more thing can sit next to the storage. If you want a real Postgres or Redis, or your function code to really run, the provider starts a **real engine** from `contrib/`. Without one, everything stays in memory.
+**If nobody wants the request**, the caller gets a "not implemented" error. It's never passed to a service that only looks similar.
 
-Something has to put these pieces together. That's **the factory**, `providers/<cloud>/<cloud>.go`. It creates all services of a cloud, connects the ones that talk to each other and puts the interceptors in front.
+### 3. Gates
 
-S3 as an example:
+*The security check.* The order of the checks is in `server/pipeline.go`. How a cloud does them is in `server/<cloud>/gates.go`.
+
+These checks are the same for every service of a cloud: who is calling, which region or project is meant, is the caller allowed. On AWS, Azure and Google Cloud the gates also write the activity log, such as CloudTrail.
+
+**In the example:** the gates read `us-east-1` from the `Authorization` header, so the queue will be created in that region. With `--enforce-auth` they also check the signature and ask IAM if this user may call `sqs:CreateQueue`.
+
+**Doesn't belong here:** rules of one service, such as how long a queue name may be.
+
+### 4. Handler and codec
+
+*The translator.* Handlers live in `server/<cloud>/<service>/`, codecs in `server/wire/`.
+
+The handler turns the HTTP request into a Go call, and the result into an HTTP answer. The codec knows a format that many services share, such as the JSON of AWS or the errors of Azure, so a handler doesn't have to write it again.
+
+**In the example:** the handler reads the JSON and turns the text `"60"` into the number 60. Then it calls the driver:
+
+```go
+info, err := h.mq.CreateQueue(r.Context(), driver.QueueConfig{
+	Name:              "orders",
+	VisibilityTimeout: 60,
+})
+```
+
+**Doesn't belong here:** data and decisions. The handler doesn't check the name. It doesn't even know if the queue exists already.
+
+### 5. Driver
+
+*The contract.* It lives in `services/<service>/driver/`.
+
+A driver is a Go interface: the list of things a service can do, and what goes in and out. It does no work itself. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
+
+**In the example:** this line is all the handler knows about SQS:
+
+```go
+CreateQueue(ctx context.Context, config QueueConfig) (*QueueInfo, error)
+```
+
+**This is where Go code comes in.** If you use CloudEmu as a library, you call `cloud.SQS.CreateQueue(...)` yourself. Layers 1 to 4 are skipped, and from here on everything is the same.
+
+### 6. Interceptors
+
+*The person with the remote control.* They live in `features/`.
+
+They stand in front of the provider and see every call. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
+
+**In the example:** nothing is switched on, so the call goes straight through. Had your test asked for an SQS outage, the call would end here with an error. The provider would never see it, and there would be no queue.
+
+**Doesn't belong here:** what a service does. An interceptor can stop a call, but it can't create a queue.
+
+### 7. Provider
+
+*The service itself.* It lives in `providers/<cloud>/<service>/`.
+
+All the rules are here: which names are allowed, what the default values are, when a delete is refused. If you want to know how CloudEmu behaves, read the provider.
+
+**In the example:** the SQS provider does what the real SQS does.
+
+- It checks the name. `orders` is fine, `my orders` is not.
+- It looks if there is a queue with this name. The same queue again is fine, one with other settings is an error.
+- It fills in what the caller left out. Messages are kept for four days, because that's the default on AWS.
+- It makes the address and the ARN, `arn:aws:sqs:us-east-1:000000000000:orders`.
+
+Providers also tell each other what happened. A file in S3 can put a message into this queue, and the message can start a Lambda function.
+
+**Doesn't belong here:** HTTP. The provider returns "invalid argument" and not "400".
+
+### 8. Storage
+
+*The shelf.* It lives in `internal/memstore/`.
+
+A map in memory that many calls can use at the same time. Every provider has its own, and nobody else touches it. `persist/` can write all of them to a file and read them back later.
+
+**In the example:** one line puts the queue on the shelf:
+
+```go
+m.queues.Set(url, qd)
+```
+
+**Doesn't belong here:** rules. The storage keeps what it's given.
+
+### And back again
+
+The provider returns the new queue. The handler writes it the way AWS writes it, and the tool prints it:
+
+```json
+{
+    "QueueUrl": "http://localhost:4566/000000000000/orders"
+}
+```
+
+The tool can't tell that this wasn't AWS.
+
+### When something goes wrong
+
+The layer that finds the problem stops the call. The layers below never see it. With the same command:
+
+- An operation CloudEmu doesn't know: **the router or the handler** answers "not implemented".
+- A wrong key, with `--enforce-auth`: **the gates** refuse it.
+- An outage your test asked for: **an interceptor** makes the call fail.
+- The name `my orders`: **the provider** says no, and the handler turns that into the error AWS sends:
+
+```
+HTTP/1.1 400 Bad Request
+
+{"__type": "InvalidParameterValue",
+ "Message": "Can only include alphanumeric characters, hyphens, or underscores. 1 to 80 in length"}
+```
+
+### Two more helpers
+
+**The factory**, `providers/<cloud>/<cloud>.go`, puts the pieces together when CloudEmu starts. It creates all services of a cloud, connects the ones that talk to each other and puts the interceptors in front.
+
+**Real engines**, in `contrib/`, are for when memory isn't enough. If you want a real Postgres or Redis, or your function code to really run, you give CloudEmu an engine and the provider uses it. The normal `cloudemu` program has none, the `engines` Docker image does. Without an engine, everything stays in memory.
+
+## One service, three folders
+
+You will mostly work in three of these layers, and each has a folder for the service. For S3:
 
 ```
 services/storage/driver/    what a storage service can do
@@ -115,7 +232,7 @@ Before a handler sees a request, the request passes these checks. The first one 
    request
       |
       v
-   Who are you?  ........  only with --enforce-auth
+   Who are you?  ........  mostly with --enforce-auth
       |
       v
    Is it well formed?  ..  Azure wants an api-version
@@ -127,7 +244,7 @@ Before a handler sees a request, the request passes these checks. The first one 
    Are you allowed?  ....  IAM policies, on AWS, only with --enforce-auth
       |
       v
-   Does the place exist?   Azure resource group, Google Cloud project
+   Does the place exist?   resource group, project or compartment
       |
       v
    Is it locked?  .......  Azure management locks
