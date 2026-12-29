@@ -43,6 +43,8 @@ func (*Mock) EventarcProviders(_ context.Context) []driver.EventarcProvider {
 }
 
 // GetEventarcProvider implements driver.EventarcResources.
+//
+//cloudemu:name EventarcProviders
 func (m *Mock) GetEventarcProvider(ctx context.Context, ref driver.EventarcRef) (*driver.EventarcProvider, error) {
 	all := m.EventarcProviders(ctx)
 

@@ -68,6 +68,8 @@ var _ driver.BucketHeader = (*Mock)(nil)
 
 // HeadBucket implements driver.BucketHeader. A bucket without a recorded region
 // is in us-east-1, as an empty LocationConstraint is.
+//
+//cloudemu:name ListBuckets
 func (m *Mock) HeadBucket(_ context.Context, bucket string) (*driver.BucketInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {

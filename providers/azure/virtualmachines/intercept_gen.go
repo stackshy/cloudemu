@@ -1306,7 +1306,7 @@ func (a *API) LatestScaleSetUpgrade(ctx context.Context, subscription string, re
 		return a.Mock.LatestScaleSetUpgrade(ctx, subscription, resourceGroup, name)
 	}
 
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LatestScaleSetUpgrade", CanFail: true},
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetScaleSet", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
 		},

@@ -391,6 +391,8 @@ func (m *Mock) UndeleteRole(ctx context.Context, name string) (*driver.RoleInfo,
 }
 
 // UndeleteRoleAt restores a custom role if it was deleted at revision rev.
+//
+//cloudemu:name UndeleteRole
 func (m *Mock) UndeleteRoleAt(ctx context.Context, name string, rev int) (*driver.RoleInfo, error) {
 	return m.undeleteRole(ctx, name, rev)
 }

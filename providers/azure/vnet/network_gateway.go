@@ -48,6 +48,8 @@ func (m *Mock) GetAzureVirtualNetworkGateway(
 }
 
 // FindAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureVirtualNetworkGateway
 func (m *Mock) FindAzureVirtualNetworkGateway(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureVirtualNetworkGateway, error) {
@@ -112,6 +114,8 @@ func (m *Mock) GetAzureLocalNetworkGateway(
 }
 
 // FindAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureLocalNetworkGateway
 func (m *Mock) FindAzureLocalNetworkGateway(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureLocalNetworkGateway, error) {
@@ -176,6 +180,8 @@ func (m *Mock) GetAzureVirtualNetworkGatewayConnection(
 }
 
 // FindAzureVirtualNetworkGatewayConnection returns the connection identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureVirtualNetworkGatewayConnection
 func (m *Mock) FindAzureVirtualNetworkGatewayConnection(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureVirtualNetworkGatewayConnection, error) {

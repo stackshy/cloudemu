@@ -88,6 +88,8 @@ func (m *Mock) GetAzurePublicIPPrefix(
 }
 
 // FindAzurePublicIPPrefix returns the prefix identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzurePublicIPPrefix
 func (m *Mock) FindAzurePublicIPPrefix(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePublicIPPrefix, error) {

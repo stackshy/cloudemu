@@ -599,7 +599,7 @@ func (a *API) HeadBucket(ctx context.Context, bucket string) (*driver.BucketInfo
 		return a.Mock.HeadBucket(ctx, bucket)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "HeadBucket", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListBuckets", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket} },
 		func(ctx context.Context) (*driver.BucketInfo, error) { return a.Mock.HeadBucket(ctx, bucket) })
 }

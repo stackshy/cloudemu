@@ -45,6 +45,8 @@ func (m *Mock) GetAzureApplicationSecurityGroup(
 }
 
 // FindAzureApplicationSecurityGroup returns the security group identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureApplicationSecurityGroup
 func (m *Mock) FindAzureApplicationSecurityGroup(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzureApplicationSecurityGroup, error) {

@@ -99,12 +99,16 @@ func findChild[T any](items []T, kind, name string, match func(*T) bool) (*T, er
 }
 
 // FindAzureVNetPeering implements driver.AzureNetworkChildLookup.
+//
+//cloudemu:name GetAzureVNetPeering
 func (m *Mock) FindAzureVNetPeering(ctx context.Context, vnetID, name string) (*driver.AzureVNetPeering, error) {
 	return findChild(m.ListAzureVNetPeerings(ctx, vnetID), "virtual network peering", name,
 		func(p *driver.AzureVNetPeering) bool { return p.Name == name })
 }
 
 // FindAzureRoute implements driver.AzureNetworkChildLookup.
+//
+//cloudemu:name GetAzureRouteTableMetadata
 func (m *Mock) FindAzureRoute(ctx context.Context, routeTableID, name string) (*driver.AzureRoute, error) {
 	meta, _ := m.GetAzureRouteTableMetadata(ctx, routeTableID)
 
@@ -112,6 +116,8 @@ func (m *Mock) FindAzureRoute(ctx context.Context, routeTableID, name string) (*
 }
 
 // FindAzureNSGRule implements driver.AzureNetworkChildLookup.
+//
+//cloudemu:name GetAzureNSGMetadata
 func (m *Mock) FindAzureNSGRule(ctx context.Context, nsgID, name string) (*driver.AzureNSGRule, error) {
 	meta, _ := m.GetAzureNSGMetadata(ctx, nsgID)
 
@@ -136,6 +142,8 @@ func (m *Mock) FindAzureDefaultNSGRule(_ context.Context, nsgID, name string) (*
 }
 
 // FindAzureNICIPConfig implements driver.AzureNetworkChildLookup.
+//
+//cloudemu:name GetNetworkInterface
 func (m *Mock) FindAzureNICIPConfig(ctx context.Context, resourceGroup, nic, name string) (*driver.AzureNIC, error) {
 	out, err := m.GetNetworkInterface(ctx, resourceGroup, nic)
 	if err != nil {

@@ -221,7 +221,7 @@ func (a *API) GetEventarcProvider(ctx context.Context, arg1 driver.EventarcRef) 
 		return a.Mock.GetEventarcProvider(ctx, arg1)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "GetEventarcProvider", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "eventbus", Native: a.native, Operation: "EventarcProviders", CanFail: true},
 		func() map[string]any { return map[string]any{"ref": arg1} },
 		func(ctx context.Context) (*driver.EventarcProvider, error) {
 			return a.Mock.GetEventarcProvider(ctx, arg1)

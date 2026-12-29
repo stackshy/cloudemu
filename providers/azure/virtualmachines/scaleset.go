@@ -464,6 +464,8 @@ func (m *Mock) GetScaleSet(_ context.Context, subscription, resourceGroup, name 
 }
 
 // LatestScaleSetUpgrade implements driver.ScaleSets.
+//
+//cloudemu:name GetScaleSet
 func (m *Mock) LatestScaleSetUpgrade(ctx context.Context, subscription, resourceGroup, name string) error {
 	if _, err := m.GetScaleSet(ctx, subscription, resourceGroup, name); err != nil {
 		return err

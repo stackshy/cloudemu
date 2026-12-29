@@ -530,7 +530,7 @@ func (a *API) GetObjectIf(ctx context.Context, bucket string, key string, versio
 		return a.Mock.GetObjectIf(ctx, bucket, key, versionID, cond)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObjectIf", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObject", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "key": key, "versionID": versionID, "cond": cond}
 		},
@@ -618,7 +618,7 @@ func (a *API) HeadObjectIf(ctx context.Context, bucket string, key string, versi
 		return a.Mock.HeadObjectIf(ctx, bucket, key, versionID, cond)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "HeadObjectIf", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ObjectDetailsOf", CanFail: true},
 		func() map[string]any {
 			return map[string]any{"bucket": bucket, "key": key, "versionID": versionID, "cond": cond}
 		},

@@ -827,7 +827,7 @@ func (a *API) UndeleteRoleAt(ctx context.Context, name string, rev int) (*driver
 		return a.Mock.UndeleteRoleAt(ctx, name, rev)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UndeleteRoleAt", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UndeleteRole", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name, "rev": rev} },
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.UndeleteRoleAt(ctx, name, rev) })
 }

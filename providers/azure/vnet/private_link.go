@@ -63,6 +63,8 @@ func (m *Mock) GetAzurePrivateEndpoint(
 }
 
 // FindAzurePrivateEndpoint returns the endpoint identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzurePrivateEndpoint
 func (m *Mock) FindAzurePrivateEndpoint(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateEndpoint, error) {
@@ -138,6 +140,8 @@ func (m *Mock) GetAzurePrivateLinkService(
 }
 
 // FindAzurePrivateLinkService returns the service identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzurePrivateLinkService
 func (m *Mock) FindAzurePrivateLinkService(
 	ctx context.Context, resourceGroup, name string,
 ) (driver.AzurePrivateLinkService, error) {

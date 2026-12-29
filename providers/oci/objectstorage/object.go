@@ -533,6 +533,8 @@ func (m *Mock) UpdateObjectStorageTier(ctx context.Context, bucket, key, tier st
 }
 
 // GetObjectIf implements driver.OCIObjects.
+//
+//cloudemu:name GetObject
 func (m *Mock) GetObjectIf(
 	ctx context.Context, bucket, key, versionID string, cond driver.OCIReadConditions,
 ) (*driver.OCIObjectRead, error) {
@@ -558,6 +560,8 @@ func (m *Mock) GetObjectIf(
 }
 
 // HeadObjectIf implements driver.OCIObjects.
+//
+//cloudemu:name ObjectDetailsOf
 func (m *Mock) HeadObjectIf(
 	_ context.Context, bucket, key, versionID string, cond driver.OCIReadConditions,
 ) (*driver.OCIObjectRead, error) {
