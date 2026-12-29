@@ -63,14 +63,32 @@ func (m *Mock) held(p *driver.RecoveryPoint) bool {
 	return false
 }
 
+// validateDateRange checks the date range of a selection. It is optional, but
+// takes both dates. A zero date is one the caller left out.
+func validateDateRange(s *driver.RecoveryPointSelection) error {
+	if s == nil || (s.FromDate == nil && s.ToDate == nil) {
+		return nil
+	}
+
+	if s.FromDate == nil || s.ToDate == nil || s.FromDate.IsZero() || s.ToDate.IsZero() {
+		return missingParam("DateRange requires FromDate and ToDate")
+	}
+
+	if s.ToDate.Before(*s.FromDate) {
+		return invalidParam("DateRange ToDate must not be before FromDate")
+	}
+
+	return nil
+}
+
 // CreateLegalHold creates an active hold on the recovery points it selects.
 func (m *Mock) CreateLegalHold(_ context.Context, in *driver.LegalHold) (*driver.LegalHold, error) {
 	if err := requireParams("Title", in.Title, "Description", in.Description); err != nil {
 		return nil, err
 	}
 
-	if s := in.Selection; s != nil && s.FromDate != nil && s.ToDate != nil && s.ToDate.Before(*s.FromDate) {
-		return nil, invalidParam("DateRange ToDate must not be before FromDate")
+	if err := validateDateRange(in.Selection); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()

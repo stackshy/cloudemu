@@ -808,6 +808,34 @@ func TestLegalHold(t *testing.T) {
 	requireException(t, err, driver.ExResourceNotFound)
 }
 
+func TestLegalHoldDateRange(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	from, to := testStart, testStart.Add(time.Hour)
+
+	for name, tc := range map[string]struct {
+		from, to *time.Time
+		want     string
+	}{
+		"only FromDate":   {&from, nil, driver.ExMissingParameter},
+		"only ToDate":     {nil, &to, driver.ExMissingParameter},
+		"zero ToDate":     {&from, &time.Time{}, driver.ExMissingParameter},
+		"ToDate is first": {&to, &from, driver.ExInvalidParameter},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := m.CreateLegalHold(ctx, &driver.LegalHold{
+				Title: "t", Description: "d", Selection: &driver.RecoveryPointSelection{FromDate: tc.from, ToDate: tc.to},
+			})
+			requireException(t, err, tc.want)
+		})
+	}
+
+	_, err := m.CreateLegalHold(ctx, &driver.LegalHold{
+		Title: "t", Description: "d", Selection: &driver.RecoveryPointSelection{FromDate: &from, ToDate: &to},
+	})
+	requireNoError(t, err)
+}
+
 func TestTagRecoveryPoint(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

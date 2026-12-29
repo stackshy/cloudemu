@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -19,27 +18,30 @@ type pointSelectionJSON struct {
 	DateRange           *dateRangeJSON `json:"DateRange,omitempty"`
 }
 
-func fromPointSelection(w http.ResponseWriter, in *pointSelectionJSON) (*driver.RecoveryPointSelection, bool) {
+func fromPointSelection(in *pointSelectionJSON) *driver.RecoveryPointSelection {
 	if in == nil {
-		return nil, true
+		return nil
 	}
 
 	out := &driver.RecoveryPointSelection{VaultNames: in.VaultNames, ResourceIdentifiers: in.ResourceIdentifiers}
 
-	if in.DateRange == nil {
-		return out, true
+	if in.DateRange != nil {
+		out.FromDate, out.ToDate = rangeDate(in.DateRange.FromDate), rangeDate(in.DateRange.ToDate)
 	}
 
-	if in.DateRange.FromDate == nil || in.DateRange.ToDate == nil {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ExMissingParameter, "DateRange requires FromDate and ToDate"))
+	return out
+}
 
-		return nil, false
+// rangeDate returns a date of a range the request has. One that is left out is
+// the zero time.
+func rangeDate(secs *float64) *time.Time {
+	if secs == nil {
+		return &time.Time{}
 	}
 
-	from, to := fromEpoch(*in.DateRange.FromDate), fromEpoch(*in.DateRange.ToDate)
-	out.FromDate, out.ToDate = &from, &to
+	at := fromEpoch(*secs)
 
-	return out, true
+	return &at
 }
 
 func fromEpoch(secs float64) time.Time { return time.UnixMilli(int64(secs * millisPerSecond)).UTC() }
@@ -67,13 +69,9 @@ func (h *Handler) createLegalHold(w http.ResponseWriter, r *http.Request, _ para
 		return
 	}
 
-	selection, ok := fromPointSelection(w, req.RecoveryPointSelection)
-	if !ok {
-		return
-	}
-
 	hold, err := h.backup.CreateLegalHold(r.Context(), &driver.LegalHold{
-		Title: req.Title, Description: req.Description, IdempotencyToken: req.IdempotencyToken, Selection: selection, Tags: req.Tags,
+		Title: req.Title, Description: req.Description, IdempotencyToken: req.IdempotencyToken,
+		Selection: fromPointSelection(req.RecoveryPointSelection), Tags: req.Tags,
 	})
 	if err != nil {
 		writeErr(w, err)
