@@ -25,7 +25,6 @@ const (
 
 	tagsPathPrefix = "/tags/"
 	arnPrefix      = "arn:aws:resource-explorer-2:"
-	maxViewArnLen  = 1011
 )
 
 // isTagsRequest reports whether r targets /tags/{ResourceArn} for a Resource

@@ -33,6 +33,7 @@ EventarcResources serves GCP Eventarc's channels and Advanced resources.
 - `CreateEventarcResource`: CreateEventarcResource validates and stores a resource.
 - `DeleteEventarcResource`: DeleteEventarcResource removes a resource and returns it.
 - `EventarcProviders`: EventarcProviders lists the event providers, ordered by id.
+- `GetEventarcProvider`: GetEventarcProvider returns the provider ref names; its Kind is unused.
 - `GetEventarcResource`: GetEventarcResource returns one resource.
 - `ListEventarcResources`: ListEventarcResources lists one kind in a project and location.
 - `UpdateEventarcResource`: UpdateEventarcResource applies a field-masked update.

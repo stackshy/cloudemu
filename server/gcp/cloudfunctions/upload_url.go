@@ -89,28 +89,19 @@ func (h *Handler) uploadSource(w http.ResponseWriter, r *http.Request) {
 // a slot already used and one nothing was uploaded to are all rejected, so a
 // create never registers a function that does not run the intended code.
 func (h *Handler) consumeUpload(ctx context.Context, uploadURL string, cfg *sdrv.FunctionConfig) error {
-	code, err := h.takeUpload(ctx, uploadToken(uploadURL))
-	if err != nil {
-		return err
+	if h.uploads == nil {
+		return cerrors.New(cerrors.InvalidArgument, "unknown or already-consumed sourceUploadUrl")
 	}
 
-	if len(code) == 0 {
-		return cerrors.New(cerrors.InvalidArgument, "unknown or already-consumed sourceUploadUrl")
+	code, err := h.uploads.TakeUpload(ctx, uploadToken(uploadURL))
+	if err != nil {
+		return err
 	}
 
 	cfg.Code = code
 	cfg.Framework = frameworkHTTP
 
 	return nil
-}
-
-// takeUpload closes the slot of token and returns what was uploaded to it.
-func (h *Handler) takeUpload(ctx context.Context, token string) ([]byte, error) {
-	if h.uploads == nil || token == "" {
-		return nil, nil
-	}
-
-	return h.uploads.TakeUpload(ctx, token)
 }
 
 // uploadToken extracts the ?token= value from a generated upload URL. It returns

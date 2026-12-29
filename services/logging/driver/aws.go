@@ -363,3 +363,11 @@ type AWSLogging interface {
 	// on. The session runs until ctx ends, Close is called, or it times out.
 	StartLiveTail(ctx context.Context, input *StartLiveTailInput) (LiveTailSession, error)
 }
+
+// LogGroupTagger is an OPTIONAL capability, discovered by type assertion: AWS
+// CloudWatch Logs keeps the tags of a log group.
+type LogGroupTagger interface {
+	TagLogGroup(ctx context.Context, name string, tags map[string]string) error
+	UntagLogGroup(ctx context.Context, name string, keys []string) error
+	ListLogGroupTags(ctx context.Context, name string) (map[string]string, error)
+}

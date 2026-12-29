@@ -5,6 +5,7 @@
 package driver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -35,6 +36,54 @@ var (
 	// location, which is immutable.
 	ErrLocationMismatch = errors.New("api management service location is immutable")
 )
+
+// APIManagement manages the services.
+//
+//cloudemu:primary
+type APIManagement interface {
+	DeletedServices
+	ServiceChildren
+
+	// CreateOrUpdateService creates a new service or replaces an existing one (ARM
+	// PUT semantics: tags, zones, identity and the properties block are replaced
+	// wholesale). The service name is a global DNS label, so a name already held by
+	// another live service (in any subscription or group) is ErrNameNotAvailable
+	// and one held by a soft-deleted service is ErrSoftDeleted, unless the request
+	// sets properties.restore to recover it. Location is immutable: a replace that
+	// names another location is ErrLocationMismatch. createdAtUtc is minted once;
+	// the etag changes on every write. It returns the stored service and whether it
+	// was newly created.
+	CreateOrUpdateService(
+		ctx context.Context, sub, rg, name, location string, in *ServiceInput,
+	) (Service, bool, error)
+	// UpdateService applies an ARM PATCH: tags and zones are replaced wholesale
+	// when supplied, sku/identity are re-resolved only when supplied, and the
+	// properties block is merged key-by-key onto the stored block. The merged
+	// result is re-validated, so a PATCH cannot blank the publisher fields or leave
+	// an invalid SKU/capacity/zones combination. A PATCH on a missing service is a
+	// NotFound.
+	UpdateService(ctx context.Context, sub, rg, name string, in *ServiceInput) (Service, error)
+	// GetService returns the service, or a NotFound error.
+	GetService(ctx context.Context, sub, rg, name string) (Service, error)
+	// DeleteServiceIfMatch soft-deletes the service, as Azure does for every delete
+	// since API version 2020-06-01-preview: the service leaves the live store and is
+	// kept, with its child resources, under
+	// locations/{location}/deletedservices/{name} until it is purged, recovered or
+	// its 48-hour retention lapses. It reports whether the service existed; a
+	// non-wildcard ifMatch that does not equal the stored etag is a
+	// FailedPrecondition.
+	DeleteServiceIfMatch(ctx context.Context, sub, rg, name, ifMatch string) (bool, error)
+	// ListServicesByResourceGroup returns every service in the group, sorted by
+	// name.
+	ListServicesByResourceGroup(ctx context.Context, sub, rg string) ([]Service, error)
+	// ListServicesBySubscription returns every service in the subscription, sorted
+	// by name.
+	ListServicesBySubscription(ctx context.Context, sub string) ([]Service, error)
+	// CheckNameAvailability reports whether name can be used for a new service. The
+	// name is a global DNS label, so any live or soft-deleted service holding it,
+	// in any subscription, makes it unavailable.
+	CheckNameAvailability(ctx context.Context, name string) NameAvailability
+}
 
 // ManagedIdentity is a service's top-level managed identity. For a
 // system-assigned identity the PrincipalID/TenantID are synthesized once (as

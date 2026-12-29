@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"strconv"
@@ -10,6 +11,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+// tierPremium is the networkTier of a rule that names none.
+const tierPremium = "PREMIUM"
 
 // portRange is an inclusive range of ports.
 type portRange struct{ from, to int }
@@ -43,13 +47,10 @@ func rulePorts(tags map[string]string) []portRange {
 	return out
 }
 
-// ruleProtocol is a rule's IPProtocol, TCP when the caller set none.
-func ruleProtocol(tags map[string]string) string {
-	if p := tags[driver.GCPRuleProtocolTag]; p != "" {
-		return p
-	}
-
-	return protoTCP
+// fillRuleDefaults sets the IPProtocol and the networkTier a rule leaves out.
+func fillRuleDefaults(tags map[string]string) {
+	tags[driver.GCPRuleProtocolTag] = cmp.Or(tags[driver.GCPRuleProtocolTag], protoTCP)
+	tags[driver.GCPRuleNetworkTierTag] = cmp.Or(tags[driver.GCPRuleNetworkTierTag], tierPremium)
 }
 
 // ruleSubnet names the subnetwork of a rule the same way for every form of the
@@ -68,7 +69,8 @@ func ruleSubnet(tags map[string]string) string {
 // sameFrontend reports whether two internal rules would receive the same
 // traffic: one IP of one subnetwork, one protocol and an overlapping port.
 func sameFrontend(a, b map[string]string) bool {
-	if a[driver.GCPRuleIPAddressTag] != b[driver.GCPRuleIPAddressTag] || ruleSubnet(a) != ruleSubnet(b) || ruleProtocol(a) != ruleProtocol(b) {
+	if a[driver.GCPRuleIPAddressTag] != b[driver.GCPRuleIPAddressTag] || ruleSubnet(a) != ruleSubnet(b) ||
+		a[driver.GCPRuleProtocolTag] != b[driver.GCPRuleProtocolTag] {
 		return false
 	}
 

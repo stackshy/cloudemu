@@ -198,7 +198,7 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.db.(clusterIAMRoleModifier)
+	mod, ok := h.db.(rdbdriver.RedshiftIAMRoles)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterIamRoles is not supported"))
 		return
@@ -414,7 +414,7 @@ func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) 
 
 //nolint:dupl // structurally similar to resumeCluster but a distinct action + response type.
 func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
-	pauser, ok := h.db.(clusterPauser)
+	pauser, ok := h.db.(rdbdriver.RedshiftPauser)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "PauseCluster is not supported"))
 		return
@@ -437,7 +437,7 @@ func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
 
 //nolint:dupl // structurally similar to pauseCluster but a distinct action + response type.
 func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
-	pauser, ok := h.db.(clusterPauser)
+	pauser, ok := h.db.(rdbdriver.RedshiftPauser)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ResumeCluster is not supported"))
 		return
@@ -459,7 +459,7 @@ func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) modifyClusterSnapshot(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.db.(snapshotModifier)
+	mod, ok := h.db.(rdbdriver.RedshiftSnapshotModifier)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyClusterSnapshot is not supported"))
 		return

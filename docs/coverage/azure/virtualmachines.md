@@ -81,6 +81,7 @@ AzureDedicatedHosts is an optional Azure-only capability for dedicated host
 - `ListDedicatedHosts`
 - `PutDedicatedHost`: PutDedicatedHost creates or replaces a host. The group must exist
 - `PutDedicatedHostGroup`: PutDedicatedHostGroup creates or replaces a group. A fault domain count
+- `RedeployDedicatedHost`: RedeployDedicatedHost moves a host to another node.
 
 ### AzureDiskAccessor
 
@@ -143,6 +144,16 @@ AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
 AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 - `FindVM`
+
+### AzurePlatformImages
+
+AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by
+
+- `GetPlatformImageOffer`
+- `GetPlatformImageSKU`
+- `GetPlatformImageVersion`: GetPlatformImageVersion returns the sku with only that version.
+- `ListPlatformImageOffers`
+- `ListPlatformImagePublishers`
 
 ### AzureProximityPlacementGroups
 
@@ -245,6 +256,7 @@ ScaleSets is an optional capability: Azure Virtual Machine Scale Sets and
 - `DeleteScaleSetVM`: DeleteScaleSetVM removes one instance and lowers the capacity by one.
 - `GetScaleSet`: GetScaleSet returns one scale set. A scale set without a recorded
 - `GetScaleSetVM`: GetScaleSetVM returns one instance.
+- `LatestScaleSetUpgrade`: LatestScaleSetUpgrade returns NotFound with AzureReasonNotFound: no rolling
 - `ListScaleSetVMs`: ListScaleSetVMs returns the instances of a scale set.
 - `ListScaleSets`: ListScaleSets returns every scale set.
 - `PowerScaleSet`: PowerScaleSet runs a power action on the named instances, or on all when none is named.

@@ -389,7 +389,7 @@ func (h *Handler) listLayers(w http.ResponseWriter, r *http.Request) {
 // serveLayerVersionPolicy handles POST (AddLayerVersionPermission) and GET
 // (GetLayerVersionPolicy) on .../layers/{name}/versions/{version}/policy.
 func (h *Handler) serveLayerVersionPolicy(w http.ResponseWriter, r *http.Request, op opID, name, versionStr string) {
-	pm, ok := h.fn.(layerPolicyManager)
+	pm, ok := h.fn.(sdrv.LambdaLayerPermissions)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "layer version policies not supported"))
 		return
@@ -417,7 +417,7 @@ func (h *Handler) serveLayerVersionPolicy(w http.ResponseWriter, r *http.Request
 }
 
 // addLayerVersionPermission handles the POST case of serveLayerVersionPolicy.
-func addLayerVersionPermission(w http.ResponseWriter, r *http.Request, pm layerPolicyManager, name string, version int) {
+func addLayerVersionPermission(w http.ResponseWriter, r *http.Request, pm sdrv.LambdaLayerPermissions, name string, version int) {
 	var req addLayerVersionPermissionRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -448,7 +448,7 @@ func (h *Handler) serveRemoveLayerVersionPermission(
 		return
 	}
 
-	pm, ok := h.fn.(layerPolicyManager)
+	pm, ok := h.fn.(sdrv.LambdaLayerPermissions)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "layer version policies not supported"))
 		return

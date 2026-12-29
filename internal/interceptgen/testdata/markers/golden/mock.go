@@ -1,5 +1,5 @@
 // Package golden has one method marked //cloudemu:operation for every helper
-// that records.
+// that records, and one marked //cloudemu:name.
 package golden
 
 import (
@@ -62,3 +62,10 @@ func (*Mock) dropOperation(ctx context.Context, id string, dropped bool) (opdriv
 
 // Get is not long-running.
 func (*Mock) Get(ctx context.Context, id string) (*Item, error) { return &Item{ID: id}, nil }
+
+// GetFiltered is recorded as Get.
+//
+//cloudemu:name Get
+func (*Mock) GetFiltered(_ context.Context, id, filter string) (*Item, error) {
+	return &Item{ID: id}, nil
+}

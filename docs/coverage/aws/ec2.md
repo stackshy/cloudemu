@@ -47,11 +47,25 @@ This page lists what CloudEmu can do for EC2 on AWS. In Go, it is the interface 
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### ConsoleOutputReader
+
+ConsoleOutputReader reads the console output of an AWS EC2 instance.
+
+- `ConsoleOutput`
+
 ### ConsoleReader
 
 ConsoleReader is an optional capability a Compute implementation may provide
 
 - `GetConsoleOutput`
+
+### FilteredDescriber
+
+FilteredDescriber is an OPTIONAL capability, discovered by type assertion: the
+
+- `DescribeImagesFiltered`
+- `DescribeSnapshotsFiltered`
+- `DescribeVolumesFiltered`
 
 ### IamInstanceProfileAssociator
 
@@ -75,11 +89,25 @@ ImageCopier is an optional AWS-only capability for EC2 CopyImage (aws_ami_copy).
 
 - `CopyImage`
 
+### ImageOptionsCreator
+
+ImageOptionsCreator is CreateImage with what only AWS EC2 has: NoReboot and
+
+- `CreateImageWithOptions`
+
 ### ImageRegistrar
 
 ImageRegistrar is an optional AWS-only capability for EC2 RegisterImage
 
 - `RegisterImage`
+
+### InstanceAttributer
+
+InstanceAttributer reads and writes the attributes of an AWS EC2 instance,
+
+- `GetInstanceAttribute`
+- `SetInstanceAttribute`
+- `SetInstanceSecurityGroups`
 
 ### InstanceMetadataModifier
 
@@ -93,11 +121,23 @@ InstanceResolver is an optional capability: finding an instance by any id
 
 - `ResolveInstance`: ResolveInstance returns the driver id of the instance ref names, for use
 
+### InstanceTypeDescriber
+
+InstanceTypeDescriber is an OPTIONAL capability, discovered by type assertion:
+
+- `DescribeInstanceTypes`: DescribeInstanceTypes returns the named types in the order of names, or
+
 ### KeyPairImporter
 
 KeyPairImporter is an optional AWS-only capability for EC2 ImportKeyPair
 
 - `ImportKeyPair`
+
+### LaunchChecker
+
+LaunchChecker is an OPTIONAL capability, discovered by type assertion. AWS EC2
+
+- `CheckInstanceCounts`: CheckInstanceCounts checks the MinCount and MaxCount of RunInstances.
 
 ### LaunchTemplateFinder
 
@@ -110,6 +150,12 @@ LaunchTemplateFinder is an AWS-only optional capability: EC2 names a launch
 LaunchTemplateModifier is an AWS-only optional capability implementing
 
 - `ModifyLaunchTemplate`
+
+### LaunchTemplateResolver
+
+LaunchTemplateResolver returns what a launch inherits from a launch template,
+
+- `LaunchTemplateInstanceConfig`
 
 ### LaunchTemplateVersioner
 
@@ -137,6 +183,19 @@ ReservedInstances is an optional AWS-only capability for EC2 Reserved Instances.
 - `ModifyReservedInstances`: ModifyReservedInstances returns the modification's id.
 - `PurchaseReservedInstancesOffering`: PurchaseReservedInstancesOffering returns the new reservation's id.
 
+### ResourceTagReader
+
+ResourceTagReader returns the tags of one resource, NotFound when it does not
+
+- `ResourceTags`
+
+### ResourceTagger
+
+ResourceTagger tags instances, volumes, snapshots and images by their id.
+
+- `TagResource`
+- `UntagResource`
+
 ### SnapshotAttributeModifier
 
 SnapshotAttributeModifier is an optional AWS-only capability for the EC2
@@ -149,6 +208,13 @@ SnapshotAttributeModifier is an optional AWS-only capability for the EC2
 SnapshotCopier is an optional AWS-only capability for EC2 CopySnapshot. It is
 
 - `CopySnapshot`
+
+### TagLimiter
+
+TagLimiter is an OPTIONAL capability, discovered by type assertion: the tag
+
+- `CheckTagCount`: CheckTagCount refuses tags that would give a resource holding existing
+- `CheckUserTags`: CheckUserTags checks the tags of one request.
 
 ### VolumeModifier
 

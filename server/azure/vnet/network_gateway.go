@@ -312,12 +312,8 @@ func (h *Handler) patchVNGateway(w http.ResponseWriter, r *http.Request, rp azur
 	svc netdriver.AzureNetworkGateways,
 ) {
 	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindVirtualNetworkGateways,
-		func() (netdriver.AzureVirtualNetworkGateway, bool) {
-			return svc.GetAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-		},
-		func() {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-				"virtual network gateway "+rp.ResourceName+" not found"))
+		func() (netdriver.AzureVirtualNetworkGateway, error) {
+			return svc.FindAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		writeAcceptedAsync(w, r, vngResponseFrom(stored, rp))
@@ -328,11 +324,9 @@ func (h *Handler) patchVNGateway(w http.ResponseWriter, r *http.Request, rp azur
 func (*Handler) getVNGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	gw, ok := svc.GetAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-			"virtual network gateway "+rp.ResourceName+" not found"))
-
+	gw, err := svc.FindAzureVirtualNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -510,12 +504,8 @@ func (h *Handler) patchLNGateway(w http.ResponseWriter, r *http.Request, rp azur
 	svc netdriver.AzureNetworkGateways,
 ) {
 	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindLocalNetworkGateways,
-		func() (netdriver.AzureLocalNetworkGateway, bool) {
-			return svc.GetAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-		},
-		func() {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-				"local network gateway "+rp.ResourceName+" not found"))
+		func() (netdriver.AzureLocalNetworkGateway, error) {
+			return svc.FindAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		azurearm.WriteJSON(w, http.StatusOK, lngResponseFrom(stored, rp))
@@ -526,10 +516,9 @@ func (h *Handler) patchLNGateway(w http.ResponseWriter, r *http.Request, rp azur
 func (*Handler) getLNGateway(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	gw, ok := svc.GetAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "local network gateway "+rp.ResourceName+" not found"))
-
+	gw, err := svc.FindAzureLocalNetworkGateway(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -670,11 +659,8 @@ func (h *Handler) patchConnection(w http.ResponseWriter, r *http.Request, rp azu
 	svc netdriver.AzureNetworkGateways,
 ) {
 	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindConnections,
-		func() (netdriver.AzureVirtualNetworkGatewayConnection, bool) {
-			return svc.GetAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
-		},
-		func() {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "connection "+rp.ResourceName+" not found"))
+		func() (netdriver.AzureVirtualNetworkGatewayConnection, error) {
+			return svc.FindAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		writeAcceptedAsync(w, r, connResponseFrom(stored, rp))
@@ -685,10 +671,9 @@ func (h *Handler) patchConnection(w http.ResponseWriter, r *http.Request, rp azu
 func (*Handler) getConnection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkGateways,
 ) {
-	conn, ok := svc.GetAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "connection "+rp.ResourceName+" not found"))
-
+	conn, err := svc.FindAzureVirtualNetworkGatewayConnection(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

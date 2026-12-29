@@ -44,6 +44,7 @@ type ciJob struct {
 }
 
 type ciStep struct {
+	ID               string            `yaml:"id"`
 	Name             string            `yaml:"name"`
 	If               string            `yaml:"if"`
 	Uses             string            `yaml:"uses"`
@@ -88,7 +89,9 @@ const (
 	nightlyRaceRun    = "go test -race -count=1 -timeout 40m $tree"
 	changesJobName    = "Detect changes"
 	goCacheJobName    = "Go cache (${{ matrix.cache }})"
-	ratchetJobName    = "Ratchets"
+	enginesJobName    = "Engines image"
+	checksJobName     = "Checks"
+	ratchetJobName    = checksJobName
 	serveGuards       = "guards" // CLOUDEMU_SERVE value: serve starts only for guards
 	enginesDockerfile = "contrib/server/Dockerfile"
 	enginesImageEnv   = "CLOUDEMU_ENGINES_IMAGE"
@@ -216,8 +219,8 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	}
 
 	out = append(out, checkTerraformCI(wf)...)
-	out = append(out, checkNightlyCI(wf, legs, imageID)...)
-	out = append(out, checkEnginesImageCI(wf, imageID)...)
+	out = append(out, checkNightlyCI(wf, legs)...)
+	out = append(out, checkEnginesImageCI(wf)...)
 	out = append(out, checkFailedTestsShown(wf)...)
 	out = append(out, checkJSONKept(wf)...)
 	out = append(out, checkShells(wf)...)
@@ -236,7 +239,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 // CLOUDEMU_DOCKER_MODES=all; TestServeLoad on a serve the harness builds with
 // -race (CLOUDEMU_SERVE_RACE=1 and no CLOUDEMU_BIN). Every step follows the
 // mode step rules. Race runs the whole tree on both events.
-func checkNightlyCI(wf ciWorkflow, legs []string, imageID string) []string {
+func checkNightlyCI(wf ciWorkflow, legs []string) []string {
 	var out []string
 
 	for _, event := range []string{"schedule", "workflow_dispatch"} {
@@ -269,8 +272,8 @@ func checkNightlyCI(wf ciWorkflow, legs []string, imageID string) []string {
 		out = append(out, fmt.Sprintf("%q must set CLOUDEMU_LEG=${{ matrix.leg }}, CLOUDEMU_HEAVY=1 and CLOUDEMU_SCALE=1", nightlyJobName))
 	}
 
-	if build := jobByName(wf, buildJobName); imageID == "" || !slices.Contains(j.Needs, imageID) || !slices.Contains(j.Needs, build) {
-		out = append(out, fmt.Sprintf("%q must need the %q and %q jobs", nightlyJobName, buildJobName, imageJobName))
+	if !needsAll(wf, j, buildJobName, imageJobName, enginesJobName) {
+		out = append(out, fmt.Sprintf("%q must need the %q, %q and %q jobs", nightlyJobName, buildJobName, imageJobName, enginesJobName))
 	}
 
 	out = append(out, checkEnginesLoaded(nightlyJobName, j)...)
@@ -495,11 +498,20 @@ func checkRealUserNeeds(wf ciWorkflow, imageID string) []string {
 		out = append(out, fmt.Sprintf("%q must need the %q job for its binary and not wait for %q", realUserLegName, buildJobName, imageJobName))
 	}
 
-	if imageID == "" || !slices.Contains(image.Needs, imageID) || !slices.Contains(image.Needs, build) {
-		out = append(out, fmt.Sprintf("%q must need the %q and %q jobs", realUserImageName, buildJobName, imageJobName))
+	if !needsAll(wf, image, buildJobName, imageJobName, enginesJobName) {
+		out = append(out, fmt.Sprintf("%q must need the %q, %q and %q jobs", realUserImageName, buildJobName, imageJobName, enginesJobName))
 	}
 
 	return append(out, checkEnginesLoaded(realUserImageName, image)...)
+}
+
+// needsAll reports whether j needs each job of names.
+func needsAll(wf ciWorkflow, j ciJob, names ...string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		id := jobByName(wf, name)
+
+		return id == "" || !slices.Contains(j.Needs, id)
+	})
 }
 
 // checkKubectlStep wants real kubectl and oc, required (a missing one fails
@@ -517,16 +529,16 @@ func checkKubectlStep(st ciStep) []string {
 	return nil
 }
 
-// checkEnginesImageCI wants the image job to build the engines image from
+// checkEnginesImageCI wants the engines image job to build the engines image from
 // contrib/server/Dockerfile with its own GitHub Actions cache scope, and the
 // classifier to run the documented docker run rows when they can change: an
 // input of the engines image, or any Markdown file with a docker run line.
-func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
+func checkEnginesImageCI(wf ciWorkflow) []string {
 	var out []string
 
 	built := false
 
-	for _, st := range wf.Jobs[imageID].Steps {
+	for _, st := range wf.Jobs[jobByName(wf, enginesJobName)].Steps {
 		if strings.HasPrefix(st.Uses, "docker/build-push-action") && st.With["file"] == enginesDockerfile &&
 			strings.Contains(fmt.Sprint(st.With["cache-from"]), "type=gha,scope=engines") {
 			built = true
@@ -534,7 +546,7 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 	}
 
 	if !built {
-		out = append(out, fmt.Sprintf("the %q job must build %s with cache-from type=gha,scope=engines", imageJobName, enginesDockerfile))
+		out = append(out, fmt.Sprintf("the %q job must build %s with cache-from type=gha,scope=engines", enginesJobName, enginesDockerfile))
 	}
 
 	classify := runs(wf.Jobs[jobByName(wf, changesJobName)])
@@ -544,21 +556,21 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 			"they build the engines image", changesJobName))
 	}
 
-	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) if docker_doc" || !strings.Contains(classify, "grep -q 'docker run'") {
-		out = append(out, fmt.Sprintf("%q must count every Markdown file with a docker run line as root, in one *.md arm "+
-			"(TestGuardDocumentedDockerCommands reads them all); arms %q", changesJobName, arms))
+	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) root=true" {
+		out = append(out, fmt.Sprintf("%q must count every Markdown file as root, in one *.md arm "+
+			"(TestGuardDocumentedDockerCommands reads them all, and internal/ciselect runs their commands); arms %q", changesJobName, arms))
 	}
 
 	return out
 }
 
 // markdownArms returns each case arm of the classifier whose pattern names
-// *.md (as part of a longer pattern too), with what follows it up to the first
-// command word: "*.md) if docker_doc" for the arm the guard wants.
+// *.md (as part of a longer pattern too), with the command the guard wants
+// after it: "*.md) root=true".
 func markdownArms(classify string) []string {
 	var out []string
 
-	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: if docker_doc)?)`).FindAllStringSubmatch(classify, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: root=true)?)`).FindAllStringSubmatch(classify, -1) {
 		out = append(out, m[1])
 	}
 
@@ -700,21 +712,21 @@ func showsFailedTests(st ciStep) bool {
 	return strings.Contains(st.If, "failure()") && strings.Contains(st.Run, "jq ") && strings.Contains(st.Run, `.Action == "fail"`)
 }
 
-// ratchetBaseRef is the revision the Ratchets job compares with: the base
+// ratchetBaseRef is the revision the Checks job compares with: the base
 // branch of a pull request, development for a release to master and for a
 // dispatch run on any branch but master, and else the branch itself. master has
 // the lists of the last release, so against it each release would fail. A
 // dispatch run that compared its branch with itself would pass with lines the
 // pull request then fails on.
-const ratchetBaseRef = "origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || " +
-	"(github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}"
+const ratchetBaseRef = queueBase + "format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || " +
+	"(github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name) }}"
 
 // ratchetRun is the command that runs the guards of baseGuards.
 func ratchetRun() string {
 	return "go test -count=1 -run '^(" + strings.Join(baseGuards(), "|") + ")$' ./internal/archguard"
 }
 
-// checkRatchetCI wants the Ratchets job to run every guard of baseGuards on
+// checkRatchetCI wants the Checks job to run every guard of baseGuards on
 // every event, with CLOUDEMU_RATCHET_BASE set to ratchetBaseRef and a
 // full-history checkout that has the base branch's files.
 func checkRatchetCI(wf ciWorkflow) []string {
@@ -802,12 +814,14 @@ func checkLintPinned(wf ciWorkflow) []string {
 var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
 // lintCommand is the one way CI runs golangci-lint: every package, every
-// finding of the lines the pull request changes, and a failing exit code.
-// lintBaseRef is the base branch it gets in BASE_REF: that of the pull request,
+// finding of the lines the pull request changes, and a failing exit code. It
+// looks the base up first: golangci-lint passes when it does not know it.
+// lintBaseRef is the base it gets in BASE: the branch of the pull request,
 // and development for a release to master, like ratchetBaseRef.
 const (
-	lintCommand = `"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...`
-	lintBaseRef = "${{ github.base_ref == 'master' && 'development' || github.base_ref }}"
+	lintCommand = `git rev-parse --verify --quiet "$BASE^{commit}"
+"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...`
+	lintBaseRef = queueBase + "format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}"
 	// unusedCommand finds dead code in the whole module: the changed line is
 	// the one that dropped the last caller, not the function without one.
 	unusedCommand = `"$(go env GOPATH)/bin/golangci-lint" run --enable-only=unused --timeout=20m ./...`
@@ -868,8 +882,8 @@ func checkFailsThePR(wf ciWorkflow, imageID string) []string {
 	for id, j := range wf.Jobs {
 		for _, st := range j.Steps {
 			lint := lintRun.MatchString(st.Run) && strings.TrimSpace(st.Run) != unusedCommand
-			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE_REF"] != lintBaseRef) {
-				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE_REF set to %s: other flags or packages would let "+
+			if lint && (strings.TrimSpace(st.Run) != lintCommand || st.Env["BASE"] != lintBaseRef) {
+				out = append(out, fmt.Sprintf("%s: step %q must run exactly %s with BASE set to %s: other flags or packages would let "+
 					"findings pass", id, st.Name, lintCommand, lintBaseRef))
 			}
 
@@ -1119,7 +1133,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "must need realuser-image"},
 		"image-job-no-image": {func(wf *ciWorkflow) {
 			editJob(wf, realUserImageName, func(j *ciJob) { j.Needs = ciList{"changes", "build-vet"} })
-		}, "\"Docker image\" jobs"},
+		}, "\"Docker image\" and \"Engines image\" jobs"},
 		"binary-waits-for-image": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { j.Needs = append(j.Needs, "image") })
 		}, "not wait for \"Docker image\""},
@@ -1133,7 +1147,7 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, goCacheJobName, func(j *ciJob) { j.If = "${{ github.event_name == 'pull_request' }}" })
 		}, "a job runs always"},
 		"check-only-on-development": {func(wf *ciWorkflow) {
-			editJob(wf, "Generate", func(j *ciJob) { j.If = "${{ " + saveCondition + " }}" })
+			editJob(wf, compatJobName, func(j *ciJob) { j.If = "${{ " + saveCondition + " }}" })
 		}, "a job runs always"},
 		"tests-not-run": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (server)", func(j *ciJob) {
@@ -1235,9 +1249,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"binary-step-off": {func(wf *ciWorkflow) {
 			editJob(wf, realUserLegName, func(j *ciJob) { editRunSteps(j, "binary.json", func(st *ciStep) { st.If = "false" }) })
 		}, "runs a check only if \"false\""},
-		"generate-job-off": {func(wf *ciWorkflow) {
-			editJob(wf, "Generate", func(j *ciJob) { j.If = "false" })
-		}, "job \"Generate\" runs only if \"false\""},
+		"compat-job-off": {func(wf *ciWorkflow) {
+			editJob(wf, compatJobName, func(j *ciJob) { j.If = "false" })
+		}, "job \"Compat matrix\" runs only if \"false\""},
 		"contrib-server-continue": {func(wf *ciWorkflow) {
 			editJob(wf, "Contrib (server)", func(j *ciJob) { editRunSteps(j, "go test", func(st *ciStep) { st.ContinueOnError = true }) })
 		}, "report-only"},
@@ -1261,9 +1275,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, "must run exactly"},
 		"lint-own-base": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
-				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE_REF": "${{ github.head_ref }}"} })
+				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.Env = map[string]string{"BASE": "${{ github.head_ref }}"} })
 			})
-		}, "with BASE_REF set to"},
+		}, "with BASE set to"},
 		"lint-other-module": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "--new-from-rev", func(st *ciStep) { st.WorkingDirectory = "examples" })
@@ -1344,6 +1358,40 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"terraform-no-aws": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"awsx", "azure", "gcp", "k8s", "oci"} })
 		}, "has no aws leg"},
+		"half-of-a-leg-missing": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				j.Strategy.Matrix["leg"] = []any{"aws-inprocess-1", "aws-inprocess-2", "aws-serve-1", "aws-serve-2", "azure-1", "gcp", "k8s", "oci"}
+			})
+		}, "but not both halves of azure"},
+		"rows-left-out-unseen": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "realuser-binary/", func(st *ciStep) { st.Run = strings.Replace(st.Run, `runcheck -skip "$SKIP"`, "runcheck", 1) })
+			})
+		}, "must give go test and runcheck the same"},
+		"rows-left-out-always": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "realuser-binary/", func(st *ciStep) {
+					st.Env = maps.Clone(st.Env)
+					st.Env["SKIP"] = "TestServeStateRoundTrip"
+				})
+			})
+		}, "only with SKIP from the selection"},
+		"rows-left-out-on-the-image": {func(wf *ciWorkflow) {
+			editJob(wf, realUserImageName, func(j *ciJob) {
+				editRunSteps(j, "realuser-image/", func(st *ciStep) {
+					st.Env = maps.Clone(st.Env)
+					st.Env["SKIP"] = "${{ needs.changes.outputs.skip_rows }}"
+					st.Run = strings.NewReplacer("-timeout 20m ./cmd", `-timeout 20m -skip "$SKIP" ./cmd`, "runcheck -rows", `runcheck -skip "$SKIP" -rows`).Replace(st.Run)
+				})
+			})
+		}, "only with SKIP from the selection"},
+		"fixtures-left-out-by-the-rows": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Env = map[string]string{"SKIP": "${{ needs.changes.outputs.skip_rows }}"}
+				})
+			})
+		}, "only with SKIP from the selection"},
 		"no-dispatch": {func(wf *ciWorkflow) { delete(wf.On, "workflow_dispatch") }, "run on workflow_dispatch"},
 		"race-short-timeout": {func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) {
@@ -1392,12 +1440,17 @@ func TestRealUserLegsCatches(t *testing.T) {
 			})
 		}, "whole-package binary steps"},
 		"engines-image-missing": {func(wf *ciWorkflow) {
-			editJob(wf, imageJobName, func(j *ciJob) {
+			editJob(wf, enginesJobName, func(j *ciJob) {
 				j.Steps = slices.DeleteFunc(j.Steps, func(st ciStep) bool { return st.With["file"] == enginesDockerfile })
 			})
 		}, "must build contrib/server/Dockerfile"},
+		"image-without-engines": {func(wf *ciWorkflow) {
+			editJob(wf, realUserImageName, func(j *ciJob) {
+				j.Needs = slices.DeleteFunc(slices.Clone(j.Needs), func(n string) bool { return n == jobByName(*wf, enginesJobName) })
+			})
+		}, `"Docker image" and "Engines image" jobs`},
 		"engines-image-cache": {func(wf *ciWorkflow) {
-			editJob(wf, imageJobName, func(j *ciJob) {
+			editJob(wf, enginesJobName, func(j *ciJob) {
 				for i := range j.Steps {
 					if j.Steps[i].With["file"] == enginesDockerfile {
 						j.Steps[i].With = maps.Clone(j.Steps[i].With)
@@ -1452,13 +1505,13 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"classifier-docker-docs": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, "case", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, "*.md) if docker_doc", "README.md|docs/*.md) if docker_doc", 1)
+					st.Run = strings.Replace(st.Run, "*.md) root=true", "README.md|docs/*.md) root=true", 1)
 				})
 			})
-		}, "with a docker run line as root"},
+		}, "count every Markdown file as root"},
 		"classifier-docs-only-md": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "docs/*|LICENSE", "*.md|docs/*|LICENSE", 1) })
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
 			})
 		}, "in one *.md arm"},
 		"lint-unpinned": {func(wf *ciWorkflow) {
@@ -1486,8 +1539,8 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.ReplaceAll(st.Run, "v2.16.0", "v2.15.0") })
 			})
 		}, "use versions [v2.15.0 v2.16.0]"},
-		"ratchets-missing": {func(wf *ciWorkflow) { editJob(wf, ratchetJobName, func(j *ciJob) { j.Name = "Ratchet" }) },
-			"no job named \"Ratchets\""},
+		"ratchets-missing": {func(wf *ciWorkflow) { editJob(wf, ratchetJobName, func(j *ciJob) { j.Name = "Check" }) },
+			"no job named \"Checks\""},
 		"ratchets-guard-dropped": {func(wf *ciWorkflow) {
 			editJob(wf, ratchetJobName, func(j *ciJob) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "TestGuardGuardsOnlyGrow|", "", 1) })

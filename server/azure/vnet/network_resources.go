@@ -199,23 +199,9 @@ func writeNetResourceErr(w http.ResponseWriter, resourceType string, err error) 
 func (h *Handler) patchNetResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzureNetworkResources,
 ) {
-	var lookupErr error
-
 	stored, ok := patchKeyed(w, r, h, rp, rp.ResourceType,
-		func() (netdriver.AzureNetworkResource, bool) {
-			res, err := svc.GetAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
-			if err != nil {
-				lookupErr = err
-			}
-
-			return res, err == nil
-		},
-		func() {
-			if lookupErr == nil {
-				lookupErr = cerrors.Newf(cerrors.NotFound, "%s %q not found", rp.ResourceType, rp.ResourceName)
-			}
-
-			azurearm.WriteCErr(w, lookupErr)
+		func() (netdriver.AzureNetworkResource, error) {
+			return svc.GetAzureNetworkResource(r.Context(), rp.ResourceType, rp.ResourceGroup, rp.ResourceName)
 		})
 	if ok {
 		azurearm.WriteJSON(w, http.StatusOK, netResourceResponseFrom(&stored, rp))

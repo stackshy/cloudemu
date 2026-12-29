@@ -21,7 +21,7 @@ jobs:
       - name: the required checks passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+        run: .github/scripts/ci-passed.sh "$GITHUB_REPOSITORY" "$(git rev-parse HEAD)"
 
   # :latest and :engines only move for the newest stable release, not for a
   # pre-release or a patch to an older line. dockerhub.yml follows the same rule.

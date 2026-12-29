@@ -30,6 +30,53 @@ PolicyChecker is an OPTIONAL capability, discovered by type assertion: the
 - `PutResourcePolicyBlockingPublic`: PutResourcePolicyBlockingPublic is PutResourcePolicy with
 - `ValidateResourcePolicy`: ValidateResourcePolicy returns what is wrong with policy, nothing when it
 
+### SecretPageLister
+
+SecretPageLister is an OPTIONAL capability, discovered by type assertion: it
+
+- `ListSecretsPage`
+
+### SecretPolicies
+
+SecretPolicies is an OPTIONAL capability, discovered by type assertion: the
+
+- `DeleteResourcePolicy`
+- `GetResourcePolicy`
+- `PutResourcePolicy`
+
+### SecretReplicator
+
+SecretReplicator is an OPTIONAL capability, discovered by type assertion: it
+
+- `RemoveRegionsFromReplication`
+- `ReplicateSecretToRegions`
+- `StopReplicationToReplica`
+
+### SecretUpdater
+
+SecretUpdater is an OPTIONAL capability, discovered by type assertion: it
+
+- `TagSecret`
+- `UntagSecret`
+- `UpdateSecret`
+
+### SecretVersions
+
+SecretVersions is an OPTIONAL capability, discovered by type assertion: the
+
+- `CancelRotateSecret`
+- `DeleteSecretWithOptions`
+- `GetSecretValueStage`
+- `MarkVersionBinary`
+- `PutSecretValueStaged`
+- `RestoreSecret`
+- `RotateSecret`
+- `SecretDeletionDate`
+- `SecretMetadata`
+- `SecretRotationDetails`
+- `SecretVersionStages`
+- `UpdateSecretVersionStage`
+
 ## Not in scope
 
 - AWS Secrets Manager multi-Region replication (`CreateSecret` `AddReplicaRegions`, `ReplicateSecretToRegions`, `RemoveRegionsFromReplication`) is control-plane metadata on the primary secret: `DescribeSecret` reports each replica's Region, KMS key (`alias/aws/secretsmanager` when none was given), `InSync` status and `Replication succeeded` message, but no replica secret exists in the replica Region. Each Region's mock is independent (and `cloudemu serve` builds a Region's state only when that Region is first used), so the primary cannot write into it. Replication completes at once instead of passing through `InProgress`. Because no secret here is ever a replica, `StopReplicationToReplica` answers `InvalidRequestException` for an existing secret and `ForceOverwriteReplicaSecret` has nothing to overwrite. A replicated primary can't be deleted until its replicas are removed, as in AWS. A replica Region must have the shape of a Region code (`^([a-z]+-)+\d+$`, the API model's `RegionType` pattern); cloudemu has no list of real Regions, so a well-formed code that isn't a real Region is still accepted. The messages for a replica Region equal to the primary, a duplicate replica Region and removing a Region that isn't replicated are descriptive; the exception (`InvalidParameterException`) is unconfirmed against AWS.

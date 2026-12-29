@@ -70,7 +70,16 @@ const (
 var errInstanceOpsUnsupported = cerrors.New(cerrors.InvalidArgument,
 	"Redshift uses clusters; use cluster operations instead of instance operations")
 
-var _ rdbdriver.RelationalDB = (*Mock)(nil)
+var (
+	_ rdbdriver.RelationalDB               = (*Mock)(nil)
+	_ rdbdriver.RedshiftCredentials        = (*Mock)(nil)
+	_ rdbdriver.RedshiftEventSubscriptions = (*Mock)(nil)
+	_ rdbdriver.RedshiftGroups             = (*Mock)(nil)
+	_ rdbdriver.RedshiftPauser             = (*Mock)(nil)
+	_ rdbdriver.RedshiftIAMRoles           = (*Mock)(nil)
+	_ rdbdriver.RedshiftSnapshotModifier   = (*Mock)(nil)
+	_ rdbdriver.RedshiftTagger             = (*Mock)(nil)
+)
 
 // Mock is the in-memory AWS Redshift implementation.
 type Mock struct {
