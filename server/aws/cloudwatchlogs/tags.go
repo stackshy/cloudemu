@@ -1,21 +1,13 @@
 package cloudwatchlogs
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
-
-// logGroupTagger is the AWS-specific log-group tagging surface, asserted
-// against the provider (not part of the portable Logging driver).
-type logGroupTagger interface {
-	TagLogGroup(ctx context.Context, name string, tags map[string]string) error
-	UntagLogGroup(ctx context.Context, name string, keys []string) error
-	ListLogGroupTags(ctx context.Context, name string) (map[string]string, error)
-}
 
 // logGroupName resolves either a log-group ARN (modern TagResource) or a bare
 // name (legacy TagLogGroup) to the name the driver keys on.
@@ -33,8 +25,8 @@ func logGroupName(resourceArn, name string) string {
 	return resourceArn
 }
 
-func (h *Handler) logGroupTags() (logGroupTagger, bool) {
-	t, ok := h.logs.(logGroupTagger)
+func (h *Handler) logGroupTags() (logdriver.LogGroupTagger, bool) {
+	t, ok := h.logs.(logdriver.LogGroupTagger)
 
 	return t, ok
 }
