@@ -186,3 +186,62 @@ func TestDeleteDiskInUseNamesTheInstance(t *testing.T) {
 	require.NoError(t, m.DetachVolume(ctx, disk.ID, id, "d"))
 	require.NoError(t, m.DeleteVolume(ctx, disk.ID))
 }
+
+func TestAttachDiskDefaultDevice(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	id := newVM(t, m, &driver.GCPNewInstance{Name: "vm", Disks: []driver.GCPAttachedDisk{{Boot: true}}})
+
+	attach := func(name, device string) string {
+		vol := newDisk(t, m, &driver.GCPNewDisk{Name: name, Zone: testZone})
+		require.NoError(t, m.AttachDiskGCP(ctx, id, vol.ID, device, false))
+
+		return vol.ID
+	}
+
+	device := func(volumeID string) string {
+		vols, err := m.DescribeVolumes(ctx, []string{volumeID})
+		require.NoError(t, err)
+		require.Len(t, vols, 1)
+
+		return vols[0].Device
+	}
+
+	boot, first := attach("a", ""), attach("b", "")
+	named, taken := attach("c", "persistent-disk-4"), attach("d", "")
+	assert.Equal(t, "vm", device(boot))
+	assert.Equal(t, "persistent-disk-1", device(first))
+	assert.Equal(t, "persistent-disk-4", device(named))
+	assert.Equal(t, "persistent-disk-3", device(taken))
+	assert.Equal(t, "persistent-disk-5", device(attach("e", "")), "a used name is skipped")
+
+	vol := newDisk(t, m, &driver.GCPNewDisk{Name: "f", Zone: testZone})
+	assert.True(t, cerrors.IsNotFound(m.AttachDiskGCP(ctx, "none", vol.ID, "", false)))
+}
+
+// Disks attached at the same time get different default names.
+func TestAttachDiskDefaultDeviceRace(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	id := newVM(t, m, &driver.GCPNewInstance{Name: "vm"})
+
+	var wg sync.WaitGroup
+
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		vol := newDisk(t, m, &driver.GCPNewDisk{Name: name, Zone: testZone})
+
+		wg.Go(func() { assert.NoError(t, m.AttachDiskGCP(ctx, id, vol.ID, "", false)) })
+	}
+
+	wg.Wait()
+
+	vols, err := m.DescribeVolumes(ctx, nil)
+	require.NoError(t, err)
+
+	names := map[string]bool{}
+	for i := range vols {
+		names[vols[i].Device] = true
+	}
+
+	assert.Len(t, names, 5)
+}

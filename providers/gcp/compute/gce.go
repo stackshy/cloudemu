@@ -166,6 +166,9 @@ type Mock struct {
 	// reference templates, so a template in use is never deleted and a MIG
 	// never names a deleted template. It is taken before the store locks.
 	templateUse sync.Mutex
+	// deviceNames serializes the attaches that take a default device name, so two
+	// disks never get the same one. It is taken before the store locks.
+	deviceNames sync.Mutex
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
 	projectSettings *memstore.Store[*driver.GCPProjectSettings]
@@ -995,9 +998,18 @@ func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device st
 // The read-modify-write runs inside memstore.Store.Update (write-locked) and is
 // copy-on-write, so a concurrent DescribeVolumes never races the mutation.
 //
+// An empty device gets the default name.
+//
 //cloudemu:operation compute
 func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device string, autoDelete bool) error {
 	var opErr error
+
+	if device == "" {
+		m.deviceNames.Lock()
+		defer m.deviceNames.Unlock()
+
+		device = m.defaultDevice(instanceID)
+	}
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		if old.State == stateInUse {
@@ -1023,6 +1035,33 @@ func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device str
 	}
 
 	return opErr
+}
+
+// defaultDevice returns the name of the next disk of an instance. The disks an
+// instance was created with are attached in the order of its list.
+func (m *Mock) defaultDevice(instanceID string) string {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok {
+		return ""
+	}
+
+	used := map[string]bool{}
+
+	for _, v := range m.volumes.All() {
+		if v.State == stateInUse && v.AttachedTo == instanceID {
+			used[v.Device] = true
+		}
+	}
+
+	listed, next := driver.GCPDisksOf(inst.Tags), len(used)
+	device := driver.GCPDeviceName(next < len(listed) && listed[next].Boot, inst.Tags[driver.GCPNameTag], next)
+
+	for used[device] {
+		next++
+		device = driver.GCPDeviceName(false, "", next)
+	}
+
+	return device
 }
 
 // DetachVolume detaches a persistent disk. instanceID/device are accepted for

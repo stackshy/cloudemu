@@ -41,7 +41,8 @@ type GCPInstances interface {
 type GCPDisks interface {
 	// ResizeVolumeGCP grows a disk.
 	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
-	// AttachDiskGCP attaches a disk to an instance as device.
+	// AttachDiskGCP attaches a disk to an instance as device. An empty device gets
+	// the default name, see GCPDeviceName.
 	AttachDiskGCP(ctx context.Context, instanceID, volumeID, device string, autoDelete bool) error
 	// SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 	// in the disk and in the disk list of the instance. For a disk that is only in
