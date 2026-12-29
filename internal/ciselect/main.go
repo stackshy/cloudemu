@@ -3,6 +3,7 @@
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
 //	go run ./internal/ciselect -missed <run>
+//	go run ./internal/ciselect -tested <commit>
 //
 // It works on the import graph go list reports, tests and embedded files
 // included, of both commits, so a deleted file or import counts too. In doubt
@@ -36,7 +37,7 @@ const (
 
 var (
 	errEmpty = errors.New("the change selects no test package: the selection is broken")
-	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, or -missed <run>")
+	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit>")
 )
 
 func main() {
@@ -50,14 +51,19 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("ciselect", flag.ContinueOnError)
 	base := fs.String("base", "", "the commit the pull request starts from")
 	head := fs.String("head", "", "the head of the pull request, checked out here")
+	tested := fs.String("tested", "", "the commit of a push or the head of a release: leave out what a green run already did")
 	missed := fs.String("missed", "", "a red run of development: name what the merged pull requests had left out")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
-	if fs.NArg() > 0 || (*missed == "") == (*base == "" || *head == "") {
+	if fs.NArg() > 0 || !oneOf(*missed != "", *tested != "", *base != "" && *head != "") {
 		return errUsage
+	}
+
+	if *tested != "" {
+		return reportTested(ctx, out, *tested)
 	}
 
 	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
@@ -93,6 +99,19 @@ func (p *plan) print(out io.Writer, total int) error {
 	}
 
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
+}
+
+// oneOf reports whether exactly one is true.
+func oneOf(modes ...bool) bool {
+	n := 0
+
+	for _, m := range modes {
+		if m {
+			n++
+		}
+	}
+
+	return n == 1
 }
 
 // planFor returns the plan of base...head and how many packages have tests.

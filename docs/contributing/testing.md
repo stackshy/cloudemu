@@ -100,7 +100,9 @@ A pull request runs what its change is likely to break, so you get an answer fas
 
 The summary of the Detect changes job says which of the three it is and what was left out. When CI cannot tell, it treats the change as shared.
 
-The merge queue runs everything, on the commit that will land. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again. A push that did not come through the queue runs everything on `development` itself.
+The merge queue runs everything, on the commit that will land. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+
+After that nothing runs twice. A push to `development` that came through the queue only saves the caches. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
 
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 

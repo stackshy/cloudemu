@@ -88,7 +88,8 @@ func checkQueueSelection(t *testing.T, wf ciWorkflow) []string {
 			continue
 		}
 
-		if !strings.HasPrefix(step.If, "github.event_name == '") || strings.Contains(step.If, queueEvent) || strings.Contains(step.If, "||") {
+		// The last one runs on an answer of the second, which has none in the queue.
+		if !slices.Contains([]string{selectIf, testedIf, "steps.tested.outputs.same == 'true'"}, step.If) {
 			out = append(out, fmt.Sprintf("the step %q of %q selects jobs, so it may not run in the merge queue: if %q", step.Name, changesJobName, step.If))
 		}
 	}

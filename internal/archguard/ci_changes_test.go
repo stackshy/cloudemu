@@ -97,9 +97,9 @@ func checkSelection(wf ciWorkflow) []string {
 
 	j := wf.Jobs[jobByName(wf, changesJobName)]
 
-	i := slices.IndexFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "internal/ciselect") })
+	i := slices.IndexFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "internal/ciselect -base") })
 	if i < 0 {
-		return []string{"no step of the changes job runs internal/ciselect"}
+		return []string{"no step of the changes job runs internal/ciselect -base"}
 	}
 
 	if st := j.Steps[i]; strings.TrimSpace(st.Run) != selectRun || st.If != selectIf || truthy(st.ContinueOnError) ||
@@ -107,22 +107,25 @@ func checkSelection(wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
 	}
 
-	want := map[string]string{"root": "${{ steps.classify.outputs.root }}",
+	want := map[string]string{"root": "${{ steps.tested.outputs.root || steps.classify.outputs.root }}",
+		"lint":        "${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}",
+		"image_build": "${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}",
 		"race_shards": "${{ steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}
 
 	for _, name := range []string{"realuser", "program", "binary", "release", "compat", "image"} {
-		want[name] = "${{ steps.select.outputs." + name + " || steps.classify.outputs.root }}"
+		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs.root }}"
 	}
 
-	for _, name := range []string{"tests", "clouds", "shards", "legs", "image_legs", "terraform_legs", "race_subset", "skip_tests", "skip_rows", "skip_fixtures"} {
+	for _, name := range []string{"tests", "clouds", "shards", "legs", "image_legs", "race_subset", "skip_tests", "skip_rows", "skip_fixtures"} {
 		want[name] = "${{ steps.select.outputs." + name + " }}"
 	}
 
 	for _, name := range contribGateJobs() {
-		want[name] = "${{ steps.select.outputs." + name + " || steps.classify.outputs." + name + " }}"
+		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs." + name + " }}"
 	}
 
-	want["contrib_terraform"] = "${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}"
+	want["terraform_legs"] = "${{ steps.tested.outputs.terraform_legs || steps.select.outputs.terraform_legs }}"
+	want["contrib_terraform"] = "${{ steps.tested.outputs.contrib_terraform || steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}"
 
 	for _, name := range slices.Sorted(maps.Keys(want)) {
 		if j.Outputs[name] != want[name] {

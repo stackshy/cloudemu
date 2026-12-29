@@ -44,6 +44,7 @@ type ciJob struct {
 }
 
 type ciStep struct {
+	ID               string            `yaml:"id"`
 	Name             string            `yaml:"name"`
 	If               string            `yaml:"if"`
 	Uses             string            `yaml:"uses"`
@@ -1357,6 +1358,40 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"terraform-no-aws": {func(wf *ciWorkflow) {
 			editJob(wf, terraformLegName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"awsx", "azure", "gcp", "k8s", "oci"} })
 		}, "has no aws leg"},
+		"half-of-a-leg-missing": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				j.Strategy.Matrix["leg"] = []any{"aws-inprocess-1", "aws-inprocess-2", "aws-serve-1", "aws-serve-2", "azure-1", "gcp", "k8s", "oci"}
+			})
+		}, "but not both halves of azure"},
+		"rows-left-out-unseen": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "realuser-binary/", func(st *ciStep) { st.Run = strings.Replace(st.Run, `runcheck -skip "$SKIP"`, "runcheck", 1) })
+			})
+		}, "must give go test and runcheck the same"},
+		"rows-left-out-always": {func(wf *ciWorkflow) {
+			editJob(wf, realUserLegName, func(j *ciJob) {
+				editRunSteps(j, "realuser-binary/", func(st *ciStep) {
+					st.Env = maps.Clone(st.Env)
+					st.Env["SKIP"] = "TestServeStateRoundTrip"
+				})
+			})
+		}, "only with SKIP from the selection"},
+		"rows-left-out-on-the-image": {func(wf *ciWorkflow) {
+			editJob(wf, realUserImageName, func(j *ciJob) {
+				editRunSteps(j, "realuser-image/", func(st *ciStep) {
+					st.Env = maps.Clone(st.Env)
+					st.Env["SKIP"] = "${{ needs.changes.outputs.skip_rows }}"
+					st.Run = strings.NewReplacer("-timeout 20m ./cmd", `-timeout 20m -skip "$SKIP" ./cmd`, "runcheck -rows", `runcheck -skip "$SKIP" -rows`).Replace(st.Run)
+				})
+			})
+		}, "only with SKIP from the selection"},
+		"fixtures-left-out-by-the-rows": {func(wf *ciWorkflow) {
+			editJob(wf, terraformLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) {
+					st.Env = map[string]string{"SKIP": "${{ needs.changes.outputs.skip_rows }}"}
+				})
+			})
+		}, "only with SKIP from the selection"},
 		"no-dispatch": {func(wf *ciWorkflow) { delete(wf.On, "workflow_dispatch") }, "run on workflow_dispatch"},
 		"race-short-timeout": {func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) {

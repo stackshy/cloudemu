@@ -21,6 +21,10 @@ name: CI
 #     every guard. A PR of something shared also runs every test built from it,
 #     one Terraform leg and one leg on the image. The merge queue runs the rest
 #     before the change lands (internal/ciselect/small.go).
+#   * A push to development that landed through the queue does not repeat it: only
+#     the jobs that save caches run. A release, a PR to master with the files of a
+#     tested commit, adds the whole tree with -race and the load rows, and its
+#     merge repeats nothing. Without such a green run everything runs.
 #   * A PR runs only the jobs its change can break: Detect changes decides, and
 #     the others skip at the JOB level via `if:`, which GitHub reports as a
 #     successful check, so required checks are not left pending. The skip is
@@ -80,32 +84,39 @@ jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the runs of a commit that was tested before
     outputs:
       code: ${{ steps.classify.outputs.code }}
-      root: ${{ steps.classify.outputs.root }}
-      contrib_testcontainers: ${{ steps.select.outputs.contrib_testcontainers || steps.classify.outputs.contrib_testcontainers }}
-      contrib_realengine: ${{ steps.select.outputs.contrib_realengine || steps.classify.outputs.contrib_realengine }}
-      contrib_dockerengine: ${{ steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
-      contrib_server: ${{ steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
-      contrib_terraform: ${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
+      root: ${{ steps.tested.outputs.root || steps.classify.outputs.root }}
+      contrib_testcontainers: ${{ steps.tested.outputs.contrib_testcontainers || steps.select.outputs.contrib_testcontainers || steps.classify.outputs.contrib_testcontainers }}
+      contrib_realengine: ${{ steps.tested.outputs.contrib_realengine || steps.select.outputs.contrib_realengine || steps.classify.outputs.contrib_realengine }}
+      contrib_dockerengine: ${{ steps.tested.outputs.contrib_dockerengine || steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
+      contrib_server: ${{ steps.tested.outputs.contrib_server || steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
+      contrib_terraform: ${{ steps.tested.outputs.contrib_terraform || steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
       race_shards: ${{ steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}
-      realuser: ${{ steps.select.outputs.realuser || steps.classify.outputs.root }}
+      realuser: ${{ steps.tested.outputs.realuser || steps.select.outputs.realuser || steps.classify.outputs.root }}
       # program is false when only text changed that no program is built from,
       # binary when no job needs the result of Build either.
-      program: ${{ steps.select.outputs.program || steps.classify.outputs.root }}
-      binary: ${{ steps.select.outputs.binary || steps.classify.outputs.root }}
+      program: ${{ steps.tested.outputs.program || steps.select.outputs.program || steps.classify.outputs.root }}
+      binary: ${{ steps.tested.outputs.binary || steps.select.outputs.binary || steps.classify.outputs.root }}
       # release, compat and image are false when a pull request leaves the
       # Release builds, the Compat matrix or the image legs to the merge queue.
-      release: ${{ steps.select.outputs.release || steps.classify.outputs.root }}
-      compat: ${{ steps.select.outputs.compat || steps.classify.outputs.root }}
-      image: ${{ steps.select.outputs.image || steps.classify.outputs.root }}
+      release: ${{ steps.tested.outputs.release || steps.select.outputs.release || steps.classify.outputs.root }}
+      compat: ${{ steps.tested.outputs.compat || steps.select.outputs.compat || steps.classify.outputs.root }}
+      image: ${{ steps.tested.outputs.image || steps.select.outputs.image || steps.classify.outputs.root }}
+      # Lint and the image builds save caches of development, so they also run on
+      # a push that has nothing left to test.
+      lint: ${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}
+      image_build: ${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}
       # Empty when everything runs.
       tests: ${{ steps.select.outputs.tests }}
       clouds: ${{ steps.select.outputs.clouds }}
       shards: ${{ steps.select.outputs.shards }}
       legs: ${{ steps.select.outputs.legs }}
       image_legs: ${{ steps.select.outputs.image_legs }}
-      terraform_legs: ${{ steps.select.outputs.terraform_legs }}
+      terraform_legs: ${{ steps.tested.outputs.terraform_legs || steps.select.outputs.terraform_legs }}
       race_subset: ${{ steps.select.outputs.race_subset }}
       skip_tests: ${{ steps.select.outputs.skip_tests }}
       skip_rows: ${{ steps.select.outputs.skip_rows }}
@@ -132,8 +143,8 @@ jobs:
             done
           }
           # The shards of the Race job: 4 run its fixed subset and a small
-          # change; the whole tree and a change across many directories need 8.
-          few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
+          # change; the whole tree and a change across many directories need 10.
+          few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
           race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
           # few shards race a small change, many one across many directories.
           race_shards_of() { # race_shards_of <changed files>
@@ -184,9 +195,6 @@ jobs:
           echo "root=false code=$code contrib:$touched"
           # shellcheck disable=SC2086 # word-splitting the module list is intended
           emit false "$code" $touched
-      # What of the root jobs a pull request to development can break, by the
-      # import graph (internal/ciselect). Every other run, a pull request to
-      # master included, runs everything. A failure here turns the gates red.
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -198,6 +206,26 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             gomod-${{ runner.os }}-
+      # A push that landed through the merge queue, a release and its merge need
+      # not repeat what a green run already did on the same files. The step asks
+      # GitHub for that run: every job of it green and none left out. In doubt,
+      # and in every run before the queue is on, it writes nothing and everything
+      # runs (internal/ciselect/tested.go). The merge queue itself never asks.
+      - id: tested
+        name: look for a green run of these files
+        if: github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: go run ./internal/ciselect -tested "$HEAD_SHA"
+      # The push to master looks for this step: the race detector of this run saw
+      # the files that land.
+      - name: a release that tests the files of its head
+        if: steps.tested.outputs.same == 'true'
+        run: echo "this run tests exactly the files of the head of the pull request"
+      # What of the root jobs a pull request to development can break, by the
+      # import graph (internal/ciselect). Every other run, a pull request to
+      # master included, runs everything. A failure here turns the gates red.
       - id: select
         name: pick what the change can break
         if: github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'
@@ -256,6 +284,9 @@ jobs:
     name: Go cache (${{ matrix.cache }})
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/development' }}
+    permissions:
+      contents: read
+      actions: write # delete the caches the new ones replace
     strategy:
       fail-fast: false
       matrix:
@@ -263,8 +294,10 @@ jobs:
         include:
           - cache: gobuild
             flags: ""
+            replaces: gobuild lint image-go
           - cache: gorace
             flags: "-race"
+            replaces: gorace
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -330,6 +363,26 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: ${{ steps.gomod.outputs.cache-primary-key }}
+      # Each of these has a new key per commit and the jobs restore the newest.
+      # The older ones filled the 10 GB, and GitHub then drops what was not used
+      # for longest, such as Docker layers. A cache that stays by mistake costs
+      # only room, so a failure here does not fail the job.
+      - name: delete the caches that were replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACES: ${{ matrix.replaces }}
+        run: |
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          for name in $REPLACES; do
+            if ! old="$(gh api "$caches?ref=refs/heads/development&key=$name-$RUNNER_OS-&sort=created_at&direction=desc&per_page=100" \
+              --jq '.actions_caches[1:][].id')"; then
+              echo "the $name caches cannot be listed"
+              continue
+            fi
+            for id in $old; do
+              if gh api -X DELETE "$caches/$id" > /dev/null; then echo "deleted $name cache $id"; else echo "$name cache $id stays"; fi
+            done
+          done
 
   # Every binary a release ships builds here: the goos and goarch lists of
   # .goreleaser.yaml, which hold the platforms of the images too. Its own job,
@@ -376,15 +429,28 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.image != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.image_build != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       # The Dockerfile's go-build and module cache mounts live inside
       # buildkit; cache-dance moves them in from the runner cache and, on
-      # development, back out after the build.
+      # development, back out when the job ends. A step would save them too early:
+      # actions/cache saves at its own end, which comes after the one of
+      # cache-dance because its step is the earlier one.
+      - name: image Go cache
+        if: ${{ github.ref == 'refs/heads/development' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+            image-go-${{ runner.os }}-
       - name: restore image Go cache
-        id: imagecache
+        if: ${{ github.ref != 'refs/heads/development' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -413,14 +479,6 @@ jobs:
           name: cloudemu-image
           path: ${{ runner.temp }}/cloudemu-image.tar.gz
           retention-days: 1
-      - name: save image Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            go-build-cache
-            go-mod-cache
-          key: ${{ steps.imagecache.outputs.cache-primary-key }}
 
   # The engines image (contrib/server/Dockerfile) for the engines rows of every
   # Real-user leg and the documented docker run rows. A job of its own, so the
@@ -429,7 +487,7 @@ jobs:
     name: Engines image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.image_build != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -1540,9 +1598,9 @@ jobs:
         # The full tree built with -race fills a runner's disk ("No space left
         # on device"), so it is split as in the Test job. The run step takes its
         # shard and the count from the strategy; TestGuardRaceOnChangedPackages
-        # runs the step for every shard. The classifier picks 4 or 8 shards by
-        # what has to run; without its answer all 8 start.
-        shard: ${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        # runs the step for every shard. The classifier picks 4 or 10 shards by
+        # what has to run; without its answer all 10 start.
+        shard: ${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
       # The preinstalled SDKs this job does not use take the disk it needs.
       - name: free disk space
@@ -1615,11 +1673,17 @@ jobs:
               BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
               { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
           }
+          load_rows() {
+            echo "load rows on a race-built serve"
+            CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
+          }
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${BASE_REF:-}" = master ]; then
             tree="$(go list ./... | mine)"
             echo "nightly or to master: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
             # shellcheck disable=SC2086 # word-splitting the package list is intended
             go test -race -count=1 -timeout 40m $tree
+            # The night run has the load rows in Real-user nightly, a release here.
+            if [ "${BASE_REF:-}" = master ] && [ "$shard" = "$total" ]; then load_rows; fi
             exit 0
           fi
           # reached is true when the change can break the cloud.
@@ -1714,8 +1778,7 @@ jobs:
             go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
           fi
           if turn; then
-            echo "PR: load rows on a race-built serve"
-            CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
+            load_rows
           fi
       - name: disk space left
         if: ${{ always() }}
@@ -1864,7 +1927,7 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.lint != 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
