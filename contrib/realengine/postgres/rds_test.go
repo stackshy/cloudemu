@@ -16,12 +16,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/smithy-go"
 	_ "github.com/lib/pq"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestRDSPostgresE2E performs the exact flow a real user runs against AWS:

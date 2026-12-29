@@ -64,7 +64,7 @@ func selectionTree() map[string]string {
 	}
 
 	for _, m := range []string{"dockerengine", "realengine", "server", "terraform", "testcontainers"} {
-		files["contrib/"+m+"/go.mod"] = "module github.com/stackshy/cloudemu/v2/contrib/" + m + "\n\ngo 1.25.0\n"
+		files["contrib/"+m+"/go.mod"] = "module " + contribModulePath(m) + "\n\ngo 1.25.0\n"
 		files["contrib/"+m+"/x.go"] = "package x\n"
 		files["contrib/"+m+"/README.md"] = "# " + m
 	}

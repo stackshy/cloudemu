@@ -33,6 +33,19 @@ func rowsOf(t *testing.T, file, counted string) []string {
 	return passedRows(final, counted)
 }
 
+// TestRowName: a row is listed by its directory, whichever path its module has.
+func TestRowName(t *testing.T) {
+	for pkg, want := range map[string]string{
+		"github.com/stackshy/cloudemu/v2/cmd/cloudemu":              "cmd/cloudemu:TestA",
+		"github.com/stackshy/cloudemu/v2/contrib/server":            "contrib/server:TestA",
+		"github.com/stackshy/cloudemu/contrib/realengine/functions": "contrib/realengine/functions:TestA",
+	} {
+		if got := rowName(testKey{pkg: pkg, test: "TestA"}); got != want {
+			t.Errorf("%s: %q, want %q", pkg, got, want)
+		}
+	}
+}
+
 // TestCheckFileComparesRows proves a step passes only with exactly its listed
 // rows: a lost row fails though a new one keeps the count, a skipped one
 // fails, and an unlisted one fails but in the nightly, where it warns.
