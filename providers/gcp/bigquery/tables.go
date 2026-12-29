@@ -238,41 +238,63 @@ func notFoundTable(project, datasetID, tableID string) error {
 	return cerrors.Newf(cerrors.NotFound, "Not found: Table %s:%s.%s", project, datasetID, tableID)
 }
 
-// validFieldTypes are the BigQuery field types, with the legacy aliases
-// INTEGER, FLOAT and BOOLEAN that the REST API also accepts.
-var validFieldTypes = map[string]bool{
-	"BIGNUMERIC": true, "BOOLEAN": true, "BOOL": true, "BYTES": true,
-	"DATE": true, "DATETIME": true, "FLOAT": true, "FLOAT64": true,
-	"GEOGRAPHY": true, "INTEGER": true, "INTERVAL": true, "INT64": true,
-	"JSON": true, "NUMERIC": true, "RANGE": true, "RECORD": true,
-	"STRING": true, "STRUCT": true, "TIME": true, "TIMESTAMP": true,
-}
 
-// canonicalFieldType folds the legacy type aliases onto the standard names,
-// so INTEGER and INT64 compare as the same type.
-func canonicalFieldType(fieldType string) string {
-	switch strings.ToUpper(fieldType) {
-	case "INTEGER":
-		return "INT64"
-	case "FLOAT":
-		return "FLOAT64"
-	case "BOOLEAN":
-		return "BOOL"
-	case "STRUCT":
-		return "RECORD"
+const (
+	fieldTypeInt64    = "INT64"
+	fieldTypeInteger  = "INTEGER"
+	fieldTypeFloat64  = "FLOAT64"
+	fieldTypeFloat    = "FLOAT"
+	fieldTypeBool     = "BOOL"
+	fieldTypeBoolean  = "BOOLEAN"
+	fieldTypeRecord   = "RECORD"
+	fieldTypeStruct   = "STRUCT"
+	fieldModeNullable = "NULLABLE"
+	fieldModeRequired = "REQUIRED"
+)
+
+func isValidFieldType(fieldType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(fieldType)) {
+	case "STRING", "NUMERIC", "BIGNUMERIC", "DATE", "DATETIME", "TIME",
+		"TIMESTAMP", "GEOGRAPHY", "JSON", "BYTES", "INTERVAL", "RANGE",
+		fieldTypeInt64, fieldTypeInteger,
+		fieldTypeFloat64, fieldTypeFloat,
+		fieldTypeBool, fieldTypeBoolean,
+		fieldTypeRecord, fieldTypeStruct:
+		return true
 	default:
-		return strings.ToUpper(fieldType)
+		return false
 	}
 }
 
-// validateSchema refuses a field whose type BigQuery does not know, nested
-// RECORD fields included. An empty type is left alone: existing tables
-// already carry fields that name none.
+func canonicalFieldType(fieldType string) string {
+	upper := strings.ToUpper(strings.TrimSpace(fieldType))
+	switch upper {
+	case fieldTypeInteger:
+		return fieldTypeInt64
+	case fieldTypeFloat:
+		return fieldTypeFloat64
+	case fieldTypeBoolean:
+		return fieldTypeBool
+	case fieldTypeStruct:
+		return fieldTypeRecord
+	default:
+		return upper
+	}
+}
+
+func canonicalFieldMode(mode string) string {
+	upper := strings.ToUpper(strings.TrimSpace(mode))
+	if upper == "" {
+		return fieldModeNullable
+	}
+
+	return upper
+}
+
 func validateSchema(fields []driver.Field) error {
 	for _, field := range fields {
-		if field.Type != "" && !validFieldTypes[strings.ToUpper(field.Type)] {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"invalid field type %q for field %q", field.Type, field.Name)
+		if field.Type != "" && !isValidFieldType(field.Type) {
+			return cerrors.Newf(cerrors.InvalidArgument, "unknown field type %q", field.Type)
 		}
 
 		if err := validateSchema(field.Fields); err != nil {
@@ -283,13 +305,20 @@ func validateSchema(fields []driver.Field) error {
 	return nil
 }
 
-// validateSchemaChange refuses the schema changes BigQuery refuses on
-// patch/update: adding a REQUIRED column, and changing the type of a column
-// that already exists. Adding a NULLABLE column and relaxing REQUIRED to
-// NULLABLE stay allowed.
 func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 	if err := validateSchema(newSchema); err != nil {
 		return err
+	}
+
+	newByName := make(map[string]driver.Field, len(newSchema))
+	for _, field := range newSchema {
+		newByName[strings.ToLower(field.Name)] = field
+	}
+
+	for _, oldField := range oldSchema {
+		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "removing column %q is not allowed", oldField.Name)
+		}
 	}
 
 	oldByName := make(map[string]driver.Field, len(oldSchema))
@@ -297,25 +326,32 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 		oldByName[strings.ToLower(field.Name)] = field
 	}
 
-	for _, field := range newSchema {
-		old, exists := oldByName[strings.ToLower(field.Name)]
-		if !exists {
-			if strings.EqualFold(field.Mode, "REQUIRED") {
-				return cerrors.Newf(cerrors.InvalidArgument,
-					"cannot add required field %q to an existing table", field.Name)
+	for _, newField := range newSchema {
+		oldField, ok := oldByName[strings.ToLower(newField.Name)]
+		if !ok {
+			if canonicalFieldMode(newField.Mode) == fieldModeRequired {
+				return cerrors.Newf(cerrors.InvalidArgument, "adding a REQUIRED column %q is not allowed", newField.Name)
 			}
 
 			continue
 		}
 
-		if canonicalFieldType(old.Type) != canonicalFieldType(field.Type) {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"cannot change the type of field %q from %s to %s", field.Name, old.Type, field.Type)
+		if canonicalFieldType(oldField.Type) != canonicalFieldType(newField.Type) {
+			return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
 		}
 
-		if err := validateSchemaChange(old.Fields, field.Fields); err != nil {
-			return err
+		oldMode := canonicalFieldMode(oldField.Mode)
+		newMode := canonicalFieldMode(newField.Mode)
+		if oldMode != newMode && !(oldMode == fieldModeRequired && newMode == fieldModeNullable) {
+			return cerrors.Newf(cerrors.InvalidArgument, "changing the mode of column %q from %q to %q is not allowed", newField.Name, oldMode, newMode)
+		}
+
+		if len(oldField.Fields) > 0 || len(newField.Fields) > 0 {
+			if err := validateSchemaChange(oldField.Fields, newField.Fields); err != nil {
+				return err
+			}
 		}
 	}
+
 	return nil
 }
