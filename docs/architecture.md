@@ -10,13 +10,24 @@ This page is for people and AI agents who change the code. It explains the parts
               | HTTP                           |
               v                                |
      +------------------+                      |
-     |      Server      |  finds the service   |
-     |                  |  and checks the call |
+  1  |     Listener     |  opens the ports     |
      +------------------+                      |
               |                                |
               v                                |
      +------------------+                      |
-     |     Handler      |  turns HTTP into     |
+  2  |      Router      |  which service       |
+     |                  |  is this for?        |
+     +------------------+                      |
+              |                                |
+              v                                |
+     +------------------+                      |
+  3  |      Gates       |  may this call       |
+     |                  |  go on?              |
+     +------------------+                      |
+              |                                |
+              v                                |
+     +------------------+                      |
+  4  | Handler + codec  |  turns HTTP into     |
      |                  |  a Go call           |
      +------------------+                      |
               |                                |
@@ -24,43 +35,67 @@ This page is for people and AI agents who change the code. It explains the parts
                               |
                               v
                     +------------------+
-                    |   Interceptors   |  record, slow down or fail a call
+  5                 |      Driver      |  the list of things a service can do
                     +------------------+
                               |
                               v
                     +------------------+
-                    |     Provider     |  does what the real service does
+  6                 |   Interceptors   |  record, slow down or fail a call
                     +------------------+
                               |
                               v
                     +------------------+
-                    |      Memory      |  buckets, queues, machines, ...
+  7                 |     Provider     |  does what the real service does
+                    +------------------+
+                              |
+                              v
+                    +------------------+
+  8                 |     Storage      |  buckets, queues, machines, ...
                     +------------------+
 ```
+
+The answer goes back the same way, from the bottom to the top.
 
 ## Follow one call
 
 Your app creates an SQS queue with the normal AWS SDK, pointed at `http://localhost:4566`.
 
-1. **The server** sees that the request is for SQS and hands it to the SQS handler.
-2. **The handler** reads the request and calls a Go function, `CreateQueue`.
-3. **The interceptors** let the call through. If your test asked for a slow or broken cloud, it happens here.
-4. **The provider** checks the name, creates the queue and remembers it.
-5. **The handler** writes the answer the way AWS writes it. The SDK can't tell the difference.
+1. **The listener** takes the request on port 4566, the port for AWS.
+2. **The router** sees that the request is for SQS and picks the SQS handler.
+3. **The gates** check the call. With `--enforce-auth` this is where a wrong key or a missing permission is refused.
+4. **The handler** reads the request and calls a Go function, `CreateQueue`.
+5. **The driver** says what `CreateQueue` takes and what it returns.
+6. **The interceptors** let the call through. If your test asked for a slow or broken cloud, it happens here.
+7. **The provider** checks the name and creates the queue.
+8. **The storage** remembers it.
 
-Go code that uses CloudEmu as a library starts at step 3. From there on it's the same code, so both ways give the same result.
+On the way back, the handler writes the answer the way AWS writes it. The SDK can't tell the difference.
 
-## The parts
+Go code that uses CloudEmu as a library starts at step 5. From there on it's the same code, so both ways give the same result.
 
-**Server**, in `server/`. It finds the handler and does the checks every service needs. It knows nothing about a single service.
+## The layers
 
-**Handler**, in `server/<cloud>/<service>/`. A translator between HTTP and Go. It keeps no data and makes no decisions.
+Each layer has one job. If you know the job, you know what belongs in it and what doesn't.
 
-**Driver**, in `services/<service>/driver/`. A Go interface: the list of things a service can do. The handler calls it and the provider implements it. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
+**1. Listener**, in `cmd/cloudemu/` and `server/serverkit/`. It starts CloudEmu, opens one port for each cloud and sets up HTTPS where a cloud needs it. It also loads and saves the state and serves the `/_cloudemu` pages, such as reset and health. It doesn't know what a request means.
 
-**Interceptors**, in `features/`. They stand in front of every driver call and can record it, delay it or make it fail.
+**2. Router**, in `server/router.go`. Every handler tells the router which requests are its own, by path, host or header. The router compares the request with that list and picks one handler. If nobody wants the request, the caller gets a "not implemented" error.
 
-**Provider**, in `providers/<cloud>/<service>/`. The service itself, with its rules and its data. It has never heard of HTTP.
+**3. Gates**, in `server/pipeline.go` and `server/<cloud>/gates.go`. These are the checks that are the same for every service of a cloud: who is calling, are they allowed, does the project exist. The first file has the order of the checks, the second one says how a cloud does them. The gates also write the activity log, such as CloudTrail.
+
+**4. Handler and codec**, in `server/<cloud>/<service>/` and `server/wire/`. The handler translates between HTTP and Go. The codec knows a format that many services share, such as the XML of EC2 or the JSON of Azure, so a handler doesn't have to write it again. A handler keeps no data and makes no decisions.
+
+**5. Driver**, in `services/<service>/driver/`. A Go interface: the list of things a service can do. It has no code that does the work. The handler calls it and the provider implements it. SQS, Service Bus and Pub/Sub share one driver, so the same Go code works with all three.
+
+**6. Interceptors**, in `features/`. They stand between the driver and the provider and see every call. They can record it, count it, delay it, limit it or make it fail. They work the same for all services, so no service has code for this.
+
+**7. Provider**, in `providers/<cloud>/<service>/`. The service itself. All the rules live here: which names are allowed, what the default values are, when a delete is refused. When something happens in one service that another one should notice, such as a file in S3 that starts a Lambda, the provider passes it on. It has never heard of HTTP.
+
+**8. Storage**, in `internal/memstore/`. A map in memory that many calls can use at the same time. Every provider has its own, and nobody else touches it. `persist/` writes all of it to a file when you ask for it and reads it back later.
+
+One more thing can sit next to the storage. If you want a real Postgres or Redis, or your function code to really run, the provider starts a **real engine** from `contrib/`. Without one, everything stays in memory.
+
+Something has to put these pieces together. That's **the factory**, `providers/<cloud>/<cloud>.go`. It creates all services of a cloud, connects the ones that talk to each other and puts the interceptors in front.
 
 S3 as an example:
 
@@ -72,7 +107,7 @@ server/aws/s3/              how S3 talks over HTTP
 
 Every service follows this pattern. Know one and you can find your way around the others.
 
-## What the server checks
+## What the gates check
 
 Before a handler sees a request, the request passes these checks. The first one that fails sends the answer, in the format of the service you called.
 
@@ -100,8 +135,6 @@ Before a handler sees a request, the request passes these checks. The first one 
       v
    handler
 ```
-
-Each cloud fills in these steps in `server/<cloud>/gates.go`.
 
 ## The rules
 
@@ -135,7 +168,8 @@ If a test tells you that you broke a rule, change your code. If you think the ru
 - CloudEmu behaves differently from the real cloud: **the provider**.
 - An operation is missing: **the driver**, then the provider, then the handler.
 - It should happen on every call of every service: **an interceptor**.
-- One service should react to another: **the factory**, `providers/<cloud>/<cloud>.go`. It creates all services of a cloud and connects them.
+- Every service of a cloud should refuse something in the same way: **the gates**.
+- One service should react to another: **the provider**, and **the factory** connects the two.
 
 ## Add an operation
 
