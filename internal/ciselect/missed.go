@@ -22,6 +22,9 @@ const (
 	raceJob = "Race"
 )
 
+// buildJob is the job whose binary the real-user and Terraform legs run.
+const buildJob = "Build"
+
 // jobsPage is the page size of the job list.
 const jobsPage = 100
 
@@ -317,6 +320,12 @@ func (r *red) parts() []string {
 func (p *plan) leftOut(r red) []string {
 	if p.Why != "" {
 		return nil
+	}
+
+	if p.Text {
+		if name, _, _ := strings.Cut(r.name, " ("); slices.Contains(p.textLeavesOut(), name) {
+			return r.parts()
+		}
 	}
 
 	kind, rest, _ := strings.Cut(r.name, " (")

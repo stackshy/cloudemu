@@ -13,14 +13,17 @@ name: CI
 #   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
 #     sizes, every round-trip mode on the image and the load rows on a
 #     race-built serve. The owner dispatches it on a branch head before merge.
-#   * A docs-only PR (only `*.md` / `docs/**`) skips the heavy Go jobs (Test,
-#     Race, Contrib, Compat). Those are skipped at the JOB level via `if:`, which
-#     GitHub reports as a successful check — so required checks are not left
-#     pending and docs PRs stay mergeable. The skip is fail-safe: the heavy jobs
-#     run unless the classifier explicitly said docs-only (`code=='false'`), so a
-#     classifier failure runs the full suite rather than skipping it, and the
-#     "Test" gate is fail-closed (it only counts a skip as a pass on a genuine
-#     docs-only classifier success).
+#   * A PR runs only the jobs its change can break: Detect changes decides, and
+#     the others skip at the JOB level via `if:`, which GitHub reports as a
+#     successful check, so required checks are not left pending. The skip is
+#     fail-safe: a job runs unless the answer for it is 'false', so a failed
+#     classifier runs the full suite, and the "Test" gate is fail-closed (it
+#     only counts a skip as a pass on a classifier that succeeded).
+#   * A PR that changes only text no program is built from, such as
+#     docs/services.md, runs the tests that read pages, but not Race, Release
+#     builds, Compat matrix, Generate and Lint, and Build only when a leg runs
+#     the binary. internal/ciselect decides it (textOnly): no Go file in a
+#     directory above the text embeds files, and no generator reads it.
 on:
   pull_request:
     # edited: a new base branch changes what Ratchets and Lint compare with.
@@ -50,29 +53,18 @@ concurrency:
   cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from != '' }}
 
 jobs:
-  # Classifies the change so the heavy Go jobs can be skipped for a docs-only
-  # PR. `code=true` unless EVERY changed file is `*.md` or under `docs/**`
-  # (anything else — .go, go.mod, fixtures, workflows — forces the full run, so
-  # a non-docs change can never silently skip the tests). push/schedule always
-  # run the full pipeline.
   # Classifies the change so heavy jobs only run when they can be affected.
-  #   root    : the core module (anything that is not docs and not contrib/**),
-  #             and the inputs of the engines image the Real-user legs run
+  #   root    : anything but a change of only contrib/testcontainers
   #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
   #   code    : root OR any contrib (kept for existing gates)
-  # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
-  # go.mod/go.sum or Makefile changes force everything. docs/architecture.md,
-  # internal/archguard/RULES.md and AGENTS.md count as root: the guards read them. Generated docs
-  # (docs/compat/**, docs/coverage/**) and every testdata/** file count as
-  # root: the Compat matrix, the go generate check and the tests read them.
-  # A *.md file counts as root when it shows a `docker run` line:
-  # TestGuardDocumentedDockerCommands reads them and the Real-user row runs
-  # their commands. contrib/server, contrib/realengine and contrib/dockerengine
-  # count as root: they build the engines image that row runs. contrib/terraform
-  # counts as root: the archguard guards scan it and the Real-user legs run its
-  # fixtures on the image. TestGuardChangesClassifier runs this script on sample
-  # diffs. push/schedule always run
-  # the full pipeline. If this job fails, outputs are empty and every
+  # What of the root jobs runs is decided by the selection below, for a page
+  # too: tests read pages, and a list of them here would go stale. Workflow,
+  # go.mod/go.sum or Makefile changes force everything. A testdata/** file and
+  # contrib/server, contrib/realengine and contrib/dockerengine, which build the
+  # engines image, count as root. So does contrib/terraform: the archguard guards
+  # scan it and the Real-user legs run its fixtures on the image.
+  # TestGuardChangesClassifier runs this script on sample diffs. push/schedule
+  # always run the full pipeline. If this job fails, outputs are empty and every
   # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
     name: Detect changes
@@ -87,6 +79,10 @@ jobs:
       contrib_terraform: ${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
       race_shards: ${{ steps.classify.outputs.race_shards }}
       realuser: ${{ steps.select.outputs.realuser || steps.classify.outputs.root }}
+      # program is false when only text changed that no program is built from,
+      # binary when no job needs the result of Build either.
+      program: ${{ steps.select.outputs.program || steps.classify.outputs.root }}
+      binary: ${{ steps.select.outputs.binary || steps.classify.outputs.root }}
       # Empty when everything runs.
       tests: ${{ steps.select.outputs.tests }}
       clouds: ${{ steps.select.outputs.clouds }}
@@ -133,16 +129,11 @@ jobs:
           godirs="$(echo "$files" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
           if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
           root=false; all=false; touched=""
-          # docker_doc <file>: the head version shows a docker run line.
-          docker_doc() { git show "$HEAD_SHA:$1" 2>/dev/null | grep -q 'docker run'; }
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
-              docs/architecture.md|internal/archguard/RULES.md|AGENTS.md) root=true ;;  # the guards read them
-              docs/compat/*|docs/coverage/*|*/testdata/*) root=true ;;  # generated docs and test inputs
-              *.md) if docker_doc "$f"; then root=true; fi ;;           # documented docker commands, any Markdown file
-              docs/*.go) root=true ;;                                   # code of the root module
-              docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;               # docs only
+              *.md) root=true ;;                                         # the next step decides what a page can break
+              */testdata/*) root=true ;;                                # test inputs, of contrib/testcontainers too
               .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
               contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true ;;  # build the engines image
               contrib/terraform/*) root=true ;;                          # scanned by archguard, run on the image
@@ -187,7 +178,7 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.binary != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -319,7 +310,7 @@ jobs:
     name: Release builds
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -425,9 +416,8 @@ jobs:
     name: Contrib (testcontainers)
     runs-on: ubuntu-latest
     needs: [changes, image]
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
     if: ${{ !cancelled() && needs.changes.outputs.contrib_testcontainers != 'false' }}
     # Separate Go module (keeps testcontainers-go out of the core module), so
     # the root build/vet/lint doesn't cover it. Its container tests run
@@ -519,9 +509,8 @@ jobs:
     name: Contrib (realengine)
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
     if: ${{ !cancelled() && needs.changes.outputs.contrib_realengine != 'false' }}
     # Separate Go module (keeps embedded-postgres out of the core module), so
     # the root jobs don't cover it. Its tests run the real engines in process
@@ -605,9 +594,8 @@ jobs:
     name: Contrib (dockerengine)
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
     if: ${{ !cancelled() && needs.changes.outputs.contrib_dockerengine != 'false' }}
     # Separate Go module (keeps the docker-CLI-oriented deps out of the core
     # module), so the root jobs don't cover it. Its e2es (MySQL, compute,
@@ -692,9 +680,8 @@ jobs:
     name: Contrib (server)
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
     if: ${{ !cancelled() && needs.changes.outputs.contrib_server != 'false' }}
     # Separate Go module: the batteries-included wire server that composes the
     # real engines onto the wire servers. Build, vet, lint and its tests (the
@@ -807,7 +794,7 @@ jobs:
     name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
     needs: [changes, build-vet]
-    # Fail-safe: run unless the change was a genuine docs-only skip
+    # Fail-safe: run unless the classifier said that no leg applies
     # (contrib_terraform=='false'). If the classifier failed, the value is
     # empty and the job RUNS. A failed Build only means the harness builds the
     # binary itself.
@@ -930,7 +917,7 @@ jobs:
           key: tf-plugins-${{ runner.os }}-${{ hashFiles('contrib/terraform/fixtures/*/.terraform.lock.hcl') }}
 
   # Aggregating gate over the Terraform legs, fail-closed like the Test gate:
-  # a skip passes only on a genuine docs-only classifier result. The ruleset
+  # a skip passes only on a classifier that succeeded and said 'false'. The ruleset
   # requires "Contrib (terraform)": keep the name.
   contrib-terraform:
     name: Contrib (terraform)
@@ -953,9 +940,8 @@ jobs:
     name: Test (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     permissions:
       contents: read
@@ -1038,7 +1024,7 @@ jobs:
   # and the contrib module jobs (server, realengine, dockerengine,
   # testcontainers): a red one turns "Test" red. The gate fails closed: a
   # skipped job passes only when the classifier succeeded and said 'false' for
-  # the output the job skips on (root, or the contrib module's own output). A
+  # the output the job skips on (root, program, binary or the contrib module's own output). A
   # failed or cancelled classifier, or a job skipped while its output is not
   # 'false', turn it red, so "Test" never goes green with a check not run.
   # TestGuardGatesFailClosed runs this gate and the other two for every
@@ -1059,7 +1045,8 @@ jobs:
           echo "packages the change can break: ${TESTS:-all}. The summary of Detect changes says why."
           changes_result="${{ needs.changes.result }}"
           changes_root="${{ needs.changes.outputs.root }}"
-          echo "changes.result=$changes_result changes.root=$changes_root"
+          changes_program="${{ needs.changes.outputs.program }}"
+          echo "changes.result=$changes_result changes.root=$changes_root changes.program=$changes_program"
           failed=""
           # passed <job> <result> <output>: success, or skipped when the
           # classifier succeeded and the output the job skips on is 'false'.
@@ -1070,12 +1057,12 @@ jobs:
             failed="$failed $1"
           }
           passed test "${{ needs.test.result }}" "$changes_root"
-          passed build-vet "${{ needs.build-vet.result }}" "$changes_root"
-          passed release-builds "${{ needs.release-builds.result }}" "$changes_root"
-          passed race "${{ needs.race.result }}" "$changes_root"
+          passed build-vet "${{ needs.build-vet.result }}" "${{ needs.changes.outputs.binary }}"
+          passed release-builds "${{ needs.release-builds.result }}" "$changes_program"
+          passed race "${{ needs.race.result }}" "$changes_program"
           passed tidy "${{ needs.tidy.result }}" "$changes_root"
-          passed generate "${{ needs.generate.result }}" "$changes_root"
-          passed compat "${{ needs.compat.result }}" "$changes_root"
+          passed generate "${{ needs.generate.result }}" "$changes_program"
+          passed compat "${{ needs.compat.result }}" "$changes_program"
           passed structure "${{ needs.structure.result }}" "$changes_root"
           passed ratchets "${{ needs.ratchets.result }}" "$changes_root"
           passed contrib-server "${{ needs.contrib-server.result }}" "${{ needs.changes.outputs.contrib_server }}"
@@ -1325,7 +1312,7 @@ jobs:
           retention-days: 7
 
   # Aggregating gate over the legs, fail-closed like the Test gate: a skip
-  # passes only on a genuine docs-only classifier result. The ruleset
+  # passes only on a classifier that succeeded and said 'false'. The ruleset
   # requires "Real-user (Docker)": keep the name.
   realuser-gate:
     name: Real-user (Docker)
@@ -1460,10 +1447,12 @@ jobs:
     name: Race (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
+    # Text cannot change what the race detector finds: of the packages raced here
+    # only the guards read it, each test into memory of its own, and the Test
+    # job runs them (TestRaceReadersAreKnown).
+    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1682,7 +1671,7 @@ jobs:
     name: Generate
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -1711,10 +1700,9 @@ jobs:
     name: Compat matrix
     runs-on: ubuntu-latest
     needs: changes
-    # Fail-safe: run unless the change was a genuine docs-only skip
-    # (code=='false'). If the classifier failed/errored, `code` is empty and the
-    # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
+    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
     # Runs the in-process SDK-compat suite and regenerates docs/compat/ from the
     # results + docs/coverage/coverage.json, then drift-checks it (same pattern
     # as Tidy). A red cell fails the suite; a stale matrix fails the diff.
@@ -1832,7 +1820,7 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
