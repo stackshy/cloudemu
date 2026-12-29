@@ -47,6 +47,15 @@ func (m *Mock) GetAzureVirtualNetworkGateway(
 	return cloneVNG(gw), true
 }
 
+// FindAzureVirtualNetworkGateway returns the gateway identified by (resourceGroup, name) or NotFound.
+func (m *Mock) FindAzureVirtualNetworkGateway(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureVirtualNetworkGateway, error) {
+	v, ok := m.GetAzureVirtualNetworkGateway(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "virtual network gateway", name)
+}
+
 // DeleteAzureVirtualNetworkGateway removes the gateway, reporting whether it existed.
 //
 //cloudemu:operation arm
@@ -102,6 +111,15 @@ func (m *Mock) GetAzureLocalNetworkGateway(
 	return cloneLNG(gw), true
 }
 
+// FindAzureLocalNetworkGateway returns the local gateway identified by (resourceGroup, name) or NotFound.
+func (m *Mock) FindAzureLocalNetworkGateway(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureLocalNetworkGateway, error) {
+	v, ok := m.GetAzureLocalNetworkGateway(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "local network gateway", name)
+}
+
 // DeleteAzureLocalNetworkGateway removes the local gateway, reporting whether it existed.
 //
 //cloudemu:operation arm
@@ -155,6 +173,15 @@ func (m *Mock) GetAzureVirtualNetworkGatewayConnection(
 	}
 
 	return cloneConn(conn), true
+}
+
+// FindAzureVirtualNetworkGatewayConnection returns the connection identified by (resourceGroup, name) or NotFound.
+func (m *Mock) FindAzureVirtualNetworkGatewayConnection(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureVirtualNetworkGatewayConnection, error) {
+	v, ok := m.GetAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "connection", name)
 }
 
 // DeleteAzureVirtualNetworkGatewayConnection removes the connection, reporting whether it existed.
