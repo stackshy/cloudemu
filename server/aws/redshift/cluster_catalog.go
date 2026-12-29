@@ -8,9 +8,6 @@ import (
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// platformVPC is the only platform clusters can be launched into.
-const platformVPC = "VPC"
-
 type clusterVersionXML struct {
 	ClusterVersion              string `xml:"ClusterVersion"`
 	ClusterParameterGroupFamily string `xml:"ClusterParameterGroupFamily"`
@@ -102,7 +99,7 @@ func (h *Handler) describeOrderableClusterOptions(w http.ResponseWriter, r *http
 func toOrderableOptionXML(o *rdbdriver.RedshiftOrderableOption) orderableOptionXML {
 	zones := make([]orderableZoneXML, 0, len(o.AvailabilityZones))
 	for _, z := range o.AvailabilityZones {
-		zones = append(zones, orderableZoneXML{Name: z, Platforms: []string{platformVPC}})
+		zones = append(zones, orderableZoneXML{Name: z, Platforms: o.SupportedPlatforms})
 	}
 
 	return orderableOptionXML{

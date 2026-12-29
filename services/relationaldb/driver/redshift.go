@@ -133,6 +133,8 @@ type RedshiftOrderableOption struct {
 	ClusterType       string
 	NodeType          string
 	AvailabilityZones []string
+	// SupportedPlatforms applies to every zone of the option.
+	SupportedPlatforms []string
 }
 
 // RedshiftResizeInput is the ResizeCluster input. An empty field keeps the
@@ -156,8 +158,17 @@ type RedshiftReservedNodeOffering struct {
 	Duration     int
 	OfferingType string
 	FixedPrice   float64
-	// HourlyPrice is the recurring charge. Zero for an all-upfront plan.
-	HourlyPrice float64
+	// ReservedNodeOfferingType tells a regular offering from an upgradable one.
+	ReservedNodeOfferingType string
+	CurrencyCode             string
+	// RecurringCharges is empty for an all-upfront plan.
+	RecurringCharges []RedshiftRecurringCharge
+}
+
+// RedshiftRecurringCharge is a price that is charged again every period.
+type RedshiftRecurringCharge struct {
+	Amount    float64
+	Frequency string
 }
 
 // RedshiftReservedNode is a purchased reserved node plan.

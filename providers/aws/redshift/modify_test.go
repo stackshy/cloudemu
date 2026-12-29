@@ -3,6 +3,7 @@ package redshift
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -379,4 +380,45 @@ func TestSnapshotKeepsPendingNotifications(t *testing.T) {
 	clock.Advance(settle.DefaultClusterSettle)
 	dst.Tick(ctx, clock.Now())
 	assertEqual(t, 1, len(sns.got))
+}
+
+// TestOfferingTexts pins that a Go caller gets the same offering and platform
+// texts as the server.
+func TestOfferingTexts(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	offerings, err := m.DescribeReservedNodeOfferings(ctx, "")
+	requireNoError(t, err)
+
+	for i := range offerings {
+		o := &offerings[i]
+		assertEqual(t, "Regular", o.ReservedNodeOfferingType)
+		assertEqual(t, "USD", o.CurrencyCode)
+
+		if o.OfferingType == offeringAllUpfront {
+			assertEqual(t, 0, len(o.RecurringCharges))
+			continue
+		}
+
+		assertEqual(t, 1, len(o.RecurringCharges))
+		assertEqual(t, "Hourly", o.RecurringCharges[0].Frequency)
+		assertEqual(t, true, o.RecurringCharges[0].Amount > 0)
+	}
+
+	node, err := m.PurchaseReservedNodeOffering(ctx, offerings[0].ID, nil)
+	requireNoError(t, err)
+
+	node.Offering.RecurringCharges[0].Frequency = "changed"
+
+	nodes, err := m.DescribeReservedNodes(ctx, node.ID)
+	requireNoError(t, err)
+	assertEqual(t, "Hourly", nodes[0].Offering.RecurringCharges[0].Frequency)
+
+	options, err := m.DescribeOrderableClusterOptions(ctx, "", "")
+	requireNoError(t, err)
+
+	for i := range options {
+		assertEqual(t, "VPC", strings.Join(options[i].SupportedPlatforms, " "))
+	}
 }

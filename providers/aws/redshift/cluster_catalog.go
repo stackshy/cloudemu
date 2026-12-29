@@ -12,6 +12,7 @@ const (
 	clusterTypeMultiNode  = "multi-node"
 	catalogVersion        = "1.0"
 	catalogFamily         = "redshift-1.0"
+	platformVPC           = "VPC" // the only platform clusters can be launched into
 	catalogDescription    = "release db engine 1.0.54"
 )
 
@@ -95,10 +96,11 @@ func (m *Mock) DescribeOrderableClusterOptions(_ context.Context, version, nodeT
 
 		for _, t := range types {
 			out = append(out, rdbdriver.RedshiftOrderableOption{
-				ClusterVersion:    catalogVersion,
-				ClusterType:       t,
-				NodeType:          n.name,
-				AvailabilityZones: []string{m.opts.Region + "a", m.opts.Region + "b", m.opts.Region + "c"},
+				ClusterVersion:     catalogVersion,
+				ClusterType:        t,
+				NodeType:           n.name,
+				AvailabilityZones:  []string{m.opts.Region + "a", m.opts.Region + "b", m.opts.Region + "c"},
+				SupportedPlatforms: []string{platformVPC},
 			})
 		}
 	}

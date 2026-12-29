@@ -9,12 +9,6 @@ import (
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-const (
-	currencyUSD         = "USD"
-	reservedTypeRegular = "Regular"
-	chargeHourly        = "Hourly"
-)
-
 type recurringChargeXML struct {
 	Amount    float64 `xml:"RecurringChargeAmount"`
 	Frequency string  `xml:"RecurringChargeFrequency"`
@@ -67,16 +61,16 @@ type purchaseReservedNodeResponse struct {
 func toReservedOfferingXML(o *rdbdriver.RedshiftReservedNodeOffering) reservedOfferingXML {
 	out := reservedOfferingXML{
 		ReservedNodeOfferingID:   o.ID,
-		ReservedNodeOfferingType: reservedTypeRegular,
+		ReservedNodeOfferingType: o.ReservedNodeOfferingType,
 		NodeType:                 o.NodeType,
 		OfferingType:             o.OfferingType,
 		Duration:                 o.Duration,
 		FixedPrice:               o.FixedPrice,
-		CurrencyCode:             currencyUSD,
+		CurrencyCode:             o.CurrencyCode,
 	}
 
-	if o.HourlyPrice > 0 {
-		out.RecurringCharges = []recurringChargeXML{{Amount: o.HourlyPrice, Frequency: chargeHourly}}
+	for _, c := range o.RecurringCharges {
+		out.RecurringCharges = append(out.RecurringCharges, recurringChargeXML(c))
 	}
 
 	return out

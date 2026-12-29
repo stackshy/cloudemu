@@ -3,6 +3,7 @@ package redshift
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -17,6 +18,11 @@ const (
 	offeringNoUpfront      = "No Upfront"
 	offeringPartialUpfront = "Partial Upfront"
 	offeringAllUpfront     = "All Upfront"
+
+	// offeringTypeRegular is the only type cloudemu sells.
+	offeringTypeRegular = "Regular"
+	currencyUSD         = "USD"
+	chargeHourly        = "Hourly"
 
 	reservedNodeActive  = "active"
 	reservedNodeRetired = "retired"
@@ -90,6 +96,11 @@ func reservedNodeOfferings() []rdbdriver.RedshiftReservedNodeOffering {
 	out := make([]rdbdriver.RedshiftReservedNodeOffering, 0, len(reservedPrices))
 
 	for _, p := range reservedPrices {
+		var charges []rdbdriver.RedshiftRecurringCharge
+		if p.hourly > 0 {
+			charges = []rdbdriver.RedshiftRecurringCharge{{Amount: p.hourly, Frequency: chargeHourly}}
+		}
+
 		out = append(out, rdbdriver.RedshiftReservedNodeOffering{
 			// AWS offering IDs are opaque. This one is made from the plan, so it
 			// stays the same across restarts.
@@ -98,7 +109,10 @@ func reservedNodeOfferings() []rdbdriver.RedshiftReservedNodeOffering {
 			Duration:     p.duration,
 			OfferingType: p.offeringType,
 			FixedPrice:   p.fixed,
-			HourlyPrice:  p.hourly,
+			CurrencyCode: currencyUSD,
+
+			ReservedNodeOfferingType: offeringTypeRegular,
+			RecurringCharges:         charges,
 		})
 	}
 
@@ -180,6 +194,7 @@ func (m *Mock) DescribeReservedNodes(_ context.Context, id string) ([]rdbdriver.
 //nolint:gocritic // takes a value on purpose: it returns an independent copy.
 func (m *Mock) readReservedNode(node rdbdriver.RedshiftReservedNode) rdbdriver.RedshiftReservedNode {
 	node.State = reservedNodeActive
+	node.Offering.RecurringCharges = slices.Clone(node.Offering.RecurringCharges)
 
 	if end := node.StartTime.Add(time.Duration(node.Offering.Duration) * time.Second); !m.opts.Clock.Now().Before(end) {
 		node.State = reservedNodeRetired

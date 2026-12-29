@@ -235,6 +235,12 @@ func TestSDKRedshiftCatalogAndReservedNodes(t *testing.T) {
 		t.Fatalf("options = %+v", o)
 	}
 
+	for _, z := range options.OrderableClusterOptions[0].AvailabilityZones {
+		if len(z.SupportedPlatforms) != 1 || aws.ToString(z.SupportedPlatforms[0].Name) != "VPC" {
+			t.Fatalf("zone = %+v, want platform VPC", z)
+		}
+	}
+
 	var offerings []rstypes.ReservedNodeOffering
 
 	pages := awsredshift.NewDescribeReservedNodeOfferingsPaginator(client, &awsredshift.DescribeReservedNodeOfferingsInput{MaxRecords: aws.Int32(20)})
@@ -245,9 +251,23 @@ func TestSDKRedshiftCatalogAndReservedNodes(t *testing.T) {
 		offerings = append(offerings, page.ReservedNodeOfferings...)
 	}
 
-	seen := map[string]bool{}
+	seen, hourly := map[string]bool{}, 0
 	for _, o := range offerings {
 		seen[aws.ToString(o.ReservedNodeOfferingId)] = true
+
+		if o.ReservedNodeOfferingType != rstypes.ReservedNodeOfferingTypeRegular || aws.ToString(o.CurrencyCode) != "USD" {
+			t.Fatalf("offering = %+v, want a regular one in USD", o)
+		}
+
+		for _, c := range o.RecurringCharges {
+			if aws.ToString(c.RecurringChargeFrequency) == "Hourly" && aws.ToFloat64(c.RecurringChargeAmount) > 0 {
+				hourly++
+			}
+		}
+	}
+
+	if hourly != 32 {
+		t.Fatalf("%d offerings have an hourly charge, want 32", hourly)
 	}
 
 	if len(seen) != 48 || len(offerings) != 48 {
