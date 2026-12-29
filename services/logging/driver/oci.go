@@ -1,5 +1,7 @@
 package driver
 
+import "context"
+
 import "time"
 
 // OCILogGroup is an OCI log group.
@@ -158,4 +160,24 @@ type OCILogSearchResult struct {
 	Fields  []OCILogSearchField
 	// NextOffset is where the next page starts, or 0 when this is the last.
 	NextOffset int
+}
+
+// OCILogging is OCI Logging where the portable driver cannot express it: log groups
+// and logs have OCIDs and compartments, ingestion takes batches, and search has
+// its own query language.
+type OCILogging interface {
+	CreateGroup(ctx context.Context, spec OCILogGroupSpec) (*OCILogGroup, error)
+	GetGroup(ctx context.Context, id string) (*OCILogGroup, error)
+	ListGroups(ctx context.Context, compartmentID, displayName string) ([]OCILogGroup, error)
+	UpdateGroup(ctx context.Context, id string, u OCILogGroupUpdate) (*OCILogGroup, error)
+	DeleteGroup(ctx context.Context, id string) (*OCILogGroup, error)
+	MoveGroup(ctx context.Context, id, compartmentID string) error
+	CreateLog(ctx context.Context, groupID string, spec OCILogSpec) (*OCILog, error)
+	GetLog(ctx context.Context, groupID, logID string) (*OCILog, error)
+	ListLogs(ctx context.Context, groupID string, f OCILogFilter) ([]OCILog, error)
+	UpdateLog(ctx context.Context, groupID, logID string, u OCILogUpdate) (*OCILog, error)
+	DeleteLog(ctx context.Context, groupID, logID string) (*OCILog, error)
+	MoveLog(ctx context.Context, groupID, logID, targetGroupID string) (*OCILog, error)
+	PutLogs(ctx context.Context, logID string, batches []OCILogEntryBatch) error
+	SearchLogs(ctx context.Context, req OCILogSearchRequest) (*OCILogSearchResult, error)
 }
