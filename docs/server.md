@@ -104,6 +104,20 @@ cloudemu snapshot load baseline
 
 `load` replaces everything you have now. `cloudemu snapshot list` shows your save points.
 
+This also undoes a `terraform destroy`. Keep Terraform's state in cloudemu as well, so that both go back together and `terraform plan` finds no changes:
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket         = "tf-state" # create it first: aws s3 mb s3://tf-state
+    key            = "app.tfstate"
+    use_path_style = true
+  }
+}
+```
+
+The backend and the AWS provider both read `AWS_ENDPOINT_URL`, which `eval "$(cloudemu env)"` sets.
+
 These commands need a server from `cloudemu start`. For `serve` and Docker, use HTTP:
 
 ```sh
