@@ -1821,6 +1821,18 @@ func (m *Mock) removeVersionLocked(
 	}
 
 	if idx < 0 {
+		// A key with no history is listed as its "null" version (see
+		// keyVersions), so deleting that version removes the object.
+		if versionID == nullVersionID && len(chain) == 0 && bkt.objects.Has(key) {
+			if err := m.checkTopLevelDeleteLocked(bkt, key, bypassGovernance); err != nil {
+				return false, err
+			}
+
+			bkt.objects.Delete(key)
+
+			return false, nil
+		}
+
 		return false, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
