@@ -182,7 +182,7 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	nsgID, err := givenID(req.Properties.NetworkSecurityGroup, "malformed networkSecurityGroup id")
+	nsgID, err := netdriver.AzureReferenceID(givenID(req.Properties.NetworkSecurityGroup), "malformed networkSecurityGroup id")
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -300,18 +300,13 @@ func (*Handler) listNICs(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-// givenID returns the id of an optional reference. The driver cannot tell a
-// reference without an id from none, so malformed is the answer to it here.
-func givenID(ref *armIDRef, malformed string) (string, error) {
-	if ref != nil && ref.ID == "" {
-		return "", cerrors.New(cerrors.InvalidArgument, malformed)
-	}
-
+// givenID returns the id of an optional reference, or nil without one.
+func givenID(ref *armIDRef) *string {
 	if ref == nil {
-		return "", nil
+		return nil
 	}
 
-	return ref.ID, nil
+	return &ref.ID
 }
 
 // buildIPConfigs maps the wire ipConfigurations to driver configs.
@@ -333,11 +328,11 @@ func buildIPConfigs(in []nicIPConfigRequest) ([]netdriver.AzureIPConfig, error) 
 
 		var err error
 
-		if cfg.SubnetID, err = givenID(p.Subnet, `malformed subnet id ""`); err != nil {
+		if cfg.SubnetID, err = netdriver.AzureReferenceID(givenID(p.Subnet), `malformed subnet id ""`); err != nil {
 			return nil, err
 		}
 
-		if cfg.PublicIPID, err = givenID(p.PublicIPAddress, `malformed public IP id ""`); err != nil {
+		if cfg.PublicIPID, err = netdriver.AzureReferenceID(givenID(p.PublicIPAddress), `malformed public IP id ""`); err != nil {
 			return nil, err
 		}
 

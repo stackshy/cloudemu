@@ -100,3 +100,13 @@ type AzureNamespaces interface {
 	// pairing: none is modeled, so it answers NotFound.
 	CheckDisasterRecoveryConfig(ctx context.Context, ref AzureNamespaceRef, name string) error
 }
+
+// AzureContentType returns the content type of a received Service Bus message:
+// the one its sender set, or the one Azure answers without it.
+func AzureContentType(msg *Message) string {
+	if ct := msg.SystemProperties["ContentType"]; ct != "" {
+		return ct
+	}
+
+	return "application/octet-stream"
+}
