@@ -179,21 +179,69 @@ func load(ctx context.Context, roots ...string) ([]*graph, map[string][]*graph, 
 
 // changed lists the files that differ, a renamed one under both names.
 func changed(ctx context.Context, root, base, head string) ([]change, error) {
-	names, err := git(ctx, root, "diff", "--no-renames", "--name-only", "-z", base, head)
+	raw, err := git(ctx, root, "diff", "--no-renames", "--raw", "-z", base, head)
 	if err != nil {
 		return nil, err
 	}
 
+	var dirs []string
+
+	// The base too: a deleted page may have been embedded.
+	for _, commit := range []string{base, head} {
+		at, err := embedders(ctx, root, commit)
+		if err != nil {
+			return nil, err
+		}
+
+		dirs = append(dirs, at...)
+	}
+
 	var out []change
 
-	for _, f := range strings.Split(strings.Trim(names, "\x00"), "\x00") {
-		if f != "" {
-			docker := path.Ext(f) == markdown && (dockerDoc(ctx, root, base, f) || dockerDoc(ctx, root, head, f))
-			out = append(out, change{file: f, docker: docker})
-		}
+	// Each file is two fields: ":<old mode> <mode> <old id> <id> <status>", the name.
+	fields := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		f := fields[i+1]
+		docker := path.Ext(f) == markdown && (dockerDoc(ctx, root, base, f) || dockerDoc(ctx, root, head, f))
+		embed := slices.ContainsFunc(dirs, func(d string) bool { return under(f, d) })
+		out = append(out, change{file: f, docker: docker, edited: edited(fields[i]), embed: embed})
 	}
 
 	return out, nil
+}
+
+// edited reports an ordinary file that was added or changed.
+func edited(entry string) bool {
+	const ordinary, absent = "100644", "000000"
+
+	f := strings.Fields(strings.TrimPrefix(entry, ":"))
+	if len(f) != 5 || f[1] != ordinary {
+		return false
+	}
+
+	return f[4] == "M" && f[0] == ordinary || f[4] == "A" && f[0] == absent
+}
+
+// embedders are the directories with a Go file that embeds files, at a commit.
+// go list knows only the files of one platform, so this reads the source.
+func embedders(ctx context.Context, root, commit string) ([]string, error) {
+	names, err := git(ctx, root, "grep", "-l", "-z", "-F", "//go:embed", commit, "--", "*.go")
+
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil, nil // no match
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+	for _, f := range strings.Split(strings.TrimSuffix(names, "\x00"), "\x00") {
+		out = append(out, path.Dir(strings.TrimPrefix(f, commit+":")))
+	}
+
+	return sorted(out), nil
 }
 
 // dockerDoc reports whether file shows a docker run line at a commit.
@@ -252,6 +300,7 @@ func (p *plan) outputs() string {
 	}
 
 	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers))
+	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", !p.Text, p.binary())
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
 	fmt.Fprintf(&b, "terraform_legs=%s\n", asJSON(orEmpty(p.Terraform)))
 
