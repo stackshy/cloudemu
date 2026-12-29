@@ -12,6 +12,8 @@ var _ driver.PolicyChecks = (*Mock)(nil)
 
 // CheckPolicyDocument implements driver.PolicyChecks. Of the version, the id
 // and the statement of a document only the statement is required.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckPolicyDocument(_ context.Context, kind driver.PolicyDocumentKind, doc string) error {
 	if doc == "" {
 		return nil
@@ -36,6 +38,8 @@ func (*Mock) CheckPolicyDocument(_ context.Context, kind driver.PolicyDocumentKi
 }
 
 // CheckAuthorizationDetailsFilter implements driver.PolicyChecks.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckAuthorizationDetailsFilter(_ context.Context, kinds []string) error {
 	for _, k := range kinds {
 		switch k {

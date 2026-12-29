@@ -764,29 +764,3 @@ func (a *API) ValidateBatchWrite(ctx context.Context, table string, puts []map[s
 		func() map[string]any { return map[string]any{"table": table, "puts": puts, "deletes": deletes} },
 		func(ctx context.Context) error { return a.Mock.ValidateBatchWrite(ctx, table, puts, deletes) })
 }
-
-func (a *API) ValidateTable(ctx context.Context, req *driver.TableRequest) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.ValidateTable(ctx, req)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ValidateTable", CanFail: true},
-		func() map[string]any { return map[string]any{"req": req} },
-		func(ctx context.Context) error { return a.Mock.ValidateTable(ctx, req) })
-}
-
-func (a *API) ValidateTableUpdate(ctx context.Context, table string, u *driver.TableUpdate) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.ValidateTableUpdate(ctx, table, u)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ValidateTableUpdate", CanFail: true},
-		func() map[string]any { return map[string]any{"table": table, "u": u} },
-		func(ctx context.Context) error { return a.Mock.ValidateTableUpdate(ctx, table, u) })
-}

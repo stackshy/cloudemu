@@ -28,6 +28,8 @@ var (
 
 // ValidateTableUpdate refuses what the UpdateTable API refuses about the
 // capacity and the indexes, before anything changes.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (m *Mock) ValidateTableUpdate(_ context.Context, table string, u *driver.TableUpdate) error {
 	if err := checkIndexAttributes(u); err != nil {
 		return err
@@ -103,6 +105,8 @@ func describedTable(stored *driver.TableConfig) *driver.TableConfig {
 
 // ValidateTable refuses what the CreateTable API refuses. The portable
 // CreateTable takes a table that states less.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) ValidateTable(_ context.Context, req *driver.TableRequest) error {
 	if err := checkTableName(req.Table.Name); err != nil {
 		return err

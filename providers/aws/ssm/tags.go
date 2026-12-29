@@ -79,6 +79,8 @@ func (m *Mock) ListParameterTags(_ context.Context, name string) (map[string]str
 // CheckTagResourceType refuses a resource type SSM can't tag. The emulator holds
 // none of the types other than parameters and documents, so every id of them is
 // unknown.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckTagResourceType(_ context.Context, resourceType string) error {
 	switch resourceType {
 	case "Parameter", "Document":

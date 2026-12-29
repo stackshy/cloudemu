@@ -104,19 +104,6 @@ func (a *API) AttachUserPolicy(ctx context.Context, userName string, policyARN s
 		func(ctx context.Context) error { return a.Mock.AttachUserPolicy(ctx, userName, policyARN) })
 }
 
-func (a *API) CheckAuthorizationDetailsFilter(ctx context.Context, kinds []string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckAuthorizationDetailsFilter(ctx, kinds)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckAuthorizationDetailsFilter", CanFail: true},
-		func() map[string]any { return map[string]any{"kinds": kinds} },
-		func(ctx context.Context) error { return a.Mock.CheckAuthorizationDetailsFilter(ctx, kinds) })
-}
-
 func (a *API) CheckPermission(ctx context.Context, principal string, action string, resource string) (bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -149,19 +136,6 @@ func (a *API) CheckPermissionWithContext(ctx context.Context, principal string, 
 		func(ctx context.Context) (bool, error) {
 			return a.Mock.CheckPermissionWithContext(ctx, principal, action, resource, cctx)
 		})
-}
-
-func (a *API) CheckPolicyDocument(ctx context.Context, kind driver.PolicyDocumentKind, doc string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckPolicyDocument(ctx, kind, doc)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CheckPolicyDocument", CanFail: true},
-		func() map[string]any { return map[string]any{"kind": kind, "doc": doc} },
-		func(ctx context.Context) error { return a.Mock.CheckPolicyDocument(ctx, kind, doc) })
 }
 
 func (a *API) CreateAccessKey(ctx context.Context, cfg driver.AccessKeyConfig) (*driver.AccessKeyInfo, error) {

@@ -37,6 +37,8 @@ var (
 )
 
 // CheckNewFunction implements driver.LambdaRequests.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckNewFunction(_ context.Context, f *driver.LambdaFunction) error {
 	if err := checkModelConstraints(f); err != nil {
 		return err
@@ -60,6 +62,8 @@ func (*Mock) CheckNewFunction(_ context.Context, f *driver.LambdaFunction) error
 }
 
 // CheckFunctionUpdate implements driver.LambdaRequests.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckFunctionUpdate(_ context.Context, f *driver.LambdaFunction) error {
 	if err := checkModelConstraints(f); err != nil {
 		return err
@@ -69,6 +73,8 @@ func (*Mock) CheckFunctionUpdate(_ context.Context, f *driver.LambdaFunction) er
 }
 
 // CheckCodeLocation implements driver.LambdaRequests.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckCodeLocation(_ context.Context, bucket, key string) error {
 	if bucket == "" || key == "" {
 		return cerrors.New(cerrors.InvalidArgument, "Code.S3Bucket and Code.S3Key must both be set")

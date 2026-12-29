@@ -58,45 +58,6 @@ func (a *API) AddPermission(ctx context.Context, functionName string, qualifier 
 		func(ctx context.Context) error { return a.Mock.AddPermission(ctx, functionName, qualifier, stmt) })
 }
 
-func (a *API) CheckCodeLocation(ctx context.Context, bucket string, key string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckCodeLocation(ctx, bucket, key)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CheckCodeLocation", CanFail: true},
-		func() map[string]any { return map[string]any{"bucket": bucket, "key": key} },
-		func(ctx context.Context) error { return a.Mock.CheckCodeLocation(ctx, bucket, key) })
-}
-
-func (a *API) CheckFunctionUpdate(ctx context.Context, f *driver.LambdaFunction) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckFunctionUpdate(ctx, f)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CheckFunctionUpdate", CanFail: true},
-		func() map[string]any { return map[string]any{"f": f} },
-		func(ctx context.Context) error { return a.Mock.CheckFunctionUpdate(ctx, f) })
-}
-
-func (a *API) CheckNewFunction(ctx context.Context, f *driver.LambdaFunction) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckNewFunction(ctx, f)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CheckNewFunction", CanFail: true},
-		func() map[string]any { return map[string]any{"f": f} },
-		func(ctx context.Context) error { return a.Mock.CheckNewFunction(ctx, f) })
-}
-
 func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
