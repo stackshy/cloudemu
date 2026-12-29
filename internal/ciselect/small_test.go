@@ -23,7 +23,8 @@ func repoServices(t *testing.T, g *graph) *services {
 }
 
 // TestSmall holds which changes are those of single services, and that every
-// other one is shared: a wrong small one would only turn red in the merge queue.
+// other one is shared: a wrong small one would only turn red after it landed. The
+// merge queue runs the plan of a small one alone.
 func TestSmall(t *testing.T) {
 	graphs, contrib := repoGraphs(t)
 	s := repoServices(t, graphs[len(graphs)-1])
@@ -68,6 +69,10 @@ func TestSmall(t *testing.T) {
 
 			if !slices.Equal(p.Small, tc.want) {
 				t.Fatalf("services %v, want %v", p.Small, tc.want)
+			}
+
+			if got := p.lands(); got != (tc.want != nil) {
+				t.Errorf("the merge queue runs the plan alone: %v, want %v", got, tc.want != nil)
 			}
 
 			if tc.want == nil {
