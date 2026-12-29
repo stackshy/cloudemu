@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Dimensions of the metrics this package emits.
@@ -45,6 +47,8 @@ const (
 // Mock is the in-memory Azure AI Search service.
 type Mock struct {
 	containers.Reporter
+
+	mu sync.Mutex
 
 	services     *memstore.Store[*driver.Service]
 	adminKeys    *memstore.Store[*driver.AdminKeys]
@@ -185,8 +189,8 @@ func validateServiceName(name string) error {
 		return errors.Newf(errors.InvalidArgument, "search service name %q must not contain consecutive hyphens", name)
 	}
 
-	if name[0] < 'a' || name[0] > 'z' {
-		return errors.Newf(errors.InvalidArgument, "search service name %q must start with a lowercase letter", name)
+	if !isLowerAlnum(name[0]) || !isLowerAlnum(name[1]) {
+		return errors.Newf(errors.InvalidArgument, "search service name %q must start with two lowercase letters or digits", name)
 	}
 
 	last := name[len(name)-1]
@@ -214,7 +218,7 @@ func validateSKU(sku string) error {
 	}
 
 	switch strings.ToLower(sku) {
-	case "free", "basic", "standard", "standard2", "standard3", "storage_optimized_l1", "storage_optimized_l2":
+	case "free", "basic", "standard", "standard2", "standard3", "storage_optimized_l1", "storage_optimized_l2", "serverless":
 		return nil
 	default:
 		return errors.Newf(errors.InvalidArgument, "invalid search service sku %q", sku)
@@ -259,9 +263,9 @@ func (m *Mock) checkGlobalNameUnique(resourceGroup, name string) error {
 }
 
 func updateExistingService(existing *driver.Service, cfg *driver.ServiceConfig, replicas, partitions int) (*driver.Service, error) {
-	if !strings.EqualFold(existing.Location, cfg.Location) {
+	if subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
 		return nil, errors.Newf(
-			errors.InvalidArgument,
+			errors.FailedPrecondition,
 			"cannot change location of existing search service %q from %q to %q",
 			cfg.Name, existing.Location, cfg.Location,
 		)
@@ -289,6 +293,9 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	if err := validateServiceConfig(&cfg); err != nil {
 		return nil, err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if err := m.checkGlobalNameUnique(cfg.ResourceGroup, cfg.Name); err != nil {
 		return nil, err
@@ -354,6 +361,9 @@ func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*drive
 func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices", name)
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.services.Has(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
@@ -367,6 +377,9 @@ func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (e
 // everything under it. It backs the ARM resource-group delete cascade. Services
 // record only their resource group (single estate).
 func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	for _, s := range m.services.All() {
 		if s.ResourceGroup != "" && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
 			m.dropService(s.ResourceGroup, s.Name)
@@ -409,11 +422,14 @@ func deleteUnder[V any](store *memstore.Store[V], prefix string) {
 }
 
 func (m *Mock) UpdateService(
-	_ context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string,
+	_ context.Context, resourceGroup, name string, upd driver.ServiceUpdate,
 ) (*driver.Service, error) {
-	if err := validateReplicasAndPartitions(replicas, partitions); err != nil {
+	if err := validateReplicasAndPartitions(upd.ReplicaCount, upd.PartitionCount); err != nil {
 		return nil, err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	k := key(resourceGroup, name)
 
@@ -423,16 +439,24 @@ func (m *Mock) UpdateService(
 	}
 
 	updated := *s
-	if replicas > 0 {
-		updated.ReplicaCount = replicas
+	if upd.ReplicaCount > 0 {
+		updated.ReplicaCount = upd.ReplicaCount
 	}
 
-	if partitions > 0 {
-		updated.PartitionCount = partitions
+	if upd.PartitionCount > 0 {
+		updated.PartitionCount = upd.PartitionCount
 	}
 
-	if tags != nil {
-		updated.Tags = copyMap(tags)
+	if upd.DisableLocalAuth != nil {
+		updated.DisableLocalAuth = *upd.DisableLocalAuth
+	}
+
+	if upd.Identity != nil {
+		updated.Identity = azureidentity.Resolve(upd.Identity, updated.ID)
+	}
+
+	if upd.Tags != nil {
+		updated.Tags = copyMap(upd.Tags)
 	}
 
 	m.services.Set(k, &updated)

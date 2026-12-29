@@ -2,6 +2,9 @@ package search
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -50,6 +53,39 @@ func TestServiceIdentityAndDisableLocalAuth(t *testing.T) {
 	if updated.Identity == nil || updated.Identity.PrincipalID != created.Identity.PrincipalID {
 		t.Errorf("identity drifted across update: got %+v, want %+v", updated.Identity, created.Identity)
 	}
+
+	// PATCH must preserve disableLocalAuth and identity when omitted, and update both when provided.
+	patchedTags, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{Tags: map[string]string{"env": "prod"}})
+	if err != nil {
+		t.Fatalf("UpdateService tags: %v", err)
+	}
+
+	if !patchedTags.DisableLocalAuth || patchedTags.Identity == nil ||
+		patchedTags.Identity.PrincipalID != created.Identity.PrincipalID {
+		t.Errorf("PATCH tags dropped disableLocalAuth or identity: %+v", patchedTags)
+	}
+
+	enable := false
+
+	patchedAuth, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{DisableLocalAuth: &enable})
+	if err != nil {
+		t.Fatalf("UpdateService disableLocalAuth: %v", err)
+	}
+
+	if patchedAuth.DisableLocalAuth {
+		t.Error("PATCH disableLocalAuth=false did not persist")
+	}
+
+	patchedID, err := m.UpdateService(ctx, "rg1", "srch-id", driver.ServiceUpdate{
+		Identity: &azureidentity.Identity{Type: "None"},
+	})
+	if err != nil {
+		t.Fatalf("UpdateService identity: %v", err)
+	}
+
+	if patchedID.Identity != nil {
+		t.Errorf("PATCH identity=None should clear identity, got %+v", patchedID.Identity)
+	}
 }
 
 func TestServiceGlobalNameUniqueness(t *testing.T) {
@@ -69,15 +105,71 @@ func TestServiceGlobalNameUniqueness(t *testing.T) {
 	}
 }
 
+func TestServiceGlobalNameUniquenessConcurrent(t *testing.T) {
+	ctx := context.Background()
+
+	const (
+		rounds     = 50
+		goroutines = 8
+	)
+
+	for r := range rounds {
+		m := newSnapshotTestMock()
+		name := fmt.Sprintf("race-svc-%d", r)
+
+		var (
+			wg      sync.WaitGroup
+			created atomic.Int32
+			dups    atomic.Int32
+			other   atomic.Int32
+		)
+
+		start := make(chan struct{})
+
+		for g := range goroutines {
+			wg.Add(1)
+
+			go func(idx int) {
+				defer wg.Done()
+
+				<-start
+
+				_, err := m.CreateService(ctx, driver.ServiceConfig{
+					Name:          name,
+					ResourceGroup: fmt.Sprintf("rg-%d", idx),
+					Location:      "eastus",
+				})
+
+				switch {
+				case err == nil:
+					created.Add(1)
+				case errors.IsAlreadyExists(err):
+					dups.Add(1)
+				default:
+					other.Add(1)
+				}
+			}(g)
+		}
+
+		close(start)
+		wg.Wait()
+
+		if created.Load() != 1 || dups.Load() != goroutines-1 || other.Load() != 0 {
+			t.Fatalf("round %d: created=%d dups=%d other=%d, want 1/%d/0",
+				r, created.Load(), dups.Load(), other.Load(), goroutines-1)
+		}
+	}
+}
+
 func TestServiceValidationAndImmutableLocation(t *testing.T) {
 	ctx := context.Background()
 	m := newSnapshotTestMock()
 
 	invalid := []driver.ServiceConfig{
 		{Name: "a", ResourceGroup: "rg1", Location: "eastus"},
+		{Name: "a-b", ResourceGroup: "rg1", Location: "eastus"},
 		{Name: "BadUpper", ResourceGroup: "rg1", Location: "eastus"},
 		{Name: "bad--name", ResourceGroup: "rg1", Location: "eastus"},
-		{Name: "1startsdigit", ResourceGroup: "rg1", Location: "eastus"},
 		{Name: "ends-hyphen-", ResourceGroup: "rg1", Location: "eastus"},
 		{Name: "validname", ResourceGroup: "rg1", Location: "eastus", SKUName: "platinum"},
 		{Name: "validname", ResourceGroup: "rg1", Location: "eastus", HostingMode: "turbo"},
@@ -91,15 +183,29 @@ func TestServiceValidationAndImmutableLocation(t *testing.T) {
 		}
 	}
 
+	// Names may start with a digit, and "serverless" is a valid SKU.
 	if _, err := m.CreateService(ctx, driver.ServiceConfig{
-		Name: "loc-svc", ResourceGroup: "rg1", Location: "eastus",
+		Name: "1abc", ResourceGroup: "rg1", Location: "eastus", SKUName: "serverless",
+	}); err != nil {
+		t.Fatalf("valid digit-leading name with serverless SKU failed: %v", err)
+	}
+
+	if _, err := m.CreateService(ctx, driver.ServiceConfig{
+		Name: "loc-svc", ResourceGroup: "rg1", Location: "East US",
 	}); err != nil {
 		t.Fatalf("initial create: %v", err)
 	}
 
+	// Normalized equivalent regions must be accepted.
+	if _, err := m.CreateService(ctx, driver.ServiceConfig{
+		Name: "loc-svc", ResourceGroup: "rg1", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("normalized equivalent location failed: %v", err)
+	}
+
 	if _, err := m.CreateService(ctx, driver.ServiceConfig{
 		Name: "loc-svc", ResourceGroup: "rg1", Location: "westus",
-	}); !errors.IsInvalidArgument(err) {
-		t.Fatalf("location change: got err %v, want InvalidArgument", err)
+	}); !errors.IsFailedPrecondition(err) {
+		t.Fatalf("location change: got err %v, want FailedPrecondition", err)
 	}
 }

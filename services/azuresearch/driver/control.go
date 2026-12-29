@@ -71,12 +71,21 @@ type PrivateEndpointConnection struct {
 	ProvisioningState string
 }
 
+// ServiceUpdate carries the mutable fields of a search service PATCH.
+type ServiceUpdate struct {
+	ReplicaCount     int
+	PartitionCount   int
+	DisableLocalAuth *bool
+	Identity         *azureidentity.Identity
+	Tags             map[string]string
+}
+
 // SearchControl is the Microsoft.Search ARM control-plane surface.
 type SearchControl interface {
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
 	GetService(ctx context.Context, resourceGroup, name string) (*Service, error)
 	DeleteService(ctx context.Context, resourceGroup, name string) error
-	UpdateService(ctx context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string) (*Service, error)
+	UpdateService(ctx context.Context, resourceGroup, name string, upd ServiceUpdate) (*Service, error)
 	ListServicesByResourceGroup(ctx context.Context, resourceGroup string) ([]Service, error)
 	ListServices(ctx context.Context) ([]Service, error)
 

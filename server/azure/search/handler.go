@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
@@ -182,10 +183,12 @@ func (h *ControlHandler) getService(w http.ResponseWriter, r *http.Request, rp *
 
 func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body struct {
-		Tags       map[string]string `json:"tags"`
+		Tags       map[string]string       `json:"tags"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
-			ReplicaCount   int `json:"replicaCount"`
-			PartitionCount int `json:"partitionCount"`
+			ReplicaCount     int   `json:"replicaCount"`
+			PartitionCount   int   `json:"partitionCount"`
+			DisableLocalAuth *bool `json:"disableLocalAuth"`
 		} `json:"properties"`
 	}
 
@@ -193,13 +196,17 @@ func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	var replicas, partitions int
+	upd := srchdriver.ServiceUpdate{
+		Identity: body.Identity,
+		Tags:     body.Tags,
+	}
 	if body.Properties != nil {
-		replicas = body.Properties.ReplicaCount
-		partitions = body.Properties.PartitionCount
+		upd.ReplicaCount = body.Properties.ReplicaCount
+		upd.PartitionCount = body.Properties.PartitionCount
+		upd.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
-	s, err := h.svc.UpdateService(r.Context(), rp.ResourceGroup, rp.ResourceName, replicas, partitions, body.Tags)
+	s, err := h.svc.UpdateService(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	writeRes(w, serviceJSON, s, err)
 }
 
@@ -245,10 +252,22 @@ func (h *ControlHandler) listServices(w http.ResponseWriter, r *http.Request, rp
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": out})
 }
 
+// writeErr answers a driver error. A changed location is 409
+// InvalidResourceLocation in ARM.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 // writeRes writes a created/fetched resource or maps the error.
 func writeRes[T any](w http.ResponseWriter, toJSON func(*T) map[string]any, res *T, err error) {
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 
 		return
 	}

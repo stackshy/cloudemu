@@ -774,19 +774,17 @@ func (a *API) SuggestDocuments(ctx context.Context, service string, index string
 		})
 }
 
-func (a *API) UpdateService(ctx context.Context, resourceGroup string, name string, replicas int, partitions int, tags map[string]string) (*driver.Service, error) {
+func (a *API) UpdateService(ctx context.Context, resourceGroup string, name string, upd driver.ServiceUpdate) (*driver.Service, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.UpdateService(ctx, resourceGroup, name, replicas, partitions, tags)
+		return a.Mock.UpdateService(ctx, resourceGroup, name, upd)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "UpdateService", CanFail: true},
-		func() map[string]any {
-			return map[string]any{"resourceGroup": resourceGroup, "name": name, "replicas": replicas, "partitions": partitions, "tags": tags}
-		},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name, "upd": upd} },
 		func(ctx context.Context) (*driver.Service, error) {
-			return a.Mock.UpdateService(ctx, resourceGroup, name, replicas, partitions, tags)
+			return a.Mock.UpdateService(ctx, resourceGroup, name, upd)
 		})
 }

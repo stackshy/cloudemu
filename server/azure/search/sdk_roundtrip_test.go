@@ -262,7 +262,7 @@ func TestServiceParityIdentityUniquenessValidationAndDelete(t *testing.T) {
 
 	// Identity + disableLocalAuth always present on GET (fixes Terraform drift).
 	created := do(t, http.MethodPut, ts.URL+armBase()+"/"+svcN, map[string]any{
-		"location": "eastus",
+		"location": "East US",
 		"sku":      map[string]any{"name": "standard"},
 		"identity": map[string]any{"type": "SystemAssigned"},
 	})
@@ -276,6 +276,46 @@ func TestServiceParityIdentityUniquenessValidationAndDelete(t *testing.T) {
 	require.True(t, hasDisable, "disableLocalAuth must always be present on GET")
 	assert.Equal(t, false, disableVal)
 
+	// Normalized equivalent location PUT must succeed.
+	do(t, http.MethodPut, ts.URL+armBase()+"/"+svcN, map[string]any{"location": "eastus"})
+
+	// PATCH disableLocalAuth and identity must persist.
+	patchedAuth := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"properties": map[string]any{"disableLocalAuth": true},
+	})
+	assert.Equal(t, true, props(patchedAuth)["disableLocalAuth"])
+
+	afterAuth := do(t, http.MethodGet, ts.URL+armBase()+"/"+svcN, nil)
+	assert.Equal(t, true, props(afterAuth)["disableLocalAuth"])
+
+	patchedID := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"identity": map[string]any{"type": "None"},
+	})
+	assert.Nil(t, patchedID["identity"])
+
+	patchedID2 := do(t, http.MethodPatch, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"identity": map[string]any{"type": "SystemAssigned"},
+	})
+	idObj2, ok := patchedID2["identity"].(map[string]any)
+	require.True(t, ok)
+	assert.NotEmpty(t, idObj2["principalId"])
+	assert.NotEmpty(t, idObj2["tenantId"])
+
+	// Digit-leading name with serverless SKU succeeds; hyphen as second char fails.
+	do(t, http.MethodPut, ts.URL+armBase()+"/1abc", map[string]any{
+		"location": "eastus",
+		"sku":      map[string]any{"name": "serverless"},
+	})
+
+	reqBadName, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/a-b", "2025-05-01"),
+		bytes.NewReader([]byte(`{"location":"eastus"}`)))
+	require.NoError(t, err)
+	respBadName, err := ts.Client().Do(reqBadName)
+	require.NoError(t, err)
+	respBadName.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, respBadName.StatusCode)
+
 	// Same name in another resource group must be rejected with 409 Conflict.
 	rg2URL := ts.URL + "/subscriptions/" + sub + "/resourceGroups/rg-2/providers/Microsoft.Search/searchServices/" + svcN
 	reqDup, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
@@ -286,14 +326,18 @@ func TestServiceParityIdentityUniquenessValidationAndDelete(t *testing.T) {
 	respDup.Body.Close()
 	assert.Equal(t, http.StatusConflict, respDup.StatusCode)
 
-	// Location change and invalid SKU must return 400 Bad Request.
+	// Location change must return 409 Conflict with InvalidResourceLocation.
 	reqLoc, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
 		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/"+svcN, "2025-05-01"), bytes.NewReader([]byte(`{"location":"westus"}`)))
 	require.NoError(t, err)
 	respLoc, err := ts.Client().Do(reqLoc)
 	require.NoError(t, err)
+	locRaw, _ := io.ReadAll(respLoc.Body)
 	respLoc.Body.Close()
-	assert.Equal(t, http.StatusBadRequest, respLoc.StatusCode)
+	assert.Equal(t, http.StatusConflict, respLoc.StatusCode)
+	var locErr map[string]any
+	require.NoError(t, json.Unmarshal(locRaw, &locErr))
+	assert.Equal(t, "InvalidResourceLocation", locErr["error"].(map[string]any)["code"])
 
 	reqBadSKU, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
 		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/badsku", "2025-05-01"),
