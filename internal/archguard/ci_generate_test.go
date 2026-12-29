@@ -36,8 +36,8 @@ func checkGenerate(t *testing.T, wf ciWorkflow) []string {
 	var out []string
 
 	j := wf.Jobs[id]
-	if j.If != "${{ !cancelled() && needs.changes.outputs.root != 'false' }}" || !slices.Contains(j.Needs, "changes") {
-		out = append(out, fmt.Sprintf("%q must need changes and run unless root is false, got if: %q", generateJobName, j.If))
+	if j.If != "${{ !cancelled() && needs.changes.outputs.program != 'false' }}" || !slices.Contains(j.Needs, "changes") {
+		out = append(out, fmt.Sprintf("%q must need changes and run unless program is false, got if: %q", generateJobName, j.If))
 	}
 
 	_, st := runStepOf(t, wf, generateJobName, "go generate")

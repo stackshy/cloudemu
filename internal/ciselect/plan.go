@@ -84,10 +84,14 @@ func readers() []string {
 }
 
 // change is one changed file. docker says it is a document with a docker run
-// line, whose commands the other real-user leg runs.
+// line, whose commands the other real-user leg runs. edited says it is an
+// ordinary file that was added or changed, not deleted, renamed, linked or made
+// executable. embed says a Go file in a directory above it embeds files.
 type change struct {
 	file   string
 	docker bool
+	edited bool
+	embed  bool
 }
 
 // plan is what CI runs for a change.
@@ -96,6 +100,9 @@ type plan struct {
 	Why string
 	// Code is false when no job of the root module has work.
 	Code bool
+	// Text is true when only text changed that no program is built from
+	// (textOnly): the jobs that only build, generate or race the code are left out.
+	Text bool
 	// Tests are the packages to test.
 	Tests []string
 	// Legs are the Real-user legs, Terraform the legs of that job.
@@ -146,8 +153,28 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 		}
 	}
 
-	return hit.plan(graphs)
+	p := hit.plan(graphs)
+	p.Text = textOnly(changes)
+
+	return p
 }
+
+// textOnly reports a change of nothing but text that no program is built from
+// and no generator reads, so what is built, generated, raced or linted is the
+// same as on the base. go:embed reaches only files below the package, on any
+// platform and under any build tag, so a directory above that embeds nothing is
+// proof. The generators read pages of docs/coverage only
+// (TestGeneratorsReadKnownPages). In doubt it is false.
+func textOnly(changes []change) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c change) bool {
+		return !c.edited || c.embed || !page(c.file) || everything(c.file) || under(c.file, "docs/compat") || under(c.file, "docs/coverage") ||
+			strings.Contains("/"+c.file, "/testdata/")
+	})
+}
+
+// binary reports whether a job needs the result of Build: the code changed, or
+// a leg runs the binary.
+func (p *plan) binary() bool { return !p.Text || len(p.Legs) > 0 || len(p.Terraform) > 0 }
 
 // chooseByName answers a change whose file names are enough: one that runs
 // everything, and one of documents only.
@@ -162,7 +189,7 @@ func chooseByName(changes []change) (plan, bool) {
 		documents = documents && document(c.file) && !c.docker
 	}
 
-	return plan{Tests: documentReaders()}, documents
+	return plan{Tests: documentReaders(), Text: textOnly(changes)}, documents
 }
 
 // document reports a page or picture outside the code. One in a package may be
@@ -431,8 +458,17 @@ func (p *plan) summary(total int) string {
 		return "Everything runs: " + p.Why + "."
 	}
 
+	text := ""
+	if p.Text {
+		text = "Only text changed that no program is built from. Left out: " + strings.Join(p.textLeavesOut(), ", ") + "."
+	}
+
 	if !p.Code && len(p.Contrib) == 0 {
-		return "Only documents changed: the guards that read them run, and nothing else."
+		return strings.TrimSpace("Of the tests, the ones that read documents run. " + text)
+	}
+
+	if text != "" {
+		text += "\n\n"
 	}
 
 	left := func(name string, every, on []string) string {
@@ -444,8 +480,22 @@ func (p *plan) summary(total int) string {
 		return fmt.Sprintf("- %s: %s. Left out: %s\n", name, orNone(on), orNone(off))
 	}
 
-	return fmt.Sprintf("Nothing the change touches is built into what is left out.\n\n- Test: %d of %d packages\n", len(p.Tests), total) +
+	return text + fmt.Sprintf("Nothing the change touches is built into what is left out.\n\n- Test: %d of %d packages\n", len(p.Tests), total) +
 		left("Real-user", realUserLegs(), p.Legs) + left("Terraform", terraformLegs(), p.Terraform) + left("Contrib", contribModules(), p.Contrib)
+}
+
+// codeJobs are the jobs that only build, generate, lint or race the code.
+func codeJobs() []string {
+	return []string{raceJob, "Release builds", "Compat matrix", "Generate", "Lint"}
+}
+
+// textLeavesOut names the jobs a change of only text does not run.
+func (p *plan) textLeavesOut() []string {
+	if p.binary() {
+		return codeJobs()
+	}
+
+	return append(codeJobs(), buildJob)
 }
 
 func orNone(l []string) string {

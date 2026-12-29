@@ -55,13 +55,17 @@ func classifyCases() []classifyCase {
 // on a pull request that changes one file, for each case of classifyCases,
 // and on a push, and checks its outputs: a change to generated docs, test
 // inputs, a guard-scanned module, a guard-read document or a documented
-// docker run line runs the root jobs, and only plain docs skip them.
+// docker run line runs the root jobs, and only plain docs skip them. It also
+// runs the selection after it on the changes of selectCases and wants the jobs
+// that only build, generate, lint or race the code (codeJobs) left out for a
+// change of nothing but text that no program is built from, and for no other.
 func TestGuardChangesClassifier(t *testing.T) {
 	t.Parallel()
 
 	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
 
-	for _, p := range append(checkClassifier(t, wf, classifyCases()), append(checkSelection(wf), checkMissed(wf)...)...) {
+	for _, p := range slices.Concat(checkClassifier(t, wf, classifyCases()), checkSelection(wf), checkMissed(wf),
+		checkSelectedJobs(t, wf, buildSelection(t))) {
 		t.Error(p)
 	}
 }
@@ -96,7 +100,8 @@ func checkSelection(wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
 	}
 
-	want := map[string]string{"root": "${{ steps.classify.outputs.root }}", "realuser": "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}"}
+	want := map[string]string{"root": "${{ steps.classify.outputs.root }}", "realuser": "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}",
+		"program": "${{ steps.select.outputs.program || steps.classify.outputs.root }}", "binary": "${{ steps.select.outputs.binary || steps.classify.outputs.root }}"}
 
 	for _, name := range []string{"tests", "clouds", "shards", "legs", "terraform_legs"} {
 		want[name] = "${{ steps.select.outputs." + name + " }}"
@@ -283,15 +288,7 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 		t.Fatal(err)
 	}
 
-	got := map[string]string{}
-
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			got[k] = v
-		}
-	}
-
-	return got
+	return outputLines(string(b))
 }
 
 // baseRef is the branch classify merges into: the BASE_REF a caller set, or
