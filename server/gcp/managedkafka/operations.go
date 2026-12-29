@@ -31,15 +31,8 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *rout
 	id := r.URL.Query().Get(clusterIDParam)
 
 	if h.shared {
-		// An empty body names no other service's cluster; it falls through to
-		// the driver's validation (400), as on real Managed Kafka.
-		if probe := probeBody(r); len(probe) > 0 && !isKafkaBody(probe) {
-			writeIDTaken(w, rt, foreignCreateID(r, probe), "a Managed Kafka")
-			return
-		}
-
-		if h.siblingOwns(rt, id) {
-			writeIDTaken(w, rt, id, "another service's (GKE or AlloyDB)")
+		if err := h.checkIDFree(r, rt, id); err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 	}
@@ -204,14 +197,17 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rt *route)
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// writeIDTaken writes the 409 for a cluster id another service already uses
-// on the shared clusters path. Real GCP keeps GKE, AlloyDB and Managed Kafka
-// apart by hostname; the emulator serves them on one path, so it refuses the
-// second cluster rather than making one of the two unreachable.
-func writeIDTaken(w http.ResponseWriter, rt *route, id, owner string) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
-		"cluster "+clusterName(rt.project, rt.location, id)+" already exists: the id is used by "+owner+
-			" cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path"))
+// checkIDFree checks a create on the shared clusters path against the other
+// service's clusters: a foreign body, claimed only for this, names a Kafka
+// cluster's id. An empty body names no other service's cluster and is left to the
+// driver's validation, as on real Managed Kafka.
+func (h *Handler) checkIDFree(r *http.Request, rt *route, id string) error {
+	if probe := probeBody(r); len(probe) > 0 && !isKafkaBody(probe) {
+		return mkdriver.CheckClusterIDFree(clusterName(rt.project, rt.location, foreignCreateID(r, probe)), "a Managed Kafka", true)
+	}
+
+	return mkdriver.CheckClusterIDFree(clusterName(rt.project, rt.location, id),
+		"another service's (GKE or AlloyDB)", h.siblingOwns(rt, id))
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
