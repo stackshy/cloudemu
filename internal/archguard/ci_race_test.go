@@ -113,7 +113,7 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	r = runRaceShards(t, few, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "schedule"}, dir: dir,
-		env: map[string]string{"CLOUDEMU_SERVE": "guards", "THREE_HOURLY": "true"}, tools: map[string]string{"go": fakeGoList}})
+		env: map[string]string{"CLOUDEMU_SERVE": "guards", "THREE_HOURLY": "true", "BASE_SHA": "", "BASE_REF": "", "SUBSET": "", "CLOUDS": ""}, tools: map[string]string{"go": fakeGoList}})
 	if len(checkLoadRace(r)) > 0 || r.code != 0 || len(loadRuns(r.calls)) != 1 || allNightlyRuns(r.calls) {
 		out = append(out, fmt.Sprintf("every 3 hours the Race step must run its fixed subset with the load rows, ran %v", r.calls))
 	}
@@ -121,7 +121,7 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 	// A pull request to master races the whole tree, like the night run.
 	for event, base := range map[string]string{"schedule": "", "workflow_dispatch": "", "pull_request": "master"} {
 		r := runRaceShards(t, many, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": event}, dir: dir,
-			env: map[string]string{"CLOUDEMU_SERVE": "guards", "BASE_REF": base, "BASE_SHA": ids[0]}, tools: map[string]string{"go": fakeGoList}})
+			env: map[string]string{"CLOUDEMU_SERVE": "guards", "BASE_REF": base, "BASE_SHA": ids[0], "THREE_HOURLY": "false"}, tools: map[string]string{"go": fakeGoList}})
 
 		raced := racedPackages(r.calls)
 		slices.Sort(raced)
