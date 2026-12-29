@@ -2,12 +2,12 @@ package redshift
 
 import (
 	"encoding/xml"
-	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"net/http"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 type taggedResourceXML struct {

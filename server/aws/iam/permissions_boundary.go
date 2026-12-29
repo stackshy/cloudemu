@@ -3,11 +3,11 @@ package iam
 import (
 	"context"
 	"encoding/xml"
-	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // permissionsBoundaryType is the only value AWS reports for a boundary's type.

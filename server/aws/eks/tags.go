@@ -1,11 +1,11 @@
 package eks
 
 import (
-	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // serveTags handles the EKS tagging API at /tags/{resourceArn}:

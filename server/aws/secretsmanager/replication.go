@@ -1,10 +1,10 @@
 package secretsmanager
 
 import (
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // replicateSecretToRegions adds replica Regions to a primary secret.
