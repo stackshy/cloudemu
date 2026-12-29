@@ -892,12 +892,13 @@ func TestRepositoryDefaults(t *testing.T) {
 	want := func(repo *driver.Repository, err error) {
 		t.Helper()
 		require.NoError(t, err)
-		assert.Equal(t, "DOCKER", repo.Tags[driver.GCPFormatTag])
-		assert.Equal(t, "STANDARD_REPOSITORY", repo.Tags[driver.GCPModeTag])
+		assert.Equal(t, "DOCKER", repo.Format)
+		assert.Equal(t, "STANDARD_REPOSITORY", repo.Mode)
 	}
 
 	repo, err := m.CreateRepository(ctx, driver.RepositoryConfig{Name: "r"})
 	want(repo, err)
+	assert.Empty(t, repo.Tags)
 
 	repo, err = m.UpdateRepository(ctx, "r", map[string]string{"a": "b"})
 	want(repo, err)
@@ -912,6 +913,6 @@ func TestRepositoryDefaults(t *testing.T) {
 		driver.GCPFormatTag: "MAVEN", driver.GCPModeTag: "REMOTE_REPOSITORY",
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, "MAVEN", repo.Tags[driver.GCPFormatTag])
-	assert.Equal(t, "REMOTE_REPOSITORY", repo.Tags[driver.GCPModeTag])
+	assert.Equal(t, "MAVEN", repo.Format)
+	assert.Equal(t, "REMOTE_REPOSITORY", repo.Mode)
 }

@@ -329,9 +329,8 @@ func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
 		result.info.Tags = make(map[string]string)
 	}
 
-	tags := result.info.Tags
-	tags[driver.RedisNetworkTag] = cmp.Or(tags[driver.RedisNetworkTag], defaultNetwork)
-	tags[driver.RedisConnectModeTag] = cmp.Or(tags[driver.RedisConnectModeTag], defaultConnectMode)
+	result.info.AuthorizedNetwork = cmp.Or(result.info.Tags[driver.RedisNetworkTag], defaultNetwork)
+	result.info.ConnectMode = cmp.Or(result.info.Tags[driver.RedisConnectModeTag], defaultConnectMode)
 
 	return &result.info
 }

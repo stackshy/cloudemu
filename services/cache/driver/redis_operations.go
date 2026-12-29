@@ -9,7 +9,7 @@ const RedisOperationService = "redis"
 const RedisLocationTag = "cloudemu:gcpLocation"
 
 // The reserved tags with the VPC network and the connect mode of a GCP
-// Memorystore instance. The provider reports both on every instance.
+// Memorystore instance. CacheInfo reports both in fields of their own.
 const (
 	RedisNetworkTag     = "cloudemu:gcpAuthorizedNetwork"
 	RedisConnectModeTag = "cloudemu:gcpConnectMode"

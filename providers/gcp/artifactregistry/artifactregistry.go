@@ -171,8 +171,8 @@ func describe(rd *repoData) *driver.Repository {
 		repo.Tags = make(map[string]string)
 	}
 
-	repo.Tags[driver.GCPFormatTag] = cmp.Or(repo.Tags[driver.GCPFormatTag], defaultFormat)
-	repo.Tags[driver.GCPModeTag] = cmp.Or(repo.Tags[driver.GCPModeTag], defaultMode)
+	repo.Format = cmp.Or(repo.Tags[driver.GCPFormatTag], defaultFormat)
+	repo.Mode = cmp.Or(repo.Tags[driver.GCPModeTag], defaultMode)
 
 	return repo
 }

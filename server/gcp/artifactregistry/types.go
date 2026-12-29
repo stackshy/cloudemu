@@ -202,8 +202,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(r.Tags[crdriver.GCPFormatTag]),
-		Mode:        r.Tags[modeTag],
+		Format:      repoFormat(r.Format),
+		Mode:        r.Mode,
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],

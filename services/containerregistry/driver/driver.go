@@ -16,6 +16,10 @@ type Repository struct {
 	UpdatedAt  string
 	Tags       map[string]string
 	ImageCount int
+	// Format and Mode are the format and mode of a GCP Artifact Registry
+	// repository, with their defaults; empty on other clouds.
+	Format string
+	Mode   string
 	// Arn is the provider-native resource identifier (AWS ECR ARN). Optional
 	// for providers that do not model ARNs.
 	Arn string
