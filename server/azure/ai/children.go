@@ -61,10 +61,26 @@ func projectJSON(p *csdriver.Project) map[string]any {
 }
 
 func raiPolicyJSON(p *csdriver.RaiPolicy) map[string]any {
-	return map[string]any{
-		"id": p.ID, "name": p.Name, "type": csProvider + "/accounts/raiPolicies",
-		"properties": map[string]any{"mode": p.Mode, "basePolicyName": p.BasePolicy},
+	properties := map[string]any{}
+	if p.Mode != "" {
+		properties["mode"] = p.Mode
 	}
+
+	if p.BasePolicy != "" {
+		properties["basePolicyName"] = p.BasePolicy
+	}
+
+	out := map[string]any{
+		"id":         p.ID,
+		"name":       p.Name,
+		"type":       csProvider + "/accounts/raiPolicies",
+		"properties": properties,
+	}
+	if p.Tags != nil {
+		out["tags"] = p.Tags
+	}
+
+	return out
 }
 
 func commitmentPlanJSON(p *csdriver.CommitmentPlan) map[string]any {
@@ -151,6 +167,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 		writeChild(w, projectJSON, p, err)
 	case collRaiPolicies:
 		var body struct {
+			Tags       map[string]string `json:"tags"`
 			Properties struct {
 				Mode           string `json:"mode"`
 				BasePolicyName string `json:"basePolicyName"`
@@ -163,7 +180,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 
 		p, err := h.svc.CreateRaiPolicy(r.Context(), csdriver.RaiPolicyConfig{
 			Account: account, ResourceGroup: rg, Name: name,
-			Mode: body.Properties.Mode, BasePolicy: body.Properties.BasePolicyName,
+			Mode: body.Properties.Mode, BasePolicy: body.Properties.BasePolicyName, Tags: body.Tags,
 		})
 		writeChild(w, raiPolicyJSON, p, err)
 	case collCommitmentPlans:
@@ -244,6 +261,12 @@ func (h *CognitiveServicesHandler) deleteChild(w http.ResponseWriter, r *http.Re
 
 	if err != nil {
 		azurearm.WriteCErr(w, err)
+
+		return
+	}
+
+	if rp.SubResource == collRaiPolicies {
+		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}

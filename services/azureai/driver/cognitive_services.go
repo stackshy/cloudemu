@@ -108,6 +108,7 @@ type RaiPolicyConfig struct {
 	Name          string
 	Mode          string // Default | Deferred | Blocking | Asynchronous_filter
 	BasePolicy    string
+	Tags          map[string]string
 }
 
 // RaiPolicy is a Microsoft.CognitiveServices/accounts/raiPolicies resource.
@@ -116,6 +117,7 @@ type RaiPolicy struct {
 	Name       string
 	Mode       string
 	BasePolicy string
+	Tags       map[string]string `json:",omitempty"`
 	CreatedAt  string
 }
 
