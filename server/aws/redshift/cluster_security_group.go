@@ -156,14 +156,15 @@ func (h *Handler) describeClusterSecurityGroups(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	groups, err := mgr.DescribeClusterSecurityGroups(r.Context(), r.Form.Get("ClusterSecurityGroupName"))
+	groups, err := mgr.DescribeClusterSecurityGroups(r.Context(), &rdbdriver.RedshiftSecurityGroupFilter{
+		Name:      r.Form.Get("ClusterSecurityGroupName"),
+		TagKeys:   awsquery.ListStrings(r.Form, "TagKeys.TagKey"),
+		TagValues: awsquery.ListStrings(r.Form, "TagValues.TagValue"),
+	})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-
-	keys := awsquery.ListStrings(r.Form, "TagKeys.TagKey")
-	values := awsquery.ListStrings(r.Form, "TagValues.TagValue")
 
 	matched := make([]securityGroupXML, 0, len(groups))
 
@@ -173,9 +174,7 @@ func (h *Handler) describeClusterSecurityGroups(w http.ResponseWriter, r *http.R
 			x.Tags = &tagsXML{}
 		}
 
-		if tagsMatch(x.Tags.Tag, keys, values) {
-			matched = append(matched, x)
-		}
+		matched = append(matched, x)
 	}
 
 	page, err := paginateRedshift(matched, func(g securityGroupXML) string { return g.Name },

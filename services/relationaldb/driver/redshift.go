@@ -393,13 +393,22 @@ type RedshiftEvents interface {
 	ListEventCategories(ctx context.Context, sourceType string) ([]RedshiftEventCategories, error)
 }
 
+// RedshiftSecurityGroupFilter selects cluster security groups. An empty field
+// filters nothing, and a nil filter selects every group.
+type RedshiftSecurityGroupFilter struct {
+	Name string
+	// TagKeys and TagValues each select the groups with a tag that has one of them.
+	TagKeys   []string
+	TagValues []string
+}
+
 // RedshiftSecurityGroups is an OPTIONAL capability, discovered by type
 // assertion: the cluster security groups of AWS Redshift.
 type RedshiftSecurityGroups interface {
 	CreateClusterSecurityGroup(
 		ctx context.Context, name, description string, tags map[string]string,
 	) (*RedshiftSecurityGroup, error)
-	DescribeClusterSecurityGroups(ctx context.Context, name string) ([]RedshiftSecurityGroup, error)
+	DescribeClusterSecurityGroups(ctx context.Context, f *RedshiftSecurityGroupFilter) ([]RedshiftSecurityGroup, error)
 	DeleteClusterSecurityGroup(ctx context.Context, name string) error
 	AuthorizeClusterSecurityGroupIngress(
 		ctx context.Context, name string, rule RedshiftIngressRule,

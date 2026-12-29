@@ -78,28 +78,51 @@ func (m *Mock) CreateClusterSecurityGroup(
 	return m.readSecurityGroupLocked(&sg), nil
 }
 
-// DescribeClusterSecurityGroups returns the named group, or all of them sorted
-// by name when name is empty.
-func (m *Mock) DescribeClusterSecurityGroups(_ context.Context, name string) ([]rdbdriver.RedshiftSecurityGroup, error) {
+// DescribeClusterSecurityGroups returns the groups f selects, sorted by name. A
+// name that does not exist is an error.
+func (m *Mock) DescribeClusterSecurityGroups(
+	_ context.Context, f *rdbdriver.RedshiftSecurityGroupFilter,
+) ([]rdbdriver.RedshiftSecurityGroup, error) {
+	if f == nil {
+		f = &rdbdriver.RedshiftSecurityGroupFilter{}
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	groups := m.securityGroups.SortedValues()
 
-	if name != "" {
-		sg, ok := m.securityGroups.Get(strings.ToLower(name))
+	if f.Name != "" {
+		sg, ok := m.securityGroups.Get(strings.ToLower(f.Name))
 		if !ok {
-			return nil, errSecurityGroupNotFound(name)
+			return nil, errSecurityGroupNotFound(f.Name)
 		}
 
 		groups = []rdbdriver.RedshiftSecurityGroup{sg}
 	}
 
+	out := make([]rdbdriver.RedshiftSecurityGroup, 0, len(groups))
+
 	for i := range groups {
-		groups[i] = *m.readSecurityGroupLocked(&groups[i])
+		if sg := m.readSecurityGroupLocked(&groups[i]); hasTagKeyAndValue(sg.Tags, f.TagKeys, f.TagValues) {
+			out = append(out, *sg)
+		}
 	}
 
-	return groups, nil
+	return out, nil
+}
+
+// hasTagKeyAndValue reports whether tags have one of keys and one of values, not
+// necessarily on the same tag. An empty list asks for nothing.
+func hasTagKeyAndValue(tags map[string]string, keys, values []string) bool {
+	hasKey, hasValue := len(keys) == 0, len(values) == 0
+
+	for k, v := range tags {
+		hasKey = hasKey || slices.Contains(keys, k)
+		hasValue = hasValue || slices.Contains(values, v)
+	}
+
+	return hasKey && hasValue
 }
 
 // DeleteClusterSecurityGroup deletes a group no cluster uses. The default group

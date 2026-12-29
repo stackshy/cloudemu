@@ -5061,7 +5061,7 @@ services/relationaldb/driver.RedshiftScheduledActions.ModifyScheduledAction(cont
 services/relationaldb/driver.RedshiftSecurityGroups.AuthorizeClusterSecurityGroupIngress(context.Context, string, RedshiftIngressRule) (*RedshiftSecurityGroup, error)
 services/relationaldb/driver.RedshiftSecurityGroups.CreateClusterSecurityGroup(context.Context, string, string, map[string]string) (*RedshiftSecurityGroup, error)
 services/relationaldb/driver.RedshiftSecurityGroups.DeleteClusterSecurityGroup(context.Context, string) error
-services/relationaldb/driver.RedshiftSecurityGroups.DescribeClusterSecurityGroups(context.Context, string) ([]RedshiftSecurityGroup, error)
+services/relationaldb/driver.RedshiftSecurityGroups.DescribeClusterSecurityGroups(context.Context, *RedshiftSecurityGroupFilter) ([]RedshiftSecurityGroup, error)
 services/relationaldb/driver.RedshiftSecurityGroups.RevokeClusterSecurityGroupIngress(context.Context, string, RedshiftIngressRule) (*RedshiftSecurityGroup, error)
 services/relationaldb/driver.RedshiftSnapshotModifier.ModifyClusterSnapshot(context.Context, string, *int, bool) (*ClusterSnapshot, error)
 services/relationaldb/driver.RedshiftTagger.CreateTags(context.Context, string, map[string]string) error

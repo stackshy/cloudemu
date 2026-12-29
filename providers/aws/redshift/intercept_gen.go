@@ -360,18 +360,18 @@ func (a *API) DescribeClusterParameters(ctx context.Context, name string) ([]rdb
 		})
 }
 
-func (a *API) DescribeClusterSecurityGroups(ctx context.Context, name string) ([]rdbdriver.RedshiftSecurityGroup, error) {
+func (a *API) DescribeClusterSecurityGroups(ctx context.Context, f *rdbdriver.RedshiftSecurityGroupFilter) ([]rdbdriver.RedshiftSecurityGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DescribeClusterSecurityGroups(ctx, name)
+		return a.Mock.DescribeClusterSecurityGroups(ctx, f)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeClusterSecurityGroups", CanFail: true},
-		func() map[string]any { return map[string]any{"name": name} },
+		func() map[string]any { return map[string]any{"f": f} },
 		func(ctx context.Context) ([]rdbdriver.RedshiftSecurityGroup, error) {
-			return a.Mock.DescribeClusterSecurityGroups(ctx, name)
+			return a.Mock.DescribeClusterSecurityGroups(ctx, f)
 		})
 }
 

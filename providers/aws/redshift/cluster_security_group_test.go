@@ -2,6 +2,7 @@ package redshift
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -54,7 +55,7 @@ func TestClusterSecurityGroupErrors(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	groups, err := m.DescribeClusterSecurityGroups(ctx, "")
+	groups, err := m.DescribeClusterSecurityGroups(ctx, nil)
 	requireNoError(t, err)
 	assertEqual(t, 1, len(groups))
 	assertEqual(t, "default", groups[0].Name)
@@ -62,7 +63,7 @@ func TestClusterSecurityGroupErrors(t *testing.T) {
 	requireFault(t, m.DeleteClusterSecurityGroup(ctx, "default"), "InvalidClusterSecurityGroupState")
 	requireFault(t, m.DeleteClusterSecurityGroup(ctx, "nope"), "ClusterSecurityGroupNotFound")
 
-	_, err = m.DescribeClusterSecurityGroups(ctx, "nope")
+	_, err = m.DescribeClusterSecurityGroups(ctx, &rdbdriver.RedshiftSecurityGroupFilter{Name: "nope"})
 	requireFault(t, err, "ClusterSecurityGroupNotFound")
 	_, err = m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "c1", ClusterSecurityGroups: []string{"nope"}})
 	requireFault(t, err, "ClusterSecurityGroupNotFound")
@@ -78,5 +79,44 @@ func TestClusterSecurityGroupErrors(t *testing.T) {
 	} {
 		_, err = m.AuthorizeClusterSecurityGroupIngress(ctx, "default", rule)
 		assertError(t, err, true)
+	}
+}
+
+func TestDescribeClusterSecurityGroupsByTag(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateClusterSecurityGroup(ctx, "one", "d", map[string]string{"env": "dev", "team": "data"})
+	requireNoError(t, err)
+	_, err = m.CreateClusterSecurityGroup(ctx, "two", "d", map[string]string{"env": "prod"})
+	requireNoError(t, err)
+
+	tests := []struct {
+		name   string
+		filter *rdbdriver.RedshiftSecurityGroupFilter
+		want   string
+	}{
+		{"no filter", nil, "default one two"},
+		{"key", &rdbdriver.RedshiftSecurityGroupFilter{TagKeys: []string{"env"}}, "one two"},
+		{"any of the keys", &rdbdriver.RedshiftSecurityGroupFilter{TagKeys: []string{"team", "x"}}, "one"},
+		{"value", &rdbdriver.RedshiftSecurityGroupFilter{TagValues: []string{"prod"}}, "two"},
+		{"key and value on different tags", &rdbdriver.RedshiftSecurityGroupFilter{
+			TagKeys: []string{"env"}, TagValues: []string{"data"},
+		}, "one"},
+		{"name without the tag", &rdbdriver.RedshiftSecurityGroupFilter{Name: "two", TagKeys: []string{"team"}}, ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			groups, err := m.DescribeClusterSecurityGroups(ctx, tt.filter)
+			requireNoError(t, err)
+
+			names := make([]string, 0, len(groups))
+			for i := range groups {
+				names = append(names, groups[i].Name)
+			}
+
+			assertEqual(t, tt.want, strings.Join(names, " "))
+		})
 	}
 }
