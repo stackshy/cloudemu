@@ -32,7 +32,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 
 	if err := validateSchema(tbl.Schema); err != nil {
 		return nil, err
-						}
+	}
 	
 	now := m.now()
 	stored := tbl.Clone()
@@ -123,18 +123,17 @@ func (m *Mock) applyTable(
 	var out *driver.Table
 
 	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
-tbl := *p
-if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
+		tbl := *p
+		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
 			return err
-	}	
+			}	
 
-	if patch.SchemaSet {
-				if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { 
+		if patch.SchemaSet {
+			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil { 
 						return err 
 				}									 
-	}
+			}
 						   
-	
 		applyTableFields(tbl, patch, replace)
 		tbl.Type = tableType(tbl)
 		tbl.Etag = newEtag()
@@ -318,5 +317,5 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 			return err
 		}
 	}
-return nil
+	return nil
 }
