@@ -1,6 +1,7 @@
 package secretsmanager
 
 import (
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -8,7 +9,7 @@ import (
 
 // replicateSecretToRegions adds replica Regions to a primary secret.
 func (h *Handler) replicateSecretToRegions(w http.ResponseWriter, r *http.Request) {
-	rep, ok := h.secrets.(secretReplicator)
+	rep, ok := h.secrets.(secretsdriver.SecretReplicator)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -33,7 +34,7 @@ func (h *Handler) replicateSecretToRegions(w http.ResponseWriter, r *http.Reques
 
 // removeRegionsFromReplication deletes replicas of a primary secret.
 func (h *Handler) removeRegionsFromReplication(w http.ResponseWriter, r *http.Request) {
-	rep, ok := h.secrets.(secretReplicator)
+	rep, ok := h.secrets.(secretsdriver.SecretReplicator)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -57,7 +58,7 @@ func (h *Handler) removeRegionsFromReplication(w http.ResponseWriter, r *http.Re
 
 // stopReplicationToReplica promotes a replica to a standalone primary.
 func (h *Handler) stopReplicationToReplica(w http.ResponseWriter, r *http.Request) {
-	rep, ok := h.secrets.(secretReplicator)
+	rep, ok := h.secrets.(secretsdriver.SecretReplicator)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
