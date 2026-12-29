@@ -239,6 +239,7 @@ Two other changes need a row too:
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.SetUnhealthyNodeReplacement([]string, bool) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.SetVisibleToAllUsers([]string, bool) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.TerminateJobFlows([]string) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/iam/driver.AzureTokens.IssueToken` | allow | #2128: the server asks with RequestToken, which refuses an unknown grant type |
 | `internal/archguard/testdata/gate_stages.txt` | `aws:lock` | stage | #2065: this cloud has no management locks |
 | `internal/archguard/testdata/gate_stages.txt` | `aws:parent` | stage | #2065: the server checks in this place that the parent resource exists |
 | `internal/archguard/testdata/gate_stages.txt` | `azure:authorize` | stage | #2065: permissions are not checked yet in this cloud |
@@ -452,6 +453,10 @@ The first column is `<package directory>:<test>`, for example `providers/aws/s3:
 | Test | Owner decision |
 |---|---|
 | `providers/azure/iam:TestCreateRoleAssignmentKeepsCreateOnlySemantics` | the deprecated library method CreateRoleAssignment is removed; the TestPutRoleAssignment tests cover its replacement |
+| `providers/azure/keyvault:TestGetKeyVaultSecretExpiredWindow` | #2038: Azure serves expired and not-yet-valid secrets; TestGetKeyVaultSecretOutsideValidityWindow has every case |
+| `server/azure/keyvault:TestSDKKeyVaultExpiredSecretForbidsGet` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
+| `server/azure/keyvault:TestSDKKeyVaultExpiredSecretGet403` | #2038: Azure serves an expired secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
+| `server/azure/keyvault:TestSDKKeyVaultNotYetValidSecretForbidsGet` | #2038: Azure serves a not-yet-valid secret; TestSDKKeyVaultGetSecretOutsideValidityWindow |
 | `server/oci/compute:TestCreatesAndMovesRequireAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |
 | `server/oci/notifications:TestCreateSubscriptionRefusesDefinedTags` | #2065: defined tags are kept now, not refused; TestDefinedTagsRoundTrip |
 | `server/oci/notifications:TestCreateSubscriptionRequiresAnExistingCompartment` | #2065: compartments are checked in one place now; TestCompartmentMustExist in server/oci has every case |
