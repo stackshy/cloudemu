@@ -1053,6 +1053,10 @@ func copyDstSystemProps(req *driver.CopyObjectRequest, src *copySrcSnapshot) dri
 // MD5 of the copied bytes rather than inherited from the source, matching
 // real S3 even when the source was uploaded via multipart (a "...-N" ETag).
 func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
+	if err := m.CheckCopy(req); err != nil {
+		return nil, err
+	}
+
 	if req.ReplaceTags {
 		if err := validateObjectTags(req.Tags); err != nil {
 			return nil, err
@@ -1410,6 +1414,10 @@ func uploadFor(bkt *bucketMeta, key, uploadID string) (*multipartUpload, error) 
 }
 
 func (m *Mock) UploadPart(_ context.Context, bucket, key, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
+	if err := m.CheckPartNumber(partNumber); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1522,6 +1530,10 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 // the stored part. It works on one read of the parts, so a concurrent
 // UploadPart cannot change them between the check and the assembly.
 func checkedParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+	if err := checkPartsListed(parts); err != nil {
+		return nil, err
+	}
+
 	for i := 1; i < len(parts); i++ {
 		if parts[i].PartNumber <= parts[i-1].PartNumber {
 			return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPartOrder", "The list of parts was not in ascending order. "+

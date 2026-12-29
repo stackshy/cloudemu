@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -36,11 +35,6 @@ const (
 	xmlns          = "http://s3.amazonaws.com/doc/2006-03-01/"
 	// maxPutObjectSize caps PutObject bodies at 5 GiB (S3 single-PUT limit).
 	maxPutObjectSize = 5 << 30
-	// maxUploadPartNumber is S3's upper bound on multipart part numbers.
-	maxUploadPartNumber = 10000
-	// minBucketNameLen / maxBucketNameLen bound a general-purpose bucket name.
-	minBucketNameLen = 3
-	maxBucketNameLen = 63
 	// storageClassStandard is S3's default storage class; it is never emitted in
 	// the x-amz-storage-class response header (real S3 omits it for STANDARD).
 	storageClassStandard = "STANDARD"
@@ -90,6 +84,12 @@ type Handler struct {
 	postPolicy driver.PostPolicyChecker
 	// account is set when the driver knows the buckets of the other regions.
 	account driver.AccountBuckets
+	// requests is set when the driver checks parts of a request up front.
+	requests driver.S3Requests
+	// header is set when the driver looks up one bucket.
+	header driver.BucketHeader
+	// partCopier is set when the driver copies an object into a multipart part.
+	partCopier driver.PartCopier
 }
 
 // New returns an S3 handler backed by b.
@@ -98,6 +98,9 @@ func New(b driver.Bucket) *Handler {
 	h.versionTags, _ = b.(driver.ObjectVersionTagger)
 	h.postPolicy, _ = b.(driver.PostPolicyChecker)
 	h.account, _ = b.(driver.AccountBuckets)
+	h.requests, _ = b.(driver.S3Requests)
+	h.header, _ = b.(driver.BucketHeader)
+	h.partCopier, _ = b.(driver.PartCopier)
 
 	if vb, ok := b.(driver.VersionedBucket); ok {
 		h.versioned = vb
@@ -239,24 +242,19 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 // headBucket answers HEAD /{bucket}: 200 if the bucket exists, 404 otherwise.
 // It backs the SDK's HeadBucket / bucket-exists waiters.
 func (h *Handler) headBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	buckets, err := h.bucket.ListBuckets(r.Context())
-	if err != nil {
+	info, err := h.bucketInfo(r.Context(), bucket)
+	if err != nil && !cerrors.IsNotFound(err) {
 		writeErr(w, err)
 		return
 	}
 
-	for _, b := range buckets {
-		if b.Name == bucket {
-			region := b.Region
-			if region == "" {
-				region = usEast1
-			}
-			// Real S3 returns the bucket's region on a 200 HeadBucket; the SDK reads
-			// it into HeadBucketOutput.BucketRegion.
-			w.Header().Set("X-Amz-Bucket-Region", region)
-			w.WriteHeader(http.StatusOK)
-			return
-		}
+	if err == nil {
+		// Real S3 returns the bucket's region on a 200 HeadBucket; the SDK reads
+		// it into HeadBucketOutput.BucketRegion.
+		w.Header().Set("X-Amz-Bucket-Region", info.Region)
+		w.WriteHeader(http.StatusOK)
+
+		return
 	}
 
 	// HEAD carries no body, so the SDK infers NoSuchBucket from the 404 status.
@@ -331,57 +329,15 @@ func (h *Handler) deleteBucketTagging(w http.ResponseWriter, r *http.Request, bu
 // usEast1 is the region where CreateBucket is idempotent for the owner.
 const usEast1 = "us-east-1"
 
-// validBucketName reports whether name satisfies S3's general-purpose bucket
-// naming rules: 3-63 chars; lowercase letters, digits, hyphens and dots only;
-// begins and ends with a letter or digit; no adjacent periods; not formatted as
-// an IP address. See
-// https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html
-func validBucketName(name string) bool {
-	if len(name) < minBucketNameLen || len(name) > maxBucketNameLen {
-		return false
-	}
-
-	if net.ParseIP(name) != nil {
-		return false
-	}
-
-	for i := 0; i < len(name); i++ {
-		if !validBucketNameChar(name, i) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// validBucketNameChar reports whether name[i] is legal at its position: an
-// interior-only hyphen/dot (no leading/trailing, no adjacent periods) or a
-// lowercase alphanumeric.
-func validBucketNameChar(name string, i int) bool {
-	c := name[i]
-
-	if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' {
-		return true
-	}
-
-	if c != '-' && c != '.' {
-		return false
-	}
-
-	if i == 0 || i == len(name)-1 {
-		return false
-	}
-
-	return c != '.' || name[i-1] != '.'
-}
-
 // maxCreateBucketBody caps the CreateBucketConfiguration document.
 const maxCreateBucketBody = 1 << 16
 
 func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket string) {
-	if !validBucketName(bucket) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidBucketName", "The specified bucket is not valid."))
-		return
+	if h.requests != nil {
+		if err := h.requests.CheckBucketName(bucket); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	cfg := parseCreateBucketConfiguration(r)
@@ -397,11 +353,15 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request, bucket st
 		// is idempotent and returns 200; every other region returns 409
 		// BucketAlreadyOwnedByYou. cloudemu models a single account, so an existing
 		// bucket is always same-owner and the region alone decides.
-		if cerrors.IsAlreadyExists(err) && h.bucketRegion(r.Context(), bucket) == usEast1 {
-			w.Header().Set("Location", "/"+bucket)
-			w.WriteHeader(http.StatusOK)
-			return
+		if cerrors.IsAlreadyExists(err) {
+			if info, lookupErr := h.bucketInfo(r.Context(), bucket); lookupErr == nil && info.Region == usEast1 {
+				w.Header().Set("Location", "/"+bucket)
+				w.WriteHeader(http.StatusOK)
+
+				return
+			}
 		}
+
 		writeErr(w, err)
 		return
 	}
@@ -488,41 +448,13 @@ func tagSetMap(set []tagXML) (map[string]string, error) {
 	return tags, nil
 }
 
-// bucketRegion returns the region of an existing bucket, or "" if it can't be
-// determined. An empty LocationConstraint is equivalent to us-east-1.
-func (h *Handler) bucketRegion(ctx context.Context, bucket string) string {
-	buckets, err := h.bucket.ListBuckets(ctx)
-	if err != nil {
-		return ""
+// bucketInfo looks up one bucket. Its Region is always set.
+func (h *Handler) bucketInfo(ctx context.Context, bucket string) (*driver.BucketInfo, error) {
+	if h.header == nil {
+		return nil, cerrors.New(cerrors.Unimplemented, "looking up a bucket is not supported")
 	}
 
-	for _, b := range buckets {
-		if b.Name == bucket {
-			if b.Region == "" {
-				return usEast1
-			}
-			return b.Region
-		}
-	}
-
-	return ""
-}
-
-// bucketExists reports whether a bucket with the given name exists. Used by
-// bucket-scoped sub-resources that must 404 NoSuchBucket for an absent bucket.
-func (h *Handler) bucketExists(ctx context.Context, bucket string) bool {
-	buckets, err := h.bucket.ListBuckets(ctx)
-	if err != nil {
-		return false
-	}
-
-	for _, b := range buckets {
-		if b.Name == bucket {
-			return true
-		}
-	}
-
-	return false
+	return h.header.HeadBucket(ctx, bucket)
 }
 
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket string) {
@@ -1322,16 +1254,13 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 		return
 	}
 
-	replace := strings.EqualFold(r.Header.Get("X-Amz-Metadata-Directive"), "REPLACE")
+	req := buildCopyRequest(r.Header, bucket, key, driver.CopySource{Bucket: srcBucket, Key: srcKey}, srcVersionID)
 
-	// Copying an object onto itself with the default COPY directive, the current
-	// version, and no metadata change is illegal; S3 answers 400 InvalidRequest.
-	if isIllegalSelfCopy(r.Header, replace, srcVersionID, srcBucket, srcKey, bucket, key) {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeInvalidRequest,
-			"This copy request is illegal because it is trying to copy an object to itself without "+
-				"changing the object's metadata, storage class, website redirect location or encryption attributes."))
-
-		return
+	if h.requests != nil {
+		if err := h.requests.CheckCopy(req); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	if h.copier == nil {
@@ -1339,8 +1268,7 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 		return
 	}
 
-	req, err := buildCopyRequest(r, bucket, key, driver.CopySource{Bucket: srcBucket, Key: srcKey}, srcVersionID, replace)
-	if err != nil {
+	if err := applyCopyTagging(req, r.Header); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -1354,73 +1282,65 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, bucket, key
 	writeCopyResult(w, res)
 }
 
-// isIllegalSelfCopy reports whether a copy is a no-op self-copy: same key, the
-// current source version, and nothing about the object changes. S3 allows a
-// copy onto itself that changes the metadata (REPLACE directive), storage
-// class, website redirect location or encryption, and rejects any other.
-func isIllegalSelfCopy(h http.Header, replace bool, srcVersionID, srcBucket, srcKey, dstBucket, dstKey string) bool {
-	if replace || srcVersionID != "" || srcBucket != dstBucket || srcKey != dstKey {
-		return false
-	}
-
-	for _, hdr := range selfCopyChangeHeaders {
+// changesAttributes reports whether the copy headers name a website redirect
+// location or encryption.
+func changesAttributes(h http.Header) bool {
+	for _, hdr := range []string{
+		"X-Amz-Website-Redirect-Location",
+		"X-Amz-Server-Side-Encryption",
+		"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id",
+		"X-Amz-Server-Side-Encryption-Customer-Algorithm",
+	} {
 		if h.Get(hdr) != "" {
-			return false
+			return true
 		}
 	}
 
-	return true
-}
-
-// selfCopyChangeHeaders are the copy headers that change an object's storage
-// class, website redirect location or encryption, any of which makes a copy of
-// an object onto itself legal.
-//
-//nolint:gochecknoglobals // static lookup table
-var selfCopyChangeHeaders = []string{
-	"X-Amz-Storage-Class",
-	"X-Amz-Website-Redirect-Location",
-	"X-Amz-Server-Side-Encryption",
-	"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id",
-	"X-Amz-Server-Side-Encryption-Customer-Algorithm",
+	return false
 }
 
 // buildCopyRequest assembles a CopyObjectRequest from the copy headers: the
 // metadata directive and (for REPLACE) the replacement metadata/content-type,
 // plus the copy-source preconditions.
-func buildCopyRequest(
-	r *http.Request, dstBucket, dstKey string, src driver.CopySource, srcVersionID string, replace bool,
-) (*driver.CopyObjectRequest, error) {
+func buildCopyRequest(hdr http.Header, dstBucket, dstKey string, src driver.CopySource, srcVersionID string) *driver.CopyObjectRequest {
 	req := &driver.CopyObjectRequest{
-		DstBucket: dstBucket, DstKey: dstKey, Src: src,
-		SrcVersionID: srcVersionID, ReplaceMetadata: replace,
+		DstBucket: dstBucket, DstKey: dstKey, Src: src, SrcVersionID: srcVersionID,
+		ReplaceMetadata:   strings.EqualFold(hdr.Get("X-Amz-Metadata-Directive"), "REPLACE"),
+		ChangesAttributes: changesAttributes(hdr),
 	}
 
-	if replace {
-		req.Metadata = extractMetadata(r.Header)
-		req.ContentType = r.Header.Get("Content-Type")
-		req.SystemProps = extractSystemProps(r.Header)
+	if req.ReplaceMetadata {
+		req.Metadata = extractMetadata(hdr)
+		req.ContentType = hdr.Get("Content-Type")
+		req.SystemProps = extractSystemProps(hdr)
 	}
 
 	// The destination storage class always comes from x-amz-storage-class (never
 	// inherited from the source), regardless of the metadata directive.
-	req.SystemProps.StorageClass = r.Header.Get("X-Amz-Storage-Class")
+	req.SystemProps.StorageClass = hdr.Get("X-Amz-Storage-Class")
 
-	// x-amz-tagging-directive: REPLACE takes the destination tag set from the
-	// x-amz-tagging header; the default COPY inherits the source object's tags.
-	if strings.EqualFold(r.Header.Get("X-Amz-Tagging-Directive"), "REPLACE") {
-		tags, err := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
-		if err != nil {
-			return nil, err
-		}
+	applyCopyConditions(req, hdr)
 
-		req.ReplaceTags = true
-		req.Tags = tags
+	return req
+}
+
+// applyCopyTagging reads the x-amz-tagging-directive: REPLACE takes the
+// destination tag set from the x-amz-tagging header; the default COPY inherits
+// the source object's tags.
+func applyCopyTagging(req *driver.CopyObjectRequest, hdr http.Header) error {
+	if !strings.EqualFold(hdr.Get("X-Amz-Tagging-Directive"), "REPLACE") {
+		return nil
 	}
 
-	applyCopyConditions(req, r.Header)
+	tags, err := parseTaggingHeader(hdr.Get("X-Amz-Tagging"))
+	if err != nil {
+		return err
+	}
 
-	return req, nil
+	req.ReplaceTags = true
+	req.Tags = tags
+
+	return nil
 }
 
 // writeCopyResult writes a CopyObject success: the version-id headers plus the
@@ -1501,58 +1421,6 @@ func applyCopyConditions(req *driver.CopyObjectRequest, hdr http.Header) {
 	}
 }
 
-// evalCopySourceConditions evaluates the x-amz-copy-source-if-* request headers
-// against a resolved source object, returning a FailedPrecondition error (mapped
-// to 412 by writeCopyErr) when a precondition is not satisfied. UploadPartCopy
-// honors the same four copy-source conditions as CopyObject, including the
-// documented combined-precedence override where a true if-match overrides a
-// false if-unmodified-since.
-func evalCopySourceConditions(hdr http.Header, etag, lastModified string) error {
-	etag = strings.Trim(etag, `"`)
-	ifMatch := hdr.Get("X-Amz-Copy-Source-If-Match")
-	ifNoneMatch := hdr.Get("X-Amz-Copy-Source-If-None-Match")
-
-	if ifMatch != "" && !copySourceETagMatches(ifMatch, etag) {
-		return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-match precondition failed")
-	}
-
-	if ifNoneMatch != "" && copySourceETagMatches(ifNoneMatch, etag) {
-		return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-none-match precondition failed")
-	}
-
-	skipUnmodified := ifMatch != "" && copySourceETagMatches(ifMatch, etag)
-
-	return evalCopySourceTimeConditions(hdr, lastModified, skipUnmodified)
-}
-
-// evalCopySourceTimeConditions evaluates the two time-based copy-source headers.
-func evalCopySourceTimeConditions(hdr http.Header, lastModified string, skipUnmodified bool) error {
-	mod, err := time.Parse(time.RFC3339, lastModified)
-	if err != nil {
-		return nil // an unparseable timestamp can't be evaluated; don't block the copy
-	}
-
-	if v := hdr.Get("X-Amz-Copy-Source-If-Unmodified-Since"); v != "" && !skipUnmodified {
-		if t, perr := http.ParseTime(v); perr == nil && mod.After(t) {
-			return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-unmodified-since precondition failed")
-		}
-	}
-
-	if v := hdr.Get("X-Amz-Copy-Source-If-Modified-Since"); v != "" {
-		if t, perr := http.ParseTime(v); perr == nil && !mod.After(t) {
-			return cerrors.New(cerrors.FailedPrecondition, "x-amz-copy-source-if-modified-since precondition failed")
-		}
-	}
-
-	return nil
-}
-
-// copySourceETagMatches reports whether a copy-source-if-[none-]match header
-// value matches the source ETag.
-func copySourceETagMatches(header, etag string) bool {
-	return etagHeaderMatches(header, etag)
-}
-
 // etagHeaderMatches reports whether an If-[None-]Match header value matches the
 // object ETag: "*" matches any object; otherwise a quote-insensitive,
 // case-insensitive comparison. The caller must pass an unquoted etag.
@@ -1566,9 +1434,8 @@ func etagHeaderMatches(header, etag string) bool {
 // from an existing object (optionally a byte range of it), returning a
 // <CopyPartResult> with the new part's ETag.
 func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	partNumber, ok := parsePartNumber(r.URL.Query())
+	partNumber, ok := h.partNumber(w, r)
 	if !ok {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Part number must be an integer between 1 and 10000, inclusive"))
 		return
 	}
 
@@ -1578,104 +1445,52 @@ func (h *Handler) uploadPartCopy(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
-	obj, err := h.copySourceObject(r.Context(), srcBucket, srcKey, srcVersionID)
+	if h.partCopier == nil {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "copying a part is not supported"))
+		return
+	}
+
+	var cond driver.CopyObjectRequest
+
+	applyCopyConditions(&cond, r.Header)
+
+	res, err := h.partCopier.UploadPartCopy(r.Context(), &driver.UploadPartCopyRequest{
+		Bucket: bucket, Key: key, UploadID: uploadID, PartNumber: partNumber,
+		Src: driver.CopySource{Bucket: srcBucket, Key: srcKey}, SrcVersionID: srcVersionID,
+		SrcRange: r.Header.Get("X-Amz-Copy-Source-Range"),
+		IfMatch:  cond.IfMatch, IfNoneMatch: cond.IfNoneMatch,
+		IfModifiedSince: cond.IfModifiedSince, IfUnmodifiedSince: cond.IfUnmodifiedSince,
+	})
 	if err != nil {
 		writeCopyErr(w, err)
 		return
 	}
 
-	if condErr := evalCopySourceConditions(r.Header, obj.Info.ETag, obj.Info.LastModified); condErr != nil {
-		writeCopyErr(w, condErr)
-		return
-	}
-
-	data, ok := sliceCopySourceRange(r.Header.Get("X-Amz-Copy-Source-Range"), obj.Data)
-	if !ok {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "The x-amz-copy-source-range value must be of the form bytes=first-last"))
-		return
-	}
-
-	part, err := h.bucket.UploadPart(r.Context(), bucket, key, uploadID, partNumber, data)
-	if err != nil {
-		writeMultipartErr(w, err)
-		return
-	}
-
-	if obj.Info.VersionID != "" {
-		w.Header().Set("X-Amz-Copy-Source-Version-Id", obj.Info.VersionID)
+	if res.SourceVersionID != "" {
+		w.Header().Set("X-Amz-Copy-Source-Version-Id", res.SourceVersionID)
 	}
 
 	wire.WriteXML(w, http.StatusOK, copyPartResult{
-		Xmlns: xmlns, ETag: fmt.Sprintf("%q", part.ETag), LastModified: obj.Info.LastModified,
+		Xmlns: xmlns, ETag: fmt.Sprintf("%q", res.ETag), LastModified: res.SourceLastModified,
 	})
 }
 
-// parsePartNumber reads and validates the partNumber query parameter (1 to 10000).
-func parsePartNumber(q url.Values) (int, bool) {
-	n, err := strconv.Atoi(q.Get("partNumber"))
-	if err != nil || n < 1 || n > maxUploadPartNumber {
-		return 0, false
+// partNumber reads the partNumber query parameter. One that is no number counts
+// as 0, which the driver refuses. It writes the error when it returns false.
+func (h *Handler) partNumber(w http.ResponseWriter, r *http.Request) (int, bool) {
+	n, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
+	if err != nil {
+		n = 0
+	}
+
+	if h.requests != nil {
+		if err = h.requests.CheckPartNumber(n); err != nil {
+			writeErr(w, err)
+			return 0, false
+		}
 	}
 
 	return n, true
-}
-
-// sliceCopySourceRange returns the bytes an UploadPartCopy should copy: the full
-// object when no range header is present, otherwise the requested inclusive
-// byte range. ok is false when the range header is malformed or out of bounds.
-func sliceCopySourceRange(header string, data []byte) ([]byte, bool) {
-	if header == "" {
-		return data, true
-	}
-
-	start, end, ok := copySourceRange(header, int64(len(data)))
-	if !ok {
-		return nil, false
-	}
-
-	return data[start : end+1], true
-}
-
-// copySourceObject fetches the source object for a part copy: a specific
-// version when requested (a delete-marker version is an InvalidArgument), else
-// the current object.
-func (h *Handler) copySourceObject(ctx context.Context, srcBucket, srcKey, srcVersionID string) (*driver.Object, error) {
-	if srcVersionID != "" && h.versioned != nil {
-		obj, err := h.versioned.GetObjectVersion(ctx, srcBucket, srcKey, srcVersionID)
-		if errors.Is(err, driver.ErrDeleteMarker) {
-			return nil, cerrors.New(cerrors.InvalidArgument, "cannot specify a delete marker as a copy source version")
-		}
-
-		return obj, err
-	}
-
-	return h.bucket.GetObject(ctx, srcBucket, srcKey)
-}
-
-// copySourceRange parses an x-amz-copy-source-range header ("bytes=first-last",
-// zero-based inclusive). Both offsets are required and must fall within the
-// source; a malformed or out-of-bounds range returns ok=false.
-func copySourceRange(header string, total int64) (start, end int64, ok bool) {
-	const prefix = "bytes="
-	if !strings.HasPrefix(header, prefix) {
-		return 0, 0, false
-	}
-
-	spec := strings.TrimPrefix(header, prefix)
-
-	dash := strings.IndexByte(spec, '-')
-	if dash <= 0 || dash == len(spec)-1 {
-		return 0, 0, false
-	}
-
-	start, err1 := strconv.ParseInt(spec[:dash], 10, 64)
-	end, err2 := strconv.ParseInt(spec[dash+1:], 10, 64)
-
-	if err1 != nil || err2 != nil || start < 0 || end < start || end >= total {
-		return 0, 0, false
-	}
-
-	return start, end, true
 }
 
 func (h *Handler) createMultipartUpload(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1714,9 +1529,8 @@ func (h *Handler) beginMultipartUpload(r *http.Request, bucket, key, contentType
 }
 
 func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request, bucket, key, uploadID string) {
-	partNumber, err := strconv.Atoi(r.URL.Query().Get("partNumber"))
-	if err != nil || partNumber < 1 || partNumber > maxUploadPartNumber {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Part number must be an integer between 1 and 10000, inclusive"))
+	partNumber, ok := h.partNumber(w, r)
+	if !ok {
 		return
 	}
 
@@ -1749,18 +1563,19 @@ func (h *Handler) completeMultipartUpload(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if len(req.Parts) == 0 {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML",
-			"the CompleteMultipartUpload request must contain at least one part"))
-		return
-	}
-
 	parts := make([]driver.UploadPart, 0, len(req.Parts))
 	for _, p := range req.Parts {
 		parts = append(parts, driver.UploadPart{
 			PartNumber: p.PartNumber,
 			ETag:       strings.Trim(p.ETag, `"`),
 		})
+	}
+
+	if h.requests != nil {
+		if err := h.requests.CheckParts(parts); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	if err := h.bucket.CompleteMultipartUpload(r.Context(), bucket, key, uploadID, parts); err != nil {
