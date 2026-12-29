@@ -1659,6 +1659,7 @@ func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]str
 			updated.Tags = copyTags(cur.Tags)
 		} else {
 			merged := make(map[string]string, len(tags)+len(cur.Tags))
+
 			for k, v := range tags {
 				if strings.HasPrefix(k, reservedImageTagPrefix) {
 					continue

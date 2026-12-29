@@ -165,11 +165,12 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	azurearm.WriteJSON(w, http.StatusOK, body)
 }
 
-// updateTags applies an ARM PATCH (Images - Update / ImageUpdate): resource-level
-// tag PATCH replaces the user tag set wholesale, every other field is preserved,
-// and the full image resource is returned in GET shape. A PATCH on a missing
-// image is a 404. The cloudemu-internal identity tags are always preserved
-// because they are re-asserted from the stored image after the replace.
+// updateTags applies an ARM PATCH (Images - Update / ImageUpdate) and returns
+// the full image resource in GET shape. A PATCH on a missing image is a 404.
+// Tag merging happens atomically in the provider: an omitted tags field (nil)
+// leaves existing user tags untouched, a non-nil map (including {}) replaces
+// user tags wholesale, and cloudemu:-prefixed bookkeeping tags are always
+// preserved.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
