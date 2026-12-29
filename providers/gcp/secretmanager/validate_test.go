@@ -241,3 +241,16 @@ func TestGetSecretLocation(t *testing.T) {
 		t.Errorf("missing location = %v, want NotFound", err)
 	}
 }
+
+func TestCreateSecretRequiresReplication(t *testing.T) {
+	m := newTestMock()
+
+	_, err := m.CreateSecret(t.Context(), driver.SecretConfig{Name: "s", RequireReplication: true}, nil)
+	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != "replication is required" {
+		t.Fatalf("create without replication = %v", err)
+	}
+
+	if _, err := m.GetSecret(t.Context(), "s"); !cerrors.IsNotFound(err) {
+		t.Fatalf("a refused create stored the secret: %v", err)
+	}
+}

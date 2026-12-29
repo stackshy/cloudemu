@@ -120,6 +120,19 @@ func (a *API) Publish(ctx context.Context, input driver.PublishInput) (*driver.P
 		func(ctx context.Context) (*driver.PublishOutput, error) { return a.Mock.Publish(ctx, input) })
 }
 
+func (a *API) SendMessage(ctx context.Context, input driver.GCPMessage) (*driver.PublishOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SendMessage(ctx, input)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "notification", Native: a.native, Operation: "Publish", CanFail: true},
+		func() map[string]any { return map[string]any{"input": input} },
+		func(ctx context.Context) (*driver.PublishOutput, error) { return a.Mock.SendMessage(ctx, input) })
+}
+
 func (a *API) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

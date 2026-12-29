@@ -177,21 +177,6 @@ func (a *API) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.Ro
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.CreateRole(ctx, cfg) })
 }
 
-func (a *API) CreateRoleAssignment(ctx context.Context, cfg driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CreateRoleAssignment(ctx, cfg)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "CreateRoleAssignment", CanFail: true},
-		func() map[string]any { return map[string]any{"cfg": cfg} },
-		func(ctx context.Context) (*driver.RoleAssignmentInfo, error) {
-			return a.Mock.CreateRoleAssignment(ctx, cfg)
-		})
-}
-
 func (a *API) CreateUser(ctx context.Context, cfg driver.UserConfig) (*driver.UserInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -654,18 +639,18 @@ func (a *API) ListUsers(ctx context.Context) ([]driver.UserInfo, error) {
 		func(ctx context.Context) ([]driver.UserInfo, error) { return a.Mock.ListUsers(ctx) })
 }
 
-func (a *API) PutRoleAssignment(ctx context.Context, cfg *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
+func (a *API) PutRoleAssignment(ctx context.Context, in *driver.RoleAssignmentConfig) (*driver.RoleAssignmentInfo, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.PutRoleAssignment(ctx, cfg)
+		return a.Mock.PutRoleAssignment(ctx, in)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "PutRoleAssignment", CanFail: true},
-		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (*driver.RoleAssignmentInfo, bool, error) {
-			return a.Mock.PutRoleAssignment(ctx, cfg)
+			return a.Mock.PutRoleAssignment(ctx, in)
 		})
 }
 

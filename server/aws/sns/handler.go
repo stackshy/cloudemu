@@ -16,17 +16,17 @@
 //	ListTopics                    Notification.ListTopics
 //	Subscribe                     Notification.Subscribe
 //	Unsubscribe                   Notification.Unsubscribe
-//	ConfirmSubscription           snsExtras.ConfirmSubscription
-//	GetSubscriptionAttributes     snsExtras.GetSubscription
-//	SetSubscriptionAttributes     snsExtras.SetSubscriptionAttribute
+//	ConfirmSubscription           SNSTopics.ConfirmSubscription
+//	GetSubscriptionAttributes     SNSTopics.GetSubscription
+//	SetSubscriptionAttributes     SNSTopics.SetSubscriptionAttribute
 //	ListSubscriptions             Notification.ListSubscriptions across all topics
 //	ListSubscriptionsByTopic      Notification.ListSubscriptions for one topic
 //	Publish                       Notification.Publish
 //	PublishBatch                  Notification.Publish per entry
-//	AddPermission                 snsExtras.AddTopicPermission
-//	RemovePermission              snsExtras.RemoveTopicPermission
-//	PutDataProtectionPolicy       snsExtras.PutDataProtectionPolicy
-//	GetDataProtectionPolicy       snsExtras.GetDataProtectionPolicy
+//	AddPermission                 SNSTopics.AddTopicPermission
+//	RemovePermission              SNSTopics.RemoveTopicPermission
+//	PutDataProtectionPolicy       SNSTopics.PutDataProtectionPolicy
+//	GetDataProtectionPolicy       SNSTopics.GetDataProtectionPolicy
 //
 // Two GET requests are also served, both addressed by the links http(s)
 // subscribers receive: the SubscribeURL (GET /?Action=ConfirmSubscription&...)
@@ -34,7 +34,6 @@
 package sns
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -87,32 +86,6 @@ var snsActions = map[string]topicRef{
 // actionListTagsForResource is the generic tag-read verb SNS shares with other
 // query-protocol services; it's scope-gated in the route.
 const actionListTagsForResource = "ListTagsForResource"
-
-// topicTagger is the AWS-specific topic-tagging surface. It's not part of the
-// portable Notification driver (Azure Notification Hubs and GCP FCM also
-// implement it), so the handler type-asserts for it.
-//
-// ListTagsForResource collides with RDS in the shared query protocol, so both
-// handlers claim it only for their own SigV4 credential scope; see the route.
-type topicTagger interface {
-	TagTopic(ctx context.Context, topicName string, tags map[string]string) error
-	UntagTopic(ctx context.Context, topicName string, keys []string) error
-}
-
-// snsExtras is the AWS-only surface (subscription attributes, confirmation, and
-// topic access-policy permissions) that isn't part of the portable Notification
-// driver, since Azure Notification Hubs and GCP FCM don't model it. The AWS SNS mock
-// implements it; handlers type-assert for it and return NotSupported otherwise.
-type snsExtras interface {
-	GetSubscription(ctx context.Context, subscriptionARN string) (*notifdriver.SubscriptionInfo, error)
-	SetSubscriptionAttribute(ctx context.Context, subscriptionARN, name, value string) error
-	ConfirmSubscription(ctx context.Context, topicName, token string) (*notifdriver.SubscriptionInfo, error)
-	AddTopicPermission(ctx context.Context, topicName, label string, accountIDs, actions []string) error
-	RemoveTopicPermission(ctx context.Context, topicName, label string) error
-	PutDataProtectionPolicy(ctx context.Context, topicName, policy string) error
-	GetDataProtectionPolicy(ctx context.Context, topicName string) (string, error)
-	SigningCertificatePEM() ([]byte, error)
-}
 
 // Handler serves SNS query-protocol requests against a notification driver.
 type Handler struct {

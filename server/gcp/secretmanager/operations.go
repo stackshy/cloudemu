@@ -135,8 +135,6 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	// replica); global secrets must carry one.
 	if isRegional(rt.project) {
 		req.Replication = nil
-	} else if !validReplication(w, req.Replication) {
-		return
 	}
 
 	id := r.URL.Query().Get("secretId")
@@ -158,8 +156,9 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 		Topics:         topicsFromJSON(req.Topics),
 		VersionAliases: req.VersionAliases,
 
-		VersionDestroyTTL: req.VersionDestroyTTL,
-		KMSKeyID:          kmsKey,
+		VersionDestroyTTL:  req.VersionDestroyTTL,
+		KMSKeyID:           kmsKey,
+		RequireReplication: !isRegional(rt.project),
 	}, nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -167,17 +166,6 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
-}
-
-// validReplication refuses a create without a replication. The portable driver
-// allows it, so the provider can't.
-func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
-	if rep == nil {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "replication is required"))
-		return false
-	}
-
-	return true
 }
 
 // rotationFromJSON decodes a wire rotation policy into the driver model.

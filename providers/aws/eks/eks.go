@@ -71,7 +71,10 @@ const (
 	metricClusterAPIErrors = 0.0
 )
 
-var _ eksdriver.EKS = (*Mock)(nil)
+var (
+	_ eksdriver.EKS            = (*Mock)(nil)
+	_ eksdriver.ResourceTagger = (*Mock)(nil)
+)
 
 // Mock is the in-memory AWS EKS implementation.
 type Mock struct {

@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -10,17 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// policySimulator is the AWS-specific policy-simulation surface. It's not part
-// of the portable IAM driver, so the handler type-asserts for it.
-type policySimulator interface {
-	SimulatePrincipalPolicy(
-		ctx context.Context, policySourceARN string, actions, resourceARNs, extraPolicies []string, condCtx map[string]string,
-	) ([]iamdriver.SimulationResult, error)
-	SimulateCustomPolicy(
-		ctx context.Context, policyDocs, actions, resourceARNs []string, condCtx map[string]string,
-	) ([]iamdriver.SimulationResult, error)
-}
 
 type evaluationResultXML struct {
 	EvalActionName   string `xml:"EvalActionName"`
@@ -66,7 +54,7 @@ func toEvaluationResults(results []iamdriver.SimulationResult) evaluationResults
 }
 
 func (h *Handler) simulatePrincipalPolicy(w http.ResponseWriter, r *http.Request) {
-	sim, ok := h.iam.(policySimulator)
+	sim, ok := h.iam.(iamdriver.PolicySimulator)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "policy simulation not supported"))
 		return
@@ -120,7 +108,7 @@ func parseContextEntries(r *http.Request) map[string]string {
 }
 
 func (h *Handler) simulateCustomPolicy(w http.ResponseWriter, r *http.Request) {
-	sim, ok := h.iam.(policySimulator)
+	sim, ok := h.iam.(iamdriver.PolicySimulator)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "policy simulation not supported"))
 		return

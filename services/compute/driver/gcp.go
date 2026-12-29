@@ -8,9 +8,7 @@ import (
 	"hash/fnv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // The interfaces below are what Compute Engine adds to the portable driver. A
@@ -43,7 +41,8 @@ type GCPInstances interface {
 type GCPDisks interface {
 	// ResizeVolumeGCP grows a disk.
 	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
-	// AttachDiskGCP attaches a disk to an instance as device.
+	// AttachDiskGCP attaches a disk to an instance as device. An empty device gets
+	// the default name, see GCPDeviceName.
 	AttachDiskGCP(ctx context.Context, instanceID, volumeID, device string, autoDelete bool) error
 	// SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 	// in the disk and in the disk list of the instance. For a disk that is only in
@@ -262,20 +261,15 @@ type GCPInstanceUpdate struct {
 	NetworkID    string
 	SubnetworkID string
 	PrivateIP    string
-	// Precondition, when set, is checked against the stored instance under the
-	// write lock; false refuses the change as a stale read.
-	Precondition func(*Instance) bool
+	// Interface, when set, must be the interface of the instance as it is now.
+	Interface *GCPInterfaceRef
 }
 
 // GCPServiceAccount is the service account of an instance and its OAuth scopes.
 type GCPServiceAccount struct {
-	Email  string
-	Scopes []string
+	Email  string   `json:"email"`
+	Scopes []string `json:"scopes,omitempty"`
 }
-
-// ErrGCPStaleInstance reports that an instance changed since the caller read it.
-var ErrGCPStaleInstance = cerrors.NewReason(cerrors.FailedPrecondition, netdriver.GCPReasonConditionNotMet,
-	"Supplied fingerprint does not match current fingerprint.")
 
 // GCPNameTag is the tag holding the instance name the Compute Engine API gave it.
 const GCPNameTag = "cloudemu:gcpName"

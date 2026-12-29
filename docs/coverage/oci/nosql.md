@@ -34,6 +34,25 @@ This page lists what CloudEmu can do for NoSQL on OCI. In Go, it is the interfac
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### OCINoSQL
+
+OCINoSQL is OCI NoSQL where the portable driver cannot express it. A table name is
+
+- `ChangeOCITableCompartment`
+- `CreateOCIIndex`
+- `CreateOCITable`
+- `DeleteOCIIndex`
+- `DeleteOCIRow`
+- `DeleteOCITable`
+- `FindOCITables`: FindOCITables returns the tables filter selects, in its order. A state, key
+- `GetOCIIndex`
+- `GetOCIRow`
+- `GetOCITable`
+- `ListOCIIndexes`
+- `PutOCIRow`
+- `QueryOCI`
+- `UpdateOCITable`
+
 ### OCITableFinder
 
 OCITableFinder lists tables by a filter.

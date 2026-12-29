@@ -591,6 +591,19 @@ func (a *API) GetObjectVersionTagging(ctx context.Context, bucket string, key st
 		})
 }
 
+func (a *API) HeadBucket(ctx context.Context, bucket string) (*driver.BucketInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.HeadBucket(ctx, bucket)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ListBuckets", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket} },
+		func(ctx context.Context) (*driver.BucketInfo, error) { return a.Mock.HeadBucket(ctx, bucket) })
+}
+
 func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*driver.ObjectInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1046,6 +1059,21 @@ func (a *API) UploadPart(ctx context.Context, bucket string, key string, uploadI
 		},
 		func(ctx context.Context) (*driver.UploadPart, error) {
 			return a.Mock.UploadPart(ctx, bucket, key, uploadID, partNumber, data)
+		})
+}
+
+func (a *API) UploadPartCopy(ctx context.Context, req *driver.UploadPartCopyRequest) (*driver.UploadPartCopyResult, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UploadPartCopy(ctx, req)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "UploadPartCopy", CanFail: true},
+		func() map[string]any { return map[string]any{"req": req} },
+		func(ctx context.Context) (*driver.UploadPartCopyResult, error) {
+			return a.Mock.UploadPartCopy(ctx, req)
 		})
 }
 

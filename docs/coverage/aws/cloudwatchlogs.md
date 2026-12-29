@@ -68,6 +68,14 @@ LiveTailSession is a running Live Tail session. Updates delivers one update
 - `TimedOut`
 - `Updates`
 
+### LogGroupTagger
+
+LogGroupTagger is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `ListLogGroupTags`
+- `TagLogGroup`
+- `UntagLogGroup`
+
 ## Not in scope
 
 - AWS: `CreateExportTask` checks the destination bucket's policy the way CloudWatch Logs does before it accepts a task. The policy must allow the `logs.amazonaws.com` or `logs.<region>.amazonaws.com` service principal (or `*`) to call `s3:GetBucketAcl` on the bucket and `s3:PutObject` under the prefix, and a matching `Deny` wins. Policy conditions (`aws:SourceAccount`, `aws:SourceArn`, `s3:x-amz-acl`), `NotPrincipal`/`NotAction`/`NotResource`, the Region named in the principal, SSE-KMS key policies and cross-account buckets are not evaluated.

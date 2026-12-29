@@ -20,7 +20,6 @@
 package aro
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -36,25 +35,13 @@ const providerName = "Microsoft.RedHatOpenShift"
 // openShiftClusters/{name}/{action}.
 const maxActionDepth = 2
 
-// Backend is the ARO surface the handler needs. *aro.Mock satisfies it.
-type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input driver.ClusterInput) (*driver.OpenShiftCluster, error)
-	GetCluster(ctx context.Context, subscription, rg, name string) (*driver.OpenShiftCluster, error)
-	ListClustersByResourceGroup(ctx context.Context, subscription, rg string) []driver.OpenShiftCluster
-	ListClusters(ctx context.Context, subscription string) []driver.OpenShiftCluster
-	UpdateCluster(ctx context.Context, subscription, rg, name string, upd driver.ClusterUpdate) (*driver.OpenShiftCluster, error)
-	DeleteCluster(ctx context.Context, subscription, rg, name string) error
-	Kubeconfig(subscription, rg, name string) []byte
-	Credentials(ctx context.Context, subscription, rg, name string) (*driver.Credentials, error)
-}
-
 // Handler serves Microsoft.RedHatOpenShift ARM requests against an ARO Backend.
 type Handler struct {
-	be Backend
+	be driver.ARO
 }
 
 // New returns an ARO handler backed by be.
-func New(be Backend) *Handler {
+func New(be driver.ARO) *Handler {
 	return &Handler{be: be}
 }
 

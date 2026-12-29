@@ -13,17 +13,6 @@ import (
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// eventSubscriber is the Redshift event subscription surface. It is not part
-// of the shared relationaldb driver, so the handler type-asserts for it.
-type eventSubscriber interface {
-	CreateEventSubscription(ctx context.Context, cfg rdbdriver.RedshiftEventSubscriptionConfig) (*rdbdriver.RedshiftEventSubscription, error)
-	DescribeEventSubscriptions(ctx context.Context, name string) ([]rdbdriver.RedshiftEventSubscription, error)
-	ModifyEventSubscription(
-		ctx context.Context, name string, in rdbdriver.ModifyRedshiftEventSubscriptionInput,
-	) (*rdbdriver.RedshiftEventSubscription, error)
-	DeleteEventSubscription(ctx context.Context, name string) error
-}
-
 type eventSubscriptionXML struct {
 	CustomerAwsID            string   `xml:"CustomerAwsId"`
 	CustSubscriptionID       string   `xml:"CustSubscriptionId"`
@@ -93,8 +82,8 @@ type describeEventCategoriesResponse struct {
 	Metadata responseMetadata        `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) eventSubscriber() (eventSubscriber, bool) {
-	s, ok := h.db.(eventSubscriber)
+func (h *Handler) eventSubscriber() (rdbdriver.RedshiftEventSubscriptions, bool) {
+	s, ok := h.db.(rdbdriver.RedshiftEventSubscriptions)
 
 	return s, ok
 }

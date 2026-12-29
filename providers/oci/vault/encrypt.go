@@ -43,10 +43,28 @@ const (
 // documents as fewer than 4096 characters.
 const maxAssociatedData = 4096
 
+// checkKeyNamed requires a crypto request to name a key its endpoint serves. A key
+// that does not exist is left to the operation.
+func (m *Mock) checkKeyNamed(keyID string, at driver.OCICryptoEndpoint) error {
+	if err := ocierr.Required("keyId", keyID); err != nil || at.EndpointLabel == "" {
+		return err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	k, ok := m.keys.Get(keyID)
+	if !ok || EndpointLabel(k.VaultID) == at.EndpointLabel {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID)
+}
+
 // Encrypt seals a plaintext: AES-GCM under an AES key, RSA-OAEP under an RSA
 // one. The associated data is bound to the ciphertext.
 func (m *Mock) Encrypt(_ context.Context, in *driver.OCIEncryptInput) (*driver.OCIEncryptedData, error) {
-	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+	if err := m.checkKeyNamed(in.KeyID, in.OCICryptoEndpoint); err != nil {
 		return nil, err
 	}
 
@@ -82,7 +100,7 @@ func (m *Mock) Encrypt(_ context.Context, in *driver.OCIEncryptInput) (*driver.O
 // Decrypt opens a ciphertext Encrypt or GenerateDataKey produced, under the key
 // version it was sealed with.
 func (m *Mock) Decrypt(_ context.Context, in *driver.OCIDecryptInput) (*driver.OCIDecryptedData, error) {
-	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+	if err := m.checkKeyNamed(in.KeyID, in.OCICryptoEndpoint); err != nil {
 		return nil, err
 	}
 
@@ -140,7 +158,7 @@ func (m *Mock) sealingKey(in *driver.OCIDecryptInput) (ck *cryptoKey, algorithm 
 // GenerateDataKey generates an AES data encryption key and seals it under an
 // AES master encryption key. Decrypt recovers it from the ciphertext.
 func (m *Mock) GenerateDataKey(_ context.Context, in *driver.OCIDataKeyInput) (*driver.OCIDataKey, error) {
-	if err := ocierr.Required("keyId", in.KeyID); err != nil {
+	if err := m.checkKeyNamed(in.KeyID, in.OCICryptoEndpoint); err != nil {
 		return nil, err
 	}
 

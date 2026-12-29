@@ -1,7 +1,6 @@
 package gcs
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -9,19 +8,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
-
-// hmacKeyStore is the optional capability that persists project-scoped
-// service-account HMAC keys (the S3-interoperability credentials GCS mints at
-// /storage/v1/projects/{project}/hmacKeys). It exchanges metadata as JSON so the
-// wire layer stays decoupled from the driver's record type; the create secret is
-// returned separately, surfaced to the client exactly once.
-type hmacKeyStore interface {
-	CreateHMACKeyGCS(ctx context.Context, projectID, serviceAccountEmail string) (metadata []byte, secret string, err error)
-	ListHMACKeysGCS(ctx context.Context, projectID, serviceAccountEmail string, showDeleted bool) ([]byte, error)
-	GetHMACKeyGCS(ctx context.Context, projectID, accessID string) ([]byte, error)
-	UpdateHMACKeyStateGCS(ctx context.Context, projectID, accessID, state string) ([]byte, error)
-	DeleteHMACKeyGCS(ctx context.Context, projectID, accessID string) error
-}
 
 // subresHMACKeys is the /projects/{project}/hmacKeys sub-collection segment.
 const subresHMACKeys = "hmacKeys"

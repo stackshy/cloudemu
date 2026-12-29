@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // RedshiftParameterGroup is a cluster parameter group.
 type RedshiftParameterGroup struct {
@@ -73,4 +76,73 @@ type ModifyRedshiftEventSubscriptionInput struct {
 	EventCategories *[]string
 	Severity        *string
 	Enabled         *bool
+}
+
+// RedshiftCredentials is an OPTIONAL capability, discovered by type assertion:
+// it issues temporary database credentials for an AWS Redshift cluster.
+type RedshiftCredentials interface {
+	GetClusterCredentials(ctx context.Context, in ClusterCredentialsInput) (*ClusterCredentials, error)
+}
+
+// RedshiftEventSubscriptions is an OPTIONAL capability, discovered by type
+// assertion: the event subscriptions of AWS Redshift.
+type RedshiftEventSubscriptions interface {
+	CreateEventSubscription(ctx context.Context, cfg RedshiftEventSubscriptionConfig) (*RedshiftEventSubscription, error)
+	DescribeEventSubscriptions(ctx context.Context, name string) ([]RedshiftEventSubscription, error)
+	ModifyEventSubscription(
+		ctx context.Context, name string, in ModifyRedshiftEventSubscriptionInput,
+	) (*RedshiftEventSubscription, error)
+	DeleteEventSubscription(ctx context.Context, name string) error
+}
+
+// RedshiftGroups is an OPTIONAL capability, discovered by type assertion: the
+// parameter groups and subnet groups of AWS Redshift.
+type RedshiftGroups interface {
+	CreateClusterParameterGroup(
+		ctx context.Context, name, family, description string, tags map[string]string,
+	) (*RedshiftParameterGroup, error)
+	DescribeClusterParameterGroups(ctx context.Context, names []string) ([]RedshiftParameterGroup, error)
+	DeleteClusterParameterGroup(ctx context.Context, name string) error
+	ModifyClusterParameterGroup(
+		ctx context.Context, name string, params []Parameter,
+	) (*RedshiftParameterGroup, error)
+	DescribeClusterParameters(ctx context.Context, name string) ([]Parameter, error)
+	ResetClusterParameterGroup(
+		ctx context.Context, name string, paramNames []string, resetAll bool,
+	) (*RedshiftParameterGroup, error)
+	CreateClusterSubnetGroup(
+		ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
+	) (*RedshiftSubnetGroup, error)
+	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]RedshiftSubnetGroup, error)
+	DeleteClusterSubnetGroup(ctx context.Context, name string) error
+}
+
+// RedshiftPauser is an OPTIONAL capability, discovered by type assertion: it
+// pauses and resumes an AWS Redshift cluster.
+type RedshiftPauser interface {
+	PauseCluster(ctx context.Context, id string) (*Cluster, error)
+	ResumeCluster(ctx context.Context, id string) (*Cluster, error)
+}
+
+// RedshiftIAMRoles is an OPTIONAL capability, discovered by type assertion: it
+// changes the IAM roles of an AWS Redshift cluster. A nil default role stays as
+// it is.
+type RedshiftIAMRoles interface {
+	ModifyClusterIamRoles(
+		ctx context.Context, id string, add, remove []string, defaultRole *string,
+	) (*Cluster, error)
+}
+
+// RedshiftSnapshotModifier is an OPTIONAL capability, discovered by type
+// assertion: it changes how long AWS Redshift keeps a snapshot.
+type RedshiftSnapshotModifier interface {
+	ModifyClusterSnapshot(ctx context.Context, id string, retention *int, force bool) (*ClusterSnapshot, error)
+}
+
+// RedshiftTagger is an OPTIONAL capability, discovered by type assertion: the
+// tags of an AWS Redshift resource, by ARN.
+type RedshiftTagger interface {
+	CreateTags(ctx context.Context, resourceName string, tags map[string]string) error
+	DeleteTags(ctx context.Context, resourceName string, keys []string) error
+	DescribeTags(ctx context.Context, resourceName string) (map[string]string, error)
 }

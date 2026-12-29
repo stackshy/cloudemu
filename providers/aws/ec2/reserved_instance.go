@@ -117,7 +117,7 @@ func seedRIOfferings(region string) []driver.ReservedInstancesOffering {
 
 	return []driver.ReservedInstancesOffering{
 		{
-			ID: "649fd0c8-1yr-std-noupfront", InstanceType: "t3.medium", Scope: scopeRegion,
+			ID: "649fd0c8-1yr-std-noupfront", InstanceType: typeT3Medium, Scope: scopeRegion,
 			Duration: riTermOneYear, RecurringHourly: 0.0308,
 			CurrencyCode: riCurrencyUSD, ProductDescription: productLinuxUNIX, InstanceTenancy: riTenancyDefault,
 			OfferingClass: offeringClassStandard, OfferingType: offeringTypeNoUpfront,

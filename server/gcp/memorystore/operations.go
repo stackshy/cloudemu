@@ -65,13 +65,6 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, toInstanceJSON(rt.project, rt.location, rt.name, info))
 }
 
-// writeInstanceNotFound reports a location/project-scoped miss with the full
-// resource name, matching real Memorystore's NOT_FOUND for an id that isn't in
-// the addressed location.
-func writeInstanceNotFound(w http.ResponseWriter, rt route) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "instance "+instanceResourceName(rt.project, rt.location, rt.name)+" not found"))
-}
-
 // listInstances handles GET .../instances: List, scoped to the request's
 // project. It honors the pageSize/pageToken/filter query parameters and
 // advertises a nextPageToken when the result set is truncated.
@@ -231,7 +224,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
-		Name:        rt.name,
+		Name:        rt.fullName(),
 		Engine:      engineRedis,
 		NodeType:    nodeType,
 		AuthEnabled: patchedAuth(&body, mask),
@@ -256,7 +249,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	if err := h.cache.DeleteCache(r.Context(), rt.name); err != nil {
+	if err := h.cache.DeleteCache(r.Context(), rt.fullName()); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
