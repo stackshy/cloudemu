@@ -119,5 +119,4 @@ type ConditionalWriter interface {
 		ctx context.Context, input UpdateItemInput, cond Condition,
 	) (updated, old map[string]any, err error)
 	TransactWrite(ctx context.Context, ops []TransactOp, clientRequestToken string) error
-	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
 }
