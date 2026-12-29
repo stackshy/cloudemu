@@ -17,7 +17,7 @@ const (
 type issuerAdminJSON struct {
 	FirstName string `json:"first_name,omitempty"`
 	LastName  string `json:"last_name,omitempty"`
-	Email     string `json:"email_address,omitempty"`
+	Email     string `json:"email,omitempty"`
 	Phone     string `json:"phone,omitempty"`
 }
 
