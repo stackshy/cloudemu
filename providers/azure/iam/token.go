@@ -13,6 +13,13 @@ func (m *Mock) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 	return m.tokens.IssueToken(g)
 }
 
+// CheckGrantType reports whether grantType is accepted by the token endpoint.
+//
+//cloudemu:nointercept the Entra sign-in grant_type check before issuing a token; no Azure operation
+func (m *Mock) CheckGrantType(grantType string) error {
+	return m.tokens.CheckGrantType(grantType)
+}
+
 // VerifyToken checks a bearer token sent to ownHost: structure, audience,
 // expiry on the provider's clock and a principal claim.
 //

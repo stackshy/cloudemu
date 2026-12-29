@@ -215,3 +215,35 @@ func TestVerifyTokenForOneApplication(t *testing.T) {
 		t.Error("an expired token was accepted")
 	}
 }
+
+func TestCheckGrantType(t *testing.T) {
+	issuer := NewIssuer(config.NewFakeClock(time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)))
+
+	for _, gt := range []string{
+		"",
+		"client_credentials",
+		"authorization_code",
+		"refresh_token",
+		"password",
+		"urn:ietf:params:oauth:grant-type:jwt-bearer",
+		"urn:ietf:params:oauth:grant-type:device_code",
+		"urn:ietf:params:oauth:grant-type:saml2-bearer",
+	} {
+		if err := issuer.CheckGrantType(gt); err != nil {
+			t.Errorf("CheckGrantType(%q) unexpected error: %v", gt, err)
+		}
+	}
+
+	err := issuer.CheckGrantType("urn:example:unsupported")
+	if err == nil {
+		t.Fatal("CheckGrantType(unsupported) returned nil, want error")
+	}
+
+	if got := cerrors.GetCode(err); got != cerrors.InvalidArgument {
+		t.Errorf("code = %v, want %v", got, cerrors.InvalidArgument)
+	}
+
+	if got := cerrors.ReasonOf(err); got != "unsupported_grant_type" {
+		t.Errorf("reason = %q, want %q", got, "unsupported_grant_type")
+	}
+}

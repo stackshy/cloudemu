@@ -31,6 +31,8 @@ type AzureTokenPrincipal struct {
 type AzureTokens interface {
 	// IssueToken mints an access token for g.
 	IssueToken(g AzureTokenGrant) AzureAccessToken
+	// CheckGrantType reports whether grantType is accepted by the token endpoint.
+	CheckGrantType(grantType string) error
 	// VerifyToken checks a bearer token sent to ownHost, the request's host.
 	// It checks a three-part JWT, an accepted Azure audience, expiry and a
 	// principal claim; its error says which check failed.

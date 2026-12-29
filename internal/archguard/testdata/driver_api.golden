@@ -2666,6 +2666,7 @@ services/iam/driver.AzureRoleDefinitions.DeleteRoleDefinition(context.Context, s
 services/iam/driver.AzureRoleDefinitions.GetRoleDefinition(context.Context, string, string) (*AzureRoleDefinition, error)
 services/iam/driver.AzureRoleDefinitions.ListRoleDefinitions(context.Context, string, AzureRoleDefinitionFilter) ([]AzureRoleDefinition, error)
 services/iam/driver.AzureRoleDefinitions.UpsertRoleDefinition(context.Context, *AzureRoleDefinitionConfig) (*AzureRoleDefinition, error)
+services/iam/driver.AzureTokens.CheckGrantType(string) error
 services/iam/driver.AzureTokens.IssueToken(AzureTokenGrant) AzureAccessToken
 services/iam/driver.AzureTokens.VerifyToken(string, string) (AzureTokenPrincipal, error)
 services/iam/driver.AzureTokens.VerifyTokenFor(string, string) (AzureTokenPrincipal, error)
