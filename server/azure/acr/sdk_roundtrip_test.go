@@ -5,22 +5,16 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	azacr "github.com/Azure/azure-sdk-for-go/sdk/containers/azcontainerregistry"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newACRClient(t *testing.T) (*azacr.Client, crdriver.ContainerRegistry) {
 	t.Helper()
@@ -32,7 +26,7 @@ func newACRClient(t *testing.T) (*azacr.Client, crdriver.ContainerRegistry) {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, "sub-1", "rg-1")
 
-	client, err := azacr.NewClient(ts.URL, fakeCred{}, &azacr.ClientOptions{
+	client, err := azacr.NewClient(ts.URL, sdkconfig.AzureCredential(), &azacr.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},

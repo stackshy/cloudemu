@@ -8,13 +8,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -33,7 +32,7 @@ func identityServer(t *testing.T) (*httptest.Server, *awsprovider.Provider) {
 
 	cloud := cloudemu.NewAWS()
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
-		EKS: cloud.EKS, IAM: cloud.IAM, STS: true, AccountID: sdkAccountID, Region: "us-east-1",
+		EKS: cloud.EKS, IAM: cloud.IAM, STS: cloud.STS, AccountID: sdkAccountID, Region: "us-east-1",
 	}))
 	t.Cleanup(ts.Close)
 
@@ -43,13 +42,7 @@ func identityServer(t *testing.T) (*httptest.Server, *awsprovider.Provider) {
 func sdkConfig(t *testing.T, akid, secret, token string) aws.Config {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(akid, secret, token)),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", akid, secret, token)
 
 	return cfg
 }

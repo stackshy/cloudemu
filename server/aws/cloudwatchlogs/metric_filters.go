@@ -3,6 +3,7 @@ package cloudwatchlogs
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -65,9 +66,9 @@ func (h *Handler) putMetricFilter(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.MetricTransformations) != 1 {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
 			"1 validation error detected: Value at 'metricTransformations' failed to satisfy constraint: "+
-				"Member must have length less than or equal to 1 and greater than or equal to 1")
+				"Member must have length less than or equal to 1 and greater than or equal to 1"))
 
 		return
 	}
@@ -92,9 +93,6 @@ func (h *Handler) putMetricFilter(w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, struct{}{})
 }
 
-// maxDescribeMetricFiltersLimit is the largest DescribeMetricFilters limit.
-const maxDescribeMetricFiltersLimit = 50
-
 // describeMetricFilters lists metric filters (Logs_20140328.DescribeMetricFilters),
 // for one log group or the whole account, ASCII-sorted by filter name and
 // narrowed by filterNamePrefix or by metricName plus metricNamespace.
@@ -109,17 +107,9 @@ func (h *Handler) describeMetricFilters(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if req.Limit < 0 || req.Limit > maxDescribeMetricFiltersLimit {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
-			"1 validation error detected: Value at 'limit' failed to satisfy constraint: "+
-				"Member must have value between 1 and 50")
-
-		return
-	}
-
 	filters, err := ext.DescribeAWSMetricFilters(r.Context(), logdriver.DescribeMetricFiltersInput{
 		LogGroup: req.LogGroupName, FilterNamePrefix: req.FilterNamePrefix,
-		MetricName: req.MetricName, MetricNamespace: req.MetricNamespace,
+		MetricName: req.MetricName, MetricNamespace: req.MetricNamespace, PageSize: int(req.Limit),
 	})
 	if err != nil {
 		writeErr(w, err)

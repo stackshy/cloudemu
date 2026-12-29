@@ -12,9 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	ocivcn "github.com/stackshy/cloudemu/v2/server/oci/vcn"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -34,7 +35,7 @@ type fixture struct {
 	t       *testing.T
 	handler *ocivcn.Handler
 	mock    *vcnprovider.Mock
-	work    *workrequest.Store
+	work    *workrequests.Registry
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -42,9 +43,9 @@ func newFixture(t *testing.T) *fixture {
 
 	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(compartment))
 	mock := vcnprovider.New(opts)
-	work := workrequest.New(opts)
+	work := workrequests.New(opts)
 
-	return &fixture{t: t, handler: ocivcn.New(mock, work), mock: mock, work: work}
+	return &fixture{t: t, handler: ocivcn.New(vcnprovider.NewAPI(mock, work.Chain, "vcn")), mock: mock, work: work}
 }
 
 // do sends a request through the handler and returns the recorder.
@@ -63,7 +64,7 @@ func (f *fixture) do(method, target string, body any) *httptest.ResponseRecorder
 
 	r := httptest.NewRequest(method, target, reader)
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	return w
 }
@@ -181,12 +182,12 @@ func TestMatches(t *testing.T) {
 		{name: "too deep", method: http.MethodGet, path: "/20160918/vcns/a/b/c/d", want: false},
 	}
 
-	h := ocivcn.New(vcnprovider.New(config.NewOptions()), nil)
+	h := ocivcn.New(vcnprovider.New(config.NewOptions()))
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
-			assert.Equal(t, tc.want, h.Matches(r))
+			assert.Equal(t, tc.want, servetest.Claims(h, r))
 		})
 	}
 }
@@ -267,6 +268,69 @@ func TestVCNOperations(t *testing.T) {
 	t.Run("unsupported method", func(t *testing.T) {
 		w := f.do(http.MethodPatch, "/20160918/vcns/"+id, nil)
 		assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	})
+}
+
+func TestDNSLabelValidation(t *testing.T) {
+	invalid := []string{"bad label!", "1abc", "a-b", "abcdefghijklmnop", "-abc", "a_b"}
+
+	for _, label := range invalid {
+		t.Run("vcn create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+
+		t.Run("subnet create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			vcnID := f.newVCN()
+			w := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+				"compartmentId": compartment, "vcnId": vcnID, "cidrBlock": subnetCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+	}
+
+	for _, label := range []string{"", "a", "A1", "abcdefghijklmno"} {
+		t.Run("vcn create accepts "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+
+	t.Run("updates preserve the original label", func(t *testing.T) {
+		f := newFixture(t)
+		vcnID := f.newVCN()
+
+		w := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+			"compartmentId": compartment, "vcnId": vcnID,
+			"cidrBlock": subnetCIDR, "dnsLabel": "testsubnet",
+		})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		subnetID, _ := decode(t, w)["id"].(string)
+		require.NotEmpty(t, subnetID)
+
+		// OCI DNS labels cannot change after creation and its update
+		// models omit dnsLabel, so a different (even invalid) label in
+		// an update body is ignored rather than stored or rejected.
+		for _, label := range []string{"otherlabel", "bad label!"} {
+			w = f.do(http.MethodPut, "/20160918/vcns/"+vcnID,
+				map[string]any{"dnsLabel": label})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, "testvcn", decode(t, w)["dnsLabel"])
+
+			w = f.do(http.MethodPut, "/20160918/subnets/"+subnetID,
+				map[string]any{"dnsLabel": label})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, "testsubnet", decode(t, w)["dnsLabel"])
+		}
 	})
 }
 
@@ -1363,7 +1427,7 @@ func TestRequestIDIsEchoed(t *testing.T) {
 	r.Header.Set(ocirest.HeaderRequestID, "caller-supplied-id")
 
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	assert.Equal(t, "caller-supplied-id", w.Header().Get(ocirest.HeaderRequestID))
 }
@@ -1390,12 +1454,26 @@ func TestPagination(t *testing.T) {
 	assert.Empty(t, second.Header().Get(ocirest.HeaderNextPage), "the last page sets no cursor")
 }
 
+func TestPaginationRejectsInvalidPageToken(t *testing.T) {
+	f := newFixture(t)
+
+	// /vcns goes through scopedList; /publicIps is a direct paginate caller,
+	// so cover both shapes.
+	for _, path := range []string{"/20160918/vcns", "/20160918/publicIps"} {
+		for _, token := range []string{"garbage", "-1"} {
+			w := f.do(http.MethodGet, path+"?compartmentId="+compartment+"&page="+token, nil)
+			require.Equal(t, http.StatusBadRequest, w.Code, "%s page=%s: %s", path, token, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		}
+	}
+}
+
 func TestMalformedBody(t *testing.T) {
 	f := newFixture(t)
 
 	r := httptest.NewRequest(http.MethodPost, "/20160918/vcns", strings.NewReader("{not json"))
 	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
+	workrequests.Serve(f.handler).ServeHTTP(w, r)
 
 	require.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
@@ -1404,11 +1482,11 @@ func TestMalformedBody(t *testing.T) {
 func TestDriverWithoutOCICapabilitiesIsNotImplemented(t *testing.T) {
 	// A networking driver that cannot record compartments cannot serve OCI's
 	// compartment-scoped API at all, rather than serving it wrongly.
-	h := ocivcn.New(bareDriver{}, nil)
+	h := ocivcn.New(bareDriver{})
 
 	r := httptest.NewRequest(http.MethodGet, "/20160918/vcns?compartmentId="+compartment, nil)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	workrequests.Serve(h).ServeHTTP(w, r)
 
 	require.Equal(t, http.StatusNotImplemented, w.Code)
 	assert.Equal(t, "NotImplemented", decode(t, w)["code"])

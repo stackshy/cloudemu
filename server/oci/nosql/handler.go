@@ -29,13 +29,12 @@
 package nosql
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
-	nosqlprovider "github.com/stackshy/cloudemu/v2/providers/oci/nosql"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -58,110 +57,20 @@ const (
 	querySummarize          = "summarize"
 )
 
-// Work request operation types the asynchronous mutations record. NoSQL's
-// OperationTypeEnum has no index or compartment entries; those report as
-// UPDATE_TABLE.
-const (
-	opCreateTable = "CREATE_TABLE"
-	opUpdateTable = "UPDATE_TABLE"
-	opDeleteTable = "DELETE_TABLE"
-)
-
-// Entity types a work request reports against.
-const (
-	entityTable = "table"
-	entityIndex = "index"
-)
-
-// ListTables sort keys, sort orders and lifecycle states, as the SDK's
-// ListTablesSortByEnum, ListTablesSortOrderEnum and
-// ListTablesLifecycleStateEnum spell them.
-const (
-	sortByTimeCreated = "timeCreated"
-	sortByName        = "name"
-	sortOrderAsc      = "ASC"
-	sortOrderDesc     = "DESC"
-	stateAll          = "ALL"
-)
-
-//nolint:gochecknoglobals // a lookup table, read-only after init.
-var tableStates = []string{stateAll, "CREATING", "UPDATING", "ACTIVE", "DELETING", "DELETED", "FAILED", "INACTIVE"}
-
-// OCI error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/tables/{id}/{sub}/{name}.
 const maxPathSegments = 5
 
-// Extras is the OCI-only surface the portable database driver cannot express:
-// tables are created from a DDL statement rather than a key list, carry an
-// OCID, a compartment and capacity limits, and rows are addressed by typed
-// primary key columns. Every table-addressing method takes the compartment
-// alongside the name-or-OCID, as OCI's own request models do: a table name is
-// unique within a compartment only. *providers/oci/nosql.Mock satisfies it; any driver
-// that does not is served 501 for every path this handler claims.
-type Extras interface {
-	CreateOCITable(ctx context.Context, spec nosqlprovider.TableSpec) (*nosqlprovider.Table, error)
-	GetOCITable(ctx context.Context, compartmentID, nameOrID string) (*nosqlprovider.Table, error)
-	ListOCITables(ctx context.Context, compartmentID, name string) ([]nosqlprovider.Table, error)
-	UpdateOCITable(
-		ctx context.Context, compartmentID, nameOrID string, upd nosqlprovider.TableUpdate,
-	) (*nosqlprovider.Table, error)
-	DeleteOCITable(ctx context.Context, compartmentID, nameOrID string) error
-	ChangeOCITableCompartment(ctx context.Context, compartmentID, nameOrID, toCompartmentID string) error
-
-	CreateOCIIndex(
-		ctx context.Context, compartmentID, nameOrID string, spec nosqlprovider.IndexSpec, ifNotExists bool,
-	) (*nosqlprovider.Index, error)
-	GetOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string) (*nosqlprovider.Index, error)
-	ListOCIIndexes(ctx context.Context, compartmentID, nameOrID, indexName string) ([]nosqlprovider.Index, error)
-	DeleteOCIIndex(ctx context.Context, compartmentID, nameOrID, indexName string, ifExists bool) error
-
-	GetOCIRow(
-		ctx context.Context, compartmentID, nameOrID string, key map[string]string,
-	) (*nosqlprovider.Row, error)
-	PutOCIRow(
-		ctx context.Context, compartmentID, nameOrID string, value map[string]any, opts nosqlprovider.WriteOptions,
-	) (*nosqlprovider.PutRowResult, error)
-	DeleteOCIRow(ctx context.Context, compartmentID, nameOrID string, key map[string]string) (bool, error)
-	QueryOCI(ctx context.Context, compartmentID, statement string, limit int) ([]map[string]any, error)
-}
-
 // Handler serves OCI NoSQL Database against a database driver.
 type Handler struct {
-	extras            Extras
-	work              *workrequest.Store
-	compartmentExists func(id string) bool
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a request into
-// a compartment that does not exist is rejected with 404
-// NotAuthorizedOrNotFound, as real OCI does. When unset the check is skipped.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 and returns false. A nil checker allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	extras dbdriver.OCINoSQL
 }
 
 // New returns a NoSQL handler. work records the asynchronous table and index
 // mutations; a nil store leaves those paths unserved.
-func New(db dbdriver.Database, work *workrequest.Store) *Handler {
-	extras, _ := db.(Extras)
+func New(db dbdriver.Database) *Handler {
+	extras, _ := db.(dbdriver.OCINoSQL)
 
-	return &Handler{extras: extras, work: work}
+	return &Handler{extras: extras}
 }
 
 // route is a parsed NoSQL path.
@@ -172,29 +81,28 @@ type route struct {
 	Name       string
 }
 
-// Matches claims /20190828/tables and /20190828/query, and nothing else. The
-// shared work request poller keeps /20190828/workRequests, which this handler
-// deliberately leaves alone.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	return rt.Collection == segTables || rt.Collection == segQuery
+// Routes declares /20190828/tables and /20190828/query with what nests
+// under them; the shared poller keeps /20190828/workRequests.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocirest.OCI, []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segTables + "/{id?}/{sub?}/{name?}"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + segQuery + "/{id?}/{sub?}/{name?}"}},
+	})
 }
+
+// routeService is the OCI service the NoSQL routes belong to.
+const routeService = "nosql"
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed NoSQL path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed NoSQL path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired database driver does not implement OCI NoSQL tables")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired database driver does not implement OCI NoSQL tables"))
 
 		return
 	}
@@ -236,7 +144,7 @@ func (h *Handler) serveTables(w http.ResponseWriter, r *http.Request, rt route) 
 		unemulated(w, r, "table usage",
 			"CloudEmu does not meter read, write and storage consumption")
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown sub-collection "+rt.Sub)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown sub-collection "+rt.Sub))
 	}
 }
 
@@ -260,7 +168,7 @@ func (h *Handler) serveTableAction(w http.ResponseWriter, r *http.Request, rt ro
 	}
 
 	if rt.Name != actionChangeCompartment {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.Name)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.Name))
 		return
 	}
 
@@ -269,30 +177,17 @@ func (h *Handler) serveTableAction(w http.ResponseWriter, r *http.Request, rt ro
 
 // unemulated reports a path the handler claims but cannot serve, naming why.
 func unemulated(w http.ResponseWriter, r *http.Request, what, why string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, what+" is not emulated: "+why)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, what+" is not emulated: "+why))
 }
 
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
-// accepted records a work request for an asynchronous mutation and answers
-// 202, which is what an SDK waiter polls on.
-func (h *Handler) accepted(w http.ResponseWriter, r *http.Request, operation, compartmentID string, res workrequest.Resource) {
-	id := h.work.Accept(operation, compartmentID, res)
-
-	ocirest.SetWorkRequestID(w, id)
+// accepted answers 202 with the work request an SDK waiter polls on.
+func accepted(w http.ResponseWriter, r *http.Request) {
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// requireWorkRequests reports whether the asynchronous paths can be served.
-func (h *Handler) requireWorkRequests(w http.ResponseWriter, r *http.Request) bool {
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return false
-	}
-
-	return true
 }
 
 // parsePath splits /{version}/{collection}[/{id}[/{sub}[/{name}]]].

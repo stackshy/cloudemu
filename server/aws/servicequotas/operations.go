@@ -1,107 +1,82 @@
 package servicequotas
 
 import (
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/features/quota"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
-func (h *Handler) listServices(in *listServicesInput) (any, error) {
-	if err := validate(in.constraint()); err != nil {
+func (h *Handler) listServices(ctx context.Context, in *listServicesInput) (any, error) {
+	services, next, err := h.sq.ListServices(ctx, &driver.ListServicesInput{Page: in.page()})
+	if err != nil {
 		return nil, err
 	}
 
-	services, next, err := page(h.reg.Services(), &in.pageInput, func(s *quota.Service) serviceInfo {
-		return serviceInfo{ServiceCode: s.Code, ServiceName: s.Name}
+	return &listServicesOutput{
+		Services:  convert(services, func(s *driver.Service) serviceInfo { return serviceInfo{ServiceCode: s.Code, ServiceName: s.Name} }),
+		NextToken: next,
+	}, nil
+}
+
+func (h *Handler) getServiceQuota(ctx context.Context, in *getServiceQuotaInput) (any, error) {
+	q, err := h.sq.GetServiceQuotaForContext(ctx, &driver.GetQuotaInput{
+		ServiceCode: in.ServiceCode, QuotaCode: in.QuotaCode, ContextID: in.ContextID,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return &listServicesOutput{Services: services, NextToken: next}, nil
+	return &quotaOutput{Quota: toWire(q)}, nil
 }
 
-func (h *Handler) getServiceQuota(in *getServiceQuotaInput) (any, error) {
-	if err := validate(serviceCode(in.ServiceCode), quotaCode(in.QuotaCode)); err != nil {
-		return nil, err
-	}
-
-	q, err := h.reg.GetApplied(in.ServiceCode, in.QuotaCode, in.ContextID)
+func (h *Handler) getDefaultServiceQuota(ctx context.Context, in *getServiceQuotaInput) (any, error) {
+	q, err := h.sq.GetAWSDefaultServiceQuota(ctx, in.ServiceCode, in.QuotaCode)
 	if err != nil {
 		return nil, err
 	}
 
-	return &quotaOutput{Quota: h.toWire(&q)}, nil
+	return &quotaOutput{Quota: toWire(q)}, nil
 }
 
-func (h *Handler) getDefaultServiceQuota(in *getServiceQuotaInput) (any, error) {
-	if err := validate(serviceCode(in.ServiceCode), quotaCode(in.QuotaCode)); err != nil {
-		return nil, err
-	}
-
-	q, err := h.reg.Default(in.ServiceCode, in.QuotaCode)
+func (h *Handler) listServiceQuotas(ctx context.Context, in *listServiceQuotasInput) (any, error) {
+	quotas, next, err := h.sq.ListServiceQuotasPage(ctx, &driver.ListQuotasInput{
+		ServiceCode: in.ServiceCode, QuotaCode: in.QuotaCode, AppliedAtLevel: in.QuotaAppliedAtLevel, Page: in.page(),
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	return &quotaOutput{Quota: h.toWire(&q)}, nil
+	return &listServiceQuotasOutput{Quotas: convert(quotas, toWire), NextToken: next}, nil
 }
 
-func (h *Handler) listServiceQuotas(in *listServiceQuotasInput) (any, error) {
-	err := validate(serviceCode(in.ServiceCode), optional(quotaCode(in.QuotaCode)),
-		level("quotaAppliedAtLevel", in.QuotaAppliedAtLevel), in.constraint())
+func (h *Handler) listDefaultServiceQuotas(ctx context.Context, in *listServiceQuotasInput) (any, error) {
+	quotas, next, err := h.sq.ListAWSDefaultServiceQuotasPage(ctx, &driver.ListQuotasInput{ServiceCode: in.ServiceCode, Page: in.page()})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := h.knownService(in.ServiceCode); err != nil {
-		return nil, err
-	}
-
-	return h.quotaPage(h.reg.ListApplied(in.ServiceCode, in.QuotaCode, in.QuotaAppliedAtLevel), &in.pageInput)
+	return &listServiceQuotasOutput{Quotas: convert(quotas, toWire), NextToken: next}, nil
 }
 
-func (h *Handler) listDefaultServiceQuotas(in *listServiceQuotasInput) (any, error) {
-	if err := validate(serviceCode(in.ServiceCode), in.constraint()); err != nil {
-		return nil, err
-	}
-
-	if err := h.knownService(in.ServiceCode); err != nil {
-		return nil, err
-	}
-
-	return h.quotaPage(h.reg.ListDefaults(in.ServiceCode), &in.pageInput)
+func (p *pageInput) page() driver.Page {
+	return driver.Page{MaxResults: p.MaxResults, NextToken: p.NextToken}
 }
 
-func (h *Handler) quotaPage(quotas []quota.Quota, in *pageInput) (any, error) {
-	out, next, err := page(quotas, in, h.toWire)
-	if err != nil {
-		return nil, err
+// convert returns items in their wire shape, an empty list for none.
+func convert[T, W any](items []T, one func(*T) W) []W {
+	out := make([]W, 0, len(items))
+	for i := range items {
+		out = append(out, one(&items[i]))
 	}
 
-	return &listServiceQuotasOutput{Quotas: out, NextToken: next}, nil
+	return out
 }
 
-// knownService rejects a service code ListServices does not return.
-func (h *Handler) knownService(code string) error {
-	if h.reg.HasService(code) {
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "no service with service code %s", code)
-}
-
-// quotaArn builds the Service Quotas ARN for a quota, e.g.
-// arn:aws:servicequotas:us-east-1:000000000000:ec2/L-1216C47A.
-func (h *Handler) quotaArn(serviceCode, quotaCode string) string {
-	return idgen.AWSARN(arnService, h.region, h.accountID, serviceCode+"/"+quotaCode)
-}
-
-func (h *Handler) toWire(q *quota.Quota) serviceQuota {
+func toWire(q *driver.Quota) serviceQuota {
 	out := serviceQuota{
 		ServiceCode:         q.ServiceCode,
 		ServiceName:         q.ServiceName,
-		QuotaArn:            h.quotaArn(q.ServiceCode, q.QuotaCode),
+		QuotaArn:            q.ARN,
 		QuotaCode:           q.QuotaCode,
 		QuotaName:           q.QuotaName,
 		Value:               q.Value,
@@ -112,7 +87,7 @@ func (h *Handler) toWire(q *quota.Quota) serviceQuota {
 		QuotaContext:        contextToWire(q.Context),
 	}
 
-	if q.Period != (quota.Period{}) {
+	if q.Period != (driver.Period{}) {
 		out.Period = &quotaPeriod{PeriodUnit: q.Period.Unit, PeriodValue: q.Period.Value}
 	}
 
@@ -120,7 +95,7 @@ func (h *Handler) toWire(q *quota.Quota) serviceQuota {
 }
 
 // contextToWire returns nil for an account-level quota, which has no context.
-func contextToWire(c quota.Context) *quotaContext {
+func contextToWire(c driver.Context) *quotaContext {
 	if c.Scope == "" {
 		return nil
 	}

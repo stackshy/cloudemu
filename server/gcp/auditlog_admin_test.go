@@ -16,7 +16,7 @@ import (
 
 // The status of a failure comes from the shared error writer, not the body.
 func TestAuditLogRecordsHandlerError(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 
@@ -36,15 +36,13 @@ func TestAuditLogRecordsHandlerError(t *testing.T) {
 }
 
 func TestAuditLogAdminActivityShape(t *testing.T) {
-	p := cloudemu.NewGCP()
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	drivers := gcpserver.DriversFrom(p)
-	// Auditing stays on when the logging driver is wrapped.
-	drivers.CloudLogging = chaos.WrapLogging(drivers.CloudLogging, engine)
+	// Auditing stays on when the logging driver runs a chaos engine.
+	p := cloudemu.NewGCP(config.WithGCPProjects("p"), config.WithInterceptors(engine))
 
-	ts := httptest.NewServer(gcpserver.New(drivers))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 
 	do(t, ts, http.MethodPost, "/v1/projects/p:setIamPolicy", `{"policy":{}}`)

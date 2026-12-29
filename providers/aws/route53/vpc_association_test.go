@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -84,4 +85,25 @@ func TestAssociateVPCMissingZone(t *testing.T) {
 
 	err := m.AssociateVPC(context.Background(), "ZNONE", driver.VPCAssociation{VPCID: "vpc-1", VPCRegion: "us-east-1"})
 	assertError(t, err, true)
+}
+
+func TestListZonesByVPC(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	one, two := driver.VPCAssociation{VPCID: "vpc-1", VPCRegion: "us-east-1"}, driver.VPCAssociation{VPCID: "vpc-2", VPCRegion: "us-east-1"}
+
+	for name, vpcs := range map[string][]driver.VPCAssociation{"a.com": {one}, "b.com": {two}, "c.com": {one, two}} {
+		_, err := m.CreateZone(ctx, driver.ZoneConfig{Name: name, Private: true, VPCs: vpcs})
+		requireNoError(t, err)
+	}
+
+	zones, err := m.ListZonesByVPC(ctx, one)
+	requireNoError(t, err)
+	assertEqual(t, 2, len(zones))
+
+	for _, vpc := range []driver.VPCAssociation{{VPCID: "vpc-1"}, {VPCRegion: "us-east-1"}} {
+		if _, err := m.ListZonesByVPC(ctx, vpc); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%+v: err = %v, want InvalidArgument", vpc, err)
+		}
+	}
 }

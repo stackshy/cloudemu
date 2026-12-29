@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	pcadriver "github.com/stackshy/cloudemu/v2/services/privateca/driver"
 )
 
@@ -19,7 +20,7 @@ const defaultRevocationReason = "REVOCATION_REASON_UNSPECIFIED"
 // and stored so a later read is byte-stable. The parent pool must exist.
 func (m *Mock) CreateCertificate(_ context.Context, cfg *pcadriver.Config) (*pcadriver.Resource, error) {
 	if cfg.ID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "certificate id is required")
+		return nil, gcperr.MissingID(certificatesColl)
 	}
 
 	m.mu.Lock()
@@ -38,12 +39,13 @@ func (m *Mock) CreateCertificate(_ context.Context, cfg *pcadriver.Config) (*pca
 	now := m.opts.Clock.Now().UTC()
 	res := pcadriver.Resource{
 		Project: cfg.Project, Location: cfg.Location, CaPool: cfg.CaPool, ID: cfg.ID,
-		CreateTime: now, UpdateTime: now, Fields: cloneRawMap(cfg.Fields),
+		CreateTime: now, UpdateTime: now, Fields: cfg.Fields,
 	}
+	res = res.Clone()
 	seedCertificate(&res, key)
 	m.certificates.Set(key, res)
 
-	out := cloneResource(&res)
+	out := res.Clone()
 
 	return &out, nil
 }
@@ -71,11 +73,12 @@ func (m *Mock) PatchCertificate(_ context.Context, cfg *pcadriver.Config, mask [
 		return nil, notFoundErr(certificatesColl, cfg.Project, cfg.Location, cfg.CaPool, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.certificates.Set(key, r)
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -108,11 +111,12 @@ func (m *Mock) RevokeCertificate(_ context.Context, project, location, caPool, i
 		"revocationState": reason,
 		"revocationTime":  m.opts.Clock.Now().UTC().Format(time.RFC3339Nano),
 	})
+	r = r.Clone()
 	r.Fields["revocationDetails"] = details
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.certificates.Set(key, r)
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }

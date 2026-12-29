@@ -2,8 +2,11 @@ package cloudrun
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -55,7 +58,7 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 		return &resp, nil
 	}
 
-	resp, err := h(ctx, req)
+	resp, err := h(lifecycle.WithoutBoundary(ctx), req)
 	if err != nil {
 		return &driver.InvokeResponse{StatusCode: invokeStatusError, Body: []byte(err.Error())}, nil
 	}
@@ -92,6 +95,8 @@ func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.Invo
 // RegisterHandler plugs a Go handler in for the named service id, standing in
 // for its container image. Registering nil clears a previously registered
 // handler, reverting the service to the echo stub.
+//
+//cloudemu:nointercept installs a Go handler for library users; no Cloud Run operation
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
 	m.handlersMu.Lock()
 	defer m.handlersMu.Unlock()
@@ -122,4 +127,30 @@ func stubInvoke(name string, req *driver.InvokeRequest) driver.InvokeResponse {
 		Headers:    map[string][]string{contentTypeHeader: {textPlainHeader}},
 		Body:       []byte("Hello from Cloud Run service \"" + name + "\"!\n"),
 	}
+}
+
+// FindServiceByHost implements driver.CloudRun.
+func (m *Mock) FindServiceByHost(ctx context.Context, host string) (*driver.Service, error) {
+	services, err := m.ListServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range services {
+		if uriHost(services[i].URI) == host {
+			return &services[i], nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "no Cloud Run service found for host %q", host)
+}
+
+// uriHost extracts and lower-cases the host of a service's serving URL.
+func uriHost(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+
+	return strings.ToLower(u.Host)
 }

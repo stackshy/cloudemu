@@ -1,10 +1,16 @@
 package servicequotas
 
-// Wire shapes of the Service Quotas API. A request member that decides whether
-// a constraint applies when absent is a pointer.
+// Wire shapes of the Service Quotas API. A request member is a pointer when the
+// provider tells a missing one from an empty one.
 
 // empty is the input or output of an operation that has no members.
 type empty struct{}
+
+// pageInput is the paging part of every List request.
+type pageInput struct {
+	MaxResults *int   `json:"MaxResults"`
+	NextToken  string `json:"NextToken"`
+}
 
 type listServicesInput struct {
 	pageInput
@@ -103,12 +109,6 @@ type requestedQuota struct {
 	Requester             string        `json:"Requester,omitempty"`
 	QuotaRequestedAtLevel string        `json:"QuotaRequestedAtLevel"`
 	QuotaContext          *quotaContext `json:"QuotaContext,omitempty"`
-}
-
-// requester is the JSON document AWS returns as the Requester string.
-type requester struct {
-	AccountID string `json:"accountId"`
-	CallerArn string `json:"callerArn"`
 }
 
 type quotaOutput struct {

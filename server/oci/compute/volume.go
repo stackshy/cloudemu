@@ -1,14 +1,11 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // volumeTypeBlock is the portable volume type OCI's block volumes report.
@@ -31,15 +28,6 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
 	size := req.SizeInGBs
 	if size == 0 && req.SizeInMBs != 0 {
 		size = req.SizeInMBs / 1024
@@ -53,14 +41,14 @@ func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 		IOPS:             req.VpusPerGB,
 	}
 
-	info, err := h.extras.CreateVolumeFrom(r.Context(), cfg, toSourceDetails(req.SourceDetails))
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
+	info, err := h.extras.CreateVolumeFrom(ctx, cfg, toSourceDetails(req.SourceDetails))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.place(info.ID, req.CompartmentID)
-	h.accept(w, "CREATE_VOLUME", req.CompartmentID, "volume", workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVolumeResponse(info))
 }
 
@@ -82,7 +70,7 @@ func (h *Handler) listVolumes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getVolume(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findVolume(r.Context(), id)
+	info, err := h.extras.GetOCIVolume(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -109,29 +97,15 @@ func (h *Handler) updateVolume(w http.ResponseWriter, r *http.Request, id string
 }
 
 func (h *Handler) deleteVolume(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.compute.DeleteVolume(r.Context(), id); err != nil {
+	if err := h.compute.DeleteVolume(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DELETE_VOLUME", compartmentID, "volume", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// findVolume reads one volume, reporting OCI's not-found for an unknown OCID.
-func (h *Handler) findVolume(ctx context.Context, id string) (*computedriver.VolumeInfo, error) {
-	infos, err := h.compute.DescribeVolumes(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "volume %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toVolumeResponse(info *computedriver.VolumeInfo) volumeResponse {
@@ -170,14 +144,7 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.InstanceID == "" || req.VolumeID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"instanceId and volumeId are required")
-
-		return
-	}
-
-	att, err := h.extras.AttachVolumeToInstance(r.Context(), ocicompute.VolumeAttachment{
+	att, err := h.extras.AttachVolumeToInstance(r.Context(), computedriver.OCIVolumeAttachment{
 		InstanceID:                     req.InstanceID,
 		VolumeID:                       req.VolumeID,
 		DisplayName:                    req.DisplayName,
@@ -192,9 +159,7 @@ func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	compartmentID := h.compartmentOf(req.InstanceID)
-	h.place(att.ID, compartmentID)
-	h.accept(w, "ATTACH_VOLUME", compartmentID, "volumeattachment", workrequest.ActionCreated, att.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVolumeAttachmentResponse(att))
 }
 
@@ -226,18 +191,18 @@ func (h *Handler) getVolumeAttachment(w http.ResponseWriter, r *http.Request, id
 }
 
 func (h *Handler) detachVolume(w http.ResponseWriter, r *http.Request, id string) {
-	compartmentID := h.compartmentOf(id)
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
 
-	if err := h.extras.DetachVolumeAttachment(r.Context(), id); err != nil {
+	if err := h.extras.DetachVolumeAttachment(ctx, id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.accept(w, "DETACH_VOLUME", compartmentID, "volumeattachment", workrequest.ActionDeleted, id)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func (h *Handler) toVolumeAttachmentResponse(a *ocicompute.VolumeAttachment) volumeAttachmentResponse {
+func (h *Handler) toVolumeAttachmentResponse(a *computedriver.OCIVolumeAttachment) volumeAttachmentResponse {
 	return volumeAttachmentResponse{
 		ID:                             a.ID,
 		CompartmentID:                  h.compartmentOf(a.ID),

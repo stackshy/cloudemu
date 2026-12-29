@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"context"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 )
 
 // countingTickable counts its calls and reports changed when told to.
@@ -17,7 +19,7 @@ type countingTickable struct {
 	sawZero atomic.Bool
 }
 
-func (c *countingTickable) Tick(now time.Time) bool {
+func (c *countingTickable) Tick(_ context.Context, now time.Time) bool {
 	if now.IsZero() {
 		c.sawZero.Store(true)
 	}
@@ -57,7 +59,7 @@ func TestSchedulerTicksRegisteredTickables(t *testing.T) {
 
 	var dirty atomic.Int64
 
-	s := newScheduler(config.RealClock{}, func() { dirty.Add(1) })
+	s := newScheduler(config.RealClock{}, nil, func() { dirty.Add(1) })
 	s.add(time.Millisecond, func() []config.Tickable { return []config.Tickable{a, b} })
 	s.start()
 	defer s.stop()
@@ -84,7 +86,7 @@ func TestSchedulerResolvesSourceEachTick(t *testing.T) {
 		cur config.Tickable = first
 	)
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	s.add(time.Millisecond, func() []config.Tickable {
 		mu.Lock()
 		defer mu.Unlock()
@@ -107,7 +109,7 @@ func TestSchedulerStopHaltsTicksWithoutLeak(t *testing.T) {
 	base := runtime.NumGoroutine()
 	c := &countingTickable{}
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	for range 3 {
 		s.add(time.Millisecond, func() []config.Tickable { return []config.Tickable{c} })
 	}
@@ -133,7 +135,7 @@ func TestSchedulerSkipsDisabledInterval(t *testing.T) {
 	base := runtime.NumGoroutine()
 	c := &countingTickable{}
 
-	s := newScheduler(config.RealClock{}, nil)
+	s := newScheduler(config.RealClock{}, nil, nil)
 	s.add(0, func() []config.Tickable { return []config.Tickable{c} })
 	s.add(-time.Second, func() []config.Tickable { return []config.Tickable{c} })
 
@@ -154,7 +156,7 @@ func TestSchedulerSkipsDisabledInterval(t *testing.T) {
 
 // TestStopWithoutStart covers shutdown when Serve never started the ticks.
 func TestStopWithoutStart(t *testing.T) {
-	newScheduler(config.RealClock{}, nil).stop()
+	newScheduler(config.RealClock{}, nil, nil).stop()
 }
 
 // TestNewTickerEntries checks which entries the App registers: the services
@@ -196,7 +198,7 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 	west := app.awsMux.GetOrCreate("us-west-2")
 	perRegion := len(west.Tickables())
 
-	got := app.serviceTickables()
+	got := app.tickables(providerAWS, 0)
 	if len(got) != 2*perRegion {
 		t.Fatalf("tickables = %d, want %d (default region and us-west-2)", len(got), 2*perRegion)
 	}
@@ -213,9 +215,11 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 		t.Fatal("us-west-2 CloudWatch is not ticked")
 	}
 
-	app.Rebuild()
+	if _, err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
 
-	got = app.serviceTickables()
+	got = app.tickables(providerAWS, 0)
 	if len(got) != perRegion {
 		t.Fatalf("after reset tickables = %v, want only the new default region", got)
 	}
@@ -230,7 +234,7 @@ func TestServiceTickablesCoverEveryRegion(t *testing.T) {
 // panicTickable panics on every Tick.
 type panicTickable struct{}
 
-func (panicTickable) Tick(time.Time) bool { panic("boom") }
+func (panicTickable) Tick(context.Context, time.Time) bool { panic("boom") }
 
 // A Tickable that panics is recovered, and the others in the same pass still
 // run and report their change.
@@ -240,12 +244,64 @@ func TestRunOnceRecoversPanickingTick(t *testing.T) {
 
 	s := &scheduler{clock: config.RealClock{}}
 
-	changed := s.runOnce(func() []config.Tickable { return []config.Tickable{panicTickable{}, good} })
+	changed := s.runOnce(t.Context(), func() []config.Tickable { return []config.Tickable{panicTickable{}, good} })
 	if !changed {
 		t.Fatal("runOnce = false, want true from the healthy Tickable")
 	}
 
 	if good.calls.Load() != 1 {
 		t.Fatalf("healthy Tickable called %d times, want 1", good.calls.Load())
+	}
+}
+
+// deferringTickable defers an effect and notes whether it ran before or after
+// its Tick returned.
+type deferringTickable struct {
+	returned, ranInside, ran bool
+	inEffect                 func()
+}
+
+func (d *deferringTickable) Tick(ctx context.Context, _ time.Time) bool {
+	defer func() { d.returned = true }()
+
+	lifecycle.Defer(ctx, func(context.Context) {
+		d.ran, d.ranInside = true, !d.returned
+
+		if d.inEffect != nil {
+			d.inEffect()
+		}
+	})
+
+	return true
+}
+
+// TestTickBoundary: an effect a Tick defers runs after the Tick returned and
+// before the next Tickable, and a panic in it is recovered.
+func TestTickBoundary(t *testing.T) {
+	first := &deferringTickable{}
+	broken := &deferringTickable{inEffect: func() { panic("boom") }}
+	last := &countingTickable{}
+	ranBeforeNext := false
+
+	next := tickFunc(func(context.Context, time.Time) bool {
+		ranBeforeNext = first.ran
+
+		return false
+	})
+
+	s := &scheduler{clock: config.RealClock{}}
+
+	changed := s.runOnce(t.Context(), func() []config.Tickable { return []config.Tickable{first, next, broken, last} })
+	if !changed {
+		t.Error("runOnce = false, want the change the first Tick reported")
+	}
+
+	if !first.ran || first.ranInside || !ranBeforeNext {
+		t.Errorf("effect ran=%v inside its Tick=%v before the next Tick=%v, want true, false, true",
+			first.ran, first.ranInside, ranBeforeNext)
+	}
+
+	if !broken.ran || last.calls.Load() != 1 {
+		t.Errorf("panicking effect ran=%v, later Ticks=%d; want true, 1", broken.ran, last.calls.Load())
 	}
 }

@@ -108,14 +108,12 @@ type updateFunctionConfigurationRequest struct {
 // updateFunctionCodeRequest captures the deployment-package fields of
 // UpdateFunctionCode (PUT .../{name}/code). Like CreateFunction, an inline
 // ZipFile arrives base64-decoded into []byte, or an uploaded artifact is
-// referenced via S3Bucket/S3Key. Layers, when present, are overlaid into the
-// package the same way the create path does.
+// referenced via S3Bucket/S3Key.
 type updateFunctionCodeRequest struct {
-	ZipFile         []byte   `json:"ZipFile"`
-	S3Bucket        string   `json:"S3Bucket"`
-	S3Key           string   `json:"S3Key"`
-	S3ObjectVersion string   `json:"S3ObjectVersion"`
-	Layers          []string `json:"Layers"`
+	ZipFile         []byte `json:"ZipFile"`
+	S3Bucket        string `json:"S3Bucket"`
+	S3Key           string `json:"S3Key"`
+	S3ObjectVersion string `json:"S3ObjectVersion"`
 	// Architectures updates the function's instruction set (["x86_64"] or
 	// ["arm64"]). UpdateFunctionCode (not UpdateFunctionConfiguration) is the API
 	// that carries it (the code must match the target architecture), so dropping
@@ -227,8 +225,7 @@ type createFunctionRequest struct {
 	Tags         map[string]string `json:"Tags"`
 	PackageType  string            `json:"PackageType"`
 	Code         *functionCode     `json:"Code"`
-	// Layers is the list of layer version ARNs the function imports. Their code
-	// is overlaid into the deployment package so imports resolve at real invoke.
+	// Layers is the list of layer version ARNs the function imports.
 	Layers           []string                  `json:"Layers"`
 	VpcConfig        *vpcConfigEnvelope        `json:"VpcConfig"`
 	DeadLetterConfig *deadLetterConfigEnvelope `json:"DeadLetterConfig"`

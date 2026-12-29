@@ -1,0 +1,49 @@
+== deploy without properties
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The request content was invalid and could not be deserialized: 'Required property 'properties' not found in JSON.'."}}
+== deploy without a mode
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The request content was invalid and could not be deserialized: 'Required property 'mode' not found in JSON.'."}}
+== deploy in an unknown mode
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The deployment mode 'Half' is not valid. The supported modes are 'Incremental' and 'Complete'."}}
+== deploy without a template
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The request content was invalid and could not be deserialized: either 'template' or 'templateLink' is required."}}
+== deploy with a malformed parameter
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The request content was invalid and could not be deserialized: either 'template' or 'templateLink' is required."}}
+== deploy with a parameter without a value
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The request content was invalid and could not be deserialized: either 'template' or 'templateLink' is required."}}
+== setup deploy an address in another casing of the mode
+201
+== cancel a finished deployment
+409 application/json
+{"error":{"code":"DeploymentCannotBeCancelled","message":"The deployment 'd' cannot be canceled because it is in the terminal state 'Succeeded'."}}
+== cancel a missing deployment
+404 application/json
+{"error":{"code":"DeploymentNotFound","message":"Deployment 'ghost' could not be found."}}
+== get a missing deployment
+404 application/json
+{"error":{"code":"DeploymentNotFound","message":"Deployment 'ghost' could not be found."}}
+== get a missing operation
+404 application/json
+{"error":{"code":"DeploymentOperationNotFound","message":"The deployment operation 'ghost' could not be found."}}
+== get an operation of a missing deployment
+404 application/json
+{"error":{"code":"DeploymentNotFound","message":"Deployment 'ghost' could not be found."}}
+== deploy to the subscription in Complete mode
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The deployment mode 'Complete' is not supported for subscription level deployments. Only resource group deployments support the 'Complete' mode."}}
+== deploy to the subscription without a location
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The deployment location must be specified for subscription level deployments. The request content was invalid: 'Required property 'location' not found in JSON.'."}}
+== deploy to the subscription in an unknown location
+400 application/json
+{"error":{"code":"LocationNotAvailableForResourceGroup","message":"The provided location 'moon' is not available for resource group. List of available regions can be found at the locations API."}}
+== setup deploy to the subscription
+201
+== deploy to the subscription again from another location
+400 application/json
+{"error":{"code":"InvalidDeploymentLocation","message":"Invalid deployment location 'westus'. The deployment 's' already exists in location 'eastus'."}}

@@ -161,6 +161,10 @@ func wildcardMatch(filter, name string) bool {
 // credentials (Docker Hub, GitHub, GitLab, Azure) are invalid without a
 // credentialArn; the others (ECR, ECR Public, Kubernetes, Quay) are valid.
 func (m *Mock) ValidatePullThroughCacheRule(_ context.Context, prefix string) (driver.PullThroughCacheRuleValidation, error) {
+	if err := validatePullThroughPrefix(ptcPrefixField, prefix, true); err != nil {
+		return driver.PullThroughCacheRuleValidation{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

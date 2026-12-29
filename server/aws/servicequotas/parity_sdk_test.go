@@ -17,15 +17,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/stackshy/cloudemu/v2/features/quota"
+	"github.com/stackshy/cloudemu/v2/config"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	"github.com/stackshy/cloudemu/v2/providers/aws/servicequotas"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
 const (
 	ec2Standard = "L-1216C47A"
 	esInstances = "L-6408ABDE"
-	ec2QuotaARN = "arn:aws:servicequotas:us-east-1:000000000000:ec2/" + ec2Standard
-	domainARN   = "arn:aws:es:us-east-1:000000000000:domain/d1"
+	ec2QuotaARN = "arn:aws:servicequotas:us-east-1:123456789012:ec2/" + ec2Standard
+	domainARN   = "arn:aws:es:us-east-1:123456789012:domain/d1"
 )
 
 func wantCode(t *testing.T, err error, code string) {
@@ -170,7 +173,7 @@ func TestSDKQuotaInputErrors(t *testing.T) {
 
 // An omitted member never leaves the Go SDK, so this one goes over raw HTTP.
 func TestRequestIncreaseWithoutDesiredValue(t *testing.T) {
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{ServiceQuotas: quota.NewAWSDefaults(nil)}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(awsprovider.New()))
 	defer ts.Close()
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, ts.URL,
@@ -199,7 +202,7 @@ func TestSDKIncreaseIsApprovedAndApplied(t *testing.T) {
 	rq := req.RequestedQuota
 	assert.Equal(t, sqtypes.RequestStatusPending, rq.Status)
 	assert.Equal(t, sqtypes.AppliedLevelEnumAccount, rq.QuotaRequestedAtLevel)
-	assert.JSONEq(t, `{"accountId":"000000000000","callerArn":"arn:aws:iam::000000000000:user/test"}`, aws.ToString(rq.Requester))
+	assert.JSONEq(t, `{"accountId":"123456789012","callerArn":"arn:aws:iam::123456789012:user/test"}`, aws.ToString(rq.Requester))
 	assert.Nil(t, rq.QuotaContext)
 	assert.Nil(t, rq.CaseId)
 
@@ -221,9 +224,9 @@ func TestSDKIncreaseIsApprovedAndApplied(t *testing.T) {
 
 func TestSDKSupportCase(t *testing.T) {
 	ctx := context.Background()
-	reg := quota.NewAWSDefaults(nil)
-	reg.SetReviewDelay(quota.ManualReview)
-	c := newServiceQuotasClientWithRegistry(t, reg)
+	p := awsprovider.New()
+	p.ServiceQuotas.SetReviewDelay(servicequotas.ManualReview)
+	c := clientFor(t, p)
 
 	req, err := c.RequestServiceQuotaIncrease(ctx, increase(ec2Standard, 64))
 	require.NoError(t, err)
@@ -241,7 +244,7 @@ func TestSDKSupportCase(t *testing.T) {
 
 	_, err = c.CreateSupportCase(ctx, in)
 	wantCode(t, err, "ResourceAlreadyExistsException")
-	_, err = reg.ResolveRequest(ctx, aws.ToString(in.RequestId), quota.StatusDenied)
+	_, err = p.ServiceQuotas.ResolveRequest(ctx, aws.ToString(in.RequestId), driver.StatusDenied)
 	require.NoError(t, err)
 	_, err = c.CreateSupportCase(ctx, in)
 	wantCode(t, err, "InvalidResourceStateException")
@@ -395,8 +398,8 @@ func TestSDKTags(t *testing.T) {
 
 	for bad, code := range map[string]string{
 		"not-an-arn": "ValidationException",
-		"arn:aws:servicequotas:us-east-1:000000000000:ec2/L-NOPE":     "NoSuchResourceException",
-		"arn:aws:servicequotas:us-west-2:000000000000:ec2/L-1216C47A": "NoSuchResourceException",
+		"arn:aws:servicequotas:us-east-1:123456789012:ec2/L-NOPE":     "NoSuchResourceException",
+		"arn:aws:servicequotas:us-west-2:123456789012:ec2/L-1216C47A": "NoSuchResourceException",
 	} {
 		_, err = c.ListTagsForResource(ctx, &sq.ListTagsForResourceInput{ResourceARN: aws.String(bad)})
 		wantCode(t, err, code)
@@ -497,7 +500,7 @@ func TestSDKTemplateRejectsAnUnknownRegion(t *testing.T) {
 }
 
 func TestSDKTemplateOutsideUSEast1(t *testing.T) {
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{ServiceQuotas: quota.NewAWSDefaults(nil), Region: "eu-west-1"}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(awsprovider.New(config.WithRegion("eu-west-1"))))
 	t.Cleanup(ts.Close)
 
 	c := sq.New(sq.Options{Region: "eu-west-1", BaseEndpoint: aws.String(ts.URL), Credentials: aws.AnonymousCredentials{}})

@@ -145,3 +145,31 @@ func assertToggles(
 	require.NotNil(t, props.PublicNetworkAccess)
 	assert.Equal(t, pna, *props.PublicNetworkAccess)
 }
+
+// TestSDKDatabaseAccountMetadataWriteAccess checks disableKeyBasedMetadataWriteAccess
+// is always returned and follows create and PATCH. Terraform dereferences it
+// on every read of azurerm_cosmosdb_account.
+func TestSDKDatabaseAccountMetadataWriteAccess(t *testing.T) {
+	ctx := context.Background()
+	client := newDatabaseAccountsClient(t)
+	createAccount(t, client, "rg-1", "cosmos-mdw", "eastus")
+
+	got, err := client.Get(ctx, "rg-1", "cosmos-mdw", nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Properties.DisableKeyBasedMetadataWriteAccess)
+	assert.False(t, *got.Properties.DisableKeyBasedMetadataWriteAccess)
+
+	poller, err := client.BeginUpdate(ctx, "rg-1", "cosmos-mdw", armcosmos.DatabaseAccountUpdateParameters{
+		Properties: &armcosmos.DatabaseAccountUpdateProperties{DisableKeyBasedMetadataWriteAccess: to.Ptr(true)},
+	}, nil)
+	require.NoError(t, err)
+
+	updated, err := poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Properties.DisableKeyBasedMetadataWriteAccess)
+	assert.True(t, *updated.Properties.DisableKeyBasedMetadataWriteAccess)
+
+	got, err = client.Get(ctx, "rg-1", "cosmos-mdw", nil)
+	require.NoError(t, err)
+	assert.True(t, *got.Properties.DisableKeyBasedMetadataWriteAccess)
+}

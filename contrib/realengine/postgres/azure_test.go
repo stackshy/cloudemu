@@ -46,6 +46,8 @@ func TestAzurePostgresFlexE2E(t *testing.T) {
 		pass   = "Sup3rs3cret1"
 	)
 
+	rtest.CreateResourceGroup(t, ts, "sub-1", rg)
+
 	// 1. Create the server, like `az postgres flexible-server create`.
 	createPoller, err := client.BeginCreate(ctx, rg, server, armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),

@@ -93,14 +93,18 @@ func (m *Mock) copyVersions(in *driver.CopyInput) (*driver.VersionsResult, []ver
 			continue
 		}
 
-		dp, existed := m.packages.Get(packageKey(ref.Domain, in.DestinationRepository, ref.Format, ref.Namespace, ref.Package))
-		if !existed {
+		dk := packageKey(ref.Domain, in.DestinationRepository, ref.Format, ref.Namespace, ref.Package)
+
+		var dp *packageRecord
+		if stored, ok := m.packages.Get(dk); ok {
+			dp = stored.Clone()
+		} else {
 			dp = &packageRecord{
 				Domain: ref.Domain, Repository: in.DestinationRepository, Format: ref.Format, Namespace: ref.Namespace,
 				Name: ref.Package, Versions: map[string]*versionRecord{},
 				Restrictions: m.defaultRestrictionsLocked(ref.Domain, ref.Format, ref.Namespace, ref.Package),
 			}
-			m.packages.Set(packageKey(ref.Domain, in.DestinationRepository, ref.Format, ref.Namespace, ref.Package), dp)
+			m.packages.Set(dk, dp)
 		}
 
 		if _, dup := dp.Versions[name]; dup && !in.AllowOverwrite {
@@ -123,6 +127,8 @@ func (m *Mock) copyVersions(in *driver.CopyInput) (*driver.VersionsResult, []ver
 
 		events = append(events, m.newVersionEventLocked(&destRepo, dp, copied, operation,
 			versionChanges{AssetsAdded: len(copied.Assets), StatusChanged: true}))
+
+		m.packages.Set(dk, dp)
 	}
 
 	return res, events, nil

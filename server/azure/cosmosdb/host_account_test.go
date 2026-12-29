@@ -91,6 +91,29 @@ func TestSDKARMContainerVisibleOnAccountHost(t *testing.T) {
 	}
 }
 
+// A host that names no account is 404 for the databases of a real one.
+func TestSDKUnknownAccountHost404(t *testing.T) {
+	ctx := context.Background()
+	env := newSQLEnv(t)
+	env.createAccount(t, "rg-1", "appcosmos", "eastus")
+	env.putDatabase(t, "rg-1", "appcosmos", "appdb", nil)
+
+	read := func(endpoint string) error {
+		db, err := hostClient(t, env, endpoint).NewDatabase("appdb")
+		require.NoError(t, err)
+
+		_, err = db.Read(ctx, nil)
+
+		return err
+	}
+
+	require.NoError(t, read("https://appcosmos.documents.azure.com:443/"))
+
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, read("https://ghost.documents.azure.com:443/"), &respErr)
+	require.Equal(t, http.StatusNotFound, respErr.StatusCode)
+}
+
 func stripSystem(t *testing.T, raw []byte) string {
 	t.Helper()
 

@@ -53,7 +53,7 @@ func TestSDKGen2ConcurrentGetPatch(t *testing.T) {
 		for i := 0; i < iterations; i++ {
 			_, err := svc.Projects.Locations.Functions.Patch(name, &cloudfunctions2.Function{
 				ServiceConfig: &cloudfunctions2.ServiceConfig{
-					AvailableMemory:      strconv.Itoa(i) + "M",
+					AvailableMemory:      strconv.Itoa(256+i) + "M",
 					EnvironmentVariables: map[string]string{"FOO": strconv.Itoa(i)},
 				},
 			}).UpdateMask("serviceConfig").Context(ctx).Do()

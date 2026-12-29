@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -16,7 +16,7 @@ func TestResourceDiscoverySurfacesManagedIdentity(t *testing.T) {
 	ctx := context.Background()
 	p := New()
 
-	id, _, err := p.ManagedIdentity.CreateOrUpdate(ctx, p.SubscriptionID, "rg1", "app-id", managedidentity.Input{
+	id, _, err := p.ManagedIdentity.CreateOrUpdate(ctx, p.SubscriptionID, "rg1", "app-id", driver.Input{
 		Location: "eastus",
 		Tags:     map[string]string{"env": "prod"},
 	})

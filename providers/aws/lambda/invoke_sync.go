@@ -30,7 +30,7 @@ func (m *Mock) InvokeSync(
 ) (output []byte, functionError string, err error) {
 	name := functionNameFromARN(functionARN)
 	if _, ok := m.funcs.Get(name); !ok {
-		return nil, "", m.errFunctionNotFound(ctx, name, "")
+		return nil, "", m.errFunctionNotFound(name, "")
 	}
 
 	depth := recursionguard.Depth(ctx)

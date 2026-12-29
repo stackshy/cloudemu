@@ -44,6 +44,12 @@ const (
 	actionsModeRunAll      = "run-all"
 )
 
+// Stop condition sources.
+const (
+	stopSourceAlarm = "aws:cloudwatch:alarm"
+	stopSourceNone  = "none"
+)
+
 // Experiment and action state values.
 const (
 	statusRunning = "running"
@@ -68,13 +74,19 @@ type Mock struct {
 	// idempotency.DefaultTTL.
 	templateTokens   *idempotency.Store
 	experimentTokens *idempotency.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new FIS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		templates:        memstore.New[driver.ExperimentTemplate](),
-		experiments:      memstore.New[driver.Experiment](),
+		writes:           writes,
+		templates:        memstore.New[driver.ExperimentTemplate](counted),
+		experiments:      memstore.New[driver.Experiment](counted),
 		opts:             opts,
 		templateTokens:   idempotency.New(idempotency.DefaultTTL),
 		experimentTokens: idempotency.New(idempotency.DefaultTTL),

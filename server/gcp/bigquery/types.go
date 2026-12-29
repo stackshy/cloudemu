@@ -42,11 +42,6 @@ const (
 	kindTable       = "bigquery#table"
 	kindDatasetList = "bigquery#datasetList"
 	kindTableList   = "bigquery#tableList"
-
-	// modeNullable is the default TableFieldSchema mode. BigQuery echoes it on
-	// every field that omits a mode, so a client that sent no mode reads back
-	// NULLABLE. Omitting it drifts Terraform.
-	modeNullable = "NULLABLE"
 )
 
 // wireDatasetRef mirrors datasetReference.

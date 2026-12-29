@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/features/quota"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
+	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
 const (
@@ -41,7 +43,7 @@ func TestServiceQuotasStatusChangeEvent(t *testing.T) {
 	p := aws.New()
 	drain := captureEvents(t, p, quotaStatusPattern)
 
-	if _, err := p.ServiceQuotas.RequestIncrease("ec2", ec2StandardQuota, 10); err != nil {
+	if _, err := p.ServiceQuotas.RequestServiceQuotaIncrease(t.Context(), "ec2", ec2StandardQuota, 10); err != nil {
 		t.Fatalf("RequestIncrease: %v", err)
 	}
 
@@ -51,7 +53,7 @@ func TestServiceQuotasStatusChangeEvent(t *testing.T) {
 
 	startTrail(t, p)
 
-	cr, err := p.ServiceQuotas.RequestIncrease("ec2", ec2StandardQuota, 20)
+	cr, err := p.ServiceQuotas.RequestServiceQuotaIncrease(t.Context(), "ec2", ec2StandardQuota, 20)
 	if err != nil {
 		t.Fatalf("RequestIncrease: %v", err)
 	}
@@ -72,7 +74,7 @@ func TestServiceQuotasStatusChangeEvent(t *testing.T) {
 
 	d := detail.ServiceEventDetails
 	if detail.EventType != "AwsServiceEvent" || detail.AwsRegion != p.Region ||
-		d["requestId"] != cr.ID || d["newStatus"] != quota.StatusApproved || d["newQuotaValue"] != "20.0" {
+		d["requestId"] != cr.ID || d["newStatus"] != string(driver.StatusApproved) || d["newQuotaValue"] != "20.0" {
 		t.Fatalf("unexpected detail: %s", got[0].Detail)
 	}
 
@@ -102,19 +104,19 @@ func TestServiceQuotasAsyncSettle(t *testing.T) {
 
 	drain := captureEvents(t, p, quotaStatusPattern)
 
-	cr, err := p.ServiceQuotas.RequestIncrease("ec2", ec2StandardQuota, 10)
+	cr, err := p.ServiceQuotas.RequestServiceQuotaIncrease(t.Context(), "ec2", ec2StandardQuota, 10)
 	if err != nil {
 		t.Fatalf("RequestIncrease: %v", err)
 	}
 
-	if got, _ := p.ServiceQuotas.ChangeRequestByID(cr.ID); got.Status != quota.StatusPending {
+	if got, _ := p.ServiceQuotas.GetRequestedServiceQuotaChange(t.Context(), cr.ID); got.Status != driver.StatusPending {
 		t.Fatalf("status = %s, want PENDING during the review", got.Status)
 	}
 
 	clock.Advance(settle.DefaultQuotaReviewSettle)
 
 	for _, tk := range p.Tickables() {
-		tk.Tick(clock.Now())
+		tk.Tick(t.Context(), clock.Now())
 	}
 
 	if got := drain(); len(got) != 1 {
@@ -126,26 +128,37 @@ func TestServiceQuotasSnapshotted(t *testing.T) {
 	ctx := context.Background()
 	src := aws.New()
 
-	if _, err := src.ServiceQuotas.RequestIncrease("ec2", ec2StandardQuota, 10); err != nil {
+	if _, err := src.ServiceQuotas.RequestServiceQuotaIncrease(t.Context(), "ec2", ec2StandardQuota, 10); err != nil {
 		t.Fatalf("RequestIncrease: %v", err)
 	}
 
-	snap, ok := src.RegionalSnapshotServices()["servicequotas"]
+	_, regional, err := snapshot.Discover(src)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+
+	snap, ok := regional["servicequotas"]
 	if !ok {
 		t.Fatal("servicequotas is not part of the regional snapshot")
 	}
 
-	raw, err := snap.Snapshot(ctx, false)
+	seg, err := snapshottest.Take(ctx, snap, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
 	dst := aws.New()
-	if err := dst.SnapshotServices()["servicequotas"].Restore(ctx, raw); err != nil {
+
+	services, err := dst.SnapshotServices()
+	if err != nil {
+		t.Fatalf("SnapshotServices: %v", err)
+	}
+
+	if err := services["servicequotas"].Restore(ctx, seg); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	q, err := dst.ServiceQuotas.Get("ec2", ec2StandardQuota)
+	q, err := dst.ServiceQuotas.GetServiceQuota(ctx, "ec2", ec2StandardQuota)
 	if err != nil || q.Value != 10 {
 		t.Fatalf("restored value = %v (%v), want 10", q.Value, err)
 	}

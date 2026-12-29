@@ -280,6 +280,12 @@ type SendBulkEmailInput struct {
 	Entries              []BulkEmailEntry
 }
 
+// Per-entry statuses of a bulk send.
+const (
+	BulkStatusSuccess          = "SUCCESS"
+	BulkStatusInvalidParameter = "INVALID_PARAMETER"
+)
+
 // BulkEmailResult is the per-entry outcome of a bulk send.
 type BulkEmailResult struct {
 	Status    string

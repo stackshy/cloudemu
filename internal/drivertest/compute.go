@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -78,8 +77,8 @@ func testRunInstances(t *testing.T, d computedriver.Compute) {
 
 		seen[inst.ID] = true
 
-		if inst.State != compute.StateRunning {
-			t.Errorf("RunInstances: instance %q State = %q, want %q", inst.ID, inst.State, compute.StateRunning)
+		if inst.State != computedriver.StateRunning {
+			t.Errorf("RunInstances: instance %q State = %q, want %q", inst.ID, inst.State, computedriver.StateRunning)
 		}
 
 		if inst.Tags["Name"] != tagValueConformance {
@@ -203,7 +202,7 @@ func testDescribeInstancesFilters(t *testing.T, d computedriver.Compute) {
 	assertOnlyInstance(t, byType, inst.ID, "instance-type filter")
 
 	byState, err := d.DescribeInstances(
-		ctx, nil, []computedriver.DescribeFilter{{Name: "instance-state-name", Values: []string{compute.StateRunning}}},
+		ctx, nil, []computedriver.DescribeFilter{{Name: "instance-state-name", Values: []string{computedriver.StateRunning}}},
 	)
 	requireNoError(t, err, "DescribeInstances(instance-state-name filter)")
 	assertOnlyInstance(t, byState, inst.ID, "instance-state-name filter")
@@ -246,25 +245,25 @@ func testLifecycle(t *testing.T, d computedriver.Compute) {
 	inst := mustRunInstances(t, d, 1)[0]
 
 	requireNoError(t, d.StopInstances(ctx, []string{inst.ID}), "StopInstances")
-	assertInstanceState(t, d, inst.ID, compute.StateStopped)
+	assertInstanceState(t, d, inst.ID, computedriver.StateStopped)
 
 	// Idempotent: stopping an already-stopped instance succeeds without error.
 	requireNoError(t, d.StopInstances(ctx, []string{inst.ID}), "StopInstances(already stopped)")
-	assertInstanceState(t, d, inst.ID, compute.StateStopped)
+	assertInstanceState(t, d, inst.ID, computedriver.StateStopped)
 
 	if err := d.RebootInstances(ctx, []string{inst.ID}); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("RebootInstances(stopped instance): want FailedPrecondition, got %v", err)
 	}
 
 	requireNoError(t, d.StartInstances(ctx, []string{inst.ID}), "StartInstances")
-	assertInstanceState(t, d, inst.ID, compute.StateRunning)
+	assertInstanceState(t, d, inst.ID, computedriver.StateRunning)
 
 	// Idempotent: starting an already-running instance succeeds without error.
 	requireNoError(t, d.StartInstances(ctx, []string{inst.ID}), "StartInstances(already running)")
-	assertInstanceState(t, d, inst.ID, compute.StateRunning)
+	assertInstanceState(t, d, inst.ID, computedriver.StateRunning)
 
 	requireNoError(t, d.RebootInstances(ctx, []string{inst.ID}), "RebootInstances")
-	assertInstanceState(t, d, inst.ID, compute.StateRunning)
+	assertInstanceState(t, d, inst.ID, computedriver.StateRunning)
 }
 
 // testLifecycleUnknownID covers Start/Stop/Reboot/Terminate against an
@@ -294,7 +293,7 @@ func testTerminate(t *testing.T, d computedriver.Compute) {
 	inst := mustRunInstances(t, d, 1)[0]
 
 	requireNoError(t, d.TerminateInstances(ctx, []string{inst.ID}), "TerminateInstances")
-	assertInstanceState(t, d, inst.ID, compute.StateTerminated)
+	assertInstanceState(t, d, inst.ID, computedriver.StateTerminated)
 
 	if err := d.TerminateInstances(ctx, []string{inst.ID}); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("TerminateInstances(already terminated): want FailedPrecondition, got %v", err)

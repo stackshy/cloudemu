@@ -73,16 +73,21 @@ func TestEnforcedCognitoSignInIsPublic(t *testing.T) {
 	denied := []struct {
 		name string
 		req  rawReq
+		want int
+		code string
 	}{
-		{"CreateGroup", jsonRPC(idpTarget+"CreateGroup", `{"UserPoolId":"`+pool.ID+`","GroupName":"g"}`)},
-		{"AdminInitiateAuth", jsonRPC(idpTarget+"AdminInitiateAuth", `{}`)},
-		{"other well-known path", rawReq{method: http.MethodGet, path: "/" + pool.ID + "/.well-known/other"}},
-		{"POST jwks", rawReq{method: http.MethodPost, path: "/" + pool.ID + "/.well-known/jwks.json"}},
+		{"CreateGroup", jsonRPC(idpTarget+"CreateGroup", `{"UserPoolId":"`+pool.ID+`","GroupName":"g"}`),
+			http.StatusBadRequest, missingTok + "Exception"},
+		{"AdminInitiateAuth", jsonRPC(idpTarget+"AdminInitiateAuth", `{}`), http.StatusBadRequest, missingTok + "Exception"},
+		// No route of the pool claims these, so they are S3 object requests.
+		{"other well-known path", rawReq{method: http.MethodGet, path: "/" + pool.ID + "/.well-known/other"},
+			http.StatusForbidden, s3XMLDenied},
+		{"POST jwks", rawReq{method: http.MethodPost, path: "/" + pool.ID + "/.well-known/jwks.json"}, http.StatusForbidden, s3XMLDenied},
 	}
 
 	for _, tc := range denied {
-		if status, body := doRaw(t, ts, tc.req); status != http.StatusForbidden || !strings.Contains(body, missingTok) {
-			t.Fatalf("%s unsigned = %d %s, want 403 %s", tc.name, status, body, missingTok)
+		if status, body := doRaw(t, ts, tc.req); status != tc.want || !strings.Contains(body, tc.code) {
+			t.Fatalf("%s unsigned = %d %s, want %d %s", tc.name, status, body, tc.want, tc.code)
 		}
 	}
 }

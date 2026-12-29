@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/bastion/driver"
@@ -24,6 +25,8 @@ const (
 	// defaultScaleUnits is the scale-unit count Azure applies when a request
 	// omits scaleUnits (the Standard-sku minimum).
 	defaultScaleUnits = 2
+	// subnetName is the only name Azure accepts for the subnet of a host.
+	subnetName = "AzureBastionSubnet"
 	// dnsNamePrefix / dnsNameSuffix bracket the computed, globally-addressable
 	// bastion DNS name (bst-<guid>.bastion.azure.com).
 	dnsNamePrefix = "bst-"
@@ -32,15 +35,23 @@ const (
 
 // Mock is an in-memory Azure Bastion host store.
 type Mock struct {
+	containers.Reporter
+
 	hosts *memstore.Store[driver.BastionHost]
 	opts  *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Bastion mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		hosts: memstore.New[driver.BastionHost](),
-		opts:  opts,
+		writes: writes,
+		hosts:  memstore.New[driver.BastionHost](counted),
+		opts:   opts,
 	}
 }
 
@@ -71,6 +82,10 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "bastion host name is required")
 	}
 
+	if err := checkSubnets(host.IPConfigurations); err != nil {
+		return nil, false, err
+	}
+
 	existing, existed := m.hosts.Get(key(rg, name))
 
 	stored := cloneHost(host)
@@ -99,6 +114,18 @@ func (m *Mock) CreateOrUpdateBastionHost(
 	return &out, !existed, nil
 }
 
+// checkSubnets refuses a subnet that does not have the name Azure requires.
+func checkSubnets(configs []driver.BastionHostIPConfig) error {
+	for i := range configs {
+		subnet := configs[i].SubnetID
+		if subnet != "" && subnet[strings.LastIndex(subnet, "/")+1:] != subnetName {
+			return cerrors.Newf(cerrors.InvalidArgument, "Subnet %s used by Bastion host must be named %s.", subnet, subnetName)
+		}
+	}
+
+	return nil
+}
+
 // GetBastionHost returns the stored host.
 func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.BastionHost, error) {
 	host, ok := m.hosts.Get(key(rg, name))
@@ -112,7 +139,9 @@ func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.Basti
 }
 
 // DeleteBastionHost removes the stored host.
-func (m *Mock) DeleteBastionHost(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/bastionHosts", name)
+
 	if !m.hosts.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)
 	}

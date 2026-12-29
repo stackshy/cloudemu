@@ -16,7 +16,7 @@ func (m *Mock) CreateMetadataStore(_ context.Context, location, storeID string) 
 
 	out := *s
 
-	return m.doneOp(location, name), &out, nil
+	return m.doneOp(location, name, "CreateMetadataStore", &out), &out, nil
 }
 
 func (m *Mock) GetMetadataStore(_ context.Context, name string) (*driver.MetadataStore, error) {
@@ -49,7 +49,7 @@ func (m *Mock) DeleteMetadataStore(_ context.Context, name string) (*driver.Oper
 
 	m.metadataStores.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteMetadataStore", nil), nil
 }
 
 // --- Tensorboards ---
@@ -61,7 +61,7 @@ func (m *Mock) CreateTensorboard(_ context.Context, location, displayName string
 
 	out := *tb
 
-	return m.doneOp(location, name), &out, nil
+	return m.doneOp(location, name, "CreateTensorboard", &out), &out, nil
 }
 
 func (m *Mock) GetTensorboard(_ context.Context, name string) (*driver.Tensorboard, error) {
@@ -94,7 +94,7 @@ func (m *Mock) DeleteTensorboard(_ context.Context, name string) (*driver.Operat
 
 	m.tensorboards.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteTensorboard", nil), nil
 }
 
 // --- Schedules ---
@@ -167,7 +167,7 @@ func (m *Mock) DeleteSchedule(_ context.Context, name string) (*driver.Operation
 
 	m.schedules.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteSchedule", nil), nil
 }
 
 // --- Notebook runtime templates ---
@@ -181,7 +181,7 @@ func (m *Mock) CreateNotebookRuntimeTemplate(
 
 	out := *t
 
-	return m.doneOp(location, name), &out, nil
+	return m.doneOp(location, name, "CreateNotebookRuntimeTemplate", &out), &out, nil
 }
 
 func (m *Mock) GetNotebookRuntimeTemplate(_ context.Context, name string) (*driver.NotebookRuntimeTemplate, error) {
@@ -214,7 +214,7 @@ func (m *Mock) DeleteNotebookRuntimeTemplate(_ context.Context, name string) (*d
 
 	m.nbTemplates.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteNotebookRuntimeTemplate", nil), nil
 }
 
 // --- Notebook runtimes ---
@@ -226,7 +226,7 @@ func (m *Mock) AssignNotebookRuntime(_ context.Context, location, displayName st
 
 	out := *nr
 
-	return m.doneOp(location, name), &out, nil
+	return m.doneOp(location, name, "AssignNotebookRuntime", &out), &out, nil
 }
 
 func (m *Mock) GetNotebookRuntime(_ context.Context, name string) (*driver.NotebookRuntime, error) {
@@ -253,16 +253,16 @@ func (m *Mock) ListNotebookRuntimes(_ context.Context, location string) ([]drive
 }
 
 func (m *Mock) StartNotebookRuntime(_ context.Context, name string) (*driver.Operation, error) {
-	return m.setRuntimeState(name, "STOPPED", "RUNNING")
+	return m.setRuntimeState("StartNotebookRuntime", name, "STOPPED", "RUNNING")
 }
 
 func (m *Mock) StopNotebookRuntime(_ context.Context, name string) (*driver.Operation, error) {
-	return m.setRuntimeState(name, "RUNNING", "STOPPED")
+	return m.setRuntimeState("StopNotebookRuntime", name, "RUNNING", "STOPPED")
 }
 
 // setRuntimeState copy-then-Sets a notebook runtime to target only from the
 // required source state, rejecting illegal transitions like the real API.
-func (m *Mock) setRuntimeState(name, from, target string) (*driver.Operation, error) {
+func (m *Mock) setRuntimeState(opType, name, from, target string) (*driver.Operation, error) {
 	nr, ok := m.nbRuntimes.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "notebook runtime %q not found", name)
@@ -277,7 +277,7 @@ func (m *Mock) setRuntimeState(name, from, target string) (*driver.Operation, er
 	updated.RuntimeState = target
 	m.nbRuntimes.Set(name, &updated)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, opType, nil), nil
 }
 
 func (m *Mock) DeleteNotebookRuntime(_ context.Context, name string) (*driver.Operation, error) {
@@ -287,5 +287,5 @@ func (m *Mock) DeleteNotebookRuntime(_ context.Context, name string) (*driver.Op
 
 	m.nbRuntimes.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteNotebookRuntime", nil), nil
 }

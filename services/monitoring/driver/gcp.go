@@ -2,6 +2,10 @@ package driver
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -82,6 +86,24 @@ type GCPTimeSeriesQuery struct {
 	Secondary   *GCPAggregation
 }
 
+// Key identifies the series among those of its project; time series are listed
+// in its order.
+func (s *GCPTimeSeries) Key() string {
+	var b strings.Builder
+
+	b.WriteString(s.MetricType + "|" + s.ResourceType)
+
+	for _, labels := range []map[string]string{s.MetricLabels, s.ResourceLabels} {
+		b.WriteByte('|')
+
+		for _, k := range slices.Sorted(maps.Keys(labels)) {
+			b.WriteString(k + "=" + strconv.Quote(labels[k]) + ";")
+		}
+	}
+
+	return b.String()
+}
+
 // GCPMonitoring is the optional Cloud Monitoring surface of a monitoring
 // backend. Resources are JSON documents in their REST shape, addressed by full
 // resource name (projects/{p}/{kind}/{id}).
@@ -91,6 +113,9 @@ type GCPMonitoring interface {
 	GCPCreate(ctx context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error)
 	GCPGet(ctx context.Context, kind, name string) (map[string]any, error)
 	GCPList(ctx context.Context, kind, parent, filter string) ([]map[string]any, error)
+	// GCPListOrder returns the place of each resource GCPList lists, by name, in
+	// the order of creation. It is empty for a kind listed in name order.
+	GCPListOrder(ctx context.Context, kind, parent string) (map[string]uint64, error)
 	// GCPUpdate applies doc to the named resource. An empty mask replaces it.
 	GCPUpdate(ctx context.Context, kind, name string, doc map[string]any, mask []string) (map[string]any, error)
 	GCPDelete(ctx context.Context, kind, name string, force bool) error

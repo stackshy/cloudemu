@@ -67,6 +67,8 @@ type BastionHost struct {
 // computed dnsName, which is generated once on create and preserved across
 // updates so it never drifts. An empty resourceGroup on List means
 // subscription-wide.
+//
+//cloudemu:primary
 type BastionHosts interface {
 	// CreateOrUpdateBastionHost stores host as a full replace and reports whether
 	// it did not previously exist (created==true → HTTP 201, else 200). The store

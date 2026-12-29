@@ -142,12 +142,10 @@ func (m *Mock) DescribeUserProfile(_ context.Context, domainID, name string) (*d
 //nolint:dupl,gocritic // per-resource shim mirrors the SDK shape; large value params mirror the driver interface
 func (m *Mock) ListUserProfiles(_ context.Context, domainID string, opts driver.ListOptions) (driver.ListPage[driver.UserProfile], error) {
 	return listFrom(m.userProfiles, listSpec[driver.UserProfile]{
-		name:    func(t *driver.UserProfile) string { return t.UserProfileName },
-		status:  func(t *driver.UserProfile) string { return t.Status },
-		created: func(t *driver.UserProfile) string { return t.CreationTime },
-		modified: func(t *driver.UserProfile) string {
-			return modifiedOrCreated(t.LastModifiedTime, t.CreationTime)
-		},
+		name:     func(t *driver.UserProfile) string { return t.UserProfileName },
+		status:   func(t *driver.UserProfile) string { return t.Status },
+		created:  func(t *driver.UserProfile) string { return t.CreationTime },
+		modified: func(t *driver.UserProfile) string { return t.LastModifiedTime },
 		extra: func(t *driver.UserProfile, f map[string]string) bool {
 			return (domainID == "" || t.DomainID == domainID) && strings.Contains(t.UserProfileName, f["UserProfileNameContains"])
 		},
@@ -218,12 +216,10 @@ func (m *Mock) DescribeSpace(_ context.Context, domainID, name string) (*driver.
 //nolint:dupl,gocritic // per-resource shim mirrors the SDK shape; large value params mirror the driver interface
 func (m *Mock) ListSpaces(_ context.Context, domainID string, opts driver.ListOptions) (driver.ListPage[driver.Space], error) {
 	return listFrom(m.spaces, listSpec[driver.Space]{
-		name:    func(t *driver.Space) string { return t.SpaceName },
-		status:  func(t *driver.Space) string { return t.Status },
-		created: func(t *driver.Space) string { return t.CreationTime },
-		modified: func(t *driver.Space) string {
-			return modifiedOrCreated(t.LastModifiedTime, t.CreationTime)
-		},
+		name:     func(t *driver.Space) string { return t.SpaceName },
+		status:   func(t *driver.Space) string { return t.Status },
+		created:  func(t *driver.Space) string { return t.CreationTime },
+		modified: func(t *driver.Space) string { return t.LastModifiedTime },
 		extra: func(t *driver.Space, f map[string]string) bool {
 			return (domainID == "" || t.DomainID == domainID) && strings.Contains(t.SpaceName, f["SpaceNameContains"])
 		},

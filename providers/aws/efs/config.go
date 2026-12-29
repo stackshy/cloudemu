@@ -14,21 +14,24 @@ import (
 func (m *Mock) PutLifecycleConfiguration(
 	_ context.Context, fileSystemID string, policies []driver.LifecyclePolicy,
 ) ([]driver.LifecyclePolicy, error) {
-	fd, ok := m.getFS(fileSystemID)
-	if !ok {
+	if _, ok := m.getFS(fileSystemID); !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	err := m.editFS(fileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
 
-	if err := m.requireAvailableLocked(fd); err != nil {
+		fd.lifecycle = append([]driver.LifecyclePolicy(nil), policies...)
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 
-	fd.lifecycle = append([]driver.LifecyclePolicy(nil), policies...)
-
-	return append([]driver.LifecyclePolicy(nil), fd.lifecycle...), nil
+	return append([]driver.LifecyclePolicy(nil), policies...), nil
 }
 
 // DescribeLifecycleConfiguration returns a file system's lifecycle policies.
@@ -40,9 +43,6 @@ func (m *Mock) DescribeLifecycleConfiguration(
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
-
 	return append([]driver.LifecyclePolicy(nil), fd.lifecycle...), nil
 }
 
@@ -52,19 +52,22 @@ func (m *Mock) PutBackupPolicy(_ context.Context, fileSystemID, status string) (
 		return "", errors.Newf(errors.InvalidArgument, "backup status must be ENABLED or DISABLED, got %q", status)
 	}
 
-	fd, ok := m.getFS(fileSystemID)
-	if !ok {
+	if _, ok := m.getFS(fileSystemID); !ok {
 		return "", notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	err := m.editFS(fileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
 
-	if err := m.requireAvailableLocked(fd); err != nil {
+		fd.backup = status
+
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
-
-	fd.backup = status
 
 	return status, nil
 }
@@ -75,9 +78,6 @@ func (m *Mock) DescribeBackupPolicy(_ context.Context, fileSystemID string) (str
 	if !ok {
 		return "", notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
-
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
 
 	if fd.backup == "" {
 		return driver.BackupDisabled, nil
@@ -99,8 +99,7 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, validation("a replication configuration takes exactly %d destination", maxReplicationDestinations)
 	}
 
-	fd, ok := m.getFS(sourceFileSystemID)
-	if !ok {
+	if _, ok := m.getFS(sourceFileSystemID); !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", sourceFileSystemID)
 	}
 
@@ -113,16 +112,19 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, validation("file system %q cannot be its own replication destination", sourceFileSystemID)
 	}
 
-	// replMu is held until return, before any file system lock, so the
-	// in-replication scan below (which reads every file system's replication)
-	// and the claim are atomic.
+	// replMu is held until return, so the in-replication scan below (which
+	// reads every file system's replication), the checks and the claim are
+	// atomic: every operation that sets a replication or deletes a file system
+	// holds it.
 	m.replMu.Lock()
 	defer m.replMu.Unlock()
 
 	destBusy := localDest != "" && m.inReplication(localDest)
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	fd, ok := m.fileSystems.Get(sourceFileSystemID)
+	if !ok {
+		return nil, notFound(driver.KindFileSystem, "file system %q not found", sourceFileSystemID)
+	}
 
 	if err := m.requireAvailableLocked(fd); err != nil {
 		return nil, err
@@ -132,17 +134,31 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, conflictErr("file system %q already has a replication configuration", sourceFileSystemID)
 	}
 
-	// Source lock, then destination lock. replMu serializes every operation
-	// that holds both, so the two locks are never taken in opposite orders.
 	if localDest != "" {
-		unlock, derr := m.claimDestinationLocked(localDest, destBusy)
-		if derr != nil {
+		if derr := m.claimDestination(localDest, destBusy); derr != nil {
 			return nil, derr
 		}
-
-		defer unlock()
 	}
 
+	rc := m.newReplication(fd, localDest, dests)
+
+	if err := m.editFS(sourceFileSystemID, func(cur *fsData) error {
+		cur.replication = rc
+
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	out := *rc
+
+	return &out, nil
+}
+
+// newReplication builds the replication configuration from fd to dests.
+func (m *Mock) newReplication(
+	fd *fsData, localDest string, dests []driver.DestinationToCreate,
+) *driver.ReplicationConfiguration {
 	now := m.opts.Clock.Now().UTC()
 
 	rc := &driver.ReplicationConfiguration{
@@ -181,11 +197,7 @@ func (m *Mock) CreateReplicationConfiguration(
 		})
 	}
 
-	fd.replication = rc
-
-	out := *rc
-
-	return &out, nil
+	return rc
 }
 
 // DeleteReplicationConfiguration removes a replication configuration and returns
@@ -207,26 +219,31 @@ func (m *Mock) DeleteReplicationConfiguration(_ context.Context, fileSystemID st
 		return notFound(driver.KindReplication, "no replication configuration for file system %q", fileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	var rc *driver.ReplicationConfiguration
 
-	if fd.replication == nil {
-		return notFound(driver.KindReplication, "no replication configuration for file system %q", fileSystemID)
+	err := m.editFS(fd.fs.FileSystemID, func(cur *fsData) error {
+		if cur.replication == nil {
+			return notFound(driver.KindReplication, "no replication configuration for file system %q", fileSystemID)
+		}
+
+		rc, cur.replication = cur.replication, nil
+
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	m.releaseDestinationsLocked(fd.replication)
-
-	fd.replication = nil
+	m.releaseDestinations(rc)
 
 	return nil
 }
 
 // replicationOwner returns the source file system whose replication configuration
 // has fileSystemID as its source or as a destination, or nil. Callers hold
-// replMu and no file system lock.
+// replMu.
 func (m *Mock) replicationOwner(fileSystemID string) *fsData {
 	for _, fd := range m.fileSystems.All() {
-		fd.mu.RLock()
 		rc := fd.replication
 		owns := rc != nil && rc.SourceFileSystemID == fileSystemID
 
@@ -239,7 +256,6 @@ func (m *Mock) replicationOwner(fileSystemID string) *fsData {
 				}
 			}
 		}
-		fd.mu.RUnlock()
 
 		if owns {
 			return fd
@@ -260,9 +276,6 @@ func (m *Mock) DescribeReplicationConfigurations(
 			return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 		}
 
-		fd.mu.RLock()
-		defer fd.mu.RUnlock()
-
 		if fd.replication == nil {
 			return nil, notFound(driver.KindReplication,
 				"no replication configuration for file system %q", fileSystemID)
@@ -274,11 +287,9 @@ func (m *Mock) DescribeReplicationConfigurations(
 	var out []driver.ReplicationConfiguration
 
 	for _, fd := range m.fileSystems.All() {
-		fd.mu.RLock()
 		if fd.replication != nil {
 			out = append(out, *fd.replication)
 		}
-		fd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -374,61 +385,53 @@ func (m *Mock) resolveDestination(d *driver.DestinationToCreate) (string, error)
 	return id, nil
 }
 
-// claimDestinationLocked checks that an existing destination file system can
-// take part in replication and moves it to REPLICATING. It returns the unlock
-// func for the destination's lock; the caller holds the source's lock. The
-// destination must be available, not already in a replication, and have
-// replication overwrite protection DISABLED.
-func (m *Mock) claimDestinationLocked(destID string, busy bool) (unlock func(), err error) {
-	dd, ok := m.getFS(destID)
-	if !ok {
-		return nil, notFound(driver.KindFileSystem, "file system %q not found", destID)
+// claimDestination checks that an existing destination file system can take
+// part in replication and moves it to REPLICATING. The destination must be
+// available, not already in a replication, and have replication overwrite
+// protection DISABLED. The caller holds replMu.
+func (m *Mock) claimDestination(destID string, busy bool) error {
+	if _, ok := m.getFS(destID); !ok {
+		return notFound(driver.KindFileSystem, "file system %q not found", destID)
 	}
 
-	dd.mu.Lock()
+	return m.editFS(destID, func(dd *fsData) error {
+		if err := m.requireAvailableLocked(dd); err != nil {
+			return err
+		}
 
-	if err = m.requireAvailableLocked(dd); err != nil {
-		dd.mu.Unlock()
+		if busy {
+			return conflictErr("file system %q is already included in a replication configuration", destID)
+		}
 
-		return nil, err
-	}
+		if dd.fs.Protection.ReplicationOverwriteProtection != driver.ProtectionDisabled {
+			return validation(
+				"destination file system %q must have replication overwrite protection DISABLED (it is %s)",
+				destID, dd.fs.Protection.ReplicationOverwriteProtection)
+		}
 
-	if busy {
-		dd.mu.Unlock()
+		dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionReplicating
 
-		return nil, conflictErr("file system %q is already included in a replication configuration", destID)
-	}
-
-	if dd.fs.Protection.ReplicationOverwriteProtection != driver.ProtectionDisabled {
-		dd.mu.Unlock()
-
-		return nil, validation(
-			"destination file system %q must have replication overwrite protection DISABLED (it is %s)",
-			destID, dd.fs.Protection.ReplicationOverwriteProtection)
-	}
-
-	dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionReplicating
-
-	return dd.mu.Unlock, nil
+		return nil
+	})
 }
 
-// releaseDestinationsLocked returns the local destinations of a deleted
+// releaseDestinations returns the local destinations of a deleted
 // replication to ENABLED protection ("the destination file system becomes
 // Writeable and its replication overwrite protection is re-enabled"). The
-// caller holds the source's lock.
-func (m *Mock) releaseDestinationsLocked(rc *driver.ReplicationConfiguration) {
+// caller holds replMu.
+func (m *Mock) releaseDestinations(rc *driver.ReplicationConfiguration) {
 	for i := range rc.Destinations {
-		dd, ok := m.getFS(rc.Destinations[i].FileSystemID)
-		if !ok {
+		id := rc.Destinations[i].FileSystemID
+		if _, ok := m.getFS(id); !ok {
 			continue
 		}
 
-		dd.mu.Lock()
+		_ = m.editFS(id, func(dd *fsData) error {
+			if dd.fs.Protection.ReplicationOverwriteProtection == driver.ProtectionReplicating {
+				dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionEnabled
+			}
 
-		if dd.fs.Protection.ReplicationOverwriteProtection == driver.ProtectionReplicating {
-			dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionEnabled
-		}
-
-		dd.mu.Unlock()
+			return nil
+		})
 	}
 }

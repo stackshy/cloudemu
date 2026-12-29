@@ -1,0 +1,74 @@
+# setup create a network without a location
+PUT rg:Microsoft.Network/virtualNetworks/v?api-version=2023-09-01
+{"properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]},"subnets":[{"name":"s","properties":{"addressPrefix":"10.0.0.0/24"}}]}}
+
+# setup create a security group without a location
+PUT rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+{"properties":{}}
+
+# setup get the security group
+GET rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+
+# setup create a public address without a location
+PUT rg:Microsoft.Network/publicIPAddresses/ip?api-version=2023-09-01
+{"properties":{}}
+
+# create a gateway for translation without a location
+PUT rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+{"sku":{"name":"Standard"},"properties":{}}
+
+# create a route table without a location
+PUT rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+{"properties":{}}
+
+# get the route table
+GET rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+
+# create an application security group without a location
+PUT rg:Microsoft.Network/applicationSecurityGroups/asg?api-version=2023-09-01
+{}
+
+# get a missing application security group
+GET rg:Microsoft.Network/applicationSecurityGroups/ghost?api-version=2023-09-01
+
+# create a network gateway without a location
+PUT rg:Microsoft.Network/virtualNetworkGateways/gw?api-version=2023-09-01
+{"properties":{"gatewayType":"Vpn"}}
+
+# create a local gateway without a location
+PUT rg:Microsoft.Network/localNetworkGateways/lgw?api-version=2023-09-01
+{"properties":{"gatewayIpAddress":"1.2.3.4"}}
+
+# create a connection without a location
+PUT rg:Microsoft.Network/connections/con?api-version=2023-09-01
+{"properties":{"connectionType":"IPsec"}}
+
+# get the connection
+GET rg:Microsoft.Network/connections/con?api-version=2023-09-01
+
+# create a prefix without a location
+PUT rg:Microsoft.Network/publicIPPrefixes/pre?api-version=2023-09-01
+{"sku":{"name":"Standard"},"properties":{"prefixLength":28}}
+
+# create a private endpoint without a location
+PUT rg:Microsoft.Network/privateEndpoints/pe?api-version=2023-09-01
+{"properties":{}}
+
+# create a private link service without a location
+PUT rg:Microsoft.Network/privateLinkServices/pls?api-version=2023-09-01
+{"properties":{}}
+
+# get the private link service
+GET rg:Microsoft.Network/privateLinkServices/pls?api-version=2023-09-01
+
+# create a network watcher without a location
+PUT rg:Microsoft.Network/networkWatchers/nw?api-version=2023-09-01
+{"properties":{}}
+
+# setup create an interface without a location
+PUT rg:Microsoft.Network/networkInterfaces/nic?api-version=2023-09-01
+{"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"}}}]}}
+
+# setup create in another region
+PUT rg:Microsoft.Network/networkSecurityGroups/west?api-version=2023-09-01
+{"location":"westus","properties":{}}

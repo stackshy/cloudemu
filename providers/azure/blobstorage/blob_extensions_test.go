@@ -121,8 +121,8 @@ func TestCommitBlockListMissingBlock(t *testing.T) {
 	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "b1", []byte("foo")))
 
 	_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("b1", "missing"), "", nil, nil)
-	require.Error(t, err)
-	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	requireOpError(t, err, cerrors.InvalidArgument, driver.BlobReasonInvalidBlockList)
 }
 
 func TestSetBlobMetadataPreservesContent(t *testing.T) {
@@ -151,8 +151,8 @@ func TestAppendBlockRequiresAppendBlob(t *testing.T) {
 	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("block"), "text/plain", nil))
 
 	_, _, _, err := m.AppendBlock(ctx, "c1", "k1", []byte("more"))
-	require.Error(t, err)
-	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	requireOpError(t, err, cerrors.FailedPrecondition, driver.BlobReasonInvalidBlobType)
 }
 
 func TestAppendBlobLifecycle(t *testing.T) {

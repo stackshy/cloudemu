@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -51,7 +52,7 @@ func TestLogAnalyticsCompat(t *testing.T) {
 		},
 	}
 
-	client, err := armoperationalinsights.NewWorkspacesClient(logsSub, compat.FakeAzureCred(), opts)
+	client, err := armoperationalinsights.NewWorkspacesClient(logsSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}

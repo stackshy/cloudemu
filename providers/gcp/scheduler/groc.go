@@ -2,6 +2,8 @@ package scheduler
 
 import (
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/cron"
 )
 
 // Cloud Scheduler also accepts the English-like App Engine cron ("groc")
@@ -35,6 +37,15 @@ const (
 	searchDays         = searchYears * 366 // how far ahead a day-based schedule is searched
 	ordinalSuffix      = 2                 // "st", "nd", "rd", "th"
 	maxClockHourDigits = 2
+
+	minuteMax = 59
+	hourMax   = 23
+	domMax    = 31
+	monthMin  = 1
+	monthMax  = 12
+	dowMax    = 6
+	// searchYears covers a leap day, which can be eight years away.
+	searchYears = 9
 )
 
 // grocInterval is "every N minutes|hours", optionally limited to a daily
@@ -103,7 +114,7 @@ func parseGrocInterval(toks []string) (*grocInterval, bool) {
 // it. Without N the unit must be singular ("every minute", not "every
 // minutes"); N*unit is capped at maxIntervalMinutes.
 func parseGrocEvery(toks []string) (minutes int, rest []string, ok bool) {
-	n, explicit := atoiDigits(toks[0])
+	n, explicit := cron.Digits(toks[0])
 	if explicit {
 		toks = toks[1:]
 	} else {
@@ -205,8 +216,8 @@ func parseClock(s string) (int, bool) {
 		return 0, false
 	}
 
-	h, okH := atoiDigits(hh)
-	m, okM := atoiDigits(mm)
+	h, okH := cron.Digits(hh)
+	m, okM := cron.Digits(mm)
 
 	if !okH || !okM || h > hourMax || m > minuteMax {
 		return 0, false
@@ -311,7 +322,7 @@ func quarterMonths(ordinals uint64) uint64 {
 	var months uint64
 
 	for o := 1; o <= monthsPerQuarter; o++ {
-		if !has(ordinals, o) {
+		if !cron.Has(ordinals, o) {
 			continue
 		}
 
@@ -360,7 +371,7 @@ func allBits(lo, hi int) uint64 {
 
 // dayNumber parses a plain day-of-month number ("3" or "03").
 func dayNumber(s string) (int, bool) {
-	return atoiDigits(s)
+	return cron.Digits(s)
 }
 
 // ordinalNumber parses "1st".."31st" or "first".."thirtyfirst".
@@ -377,7 +388,7 @@ func ordinalNumber(s string) (int, bool) {
 		return 0, false
 	}
 
-	n, ok := atoiDigits(s[:len(s)-ordinalSuffix])
+	n, ok := cron.Digits(s[:len(s)-ordinalSuffix])
 	if !ok || ordinalSuffixFor(n) != s[len(s)-ordinalSuffix:] {
 		return 0, false
 	}
@@ -412,7 +423,7 @@ func grocWeekday(s string) (int, bool) {
 		return n, true
 	}
 
-	return weekdayNumber(s)
+	return cron.Weekday(s)
 }
 
 // grocMonth accepts a full or three-letter month name.
@@ -422,7 +433,7 @@ func grocMonth(s string) (int, bool) {
 		return n + monthMin, true
 	}
 
-	return monthNumber(s)
+	return cron.Month(s)
 }
 
 // wordIndex returns the position of s among words, or -1.

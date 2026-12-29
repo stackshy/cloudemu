@@ -17,7 +17,6 @@ package bigtableadmin
 
 import (
 	"context"
-	"strings"
 
 	adminpb "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
@@ -27,7 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/grpcstatus"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -64,6 +63,11 @@ func Register(reg Registrar, resolve AdminFunc) []string {
 	adminpb.RegisterBigtableTableAdminServer(sr, &tableAdminServer{resolve: resolve})
 	longrunningpb.RegisterOperationsServer(sr, &operationsServer{resolve: resolve})
 
+	return serviceNames()
+}
+
+// serviceNames are the full names of the gRPC services Register attaches.
+func serviceNames() []string {
 	return []string{
 		adminpb.BigtableInstanceAdmin_ServiceDesc.ServiceName,
 		adminpb.BigtableTableAdmin_ServiceDesc.ServiceName,
@@ -72,10 +76,10 @@ func Register(reg Registrar, resolve AdminFunc) []string {
 }
 
 // operationsServer answers google.longrunning.Operations. The store completes
-// every operation synchronously, so GetOperation returns a done operation and
-// reconstructs the typed response from the target resource for any client that
-// still polls (the idiomatic admin clients do not, since create already returns
-// a done op with the response embedded).
+// every operation synchronously, so GetOperation returns a done operation with
+// the resource as the operation left it, for any client that still polls (the
+// idiomatic admin clients do not, since create already returns a done op with
+// the response embedded).
 type operationsServer struct {
 	longrunningpb.UnimplementedOperationsServer
 
@@ -85,51 +89,29 @@ type operationsServer struct {
 func (s *operationsServer) GetOperation(
 	ctx context.Context, req *longrunningpb.GetOperationRequest,
 ) (*longrunningpb.Operation, error) {
-	db := s.resolve()
-
-	op, err := db.GetOperation(ctx, req.GetName())
+	op, err := s.resolve().GetOperation(ctx, req.GetName())
 	if err != nil {
 		return nil, toStatus(err)
 	}
 
-	out := &longrunningpb.Operation{Name: op.Name, Done: op.Done}
-
-	if op.Done && op.TargetName != "" {
-		if resp := reconstructResponse(ctx, db, op); resp != nil {
-			if err := setResponse(out, resp); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return out, nil
+	return doneOp(op, operationResponse(op))
 }
 
-// reconstructResponse re-fetches the resource an operation targeted so a poll of
-// a done operation carries the same typed response the create RPC returned. A
-// missing target (already deleted, or an unknown op) yields nil, and GetOperation
-// then returns a done operation without a response.
-func reconstructResponse(ctx context.Context, db btdriver.Admin, op *btdriver.Operation) proto.Message {
+// operationResponse is the resource op's record holds, nil for a kind the gRPC
+// surface does not serve.
+func operationResponse(op *btdriver.Operation) proto.Message {
 	switch {
-	case strings.Contains(op.Type, "instance"):
-		if inst, err := db.GetInstance(ctx, op.TargetName); err == nil {
-			return toProtoInstance(inst)
-		}
-	case strings.Contains(op.Type, "cluster"):
-		if c, err := db.GetCluster(ctx, op.TargetName); err == nil {
-			return toProtoCluster(c)
-		}
-	case strings.Contains(op.Type, "table"):
-		if t, err := db.GetTable(ctx, op.TargetName); err == nil {
-			return toProtoTable(t)
-		}
-	case strings.Contains(op.Type, "appprofile"):
-		if a, err := db.GetAppProfile(ctx, op.TargetName); err == nil {
-			return toProtoAppProfile(a)
-		}
+	case op.Instance != nil:
+		return toProtoInstance(op.Instance)
+	case op.Cluster != nil:
+		return toProtoCluster(op.Cluster)
+	case op.Table != nil:
+		return toProtoTable(op.Table)
+	case op.AppProfile != nil:
+		return toProtoAppProfile(op.AppProfile)
+	default:
+		return nil
 	}
-
-	return nil
 }
 
 // doneOp builds a completed long-running operation carrying resp as its typed
@@ -163,36 +145,5 @@ func setResponse(op *longrunningpb.Operation, resp proto.Message) error {
 	return nil
 }
 
-// grpcCodeFor maps each canonical cloudemu error code to the gRPC status code
-// the real Bigtable Admin API returns for the same condition.
-//
-//nolint:gochecknoglobals // static error-code lookup table
-var grpcCodeFor = map[cerrors.Code]codes.Code{
-	cerrors.NotFound:           codes.NotFound,
-	cerrors.AlreadyExists:      codes.AlreadyExists,
-	cerrors.InvalidArgument:    codes.InvalidArgument,
-	cerrors.FailedPrecondition: codes.FailedPrecondition,
-	cerrors.PermissionDenied:   codes.PermissionDenied,
-	cerrors.Throttled:          codes.ResourceExhausted,
-	cerrors.ResourceExhausted:  codes.ResourceExhausted,
-	cerrors.Unimplemented:      codes.Unimplemented,
-	cerrors.Unavailable:        codes.Unavailable,
-	cerrors.Internal:           codes.Internal,
-}
-
-// toStatus maps a canonical cloudemu error to the matching gRPC status, using
-// only the human message (never the internal code name), so SDKs see the same
-// codes the real Bigtable Admin API returns. Unmapped codes fall back to
-// Internal.
-func toStatus(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	code, ok := grpcCodeFor[cerrors.GetCode(err)]
-	if !ok {
-		code = codes.Internal
-	}
-
-	return status.Error(code, cerrors.Message(err))
-}
+// toStatus returns err with the gRPC code the Bigtable Admin API answers.
+func toStatus(err error) error { return grpcstatus.FromError(grpcstatus.Errors(), err) }
