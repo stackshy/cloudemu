@@ -1,25 +1,17 @@
 package eks
 
 import (
-	"context"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
-// clusterTagger is the AWS-specific EKS tagging surface, asserted against the
-// provider (not part of the portable EKS driver).
-type clusterTagger interface {
-	TagResource(ctx context.Context, arn string, tags map[string]string) error
-	UntagResource(ctx context.Context, arn string, keys []string) error
-	ListResourceTags(ctx context.Context, arn string) (map[string]string, error)
-}
-
 // serveTags handles the EKS tagging API at /tags/{resourceArn}:
 // POST=TagResource, DELETE=UntagResource (?tagKeys=...), GET=ListTagsForResource.
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, arn string) {
-	tagger, ok := h.eks.(clusterTagger)
+	tagger, ok := h.eks.(eksdriver.ResourceTagger)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return
