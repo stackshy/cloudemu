@@ -190,24 +190,11 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// Resource-level Azure tag PATCH REPLACES the user tag set wholesale, so the
-	// new user tags are only those in the body (a tags:{} body wipes them). The
-	// cloudemu-internal bookkeeping tags are then re-asserted from the stored
-	// image exactly as PUT does: a PATCH must never rewrite the reserved cloudemu:
-	// namespace (image name, resource group, source VM, OS type), because those
-	// keys carry the image's ARM identity and stay immutable across the update.
-	name := tagOr(img.Tags, armNameTag, img.Name)
-	tags := mergeTags(
-		withoutReservedTags(req.Tags),
-		name, tagOr(img.Tags, rgTag, ""), tagOr(img.Tags, subTag, ""),
-		tagOr(img.Tags, sourceVMTag, ""), tagOr(img.Tags, osTypeTag, ""),
-	)
-
-	if src := tagOr(img.Tags, snapshotSrcTag, ""); src != "" {
-		tags[snapshotSrcTag] = src
-	}
-
-	updated, err := updater.UpdateImageTags(r.Context(), img.ID, tags)
+	// Pass req.Tags straight through to the provider so the read-merge-write
+	// happens atomically in one step: nil leaves existing user tags untouched,
+	// an empty map clears them, and cloudemu:-prefixed bookkeeping tags are
+	// always preserved by UpdateImageTags.
+	updated, err := updater.UpdateImageTags(r.Context(), img.ID, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -431,27 +418,6 @@ func mergeTags(in map[string]string, name, resourceGroup, subscription, sourceVM
 
 	if osType != "" {
 		out[osTypeTag] = osType
-	}
-
-	return out
-}
-
-// reservedTagPrefix is the namespace of the cloudemu-internal bookkeeping tags
-// (armNameTag, rgTag, sourceVMTag, osTypeTag). A PATCH caller may not set any tag
-// in it: those keys carry the image's ARM identity.
-const reservedTagPrefix = "cloudemu:"
-
-// withoutReservedTags drops any cloudemu:-prefixed key from a PATCH-supplied tag
-// map so a caller cannot rewrite the image's internal bookkeeping tags.
-func withoutReservedTags(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-
-	for k, v := range in {
-		if strings.HasPrefix(k, reservedTagPrefix) {
-			continue
-		}
-
-		out[k] = v
 	}
 
 	return out
