@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -27,6 +28,12 @@ func (m *Mock) PutRemediationConfigurations(
 
 		if cfgs[i].TargetID == "" {
 			return nil, invalidParameter("TargetId is required for rule %q", cfgs[i].ConfigRuleName)
+		}
+
+		for name, value := range cfgs[i].Parameters {
+			if !json.Valid([]byte(value)) {
+				return nil, invalidParameter("the value of the parameter %q of rule %q is not JSON", name, cfgs[i].ConfigRuleName)
+			}
 		}
 	}
 
