@@ -2,7 +2,6 @@ package vnet
 
 import (
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -16,8 +15,7 @@ const (
 
 // defaultSecurityRules builds the six built-in default rules for the NSG whose
 // ARM id is nsgID.
-func defaultSecurityRules(nsgID string) []securityRule {
-	rules := netdriver.AzureDefaultNSGRules()
+func defaultSecurityRules(nsgID string, rules []netdriver.AzureNSGRule) []securityRule {
 	out := make([]securityRule, 0, len(rules))
 
 	for i := range rules {
@@ -143,26 +141,24 @@ func (h *Handler) serveDefaultSecurityRules(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if _, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); err != nil {
+	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	nsgID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
-	rules := defaultSecurityRules(nsgID)
 
 	if rp.SubResourceName == "" {
-		azurearm.WriteJSON(w, http.StatusOK, securityRuleListResponse{Value: rules})
+		azurearm.WriteJSON(w, http.StatusOK, securityRuleListResponse{Value: defaultSecurityRules(nsgID, netdriver.AzureDefaultNSGRules())})
 		return
 	}
 
-	for i := range rules {
-		if strings.EqualFold(rules[i].Name, rp.SubResourceName) {
-			azurearm.WriteJSON(w, http.StatusOK, rules[i])
-			return
-		}
+	rule, err := findChild(r.Context(), h.net, info.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureDefaultNSGRule)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound,
-		"Default security rule "+rp.SubResourceName+" not found in network security group "+rp.ResourceName+"."))
+	azurearm.WriteJSON(w, http.StatusOK, defaultSecurityRules(nsgID, []netdriver.AzureNSGRule{*rule})[0])
 }

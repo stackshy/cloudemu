@@ -1363,3 +1363,93 @@
 == secret location
 404 application/json
 {"error":{"code":404,"message":"location moon-1 not found","errors":[{"message":"location moon-1 not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== compute update with another name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'other'. Use setName to rename an instance.","errors":[{"message":"Invalid value for field 'resource.name': 'other'. Use setName to rename an instance.","domain":"global","reason":"invalid"}]}}
+== compute update without a fingerprint
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.fingerprint' not specified","errors":[{"message":"Required field 'resource.fingerprint' not specified","domain":"global","reason":"invalid"}]}}
+== compute update with a stale fingerprint
+412 application/json
+{"error":{"code":412,"message":"fingerprint does not match; the resource was modified concurrently","errors":[{"message":"fingerprint does not match; the resource was modified concurrently","domain":"global","reason":"conditionNotMet"}]}}
+== compute update of the hostname
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","errors":[{"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","domain":"global","reason":"invalid"}]}}
+== compute update of the disks
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.disks': ''. Disks cannot be changed with update; use attachDisk, detachDisk or setDiskAutoDelete.","errors":[{"message":"Invalid value for field 'resource.disks': ''. Disks cannot be changed with update; use attachDisk, detachDisk or setDiskAutoDelete.","domain":"global","reason":"invalid"}]}}
+== compute update of the interfaces
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.networkInterfaces': ''. Network interfaces cannot be changed with update; use updateNetworkInterface or add and delete access configs.","errors":[{"message":"Invalid value for field 'resource.networkInterfaces': ''. Network interfaces cannot be changed with update; use updateNetworkInterface or add and delete access configs.","domain":"global","reason":"invalid"}]}}
+== compute update of the hostname and the disks
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","errors":[{"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","domain":"global","reason":"invalid"}]}}
+== compute update that needs a restart
+400 application/json
+{"error":{"code":400,"message":"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance.","errors":[{"message":"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance.","domain":"global","reason":"invalid"}]}}
+== compute interface without a fingerprint
+400 application/json
+{"error":{"code":400,"message":"Required field 'fingerprint' not specified","errors":[{"message":"Required field 'fingerprint' not specified","domain":"global","reason":"invalid"}]}}
+== compute interface with a stale fingerprint
+412 application/json
+{"error":{"code":412,"message":"network interface fingerprint does not match; the resource was modified concurrently","errors":[{"message":"network interface fingerprint does not match; the resource was modified concurrently","domain":"global","reason":"conditionNotMet"}]}}
+== compute disk in use
+400 application/json
+{"error":{"code":400,"message":"The disk resource 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/disks/refused-vm' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-vm'","errors":[{"message":"The disk resource 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/disks/refused-vm' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-vm'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute address in use
+400 application/json
+{"error":{"code":400,"message":"The address resource 'http://compute.googleapis.com/compute/v1/projects/demo/regions/us-central1/addresses/refused-ip' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-ip-vm'","errors":[{"message":"The address resource 'http://compute.googleapis.com/compute/v1/projects/demo/regions/us-central1/addresses/refused-ip' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-ip-vm'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute missing machine type
+404 application/json
+{"error":{"code":404,"message":"unknown machine type: z9-huge","errors":[{"message":"unknown machine type: z9-huge","domain":"global","reason":"notFound"}]}}
+== compute missing public image
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/debian-cloud/global/images/debian-1' was not found","errors":[{"message":"The resource 'projects/debian-cloud/global/images/debian-1' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing public image family
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/debian-cloud/global/images/family/debian-1' was not found","errors":[{"message":"The resource 'projects/debian-cloud/global/images/family/debian-1' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type of a missing zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/moon-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/moon-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type of a missing region
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/regions/moon1' was not found","errors":[{"message":"The resource 'projects/demo/regions/moon1' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/moon-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/moon-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing region
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/regions/moon1' was not found","errors":[{"message":"The resource 'projects/demo/regions/moon1' was not found","domain":"global","reason":"notFound"}]}}
+== iam missing predefined role
+404 application/json
+{"error":{"code":404,"message":"The role named roles/none was not found.","status":"NOT_FOUND"}}
+== gke cluster named as an alloydb one
+409 application/json
+{"error":{"code":409,"message":"cluster refused-a already exists","status":"ALREADY_EXISTS"}}
+== kafka cluster named as a gke one
+409 application/json
+{"error":{"code":409,"message":"cluster projects/demo/locations/us-central1/clusters/refused-g already exists: the id is used by another service's (GKE or AlloyDB) cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path","errors":[{"message":"cluster projects/demo/locations/us-central1/clusters/refused-g already exists: the id is used by another service's (GKE or AlloyDB) cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path","reason":"alreadyExists"}],"status":"ALREADY_EXISTS"}}
+== run service of another region
+404 application/json
+{"error":{"code":404,"message":"service \"refused\" not found","status":"NOT_FOUND"}}
+== run revision of another region
+404 application/json
+{"error":{"code":404,"message":"revision \"refused-one\" not found","status":"NOT_FOUND"}}
+== run job of another region
+404 application/json
+{"error":{"code":404,"message":"job \"refused\" not found","status":"NOT_FOUND"}}
+== function source that is empty
+400 application/json
+{"error":{"code":400,"message":"sourceArchiveUrl \"gs://refused-source/empty.zip\" resolves to an empty object","status":"INVALID_ARGUMENT"}}
+== function source nobody uploaded
+400 application/json
+{"error":{"code":400,"message":"unknown or already-consumed sourceUploadUrl","status":"INVALID_ARGUMENT"}}
+== artifact repository without a format
+400 application/json
+{"error":{"code":400,"message":"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)","errors":[{"message":"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)","reason":"required"}],"status":"INVALID_ARGUMENT"}}
+== iam account of another project
+404 application/json
+{"error":{"code":404,"message":"Unknown service account","status":"NOT_FOUND"}}
+== iam undelete with a stale etag
+409 application/json
+{"error":{"code":409,"message":"the role was modified since it was read; re-read it and retry with the new etag","status":"ABORTED"}}

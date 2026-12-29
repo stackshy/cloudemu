@@ -17,8 +17,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.DNS.
-var _ driver.DNS = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.DNS                = (*Mock)(nil)
+	_ driver.ChangeTracker      = (*Mock)(nil)
+	_ driver.ZoneCommentUpdater = (*Mock)(nil)
+	_ driver.Route53Tagger      = (*Mock)(nil)
+	_ driver.VPCAssociator      = (*Mock)(nil)
+)
 
 // Mock is an in-memory mock implementation of the AWS Route 53 DNS service.
 type Mock struct {

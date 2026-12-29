@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/xml"
 	"net/http"
@@ -10,17 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// mfaDeviceManager is the AWS-specific MFA-device surface. It's not part of the
-// portable IAM driver, so the handler type-asserts for it.
-type mfaDeviceManager interface {
-	CreateVirtualMFADevice(ctx context.Context, name, path string) (*iamdriver.VirtualMFADeviceInfo, error)
-	ListMFADevices(ctx context.Context, userName string) ([]iamdriver.MFADeviceInfo, error)
-	EnableMFADevice(ctx context.Context, userName, serialNumber, authCode1, authCode2 string) error
-	DeactivateMFADevice(ctx context.Context, userName, serialNumber string) error
-	DeleteVirtualMFADevice(ctx context.Context, serialNumber string) error
-	ListVirtualMFADevices(ctx context.Context, assignmentStatus string) ([]iamdriver.VirtualMFADeviceMetadata, error)
-}
 
 // The seed and QR-code payloads are blob fields the SDK base64-decodes on the
 // way in, so they are emitted as base64 text rather than relying on the XML
@@ -65,7 +53,7 @@ type listMFADevicesResult struct {
 }
 
 func (h *Handler) createVirtualMFADevice(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
@@ -89,7 +77,7 @@ func (h *Handler) createVirtualMFADevice(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) listMFADevices(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
@@ -124,7 +112,7 @@ type enableMFADeviceResponse struct {
 }
 
 func (h *Handler) enableMFADevice(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
@@ -150,7 +138,7 @@ type deactivateMFADeviceResponse struct {
 }
 
 func (h *Handler) deactivateMFADevice(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
@@ -174,7 +162,7 @@ type deleteVirtualMFADeviceResponse struct {
 }
 
 func (h *Handler) deleteVirtualMFADevice(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return
@@ -218,7 +206,7 @@ type listVirtualMFADevicesResult struct {
 }
 
 func (h *Handler) listVirtualMFADevices(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(mfaDeviceManager)
+	mgr, ok := h.iam.(iamdriver.MFADevices)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "MFA devices not supported"))
 		return

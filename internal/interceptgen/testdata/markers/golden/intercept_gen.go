@@ -84,6 +84,19 @@ func (a *API) Get(ctx context.Context, id string) (*Item, error) {
 		func(ctx context.Context) (*Item, error) { return a.Mock.Get(ctx, id) })
 }
 
+func (a *API) GetFiltered(ctx context.Context, id string, filter string) (*Item, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetFiltered(ctx, id, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "golden", Native: a.native, Operation: "Get", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) (*Item, error) { return a.Mock.GetFiltered(ctx, id, filter) })
+}
+
 func (a *API) Push(ctx context.Context) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

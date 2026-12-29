@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -143,6 +144,10 @@ func (m *Mock) notFound(ctx context.Context, name string) error {
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
+	if cfg.RequireReplication && cfg.Replication == nil {
+		return nil, gcperr.Invalid("replication is required")
+	}
+
 	if err := checkReplicationKind(cfg.Replication); err != nil {
 		return nil, err
 	}

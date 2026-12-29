@@ -8,36 +8,6 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// throughputUpdater is the optional provider capability UpdateTable needs to
-// change a table's billing mode / provisioned throughput. Discovered by type
-// assertion so it stays off the cross-cloud Database interface (only the AWS
-// mock implements it).
-type throughputUpdater interface {
-	UpdateThroughput(ctx context.Context, table, billingMode string, rcu, wcu int64) error
-}
-
-// pitrController is the optional provider capability backing
-// UpdateContinuousBackups / DescribeContinuousBackups.
-type pitrController interface {
-	SetPITR(ctx context.Context, table string, enabled bool) error
-	GetPITR(ctx context.Context, table string) (bool, error)
-}
-
-// attributeDefinitionSyncer is the optional provider capability UpdateTable uses
-// to reconcile a table's attribute definitions after a GSI add/delete. Only the
-// AWS mock implements it, so it stays off the cross-cloud Database interface.
-type attributeDefinitionSyncer interface {
-	SyncAttributeDefinitions(ctx context.Context, table string, defs []dbdriver.AttributeDef) error
-}
-
-// tableSettingsUpdater is the optional provider capability UpdateTable needs to
-// change a table's metadata settings (table class, deletion protection).
-// Discovered by type assertion so it stays off the cross-cloud Database
-// interface (only the AWS mock implements it).
-type tableSettingsUpdater interface {
-	UpdateTableSettings(ctx context.Context, table, tableClass string, deletionProtection *bool) error
-}
-
 // updateTable handles UpdateTable: billing/throughput changes, GSI create/delete
 // updates and stream enable/disable. It returns the refreshed TableDescription,
 // matching real DynamoDB. Without it the SDK sees UnknownOperationException and
@@ -149,7 +119,7 @@ func (h *Handler) syncAttributeDefinitions(
 		return nil
 	}
 
-	syncer, ok := h.db.(attributeDefinitionSyncer)
+	syncer, ok := h.db.(dbdriver.AttributeDefinitionSyncer)
 	if !ok {
 		return nil
 	}
@@ -183,7 +153,7 @@ func (h *Handler) applyThroughput(ctx context.Context, table, billingMode string
 		return nil
 	}
 
-	updater, ok := h.db.(throughputUpdater)
+	updater, ok := h.db.(dbdriver.ThroughputUpdater)
 	if !ok {
 		return nil
 	}
@@ -206,7 +176,7 @@ func (h *Handler) applyTableSettings(ctx context.Context, table, tableClass stri
 		return nil
 	}
 
-	updater, ok := h.db.(tableSettingsUpdater)
+	updater, ok := h.db.(dbdriver.TableSettingsUpdater)
 	if !ok {
 		return nil
 	}
@@ -282,7 +252,7 @@ func (h *Handler) updateContinuousBackups(w http.ResponseWriter, r *http.Request
 
 	enabled := req.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled
 
-	if ctrl, ok := h.db.(pitrController); ok {
+	if ctrl, ok := h.db.(dbdriver.PITRController); ok {
 		if err := ctrl.SetPITR(r.Context(), req.TableName, enabled); err != nil {
 			writeErr(w, err)
 			return
@@ -298,9 +268,9 @@ func (h *Handler) updateContinuousBackups(w http.ResponseWriter, r *http.Request
 }
 
 // pitrEnabled reports whether point-in-time recovery is on for a table, via the
-// optional pitrController capability. A provider without it reports disabled.
+// optional dbdriver.PITRController capability. A provider without it reports disabled.
 func (h *Handler) pitrEnabled(ctx context.Context, table string) bool {
-	ctrl, ok := h.db.(pitrController)
+	ctrl, ok := h.db.(dbdriver.PITRController)
 	if !ok {
 		return false
 	}

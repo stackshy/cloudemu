@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -126,4 +127,60 @@ func TestSubnetRanges(t *testing.T) {
 	}
 
 	require.NoError(t, m.UpdateSubnetCIDR(ctx, b, "10.0.2.0/25"), "a subnet does not overlap itself")
+}
+
+func TestCheckAzureIPAddress(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vnet, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{armVNetNameTag: "v", armVNetRGTag: "rg"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: vnet.ID, CIDRBlock: "10.0.0.0/29", Tags: map[string]string{armSubnetNameTag: "s"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = m.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", driver.AzureNICConfig{Location: "eastus", IPConfigs: []driver.AzureIPConfig{{
+		Name: "one", PrivateIP: "10.0.0.5", AllocationMethod: allocationStatic,
+		SubnetID: "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		name, vnet, ip string
+		available      bool
+		suggestions    []string
+		code           cerrors.Code
+		message        string
+	}{
+		{name: "used", vnet: "v", ip: "10.0.0.5", suggestions: []string{"10.0.0.4", "10.0.0.6", "10.0.0.7"}},
+		{name: "free", vnet: "v", ip: "10.0.0.6", available: true},
+		{name: "outside every subnet", vnet: "v", ip: "10.9.0.5", available: true},
+		{name: "malformed", vnet: "v", ip: "x", code: cerrors.InvalidArgument, message: "invalid ipAddress query parameter"},
+		{name: "missing network first", vnet: "ghost", ip: "x", code: cerrors.NotFound, message: "virtualNetwork ghost not found"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := m.CheckAzureIPAddress(ctx, c.vnet, c.ip)
+			if c.message != "" {
+				if cerrors.GetCode(err) != c.code || cerrors.Message(err) != c.message {
+					t.Fatalf("got %v, want %v %q", err, c.code, c.message)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got.Available != c.available || !slices.Equal(got.Suggestions, c.suggestions) {
+				t.Errorf("got %+v, want available %v, suggestions %v", got, c.available, c.suggestions)
+			}
+		})
+	}
 }

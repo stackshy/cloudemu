@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -102,4 +103,18 @@ type ReplayFilter struct {
 	NamePrefix     string
 	EventSourceARN string
 	State          string
+}
+
+// Archives is an OPTIONAL capability, discovered by type assertion: the
+// archives of AWS EventBridge and their replays.
+type Archives interface {
+	CreateArchive(ctx context.Context, cfg *ArchiveConfig) (*Archive, error)
+	DescribeArchive(ctx context.Context, name string) (*Archive, error)
+	UpdateArchive(ctx context.Context, upd *ArchiveUpdate) (*Archive, error)
+	DeleteArchive(ctx context.Context, name string) error
+	ListArchives(ctx context.Context, filter ArchiveFilter) ([]Archive, error)
+	StartReplay(ctx context.Context, cfg *ReplayConfig) (*Replay, error)
+	DescribeReplay(ctx context.Context, name string) (*Replay, error)
+	CancelReplay(ctx context.Context, name string) (*Replay, error)
+	ListReplays(ctx context.Context, filter ReplayFilter) ([]Replay, error)
 }

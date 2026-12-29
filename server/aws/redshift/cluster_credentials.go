@@ -1,7 +1,6 @@
 package redshift
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,13 +8,8 @@ import (
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// clusterCredentialIssuer is the AWS-only GetClusterCredentials surface.
-type clusterCredentialIssuer interface {
-	GetClusterCredentials(ctx context.Context, in rdbdriver.ClusterCredentialsInput) (*rdbdriver.ClusterCredentials, error)
-}
-
 func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
-	issuer, ok := h.db.(clusterCredentialIssuer)
+	issuer, ok := h.db.(rdbdriver.RedshiftCredentials)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetClusterCredentials is not supported"))
 		return

@@ -35,6 +35,7 @@ var (
 	_ driver.SSLPolicyDescriber        = (*Mock)(nil)
 	_ driver.AccountLimitsDescriber    = (*Mock)(nil)
 	_ driver.NameFilter                = (*Mock)(nil)
+	_ driver.ELBTagger                 = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.

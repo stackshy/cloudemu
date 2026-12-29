@@ -232,7 +232,7 @@ func (h *Handler) engineMatcher(ctx context.Context, token, scope string, assetT
 	parsed := parseFilter(token)
 
 	if !parsed.ForceEmpty {
-		results, err := h.engine.List(ctx, parsed.Query)
+		results, err := userLabels(h.engine.List(ctx, parsed.Query))
 		if err != nil {
 			return nil, err
 		}

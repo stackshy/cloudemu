@@ -26,6 +26,12 @@ AgenticRetriever plans and runs retrievals over knowledge bases.
 
 - `AgenticRetrieveStream`
 
+### DocumentContentReader
+
+DocumentContentReader is an OPTIONAL capability, discovered by type
+
+- `ReadDocumentContent`
+
 ### DocumentReader
 
 DocumentReader locates the content of ingested knowledge-base documents.
@@ -71,6 +77,12 @@ PromptOptimizer rewrites a prompt for a target model.
 QueryGenerator turns natural language into SQL (TEXT_TO_SQL).
 
 - `GenerateQuery`
+
+### QueryTransformer
+
+QueryTransformer is an OPTIONAL capability, discovered by type assertion:
+
+- `TransformQuery`
 
 ### Reranker
 

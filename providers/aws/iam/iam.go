@@ -21,8 +21,27 @@ const timeFormat = "2006-01-02T15:04:05Z"
 // duration when the create request does not specify one.
 const defaultMaxSessionDuration = 3600
 
-// Compile-time check that Mock implements driver.IAM.
-var _ driver.IAM = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.IAM                      = (*Mock)(nil)
+	_ driver.AccessKeyUpdater         = (*Mock)(nil)
+	_ driver.AccountSummarizer        = (*Mock)(nil)
+	_ driver.AccountPasswordPolicies  = (*Mock)(nil)
+	_ driver.RoleTagger               = (*Mock)(nil)
+	_ driver.RoleUpdater              = (*Mock)(nil)
+	_ driver.ServiceLinkedRoleCreator = (*Mock)(nil)
+	_ driver.UserTagger               = (*Mock)(nil)
+	_ driver.GroupMemberLister        = (*Mock)(nil)
+	_ driver.RolePolicies             = (*Mock)(nil)
+	_ driver.UserPolicies             = (*Mock)(nil)
+	_ driver.GroupPolicies            = (*Mock)(nil)
+	_ driver.PolicyEntityLister       = (*Mock)(nil)
+	_ driver.PolicyAttachmentCounter  = (*Mock)(nil)
+	_ driver.PermissionsBoundaries    = (*Mock)(nil)
+	_ driver.PolicySimulator          = (*Mock)(nil)
+	_ driver.MFADevices               = (*Mock)(nil)
+	_ driver.AssumeRoleTrust          = (*Mock)(nil)
+)
 
 // Compile-time check that Mock implements the optional access-key resolver used
 // by the AWS SigV4 authentication gate.

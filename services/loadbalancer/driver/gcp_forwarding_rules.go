@@ -15,6 +15,8 @@ const (
 	GCPRuleProtocolTag   = "cloudemu:gcpFrIPProtocol"
 	GCPRulePortRangeTag  = "cloudemu:gcpFrPortRange"
 	GCPRulePortsTag      = "cloudemu:gcpFrPorts" // JSON list
+
+	GCPRuleNetworkTierTag = "cloudemu:gcpFrNetworkTier"
 )
 
 // SameGCPFingerprint compares two base64 fingerprints. gcloud sends one back in the

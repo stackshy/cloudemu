@@ -30,9 +30,24 @@ import (
 )
 
 var (
-	_ driver.Serverless     = (*Mock)(nil)
-	_ driver.LayerContents  = (*Mock)(nil)
-	_ driver.LayerLocations = (*Mock)(nil)
+	_ driver.Serverless                   = (*Mock)(nil)
+	_ driver.LayerContents                = (*Mock)(nil)
+	_ driver.LayerLocations               = (*Mock)(nil)
+	_ driver.LambdaAccountSettings        = (*Mock)(nil)
+	_ driver.LambdaTagger                 = (*Mock)(nil)
+	_ driver.LambdaConfigurations         = (*Mock)(nil)
+	_ driver.LambdaVersionDeleter         = (*Mock)(nil)
+	_ driver.LambdaVersionConfigurations  = (*Mock)(nil)
+	_ driver.LambdaWritePublisher         = (*Mock)(nil)
+	_ driver.LambdaPolicyStatements       = (*Mock)(nil)
+	_ driver.LambdaPermissions            = (*Mock)(nil)
+	_ driver.LambdaLayerPermissions       = (*Mock)(nil)
+	_ driver.LambdaCodeSigning            = (*Mock)(nil)
+	_ driver.LambdaCodeSigningTagger      = (*Mock)(nil)
+	_ driver.LambdaEventInvokeConfigs     = (*Mock)(nil)
+	_ driver.LambdaProvisionedConcurrency = (*Mock)(nil)
+	_ driver.LambdaFunctionURLs           = (*Mock)(nil)
+	_ driver.LambdaFunctionURLResolver    = (*Mock)(nil)
 )
 
 // initialVersion is the starting version number for published versions.

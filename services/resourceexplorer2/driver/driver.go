@@ -8,6 +8,10 @@ package driver
 
 import "context"
 
+// ReasonARNLength is the reason of the error for an ARN that is empty or longer
+// than 1011 characters.
+const ReasonARNLength = "ARNLength"
+
 // ResourceExplorer is the Resource Explorer state of one region.
 //
 //cloudemu:primary
