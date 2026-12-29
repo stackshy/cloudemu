@@ -34,11 +34,13 @@ type wireResp struct {
 		TenantID    string `json:"tenantId"`
 	} `json:"identity"`
 	Properties struct {
-		ProvisioningState   string `json:"provisioningState"`
-		Endpoint            string `json:"endpoint"`
-		CreationDate        string `json:"creationDate"`
-		DisableLocalAuth    *bool  `json:"disableLocalAuth"`
-		PublicNetworkAccess string `json:"publicNetworkAccess"`
+		ProvisioningState         string `json:"provisioningState"`
+		Endpoint                  string `json:"endpoint"`
+		CreationDate              string `json:"creationDate"`
+		DisableLocalAuth          *bool  `json:"disableLocalAuth"`
+		EnablePurgeProtection     *bool  `json:"enablePurgeProtection"`
+		PublicNetworkAccess       string `json:"publicNetworkAccess"`
+		SoftDeleteRetentionInDays *int   `json:"softDeleteRetentionInDays"`
 	} `json:"properties"`
 }
 
@@ -140,6 +142,88 @@ func TestWireCreateAndComputedFields(t *testing.T) {
 
 	if got.Properties.DisableLocalAuth == nil || *got.Properties.DisableLocalAuth {
 		t.Errorf("disableLocalAuth = %+v, want false", got.Properties.DisableLocalAuth)
+	}
+}
+
+func TestWireDefaultProperties(t *testing.T) {
+	srv := newServer(t)
+
+	defaultPath := basePath + "store-default" + apiVer
+	code, raw := do(t, srv, http.MethodPut, defaultPath, `{"location":"eastus","sku":{"name":"standard"}}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create default store status = %d, want 201 (%s)", code, raw)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+	}{
+		{"create", http.MethodPut},
+		{"get", http.MethodGet},
+	} {
+		var body []byte
+		if tc.method == http.MethodPut {
+			body = raw
+		} else {
+			var gcode int
+			gcode, body = do(t, srv, http.MethodGet, defaultPath, "")
+			if gcode != http.StatusOK {
+				t.Fatalf("get default store status = %d, want 200 (%s)", gcode, body)
+			}
+		}
+
+		got := decode(t, body)
+		if got.Properties.DisableLocalAuth == nil || *got.Properties.DisableLocalAuth {
+			t.Errorf("%s: disableLocalAuth = %v, want false", tc.name, got.Properties.DisableLocalAuth)
+		}
+
+		if got.Properties.EnablePurgeProtection == nil || *got.Properties.EnablePurgeProtection {
+			t.Errorf("%s: enablePurgeProtection = %v, want false", tc.name, got.Properties.EnablePurgeProtection)
+		}
+
+		if got.Properties.SoftDeleteRetentionInDays == nil || *got.Properties.SoftDeleteRetentionInDays != 7 {
+			t.Errorf("%s: softDeleteRetentionInDays = %v, want 7", tc.name, got.Properties.SoftDeleteRetentionInDays)
+		}
+	}
+
+	customPath := basePath + "store-custom" + apiVer
+	customBody := `{
+		"location": "eastus",
+		"sku": {"name": "standard"},
+		"properties": {"disableLocalAuth": true, "enablePurgeProtection": true, "softDeleteRetentionInDays": 1}
+	}`
+
+	code, raw = do(t, srv, http.MethodPut, customPath, customBody)
+	if code != http.StatusCreated {
+		t.Fatalf("create custom store status = %d, want 201 (%s)", code, raw)
+	}
+
+	got := decode(t, raw)
+	if got.Properties.DisableLocalAuth == nil || !*got.Properties.DisableLocalAuth {
+		t.Errorf("custom disableLocalAuth = %v, want true", got.Properties.DisableLocalAuth)
+	}
+
+	if got.Properties.EnablePurgeProtection == nil || !*got.Properties.EnablePurgeProtection {
+		t.Errorf("custom enablePurgeProtection = %v, want true", got.Properties.EnablePurgeProtection)
+	}
+
+	if got.Properties.SoftDeleteRetentionInDays == nil || *got.Properties.SoftDeleteRetentionInDays != 1 {
+		t.Errorf("custom softDeleteRetentionInDays = %v, want 1", got.Properties.SoftDeleteRetentionInDays)
+	}
+
+	explicitFalsePath := basePath + "store-false" + apiVer
+	code, raw = do(t, srv, http.MethodPut, explicitFalsePath, `{"location":"eastus","sku":{"name":"standard"},"properties":{"disableLocalAuth":false,"enablePurgeProtection":false}}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create explicit false store status = %d, want 201 (%s)", code, raw)
+	}
+
+	got = decode(t, raw)
+	if got.Properties.DisableLocalAuth == nil || *got.Properties.DisableLocalAuth {
+		t.Errorf("explicit disableLocalAuth = %v, want false", got.Properties.DisableLocalAuth)
+	}
+
+	if got.Properties.EnablePurgeProtection == nil || *got.Properties.EnablePurgeProtection {
+		t.Errorf("explicit enablePurgeProtection = %v, want false", got.Properties.EnablePurgeProtection)
 	}
 }
 
