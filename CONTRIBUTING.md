@@ -21,6 +21,8 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 5. Open the pull request against `development`. Say what you changed and why.
 
+6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, runs every test on it together with the changes before it, and merges it when they pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
+
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 
 ## Find your way around
@@ -78,15 +80,15 @@ Terraform for one cloud:
 Most failures need one command. Run it and commit what it changed:
 
 - **Format**: `gofmt -w` on your files
-- **Generate**: `go generate ./...`
-- **Tidy**: `go mod tidy`
+- **Checks**, go mod tidy: `go mod tidy`
+- **Checks**, generated files: `go generate ./...`
 - **Compat matrix**: `go run ./internal/compatgen`
 
 **Build**, **Test**, **Race** and **Lint** say what is wrong in their log. Race runs the tests with the race detector.
 
-**Docker image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
+**Docker image**, **Engines image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
 
-**Structure** and **Ratchets** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
+The other steps of **Checks** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
 
 **CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
 
@@ -99,6 +101,12 @@ A test called `TestGuard...` checks a rule and not a feature. Its message says w
 ## Releases
 
 For maintainers. Pushing a tag that starts with `v` builds the binaries, publishes the GitHub release with `checksums.txt`, and updates the Homebrew tap. The Homebrew part needs the secret `HOMEBREW_TAP_TOKEN`, a token that may write to `stackshy/homebrew-tap`. Without it, everything else is still published.
+
+If the release job is lost on the way and there is no release for the tag, start it again for the same tag, and never move or delete a tag that is out:
+
+```sh
+gh workflow run release.yml -f tag=v2.17.0
+```
 
 If you change the release configuration, try it first:
 

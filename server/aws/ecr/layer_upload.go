@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"context"
 	"encoding/base64"
 	stderrors "errors"
 	"net/http"
@@ -26,14 +25,6 @@ const (
 	defaultLayerMedia = "application/vnd.docker.image.rootfs.diff.tar.gzip"
 )
 
-// layerBackend is the provider surface the legacy layer operations use.
-type layerBackend interface {
-	StartLayerUpload(ctx context.Context, repository string) (string, error)
-	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
-	LayerUploadStatus(ctx context.Context, repository, uploadID string) (int64, error)
-	crdriver.LayerPusher
-}
-
 func (h *Handler) routeLayers(w http.ResponseWriter, r *http.Request, op string) bool {
 	switch op {
 	case "InitiateLayerUpload":
@@ -52,7 +43,7 @@ func (h *Handler) routeLayers(w http.ResponseWriter, r *http.Request, op string)
 }
 
 func (h *Handler) initiateLayerUpload(w http.ResponseWriter, r *http.Request) {
-	be, ok := assertMgr[layerBackend](h, w, "layer upload not supported")
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
 	if !ok {
 		return
 	}
@@ -75,7 +66,7 @@ func (h *Handler) initiateLayerUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) uploadLayerPart(w http.ResponseWriter, r *http.Request) {
-	be, ok := assertMgr[layerBackend](h, w, "layer upload not supported")
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
 	if !ok {
 		return
 	}
@@ -121,7 +112,7 @@ func (h *Handler) uploadLayerPart(w http.ResponseWriter, r *http.Request) {
 // writeLayerPartErr answers a rejected part. An InvalidLayerPartException
 // carries lastValidByteReceived so the client can resume from there.
 func (h *Handler) writeLayerPartErr(
-	w http.ResponseWriter, r *http.Request, be layerBackend, repo, uploadID *string, err error,
+	w http.ResponseWriter, r *http.Request, be crdriver.LayerAPI, repo, uploadID *string, err error,
 ) {
 	if !isException(err, excInvalidLayerPart) && !stderrors.Is(err, errLayerPartSize) {
 		writeErr(w, err)
@@ -138,7 +129,7 @@ func (h *Handler) writeLayerPartErr(
 }
 
 func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
-	be, ok := assertMgr[layerBackend](h, w, "layer upload not supported")
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
 	if !ok {
 		return
 	}
@@ -166,7 +157,7 @@ func (h *Handler) completeLayerUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) batchCheckLayerAvailability(w http.ResponseWriter, r *http.Request) {
-	be, ok := assertMgr[layerBackend](h, w, "layer upload not supported")
+	be, ok := assertMgr[crdriver.LayerAPI](h, w, "layer upload not supported")
 	if !ok {
 		return
 	}
@@ -209,7 +200,7 @@ func (h *Handler) batchCheckLayerAvailability(w http.ResponseWriter, r *http.Req
 
 // accountID returns the registry id, or "" when the backend cannot tell.
 func (h *Handler) accountID(r *http.Request) string {
-	if m, ok := any(h.registry).(replicationManager); ok {
+	if m, ok := any(h.registry).(crdriver.RegistryReplication); ok {
 		if id, _, err := m.DescribeRegistry(r.Context()); err == nil {
 			return id
 		}

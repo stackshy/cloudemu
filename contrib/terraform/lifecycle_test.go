@@ -39,6 +39,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -271,6 +272,7 @@ func TestTerraformLifecycle(t *testing.T) {
 	for _, row := range lifecycleRows() {
 		t.Run(row.Name, func(t *testing.T) {
 			onTFLeg(t, row.Leg)
+			onTFHalf(t, row.Name)
 
 			skipOnHost(t, row.Leg)
 
@@ -1442,7 +1444,7 @@ func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) 
 		used[r.fixture()] = true
 
 		for _, b := range r.Backends {
-			in := matrixLegsRunning(matrix, r.Leg, b)
+			in := matrixLegsRunning(matrix, r, b)
 			if len(in) != 1 {
 				out = append(out, fmt.Sprintf("row %s: backend %s of leg %q runs in %d legs of the Terraform matrix %v, want one",
 					r.Name, b, r.Leg, len(in), matrix))
@@ -1481,13 +1483,14 @@ func checkFixtureRows(t *testing.T, rows []lifecycleRow, dirs, matrix []string) 
 
 func allLegs() []string { return []string{legAWS, legAzure, legGCP, legK8s, legOCI} }
 
-// matrixLegsRunning returns the matrix legs that run backend b of a row of
-// leg: the leg itself, or the leg split to that backend.
-func matrixLegsRunning(matrix []string, leg string, b backend) []string {
+// matrixLegsRunning returns the matrix legs that run backend b of row r: its
+// leg, the leg split to that backend, or the half of either with the row.
+func matrixLegsRunning(matrix []string, r lifecycleRow, b backend) []string {
 	var out []string
 
 	for _, m := range matrix {
-		if ml, mb, ok := splitTFLeg(m); ok && ml == leg && (mb == "" || mb == b) {
+		_, half := rowset.CutHalf(m)
+		if ml, mb, ok := splitTFLeg(m); ok && ml == r.Leg && (mb == "" || mb == b) && rowset.InHalf(half, r.Name) {
 			out = append(out, m)
 		}
 	}
@@ -1757,6 +1760,9 @@ func TestEveryFixtureRunsCatches(t *testing.T) {
 		"leg-uncovered":     {[]lifecycleRow{ok}, dirs, matrix, "matrix leg gcp runs no row"},
 		"split-uncovered":   {[]lifecycleRow{both}, dirs, []string{"aws-serve"}, `backend inprocess of leg "aws" runs in 0 legs`},
 		"split-twice":       {[]lifecycleRow{both}, dirs, []string{legAWS, "aws-serve"}, `backend serve of leg "aws" runs in 2 legs`},
+		"half-missing":      {[]lifecycleRow{ok}, dirs, []string{"aws-serve-1"}, `backend serve of leg "aws" runs in 0 legs`},
+		"half-twice":        {[]lifecycleRow{ok}, dirs, []string{"aws-serve-2", "aws-serve"}, `backend serve of leg "aws" runs in 2 legs`},
+		"half-empty":        {[]lifecycleRow{ok}, dirs, []string{"aws-serve-1", "aws-serve-2"}, "matrix leg aws-serve-1 runs no row"},
 		"split-bad-backend": {[]lifecycleRow{both}, dirs, []string{legAWS, "aws-docker"}, `matrix leg "aws-docker" is not`},
 		"split-bad-leg":     {[]lifecycleRow{both}, dirs, []string{legAWS, "mars-serve"}, `matrix leg "mars-serve" is not`},
 		"inprocess-gcp": {[]lifecycleRow{ok, {Name: "g", Fixture: "a", Leg: "gcp", Backends: []backend{backendInProcess}}},
@@ -1810,7 +1816,8 @@ func c(t *testing.T) { t.Skipf("%s", "no marker") }
 	})
 
 	t.Run("tf-leg-values", func(t *testing.T) {
-		for v, want := range map[string]bool{"": true, "aws": true, "aws-serve": true, "aws-inprocess": true, "aws-docker": false} {
+		for v, want := range map[string]bool{"": true, "aws": true, "aws-serve": true, "aws-inprocess": true, "aws-serve-2": true, "aws-docker": false,
+			"aws-serve-3": false} {
 			_, _, got := splitTFLeg(v)
 			require.Equal(t, want, got, v)
 		}

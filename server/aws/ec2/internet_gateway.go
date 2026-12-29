@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -128,20 +127,14 @@ func (h *Handler) deleteInternetGateway(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) describeInternetGateways(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "InternetGatewayId")
 
-	igws, err := h.vpc.DescribeInternetGateways(r.Context(), ids)
+	igws, err := describeNetwork(h, r, ids, h.vpc.DescribeInternetGateways, netdriver.FilteredDescriber.DescribeInternetGatewaysFiltered)
 	if err != nil {
 		writeIGWErr(w, err)
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateIGWFilters(filters); err != nil {
-		writeIGWErr(w, err)
-		return
-	}
-
 	page, next := pageNetworkingXML(
-		filterXML(igws, filters, igwMatchesFilters, h.toInternetGatewayXML), r,
+		mapXML(igws, h.toInternetGatewayXML), r,
 		func(igw internetGatewayXML) string { return igw.InternetGatewayID })
 
 	awsquery.WriteXMLResponse(w, describeInternetGatewaysResponseXML{
@@ -150,45 +143,6 @@ func (h *Handler) describeInternetGateways(w http.ResponseWriter, r *http.Reques
 		InternetGatewaySet: page,
 		NextToken:          next,
 	})
-}
-
-// validateIGWFilters rejects filter names DescribeInternetGateways does not
-// model, matching the sibling Describe handlers.
-func validateIGWFilters(filters []awsquery.Filter) error {
-	var probe netdriver.InternetGateway
-
-	for _, f := range filters {
-		if _, known := igwFilterMatch(&probe, f); !known {
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func igwMatchesFilters(igw *netdriver.InternetGateway, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if matched, _ := igwFilterMatch(igw, f); !matched {
-			return false
-		}
-	}
-
-	return true
-}
-
-// igwFilterMatch reports whether igw satisfies filter f and whether f is a
-// filter DescribeInternetGateways recognizes.
-func igwFilterMatch(igw *netdriver.InternetGateway, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "internet-gateway-id":
-		return ec2filter.Match(f.Values, igw.ID), true
-	case "attachment.vpc-id":
-		return igw.VpcID != "" && ec2filter.Match(f.Values, igw.VpcID), true
-	case "attachment.state":
-		return igw.VpcID != "" && ec2filter.Match(f.Values, igwAttachmentState(igw)), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, igw.Tags)
-	}
 }
 
 // igwAttachmentState maps the driver's internal attachment bookkeeping to the

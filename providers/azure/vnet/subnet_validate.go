@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"encoding/binary"
 	"net"
 	"strings"
 
@@ -10,7 +11,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-var _ driver.AzureSubnetRules = (*Mock)(nil)
+var (
+	_ driver.AzureSubnetRules      = (*Mock)(nil)
+	_ driver.AzureIPAvailabilities = (*Mock)(nil)
+)
 
 const (
 	typeVirtualNetworks = "virtualNetworks"
@@ -330,4 +334,96 @@ func lastAddr(n *net.IPNet) net.IP {
 	}
 
 	return last
+}
+
+const (
+	// maxIPSuggestions is how many free addresses Azure suggests for a taken one.
+	maxIPSuggestions = 5
+
+	// reservedSubnetHosts are the first addresses of a subnet, which Azure keeps:
+	// the network, the default gateway and two for Azure DNS.
+	reservedSubnetHosts = 4
+)
+
+// CheckAzureIPAddress implements driver.AzureIPAvailabilities.
+func (m *Mock) CheckAzureIPAddress(ctx context.Context, vnetName, ipAddress string) (driver.AzureIPAvailability, error) {
+	vnet, err := m.FindAzureVNet(ctx, "", vnetName)
+	if err != nil {
+		return driver.AzureIPAvailability{}, err
+	}
+
+	ip := net.ParseIP(ipAddress).To4()
+	if ip == nil {
+		return driver.AzureIPAvailability{}, cerrors.New(cerrors.InvalidArgument, "invalid ipAddress query parameter")
+	}
+
+	subnet := m.subnetWith(vnet.ID, ip)
+	if subnet == nil {
+		return driver.AzureIPAvailability{Available: true}, nil
+	}
+
+	used := m.usedSubnetIPs(subnet)
+	if !used[ipAddress] {
+		return driver.AzureIPAvailability{Available: true}, nil
+	}
+
+	return driver.AzureIPAvailability{Suggestions: freeSubnetIPs(subnet.CIDRBlock, used)}, nil
+}
+
+// subnetWith returns the subnet of the virtual network that holds ip, or nil.
+func (m *Mock) subnetWith(vnetID string, ip net.IP) *subnetData {
+	for _, s := range m.subnets.SortedValues() {
+		if s.VPCID != vnetID {
+			continue
+		}
+
+		if _, cidr, err := net.ParseCIDR(s.CIDRBlock); err == nil && cidr.Contains(ip) {
+			return s
+		}
+	}
+
+	return nil
+}
+
+// usedSubnetIPs returns the private addresses the network interfaces hold in
+// the subnet.
+func (m *Mock) usedSubnetIPs(subnet *subnetData) map[string]bool {
+	used := make(map[string]bool)
+
+	for _, nic := range m.nics.SortedValues() {
+		for i := range nic.IPConfigs {
+			if c := &nic.IPConfigs[i]; c.PrivateIP != "" && m.namesSubnet(c.SubnetID, subnet) {
+				used[c.PrivateIP] = true
+			}
+		}
+	}
+
+	return used
+}
+
+// freeSubnetIPs returns the first addresses of cidr after the reserved ones
+// that are not used.
+func freeSubnetIPs(cidr string, used map[string]bool) []string {
+	base, ipNet, err := net.ParseCIDR(cidr)
+	if err != nil || base.To4() == nil {
+		return nil
+	}
+
+	first := binary.BigEndian.Uint32(base.To4())
+	out := make([]string, 0, maxIPSuggestions)
+
+	for host := uint32(reservedSubnetHosts); len(out) < maxIPSuggestions; host++ {
+		ip := make(net.IP, net.IPv4len)
+		binary.BigEndian.PutUint32(ip, first+host)
+
+		if !ipNet.Contains(ip) {
+			break
+		}
+
+		if s := ip.String(); !used[s] {
+			out = append(out, s)
+		}
+	}
+
+	return out
 }

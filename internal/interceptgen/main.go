@@ -7,7 +7,8 @@
 // It fails on a call the chain would miss: a driver method without a leading
 // context, a package with nothing to wrap, a factory field whose mock it
 // cannot place. //cloudemu:nointercept <reason> on the method or on the Mock
-// type lists an exception.
+// type lists an exception. //cloudemu:name <operation> on a method makes the
+// chain see its calls as that other operation of the package.
 //
 // Run it with `go generate ./...` from the repo root. With -dir it writes one
 // package only, for a fixture outside the provider factories.

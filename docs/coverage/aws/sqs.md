@@ -30,11 +30,46 @@ BatchVisibilityChanger is an OPTIONAL capability, discovered by type
 
 - `ChangeVisibilityBatch`
 
+### DeadLetterSourceLister
+
+DeadLetterSourceLister is an OPTIONAL capability, discovered by type
+
+- `ListDeadLetterSourceQueues`
+
+### MessageMover
+
+MessageMover is an OPTIONAL capability, discovered by type assertion: it
+
+- `CancelMessageMoveTask`
+- `ListMessageMoveTasks`
+- `StartMessageMoveTask`
+
 ### QueueURLGetter
 
 QueueURLGetter is an OPTIONAL capability, discovered by type assertion: AWS
 
 - `GetQueueURL`
+
+### SQSAttributeSetter
+
+SQSAttributeSetter is an OPTIONAL capability, discovered by type assertion:
+
+- `SetQueueAttributesRaw`
+
+### SQSPermissions
+
+SQSPermissions is an OPTIONAL capability, discovered by type assertion: the
+
+- `AddPermission`
+- `RemovePermission`
+
+### SQSTagger
+
+SQSTagger is an OPTIONAL capability, discovered by type assertion: the tags
+
+- `ListQueueTags`
+- `TagQueue`
+- `UntagQueue`
 
 ## Not in scope
 

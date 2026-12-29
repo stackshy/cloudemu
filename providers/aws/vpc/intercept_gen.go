@@ -299,6 +299,21 @@ func (a *API) AuthorizeClientVPNIngress(ctx context.Context, endpointID string, 
 		})
 }
 
+func (a *API) AuthorizeSecurityGroupRules(ctx context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AuthorizeSecurityGroupRules(ctx, groupID, egress, rules)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "AuthorizeSecurityGroupRules", CanFail: true},
+		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "rules": rules} },
+		func(ctx context.Context) error {
+			return a.Mock.AuthorizeSecurityGroupRules(ctx, groupID, egress, rules)
+		})
+}
+
 func (a *API) CreateClientVPNEndpoint(ctx context.Context, cfg driver.ClientVPNEndpointConfig) (*driver.ClientVPNEndpoint, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1575,6 +1590,21 @@ func (a *API) DescribeAddresses(ctx context.Context, ids []string) ([]driver.Ela
 		func(ctx context.Context) ([]driver.ElasticIP, error) { return a.Mock.DescribeAddresses(ctx, ids) })
 }
 
+func (a *API) DescribeAddressesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.ElasticIP, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeAddressesFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeAddresses", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.ElasticIP, error) {
+			return a.Mock.DescribeAddressesFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeByoipCidrs(ctx context.Context) ([]driver.ByoipCidr, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1676,6 +1706,21 @@ func (a *API) DescribeDHCPOptions(ctx context.Context, ids []string) ([]driver.D
 		func(ctx context.Context) ([]driver.DHCPOptions, error) { return a.Mock.DescribeDHCPOptions(ctx, ids) })
 }
 
+func (a *API) DescribeDHCPOptionsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.DHCPOptions, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeDHCPOptionsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeDHCPOptions", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.DHCPOptions, error) {
+			return a.Mock.DescribeDHCPOptionsFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeEgressOnlyInternetGateways(ctx context.Context, ids []string) ([]driver.EgressOnlyInternetGateway, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1716,6 +1761,21 @@ func (a *API) DescribeInternetGateways(ctx context.Context, ids []string) ([]dri
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.InternetGateway, error) {
 			return a.Mock.DescribeInternetGateways(ctx, ids)
+		})
+}
+
+func (a *API) DescribeInternetGatewaysFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.InternetGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeInternetGatewaysFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeInternetGateways", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.InternetGateway, error) {
+			return a.Mock.DescribeInternetGatewaysFiltered(ctx, ids, filters)
 		})
 }
 
@@ -1887,6 +1947,21 @@ func (a *API) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.N
 		func(ctx context.Context) ([]driver.NATGateway, error) { return a.Mock.DescribeNATGateways(ctx, ids) })
 }
 
+func (a *API) DescribeNATGatewaysFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.NATGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeNATGatewaysFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNATGateways", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.NATGateway, error) {
+			return a.Mock.DescribeNATGatewaysFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeNetworkACLs(ctx context.Context, ids []string) ([]driver.NetworkACL, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1898,6 +1973,21 @@ func (a *API) DescribeNetworkACLs(ctx context.Context, ids []string) ([]driver.N
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkACLs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.NetworkACL, error) { return a.Mock.DescribeNetworkACLs(ctx, ids) })
+}
+
+func (a *API) DescribeNetworkACLsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.NetworkACL, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeNetworkACLsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkACLs", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.NetworkACL, error) {
+			return a.Mock.DescribeNetworkACLsFiltered(ctx, ids, filters)
+		})
 }
 
 func (a *API) DescribeNetworkInsightsAccessScopeAnalyses(ctx context.Context, ids []string, accessScopeID string) ([]driver.NetworkInsightsAccessScopeAnalysis, error) {
@@ -1975,6 +2065,21 @@ func (a *API) DescribeNetworkInterfaces(ctx context.Context, ids []string) ([]dr
 		})
 }
 
+func (a *API) DescribeNetworkInterfacesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.NetworkInterface, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeNetworkInterfacesFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeNetworkInterfaces", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.NetworkInterface, error) {
+			return a.Mock.DescribeNetworkInterfacesFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribePeeringConnections(ctx context.Context, ids []string) ([]driver.PeeringConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1987,6 +2092,21 @@ func (a *API) DescribePeeringConnections(ctx context.Context, ids []string) ([]d
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.PeeringConnection, error) {
 			return a.Mock.DescribePeeringConnections(ctx, ids)
+		})
+}
+
+func (a *API) DescribePeeringConnectionsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.PeeringConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribePeeringConnectionsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePeeringConnections", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.PeeringConnection, error) {
+			return a.Mock.DescribePeeringConnectionsFiltered(ctx, ids, filters)
 		})
 }
 
@@ -2005,6 +2125,21 @@ func (a *API) DescribePrefixLists(ctx context.Context, region string, ids []stri
 		})
 }
 
+func (a *API) DescribePrefixListsFiltered(ctx context.Context, region string, ids []string, filters []driver.DescribeFilter) ([]driver.ServicePrefixList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribePrefixListsFiltered(ctx, region, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribePrefixLists", CanFail: true},
+		func() map[string]any { return map[string]any{"region": region, "ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.ServicePrefixList, error) {
+			return a.Mock.DescribePrefixListsFiltered(ctx, region, ids, filters)
+		})
+}
+
 func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.RouteTable, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -2016,6 +2151,36 @@ func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.R
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeRouteTables", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.RouteTable, error) { return a.Mock.DescribeRouteTables(ctx, ids) })
+}
+
+func (a *API) DescribeRouteTablesFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.RouteTable, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeRouteTablesFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeRouteTables", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.RouteTable, error) {
+			return a.Mock.DescribeRouteTablesFiltered(ctx, ids, filters)
+		})
+}
+
+func (a *API) DescribeSecurityGroupRules(ctx context.Context, ruleIDs []string, filters []driver.DescribeFilter) ([]driver.SecurityGroupRuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroups", CanFail: true},
+		func() map[string]any { return map[string]any{"ruleIDs": ruleIDs, "filters": filters} },
+		func(ctx context.Context) ([]driver.SecurityGroupRuleInfo, error) {
+			return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
+		})
 }
 
 func (a *API) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
@@ -2033,6 +2198,21 @@ func (a *API) DescribeSecurityGroups(ctx context.Context, ids []string) ([]drive
 		})
 }
 
+func (a *API) DescribeSecurityGroupsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.SecurityGroupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeSecurityGroupsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroups", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.SecurityGroupInfo, error) {
+			return a.Mock.DescribeSecurityGroupsFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeSubnets(ctx context.Context, ids []string) ([]driver.SubnetInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -2044,6 +2224,21 @@ func (a *API) DescribeSubnets(ctx context.Context, ids []string) ([]driver.Subne
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSubnets", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.SubnetInfo, error) { return a.Mock.DescribeSubnets(ctx, ids) })
+}
+
+func (a *API) DescribeSubnetsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.SubnetInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeSubnetsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSubnets", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.SubnetInfo, error) {
+			return a.Mock.DescribeSubnetsFiltered(ctx, ids, filters)
+		})
 }
 
 func (a *API) DescribeTrafficMirrorFilterRules(ctx context.Context, filterID string, ruleIDs []string) ([]driver.TrafficMirrorFilterRule, error) {
@@ -2224,6 +2419,21 @@ func (a *API) DescribeVPCEndpoints(ctx context.Context, ids []string) ([]driver.
 		func(ctx context.Context) ([]driver.VPCEndpoint, error) { return a.Mock.DescribeVPCEndpoints(ctx, ids) })
 }
 
+func (a *API) DescribeVPCEndpointsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VPCEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVPCEndpointsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCEndpoints", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.VPCEndpoint, error) {
+			return a.Mock.DescribeVPCEndpointsFiltered(ctx, ids, filters)
+		})
+}
+
 func (a *API) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -2235,6 +2445,21 @@ func (a *API) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCs", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.VPCInfo, error) { return a.Mock.DescribeVPCs(ctx, ids) })
+}
+
+func (a *API) DescribeVPCsFiltered(ctx context.Context, ids []string, filters []driver.DescribeFilter) ([]driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVPCsFiltered(ctx, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPCs", CanFail: true},
+		func() map[string]any { return map[string]any{"ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.VPCInfo, error) {
+			return a.Mock.DescribeVPCsFiltered(ctx, ids, filters)
+		})
 }
 
 func (a *API) DescribeVPNConnections(ctx context.Context, ids []string) ([]driver.VPNConnection, error) {
@@ -2263,6 +2488,36 @@ func (a *API) DescribeVPNGateways(ctx context.Context, ids []string) ([]driver.V
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPNGateways", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.VPNGateway, error) { return a.Mock.DescribeVPNGateways(ctx, ids) })
+}
+
+func (a *API) DescribeVisiblePrefixLists(ctx context.Context, region string, ids []string) ([]driver.PrefixList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeManagedPrefixLists", CanFail: true},
+		func() map[string]any { return map[string]any{"region": region, "ids": ids} },
+		func(ctx context.Context) ([]driver.PrefixList, error) {
+			return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
+		})
+}
+
+func (a *API) DescribeVisiblePrefixListsFiltered(ctx context.Context, region string, ids []string, filters []driver.DescribeFilter) ([]driver.PrefixList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeManagedPrefixLists", CanFail: true},
+		func() map[string]any { return map[string]any{"region": region, "ids": ids, "filters": filters} },
+		func(ctx context.Context) ([]driver.PrefixList, error) {
+			return a.Mock.DescribeVisiblePrefixListsFiltered(ctx, region, ids, filters)
+		})
 }
 
 func (a *API) DetachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
@@ -2917,6 +3172,23 @@ func (a *API) ModifyNetworkInterfaceAttribute(ctx context.Context, id string, up
 		func(ctx context.Context) error { return a.Mock.ModifyNetworkInterfaceAttribute(ctx, id, update) })
 }
 
+func (a *API) ModifyPrefixListVersion(ctx context.Context, id string, version int, addEntries []driver.PrefixListEntry, removeCIDRs []string) (*driver.PrefixList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyPrefixListVersion(ctx, id, version, addEntries, removeCIDRs)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ModifyManagedPrefixList", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"id": id, "version": version, "addEntries": addEntries, "removeCIDRs": removeCIDRs}
+		},
+		func(ctx context.Context) (*driver.PrefixList, error) {
+			return a.Mock.ModifyPrefixListVersion(ctx, id, version, addEntries, removeCIDRs)
+		})
+}
+
 func (a *API) ModifySecurityGroupRule(ctx context.Context, groupID string, ruleID string, updated driver.SecurityRule) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -3328,6 +3600,23 @@ func (a *API) ReplaceNetworkACLAssociation(ctx context.Context, associationID st
 		})
 }
 
+func (a *API) ReplaceRoute(ctx context.Context, routeTableID string, destinationCIDR string, targetID string, targetType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceRoute(ctx, routeTableID, destinationCIDR, targetID, targetType)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReplaceRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"routeTableID": routeTableID, "destinationCIDR": destinationCIDR, "targetID": targetID, "targetType": targetType}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.ReplaceRoute(ctx, routeTableID, destinationCIDR, targetID, targetType)
+		})
+}
+
 func (a *API) ResourceTags(ctx context.Context, id string) (map[string]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -3369,6 +3658,21 @@ func (a *API) RevokeSecurityGroupRules(ctx context.Context, groupID string, egre
 		})
 }
 
+func (a *API) RevokeSecurityGroupRulesByID(ctx context.Context, groupID string, egress bool, ids []string) ([]driver.SecurityRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RevokeSecurityGroupRulesByID(ctx, groupID, egress, ids)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "RevokeSecurityGroupRules", CanFail: true},
+		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "ids": ids} },
+		func(ctx context.Context) ([]driver.SecurityRule, error) {
+			return a.Mock.RevokeSecurityGroupRulesByID(ctx, groupID, egress, ids)
+		})
+}
+
 func (a *API) SearchTransitGatewayRoutes(ctx context.Context, routeTableID string) ([]driver.TransitGatewayRoute, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -3381,6 +3685,21 @@ func (a *API) SearchTransitGatewayRoutes(ctx context.Context, routeTableID strin
 		func() map[string]any { return map[string]any{"routeTableID": routeTableID} },
 		func(ctx context.Context) ([]driver.TransitGatewayRoute, error) {
 			return a.Mock.SearchTransitGatewayRoutes(ctx, routeTableID)
+		})
+}
+
+func (a *API) SetMatchingRuleDescriptions(ctx context.Context, groupID string, egress bool, rules []driver.SecurityRule) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetMatchingRuleDescriptions(ctx, groupID, egress, rules)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "SetSecurityGroupRuleDescription", CanFail: true},
+		func() map[string]any { return map[string]any{"groupID": groupID, "egress": egress, "rules": rules} },
+		func(ctx context.Context) error {
+			return a.Mock.SetMatchingRuleDescriptions(ctx, groupID, egress, rules)
 		})
 }
 

@@ -350,11 +350,7 @@ func (h *Handler) consumeArchive(ctx context.Context, archiveURL string, cfg *sd
 		return err
 	}
 
-	if len(obj.Data) == 0 {
-		return cerrors.Newf(cerrors.InvalidArgument, "sourceArchiveUrl %q resolves to an empty object", archiveURL)
-	}
-
-	cfg.Code = obj.Data
+	cfg.Code, cfg.SourceArchiveURL = obj.Data, archiveURL
 	cfg.Framework = frameworkHTTP
 
 	return nil

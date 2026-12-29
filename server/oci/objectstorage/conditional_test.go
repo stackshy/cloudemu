@@ -78,6 +78,8 @@ func TestObjectConditionalRequests(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		rec = f.doWith(t, method, key, nil, map[string]string{"if-match": first})
 		assert.Equal(t, http.StatusPreconditionFailed, rec.Code, method)
+		assert.JSONEq(t, `{"code":"IfMatchFailed","message":"the if-match ETag \"`+first+`\" does not match the current ETag"}`,
+			rec.Body.String(), method)
 
 		rec = f.doWith(t, method, key, nil, map[string]string{"if-match": second})
 		assert.Equal(t, http.StatusOK, rec.Code, method)

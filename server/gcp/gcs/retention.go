@@ -7,18 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
-
-// retentionStore is the optional capability that persists a bucket's retention
-// policy (WORM: set/lock/read), so Buckets.patch of retentionPolicy and the
-// Buckets.lockRetentionPolicy endpoint round-trip and are enforced on
-// delete/overwrite. Nil makes retentionPolicy absent and unsettable.
-type retentionStore interface {
-	SetBucketRetentionPolicyGCS(ctx context.Context, bucket string, periodSeconds int64) error
-	LockBucketRetentionPolicyGCS(ctx context.Context, bucket string) error
-	BucketRetentionPolicyGCS(ctx context.Context, bucket string) (*storagedriver.GCSRetentionPolicy, error)
-}
 
 // applyRetention persists an incoming retentionPolicy block (from create or
 // patch). A nil block leaves the policy untouched (GCS merge-patch semantics; a

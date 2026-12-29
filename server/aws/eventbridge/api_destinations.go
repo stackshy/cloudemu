@@ -92,7 +92,7 @@ func writeDestinationState(w http.ResponseWriter, d *ebdriver.APIDestination, er
 	wire.WriteJSON(w, toAPIDestinationState(d))
 }
 
-func createAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func createAPIDestination(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req createAPIDestinationRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -110,7 +110,7 @@ func createAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.
 	writeDestinationState(w, d, err)
 }
 
-func describeAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func describeAPIDestination(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req connectionNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -125,7 +125,7 @@ func describeAPIDestination(mgr connectionManager, w http.ResponseWriter, r *htt
 	wire.WriteJSON(w, toAPIDestinationJSON(d, true))
 }
 
-func updateAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func updateAPIDestination(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req updateAPIDestinationRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -143,7 +143,7 @@ func updateAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.
 	writeDestinationState(w, d, err)
 }
 
-func deleteAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.Request) {
+func deleteAPIDestination(mgr ebdriver.Connections, w http.ResponseWriter, r *http.Request) {
 	var req connectionNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -157,7 +157,7 @@ func deleteAPIDestination(mgr connectionManager, w http.ResponseWriter, r *http.
 	wire.WriteJSON(w, struct{}{})
 }
 
-func fetchDestinations(ctx context.Context, mgr connectionManager, req *listFilterRequest) ([]ebdriver.APIDestination, error) {
+func fetchDestinations(ctx context.Context, mgr ebdriver.Connections, req *listFilterRequest) ([]ebdriver.APIDestination, error) {
 	return mgr.ListAPIDestinations(ctx, ebdriver.APIDestinationFilter{NamePrefix: req.NamePrefix, ConnectionARN: req.ConnectionArn})
 }
 

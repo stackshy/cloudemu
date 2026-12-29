@@ -45,7 +45,7 @@ func TestRedJobsFailsLoud(t *testing.T) {
 
 // TestMissedText names the merge that had left out each red part.
 func TestMissedText(t *testing.T) {
-	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Clouds: []string{aws}, Terraform: []string{"aws-serve"}}
+	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Compat: true, Clouds: []string{aws}, Terraform: []string{"aws-serve"}}
 	merges := []merge{
 		{commit: "aaaaaaaaaaaa", subject: "fix(aws-s3): x (#1)", plan: awsOnly},
 		{commit: "bbbbbbbbbbbb", subject: "ci: y (#2)", plan: all("ci.yml")},
@@ -58,9 +58,9 @@ func TestMissedText(t *testing.T) {
 	}{
 		"package":     {red{"Test (1/6)", []string{"server/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"own-package": {red{"Test (1/6)", []string{"providers/aws/s3"}}, map[string]bool{"(#3)": true}},
-		"leg":         {red{"Real-user image (gcp)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"leg":         {red{"Real-user image (gcp)", nil}, map[string]bool{"(#1)": true, "(#2)": true, "(#3)": true}},
 		"own-leg":     {red{"Real-user (aws)", nil}, map[string]bool{"(#3)": true}},
-		"terraform":   {red{"Terraform (azure)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"terraform":   {red{"Terraform (azure-2)", nil}, map[string]bool{"(#1)": true, "(#2)": true, "(#3)": true}},
 		"contrib":     {red{"Contrib (server)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-cloud":  {red{"Race (1/4)", []string{"providers/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#3)": true}},
@@ -80,6 +80,35 @@ func TestMissedText(t *testing.T) {
 
 	if got := missedText([]red{{name: "Test (1/6)"}}, merges); !strings.Contains(got, "can't be told") || strings.Contains(got, "(#") {
 		t.Errorf("a shard without a package gives %q", got)
+	}
+
+	// A change of only text had left out the jobs of the code.
+	text := []merge{{commit: "dddddddddddd", subject: "docs: t (#4)", plan: plan{Code: true, Text: true, Tests: []string{guards}}}}
+	for name, want := range map[string]bool{"Lint": true, "Compat matrix": true, "Build": true, "Tidy": false} {
+		if got := missedText([]red{{name: name}}, text); strings.Contains(got, "(#4)") != want {
+			t.Errorf("a red %s after a change of only text gives %q, naming it: want %v", name, got, want)
+		}
+	}
+
+	// A change of one service had left out what is not its own.
+	one := plan{Code: true, Small: []string{"aws/s3"}, Tests: []string{"providers/aws/s3"}, Raced: []string{"providers/aws/s3"}, Clouds: []string{aws},
+		Legs: []string{"aws"}, Terraform: []string{"aws-serve"}, Contrib: []string{terraform}, SkipRows: "x", SkipFixtures: "x"}
+	small := []merge{{commit: "eeeeeeeeeeee", subject: "fix(aws-s3): w (#5)", plan: one}}
+
+	for r, want := range map[string]bool{
+		"Release builds (linux/amd64)": true, "Compat matrix": true, "Real-user (aws)": true, "Real-user image (aws)": true, "Terraform (aws-serve-1)": true,
+		"Race (1/4) internal/memstore": true, "Race (1/4) providers/aws/s3": false, "Test (1/8) providers/aws/s3": false, "Lint": false, "Checks": false,
+	} {
+		name, pkg, _ := strings.Cut(r, ") ")
+		job := red{name: name}
+
+		if pkg != "" {
+			job = red{name + ")", []string{pkg}}
+		}
+
+		if got := missedText([]red{job}, small); strings.Contains(got, "(#5)") != want {
+			t.Errorf("a red %s after a change of one service gives %q, naming it: want %v", r, got, want)
+		}
 	}
 
 	got := missedText([]red{{name: "Lint"}}, merges[:2])

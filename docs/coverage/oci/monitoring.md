@@ -28,6 +28,20 @@ OCIMetricWriter takes the metric data of a request that names its
 
 - `PostOCIMetricData`: PostOCIMetricData records the entries in order. It stops at the first one
 
+### OCIMonitoring
+
+OCIMonitoring is OCI Monitoring where the portable driver cannot express it: every
+
+- `CreateOCIAlarm`
+- `DeleteOCIAlarm`
+- `GetOCIAlarm`
+- `ListOCIAlarms`
+- `ListOCIMetrics`
+- `OCIAlarmHistory`
+- `PostOCIMetricData`: PostOCIMetricData records the entries in order. It stops at the first one
+- `SummarizeOCIMetrics`
+- `UpdateOCIAlarm`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

@@ -71,6 +71,10 @@ func (m *Mock) CreateIndex(_ context.Context, tags map[string]string) (*driver.I
 // DeleteIndex removes the index with the given ARN and, as in AWS, every view
 // of its region. It returns the removed index and the time of the change.
 func (m *Mock) DeleteIndex(_ context.Context, arn string) (*driver.Index, time.Time, error) {
+	if err := checkARN("Arn", arn); err != nil {
+		return nil, time.Time{}, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

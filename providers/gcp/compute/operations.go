@@ -273,6 +273,12 @@ func (m *Mock) setMachineTypeGCPOperation(ctx context.Context, instanceID, _ str
 	return m.instanceOperation(ctx, instanceID, "setMachineType")
 }
 
+func (m *Mock) replaceInstanceGCPOperation(
+	ctx context.Context, instanceID string, _ *driver.GCPInstanceReplacement,
+) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "update")
+}
+
 func (m *Mock) renameInstanceGCPOperation(ctx context.Context, instanceID, _, _ string) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "setName")
 }

@@ -143,6 +143,8 @@ func New(opts *config.Options) *Mock {
 // Scope returns the compartment a resource was created in. It is an OPTIONAL
 // capability, discovered by type assertion: the portable Networking driver
 // has no compartment parameter, so OCI scoping is exposed alongside it.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Scope(id string) scope.Scope {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -175,6 +177,8 @@ func (m *Mock) ChangeCompartment(_ context.Context, id, compartmentID string) er
 
 // Created returns the OCI timestamp a resource was created at, or the empty
 // string for an unknown OCID. Part of the same optional capability as Scope.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Created(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -447,6 +451,8 @@ func (m *Mock) RemoveVPCTags(_ context.Context, id string, keys []string) error 
 // VCNCIDRs returns every CIDR block a VCN carries, primary first. It is part
 // of the same optional capability as Scope: the portable VPC projection holds
 // a single block, while OCI lets a VCN carry several.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) VCNCIDRs(vcnID string) []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -557,6 +563,8 @@ func (m *Mock) RemoveVCNCIDR(_ context.Context, vcnID, cidr string) error {
 }
 
 // Defaults returns the default resources created with a VCN.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Defaults(vcnID string) driver.OCIDefaultResources {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

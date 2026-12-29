@@ -14,13 +14,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// changeTracker is the AWS-local capability that issues the ChangeInfo of
-// every mutating call and answers GetChange.
-type changeTracker interface {
-	NewChange(ctx context.Context) dnsdriver.ChangeInfo
-	GetChange(ctx context.Context, id string) dnsdriver.ChangeInfo
-}
-
 // toChangeInfoXML renders a provider change record.
 func toChangeInfoXML(c dnsdriver.ChangeInfo) changeInfoXML {
 	return changeInfoXML{Id: "/change/" + c.ID, Status: c.Status, SubmittedAt: c.SubmittedAt.Format(time.RFC3339)}
@@ -29,7 +22,7 @@ func toChangeInfoXML(c dnsdriver.ChangeInfo) changeInfoXML {
 // newChangeInfo returns the ChangeInfo of a mutating call. Real Route 53
 // assigns a fresh id per change.
 func (h *Handler) newChangeInfo(ctx context.Context) changeInfoXML {
-	tracker, ok := h.dns.(changeTracker)
+	tracker, ok := h.dns.(dnsdriver.ChangeTracker)
 	if !ok {
 		return changeInfoXML{Status: changeStatusInsync}
 	}
@@ -41,7 +34,7 @@ func (h *Handler) newChangeInfo(ctx context.Context) changeInfoXML {
 // change id is reported INSYNC. This unblocks the SDK's
 // ResourceRecordSetsChanged waiter and propagation polling.
 func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, id string) {
-	tracker, ok := h.dns.(changeTracker)
+	tracker, ok := h.dns.(dnsdriver.ChangeTracker)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Internal, "GetChange is not supported by this backend"))
 		return

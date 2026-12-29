@@ -110,6 +110,7 @@ type gceDriver interface {
 	netdriver.GCPNetworkChecks
 	netdriver.GCPAddressStore
 	netdriver.GCPNetResourceStore
+	netdriver.GCPSystemRoutes
 }
 
 // Handler serves the GCP networking REST surface.

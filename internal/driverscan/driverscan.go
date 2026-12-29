@@ -868,13 +868,23 @@ const MarkerOperation = "operation"
 
 // OperationMarkers returns the //cloudemu:operation markers on the methods of
 // dir, in file and line order.
-func OperationMarkers(dir string) ([]Marker, error) {
+func OperationMarkers(dir string) ([]Marker, error) { return markersOfKind(dir, MarkerOperation) }
+
+// MarkerName is the //cloudemu:name <operation> marker kind. It makes the
+// interceptor chain see a call of the method as one of that other operation.
+const MarkerName = "name"
+
+// NameMarkers returns the //cloudemu:name markers on the methods of dir, in file
+// and line order.
+func NameMarkers(dir string) ([]Marker, error) { return markersOfKind(dir, MarkerName) }
+
+func markersOfKind(dir, kind string) ([]Marker, error) {
 	all, err := MethodMarkers(dir)
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.DeleteFunc(all, func(mk Marker) bool { return mk.Kind != MarkerOperation }), nil
+	return slices.DeleteFunc(all, func(mk Marker) bool { return mk.Kind != kind }), nil
 }
 
 // DescribeName is the name of the Mock method that describes the operation of
