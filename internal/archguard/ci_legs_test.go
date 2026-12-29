@@ -544,21 +544,21 @@ func checkEnginesImageCI(wf ciWorkflow, imageID string) []string {
 			"they build the engines image", changesJobName))
 	}
 
-	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) if docker_doc" || !strings.Contains(classify, "grep -q 'docker run'") {
-		out = append(out, fmt.Sprintf("%q must count every Markdown file with a docker run line as root, in one *.md arm "+
-			"(TestGuardDocumentedDockerCommands reads them all); arms %q", changesJobName, arms))
+	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) root=true" {
+		out = append(out, fmt.Sprintf("%q must count every Markdown file as root, in one *.md arm "+
+			"(TestGuardDocumentedDockerCommands reads them all, and internal/ciselect runs their commands); arms %q", changesJobName, arms))
 	}
 
 	return out
 }
 
 // markdownArms returns each case arm of the classifier whose pattern names
-// *.md (as part of a longer pattern too), with what follows it up to the first
-// command word: "*.md) if docker_doc" for the arm the guard wants.
+// *.md (as part of a longer pattern too), with the command the guard wants
+// after it: "*.md) root=true".
 func markdownArms(classify string) []string {
 	var out []string
 
-	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: if docker_doc)?)`).FindAllStringSubmatch(classify, -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: root=true)?)`).FindAllStringSubmatch(classify, -1) {
 		out = append(out, m[1])
 	}
 
@@ -1452,13 +1452,13 @@ func TestRealUserLegsCatches(t *testing.T) {
 		"classifier-docker-docs": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, "case", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, "*.md) if docker_doc", "README.md|docs/*.md) if docker_doc", 1)
+					st.Run = strings.Replace(st.Run, "*.md) root=true", "README.md|docs/*.md) root=true", 1)
 				})
 			})
-		}, "with a docker run line as root"},
+		}, "count every Markdown file as root"},
 		"classifier-docs-only-md": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "docs/*|LICENSE", "*.md|docs/*|LICENSE", 1) })
+				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
 			})
 		}, "in one *.md arm"},
 		"lint-unpinned": {func(wf *ciWorkflow) {
