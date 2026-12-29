@@ -13,7 +13,7 @@ type markerInput struct {
 	Marker *string `json:"Marker"`
 }
 
-func (h *Handler) clustersPage(ctx context.Context, f clusterFilter, marker string) ([]*cluster, string, error) {
+func (h *Handler) clustersPage(ctx context.Context, f clusterFilter, marker string) (clusters []*cluster, next string, err error) {
 	if p, ok := h.store.(driver.ListPager); ok {
 		return p.ListClustersPage(ctx, f, marker)
 	}
@@ -23,7 +23,9 @@ func (h *Handler) clustersPage(ctx context.Context, f clusterFilter, marker stri
 	return all, "", err
 }
 
-func (h *Handler) stepsPage(ctx context.Context, clusterID string, f stepFilter, marker string) ([]*step, string, error) {
+func (h *Handler) stepsPage(
+	ctx context.Context, clusterID string, f stepFilter, marker string,
+) (steps []*step, next string, err error) {
 	if p, ok := h.store.(driver.ListPager); ok {
 		return p.ListStepsPage(ctx, clusterID, f, marker)
 	}
@@ -33,7 +35,9 @@ func (h *Handler) stepsPage(ctx context.Context, clusterID string, f stepFilter,
 	return all, "", err
 }
 
-func (h *Handler) instanceGroupsPage(ctx context.Context, clusterID, marker string) ([]*instanceGroup, string, error) {
+func (h *Handler) instanceGroupsPage(
+	ctx context.Context, clusterID, marker string,
+) (groups []*instanceGroup, next string, err error) {
 	if p, ok := h.store.(driver.ListPager); ok {
 		return p.ListInstanceGroupsPage(ctx, clusterID, marker)
 	}
@@ -45,7 +49,7 @@ func (h *Handler) instanceGroupsPage(ctx context.Context, clusterID, marker stri
 
 func (h *Handler) instancesPage(
 	ctx context.Context, clusterID string, f instanceFilter, marker string,
-) ([]*instance, string, error) {
+) (instances []*instance, next string, err error) {
 	if p, ok := h.store.(driver.ListPager); ok {
 		return p.ListInstancesPage(ctx, clusterID, f, marker)
 	}
@@ -57,7 +61,7 @@ func (h *Handler) instancesPage(
 
 func (h *Handler) securityConfigurationsPage(
 	ctx context.Context, marker string,
-) ([]securityConfigurationSummaryWire, string, error) {
+) (configs []securityConfigurationSummaryWire, next string, err error) {
 	if p, ok := h.store.(driver.ListPager); ok {
 		return p.ListSecurityConfigurationsPage(ctx, marker)
 	}

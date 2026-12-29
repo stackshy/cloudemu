@@ -386,14 +386,14 @@ func TestNotebookExecutions(t *testing.T) {
 
 	clock.Advance(2 * time.Second)
 
-	if got := firstPage(dst.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{Status: "STOPPED"})); len(got) != 1 ||
+	if got := firstPage(dst.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{Status: "STOPPED"}, "")); len(got) != 1 ||
 		got[0].ID != second.ID || got[0].End == nil {
 		t.Errorf("stopped: %+v", got)
 	}
 
 	clock.Advance(31 * 24 * time.Hour)
 
-	if got := firstPage(m.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{})); len(got) != 0 {
+	if got := firstPage(m.ListNotebookExecutions(t.Context(), driver.NotebookExecutionFilter{}, "")); len(got) != 0 {
 		t.Errorf("default window returned %d old executions", len(got))
 	}
 

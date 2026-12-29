@@ -144,5 +144,4 @@ type NotebookExecutionFilter struct {
 	Status            string
 	From              *time.Time
 	To                *time.Time
-	Marker            string
 }

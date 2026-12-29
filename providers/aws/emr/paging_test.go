@@ -143,7 +143,7 @@ func pagedLists(t *testing.T) []pagedList {
 		}, func(name string) error { return m.DeleteStudioSessionMapping(ctx, mapping(studio.ID, name)) }},
 		{"ListNotebookExecutions", 50, func(marker string) ([]string, string, error) {
 			return keysOf(func(n *driver.NotebookExecution) string { return n.ID })(
-				m.ListNotebookExecutions(ctx, driver.NotebookExecutionFilter{Marker: marker}))
+				m.ListNotebookExecutions(ctx, driver.NotebookExecutionFilter{}, marker))
 		}, nil},
 		{"ListReleaseLabels", 100, func(marker string) ([]string, string, error) {
 			return m.ListReleaseLabels(ctx, driver.ReleaseLabelFilter{NextToken: marker})

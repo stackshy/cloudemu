@@ -69,5 +69,5 @@ type EMR interface {
 	StartNotebookExecution(ctx context.Context, in *StartNotebookExecutionInput) (*NotebookExecution, error)
 	DescribeNotebookExecution(ctx context.Context, id string) (*NotebookExecution, error)
 	StopNotebookExecution(ctx context.Context, id string) error
-	ListNotebookExecutions(ctx context.Context, f NotebookExecutionFilter) ([]*NotebookExecution, string, error)
+	ListNotebookExecutions(ctx context.Context, f NotebookExecutionFilter, marker string) ([]*NotebookExecution, string, error)
 }

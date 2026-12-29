@@ -285,7 +285,7 @@ func (s *Mock) ListInstanceFleets(ctx context.Context, clusterID, marker string)
 
 	out := make([]*driver.InstanceFleet, 0, len(c.InstanceFleets))
 	for _, f := range c.InstanceFleets {
-		out = append(out, copyFleet(f))
+		out = append(out, describeFleet(copyFleet(f)))
 	}
 
 	return listPage(out, func(f *driver.InstanceFleet) []string { return []string{f.ID} }, pagination.Ascending, marker, pageSize)

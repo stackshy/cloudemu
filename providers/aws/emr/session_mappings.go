@@ -31,7 +31,7 @@ func (s *Mock) mappingIndex(in *driver.StudioSessionMappingInput) int {
 // checkMapping validates the identity of a session-mapping request and that its
 // Studio exists. The caller holds the provider mutex.
 func (s *Mock) checkMapping(in *driver.StudioSessionMappingInput) error {
-	if in.StudioID == "" {
+	if in == nil || in.StudioID == "" {
 		return nullMember("studioId")
 	}
 

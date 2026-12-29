@@ -312,7 +312,7 @@ func (s *Mock) ListInstanceGroups(ctx context.Context, clusterID string) ([]*dri
 
 	out := make([]*driver.InstanceGroup, 0, len(c.InstanceGroups))
 	for _, g := range c.InstanceGroups {
-		out = append(out, copyGroup(g))
+		out = append(out, viewGroup(g))
 	}
 
 	return out, nil
@@ -417,12 +417,7 @@ func findGroup(c *driver.Cluster, id string) *driver.InstanceGroup {
 // requireCollection rejects an instance-group operation on an instance-fleet
 // cluster and the reverse.
 func requireCollection(c *driver.Cluster, want string) error {
-	got := collectionGroup
-	if c.InstanceCollectionType == collectionFleet {
-		got = collectionFleet
-	}
-
-	if got == want {
+	if c.InstanceCollectionType == want {
 		return nil
 	}
 

@@ -168,7 +168,7 @@ func (s *Mock) PutAutoScalingPolicy(
 	g.AutoScaling = storedAutoScaling(c.ID, p)
 	s.saveCluster(c)
 
-	return viewCluster(c, now), copyGroup(g), nil
+	return viewCluster(c, now), viewGroup(g), nil
 }
 
 // RemoveAutoScalingPolicy removes the automatic scaling policy of an instance

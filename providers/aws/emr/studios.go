@@ -127,6 +127,10 @@ func (s *Mock) DescribeStudio(_ context.Context, id string) (*driver.Studio, err
 // UpdateStudio changes a Studio's name, description, storage or subnets. New
 // subnets must include every subnet the Studio already has.
 func (s *Mock) UpdateStudio(_ context.Context, in *driver.UpdateStudioInput) error {
+	if in == nil {
+		return nullMember("studioId")
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

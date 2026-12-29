@@ -85,7 +85,7 @@ func parseInstanceTypes() *instanceTypeCatalog {
 
 // ListReleaseLabels returns a page of the EMR release labels newest-first, filtered by
 // label prefix and by application ("spark" or "spark@3.5.0").
-func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) ([]string, string, error) {
+func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) (labels []string, next string, err error) {
 	size := maxReleaseLabels
 
 	if f.MaxResults != nil {
@@ -148,25 +148,7 @@ func (s *Mock) ListSupportedInstanceTypes(
 	}
 
 	catalog := loadInstanceTypes()
-	supported := map[string]bool{}
-
-	for _, t := range catalog.PreviousGeneration {
-		supported[t] = true
-	}
-
-	for minimums, types := range catalog.Regions[s.region] {
-		if !meetsMinimum(releaseLabel, minimums) {
-			continue
-		}
-
-		for family := range strings.FieldsSeq(types) {
-			name, sizes, _ := strings.Cut(family, ":")
-			for size := range strings.SplitSeq(sizes, ",") {
-				supported[name+"."+size] = true
-			}
-		}
-	}
-
+	supported := s.supportedTypes(catalog, releaseLabel)
 	matched := make([]int, 0, len(supported))
 
 	for i := range catalog.Types {
@@ -187,6 +169,31 @@ func (s *Mock) ListSupportedInstanceTypes(
 	}
 
 	return out, next, nil
+}
+
+// supportedTypes returns the names of the instance types a release supports in
+// the mock's Region.
+func (s *Mock) supportedTypes(catalog *instanceTypeCatalog, releaseLabel string) map[string]bool {
+	supported := map[string]bool{}
+
+	for _, t := range catalog.PreviousGeneration {
+		supported[t] = true
+	}
+
+	for minimums, types := range catalog.Regions[s.region] {
+		if !meetsMinimum(releaseLabel, minimums) {
+			continue
+		}
+
+		for family := range strings.FieldsSeq(types) {
+			name, sizes, _ := strings.Cut(family, ":")
+			for size := range strings.SplitSeq(sizes, ",") {
+				supported[name+"."+size] = true
+			}
+		}
+	}
+
+	return supported
 }
 
 func knownRelease(label string) bool {

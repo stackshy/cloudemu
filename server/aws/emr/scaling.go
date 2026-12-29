@@ -38,14 +38,13 @@ type autoScalingPolicyDescription struct {
 	autoScalingPolicy
 }
 
-// describeAutoScaling renders a group's scaling policy. A stored policy is
-// always attached.
-func describeAutoScaling(p *autoScalingPolicy) *autoScalingPolicyDescription {
-	if p == nil {
+// describeAutoScaling renders a group's scaling policy and its state.
+func describeAutoScaling(g *instanceGroup) *autoScalingPolicyDescription {
+	if g.AutoScaling == nil {
 		return nil
 	}
 
-	return &autoScalingPolicyDescription{Status: statusWire{State: "ATTACHED"}, autoScalingPolicy: *p}
+	return &autoScalingPolicyDescription{Status: statusWire{State: g.AutoScalingState}, autoScalingPolicy: *g.AutoScaling}
 }
 
 // putManagedScalingPolicy handles PutManagedScalingPolicy.
@@ -86,7 +85,7 @@ func (h *Handler) putAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
 			ClusterID:         c.ID,
 			ClusterArn:        c.ARN,
 			InstanceGroupID:   g.ID,
-			AutoScalingPolicy: describeAutoScaling(g.AutoScaling),
+			AutoScalingPolicy: describeAutoScaling(g),
 		}, nil
 	})
 }

@@ -20,7 +20,79 @@ func viewCluster(c *driver.Cluster, now time.Time) *driver.Cluster {
 		v.MasterPublicDNS = ""
 	}
 
+	for _, g := range v.InstanceGroups {
+		describeGroup(g)
+	}
+
+	for _, f := range v.InstanceFleets {
+		describeFleet(f)
+	}
+
 	return v
+}
+
+// autoScalingAttached is the state of a stored scaling policy.
+const autoScalingAttached = "ATTACHED"
+
+// viewGroup returns the copy of an instance group handed to callers.
+func viewGroup(g *driver.InstanceGroup) *driver.InstanceGroup {
+	return describeGroup(copyGroup(g))
+}
+
+// describeGroup fills in the members of a group that are worked out on a read.
+// A reconfiguration applies at once, so the last applied one is the current one.
+func describeGroup(g *driver.InstanceGroup) *driver.InstanceGroup {
+	g.EbsBlockDevices = blockDevices(g.EbsConfiguration)
+	g.LastAppliedConfigurations = copyConfigurations(g.Configurations)
+	g.LastAppliedConfigurationsVersion = g.ConfigurationsVersion
+
+	if g.AutoScaling != nil {
+		g.AutoScalingState = autoScalingAttached
+	}
+
+	return g
+}
+
+// describeFleet fills in the members of a fleet that are worked out on a read.
+func describeFleet(f *driver.InstanceFleet) *driver.InstanceFleet {
+	for i := range f.InstanceTypeConfigs {
+		t := &f.InstanceTypeConfigs[i]
+		t.EbsBlockDevices = blockDevices(t.EbsConfiguration)
+	}
+
+	return f
+}
+
+// ebsDeviceLetters names the devices of an instance's volumes, /dev/sdb to
+// /dev/sdz. Further volumes are not listed.
+const ebsDeviceLetters = "bcdefghijklmnopqrstuvwxyz"
+
+// blockDevices expands an EbsConfiguration into one device per volume. An entry
+// without VolumesPerInstance is one volume.
+func blockDevices(in *driver.EbsConfiguration) []driver.EbsBlockDevice {
+	if in == nil {
+		return nil
+	}
+
+	var out []driver.EbsBlockDevice
+
+	for i := range in.EbsBlockDeviceConfigs {
+		cfg := &in.EbsBlockDeviceConfigs[i]
+
+		count := 1
+		if cfg.VolumesPerInstance != nil {
+			count = int(*cfg.VolumesPerInstance)
+		}
+
+		for ; count > 0 && len(out) < len(ebsDeviceLetters); count-- {
+			out = append(out, driver.EbsBlockDevice{
+				Device:              "/dev/sd" + ebsDeviceLetters[len(out):len(out)+1],
+				VolumeSpecification: clonePtr(cfg.VolumeSpecification),
+			})
+		}
+	}
+
+	return out
 }
 
 // normalizedInstanceHours is the m1.small-equivalent hours the cluster has

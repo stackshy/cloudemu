@@ -195,7 +195,7 @@ func (s *Mock) StopNotebookExecution(ctx context.Context, id string) error {
 
 // ListNotebookExecutions returns a page of the matching executions newest-first.
 func (s *Mock) ListNotebookExecutions(
-	ctx context.Context, f driver.NotebookExecutionFilter,
+	ctx context.Context, f driver.NotebookExecutionFilter, marker string,
 ) ([]*driver.NotebookExecution, string, error) {
 	_, now, done := s.begin(ctx)
 	defer done()
@@ -220,7 +220,7 @@ func (s *Mock) ListNotebookExecutions(
 		out = append(out, copyNotebook(n))
 	}
 
-	return listPage(out, func(n *driver.NotebookExecution) []string { return []string{n.ID} }, pagination.Descending, f.Marker, pageSize)
+	return listPage(out, func(n *driver.NotebookExecution) []string { return []string{n.ID} }, pagination.Descending, marker, pageSize)
 }
 
 func matchesNotebook(f driver.NotebookExecutionFilter, n *driver.NotebookExecution) bool {

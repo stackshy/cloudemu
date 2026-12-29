@@ -3,8 +3,6 @@ package emr
 import (
 	"reflect"
 	"time"
-
-	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 // describeClusterInput mirrors the SDK DescribeClusterInput.
@@ -359,14 +357,18 @@ type stepSummaryWire struct {
 	Status          stepStatusWire        `json:"Status"`
 }
 
-// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
-// view. A reconfiguration applies at once, so the last applied one is the current one.
-func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
-	configurations := g.Configurations
-	if configurations == nil {
-		configurations = []driver.Configuration{} // EMR sends an empty list, not null
+// configurationList renders a list EMR sends as empty rather than null.
+func configurationList(in []configuration) []configuration {
+	if in == nil {
+		return []configuration{}
 	}
 
+	return in
+}
+
+// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
+// view.
+func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 	return instanceGroupWire{
 		ID:                     g.ID,
 		Name:                   g.Name,
@@ -376,27 +378,27 @@ func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 		BidPrice:               g.BidPrice,
 		RequestedInstanceCount: g.Requested,
 		RunningInstanceCount:   g.Running,
-		Status:                 nodeStatus(g.State, g.Created, g.Ready, g.End),
+		Status:                 nodeStatus(g.State, g.StateChangeCode, g.StateChangeMessage, g.Created, g.Ready, g.End),
 		CustomAmiID:            g.CustomAmiID,
-		Configurations:         configurations,
+		Configurations:         configurationList(g.Configurations),
 		ConfigurationsVersion:  g.ConfigurationsVersion,
-		AutoScalingPolicy:      describeAutoScaling(g.AutoScaling),
-		ebsWire:                toEbsWire(g.EbsConfiguration),
+		AutoScalingPolicy:      describeAutoScaling(g),
+		ebsWire:                toEbsWire(g.EbsConfiguration, g.EbsBlockDevices),
 
-		LastSuccessfullyAppliedConfigurations:        configurations,
-		LastSuccessfullyAppliedConfigurationsVersion: g.ConfigurationsVersion,
+		LastSuccessfullyAppliedConfigurations:        configurationList(g.LastAppliedConfigurations),
+		LastSuccessfullyAppliedConfigurationsVersion: g.LastAppliedConfigurationsVersion,
 	}
 }
 
 // nodeStatus renders the status shared by instance groups, fleets and instances.
-func nodeStatus(state string, created time.Time, ready, end *time.Time) statusWire {
+func nodeStatus(state, code, message string, created time.Time, ready, end *time.Time) statusWire {
 	st := statusWire{
 		State:    state,
 		Timeline: &timelineWire{CreationDateTime: epoch(created), ReadyDateTime: epochPtr(ready), EndDateTime: epochPtr(end)},
 	}
 
-	if state == "TERMINATED" {
-		st.StateChangeReason = &stateChangeReasonWire{Code: "CLUSTER_TERMINATED", Message: "Job flow terminated"}
+	if code != "" || message != "" {
+		st.StateChangeReason = &stateChangeReasonWire{Code: code, Message: message}
 	}
 
 	return st
@@ -413,7 +415,7 @@ func toInstanceWire(inst *instance) instanceWire {
 		PrivateDNSName:  inst.PrivateDNS,
 		PrivateIPAddr:   inst.PrivateIP,
 		InstanceFleetID: inst.FleetID,
-		Status:          nodeStatus(inst.State, inst.Created, inst.Ready, inst.End),
+		Status:          nodeStatus(inst.State, inst.StateChangeCode, inst.StateChangeMessage, inst.Created, inst.Ready, inst.End),
 	}
 }
 

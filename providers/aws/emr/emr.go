@@ -159,7 +159,10 @@ func (s *Mock) RunJobFlow(ctx context.Context, in *driver.RunJobFlowInput) (*dri
 	s.enqueueClusterEvent(ctx, c, now)
 
 	for _, sc := range in.Steps {
-		sc.ExecutionRoleArn = deref(in.StepExecutionRoleArn)
+		if sc.ExecutionRoleArn == "" {
+			sc.ExecutionRoleArn = deref(in.StepExecutionRoleArn)
+		}
+
 		c.Steps = append(c.Steps, s.newStep(ctx, c, &sc, now))
 	}
 

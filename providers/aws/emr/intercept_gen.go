@@ -440,18 +440,18 @@ func (a *API) ListInstancesPage(ctx context.Context, clusterID string, f driver.
 		})
 }
 
-func (a *API) ListNotebookExecutions(ctx context.Context, f driver.NotebookExecutionFilter) ([]*driver.NotebookExecution, string, error) {
+func (a *API) ListNotebookExecutions(ctx context.Context, f driver.NotebookExecutionFilter, marker string) ([]*driver.NotebookExecution, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListNotebookExecutions(ctx, f)
+		return a.Mock.ListNotebookExecutions(ctx, f, marker)
 	}
 
 	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListNotebookExecutions", CanFail: true},
-		func() map[string]any { return map[string]any{"f": f} },
+		func() map[string]any { return map[string]any{"f": f, "marker": marker} },
 		func(ctx context.Context) ([]*driver.NotebookExecution, string, error) {
-			return a.Mock.ListNotebookExecutions(ctx, f)
+			return a.Mock.ListNotebookExecutions(ctx, f, marker)
 		})
 }
 

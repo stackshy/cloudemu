@@ -73,6 +73,12 @@ ListPager is an OPTIONAL capability, discovered by type assertion: the lists
 - `ListSecurityConfigurationsPage`
 - `ListStepsPage`
 
+### StepCanceler
+
+StepCanceler is an OPTIONAL capability, discovered by type assertion:
+
+- `CancelStepsWithOption`
+
 ## Not in scope
 
 - Clusters run no workload: a step always succeeds. By default a cluster is ready and its steps are `COMPLETED` before the call returns. With `--async-settle` a cluster spends about one second each in `STARTING`, `BOOTSTRAPPING` and `TERMINATING`, and each step runs for five seconds, `StepConcurrencyLevel` at a time, so steps can be observed and canceled. `ActionOnFailure` is stored but never applies.

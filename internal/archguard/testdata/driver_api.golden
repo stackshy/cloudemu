@@ -2562,7 +2562,7 @@ services/emr/driver.EMR.ListClusters(context.Context, ClusterFilter) ([]*Cluster
 services/emr/driver.EMR.ListInstanceFleets(context.Context, string, string) ([]*InstanceFleet, string, error)
 services/emr/driver.EMR.ListInstanceGroups(context.Context, string) ([]*InstanceGroup, error)
 services/emr/driver.EMR.ListInstances(context.Context, string, InstanceFilter) ([]*Instance, error)
-services/emr/driver.EMR.ListNotebookExecutions(context.Context, NotebookExecutionFilter) ([]*NotebookExecution, string, error)
+services/emr/driver.EMR.ListNotebookExecutions(context.Context, NotebookExecutionFilter, string) ([]*NotebookExecution, string, error)
 services/emr/driver.EMR.ListReleaseLabels(context.Context, ReleaseLabelFilter) ([]string, string, error)
 services/emr/driver.EMR.ListSecurityConfigurations(context.Context) ([]SecurityConfigurationSummary, error)
 services/emr/driver.EMR.ListSteps(context.Context, string, StepFilter) ([]*Step, error)

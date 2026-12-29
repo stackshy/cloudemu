@@ -169,6 +169,20 @@ type InstanceGroup struct {
 	ConfigurationsVersion int64
 	EbsConfiguration      *EbsConfiguration
 	AutoScaling           *AutoScalingPolicy
+
+	StateChangeCode    string
+	StateChangeMessage string
+
+	// The members below are worked out when the group is read.
+
+	// EbsBlockDevices are the volumes EbsConfiguration gives each instance.
+	EbsBlockDevices []EbsBlockDevice
+	// AutoScalingState is the state of AutoScaling, empty without a policy.
+	AutoScalingState string
+	// LastAppliedConfigurations and LastAppliedConfigurationsVersion are the last
+	// configurations that took effect.
+	LastAppliedConfigurations        []Configuration
+	LastAppliedConfigurationsVersion int64
 }
 
 // Instance is one EC2 node belonging to an instance group or an instance fleet.
@@ -188,6 +202,9 @@ type Instance struct {
 	// the capacity units the node provides.
 	FleetID string
 	Weight  int32
+
+	StateChangeCode    string
+	StateChangeMessage string
 }
 
 // BootstrapAction is a script run on cluster nodes before Hadoop starts.

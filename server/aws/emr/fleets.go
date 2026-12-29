@@ -73,33 +73,16 @@ type ebsBlockDeviceWire struct {
 	VolumeSpecification *driver.VolumeSpecification `json:"VolumeSpecification"`
 }
 
-// ebsDeviceLetters names the devices of an instance's volumes, /dev/sdb to
-// /dev/sdz. Further volumes are not listed.
-const ebsDeviceLetters = "bcdefghijklmnopqrstuvwxyz"
-
-// toEbsWire expands an EbsConfiguration into one device per volume.
-func toEbsWire(in *driver.EbsConfiguration) ebsWire {
-	if in == nil {
+// toEbsWire renders the volumes of an instance.
+func toEbsWire(cfg *driver.EbsConfiguration, devices []driver.EbsBlockDevice) ebsWire {
+	if cfg == nil {
 		return ebsWire{}
 	}
 
-	out := ebsWire{EbsOptimized: in.EbsOptimized}
-
-	for i := range in.EbsBlockDeviceConfigs {
-		cfg := &in.EbsBlockDeviceConfigs[i]
-
-		count := 1
-		if cfg.VolumesPerInstance != nil {
-			count = int(*cfg.VolumesPerInstance)
-		}
-
-		for ; count > 0 && len(out.EbsBlockDevices) < len(ebsDeviceLetters); count-- {
-			letter := ebsDeviceLetters[len(out.EbsBlockDevices)]
-			out.EbsBlockDevices = append(out.EbsBlockDevices, ebsBlockDeviceWire{
-				Device:              "/dev/sd" + string(letter),
-				VolumeSpecification: cfg.VolumeSpecification,
-			})
-		}
+	out := ebsWire{EbsOptimized: cfg.EbsOptimized}
+	for _, d := range devices {
+		out.EbsBlockDevices = append(out.EbsBlockDevices,
+			ebsBlockDeviceWire{Device: d.Device, VolumeSpecification: d.VolumeSpecification})
 	}
 
 	return out
@@ -117,7 +100,7 @@ func toInstanceFleetWire(f *instanceFleet) instanceFleetWire {
 		ProvisionedSpotCapacity:     f.ProvisionedSpotCapacity,
 		LaunchSpecifications:        f.LaunchSpecifications,
 		ResizeSpecifications:        f.ResizeSpecifications,
-		Status:                      nodeStatus(f.State, f.Created, f.Ready, f.End),
+		Status:                      nodeStatus(f.State, f.StateChangeCode, f.StateChangeMessage, f.Created, f.Ready, f.End),
 	}
 
 	for i := range f.InstanceTypeConfigs {
@@ -130,7 +113,7 @@ func toInstanceFleetWire(f *instanceFleet) instanceFleetWire {
 			Priority:                            t.Priority,
 			CustomAmiID:                         t.CustomAmiID,
 			Configurations:                      t.Configurations,
-			ebsWire:                             toEbsWire(t.EbsConfiguration),
+			ebsWire:                             toEbsWire(t.EbsConfiguration, t.EbsBlockDevices),
 		})
 	}
 

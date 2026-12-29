@@ -12186,6 +12186,15 @@
             "name": "ListStepsPage"
           }
         ]
+      },
+      {
+        "name": "StepCanceler",
+        "doc": "StepCanceler is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CancelStepsWithOption"
+          }
+        ]
       }
     ],
     "providers": {

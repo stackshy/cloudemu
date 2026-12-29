@@ -119,8 +119,7 @@ func (h *Handler) listNotebookExecutions(w http.ResponseWriter, r *http.Request)
 			Status:            in.Status,
 			From:              epochToTime(in.From),
 			To:                epochToTime(in.To),
-			Marker:            deref(in.Marker),
-		})
+		}, deref(in.Marker))
 		if err != nil {
 			return nil, err
 		}

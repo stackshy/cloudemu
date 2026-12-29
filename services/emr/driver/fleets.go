@@ -21,6 +21,8 @@ type InstanceFleet struct {
 	Ready                       *time.Time
 	End                         *time.Time
 	Instances                   []*Instance
+	StateChangeCode             string
+	StateChangeMessage          string
 }
 
 // InstanceFleetConfig models InstanceFleetConfig.
@@ -56,6 +58,9 @@ type InstanceTypeConfig struct {
 	CustomAmiID                         *string           `json:"CustomAmiId,omitempty"`
 	Configurations                      []Configuration   `json:"Configurations,omitempty"`
 	EbsConfiguration                    *EbsConfiguration `json:"EbsConfiguration,omitempty"`
+	// EbsBlockDevices are the volumes EbsConfiguration gives each instance. They
+	// are worked out when the fleet is read and are no part of a request.
+	EbsBlockDevices []EbsBlockDevice `json:"-"`
 }
 
 // InstanceFleetProvisioningSpecifications models the type of that name.

@@ -12,6 +12,12 @@ type EbsBlockDeviceConfig struct {
 	VolumesPerInstance  *int32               `json:"VolumesPerInstance,omitempty"`
 }
 
+// EbsBlockDevice is one volume of an instance and its device name.
+type EbsBlockDevice struct {
+	Device              string
+	VolumeSpecification *VolumeSpecification
+}
+
 // VolumeSpecification models VolumeSpecification.
 type VolumeSpecification struct {
 	VolumeType *string `json:"VolumeType,omitempty"`

@@ -390,11 +390,27 @@ func nodeStateOf(clusterState string) string {
 	}
 }
 
+// The reason of a group, fleet or instance that ended with its cluster.
+const (
+	nodeEndedCode    = "CLUSTER_TERMINATED"
+	nodeEndedMessage = "Job flow terminated"
+)
+
+// nodeReason returns the state change reason of a node, empty while it is up.
+func nodeReason(state string) (code, message string) {
+	if state == nodeTerminated {
+		return nodeEndedCode, nodeEndedMessage
+	}
+
+	return "", ""
+}
+
 // setNodeState moves every group, fleet and instance of a cluster to state.
 func setNodeState(c *driver.Cluster, state string, at time.Time) {
 	for _, g := range c.InstanceGroups {
 		g.State = state
 		g.Ready, g.End = nodeTimes(state, g.Ready, g.End, at)
+		g.StateChangeCode, g.StateChangeMessage = nodeReason(state)
 		setInstanceState(g.Instances, state, at)
 		g.Running = runningNodes(g.Instances)
 	}
@@ -402,6 +418,7 @@ func setNodeState(c *driver.Cluster, state string, at time.Time) {
 	for _, f := range c.InstanceFleets {
 		f.State = state
 		f.Ready, f.End = nodeTimes(state, f.Ready, f.End, at)
+		f.StateChangeCode, f.StateChangeMessage = nodeReason(state)
 		setInstanceState(f.Instances, state, at)
 		sumFleetCapacity(f)
 	}
@@ -416,6 +433,7 @@ func setInstanceState(instances []*driver.Instance, state string, at time.Time) 
 	for _, inst := range instances {
 		inst.State = state
 		inst.Ready, inst.End = nodeTimes(state, inst.Ready, inst.End, at)
+		inst.StateChangeCode, inst.StateChangeMessage = nodeReason(state)
 	}
 }
 
