@@ -131,7 +131,7 @@ func (m *Mock) applyTable(
 		if patch.SchemaSet {
 			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil {
 				return err
-			}	
+			}
 		}
 
 		applyTableFields(tbl, patch, replace)
