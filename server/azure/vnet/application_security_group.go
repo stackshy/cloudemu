@@ -98,15 +98,10 @@ func (*Handler) createASG(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	stored := svc.PutAzureApplicationSecurityGroup(r.Context(), netdriver.AzureApplicationSecurityGroup{
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      loc,
+		Location:      req.Location,
 		Tags:          req.Tags,
 	})
 
@@ -184,18 +179,13 @@ func (*Handler) listASGs(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func asgResponseFrom(asg netdriver.AzureApplicationSecurityGroup, rp azurearm.ResourcePath) asgResponse {
-	loc := asg.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeASG, rp.ResourceName)
 
 	return asgResponse{
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typeASG,
-		Location:   loc,
+		Location:   asg.Location,
 		Tags:       asg.Tags,
 		Etag:       etagOf(id),
 		Properties: asgResponseProps{ProvisioningState: provisioningSucceeded},

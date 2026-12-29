@@ -1,8 +1,10 @@
 package sts
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -122,4 +124,42 @@ func (m *Mock) SessionOwner(_ context.Context, accessKeyID string) (driver.Sessi
 	s, ok := m.sessions.Get(accessKeyID)
 
 	return s.Owner, ok
+}
+
+// The names a request gets that leaves them out.
+const (
+	defaultRole          = "cloudemu-role"
+	defaultSessionName   = "cloudemu-session"
+	defaultProvider      = "cloudemu.local"
+	defaultFederatedUser = "cloudemu-federated"
+)
+
+// AssumedRole implements driver.SessionSubjects. The role name is the last
+// element of the path in the ARN.
+//
+//cloudemu:nointercept names the caller of an operation; no STS operation
+func (*Mock) AssumedRole(_ context.Context, roleARN, sessionName string) (role, session string) {
+	name := roleARN
+	if _, after, ok := strings.Cut(roleARN, ":role/"); ok {
+		name = after
+	}
+
+	name = strings.TrimRight(name, "/")
+	name = name[strings.LastIndex(name, "/")+1:]
+
+	return cmp.Or(name, defaultRole), cmp.Or(sessionName, defaultSessionName)
+}
+
+// WebIdentityProvider implements driver.SessionSubjects.
+//
+//cloudemu:nointercept names the caller of an operation; no STS operation
+func (*Mock) WebIdentityProvider(_ context.Context, provider string) string {
+	return cmp.Or(provider, defaultProvider)
+}
+
+// FederatedUser implements driver.SessionSubjects.
+//
+//cloudemu:nointercept names the caller of an operation; no STS operation
+func (*Mock) FederatedUser(_ context.Context, name string) string {
+	return cmp.Or(name, defaultFederatedUser)
 }

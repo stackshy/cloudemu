@@ -226,12 +226,7 @@ func (*Handler) createVNGateway(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
-	stored := svc.PutAzureVirtualNetworkGateway(r.Context(), vngRecord(rp, loc, &req))
+	stored := svc.PutAzureVirtualNetworkGateway(r.Context(), vngRecord(rp, &req))
 
 	// Create is a long LRO in real Azure; a sync 200 with a terminal
 	// provisioningState completes the armnetwork poller immediately (the same
@@ -242,11 +237,11 @@ func (*Handler) createVNGateway(w http.ResponseWriter, r *http.Request, rp azure
 // vngRecord maps a decoded PUT body to the driver record.
 //
 //nolint:gocritic // rp is a request-scoped value
-func vngRecord(rp azurearm.ResourcePath, loc string, req *vngRequest) netdriver.AzureVirtualNetworkGateway {
+func vngRecord(rp azurearm.ResourcePath, req *vngRequest) netdriver.AzureVirtualNetworkGateway {
 	rec := netdriver.AzureVirtualNetworkGateway{
 		Name:             rp.ResourceName,
 		ResourceGroup:    rp.ResourceGroup,
-		Location:         loc,
+		Location:         req.Location,
 		Tags:             req.Tags,
 		GatewayType:      req.Properties.GatewayType,
 		VPNType:          req.Properties.VPNType,
@@ -372,11 +367,6 @@ func (*Handler) listVNGateways(w http.ResponseWriter, r *http.Request, rp azurea
 
 //nolint:gocritic // rp is a request-scoped value
 func vngResponseFrom(gw netdriver.AzureVirtualNetworkGateway, rp azurearm.ResourcePath) vngResponse {
-	loc := gw.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeVNGateway, rp.ResourceName)
 
 	props := vngResponseProps{
@@ -398,7 +388,7 @@ func vngResponseFrom(gw netdriver.AzureVirtualNetworkGateway, rp azurearm.Resour
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typeVNGateway,
-		Location:   loc,
+		Location:   gw.Location,
 		Tags:       gw.Tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -490,15 +480,10 @@ func (*Handler) createLNGateway(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	rec := netdriver.AzureLocalNetworkGateway{
 		Name:             rp.ResourceName,
 		ResourceGroup:    rp.ResourceGroup,
-		Location:         loc,
+		Location:         req.Location,
 		Tags:             req.Tags,
 		GatewayIPAddress: req.Properties.GatewayIPAddress,
 		FQDN:             req.Properties.Fqdn,
@@ -579,11 +564,6 @@ func (*Handler) listLNGateways(w http.ResponseWriter, r *http.Request, rp azurea
 
 //nolint:gocritic // rp is a request-scoped value
 func lngResponseFrom(gw netdriver.AzureLocalNetworkGateway, rp azurearm.ResourcePath) lngResponse {
-	loc := gw.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeLNGateway, rp.ResourceName)
 
 	props := lngResponseProps{
@@ -601,7 +581,7 @@ func lngResponseFrom(gw netdriver.AzureLocalNetworkGateway, rp azurearm.Resource
 		ID:         id,
 		Name:       rp.ResourceName,
 		Type:       providerName + "/" + typeLNGateway,
-		Location:   loc,
+		Location:   gw.Location,
 		Tags:       gw.Tags,
 		Etag:       etagOf(id),
 		Properties: props,
@@ -657,15 +637,10 @@ func (*Handler) createConnection(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	rec := netdriver.AzureVirtualNetworkGatewayConnection{
 		Name:                     rp.ResourceName,
 		ResourceGroup:            rp.ResourceGroup,
-		Location:                 loc,
+		Location:                 req.Location,
 		Tags:                     req.Tags,
 		ConnectionType:           req.Properties.ConnectionType,
 		ConnectionProtocol:       req.Properties.ConnectionProtocol,
@@ -748,18 +723,13 @@ func (*Handler) listConnections(w http.ResponseWriter, r *http.Request, rp azure
 
 //nolint:gocritic // rp is a request-scoped value
 func connResponseFrom(conn netdriver.AzureVirtualNetworkGatewayConnection, rp azurearm.ResourcePath) connResponse {
-	loc := conn.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeConnection, rp.ResourceName)
 
 	return connResponse{
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typeConnection,
-		Location: loc,
+		Location: conn.Location,
 		Tags:     conn.Tags,
 		Etag:     etagOf(id),
 		Properties: connResponseProps{

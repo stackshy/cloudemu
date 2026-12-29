@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -256,7 +257,7 @@ func deleteChild[P, C any](
 // cloneRouteTableMeta deep-copies the route slice and tag map so stored and
 // returned values never alias a caller's slice/map.
 func cloneRouteTableMeta(meta driver.AzureRouteTableMetadata) driver.AzureRouteTableMetadata {
-	out := driver.AzureRouteTableMetadata{Location: meta.Location}
+	out := driver.AzureRouteTableMetadata{Location: cmp.Or(meta.Location, defaultLocation)}
 	if len(meta.Routes) > 0 {
 		out.Routes = append([]driver.AzureRoute(nil), meta.Routes...)
 	}
@@ -276,7 +277,7 @@ func cloneRouteTableMeta(meta driver.AzureRouteTableMetadata) driver.AzureRouteT
 // cloneVNetMeta deep-copies the address-prefix slice so stored and returned
 // values never alias a caller's slice.
 func cloneVNetMeta(meta driver.AzureVNetMetadata) driver.AzureVNetMetadata {
-	out := driver.AzureVNetMetadata{Location: meta.Location, ResourceGUID: meta.ResourceGUID}
+	out := driver.AzureVNetMetadata{Location: cmp.Or(meta.Location, defaultLocation), ResourceGUID: meta.ResourceGUID}
 	if len(meta.AddressPrefixes) > 0 {
 		out.AddressPrefixes = append([]string(nil), meta.AddressPrefixes...)
 	}
@@ -287,7 +288,7 @@ func cloneVNetMeta(meta driver.AzureVNetMetadata) driver.AzureVNetMetadata {
 // cloneNSGMeta deep-copies the rule slice, and each rule's application-security-group
 // reference slices, so stored and returned values never alias a caller's slice.
 func cloneNSGMeta(meta driver.AzureNSGMetadata) driver.AzureNSGMetadata {
-	out := driver.AzureNSGMetadata{Location: meta.Location, ResourceGUID: meta.ResourceGUID}
+	out := driver.AzureNSGMetadata{Location: cmp.Or(meta.Location, defaultLocation), ResourceGUID: meta.ResourceGUID}
 
 	if len(meta.SecurityRules) > 0 {
 		rules := append([]driver.AzureNSGRule(nil), meta.SecurityRules...)

@@ -91,6 +91,25 @@ func (m *Mock) GetAzureApplicationGateway(_ context.Context, rg, name string) (*
 	return &out, nil
 }
 
+// GetAzureApplicationGatewayChild returns one child of a nested collection.
+func (m *Mock) GetAzureApplicationGatewayChild(
+	ctx context.Context, rg, name, collection, child string,
+) (*driver.AzureAppGatewayChild, error) {
+	gw, err := m.GetAzureApplicationGateway(ctx, rg, name)
+	if err != nil {
+		return nil, err
+	}
+
+	children := gw.Collections[collection]
+	for i := range children {
+		if strings.EqualFold(children[i].Name, child) {
+			return &children[i], nil
+		}
+	}
+
+	return nil, cerrors.NewReasonf(cerrors.NotFound, driver.ReasonChildNotFound, "%s %s not found", collection, child)
+}
+
 // SetAzureApplicationGatewayOperationalState records a stop or start action.
 func (m *Mock) SetAzureApplicationGatewayOperationalState(
 	_ context.Context, rg, name, state string,

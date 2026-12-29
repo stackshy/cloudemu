@@ -34,6 +34,10 @@ func (e *Engine) tagKeys(ctx context.Context) ([]string, error) {
 // tagValues returns the deduplicated, sorted set of values seen for the
 // given tag key across every resource.
 func (e *Engine) tagValues(ctx context.Context, key string) ([]string, error) {
+	if key == "" {
+		return nil, validationErr("Key is required")
+	}
+
 	all, err := e.list(ctx, &Query{})
 	if err != nil {
 		return nil, err

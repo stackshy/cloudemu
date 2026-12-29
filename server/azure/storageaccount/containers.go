@@ -164,9 +164,8 @@ func (h *Handler) lookupForContainers(
 // container, 200 when it already exists. The body's properties replace the
 // container's public access and metadata.
 func (h *Handler) putContainer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, account, name string) {
-	if !storagedriver.ValidAzureContainerName(name) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonContainerOperationFailure, containerNameError(name)))
-
+	if err := h.accounts.CheckContainerResource(name); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -374,20 +373,6 @@ func containerEtag(name, createdAt string, props *armContainerProperties) string
 	sum := sha256.Sum256([]byte(b.String()))
 
 	return fmt.Sprintf("\"0x8D%X\"", sum[:6])
-}
-
-// writeContainerErr maps a missing container to the real 404 ContainerNotFound.
-// containerNameError returns the real storage RP message for an invalid
-// container name: a name of the wrong length is reported apart from one with
-// characters outside the container name alphabet.
-func containerNameError(name string) string {
-	const minLen, maxLen = 3, 63
-
-	if len(name) < minLen || len(name) > maxLen {
-		return "The specified resource name length is not within the permissible limits."
-	}
-
-	return "The specified resource name contains invalid characters."
 }
 
 func writeContainerErr(w http.ResponseWriter, err error) {

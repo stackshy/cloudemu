@@ -25,7 +25,11 @@ import (
 )
 
 // Compile-time check that Mock implements driver.MessageQueue.
-var _ driver.MessageQueue = (*Mock)(nil)
+var (
+	_ driver.MessageQueue           = (*Mock)(nil)
+	_ driver.QueueURLGetter         = (*Mock)(nil)
+	_ driver.BatchVisibilityChanger = (*Mock)(nil)
+)
 
 const (
 	defaultVisibilityTimeout = 30
@@ -329,6 +333,10 @@ func (m *Mock) sendExternal(
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+	if err := validateQueueAttributes(cfg.Attributes, queueAttrOpCreate, cfg.FIFO); err != nil {
+		return nil, err
+	}
+
 	if err := validateQueueName(cfg.Name, cfg.FIFO); err != nil {
 		return nil, err
 	}
@@ -622,10 +630,25 @@ func (m *Mock) ListQueues(_ context.Context, prefix string) ([]driver.QueueInfo,
 	return results, nil
 }
 
+// GetQueueURL returns the URL of the queue called name.
+func (m *Mock) GetQueueURL(_ context.Context, name string) (string, error) {
+	for _, qd := range m.queues.All() {
+		if qd.info.Name == name {
+			return qd.info.URL, nil
+		}
+	}
+
+	return "", errors.New(errors.NotFound, "queue not found: "+name)
+}
+
 // SendMessage sends a message to the specified SQS queue.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (*driver.SendMessageOutput, error) {
+	if err := validateSystemAttributes(input.SystemAttributes); err != nil {
+		return nil, err
+	}
+
 	qd, ok := m.accessQueue(input.QueueURL)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "queue %q not found", input.QueueURL)
@@ -1444,14 +1467,43 @@ func (m *Mock) ChangeVisibility(_ context.Context, queueURL, receiptHandle strin
 	})
 }
 
+// ChangeVisibilityBatch changes the visibility timeout of up to 10 messages.
+func (m *Mock) ChangeVisibilityBatch(
+	ctx context.Context, queue string, entries []driver.BatchVisibilityEntry,
+) (*driver.BatchDeleteResult, error) {
+	if err := validateBatch(entries, func(e *driver.BatchVisibilityEntry) string { return e.ID }); err != nil {
+		return nil, err
+	}
+
+	result := &driver.BatchDeleteResult{}
+
+	for _, entry := range entries {
+		if err := m.ChangeVisibility(ctx, queue, entry.ReceiptHandle, entry.VisibilityTimeout); err != nil {
+			result.Failed = append(result.Failed, driver.BatchSendFailEntry{
+				ID: entry.ID, Code: batchCodeBadHandle, Message: errors.Message(err),
+			})
+
+			continue
+		}
+
+		result.Successful = append(result.Successful, entry.ID)
+	}
+
+	return result, nil
+}
+
 // SendMessageBatch sends up to 10 messages to the specified SQS queue.
 func (m *Mock) SendMessageBatch(
 	ctx context.Context, queue string, entries []driver.BatchSendEntry,
 ) (*driver.BatchSendResult, error) {
-	if len(entries) > driver.MaxBatchSize {
-		return nil, errors.Newf(
-			errors.InvalidArgument, "batch size %d exceeds max %d", len(entries), driver.MaxBatchSize,
-		)
+	if err := validateBatch(entries, func(e *driver.BatchSendEntry) string { return e.ID }); err != nil {
+		return nil, err
+	}
+
+	for i := range entries {
+		if err := validateSystemAttributes(entries[i].SystemAttributes); err != nil {
+			return nil, err
+		}
 	}
 
 	result := &driver.BatchSendResult{}
@@ -1495,10 +1547,8 @@ func batchEntryToSendInput(queue string, entry *driver.BatchSendEntry) driver.Se
 func (m *Mock) DeleteMessageBatch(
 	ctx context.Context, queue string, entries []driver.BatchDeleteEntry,
 ) (*driver.BatchDeleteResult, error) {
-	if len(entries) > driver.MaxBatchSize {
-		return nil, errors.Newf(
-			errors.InvalidArgument, "batch size %d exceeds max %d", len(entries), driver.MaxBatchSize,
-		)
+	if err := validateBatch(entries, func(e *driver.BatchDeleteEntry) string { return e.ID }); err != nil {
+		return nil, err
 	}
 
 	if _, ok := m.accessQueue(queue); !ok {
@@ -1645,6 +1695,10 @@ func (m *Mock) SetQueueAttributesRaw(_ context.Context, queue string, attrs map[
 	}
 
 	return m.editQueue(queue, func(qd *queueData) error {
+		if err := validateQueueAttributes(attrs, queueAttrOpSet, qd.info.FIFO); err != nil {
+			return err
+		}
+
 		m.applyRawAttributes(qd, attrs, dlq)
 
 		return nil

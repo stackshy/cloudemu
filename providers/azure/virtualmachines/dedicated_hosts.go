@@ -100,6 +100,10 @@ func cloneHost(in *driver.AzureDedicatedHost) driver.AzureDedicatedHost {
 func (m *Mock) PutDedicatedHostGroup(
 	_ context.Context, group driver.AzureDedicatedHostGroup,
 ) (*driver.AzureDedicatedHostGroup, error) {
+	if err := requireLocation(group.Location); err != nil {
+		return nil, err
+	}
+
 	if group.PlatformFaultDomainCount < minHostGroupFaultDomains || group.PlatformFaultDomainCount > maxHostGroupFaultDomains {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"The value %d of parameter 'platformFaultDomainCount' is out of range. The value must be between %d and %d.",
@@ -196,6 +200,10 @@ func (m *Mock) hostsOf(subscription, resourceGroup, group string) []driver.Azure
 //cloudemu:operation arm
 //nolint:gocritic // host mirrors the interface's by-value request payload.
 func (m *Mock) PutDedicatedHost(_ context.Context, host driver.AzureDedicatedHost) (*driver.AzureDedicatedHost, error) {
+	if err := requireLocation(host.Location); err != nil {
+		return nil, err
+	}
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 

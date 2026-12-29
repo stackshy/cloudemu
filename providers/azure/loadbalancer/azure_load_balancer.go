@@ -35,7 +35,12 @@ func (m *Mock) CreateOrUpdateAzureLoadBalancer(ctx context.Context, rg, name str
 		return nil, cerrors.New(cerrors.InvalidArgument, "load balancer name is required")
 	}
 
+	if err := validateAzureLB(&lb); err != nil {
+		return nil, err
+	}
+
 	stored := cloneAzureLB(lb)
+	fillAzureLB(&stored)
 	stored.Name = name
 	stored.ResourceGroup = rg
 	stored.ProvisioningState = "Succeeded"
@@ -245,6 +250,7 @@ func (m *Mock) UpsertAzureLBNatRule(
 	}
 
 	rule.Name = natRuleName
+	fillNatRule(&rule)
 
 	var (
 		updated driver.AzureLoadBalancer

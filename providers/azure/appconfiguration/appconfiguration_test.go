@@ -313,3 +313,23 @@ func TestCreationDateUsesClock(t *testing.T) {
 		fc.Advance(time.Hour)
 	}
 }
+
+func TestRegenerateKeyNamesAKeyOfTheStore(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	s, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "store1", standardInput())
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	_, key, err := m.RegenerateKey(ctx, "sub", "rg", "store1", s.Keys[1].Name)
+	if err != nil || key != s.Keys[1] {
+		t.Errorf("key = %+v %v, want %+v", key, err, s.Keys[1])
+	}
+
+	_, _, err = m.RegenerateKey(ctx, "sub", "rg", "store1", "Tertiary")
+	if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != "KeyNotFound" || cerrors.Message(err) != "access key Tertiary not found" {
+		t.Errorf("unknown key: err = %v, want KeyNotFound", err)
+	}
+}

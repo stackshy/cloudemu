@@ -259,10 +259,6 @@ func splitTags(s string) []string {
 // read-only ETag and RegistrationId prepended to the stored description body.
 func registrationEntryXML(c *regContext, reg *notifdriver.AzureRegistration) string {
 	self := "https://" + c.host + "/" + c.hub + "/" + segRegistrations + "/" + reg.RegistrationID
-	platform := reg.Platform
-	if platform == "" {
-		platform = "GcmRegistrationDescription"
-	}
 
 	var b strings.Builder
 
@@ -271,11 +267,11 @@ func registrationEntryXML(c *regContext, reg *notifdriver.AzureRegistration) str
 	b.WriteString(`<title type="text">` + "/" + c.hub + "/" + segRegistrations + "/" + reg.RegistrationID + "</title>")
 	b.WriteString("<updated>" + reg.Updated.UTC().Format(time.RFC3339) + "</updated>")
 	b.WriteString(`<content type="application/xml">`)
-	b.WriteString("<" + platform + ` xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="` + connectNS + `">`)
+	b.WriteString("<" + reg.Platform + ` xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="` + connectNS + `">`)
 	b.WriteString("<ETag>" + reg.ETag + "</ETag>")
 	b.WriteString("<RegistrationId>" + reg.RegistrationID + "</RegistrationId>")
 	b.WriteString(reg.Body)
-	b.WriteString("</" + platform + ">")
+	b.WriteString("</" + reg.Platform + ">")
 	b.WriteString("</content></entry>")
 
 	return b.String()

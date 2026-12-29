@@ -75,6 +75,13 @@ ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets
 
 - `DeleteInstanceInScope`
 
+### ScopedInstances
+
+ScopedInstances is an OPTIONAL capability, discovered by type assertion, of
+
+- `GetInstanceInScope`
+- `ModifyInstanceInScope`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

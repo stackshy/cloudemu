@@ -19,7 +19,7 @@ import (
 // Namespace is the stored record of an Event Grid namespace
 // (Microsoft.EventGrid/namespaces), the v2 resource that holds namespace topics
 // whose subscriptions are pull queues.
-// Properties and Sku are the caller's ARM JSON, kept verbatim.
+// Properties and Sku are the caller's ARM JSON as sent; reads add the defaults.
 type Namespace struct {
 	Subscription  string
 	ResourceGroup string
@@ -79,6 +79,11 @@ func (s *namespaceStore) namespaceLocked(ref driver.EventGridRef) (*Namespace, e
 //nolint:gocritic // hugeParam: the driver passes inputs by value
 func (m *Mock) PutNamespace(_ context.Context, ref driver.EventGridRef,
 	in driver.EventGridNamespaceInput) (*driver.EventGridNamespace, bool, error) {
+	if in.Location == "" {
+		return nil, false, errors.NewReason(errors.InvalidArgument, "LocationRequired",
+			"The location property is required for this definition.")
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -238,7 +243,7 @@ func (m *Mock) PutNamespaceTopic(_ context.Context, ref driver.EventGridRef, top
 
 	t.Properties = slices.Clone(props)
 
-	return childView(t.Name, t.Properties), !exists, nil
+	return topicView(t), !exists, nil
 }
 
 // GetNamespaceTopic returns a namespace topic, or NotFound.
@@ -252,7 +257,7 @@ func (m *Mock) GetNamespaceTopic(_ context.Context, ref driver.EventGridRef, top
 		return nil, err
 	}
 
-	return childView(t.Name, t.Properties), nil
+	return topicView(t), nil
 }
 
 // DeleteNamespaceTopic removes a topic with its subscriptions and queued events.
@@ -287,7 +292,7 @@ func (m *Mock) ListNamespaceTopics(_ context.Context, ref driver.EventGridRef) (
 
 	out := make([]driver.EventGridNamespaceChild, 0, len(ns.Topics))
 	for _, name := range slices.Sorted(maps.Keys(ns.Topics)) {
-		out = append(out, *childView(name, ns.Topics[name].Properties))
+		out = append(out, *topicView(ns.Topics[name]))
 	}
 
 	return out, nil
@@ -328,7 +333,7 @@ func (m *Mock) PutNamespaceSubscription(_ context.Context, ref driver.EventGridR
 
 	es.Properties = slices.Clone(props)
 
-	return childView(es.Name, es.Properties), !exists, nil
+	return subscriptionView(es), !exists, nil
 }
 
 // GetNamespaceSubscription returns a namespace topic event subscription.
@@ -348,7 +353,7 @@ func (m *Mock) GetNamespaceSubscription(_ context.Context, ref driver.EventGridR
 		return nil, errors.Newf(errors.NotFound, "event subscription %q not found", name)
 	}
 
-	return childView(es.Name, es.Properties), nil
+	return subscriptionView(es), nil
 }
 
 // DeleteNamespaceSubscription removes a namespace topic event subscription.
@@ -391,7 +396,7 @@ func (m *Mock) ListNamespaceSubscriptions(_ context.Context, ref driver.EventGri
 
 	out := make([]driver.EventGridNamespaceChild, 0, len(t.Subscriptions))
 	for _, name := range slices.Sorted(maps.Keys(t.Subscriptions)) {
-		out = append(out, *childView(name, t.Subscriptions[name].Properties))
+		out = append(out, *subscriptionView(t.Subscriptions[name]))
 	}
 
 	return out, nil
@@ -399,15 +404,88 @@ func (m *Mock) ListNamespaceSubscriptions(_ context.Context, ref driver.EventGri
 
 // view returns a copy of ns as the driver shows it.
 func (ns *Namespace) view() *driver.EventGridNamespace {
+	sku := slices.Clone(ns.Sku)
+	if len(sku) == 0 {
+		sku = json.RawMessage(defaultNamespaceSku)
+	}
+
 	return &driver.EventGridNamespace{
 		Subscription: ns.Subscription, ResourceGroup: ns.ResourceGroup, Name: ns.Name,
 		EventGridNamespaceInput: driver.EventGridNamespaceInput{
 			Location: ns.Location, Tags: maps.Clone(ns.Tags),
-			Sku: slices.Clone(ns.Sku), Identity: slices.Clone(ns.Identity), Properties: slices.Clone(ns.Properties),
+			Sku: sku, Identity: slices.Clone(ns.Identity), Properties: withDefaults(ns.Properties, namespaceDefaults),
 		},
 	}
 }
 
-func childView(name string, props json.RawMessage) *driver.EventGridNamespaceChild {
-	return &driver.EventGridNamespaceChild{Name: name, Properties: slices.Clone(props)}
+func topicView(t *NamespaceTopic) *driver.EventGridNamespaceChild {
+	return &driver.EventGridNamespaceChild{Name: t.Name, Properties: withDefaults(t.Properties, namespaceTopicDefaults)}
+}
+
+func subscriptionView(es *NamespaceSubscription) *driver.EventGridNamespaceChild {
+	return &driver.EventGridNamespaceChild{Name: es.Name, Properties: withDefaults(es.Properties, namespaceSubscriptionDefaults)}
+}
+
+// defaultNamespaceSku is the sku of a namespace created without one.
+const defaultNamespaceSku = `{"name":"Standard","capacity":1}`
+
+// The views of a namespace, its topics and subscriptions fill what the caller
+// left out. That is on read, so resources from older saved states get it too.
+
+func setDefault(m map[string]any, key string, value any) {
+	if _, ok := m[key]; !ok {
+		m[key] = value
+	}
+}
+
+func child(m map[string]any, key string) map[string]any {
+	c, _ := m[key].(map[string]any)
+	if c == nil {
+		c = map[string]any{}
+	}
+
+	m[key] = c
+
+	return c
+}
+
+func withDefaults(raw json.RawMessage, fill func(props map[string]any)) json.RawMessage {
+	props := map[string]any{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &props)
+	}
+
+	fill(props)
+
+	out, _ := json.Marshal(props)
+
+	return out
+}
+
+func namespaceDefaults(props map[string]any) {
+	setDefault(props, "publicNetworkAccess", defaultPublicNetworkAccess)
+	setDefault(props, "minimumTlsVersionAllowed", "1.2")
+	setDefault(props, "isZoneRedundant", false)
+}
+
+func namespaceTopicDefaults(props map[string]any) {
+	setDefault(props, "publisherType", "Custom")
+	setDefault(props, "inputSchema", cloudEventSchema)
+	setDefault(props, "eventRetentionInDays", 1)
+}
+
+func namespaceSubscriptionDefaults(props map[string]any) {
+	setDefault(props, "eventDeliverySchema", cloudEventSchema)
+
+	dc := child(props, "deliveryConfiguration")
+	setDefault(dc, "deliveryMode", "Queue")
+
+	if dc["deliveryMode"] != "Queue" {
+		return
+	}
+
+	q := child(dc, "queue")
+	setDefault(q, "receiveLockDurationInSeconds", defaultReceiveLockSeconds)
+	setDefault(q, "maxDeliveryCount", defaultMaxDeliveryCount)
+	setDefault(q, "eventTimeToLive", "P1D")
 }

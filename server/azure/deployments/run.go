@@ -9,14 +9,12 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
-	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
 )
 
 const (
-	modeIncremental = "Incremental"
-	modeComplete    = "Complete"
+	modeComplete = "Complete"
 
 	stateSucceeded = "Succeeded"
 	stateFailed    = "Failed"
@@ -110,6 +108,11 @@ func newAPIError(status int, code, message string) *apiError {
 	return &apiError{status: status, body: errorBody{Code: code, Message: message}}
 }
 
+// refused is the ARM error of a request the store refuses.
+func refused(err error) *apiError {
+	return newAPIError(http.StatusBadRequest, cerrors.ReasonOf(err), cerrors.Message(err))
+}
+
 func (e *apiError) write(w http.ResponseWriter) {
 	body := e.body
 	body.Details = renderDetails(e.details)
@@ -132,32 +135,18 @@ type prepared struct {
 
 // checkRequest rejects the request shapes cloudemu does not deploy and the
 // ones that are malformed, before the template is looked at.
-func checkRequest(props *requestProperties, subscriptionScope bool) *apiError {
+func (h *Handler) checkRequest(props *requestProperties, resourceGroup string) *apiError {
 	if present(props.TemplateLink) || present(props.ParametersLink) {
 		return newAPIError(http.StatusNotImplemented, codeNotImplemented,
 			"templateLink and parametersLink are not supported: cloudemu cannot fetch a remote template. Send the template inline.")
 	}
 
-	// ARM takes the mode enum in any case (az's network commands send
-	// "incremental"); it is stored in the enum's casing.
-	switch {
-	case strings.EqualFold(props.Mode, modeIncremental):
-		props.Mode = modeIncremental
-	case strings.EqualFold(props.Mode, modeComplete):
-		props.Mode = modeComplete
-
-		if subscriptionScope {
-			return newAPIError(http.StatusBadRequest, codeInvalidContent,
-				"The deployment mode 'Complete' is not supported for subscription level deployments. "+
-					"Only resource group deployments support the 'Complete' mode.")
-		}
-	case props.Mode == "":
-		return newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The request content was invalid and could not be deserialized: 'Required property 'mode' not found in JSON.'.")
-	default:
-		return newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The deployment mode '"+props.Mode+"' is not valid. The supported modes are 'Incremental' and 'Complete'.")
+	mode, err := h.store.DeploymentMode(resourceGroup, props.Mode)
+	if err != nil {
+		return refused(err)
 	}
+
+	props.Mode = mode
 
 	if !present(props.Template) {
 		return newAPIError(http.StatusBadRequest, codeInvalidContent,
@@ -173,7 +162,7 @@ func checkRequest(props *requestProperties, subscriptionScope bool) *apiError {
 func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*prepared, *apiError) {
 	props := req.Properties
 
-	if apiErr := checkRequest(props, rt.subscriptionScope()); apiErr != nil {
+	if apiErr := h.checkRequest(props, rt.rg); apiErr != nil {
 		return nil, apiErr
 	}
 
@@ -192,10 +181,8 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 	location := ""
 
 	if rt.subscriptionScope() {
-		var locErr *apiError
-
-		if location, locErr = h.deploymentLocation(rt, req); locErr != nil {
-			return nil, locErr
+		if location, err = h.store.DeploymentLocation(rt.sub, rt.name, req.Location); err != nil {
+			return nil, refused(err)
 		}
 
 		group = &groupInfo{Location: location}
@@ -520,33 +507,4 @@ func failedState(body []byte) (code, msg string) {
 	}
 
 	return code, msg
-}
-
-// deploymentLocation checks the location a subscription-scope deployment is
-// stored in: it is required, must be a region, and cannot change once the
-// deployment name has been used.
-func (h *Handler) deploymentLocation(rt *route, req *deploymentRequest) (string, *apiError) {
-	loc := strings.TrimSpace(req.Location)
-	if loc == "" {
-		return "", newAPIError(http.StatusBadRequest, codeInvalidContent,
-			"The deployment location must be specified for subscription level deployments. "+
-				"The request content was invalid: 'Required property 'location' not found in JSON.'.")
-	}
-
-	if !subscriptions.IsRegion(loc) {
-		return "", newAPIError(http.StatusBadRequest, "LocationNotAvailableForResourceGroup",
-			"The provided location '"+loc+"' is not available for resource group. "+
-				"List of available regions can be found at the locations API.")
-	}
-
-	canonical := subscriptions.CanonicalLocation(loc)
-
-	if prev, ok := h.store.Recorded(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
-		subscriptions.NormalizeLocation(prev.Location) != subscriptions.NormalizeLocation(canonical) {
-		return "", newAPIError(http.StatusBadRequest, "InvalidDeploymentLocation",
-			"Invalid deployment location '"+canonical+"'. The deployment "+template.Quote(rt.name)+
-				" already exists in location '"+prev.Location+"'.")
-	}
-
-	return canonical, nil
 }

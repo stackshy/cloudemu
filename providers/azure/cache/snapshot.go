@@ -65,6 +65,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		cd := &cacheData{
 			info: cs.Info, items: memstore.New[cacheItem](memstore.WithCounter(m.writes)), patch: cs.PatchSchedule, fw: cs.FirewallRules,
 		}
+
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {
 				return fmt.Errorf("cache: restore items: %w", err)

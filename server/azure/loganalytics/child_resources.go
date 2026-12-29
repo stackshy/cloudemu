@@ -97,12 +97,8 @@ func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	azurearm.WriteJSON(w, http.StatusOK, h.childToJSON(rp, res))
 }
 
-// deleteChild removes a workspace child. The missing-resource status differs per
-// child type, matching the Log Analytics REST reference exactly:
-//   - tables:        204 No Content ("Resource does not exist")
-//   - dataExports:   404 Not Found (documented response, which the SDK ignores)
-//   - savedSearches: only 200 is documented; a miss falls through to a 404
-//     ErrorResponse ("Other Status Codes")
+// deleteChild removes a workspace child. A child whose absence is no error
+// answers 204.
 func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	existed, err := h.logs.DeleteWorkspaceChild(r.Context(),
 		rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
@@ -116,12 +112,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	if rp.SubResource == subTables {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, rp.SubResource+" "+rp.SubResourceName+" not found"))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) listChildren(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

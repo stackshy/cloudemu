@@ -3,7 +3,6 @@ package sts
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -12,10 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// defaultSessionName is the RoleSessionName baked into assumed-role responses
-// when the request omits one.
-const defaultSessionName = "cloudemu-session"
 
 // getCallerIdentity reports the configured account and the caller identity
 // resolved from the request's presented credentials (see
@@ -49,16 +44,10 @@ func (h *Handler) resolveCallerIdentity(r *http.Request) awsidentity.Identity {
 // the caller (see trustAllows); otherwise AWS returns AccessDenied (403).
 func (h *Handler) assumeRole(w http.ResponseWriter, r *http.Request) {
 	roleArn := r.Form.Get("RoleArn")
-	sessionName := r.Form.Get("RoleSessionName")
-
-	if sessionName == "" {
-		sessionName = defaultSessionName
-	}
-
 	// The assumed-role ARN AWS returns is
 	//   arn:aws:sts::{account}:assumed-role/{role-name}/{session-name}
 	// where role-name is the last path segment of the requested RoleArn.
-	roleName := roleNameFromArn(roleArn)
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), roleArn, r.Form.Get("RoleSessionName"))
 
 	if !h.trustAllows(r, roleArn, roleName) {
 		// Real STS returns AccessDenied (403) both when the trust policy denies
@@ -146,18 +135,8 @@ func (h *Handler) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	sessionName := r.Form.Get("RoleSessionName")
-	if sessionName == "" {
-		sessionName = defaultSessionName
-	}
-
-	roleName := roleNameFromArn(r.Form.Get("RoleArn"))
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), r.Form.Get("RoleArn"), r.Form.Get("RoleSessionName"))
 	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
-
-	provider := r.Form.Get("ProviderId")
-	if provider == "" {
-		provider = "cloudemu.local"
-	}
 
 	assumedRoleID := h.assumedRoleID(r, r.Form.Get("RoleArn"), roleName, sessionName)
 
@@ -175,7 +154,7 @@ func (h *Handler) assumeRoleWithWebIdentity(w http.ResponseWriter, r *http.Reque
 				Arn:           assumedArn,
 			},
 			SubjectFromWebIdentityToken: "cloudemu-web-identity-subject",
-			Provider:                    provider,
+			Provider:                    h.sessions.WebIdentityProvider(r.Context(), r.Form.Get("ProviderId")),
 			Audience:                    "sts.amazonaws.com",
 		},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
@@ -190,8 +169,7 @@ func (h *Handler) assumeRoleWithSAML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roleName := roleNameFromArn(r.Form.Get("RoleArn"))
-	sessionName := "cloudemu-saml-session"
+	roleName, sessionName := h.sessions.AssumedRole(r.Context(), r.Form.Get("RoleArn"), "cloudemu-saml-session")
 	assumedArn := "arn:aws:sts::" + h.accountID + ":assumed-role/" + roleName + "/" + sessionName
 	assumedRoleID := h.assumedRoleID(r, r.Form.Get("RoleArn"), roleName, sessionName)
 
@@ -221,11 +199,7 @@ func (h *Handler) assumeRoleWithSAML(w http.ResponseWriter, r *http.Request) {
 // getFederationToken returns synthetic temporary credentials for a federated
 // user named by the request's Name parameter.
 func (h *Handler) getFederationToken(w http.ResponseWriter, r *http.Request) {
-	name := r.Form.Get("Name")
-	if name == "" {
-		name = "cloudemu-federated"
-	}
-
+	name := h.sessions.FederatedUser(r.Context(), r.Form.Get("Name"))
 	fedArn := "arn:aws:sts::" + h.accountID + ":federated-user/" + name
 	fedUserID := h.accountID + ":" + name
 
@@ -304,32 +278,4 @@ func (h *Handler) getSessionToken(w http.ResponseWriter, r *http.Request) {
 		Result:   getSessionTokenResult{Credentials: creds},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
-}
-
-// roleNameFromArn extracts the role name (last path segment) from a role ARN
-// such as "arn:aws:iam::123456789012:role/path/MyRole". Falls back to a stable
-// placeholder when the ARN is missing or malformed.
-func roleNameFromArn(arn string) string {
-	if arn == "" {
-		return "cloudemu-role"
-	}
-
-	// Role ARNs are "...:role/<name>" (name may itself contain a path with
-	// slashes); take the segment after ":role/", then its last path element.
-	name := arn
-	if _, after, ok := strings.Cut(arn, ":role/"); ok {
-		name = after
-	}
-
-	// Trim any trailing slash(es) so a stray "MyRole/" doesn't yield an empty
-	// last segment.
-	name = strings.TrimRight(name, "/")
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		name = name[i+1:]
-	}
-	if name == "" {
-		return "cloudemu-role"
-	}
-
-	return name
 }

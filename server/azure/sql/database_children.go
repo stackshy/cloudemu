@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // Documented defaults for the database retention singletons a new database
@@ -217,11 +217,17 @@ func (h *Handler) serveServerSingleton(
 		return
 	}
 
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
-	if err != nil || len(clusters) == 0 {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "server "+rp.ResourceName+" not found"))
+	db, ok := h.db.(rdsdriver.VulnerabilityAssessments)
+	if !ok {
+		writeUnsupported(w, rp.SubResource)
 		return
 	}
 
-	writeSingleton(w, r, rp, singletonDefault, props)
+	va, err := db.GetVulnerabilityAssessment(r.Context(), rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	writeSingleton(w, r, rp, singletonDefault, map[string]any{propState: va.State})
 }

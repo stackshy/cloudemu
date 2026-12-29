@@ -5,7 +5,10 @@
 // endpoints), so it is independent of the relational/database drivers.
 package driver
 
-import "context"
+import (
+	"cmp"
+	"context"
+)
 
 // Provisioning states reported on resources.
 const (
@@ -51,6 +54,11 @@ type Cluster struct {
 	SourceResourceID string
 	SourceLocation   string
 	ReadReplicas     []string
+}
+
+// NodeFQDN returns the host name Azure gives a node of the cluster.
+func (c *Cluster) NodeFQDN(node string) string {
+	return node + "." + cmp.Or(c.Location, "eastus") + ".postgres.cosmos.azure.com"
 }
 
 // MaintenanceWindow is the weekly maintenance schedule.

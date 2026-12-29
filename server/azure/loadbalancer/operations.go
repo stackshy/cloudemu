@@ -49,11 +49,6 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 		keepOmittedChildren(body.Properties, &azLB, prev)
 	}
 
-	if verr := validateAzureLB(&azLB); verr != nil {
-		azurearm.WriteCErr(w, verr)
-		return
-	}
-
 	stored, err := az.CreateOrUpdateAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName, azLB)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -144,7 +139,7 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	if lb, ferr := h.findGenericLB(r.Context(), rp.ResourceName); ferr == nil {
+	if lb, found := h.findGenericLB(r.Context(), rp.ResourceName); found {
 		_ = h.lb.DeleteLoadBalancer(r.Context(), lb.ARN)
 	}
 
@@ -183,15 +178,13 @@ func (h *Handler) listLoadBalancers(w http.ResponseWriter, r *http.Request, rp *
 // child references verbatim.
 func buildAzureLB(body *loadBalancerJSON) lbdriver.AzureLoadBalancer {
 	lb := lbdriver.AzureLoadBalancer{
-		Location: firstNonEmpty(body.Location, defaultLBLocation),
-		SKUName:  defaultSKUName,
-		SKUTier:  defaultSKUTier,
+		Location: body.Location,
 		Tags:     stripInternalTags(body.Tags),
 	}
 
 	if body.SKU != nil {
-		lb.SKUName = firstNonEmpty(body.SKU.Name, defaultSKUName)
-		lb.SKUTier = firstNonEmpty(body.SKU.Tier, defaultSKUTier)
+		lb.SKUName = body.SKU.Name
+		lb.SKUTier = body.SKU.Tier
 	}
 
 	if body.Properties == nil {
@@ -261,18 +254,6 @@ func buildProbes(in []probeJSON) []lbdriver.AzureLBProbe {
 			pr.ProbeThreshold = int(p.ProbeThreshold)
 		}
 
-		if pr.IntervalInSeconds == 0 {
-			pr.IntervalInSeconds = defaultProbeIntervalSec
-		}
-
-		if pr.NumberOfProbes == 0 {
-			pr.NumberOfProbes = defaultProbeCount
-		}
-
-		if pr.ProbeThreshold == 0 {
-			pr.ProbeThreshold = defaultProbeThreshold
-		}
-
 		out = append(out, pr)
 	}
 
@@ -286,13 +267,9 @@ func buildRules(in []loadBalancingRuleJSON) []lbdriver.AzureLBRule {
 		rule := lbdriver.AzureLBRule{Name: in[i].Name}
 
 		if p := in[i].Properties; p != nil {
-			rule.Protocol = firstNonEmpty(p.Protocol, protocolTCP)
+			rule.Protocol = p.Protocol
 			rule.FrontendPort = int(p.FrontendPort)
 			rule.BackendPort = int(p.BackendPort)
-
-			if rule.BackendPort == 0 {
-				rule.BackendPort = rule.FrontendPort
-			}
 
 			rule.FrontendName = lastPathSegment(refID(p.FrontendIPConfiguration))
 			rule.BackendPoolName = lastPathSegment(refID(p.BackendAddressPool))
@@ -309,14 +286,6 @@ func buildRules(in []loadBalancingRuleJSON) []lbdriver.AzureLBRule {
 			}
 		}
 
-		if rule.IdleTimeoutMin == 0 {
-			rule.IdleTimeoutMin = defaultIdleTimeoutMin
-		}
-
-		if rule.LoadDistribution == "" {
-			rule.LoadDistribution = defaultLoadDistribution
-		}
-
 		out = append(out, rule)
 	}
 
@@ -330,13 +299,9 @@ func buildNatRules(in []inboundNatRuleJSON) []lbdriver.AzureLBNatRule {
 		rule := lbdriver.AzureLBNatRule{Name: in[i].Name}
 
 		if p := in[i].Properties; p != nil {
-			rule.Protocol = firstNonEmpty(p.Protocol, protocolTCP)
+			rule.Protocol = p.Protocol
 			rule.FrontendPort = int(p.FrontendPort)
 			rule.BackendPort = int(p.BackendPort)
-
-			if rule.BackendPort == 0 {
-				rule.BackendPort = rule.FrontendPort
-			}
 
 			rule.FrontendName = lastPathSegment(refID(p.FrontendIPConfiguration))
 			rule.IdleTimeoutMin = int(p.IdleTimeoutInMinutes)
@@ -344,10 +309,6 @@ func buildNatRules(in []inboundNatRuleJSON) []lbdriver.AzureLBNatRule {
 			if p.EnableFloatingIP != nil {
 				rule.EnableFloatingIP = *p.EnableFloatingIP
 			}
-		}
-
-		if rule.IdleTimeoutMin == 0 {
-			rule.IdleTimeoutMin = defaultIdleTimeoutMin
 		}
 
 		out = append(out, rule)
@@ -363,7 +324,7 @@ func buildNatPools(in []inboundNatPoolJSON) []lbdriver.AzureLBNatPool {
 		pool := lbdriver.AzureLBNatPool{Name: in[i].Name}
 
 		if p := in[i].Properties; p != nil {
-			pool.Protocol = firstNonEmpty(p.Protocol, protocolTCP)
+			pool.Protocol = p.Protocol
 			pool.FrontendPortRangeStart = int(p.FrontendPortRangeStart)
 			pool.FrontendPortRangeEnd = int(p.FrontendPortRangeEnd)
 			pool.BackendPort = int(p.BackendPort)
@@ -383,7 +344,7 @@ func buildOutboundRules(in []outboundRuleJSON) []lbdriver.AzureLBOutboundRule {
 		rule := lbdriver.AzureLBOutboundRule{Name: in[i].Name}
 
 		if p := in[i].Properties; p != nil {
-			rule.Protocol = firstNonEmpty(p.Protocol, protocolTCP)
+			rule.Protocol = p.Protocol
 			rule.BackendPoolName = lastPathSegment(refID(p.BackendAddressPool))
 			rule.AllocatedOutboundPorts = int(p.AllocatedOutboundPorts)
 			rule.IdleTimeoutMin = int(p.IdleTimeoutInMinutes)
@@ -424,9 +385,9 @@ func toLBJSON(rp *azurearm.ResourcePath, lb *lbdriver.AzureLoadBalancer) loadBal
 		ID:         lbID,
 		Name:       rp.ResourceName,
 		Type:       lbResourceType,
-		Location:   firstNonEmpty(lb.Location, defaultLBLocation),
+		Location:   lb.Location,
 		Etag:       weakETag(lbID),
-		SKU:        &lbSKU{Name: firstNonEmpty(lb.SKUName, defaultSKUName), Tier: firstNonEmpty(lb.SKUTier, defaultSKUTier)},
+		SKU:        &lbSKU{Name: lb.SKUName, Tier: lb.SKUTier},
 		Tags:       lb.Tags,
 		Properties: props,
 	}
@@ -510,7 +471,7 @@ func rulesJSON(lbID string, in []lbdriver.AzureLBRule) []loadBalancingRuleJSON {
 		rule := in[i]
 		id := lbID + "/loadBalancingRules/" + rule.Name
 		p := &loadBalancingRuleProps{
-			Protocol:             firstNonEmpty(rule.Protocol, protocolTCP),
+			Protocol:             rule.Protocol,
 			FrontendPort:         i32(rule.FrontendPort),
 			BackendPort:          i32(rule.BackendPort),
 			IdleTimeoutInMinutes: i32(rule.IdleTimeoutMin),
@@ -547,7 +508,7 @@ func natRulesJSON(lbID string, in []lbdriver.AzureLBNatRule) []inboundNatRuleJSO
 		rule := in[i]
 		id := lbID + "/inboundNatRules/" + rule.Name
 		p := &inboundNatRuleProps{
-			Protocol:             firstNonEmpty(rule.Protocol, protocolTCP),
+			Protocol:             rule.Protocol,
 			FrontendPort:         i32(rule.FrontendPort),
 			BackendPort:          i32(rule.BackendPort),
 			IdleTimeoutInMinutes: i32(rule.IdleTimeoutMin),
@@ -574,7 +535,7 @@ func natPoolsJSON(lbID string, in []lbdriver.AzureLBNatPool) []inboundNatPoolJSO
 		pool := in[i]
 		id := lbID + "/inboundNatPools/" + pool.Name
 		p := &inboundNatPoolProps{
-			Protocol:               firstNonEmpty(pool.Protocol, protocolTCP),
+			Protocol:               pool.Protocol,
 			FrontendPortRangeStart: i32(pool.FrontendPortRangeStart),
 			FrontendPortRangeEnd:   i32(pool.FrontendPortRangeEnd),
 			BackendPort:            i32(pool.BackendPort),
@@ -600,7 +561,7 @@ func outboundRulesJSON(lbID string, in []lbdriver.AzureLBOutboundRule) []outboun
 		rule := in[i]
 		id := lbID + "/outboundRules/" + rule.Name
 		p := &outboundRuleProps{
-			Protocol:               firstNonEmpty(rule.Protocol, protocolTCP),
+			Protocol:               rule.Protocol,
 			AllocatedOutboundPorts: i32(rule.AllocatedOutboundPorts),
 			IdleTimeoutInMinutes:   i32(rule.IdleTimeoutMin),
 			ProvisioningState:      provisioningStateSucceeded,
@@ -628,7 +589,7 @@ func outboundRulesJSON(lbID string, in []lbdriver.AzureLBOutboundRule) []outboun
 // syncGenericLB ensures a minimal cross-cloud LB record exists for name so
 // resource discovery can still enumerate the load balancer.
 func (h *Handler) syncGenericLB(ctx context.Context, name string, body *loadBalancerJSON) {
-	if _, err := h.findGenericLB(ctx, name); err == nil {
+	if _, ok := h.findGenericLB(ctx, name); ok {
 		return
 	}
 
@@ -641,19 +602,19 @@ func (h *Handler) syncGenericLB(ctx context.Context, name string, body *loadBala
 }
 
 // findGenericLB resolves the cross-cloud LB record by its user-assigned name.
-func (h *Handler) findGenericLB(ctx context.Context, name string) (*lbdriver.LBInfo, error) {
+func (h *Handler) findGenericLB(ctx context.Context, name string) (*lbdriver.LBInfo, bool) {
 	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, false
 	}
 
 	for i := range lbs {
 		if strings.EqualFold(lbs[i].Name, name) {
-			return &lbs[i], nil
+			return &lbs[i], true
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", name)
+	return nil, false
 }
 
 // --- helpers ---
@@ -719,15 +680,6 @@ func lastPathSegment(id string) string {
 	}
 
 	return id
-}
-
-// firstNonEmpty returns a if non-empty, otherwise b.
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-
-	return b
 }
 
 // i32 narrows a small, non-negative load-balancer config value (port, interval,

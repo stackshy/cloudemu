@@ -1,0 +1,47 @@
+# setup a namespace
+PUT rg:Microsoft.ServiceBus/namespaces/first-ns?api-version=2021-11-01
+{"location":"eastus","sku":{"name":"Standard"}}
+
+# setup a queue
+PUT rg:Microsoft.ServiceBus/namespaces/first-ns/queues/q?api-version=2021-11-01
+{"properties":{}}
+
+# setup a topic
+PUT rg:Microsoft.ServiceBus/namespaces/first-ns/topics/t?api-version=2021-11-01
+{"properties":{}}
+
+# setup a subscription
+PUT rg:Microsoft.ServiceBus/namespaces/first-ns/topics/t/subscriptions/s?api-version=2021-11-01
+{"properties":{}}
+
+# a disaster recovery config
+GET rg:Microsoft.ServiceBus/namespaces/first-ns/disasterRecoveryConfigs/dr?api-version=2021-11-01
+
+# disaster recovery configs
+GET rg:Microsoft.ServiceBus/namespaces/first-ns/disasterRecoveryConfigs?api-version=2021-11-01
+
+# disaster recovery configs of a missing namespace
+GET rg:Microsoft.ServiceBus/namespaces/ghost/disasterRecoveryConfigs?api-version=2021-11-01
+
+# receive from a topic
+DELETE https://first-ns.servicebus.windows.net/t/messages/head
+
+# receive from the dead letters of a topic
+DELETE https://first-ns.servicebus.windows.net/t/$DeadLetterQueue/messages/head
+
+# receive from an empty dead-letter queue
+DELETE https://first-ns.servicebus.windows.net/q/$DeadLetterQueue/messages/head
+
+# send to the dead letters
+POST https://first-ns.servicebus.windows.net/q/$DeadLetterQueue/messages
+x
+
+# send to a subscription
+POST https://first-ns.servicebus.windows.net/t/subscriptions/s/messages
+x
+
+# a session of a missing queue
+POST https://first-ns.servicebus.windows.net/ghost/sessions/s1/head
+
+# a session of a missing subscription
+POST https://first-ns.servicebus.windows.net/t/subscriptions/ghost/sessions/s1/head

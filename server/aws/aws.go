@@ -1078,7 +1078,7 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	if d.CloudFront != nil {
-		hs = append(hs, cloudfrontsrv.New(d.CloudFront, cloudfrontsrv.WithAccount(d.AccountID)))
+		hs = append(hs, cloudfrontsrv.New(d.CloudFront))
 	}
 
 	if d.S3 != nil {

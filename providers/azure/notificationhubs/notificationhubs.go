@@ -251,6 +251,36 @@ func (m *Mock) GetTopic(_ context.Context, id string) (*driver.TopicInfo, error)
 	return td.snapshotInfo(), nil
 }
 
+// GetTopicInScope returns the namespace or hub named name when it lives in filter.
+func (m *Mock) GetTopicInScope(_ context.Context, name string, filter scope.Scope) (*driver.TopicInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	td, ok := m.getTopic(name)
+	if !ok || !inScope(td.info.Scope, filter) {
+		path := "namespaces/" + strings.Replace(name, hubSep, "/notificationHubs/", 1)
+
+		return nil, errors.Newf(errors.NotFound, "The Resource 'Microsoft.NotificationHubs/%s' under resource group '%s' was not found. "+
+			"For more details please go to https://aka.ms/ARMResourceNotFoundFix", path, filter.ResourceGroup)
+	}
+
+	return td.snapshotInfo(), nil
+}
+
+// CheckParent refuses a request for something below the namespace or hub named
+// name when that is not in filter.
+func (m *Mock) CheckParent(_ context.Context, name string, filter scope.Scope) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if td, ok := m.getTopic(name); ok && inScope(td.info.Scope, filter) {
+		return nil
+	}
+
+	return errors.NewReasonf(errors.NotFound, "ParentResourceNotFound",
+		"Can not perform requested operation on nested resource. Parent resource '%s' not found.", name)
+}
+
 // ListTopics lists all notification hubs visible under the given scope filter.
 func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.TopicInfo, error) {
 	m.mu.RLock()

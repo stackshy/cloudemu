@@ -7,10 +7,8 @@
 //
 // Cost Explorer uses the AWS JSON 1.1 wire shape (POST + JSON body dispatched on
 // the X-Amz-Target header, prefix "AWSInsightsIndexService."). It is a
-// read-only, wire-only handler: there is no Cost Explorer provider mock, and no
-// cost model of its own. The numbers come entirely from services/cost over the
-// resource-discovery inventory, and the plans of the Savings Plans reports from
-// the Savings Plans driver.
+// read-only handler: services/cost/explorer checks the requests and works out the
+// answers.
 package costexplorer
 
 import (
@@ -23,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/cost/explorer"
 	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
@@ -30,32 +29,51 @@ const targetPrefix = "AWSInsightsIndexService."
 
 // Handler serves Cost Explorer JSON-RPC requests backed by a cost inventory.
 type Handler struct {
-	inv       cost.Inventory
 	sp        driver.SavingsPlans // nil: no Savings Plans operations
 	accountID string
 	routes    map[string]http.HandlerFunc
 }
 
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithSavingsPlans adds the Savings Plans coverage and utilization operations,
+// which report on the plans in sp. accountID is the account the plans belong
+// to (the LINKED_ACCOUNT dimension).
+func WithSavingsPlans(sp driver.SavingsPlans, accountID string) Option {
+	return func(h *Handler) {
+		h.sp = sp
+		h.accountID = accountID
+	}
+}
+
 // New returns a Cost Explorer handler backed by inv, the resource inventory the
 // cost estimate is derived from (a *resourcediscovery.Engine satisfies it).
 func New(inv cost.Inventory, opts ...Option) *Handler {
-	h := &Handler{inv: inv}
+	h := &Handler{}
 
 	for _, o := range opts {
 		o(h)
 	}
 
+	var plans explorer.Commitments
+	if h.sp != nil {
+		plans = h.sp.ListReportCommitments
+	}
+
+	ex := explorer.New(inv, plans, h.accountID)
+
 	h.routes = map[string]http.HandlerFunc{
-		"GetCostAndUsage":    h.getCostAndUsage,
-		"GetCostForecast":    h.getCostForecast,
-		"GetDimensionValues": h.getDimensionValues,
-		"GetTags":            h.getTags,
+		"GetCostAndUsage":    serve(ex.GetCostAndUsage, costAndUsageBody),
+		"GetCostForecast":    serve(ex.GetCostForecast, same[explorer.CostForecastOutput]),
+		"GetDimensionValues": serve(ex.GetDimensionValues, dimensionValuesBody),
+		"GetTags":            serve(ex.GetTags, same[explorer.TagsOutput]),
 	}
 
 	if h.sp != nil {
-		h.routes["GetSavingsPlansCoverage"] = h.getSavingsPlansCoverage
-		h.routes["GetSavingsPlansUtilization"] = h.getSavingsPlansUtilization
-		h.routes["GetSavingsPlansUtilizationDetails"] = h.getSavingsPlansUtilizationDetails
+		h.routes["GetSavingsPlansCoverage"] = serve(ex.GetSavingsPlansCoverage, coverageBody)
+		h.routes["GetSavingsPlansUtilization"] = serve(ex.GetSavingsPlansUtilization, same[explorer.SavingsPlansUtilizationOutput])
+		h.routes["GetSavingsPlansUtilizationDetails"] = serve(ex.GetSavingsPlansUtilizationDetails, detailsBody)
 	}
 
 	return h
@@ -85,25 +103,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"unsupported Cost Explorer operation: "+r.Header.Get("X-Amz-Target")))
 }
 
-// dispatch decodes a JSON request of type Req, invokes call, and writes the
-// returned value as JSON (or maps the error).
-func dispatch[Req any](
-	h *Handler, w http.ResponseWriter, r *http.Request,
-	call func(*Handler, context.Context, *Req) (any, error),
-) {
-	var req Req
-	if !wire.DecodeJSON(w, r, &req) {
-		return
+// serve decodes the JSON request of an operation, runs it, and writes what body
+// makes of its result.
+func serve[Req, Resp any](op func(context.Context, *Req) (*Resp, error), body func(*Resp) any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req Req
+		if !wire.DecodeJSON(w, r, &req) {
+			return
+		}
+
+		out, err := op(r.Context(), &req)
+		if err != nil {
+			writeErr(w, err)
+
+			return
+		}
+
+		wire.WriteJSON(w, body(out))
 	}
-
-	out, err := call(h, r.Context(), &req)
-	if err != nil {
-		writeErr(w, err)
-
-		return
-	}
-
-	wire.WriteJSON(w, out)
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

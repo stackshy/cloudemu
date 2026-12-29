@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -199,4 +200,59 @@ func TestCanonicalScope(t *testing.T) {
 	assert.Equal(t, "/", driver.CanonicalScope(""))
 	assert.Equal(t, "/", driver.CanonicalScope("//"))
 	assert.Equal(t, "/subscriptions/s1", driver.CanonicalScope("///subscriptions/s1/"))
+}
+
+func TestPutRoleAssignmentRefusals(t *testing.T) {
+	put := func(mutate func(*driver.RoleAssignmentConfig)) func() error {
+		return func() error {
+			cfg := putTestConfig()
+			mutate(&cfg)
+
+			_, _, err := newTestMock().PutRoleAssignment(context.Background(), &cfg)
+
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "id is no GUID", Reason: "InvalidRoleAssignmentId", Message: "The role assignment ID 'ra1' is not valid. " +
+			"The role assignment ID must be a GUID.", Call: put(func(c *driver.RoleAssignmentConfig) { c.ID = "ra1" })},
+		{Name: "no role", Reason: "MissingProperty", Message: "properties.roleDefinitionId is required",
+			Call: put(func(c *driver.RoleAssignmentConfig) { c.RoleDefinitionID = "" })},
+		{Name: "no principal", Reason: "MissingProperty", Message: "properties.principalId is required",
+			Call: put(func(c *driver.RoleAssignmentConfig) { c.PrincipalID = "" })},
+	})
+}
+
+func TestRoleAssignmentIsFoundOnlyAtItsScope(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	cfg := putTestConfig()
+
+	_, _, err := m.PutRoleAssignment(ctx, &cfg)
+	require.NoError(t, err)
+
+	got, err := m.GetRoleAssignment(ctx, putTestID)
+	require.NoError(t, err)
+	assert.Equal(t, putTestUser, got.PrincipalID)
+	require.NoError(t, m.CheckRoleAssignmentScope(got, putTestScope))
+
+	_, err = m.GetRoleAssignment(ctx, "ghost")
+	assert.Equal(t, "RoleAssignmentNotFound", cerrors.ReasonOf(err))
+
+	err = m.CheckRoleAssignmentScope(got, "/subscriptions/s1")
+	assert.Equal(t, "RoleAssignmentNotFound", cerrors.ReasonOf(err))
+	assert.Equal(t, "The role assignment '"+putTestID+"' is not found.", cerrors.Message(err))
+}
+
+func TestDenyAssignmentsAreEmpty(t *testing.T) {
+	m := newTestMock()
+
+	list, err := m.ListDenyAssignments(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, list)
+
+	_, err = m.GetDenyAssignment(context.Background(), "d1")
+	assert.True(t, cerrors.IsNotFound(err))
+	assert.Equal(t, "DenyAssignmentNotFound", cerrors.ReasonOf(err))
 }

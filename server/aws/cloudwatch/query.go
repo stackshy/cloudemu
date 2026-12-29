@@ -198,14 +198,14 @@ func queryListMetricsInput(r *http.Request) listMetricsInput {
 func (h *Handler) queryGetMetricStatistics(w http.ResponseWriter, r *http.Request) {
 	in := queryGetMetricStatisticsInput(r)
 
-	res, err := h.getMetricStatisticsCore(r.Context(), &in)
+	stats, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeQueryDriverErr(w, err)
 		return
 	}
 
-	points := make([]datapointXML, 0, len(res.Datapoints))
-	for _, dp := range res.Datapoints {
+	points := make([]datapointXML, 0, len(stats))
+	for _, dp := range stats {
 		points = append(points, datapointXML{
 			Timestamp: dp.Timestamp.Format(time.RFC3339), SampleCount: dp.SampleCount, Average: dp.Average,
 			Sum: dp.Sum, Minimum: dp.Minimum, Maximum: dp.Maximum, Unit: dp.Unit,
@@ -213,7 +213,7 @@ func (h *Handler) queryGetMetricStatistics(w http.ResponseWriter, r *http.Reques
 		})
 	}
 
-	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: res.Label, Datapoints: points})
+	writeQueryResponse(w, "GetMetricStatisticsResponse", getStatsResultXML{Label: in.MetricName, Datapoints: points})
 }
 
 func queryGetMetricStatisticsInput(r *http.Request) getMetricStatisticsInput {

@@ -383,3 +383,13 @@ func requireNoErr(t *testing.T, err error) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestEmbeddedChildRequiresName(t *testing.T) {
+	m := newMock()
+	createJob(t, m)
+
+	_, _, err := m.CreateOrUpdateChild(context.Background(), "sub", "rg", "job1", driver.KindInputs, "", json.RawMessage(`{}`))
+	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != "embedded inputs requires a name" {
+		t.Errorf("child without a name: err = %v, want InvalidArgument", err)
+	}
+}

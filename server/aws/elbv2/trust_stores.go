@@ -263,20 +263,10 @@ func (h *Handler) addTrustStoreRevocations(w http.ResponseWriter, r *http.Reques
 
 	for _, i := range awsquery.CollectIndices(r.Form, "RevocationContents.member") {
 		p := "RevocationContents.member." + strconv.Itoa(i) + "."
-
-		if t := r.Form.Get(p + "RevocationType"); t != "" && t != "CRL" {
-			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "RevocationType '%s' must be CRL", t))
-			return
-		}
-
 		srcs = append(srcs, lbdriver.BundleSource{
 			Bucket: r.Form.Get(p + "S3Bucket"), Key: r.Form.Get(p + "S3Key"), Version: r.Form.Get(p + "S3ObjectVersion"),
+			RevocationType: r.Form.Get(p + "RevocationType"),
 		})
-	}
-
-	if len(srcs) == 0 {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "RevocationContents must contain at least one revocation file"))
-		return
 	}
 
 	revs, err := ts.AddTrustStoreRevocations(r.Context(), r.Form.Get("TrustStoreArn"), srcs)
@@ -313,14 +303,9 @@ func parseRevocationID(name, raw string) (int64, error) {
 	return n, nil
 }
 
-// revocationIDs parses the RevocationIds.member list, which RemoveTrustStoreRevocations
-// requires and DescribeTrustStoreRevocations treats as an optional filter.
-func revocationIDs(r *http.Request, required bool) ([]int64, error) {
+// revocationIDs parses the RevocationIds.member list.
+func revocationIDs(r *http.Request) ([]int64, error) {
 	raw := awsquery.ListStrings(r.Form, "RevocationIds.member")
-	if len(raw) == 0 && required {
-		return nil, cerrors.New(cerrors.InvalidArgument, "RevocationIds must contain at least one revocation id")
-	}
-
 	ids := make([]int64, 0, len(raw))
 
 	for _, s := range raw {
@@ -341,7 +326,7 @@ func (h *Handler) removeTrustStoreRevocations(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	ids, err := revocationIDs(r, true)
+	ids, err := revocationIDs(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -366,7 +351,7 @@ func (h *Handler) describeTrustStoreRevocations(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	ids, err := revocationIDs(r, false)
+	ids, err := revocationIDs(r)
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -11,7 +11,6 @@
 package appconfiguration
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -28,25 +27,13 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal configuration-store backend the handler needs.
-// *appconfiguration.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name string, in *driver.Input,
-	) (driver.ConfigurationStore, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (driver.ConfigurationStore, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]driver.ConfigurationStore, error)
-	ListBySubscription(ctx context.Context, sub string) ([]driver.ConfigurationStore, error)
-}
-
 // Handler serves Microsoft.AppConfiguration/configurationStores ARM requests.
 type Handler struct {
-	store Store
+	store driver.ConfigurationStores
 }
 
 // New returns a configuration-store handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.ConfigurationStores) *Handler {
 	return &Handler{store: store}
 }
 
@@ -210,9 +197,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 }
 
 // regenerateKey returns the single ApiKey named by the request body's "id"
-// field. The emulator's keys are deterministic and stable, so the returned key
-// value is unchanged; only the ARM wire shape (a single ApiKey, not the listKeys
-// envelope) and the id selection matter for client compatibility.
+// field, not the listKeys envelope.
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body struct {
 		ID string `json:"id"`
@@ -222,20 +207,13 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 		_ = json.NewDecoder(r.Body).Decode(&body)
 	}
 
-	s, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	s, key, err := h.store.RegenerateKey(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, body.ID)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	for i := range s.Keys {
-		if s.Keys[i].Name == body.ID {
-			azurearm.WriteJSON(w, http.StatusOK, toKeyWire(&s, &s.Keys[i]))
-			return
-		}
-	}
-
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonKeyNotFound, "access key "+body.ID+" not found"))
+	azurearm.WriteJSON(w, http.StatusOK, toKeyWire(&s, &key))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

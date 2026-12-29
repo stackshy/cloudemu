@@ -70,6 +70,10 @@ type FilterLogEventsInput struct {
 	StartTime     time.Time
 	EndTime       time.Time
 	Limit         int
+	// LogStreamNames and LogStreamNamePrefix narrow a search over all streams
+	// (AWS CloudWatch Logs only). A request has at most one of the two.
+	LogStreamNames      []string
+	LogStreamNamePrefix string
 }
 
 // FilteredLogEvent represents a log event returned by FilterLogEvents.

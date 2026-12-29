@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Insights on Azure. In Go, it is the interface `driver.Insights` of the `insights` service. See also [all Azure services](./README.md).
 
-## Operations (12)
+## Operations (13)
 
 - `CreateOrUpdateDiagnosticSetting`: CreateOrUpdateDiagnosticSetting reports whether the setting is new.
 - `CreateOrUpdateResource`: CreateOrUpdateResource validates res, fills in the fields Azure computes
@@ -11,6 +11,7 @@ This page lists what CloudEmu can do for Insights on Azure. In Go, it is the int
 - `DeleteDiagnosticSetting`: DeleteDiagnosticSetting reports whether the setting existed.
 - `DeleteResource`: DeleteResource reports whether the resource existed. An action group that
 - `GetDiagnosticSetting`
+- `GetDiagnosticSettingsCategory`: GetDiagnosticSettingsCategory returns the named one of those categories,
 - `GetResource`
 - `GetTestNotification`
 - `ListDiagnosticSettings`
@@ -29,6 +30,7 @@ DiagnosticSettings is the diagnostic settings surface. resourceURI is the id
 - `CreateOrUpdateDiagnosticSetting`: CreateOrUpdateDiagnosticSetting reports whether the setting is new.
 - `DeleteDiagnosticSetting`: DeleteDiagnosticSetting reports whether the setting existed.
 - `GetDiagnosticSetting`
+- `GetDiagnosticSettingsCategory`: GetDiagnosticSettingsCategory returns the named one of those categories,
 - `ListDiagnosticSettings`
 - `ListDiagnosticSettingsCategories`: ListDiagnosticSettingsCategories lists the categories the type of
 

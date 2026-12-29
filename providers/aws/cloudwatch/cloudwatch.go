@@ -5,6 +5,8 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,6 +144,13 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) PutMetricData(ctx context.Context, data []driver.MetricDatum) error {
 	if len(data) == 0 {
 		return errors.Newf(errors.InvalidArgument, "metric data is required")
+	}
+
+	for i := range data {
+		if u := data[i].Unit; u != "" && !alarmeval.ValidUnit(u) {
+			return refuse(reasonParameterValue, "The parameter MetricData.member."+strconv.Itoa(i+1)+
+				".Unit must be a value in the set ["+strings.Join(alarmeval.Units(), ", ")+"]")
+		}
 	}
 
 	if err := metricstore.CheckCloudWatchPut(data); err != nil {

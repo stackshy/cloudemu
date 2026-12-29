@@ -34,25 +34,19 @@ func (h *Handler) documentCollection(w http.ResponseWriter, r *http.Request, acc
 }
 
 func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll string) {
-	item, ok := decodeDocument(w, r)
+	item, ok := h.decodeDocument(w, r)
 	if !ok {
 		return
 	}
 
-	if _, exists := item[idAttr]; !exists {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "item must contain an id field"))
+	if err := h.db.CheckNewDocument(coll, item, partitionKeyHeader(r)); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	cfg, err := h.db.DescribeTable(r.Context(), coll)
 	if err != nil {
 		writeErr(w, err)
-		return
-	}
-
-	if partitionKeyMismatch(r, cfg, item) {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "PartitionKey extracted from document doesn't match the one specified in the header"))
-
 		return
 	}
 
@@ -164,7 +158,7 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 
 // replaceDocument serves the PUT case of documentResource.
 func (h *Handler) replaceDocument(w http.ResponseWriter, r *http.Request, coll string, cfg *dbdriver.TableConfig, pk, id string) {
-	item, ok := decodeDocument(w, r)
+	item, ok := h.decodeDocument(w, r)
 	if !ok {
 		return
 	}
@@ -173,16 +167,8 @@ func (h *Handler) replaceDocument(w http.ResponseWriter, r *http.Request, coll s
 		item[idAttr] = id
 	}
 
-	// The partition key is immutable: a replace whose body carries a
-	// different partition-key value than the one addressed by the request
-	// would land the document under a new partition and orphan the
-	// original. Real Cosmos rejects the mutation with 400 rather than
-	// writing the duplicate.
-	if partitionKeyMutated(cfg, pk, item) {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Partition key provided either doesn't correspond to definition in the collection "+
-				"or doesn't match partition key field values specified in the document."))
-
+	if err := h.db.CheckReplacement(coll, item, pk); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -253,48 +239,15 @@ func buildKey(pkAttr, pkVal, id string) map[string]any {
 	return key
 }
 
-// partitionKeyMutated reports whether a replace body would move the document to
-// a different partition than the one addressed by the request. Cosmos treats the
-// partition key as immutable, so the body's partition-key value must match the
-// x-ms-documentdb-partitionkey header. Only meaningful for a custom partition
-// key: an /id (or unset) partition key is pinned by the request URL's document
-// id. A body omitting the partition-key attribute is left to the normal write
-// path (it stores under the same identity), so only a present-and-different
-// value is flagged.
-func partitionKeyMutated(cfg *dbdriver.TableConfig, headerPK string, item map[string]any) bool {
-	if cfg == nil || cfg.PartitionKey == "" || cfg.PartitionKey == idAttr {
-		return false
-	}
-
-	bodyPK, ok := item[cfg.PartitionKey]
-	if !ok {
-		return false
-	}
-
-	return fmt.Sprintf("%v", bodyPK) != headerPK
-}
-
-// partitionKeyMismatch reports whether a create names one logical partition
-// in the x-ms-documentdb-partitionkey header while the body carries another
-// value at the partition-key path. Real Cosmos rejects that with 400 rather
-// than storing the document under either value. A request without the header,
-// or a body without the attribute, is not a mismatch.
-func partitionKeyMismatch(r *http.Request, cfg *dbdriver.TableConfig, item map[string]any) bool {
+// partitionKeyHeader returns the partition key a request names, or nil.
+func partitionKeyHeader(r *http.Request) *string {
 	if r.Header.Get("X-Ms-Documentdb-Partitionkey") == "" {
-		return false
+		return nil
 	}
 
-	pkAttr := idAttr
-	if cfg != nil && cfg.PartitionKey != "" {
-		pkAttr = cfg.PartitionKey
-	}
+	pk := docPartitionKey(r)
 
-	bodyPK, ok := item[pkAttr]
-	if !ok {
-		return false
-	}
-
-	return fmt.Sprintf("%v", bodyPK) != docPartitionKey(r)
+	return &pk
 }
 
 // isUpsert reports whether a document write carries the Cosmos upsert flag,
@@ -337,15 +290,15 @@ func writeDocument(w http.ResponseWriter, status int, item map[string]any, loc d
 
 // decodeDocument reads a document body, enforcing Cosmos's 2 MB item size
 // limit (413 RequestEntityTooLarge) before decoding it.
-func decodeDocument(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+func (h *Handler) decodeDocument(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, dbdriver.CosmosMaxDocumentBytes+1))
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return nil, false
 	}
 
-	if len(raw) > dbdriver.CosmosMaxDocumentBytes {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, dbdriver.CosmosDocumentTooLarge, "Request size is too large"))
+	if err := h.db.CheckDocumentSize(len(raw)); err != nil {
+		writeErr(w, err)
 		return nil, false
 	}
 

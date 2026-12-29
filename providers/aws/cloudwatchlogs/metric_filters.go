@@ -182,6 +182,10 @@ func validateDimensions(cfg *driver.MetricFilterConfig, pattern *filterpattern.P
 func (m *Mock) DescribeAWSMetricFilters(
 	_ context.Context, in driver.DescribeMetricFiltersInput,
 ) ([]driver.MetricFilterInfo, error) {
+	if err := checkPageSize("limit", in.PageSize, maxDescribeMetricFiltersLimit); err != nil {
+		return nil, err
+	}
+
 	if (in.MetricName == "") != (in.MetricNamespace == "") {
 		return nil, errors.New(errors.InvalidArgument,
 			"metricName and metricNamespace must be specified together")

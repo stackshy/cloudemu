@@ -92,22 +92,12 @@ const (
 
 // toResourceJSON renders a stored resource.
 func toResourceJSON(st servedType, res *insightsdriver.Resource) resourceResponse {
-	location := res.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
-	props := res.Properties
-	if props == nil {
-		props = map[string]any{}
-	}
-
 	out := resourceResponse{
 		fieldID:         azurearm.BuildResourceID(res.Subscription, res.ResourceGroup, st.provider, st.typ, res.Name),
 		fieldName:       res.Name,
 		fieldType:       st.armNS + "/" + st.typ,
-		"location":      location,
-		fieldProperties: props,
+		"location":      res.Location,
+		fieldProperties: res.Properties,
 	}
 
 	if res.Tags != nil {

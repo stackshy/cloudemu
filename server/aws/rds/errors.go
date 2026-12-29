@@ -10,22 +10,6 @@ import (
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-func errInstanceNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
-}
-
-func errClusterNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
-}
-
-func errSnapshotNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "DB snapshot %q not found", id)
-}
-
-func errClusterSnapshotNotFound(id string) error {
-	return cerrors.Newf(cerrors.NotFound, "DB cluster snapshot %q not found", id)
-}
-
 const codeInvalidParameterCombination = "InvalidParameterCombination"
 
 // errorTable holds the RDS error codes of err. The fault of a missing, taken or

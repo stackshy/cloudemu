@@ -39,6 +39,32 @@ func (a *API) ApplyBatch(ctx context.Context, table string, ops []driver.BatchOp
 		func(ctx context.Context) ([]driver.BatchResult, error) { return a.Mock.ApplyBatch(ctx, table, ops) })
 }
 
+func (a *API) CheckTable(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTable(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "tablestorage", Native: a.native, Operation: "CheckTable", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckTable(ctx, name) })
+}
+
+func (a *API) CheckTableACL(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckTableACL(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "tablestorage", Native: a.native, Operation: "CheckTableACL", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckTableACL(ctx, name) })
+}
+
 func (a *API) CreateTable(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

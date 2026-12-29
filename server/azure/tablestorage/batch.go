@@ -21,9 +21,6 @@ import (
 // maxBatchBytes caps a whole entity-group-transaction payload (Azure allows 4 MiB).
 const maxBatchBytes = 4 << 20
 
-// maxBatchOps is the Table service limit of operations per change set.
-const maxBatchOps = 100
-
 // methodMerge is the OData MERGE verb used by change-set merge operations.
 const methodMerge = "MERGE"
 
@@ -46,23 +43,12 @@ func (h *Handler) batch(w http.ResponseWriter, r *http.Request, account string) 
 		return
 	}
 
-	if len(ops) == 0 {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "empty change set"))
-		return
-	}
-
-	if len(ops) > maxBatchOps {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "change set exceeds 100 operations"))
-		return
-	}
-
 	results, applyErr := h.ts.ApplyBatch(r.Context(), tableKey(account, table), ops)
 	if applyErr != nil {
-		switch cerrors.ReasonOf(applyErr) {
-		case driver.ReasonBatchPartitions, driver.ReasonBatchDuplicate:
-			writeErr(w, applyErr) // no op ran, so the batch itself is refused
-		default:
+		if _, opFailed := cerrors.DetailOf[driver.BatchFailure](applyErr); opFailed || errors.Is(applyErr, driver.ErrTableNotFound) {
 			writeBatchFailure(w, applyErr)
+		} else {
+			writeErr(w, applyErr) // no op ran, so the batch itself is refused
 		}
 
 		return

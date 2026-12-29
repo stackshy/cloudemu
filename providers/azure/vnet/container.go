@@ -104,7 +104,7 @@ func (m *Mock) heldNative(in scope.Scope) string {
 // Purge deletes every network resource in the resource group in: a resource
 // before the ones it uses. The compute service went first, so no NIC is
 // attached any more; a NAT gateway lets go of its public IP before that is
-// released.
+// released. What uses a resource from another group does not keep it.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	rg := in.ResourceGroup
 	if rg == "" {
@@ -117,23 +117,23 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 			return m.DeleteNetworkInterface(ctx, v.ResourceGroup, v.Name)
 		}),
 		purgeTagged(m.natGateways, rg, func(v *natGatewayData) string { return v.Tags[tagNATGatewayGroup] },
-			func(id string) error { return m.DeleteNATGateway(ctx, id) }),
+			func(id string) error { return m.deleteNATGateway(ctx, id) }),
 		purgeTagged(m.eips, rg, func(v *eipData) string { return v.Tags[tagPublicIPGroup] },
-			func(id string) error { return m.ReleaseAddress(ctx, id) }),
+			func(id string) error { return m.releaseAddress(ctx, id) }),
 		purgeTagged(m.vpcs, rg, func(v *vpcData) string { return v.Tags[armVNetRGTag] }, func(id string) error {
 			m.DeleteAzureVNetMetadata(ctx, id)
 
-			return m.DeleteVPC(ctx, id)
+			return m.deleteVPC(ctx, id)
 		}),
 		purgeTagged(m.securityGroups, rg, func(v *sgData) string { return v.Tags[tagNSGGroup] }, func(id string) error {
 			m.DeleteAzureNSGMetadata(ctx, id)
 
-			return m.DeleteSecurityGroup(ctx, id)
+			return m.deleteSecurityGroup(ctx, id)
 		}),
 		purgeTagged(m.routeTables, rg, func(v *routeTableData) string { return v.Tags[tagRouteTableGroup] }, func(id string) error {
 			m.DeleteAzureRouteTableMetadata(ctx, id)
 
-			return m.DeleteRouteTable(ctx, id)
+			return m.deleteRouteTable(ctx, id)
 		}),
 	)
 

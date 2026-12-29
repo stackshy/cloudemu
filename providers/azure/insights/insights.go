@@ -9,6 +9,7 @@
 package insights
 
 import (
+	"cmp"
 	"context"
 	"sort"
 	"strings"
@@ -170,6 +171,16 @@ func (m *Mock) save(
 	return &out, existing == nil, nil
 }
 
+// fillDefaults gives res the location and the empty properties it has when the
+// request names none.
+func fillDefaults(res *driver.Resource) {
+	res.Location = cmp.Or(res.Location, "global")
+
+	if res.Properties == nil {
+		res.Properties = map[string]any{}
+	}
+}
+
 func (m *Mock) put(
 	key, apiVersion string, next func(existing *driver.Resource) (*driver.Resource, error),
 ) (res, existing *driver.Resource, err error) {
@@ -190,9 +201,7 @@ func (m *Mock) put(
 		}
 	}
 
-	if res.Properties == nil {
-		res.Properties = map[string]any{}
-	}
+	fillDefaults(res)
 
 	if err := validate(res); err != nil {
 		return nil, nil, err

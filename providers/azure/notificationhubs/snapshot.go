@@ -1,6 +1,7 @@
 package notificationhubs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,12 +137,23 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		m.topics.Set(key, td)
 	}
 
-	return errors.Join(
+	err := errors.Join(
 		loadStore(m.nsMeta, snap.NSMeta),
 		loadStore(m.sasRules, snap.SASRules),
 		loadStore(m.registrations, snap.Registrations),
 		loadStore(m.pnsCreds, snap.PNSCreds),
 	)
+
+	// Older states can hold registrations without a platform.
+	for _, key := range m.registrations.Keys() {
+		m.registrations.Update(key, func(reg driver.AzureRegistration) driver.AzureRegistration {
+			reg.Platform = cmp.Or(reg.Platform, defaultPlatform)
+
+			return reg
+		})
+	}
+
+	return err
 }
 
 // loadStore replaces a store's content with the snapshot's.

@@ -150,11 +150,6 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Key == "" {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", "Key is required"))
-		return
-	}
-
 	vals, err := h.engine.GetTagValues(r.Context(), req.Key)
 	if err != nil {
 		writeErr(w, err)
@@ -179,27 +174,14 @@ func (h *Handler) tagResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validARNList(w, req.ResourceARNList) {
+	errs, err := h.engine.TagResources(r.Context(), req.ResourceARNList, req.Tags)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	failed := map[string]map[string]string{}
-
-	for _, arn := range req.ResourceARNList {
-		err := h.engine.TagResourceByARN(r.Context(), arn, req.Tags)
-		if cerrors.IsThrottled(err) { // AWS throttles the request, not one resource
-			writeErr(w, err)
-
-			return
-		}
-
-		if err != nil {
-			failed[arn] = failedResource(arn, err)
-		}
-	}
-
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failed,
+		failedResourcesKey: failedResources(errs),
 	})
 }
 
@@ -213,48 +195,15 @@ func (h *Handler) untagResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validARNList(w, req.ResourceARNList) {
+	errs, err := h.engine.UntagResources(r.Context(), req.ResourceARNList, req.TagKeys)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	failed := map[string]map[string]string{}
-
-	for _, arn := range req.ResourceARNList {
-		err := h.engine.UntagResourceByARN(r.Context(), arn, req.TagKeys)
-		if cerrors.IsThrottled(err) { // AWS throttles the request, not one resource
-			writeErr(w, err)
-
-			return
-		}
-
-		if err != nil {
-			failed[arn] = failedResource(arn, err)
-		}
-	}
-
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failed,
+		failedResourcesKey: failedResources(errs),
 	})
-}
-
-// maxTagARNs is the most ARNs TagResources and UntagResources take in one call.
-const maxTagARNs = 20
-
-// validARNList applies the 1 to 20 bound AWS puts on ResourceARNList.
-func validARNList(w http.ResponseWriter, arns []string) bool {
-	switch {
-	case len(arns) == 0:
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument,
-			"ValidationException", "1 validation error detected: ResourceARNList must have at least 1 element"))
-	case len(arns) > maxTagARNs:
-		writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument,
-			"ValidationException", "1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
-				"constraint: Member must have length less than or equal to %d", maxTagARNs))
-	default:
-		return true
-	}
-
-	return false
 }
 
 func matchesTypeFilter(r *resourcediscovery.Resource, filters []string) bool {
@@ -353,6 +302,19 @@ func toTagList(tags map[string]string) []map[string]string {
 	out := make([]map[string]string, 0, len(tags))
 	for k, v := range tags {
 		out = append(out, map[string]string{"Key": k, "Value": v})
+	}
+
+	return out
+}
+
+// failedResourcesKey is the answer member of the ARNs that were not changed.
+const failedResourcesKey = "FailedResourcesMap"
+
+// failedResources renders the FailedResourcesMap of errs.
+func failedResources(errs map[string]error) map[string]map[string]string {
+	out := make(map[string]map[string]string, len(errs))
+	for arn, err := range errs {
+		out[arn] = failedResource(arn, err)
 	}
 
 	return out

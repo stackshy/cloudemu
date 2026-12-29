@@ -6,8 +6,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -99,6 +101,38 @@ func (s *Meta) DatabaseExists(key string) bool {
 	_, ok := s.databases[key]
 
 	return ok
+}
+
+// DatabaseMissing is the refusal of a database that DatabaseExists did not find.
+func (*Meta) DatabaseMissing(string) error {
+	return cerrors.New(cerrors.NotFound, "database not found")
+}
+
+// DatabaseTaken is the refusal of a database that RegisterDatabase found.
+func (*Meta) DatabaseTaken(string) error {
+	return cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists.")
+}
+
+// CheckOffer answers not found for a resource without its own throughput.
+func (s *Meta) CheckOffer(key string) error {
+	if _, ok := s.Offer(key); !ok {
+		return cerrors.New(cerrors.NotFound, "offer not found")
+	}
+
+	return nil
+}
+
+// CheckThroughput refuses an update that sets no throughput.
+func (*Meta) CheckThroughput(o *driver.CosmosOffer) error {
+	if o == nil {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource is required")
+	}
+
+	if o.Throughput <= 0 && o.AutoscaleMax <= 0 {
+		return cerrors.New(cerrors.InvalidArgument, "either throughput or autoscaleSettings.maxThroughput is required")
+	}
+
+	return nil
 }
 
 // DeleteDatabase forgets a database and its own offer.
@@ -353,4 +387,50 @@ func cloneNested[V any](in map[string]map[string]V) map[string]map[string]V {
 	}
 
 	return out
+}
+
+// maxResourceIDLen is the longest database or container id Cosmos DB accepts,
+// counted in characters, not bytes.
+const maxResourceIDLen = 255
+
+// invalidResourceIDChars are the characters Cosmos DB forbids in resource ids.
+// A "/" would also break the {account}/{db}/{coll} keys.
+const invalidResourceIDChars = `/\?#`
+
+const invalidResourceIDMessage = `id must be at most 255 characters and must not contain /, \, ? or #`
+
+func validResourceID(id string) bool {
+	return utf8.RuneCountInString(id) <= maxResourceIDLen && !strings.ContainsAny(id, invalidResourceIDChars)
+}
+
+func checkID(kind, id string) error {
+	if id == "" {
+		return cerrors.New(cerrors.InvalidArgument, kind+" id required")
+	}
+
+	if !validResourceID(id) {
+		return cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage)
+	}
+
+	return nil
+}
+
+// CheckDatabaseID refuses a missing or invalid database id.
+func (*Meta) CheckDatabaseID(id string) error { return checkID("database", id) }
+
+// CheckContainerID refuses a missing or invalid container id.
+func (*Meta) CheckContainerID(id string) error { return checkID("container", id) }
+
+// CheckResourceNames checks the id in the body of an ARM request and the name
+// in its path: a client can send a valid id with an invalid name.
+func (*Meta) CheckResourceNames(id, name string) error {
+	if id == "" {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required")
+	}
+
+	if !validResourceID(id) || !validResourceID(name) {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonBadRequest, invalidResourceIDMessage)
+	}
+
+	return nil
 }

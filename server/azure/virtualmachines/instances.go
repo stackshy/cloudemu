@@ -75,11 +75,8 @@ const (
 	stateTerminated = "terminated"
 )
 
-// ARM PowerState codes (the suffix after "PowerState/") a VM may report.
-const (
-	powerCodeStopped     = "stopped"
-	powerCodeDeallocated = "deallocated"
-)
+// powerCodeDeallocated is the ARM PowerState code of a VM without compute.
+const powerCodeDeallocated = "deallocated"
 
 // createOrUpdate handles PUT virtualMachines/{name}. Maps the ARM JSON body
 // onto an InstanceConfig, calls RunInstances(count=1), and replies with an
@@ -98,7 +95,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	if ae := h.precheckVM(r.Context(), rp, &req); ae != nil {
+	if ae := validateVMBody(&req.Properties); ae != nil {
 		azurearm.WriteCErr(w, ae)
 		return
 	}
@@ -132,15 +129,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// ARM CreateOrUpdate is idempotent: a repeated PUT to the same {rg,name}
 	// updates the VM in place rather than provisioning a duplicate.
 	if existing, findErr := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		// A VM's availability set is fixed at create: moving it needs a
-		// delete and recreate.
-		if !strings.EqualFold(existing.Tags[availabilitySetTag], cfg.Tags[availabilitySetTag]) {
-			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonPropertyChangeNotAllowed,
-				"Changing property 'availabilitySet.id' is not allowed."))
-
-			return
-		}
-
 		h.updateExisting(w, r, rp, req, existing, cfg)
 
 		return
@@ -185,22 +173,6 @@ func (h *Handler) createNew(
 	// A create is a long-running operation: the initial response reports
 	// "Creating" (201 Created) and settles to "Succeeded" on the next poll/GET.
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
-}
-
-// precheckVM runs the request-side checks of a VM PUT: body completeness
-// and the availability-set and proximity-placement-group references.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) *cerrors.Error {
-	if ae := validateVMBody(&req.Properties); ae != nil {
-		return ae
-	}
-
-	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
-		return ae
-	}
-
-	return h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
@@ -355,7 +327,7 @@ func (h *Handler) applyDataDisks(
 	for i := range disks {
 		seen[disks[i].Lun] = true
 
-		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], vols, attached); err != nil {
+		if err := h.applyDataDisk(ctx, rp, instanceID, &disks[i], attached); err != nil {
 			return err
 		}
 	}
@@ -375,7 +347,7 @@ func (h *Handler) applyDataDisks(
 //nolint:gocritic // rp is a request-scoped value threaded through the disk apply chain.
 func (h *Handler) applyDataDisk(
 	ctx context.Context, rp azurearm.ResourcePath, instanceID string,
-	d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	d *dataDisk, attached map[int]string,
 ) error {
 	if d.ToBeDetached {
 		volID, ok := attached[d.Lun]
@@ -396,7 +368,7 @@ func (h *Handler) applyDataDisk(
 		return h.attachImplicitDataDisk(ctx, rp, instanceID, d, attached)
 	}
 
-	return h.attachExistingDataDisk(ctx, instanceID, d, vols, attached)
+	return h.attachExistingDataDisk(ctx, instanceID, d, attached)
 }
 
 // isImplicitCreateOption reports whether a dataDisk/osDisk createOption
@@ -461,9 +433,9 @@ func (h *Handler) attachImplicitDataDisk(
 // resolves to "" (an empty/unknown createOption). The attachment's deleteOption
 // is recorded on the disk either way, so a re-declared attachment stays in sync.
 func (h *Handler) attachExistingDataDisk(
-	ctx context.Context, instanceID string, d *dataDisk, vols []computedriver.VolumeInfo, attached map[int]string,
+	ctx context.Context, instanceID string, d *dataDisk, attached map[int]string,
 ) error {
-	volID, err := resolveAttachDiskID(d, vols)
+	volID, err := h.resolveAttachDiskID(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -561,7 +533,7 @@ func (h *Handler) materializeOSDisk(
 		return h.applyDiskDeleteOption(ctx, volID, od.DeleteOption)
 	}
 
-	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, vols, h.instanceLocation(ctx, instanceID))
+	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, h.instanceLocation(ctx, instanceID))
 	if err != nil || volID == "" {
 		return err
 	}
@@ -580,14 +552,14 @@ func (h *Handler) materializeOSDisk(
 //
 //nolint:gocritic // rp is a request-scoped value.
 func (h *Handler) resolveOrCreateOSDisk(
-	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, vols []computedriver.VolumeInfo, location string,
+	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, location string,
 ) (string, error) {
 	if strings.EqualFold(od.CreateOption, createOptionAttach) {
 		if od.ManagedDisk == nil || od.ManagedDisk.ID == "" {
 			return "", cerrors.New(cerrors.InvalidArgument, "osDisk createOption Attach requires managedDisk.id")
 		}
 
-		return resolveManagedDiskVolID(od.ManagedDisk.ID, vols)
+		return h.diskVolID(ctx, od.ManagedDisk.ID)
 	}
 
 	name := od.Name
@@ -690,7 +662,7 @@ func parseLUN(device string) (int, bool) {
 // implicit createOptions (Empty/FromImage/Copy/Restore) are materialized
 // elsewhere (attachImplicitDataDisk), so this resolves them to "" and they are
 // skipped here rather than erroring.
-func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, error) {
+func (h *Handler) resolveAttachDiskID(ctx context.Context, d *dataDisk) (string, error) {
 	if !strings.EqualFold(d.CreateOption, createOptionAttach) {
 		return "", nil
 	}
@@ -700,31 +672,22 @@ func resolveAttachDiskID(d *dataDisk, vols []computedriver.VolumeInfo) (string, 
 			"dataDisk lun %d: createOption Attach requires managedDisk.id", d.Lun)
 	}
 
-	return resolveManagedDiskVolID(d.ManagedDisk.ID, vols)
+	return h.diskVolID(ctx, d.ManagedDisk.ID)
 }
 
-// resolveManagedDiskVolID finds the driver volume backing an ARM managed-disk id
-// (matched by its azureDiskName / azureRG tags). Returns NotFound when no volume
-// carries that name, InvalidArgument when the id is malformed.
-func resolveManagedDiskVolID(managedDiskID string, vols []computedriver.VolumeInfo) (string, error) {
-	pp, ok := azurearm.ParsePath(managedDiskID)
-	if !ok || pp.ResourceName == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed managed disk id %q", managedDiskID)
+// diskVolID returns the driver volume behind an ARM managed disk id.
+func (h *Handler) diskVolID(ctx context.Context, managedDiskID string) (string, error) {
+	disks, ok := h.compute.(computedriver.AzureNamedStorage)
+	if !ok {
+		return "", cerrors.New(cerrors.Unimplemented, "managed disks are not supported by this compute driver")
 	}
 
-	for i := range vols {
-		if tagOr(vols[i].Tags, diskARMNameTag, "") != pp.ResourceName {
-			continue
-		}
-
-		if pp.ResourceGroup != "" && tagOr(vols[i].Tags, diskRGTag, "") != pp.ResourceGroup {
-			continue
-		}
-
-		return vols[i].ID, nil
+	vol, err := disks.DiskByID(ctx, managedDiskID)
+	if err != nil {
+		return "", err
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed disk %q not found", pp.ResourceName)
+	return vol.ID, nil
 }
 
 // attachedDataDisks builds the storageProfile.dataDisks response entries for
@@ -999,16 +962,6 @@ func (h *Handler) generalize(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	// Real Azure requires the VM to be stopped or deallocated before it can be
-	// generalized; generalizing a running (or otherwise not-stopped) VM is
-	// rejected with OperationNotAllowed / 409 Conflict.
-	if power := powerCode(inst); power != powerCodeStopped && power != powerCodeDeallocated {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
-			"the virtual machine must be stopped or deallocated before it can be generalized"))
-
-		return
-	}
-
 	if err := ctrl.GeneralizeInstance(r.Context(), inst.ID); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -1036,11 +989,11 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
-	if !inst.Generalized {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonOperationNotAllowed,
-			"the virtual machine must be generalized before it can be captured"))
-
-		return
+	if actions, ok := h.compute.(computedriver.AzureVMActions); ok {
+		if err = actions.CheckCapture(r.Context(), inst.ID); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, captureResult(inst, rp, req))
@@ -1174,30 +1127,12 @@ func (h *Handler) lifecycleAction(
 // against a deleted VM's name gets a 404 ResourceNotFound, and a re-PUT of the
 // same name provisions a brand-new VM rather than resurrecting the old one.
 func findByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.Instance, error) {
-	instances, err := c.DescribeInstances(ctx, nil, nil)
-	if err != nil {
-		return nil, err
+	vms, ok := c.(computedriver.AzureNamedVMs)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "lookups by name are not supported by this compute driver")
 	}
 
-	for i := range instances {
-		if instances[i].State == stateTerminated {
-			continue
-		}
-
-		// ARM resource names and resource-group names are case-insensitive, so a
-		// GET/LIST with differently-cased segments must still resolve the VM.
-		if !strings.EqualFold(tagOr(instances[i].Tags, armNameTag, ""), name) {
-			continue
-		}
-
-		if resourceGroup != "" && !strings.EqualFold(instances[i].ResourceGroup, resourceGroup) {
-			continue
-		}
-
-		return &instances[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualMachine %s not found", name)
+	return vms.FindVM(ctx, resourceGroup, name)
 }
 
 // Helpers that map ARM JSON shapes to/from the driver model.

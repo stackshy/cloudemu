@@ -46,6 +46,15 @@ RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure
 - `PutFirewallRule`: PutFirewallRule creates or replaces a rule. created is true for a new
 - `SetPatchSchedule`: SetPatchSchedule replaces the cache's patch schedule. created is true
 
+### RedisInstances
+
+RedisInstances is the optional ARM view of Azure Cache for Redis: a cache is
+
+- `CheckKeyRequest`: CheckKeyRequest refuses a key rotation of an unknown key, or of a cache
+- `GetCacheInScope`: GetCacheInScope returns the cache when it lives in the resource group.
+- `ParentCache`: ParentCache is GetCacheInScope for a request about a child of the cache.
+- `UpdateCacheInScope`: UpdateCacheInScope updates the cache when it lives in cfg.Scope.
+
 ## Not in scope
 
 - AWS: ElastiCache clusters, replication groups, and subnet and parameter groups share one id namespace across regions, so the same id cannot exist in two regions at once (#1693).

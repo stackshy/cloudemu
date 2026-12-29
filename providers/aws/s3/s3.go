@@ -1,6 +1,7 @@
 package s3
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // S3 object ETags are defined as MD5 digests, not a security primitive
 	"crypto/sha256"
@@ -29,9 +30,11 @@ const (
 	s3DefaultMaxKeys       = 1000
 	s3TimeFormat           = "2006-01-02T15:04:05Z"
 	hoursPerDay            = 24
-	// s3DefaultContentType is the Content-Type S3 assigns when a CopyObject with
-	// REPLACE metadata supplies none. Real S3 uses "binary/octet-stream".
+	// s3DefaultContentType is the Content-Type of an object stored without one.
+	// S3 uses "binary/octet-stream", not "application/octet-stream".
 	s3DefaultContentType = "binary/octet-stream"
+
+	reasonMalformedXML = "MalformedXML"
 )
 
 var (
@@ -556,6 +559,8 @@ func (m *Mock) PutObjectConditional(
 func (m *Mock) newObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string,
 ) (*s3Object, error) {
+	contentType = cmp.Or(contentType, s3DefaultContentType)
+
 	body, err := m.newBody(ctx, bucket, key, data, contentType, metadata)
 	if err != nil {
 		return nil, err
@@ -1377,7 +1382,7 @@ func (m *Mock) CreateMultipartUploadWithTagging(
 	bkt.multiparts.Set(uploadID, &multipartUpload{
 		id:          uploadID,
 		key:         key,
-		contentType: contentType,
+		contentType: cmp.Or(contentType, s3DefaultContentType),
 		tags:        maps.Clone(tags),
 		parts:       memstore.New[[]byte](),
 		createdAt:   now,
@@ -1625,7 +1630,8 @@ func (m *Mock) GetBucketVersioning(ctx context.Context, bucket string) (bool, er
 // "Suspended"), retaining any existing version history.
 func (m *Mock) SetVersioningStatus(_ context.Context, bucket, status string) error {
 	if status != versioningEnabled && status != versioningSuspended {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid versioning status %q", status)
+		return cerrors.NewReason(cerrors.InvalidArgument, "IllegalVersioningConfigurationException",
+			"the versioning status must be Enabled or Suspended")
 	}
 
 	bkt, ok := m.buckets.Get(bucket)

@@ -108,6 +108,17 @@ AzureNetworkInterfaces is the Azure-specific network-interface surface,
 - `GetNetworkInterface`
 - `ListNetworkInterfaces`
 
+### AzureNetworkLookup
+
+AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by
+
+- `FindAzureNATGateway`
+- `FindAzureNSG`
+- `FindAzurePublicIP`
+- `FindAzureRouteTable`
+- `FindAzureSubnet`: FindAzureSubnet takes the driver id of the network and the subnet's name.
+- `FindAzureVNet`
+
 ### AzureNetworkMetadata
 
 AzureNetworkMetadata is an OPTIONAL, type-asserted capability. The Azure
@@ -190,6 +201,14 @@ AzureSecurityGroupLinks is implemented by the Azure networking provider.
 
 - `ListAzureEffectiveNSGs`
 - `SetAzureSubnetNSG`: SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
+
+### AzureSubnetRules
+
+AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
+
+- `CheckSubnetRanges`: CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR
+- `CheckSubnetUnused`: CheckSubnetUnused refuses a subnet that a network interface still uses.
+- `CheckSubnetsInSpace`: CheckSubnetsInSpace refuses an address space for the virtual network that
 
 ### NetworkInterfaceAttacher
 

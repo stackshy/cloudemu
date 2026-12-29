@@ -3,11 +3,12 @@
 
 This page lists what CloudEmu can do for AppGateway on Azure. In Go, it is the interface `driver.AzureApplicationGateways` of the `applicationgateway` service. See also [all Azure services](./README.md).
 
-## Operations (5)
+## Operations (6)
 
 - `CreateOrUpdateAzureApplicationGateway`: CreateOrUpdateAzureApplicationGateway stores gw as a full replace and
 - `DeleteAzureApplicationGateway`: DeleteAzureApplicationGateway removes the gateway, returning NotFound if it
 - `GetAzureApplicationGateway`: GetAzureApplicationGateway returns the gateway identified by
+- `GetAzureApplicationGatewayChild`: GetAzureApplicationGatewayChild returns the child named child of a nested
 - `ListAzureApplicationGateways`: ListAzureApplicationGateways returns the gateways in rg, or all when rg is
 - `SetAzureApplicationGatewayOperationalState`: SetAzureApplicationGatewayOperationalState applies the stop or start
 

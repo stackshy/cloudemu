@@ -47,6 +47,9 @@ type ListLogGroupsFilter struct {
 	NamePattern   string
 	LogGroupClass string
 	Tags          []LogGroupTagFilter
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // RejectedLogEventsInfo reports which events of a PutLogEvents batch were
@@ -82,6 +85,9 @@ type DescribeMetricFiltersInput struct {
 	FilterNamePrefix string
 	MetricName       string
 	MetricNamespace  string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // Logs Insights query statuses.
@@ -141,6 +147,9 @@ type QueryInfo struct {
 // DescribeQueriesInput narrows DescribeQueries; empty fields match all.
 type DescribeQueriesInput struct {
 	LogGroupName, Status, QueryLanguage string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // LogGroupField is a field GetLogGroupFields found and the share of events
@@ -198,6 +207,9 @@ type ExportTask struct {
 // DescribeExportTasksInput narrows DescribeExportTasks; empty fields match all.
 type DescribeExportTasksInput struct {
 	TaskID, StatusCode string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // DataProtectionPolicy is a log group's data protection policy. Document is

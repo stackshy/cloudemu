@@ -137,7 +137,7 @@ func (m *Mock) CreateAPIDestination(_ context.Context, cfg *driver.APIDestinatio
 	now := m.opts.Clock.Now().UTC()
 	d := driver.APIDestination{
 		Name:                         cfg.Name,
-		ARN:                          idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "api-destination/"+cfg.Name+"/"+idgen.UUID()),
+		ARN:                          idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "api-destination/"+cfg.Name+"/"+idgen.UUID()),
 		Description:                  cfg.Description,
 		ConnectionARN:                cfg.ConnectionARN,
 		InvocationEndpoint:           cfg.InvocationEndpoint,

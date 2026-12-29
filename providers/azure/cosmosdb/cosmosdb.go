@@ -101,6 +101,7 @@ var _ driver.TableAttributes = (*Mock)(nil)
 // SetTableAttributes seeds the Cosmos-account cost attributes for a table.
 //
 //nolint:gocritic // hugeParam: attrs mirrors the optional-capability signature.
+//cloudemu:nointercept record beside the intercepted CreateTable
 func (m *Mock) SetTableAttributes(table string, attrs driver.AccountAttributes) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -143,6 +144,8 @@ func (m *Mock) UpdateTableAttributes(
 // sorted for a deterministic listing. Data-plane containers, which never carry
 // account attributes, are excluded, so an ARM account list returns only real
 // accounts, not the SQL containers sharing this driver.
+//
+//cloudemu:nointercept record beside the intercepted ListTables
 func (m *Mock) AccountTables() []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -178,22 +181,10 @@ func (m *Mock) AccountNameExists(_ context.Context, name string) error {
 // Standard offer) so a cost discoverer always sees a valid account shape.
 func (m *Mock) TableAttributes(_ context.Context, table string) (driver.AccountAttributes, error) {
 	m.mu.RLock()
-	a, ok := m.accountAttrs[table]
+	a := m.accountAttrs[table]
 	m.mu.RUnlock()
 
-	if !ok {
-		return driver.AccountAttributes{Kind: "GlobalDocumentDB", OfferType: "Standard"}, nil
-	}
-
-	if a.Kind == "" {
-		a.Kind = "GlobalDocumentDB"
-	}
-
-	if a.OfferType == "" {
-		a.OfferType = "Standard"
-	}
-
-	return a, nil
+	return withAccountDefaults(a), nil
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

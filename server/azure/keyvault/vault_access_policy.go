@@ -6,8 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 const (
@@ -41,40 +39,32 @@ func (h *VaultARMHandler) serveAccessPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	kind := secretsdriver.KVAccessPolicyUpdateKind(strings.ToLower(rp.SubResourceName))
-	switch kind {
-	case secretsdriver.KVAccessPolicyAdd, secretsdriver.KVAccessPolicyReplace, secretsdriver.KVAccessPolicyRemove:
-	default:
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
-			"The access policy update kind '"+rp.SubResourceName+"' is invalid. Valid values are add, replace and remove."))
-		return
-	}
-
 	var body accessPolicyJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	vault, err := h.vaults.GetVault(r.Context(), rp.ResourceName)
-	if err != nil || !vault.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup))
-		return
-	}
-
-	list, err := h.vaults.UpdateVaultAccessPolicies(r.Context(), rp.ResourceName, kind,
-		accessPoliciesFromJSON(body.Properties.AccessPolicies))
+	vault, update, err := h.vaults.AccessPolicyVault(r.Context(), rp.ResourceName, requestScope(rp), rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
+	vault.Properties.AccessPolicies, err = h.vaults.UpdateVaultAccessPolicies(
+		r.Context(), rp.ResourceName, update, accessPoliciesFromJSON(body.Properties.AccessPolicies))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	kind := strings.ToLower(rp.SubResourceName)
 	out := accessPolicyJSON{
-		ID:       toVaultJSON(rp, vault).ID + "/accessPolicies/" + string(kind),
-		Name:     string(kind),
+		ID:       toVaultJSON(rp, vault).ID + "/accessPolicies/" + kind,
+		Name:     kind,
 		Type:     accessPolicyType,
 		Location: vault.Location,
 	}
-	out.Properties.AccessPolicies = accessPoliciesToJSON(list)
+	out.Properties.AccessPolicies = accessPoliciesToJSON(vault.Properties.AccessPolicies)
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }

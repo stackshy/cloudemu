@@ -4,7 +4,11 @@
 // service, so it has a single provider implementation.
 package driver
 
-import "github.com/stackshy/cloudemu/v2/internal/idgen"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+)
 
 const (
 	// ProviderNamespace is the ARM provider namespace.
@@ -110,4 +114,20 @@ type Input struct {
 	SoftDeleteRetentionInDays *int
 	Encryption                *Encryption
 	DataPlaneProxy            *DataPlaneProxy
+}
+
+// ConfigurationStores is the control plane of the configuration stores.
+//
+//cloudemu:primary
+type ConfigurationStores interface {
+	// CreateOrUpdate writes a store and reports whether it is new.
+	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *Input) (ConfigurationStore, bool, error)
+	Get(ctx context.Context, sub, rg, name string) (ConfigurationStore, error)
+	// Delete removes a store and reports whether it existed.
+	Delete(ctx context.Context, sub, rg, name string) (bool, error)
+	ListByResourceGroup(ctx context.Context, sub, rg string) ([]ConfigurationStore, error)
+	ListBySubscription(ctx context.Context, sub string) ([]ConfigurationStore, error)
+	// RegenerateKey returns the store and its key with the given id, or
+	// NotFound.
+	RegenerateKey(ctx context.Context, sub, rg, name, id string) (ConfigurationStore, AccessKey, error)
 }

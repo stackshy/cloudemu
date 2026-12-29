@@ -1,8 +1,6 @@
 package appinsights
 
 import (
-	"strings"
-
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/insightscomponents/driver"
 )
@@ -66,7 +64,7 @@ func toResponse(cs *driver.Component) componentResponse {
 	props["ApplicationId"] = cs.Name
 	props["AppId"] = cs.AppID
 	props["InstrumentationKey"] = cs.InstrumentationKey
-	props["ConnectionString"] = connectionString(cs)
+	props["ConnectionString"] = cs.ConnectionString()
 	props["provisioningState"] = provisioningSucceeded
 	props["CreationDate"] = cs.CreationDate
 	props["TenantId"] = cs.TenantID
@@ -80,27 +78,4 @@ func toResponse(cs *driver.Component) componentResponse {
 		Tags:       cs.Tags,
 		Properties: props,
 	}
-}
-
-// connectionString builds the modern Application Insights connection string from
-// the component's stored instrumentation key, region and app id.
-func connectionString(cs *driver.Component) string {
-	region := regionCode(cs.Location)
-
-	return "InstrumentationKey=" + cs.InstrumentationKey +
-		";IngestionEndpoint=https://" + region + ".in.applicationinsights.azure.com/" +
-		";LiveEndpoint=https://" + region + ".livediagnostics.monitor.azure.com/" +
-		";ApplicationId=" + cs.AppID
-}
-
-// regionCode normalizes a display location ("South Central US") into the
-// endpoint region token ("southcentralus") Azure embeds in the connection
-// string's ingestion/live endpoints.
-func regionCode(location string) string {
-	code := strings.ToLower(strings.ReplaceAll(location, " ", ""))
-	if code == "" {
-		return "westus2"
-	}
-
-	return code
 }

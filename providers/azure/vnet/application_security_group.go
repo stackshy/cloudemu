@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -76,7 +77,7 @@ func cloneASG(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationS
 	out := driver.AzureApplicationSecurityGroup{
 		Name:          asg.Name,
 		ResourceGroup: asg.ResourceGroup,
-		Location:      asg.Location,
+		Location:      cmp.Or(asg.Location, defaultLocation),
 	}
 	if len(asg.Tags) > 0 {
 		out.Tags = copyTags(asg.Tags)

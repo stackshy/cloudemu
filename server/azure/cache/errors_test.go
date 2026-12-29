@@ -70,7 +70,6 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
-	pair("rejectClusteringOnNonPremium", func(w http.ResponseWriter, r *http.Request) { rejectClusteringOnNonPremium(w, new(redisJSON)) })
 	pair("writeChildNotFound", func(w http.ResponseWriter, r *http.Request) { writeChildNotFound(w, new(azurearm.ResourcePath)) })
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
 

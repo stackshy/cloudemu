@@ -10,12 +10,6 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// Queue defaults Event Grid applies to a namespace subscription.
-const (
-	defaultLockSeconds      = 60
-	defaultMaxDeliveryCount = 10
-)
-
 // childJSON is the ARM shape of a namespace topic or topic event subscription.
 type childJSON struct {
 	ID         string          `json:"id"`
@@ -210,9 +204,6 @@ func (h *Handler) listNamespaceSubscriptions(w http.ResponseWriter, r *http.Requ
 func namespaceTopicJSON(np *nsPath, name string, raw json.RawMessage) childJSON {
 	props := decodeProps(raw)
 	props["provisioningState"] = provisioningSucceeded
-	setDefault(props, "publisherType", "Custom")
-	setDefault(props, "inputSchema", inputSchemaCloudEvents)
-	setDefault(props, "eventRetentionInDays", 1)
 
 	out, _ := json.Marshal(props)
 
@@ -222,28 +213,6 @@ func namespaceTopicJSON(np *nsPath, name string, raw json.RawMessage) childJSON 
 func namespaceSubscriptionJSON(np *nsPath, topic, name string, raw json.RawMessage) childJSON {
 	props := decodeProps(raw)
 	props["provisioningState"] = provisioningSucceeded
-	setDefault(props, "eventDeliverySchema", inputSchemaCloudEvents)
-
-	dc, _ := props["deliveryConfiguration"].(map[string]any)
-	if dc == nil {
-		dc = map[string]any{}
-	}
-
-	setDefault(dc, "deliveryMode", "Queue")
-
-	if dc["deliveryMode"] == "Queue" {
-		q, _ := dc["queue"].(map[string]any)
-		if q == nil {
-			q = map[string]any{}
-		}
-
-		setDefault(q, "receiveLockDurationInSeconds", defaultLockSeconds)
-		setDefault(q, "maxDeliveryCount", defaultMaxDeliveryCount)
-		setDefault(q, "eventTimeToLive", "P1D")
-		dc["queue"] = q
-	}
-
-	props["deliveryConfiguration"] = dc
 
 	out, _ := json.Marshal(props)
 

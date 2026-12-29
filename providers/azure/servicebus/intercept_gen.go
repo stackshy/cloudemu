@@ -42,6 +42,19 @@ func (a *API) ChangeVisibility(ctx context.Context, queueURL string, receiptHand
 		func(ctx context.Context) error { return a.Mock.ChangeVisibility(ctx, queueURL, receiptHandle, timeout) })
 }
 
+func (a *API) CheckDisasterRecoveryConfig(ctx context.Context, arg1 driver.AzureNamespaceRef, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckDisasterRecoveryConfig(ctx, arg1, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "CheckDisasterRecoveryConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1, "name": name} },
+		func(ctx context.Context) error { return a.Mock.CheckDisasterRecoveryConfig(ctx, arg1, name) })
+}
+
 func (a *API) CheckNamespaceName(ctx context.Context, name string) (*driver.AzureNameAvailability, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

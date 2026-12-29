@@ -13,7 +13,6 @@ import (
 const (
 	actionGetFullURL            = "getFullUrl"
 	actionGetDeliveryAttributes = "getDeliveryAttributes"
-	webHookEndpointType         = "WebHook"
 )
 
 // isEventSubAction reports whether seg is one of the POST actions an event
@@ -26,25 +25,23 @@ func isEventSubAction(seg string) bool {
 // the actions read.
 type subscriptionDestination struct {
 	Destination struct {
-		EndpointType string `json:"endpointType"`
-		Properties   struct {
-			EndpointURL               string            `json:"endpointUrl"`
+		Properties struct {
 			DeliveryAttributeMappings []json.RawMessage `json:"deliveryAttributeMappings"`
 		} `json:"properties"`
 	} `json:"destination"`
 }
 
 // serveEventSubAction answers getFullUrl and getDeliveryAttributes from a
-// subscription's stored properties. found is false when the subscription (or
-// its parent) does not exist. getFullUrl is only defined for a WebHook
+// subscription's stored properties. err is set when the subscription (or its
+// parent) does not exist. getFullUrl is only defined for a WebHook
 // destination; any other destination is a 400, as in real Azure.
-func serveEventSubAction(w http.ResponseWriter, r *http.Request, action string, props json.RawMessage, found bool) {
+func (h *Handler) serveEventSubAction(w http.ResponseWriter, r *http.Request, action string, props json.RawMessage, err error) {
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
 		return
 	}
 
-	if !found {
+	if err != nil {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "event subscription not found"))
 		return
 	}
@@ -67,19 +64,24 @@ func serveEventSubAction(w http.ResponseWriter, r *http.Request, action string, 
 		return
 	}
 
-	if !strings.EqualFold(dest.EndpointType, webHookEndpointType) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest,
-			"getFullUrl is only supported for WebHook destinations"))
-
+	if !h.requireGrid(w) {
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"endpointUrl": dest.Properties.EndpointURL})
+	endpoint, err := h.grid.SubscriptionURL(props)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]string{"endpointUrl": endpoint})
 }
 
 // serveGridSubAction answers an action on an event subscription of a system topic
 // or scope; err is the error of the call that read sub.
-func serveGridSubAction(w http.ResponseWriter, r *http.Request, action string, sub *ebdriver.EventGridSubscription, err error) {
+func (h *Handler) serveGridSubAction(
+	w http.ResponseWriter, r *http.Request, action string, sub *ebdriver.EventGridSubscription, err error,
+) {
 	if err != nil && !cerrors.IsNotFound(err) {
 		azurearm.WriteCErr(w, err)
 		return
@@ -90,7 +92,7 @@ func serveGridSubAction(w http.ResponseWriter, r *http.Request, action string, s
 		props = sub.Properties
 	}
 
-	serveEventSubAction(w, r, action, props, err == nil)
+	h.serveEventSubAction(w, r, action, props, err)
 }
 
 // serveTopicSubAction answers an action on a custom topic's subscription,
@@ -103,7 +105,7 @@ func (h *Handler) serveTopicSubAction(w http.ResponseWriter, r *http.Request, rp
 		props = json.RawMessage(rule.Description)
 	}
 
-	serveEventSubAction(w, r, action, props, err == nil)
+	h.serveEventSubAction(w, r, action, props, err)
 }
 
 // eventSubActionOf returns the action a topic or system-topic subscription path

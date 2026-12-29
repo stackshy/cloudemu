@@ -26,7 +26,6 @@ import (
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
-	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
@@ -209,37 +208,11 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 		return
 	}
 
-	if !validGroupName(name) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidResourceGroupName,
-			"Resource group name '"+name+"' is invalid. The name must be 1 to 90 characters of "+
-				"alphanumerics, underscores, hyphens, periods and parentheses, and cannot end with a period."))
-
-		return
-	}
-
-	// A resource group requires a location that cannot be changed later; real
-	// ARM rejects a create/update with no location.
-	loc, _ := body["location"].(string)
-	if strings.TrimSpace(loc) == "" {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationRequired,
-			"The location property is required for this definition."))
-
-		return
-	}
-
-	if !subscriptions.IsRegion(loc) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonLocationNotAvailableForResourceGroup,
-			"The provided location '"+loc+"' is not available for resource group. "+
-				"List of available regions can be found at the locations API."))
-
-		return
-	}
-
 	group := map[string]any{
 		"id":         azureGroupID(sub, name),
 		"name":       name,
 		"type":       resourceGroupType,
-		"location":   subscriptions.CanonicalLocation(loc),
+		"location":   body["location"],
 		"properties": map[string]any{"provisioningState": "Succeeded"},
 	}
 
@@ -257,7 +230,8 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, sub, name string) 
 		return
 	}
 
-	// The provider keeps the location the group was created with.
+	// The provider stores the location in its canonical spelling and keeps the
+	// one the group was created with.
 	if stored, ok := h.store.Get(sub, name); ok {
 		group["location"] = stored["location"]
 	}
@@ -362,10 +336,8 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request, sub, name 
 		return
 	}
 
-	if !h.store.Exists(sub, name) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonResourceGroupNotFound,
-			"Resource group '"+name+"' could not be found."))
-
+	if _, err := h.store.GetResourceGroup(r.Context(), sub, name); err != nil {
+		WriteErr(w, err)
 		return
 	}
 
@@ -506,17 +478,7 @@ func (h *Handler) exportResourceEntry(r *resourcediscovery.Resource) map[string]
 	return entry
 }
 
-var (
-	groupNameRe = regexp.MustCompile(`^[\p{L}\p{N}_.()-]{1,90}$`)
-	tagFilterRe = regexp.MustCompile(`^\s*tagName\s+eq\s+'([^']*)'(?:\s+and\s+tagValue\s+eq\s+'([^']*)')?\s*$`)
-)
-
-// validGroupName reports whether name is a legal resource group name: 1 to 90
-// letters, digits, underscores, hyphens, periods or parentheses, not ending in
-// a period.
-func validGroupName(name string) bool {
-	return groupNameRe.MatchString(name) && !strings.HasSuffix(name, ".")
-}
+var tagFilterRe = regexp.MustCompile(`^\s*tagName\s+eq\s+'([^']*)'(?:\s+and\s+tagValue\s+eq\s+'([^']*)')?\s*$`)
 
 // filterByTag applies the list $filter "tagName eq 'k' [and tagValue eq 'v']".
 // An empty or unrecognized filter returns groups unchanged.

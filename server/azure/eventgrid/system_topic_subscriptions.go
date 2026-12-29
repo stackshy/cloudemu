@@ -13,7 +13,7 @@ import (
 func (h *Handler) serveSystemTopicSubscription(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if action := eventSubActionOf(rp); action != "" {
 		sub, err := h.grid.GetSystemTopicSubscription(r.Context(), gridRef(rp), rp.SubResourceName)
-		serveGridSubAction(w, r, action, sub, err)
+		h.serveGridSubAction(w, r, action, sub, err)
 
 		return
 	}

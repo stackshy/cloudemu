@@ -38,6 +38,7 @@ AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure
 - `DeleteAzureLBNatRule`: DeleteAzureLBNatRule removes a single inbound NAT rule by name, leaving
 - `DeleteAzureLoadBalancer`: DeleteAzureLoadBalancer removes the load balancer. While a network
 - `GetAzureLoadBalancer`
+- `GetAzureLoadBalancerChild`: GetAzureLoadBalancerChild returns the load balancer when it has a child of
 - `ListAzureLoadBalancers`
 - `PurgeAzureLoadBalancer`: PurgeAzureLoadBalancer removes the load balancer even while a network
 - `UpsertAzureLBBackendPool`: UpsertAzureLBBackendPool adds poolName to the load balancer's backend

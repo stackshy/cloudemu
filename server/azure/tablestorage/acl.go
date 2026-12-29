@@ -43,13 +43,9 @@ func (h *Handler) tableACL(w http.ResponseWriter, r *http.Request, account, tabl
 		return
 	}
 
-	if !h.tableExists(r, tableKey(account, table)) {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonTableNotFound, "The table specified does not exist."))
+	if err := h.ts.CheckTableACL(r.Context(), tableKey(account, table)); err != nil {
+		writeErr(w, err)
 		return
-	}
-
-	if account == "" {
-		account = storagedriver.AzureDefaultStorageAccount
 	}
 
 	kind := storagedriver.AzureTableACLKind(table)
@@ -126,19 +122,4 @@ func writeACL(w http.ResponseWriter, ids []storagedriver.SignedIdentifier) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(xml.Header))
 	_, _ = w.Write(body)
-}
-
-func (h *Handler) tableExists(r *http.Request, key string) bool {
-	names, err := h.ts.ListTables(r.Context())
-	if err != nil {
-		return false
-	}
-
-	for _, n := range names {
-		if n == key {
-			return true
-		}
-	}
-
-	return false
 }

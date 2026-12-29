@@ -25,6 +25,19 @@ This page lists what CloudEmu can do for ECR on AWS. In Go, it is the interface 
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### ImageSelector
+
+ImageSelector is an OPTIONAL capability, discovered by type assertion: AWS
+
+- `SelectImages`: SelectImages returns the images ids name, or every image with the tag
+
+### LayerPusher
+
+LayerPusher is an OPTIONAL capability, discovered by type assertion: AWS ECR
+
+- `CheckLayers`: CheckLayers reports each digest in the order asked for.
+- `FinishLayerUpload`: FinishLayerUpload stores the upload as a layer and returns its digest.
+
 ### RegistryCredentials
 
 RegistryCredentials issues and checks the credentials of an ECR registry. It

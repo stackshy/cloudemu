@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -500,4 +502,44 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
+}
+
+func TestTopicIsFoundOnlyInItsResourceGroup(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	home := scope.Scope{Subscription: "s", ResourceGroup: "rg"}
+	other := scope.Scope{Subscription: "s", ResourceGroup: "other"}
+
+	for _, name := range []string{"ns", "ns/Hub"} {
+		_, err := m.CreateTopic(ctx, driver.TopicConfig{Name: name, Scope: home})
+		require.NoError(t, err)
+
+		_, err = m.GetTopicInScope(ctx, name, home)
+		require.NoError(t, err)
+		require.NoError(t, m.CheckParent(ctx, name, home))
+	}
+
+	_, err := m.GetTopicInScope(ctx, "ns", other)
+	assert.True(t, errors.IsNotFound(err))
+	assert.Contains(t, errors.Message(err), "The Resource 'Microsoft.NotificationHubs/namespaces/ns' under resource group 'other' was not found.")
+
+	_, err = m.GetTopicInScope(ctx, "ns/none", home)
+	assert.Contains(t, errors.Message(err), "'Microsoft.NotificationHubs/namespaces/ns/notificationHubs/none' under resource group 'rg'")
+
+	err = m.CheckParent(ctx, "ns/Hub", other)
+	assert.Equal(t, "ParentResourceNotFound", errors.ReasonOf(err))
+	assert.Equal(t, "Can not perform requested operation on nested resource. Parent resource 'ns/Hub' not found.", errors.Message(err))
+}
+
+func TestRestoreFillsTheRegistrationPlatform(t *testing.T) {
+	m := newTestMock()
+
+	seg := snapshot.Segment{State: []byte(`{"registrations":{"ns/hub/1":{"ID":"1"}}}`)}
+	require.NoError(t, m.Restore(context.Background(), seg))
+
+	for _, reg := range m.registrations.All() {
+		assert.Equal(t, defaultPlatform, reg.Platform)
+	}
+
+	assert.Equal(t, 1, m.registrations.Len())
 }

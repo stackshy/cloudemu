@@ -6,6 +6,7 @@ package driver
 type EventGrid interface {
 	EventGridDomains
 	EventGridSystemTopics
+	EventGridTopicTypes
 	EventGridScopedSubscriptions
 	EventGridTopicKeys
 	EventGridTopicTags

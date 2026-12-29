@@ -29,11 +29,6 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if serr := validateSelect(req.Select, req.ProjectionExpression, req.IndexName); serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
 	vals := fromWireItem(req.ExpressionAttributeValues)
 
 	kc, err := parseKeyCondition(req.KeyConditionExpression, vals, req.ExpressionAttributeNames)
@@ -61,6 +56,7 @@ func (h *Handler) query(w http.ResponseWriter, r *http.Request) {
 		SortDescending:      !forward,
 		ExclusiveStartKey:   fromWireItem(req.ExclusiveStartKey),
 		ProjectionRequested: req.ProjectionExpression != "",
+		Select:              req.Select,
 	})
 	if err != nil {
 		h.writeIndexedReadErr(r.Context(), w, err, req.TableName, req.IndexName)

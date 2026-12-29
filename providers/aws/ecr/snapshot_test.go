@@ -1,6 +1,7 @@
 package ecr
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -39,4 +40,28 @@ func TestSnapshotRoundTripECR(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, imgs, 1)
 	assert.Equal(t, "sha256:abc", imgs[0].Digest)
+}
+
+// TestRestoreFillsEncryptionType proves a repository of a state without an
+// encryption type reports the default one.
+func TestRestoreFillsEncryptionType(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestMock()
+
+	_, err := src.CreateRepository(ctx, driver.RepositoryConfig{Name: "app"})
+	require.NoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	const set = `"EncryptionType":"AES256"`
+	require.Contains(t, string(seg.State), set)
+	seg.State = bytes.ReplaceAll(seg.State, []byte(set), []byte(`"EncryptionType":""`))
+
+	dst, _ := newTestMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	repo, err := dst.GetRepository(ctx, "app")
+	require.NoError(t, err)
+	assert.Equal(t, "AES256", repo.EncryptionType)
 }

@@ -57,12 +57,7 @@ func TestErrorsGolden(t *testing.T) {
 	pair("azurearm.WriteError 501 NotImplemented", func(w http.ResponseWriter, r *http.Request) {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, servetest.ErrorGoldenMessage))
 	})
-	pair("writeHubNotFound", func(w http.ResponseWriter, r *http.Request) { writeHubNotFound(w, new(azurearm.ResourcePath)) })
 	pair("writeMethodNotAllowed", func(w http.ResponseWriter, r *http.Request) { writeMethodNotAllowed(w) })
-	pair("writeNamespaceNotFound", func(w http.ResponseWriter, r *http.Request) { writeNamespaceNotFound(w, new(azurearm.ResourcePath)) })
-	pair("writeNotFound", func(w http.ResponseWriter, r *http.Request) {
-		writeNotFound(w, new(azurearm.ResourcePath), "typedName")
-	})
 	pair("writeRegError 400", func(w http.ResponseWriter, r *http.Request) { writeRegError(w, 400, servetest.ErrorGoldenMessage) })
 	pair("writeRegError 404", func(w http.ResponseWriter, r *http.Request) { writeRegError(w, 404, servetest.ErrorGoldenMessage) })
 	pair("writeRegError 405", func(w http.ResponseWriter, r *http.Request) { writeRegError(w, 405, servetest.ErrorGoldenMessage) })

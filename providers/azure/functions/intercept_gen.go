@@ -27,6 +27,21 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) CheckSiteOwner(ctx context.Context, subscription string, resourceGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckSiteOwner(ctx, subscription, resourceGroup, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "CheckSiteOwner", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.CheckSiteOwner(ctx, subscription, resourceGroup, name) })
+}
+
 func (a *API) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -717,6 +732,23 @@ func (a *API) SetSiteState(ctx context.Context, subscription string, resourceGro
 		},
 		func(ctx context.Context) (*driver.SiteMeta, error) {
 			return a.Mock.SetSiteState(ctx, subscription, resourceGroup, name, state)
+		})
+}
+
+func (a *API) SiteConfigDocument(ctx context.Context, subscription string, resourceGroup string, name string, kind string) (json.RawMessage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SiteConfigDocument(ctx, subscription, resourceGroup, name, kind)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "serverless", Native: a.native, Operation: "SiteConfigDocument", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "kind": kind}
+		},
+		func(ctx context.Context) (json.RawMessage, error) {
+			return a.Mock.SiteConfigDocument(ctx, subscription, resourceGroup, name, kind)
 		})
 }
 

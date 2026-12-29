@@ -120,21 +120,22 @@ func (a *ARMHandler) putScript(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	if body.Properties == nil || body.Properties.Resource == nil {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource is required"))
+	var script *dbdriver.CosmosScript
+
+	if body.Properties != nil && body.Properties.Resource != nil {
+		res := body.Properties.Resource
+		script = &dbdriver.CosmosScript{
+			ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
+		}
+	}
+
+	if err := a.h.db.Meta().CheckScriptResource(script, t.script); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	res := body.Properties.Resource
-	if res.ID != t.script {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "properties.resource.id must match the resource name "+t.script))
-
-		return
-	}
-
-	sc, _, err := a.h.db.Meta().PutScript(qualify(rp.ResourceName, t.db, t.container), fam.kind, &dbdriver.CosmosScript{
-		ID: res.ID, Body: res.Body, TriggerType: res.TriggerType, TriggerOperation: res.TriggerOperation,
-	}, dbdriver.CosmosScriptUpsert)
+	sc, _, err := a.h.db.Meta().PutScript(
+		qualify(rp.ResourceName, t.db, t.container), fam.kind, script, dbdriver.CosmosScriptUpsert)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

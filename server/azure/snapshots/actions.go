@@ -9,15 +9,6 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-const (
-	// accessLevelRead is the default SAS access level when none is given.
-	accessLevelRead = "Read"
-
-	// defaultAccessDuration is the SAS lifetime (seconds) applied when the
-	// request omits durationInSeconds (Azure's own default is 3600).
-	defaultAccessDuration = 3600
-)
-
 // actionDepth is the path depth of {name}/{action} after the resource type.
 const actionDepth = 2
 
@@ -67,7 +58,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -79,17 +70,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	access := req.Access
-	if access == "" {
-		access = accessLevelRead
-	}
-
-	duration := req.DurationInSeconds
-	if duration <= 0 {
-		duration = defaultAccessDuration
-	}
-
-	sas, err := ctrl.GrantSnapshotAccess(r.Context(), snap.ID, access, duration)
+	sas, err := ctrl.GrantSnapshotAccess(r.Context(), snap.ID, req.Access, req.DurationInSeconds)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -105,7 +86,7 @@ func (h *Handler) endGetAccess(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -136,7 +117,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

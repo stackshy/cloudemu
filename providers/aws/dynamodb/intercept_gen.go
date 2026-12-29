@@ -306,6 +306,19 @@ func (a *API) EnableKinesisStreamingDestination(ctx context.Context, table strin
 		})
 }
 
+func (a *API) FindStream(ctx context.Context, streamArn string) (*driver.TableConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindStream(ctx, streamArn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "FindStream", CanFail: true},
+		func() map[string]any { return map[string]any{"streamArn": streamArn} },
+		func(ctx context.Context) (*driver.TableConfig, error) { return a.Mock.FindStream(ctx, streamArn) })
+}
+
 func (a *API) GetItem(ctx context.Context, table string, key map[string]any) (map[string]any, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

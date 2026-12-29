@@ -37,6 +37,7 @@ import (
 type Driver interface {
 	iamdriver.AzureRoleDefinitions
 	iamdriver.AzureRoleAssignments
+	iamdriver.AzureDenyAssignments
 }
 
 const (
@@ -125,7 +126,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case roleAssignmentsSuffix:
 		h.serveRoleAssignments(w, r, scope, id)
 	case denyAssignmentsSuffix:
-		serveDenyAssignments(w, r, id)
+		h.serveDenyAssignments(w, r, id)
 	case classicAdministratorsSuffix:
 		serveClassicAdministrators(w, r, id)
 	case permissionsSuffix:

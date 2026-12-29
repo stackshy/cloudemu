@@ -69,6 +69,23 @@ func (a *API) GetAzureApplicationGateway(ctx context.Context, rg string, name st
 		})
 }
 
+func (a *API) GetAzureApplicationGatewayChild(ctx context.Context, rg string, name string, collection string, child string) (*driver.AzureAppGatewayChild, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAzureApplicationGatewayChild(ctx, rg, name, collection, child)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "applicationgateway", Native: a.native, Operation: "GetAzureApplicationGatewayChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "name": name, "collection": collection, "child": child}
+		},
+		func(ctx context.Context) (*driver.AzureAppGatewayChild, error) {
+			return a.Mock.GetAzureApplicationGatewayChild(ctx, rg, name, collection, child)
+		})
+}
+
 func (a *API) ListAzureApplicationGateways(ctx context.Context, rg string) ([]driver.AzureAppGateway, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

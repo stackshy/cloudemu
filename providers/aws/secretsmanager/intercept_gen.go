@@ -97,6 +97,19 @@ func (a *API) DeleteSecretWithOptions(ctx context.Context, name string, recovery
 		})
 }
 
+func (a *API) GetRandomPassword(ctx context.Context, cfg driver.PasswordConfig) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRandomPassword(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "GetRandomPassword", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (string, error) { return a.Mock.GetRandomPassword(ctx, cfg) })
+}
+
 func (a *API) GetResourcePolicy(ctx context.Context, name string) (*driver.SecretInfo, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -234,6 +247,21 @@ func (a *API) PutResourcePolicy(ctx context.Context, name string, policy string)
 		func() map[string]any { return map[string]any{"name": name, "policy": policy} },
 		func(ctx context.Context) (*driver.SecretInfo, error) {
 			return a.Mock.PutResourcePolicy(ctx, name, policy)
+		})
+}
+
+func (a *API) PutResourcePolicyBlockingPublic(ctx context.Context, name string, policy string) (*driver.SecretInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutResourcePolicyBlockingPublic(ctx, name, policy)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "PutResourcePolicyBlockingPublic", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "policy": policy} },
+		func(ctx context.Context) (*driver.SecretInfo, error) {
+			return a.Mock.PutResourcePolicyBlockingPublic(ctx, name, policy)
 		})
 }
 
@@ -453,5 +481,20 @@ func (a *API) UpdateSecretVersionStage(ctx context.Context, name string, version
 		},
 		func(ctx context.Context) (*driver.SecretInfo, error) {
 			return a.Mock.UpdateSecretVersionStage(ctx, name, versionStage, removeFrom, moveTo)
+		})
+}
+
+func (a *API) ValidateResourcePolicy(ctx context.Context, policy string) ([]driver.PolicyFinding, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateResourcePolicy(ctx, policy)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "secrets", Native: a.native, Operation: "ValidateResourcePolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"policy": policy} },
+		func(ctx context.Context) ([]driver.PolicyFinding, error) {
+			return a.Mock.ValidateResourcePolicy(ctx, policy)
 		})
 }

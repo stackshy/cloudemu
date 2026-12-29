@@ -2,14 +2,12 @@ package iam
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -17,33 +15,6 @@ import (
 // codeMalformedPolicy is the error code IAM returns when a supplied policy or
 // trust-policy document is not a valid JSON object.
 const codeMalformedPolicy = "MalformedPolicyDocument"
-
-// validPolicyDocument reports whether doc is acceptable as an IAM policy or
-// trust-policy document. An empty document is left to the driver's required-field
-// checks; a non-empty one must parse as a JSON object and carry the "Statement"
-// element. The IAM policy grammar defines a policy as
-// { <version_block?>, <id_block?>, <statement_block> }. Only the statement
-// block is non-optional, so real IAM rejects a document without it (and any
-// non-JSON body) with MalformedPolicyDocument.
-func validPolicyDocument(doc string) bool {
-	if doc == "" {
-		return true
-	}
-
-	var obj map[string]any
-	if json.Unmarshal([]byte(doc), &obj) != nil {
-		return false
-	}
-
-	stmt, ok := obj["Statement"]
-
-	return ok && stmt != nil
-}
-
-// writeMalformedPolicy emits the IAM MalformedPolicyDocument error (HTTP 400).
-func writeMalformedPolicy(w http.ResponseWriter, message string) {
-	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMalformedPolicy, message))
-}
 
 // defaultPolicyVersionID is the version a freshly created policy starts with.
 const defaultPolicyVersionID = "v1"
@@ -195,8 +166,8 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) createRole(w http.ResponseWriter, r *http.Request) {
 	assumeRolePolicy := r.Form.Get("AssumeRolePolicyDocument")
-	if !validPolicyDocument(assumeRolePolicy) {
-		writeMalformedPolicy(w, "The trust policy is not a valid JSON document")
+	if err := h.checkPolicyDocument(r, iamdriver.TrustPolicyDocument, assumeRolePolicy); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -296,8 +267,8 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request) {
 // --- Policies ---
 
 func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
-	if !validPolicyDocument(r.Form.Get("PolicyDocument")) {
-		writeMalformedPolicy(w, "Syntax errors in policy")
+	if err := h.checkPolicyDocument(r, iamdriver.ManagedPolicyDocument, r.Form.Get("PolicyDocument")); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -487,8 +458,8 @@ func (h *Handler) attachmentCount(ctx context.Context, policyARN string) int {
 }
 
 func (h *Handler) createPolicyVersion(w http.ResponseWriter, r *http.Request) {
-	if !validPolicyDocument(r.Form.Get("PolicyDocument")) {
-		writeMalformedPolicy(w, "Syntax errors in policy")
+	if err := h.checkPolicyDocument(r, iamdriver.ManagedPolicyDocument, r.Form.Get("PolicyDocument")); err != nil {
+		writeErr(w, err)
 		return
 	}
 

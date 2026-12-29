@@ -147,9 +147,9 @@ type UpdateItemInput struct {
 	UpdateExpression string
 	ExprNames        map[string]string
 	ExprValues       map[string]any
-	// AttributeUpdates marks Actions as DynamoDB's legacy AttributeUpdates
-	// parameter, which also allows ADD and DELETE.
-	AttributeUpdates bool
+	// AttributeUpdates is DynamoDB's legacy way to state an update by attribute
+	// name. A request has either this or an UpdateExpression.
+	AttributeUpdates map[string]AttributeUpdate
 }
 
 // ApplyUpdate applies input's update to a caller-owned copy of item, mutating
@@ -239,6 +239,10 @@ type QueryInput struct {
 	// attribute). With no projection an index query defaults to
 	// ALL_PROJECTED_ATTRIBUTES, so the driver still trims to the projected set.
 	ProjectionRequested bool
+
+	// Select is the DynamoDB Select mode, any mode when empty. The caller
+	// shapes the items by it.
+	Select string
 }
 
 // ScanInput configures a scan operation.
@@ -269,6 +273,9 @@ type ScanInput struct {
 	// the driver expose the full base item so non-projected attributes can be
 	// fetched, matching real DynamoDB.
 	ProjectionRequested bool
+
+	// Select is the DynamoDB Select mode; see QueryInput.Select.
+	Select string
 
 	// Segment/TotalSegments select one shard of a parallel scan. When
 	// TotalSegments is non-nil the scan returns only the items whose stable

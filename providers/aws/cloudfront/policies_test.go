@@ -1,6 +1,7 @@
 package cloudfront_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -15,11 +16,14 @@ import (
 
 const (
 	cachingOptimizedID = "658327ea-f89d-4fab-a63d-7e88639e58f6"
-	cacheConfigXML     = "<Name>c</Name><MinTTL>0</MinTTL>"
+	// anyKindXML holds what each kind of policy requires.
+	anyKindXML = "<MinTTL>0</MinTTL><CookiesConfig><CookieBehavior>none</CookieBehavior></CookiesConfig>" +
+		"<HeadersConfig><HeaderBehavior>none</HeaderBehavior></HeadersConfig>" +
+		"<QueryStringsConfig><QueryStringBehavior>none</QueryStringBehavior></QueryStringsConfig>"
 )
 
 func policyInput(name string) *driver.PolicyInput {
-	return &driver.PolicyInput{Name: name, Comment: "c", ConfigXML: []byte("<Name>" + name + "</Name>")}
+	return &driver.PolicyInput{Name: name, Comment: "c", ConfigXML: []byte(anyKindXML)}
 }
 
 func behaviorConfig(ref string) []byte {
@@ -173,7 +177,7 @@ func TestPolicySnapshotRestore(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	p, err := m.CreateCachePolicy(ctx, &driver.PolicyInput{Name: "snap", Comment: "c", ConfigXML: []byte(cacheConfigXML)})
+	p, err := m.CreateCachePolicy(ctx, policyInput("snap"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,11 +193,83 @@ func TestPolicySnapshotRestore(t *testing.T) {
 	}
 
 	got, err := restored.GetCachePolicy(ctx, p.ID)
-	if err != nil || got.ETag != p.ETag || got.Name != "snap" || string(got.ConfigXML) != cacheConfigXML {
+	if err != nil || got.ETag != p.ETag || got.Name != "snap" || !bytes.Equal(got.ConfigXML, p.ConfigXML) {
 		t.Fatalf("restored policy: %v %+v", err, got)
 	}
 
 	if _, err = restored.GetCachePolicy(ctx, cachingOptimizedID); err != nil {
 		t.Errorf("managed policy missing after restore: %v", err)
+	}
+}
+
+// TestPolicyConfigRules: the provider refuses a config the API refuses, on
+// create and on update, and stores the config with its defaults.
+func TestPolicyConfigRules(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	p, err := m.CreateCachePolicy(ctx, policyInput("rules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(p.ConfigXML), "<DefaultTTL>86400</DefaultTTL><MaxTTL>31536000</MaxTTL>") {
+		t.Errorf("config = %s, want the default TTLs", p.ConfigXML)
+	}
+
+	for cfg, want := range map[string]error{
+		"":                                     driver.ErrInvalidArgument,
+		"<MinTTL>-1</MinTTL>":                  driver.ErrInvalidArgument,
+		"<MinTTL>5</MinTTL><MaxTTL>1</MaxTTL>": driver.ErrInvalidArgument,
+		"<MinTTL>x</MinTTL>":                   driver.ErrMalformedXML,
+		"<MinTTL>1":                            driver.ErrMalformedXML,
+	} {
+		in := &driver.PolicyInput{Name: "bad", ConfigXML: []byte(cfg)}
+		if _, err = m.CreateCachePolicy(ctx, in); !errors.Is(err, want) {
+			t.Errorf("create with %q = %v, want %v", cfg, err, want)
+		}
+
+		if _, err = m.UpdateCachePolicy(ctx, p.ID, p.ETag, in); !errors.Is(err, want) {
+			t.Errorf("update with %q = %v, want %v", cfg, err, want)
+		}
+	}
+
+	in := &driver.PolicyInput{Name: "bad"}
+	if _, err = m.CreateOriginRequestPolicy(ctx, in); !errors.Is(err, driver.ErrInvalidArgument) {
+		t.Errorf("origin request policy without cookies = %v", err)
+	}
+
+	in.ConfigXML = []byte("<RemoveHeadersConfig><Quantity>1</Quantity></RemoveHeadersConfig>")
+	if _, err = m.CreateResponseHeadersPolicy(ctx, in); !errors.Is(err, driver.ErrInconsistentQuantities) {
+		t.Errorf("wrong quantity = %v", err)
+	}
+
+	in.Comment = strings.Repeat("c", 129)
+	if _, err = m.CreateResponseHeadersPolicy(ctx, in); !errors.Is(err, driver.ErrInvalidArgument) {
+		t.Errorf("long comment = %v", err)
+	}
+}
+
+// TestTagsOfForeignARN: an ARN of another account or service names no resource,
+// also when it ends in the id of a distribution.
+func TestTagsOfForeignARN(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	dist, err := m.CreateDistribution(ctx, &driver.CreateDistributionInput{CallerReference: "r", ConfigXML: []byte(sampleConfig)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, arn := range []string{
+		strings.Replace(dist.ARN, ":123456789012:", ":999999999999:", 1), "x/distribution/" + dist.ID, "arn:aws:s3:::b/distribution/" + dist.ID,
+	} {
+		if err = m.TagResource(ctx, arn, map[string]string{"k": "v"}); !errors.Is(err, driver.ErrNoSuchResource) {
+			t.Errorf("TagResource %s = %v", arn, err)
+		}
+
+		if _, err = m.ListTagsForResource(ctx, arn); !errors.Is(err, driver.ErrNoSuchResource) {
+			t.Errorf("ListTagsForResource %s = %v", arn, err)
+		}
 	}
 }

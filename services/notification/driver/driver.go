@@ -254,6 +254,13 @@ type AzureRegistration struct {
 // topic keys (namespace name, or "{namespace}/{hub}"). A provider opts in by
 // implementing it; the wire handler reaches it via type assertion.
 type AzureNotificationHubs interface {
+	// GetTopicInScope returns the namespace or hub named name when it lives in
+	// filter, or Azure's ResourceNotFound.
+	GetTopicInScope(ctx context.Context, name string, filter scope.Scope) (*TopicInfo, error)
+	// CheckParent refuses a request for something below the namespace or hub
+	// named name when that is not in filter.
+	CheckParent(ctx context.Context, name string, filter scope.Scope) error
+
 	SetNamespaceMeta(ctx context.Context, namespace string, meta AzureNamespaceMeta) error
 	GetNamespaceMeta(ctx context.Context, namespace string) (AzureNamespaceMeta, error)
 

@@ -58,9 +58,6 @@ const (
 	skuStandardPrefix = "Standard"
 	skuPremiumPrefix  = "Premium"
 
-	minAccountNameLen = 3
-	maxAccountNameLen = 24
-
 	// Real-Azure defaults reported for a new account that omits these toggles:
 	// minimum TLS 1.2, public network access enabled, HTTPS-only on, blob public
 	// access off, shared-key access on. Modeled here (rather than left to the
@@ -419,9 +416,13 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if msg, ok := accountNameError(body.Name); !ok {
+	if !h.requireAccounts(w) {
+		return
+	}
+
+	if err := h.accounts.CheckStorageAccountName(body.Name); err != nil {
 		azurearm.WriteJSON(w, http.StatusOK, armCheckNameAvailabilityResult{
-			NameAvailable: false, Reason: "AccountNameInvalid", Message: msg,
+			NameAvailable: false, Reason: cerrors.ReasonOf(err), Message: cerrors.Message(err),
 		})
 
 		return
@@ -439,56 +440,16 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 	azurearm.WriteJSON(w, http.StatusOK, armCheckNameAvailabilityResult{NameAvailable: true})
 }
 
-// accountNameError reports whether name satisfies real Azure's storage
-// account naming rule (3-24 characters, lower-case letters and numbers only),
-// returning ok=false and the exact real-Azure AccountNameInvalid message
-// otherwise.
-func accountNameError(name string) (msg string, ok bool) {
-	if len(name) < minAccountNameLen || len(name) > maxAccountNameLen || !isLowerAlnum(name) {
-		return name + " is not a valid storage account name. Storage account name must be between 3 and 24 " +
-			"characters in length and use numbers and lower-case letters only.", false
-	}
-
-	return "", true
-}
-
 // skuStandardLRS is the default storage account SKU.
 const skuStandardLRS = "Standard_LRS"
 
-// validSKUNames are the storage account SKU names Azure accepts.
-var validSKUNames = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
-	skuStandardLRS: true, "Standard_GRS": true, "Standard_RAGRS": true, "Standard_ZRS": true,
-	"Standard_GZRS": true, "Standard_RAGZRS": true, "Premium_LRS": true, "Premium_ZRS": true,
-	"StandardV2_LRS": true, "StandardV2_GRS": true, "StandardV2_ZRS": true, "StandardV2_GZRS": true,
-	"PremiumV2_LRS": true, "PremiumV2_ZRS": true,
-}
-
-// skuError validates the sku of a storage account create-or-update: the sku
-// is required, and its name must be one Azure knows. It returns nil
-// when the sku is acceptable.
-func skuError(sku *armSKU) error {
-	if sku == nil || sku.Name == "" {
-		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingRequiredParameter, "Required parameter sku is missing (null).")
+// skuName returns the name of a SKU block, empty without one.
+func skuName(sku *armSKU) string {
+	if sku == nil {
+		return ""
 	}
 
-	if !validSKUNames[sku.Name] {
-		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidSkuName,
-			"The sku name '"+sku.Name+"' is not a valid storage account sku.")
-	}
-
-	return nil
-}
-
-// isLowerAlnum reports whether s consists only of lower-case ASCII letters and
-// digits: the character set real Azure enforces for a storage account name.
-func isLowerAlnum(s string) bool {
-	for _, c := range s {
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-			return false
-		}
-	}
-
-	return true
+	return sku.Name
 }
 
 // toARMKeyList maps driver keys to the ARM StorageAccountListKeysResult shape.
@@ -554,17 +515,17 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 
 	name := rp.ResourceName
 
-	if msg, ok := accountNameError(name); !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonAccountNameInvalid, msg))
+	if !h.requireAccounts(w) {
 		return
 	}
 
-	if err := skuError(body.SKU); err != nil {
+	if err := h.accounts.CheckStorageAccountName(name); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	if !h.requireAccounts(w) {
+	if err := h.accounts.CheckStorageAccountSKU(skuName(body.SKU)); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -645,7 +606,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	}
 
 	if body.SKU != nil && body.SKU.Name != "" {
-		if err := skuError(body.SKU); err != nil {
+		if err := h.accounts.CheckStorageAccountSKU(body.SKU.Name); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}
@@ -835,8 +796,8 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	a, err := h.accounts.GetStorageAccount(r.Context(), rp.ResourceName)
-	if cerrors.IsNotFound(err) || (err == nil && !inScope(&a, rp)) {
+	a, err := h.accountOf(r.Context(), rp)
+	if cerrors.IsNotFound(err) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -885,26 +846,25 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return storagedriver.StorageAccountRef{}, false
 	}
 
-	a, err := h.accounts.GetStorageAccount(r.Context(), rp.ResourceName)
-	if err != nil && !cerrors.IsNotFound(err) {
+	a, err := h.accountOf(r.Context(), rp)
+	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return storagedriver.StorageAccountRef{}, false
-	}
-
-	if err != nil || !inScope(&a, rp) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+providerName+"/"+resourceType+"/"+rp.ResourceName+
-			"' under resource group '"+rp.ResourceGroup+"' was not found."))
-
 		return storagedriver.StorageAccountRef{}, false
 	}
 
 	return a, true
 }
 
-// inScope reports whether account a lives in the request's subscription and
-// resource group.
-func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool {
-	return strings.EqualFold(a.ResourceGroup, rp.ResourceGroup) && strings.EqualFold(a.Subscription, rp.Subscription)
+// accountOf returns the account rp addresses in its subscription and resource
+// group.
+func (h *Handler) accountOf(ctx context.Context, rp *azurearm.ResourcePath) (storagedriver.StorageAccountRef, error) {
+	if _, err := h.accounts.GetStorageAccount(ctx, rp.ResourceName); err != nil && !cerrors.IsNotFound(err) {
+		return storagedriver.StorageAccountRef{}, err
+	}
+
+	return h.accounts.StorageAccountInScope(&storagedriver.StorageAccountRef{
+		Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
+	})
 }
 
 // writeCreateError maps a CreateStorageAccount failure to the real ARM error.
@@ -912,24 +872,11 @@ func inScope(a *storagedriver.StorageAccountRef, rp *azurearm.ResourcePath) bool
 // owned by another resource group of the same subscription is
 // StorageAccountInAnotherResourceGroup.
 func writeCreateError(w http.ResponseWriter, err error, name, subscription string) {
-	owner, taken := cerrors.DetailOf[storagedriver.AzureAccountOwner](err)
-	if !taken {
-		azurearm.WriteCErr(w, err)
-		return
+	if owner, taken := cerrors.DetailOf[storagedriver.AzureAccountOwner](err); taken {
+		err = owner.Refusal(name, subscription)
 	}
 
-	// An owner with no resource group is the reserved default account, which
-	// no caller owns.
-	if owner.ResourceGroup == "" ||
-		(owner.Subscription != "" && subscription != "" && !strings.EqualFold(owner.Subscription, subscription)) {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.AlreadyExists, azurearm.ReasonStorageAccountAlreadyTaken,
-			"The storage account named "+name+" is already taken."))
-
-		return
-	}
-
-	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonStorageAccountInAnotherResourceGroup,
-		"The account "+name+" is already in another resource group in this subscription."))
+	azurearm.WriteCErr(w, err)
 }
 
 // accountNameTaken reports whether a storage account of that name exists.
@@ -951,7 +898,7 @@ func (h *Handler) accountNameTaken(ctx context.Context, name string) bool {
 // attributes (SKU / kind / access tier / location / tags) back through the
 // driver.
 func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) armAccount {
-	attrs := storagedriver.AccountAttributes{SKU: skuStandardLRS, Kind: "StorageV2", AccessTier: "Hot"}
+	attrs := storagedriver.AccountAttributes{SKU: skuStandardLRS, Kind: "StorageV2", AccessTier: "Hot", Location: defaultLocation}
 	if h.attrs != nil {
 		if a, err := h.attrs.BucketAttributes(ctx, rp.ResourceName); err == nil {
 			attrs = a
@@ -959,9 +906,6 @@ func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) a
 	}
 
 	location := attrs.Location
-	if location == "" {
-		location = defaultLocation
-	}
 
 	var encryption storagedriver.AccountEncryption
 	if h.encryption != nil {

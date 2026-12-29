@@ -2,7 +2,6 @@ package cloudfront
 
 import (
 	"encoding/xml"
-	"errors"
 	"net/http"
 	"time"
 
@@ -177,9 +176,6 @@ type tagsResponse struct {
 	Xmlns   string   `xml:"xmlns,attr"`
 	Items   []tagXML `xml:"Items>Tag"`
 }
-
-// errMalformedXML marks a request body that is not the XML the operation expects.
-var errMalformedXML = errors.New("the XML you provided was not well-formed")
 
 // isoTime formats a timestamp the way CloudFront renders LastModifiedTime /
 // CreateTime: ISO8601 / RFC3339 in UTC.
