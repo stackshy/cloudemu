@@ -5,24 +5,19 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
-const (
-	dnssecOff    = "off"
-	defaultNSEC3 = "nsec3"
-)
-
 func validateDNSSEC(c *driver.DNSSECConfig) error {
 	if c == nil {
 		return nil
 	}
 
 	switch c.State {
-	case "", dnssecOff, dnssecOn, dnssecTransfer:
+	case "", driver.GCPDNSSECOff, dnssecOn, dnssecTransfer:
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for 'entity.managedZone.dnssecConfig.state': '%s'", c.State)
 	}
 
 	switch c.NonExistence {
-	case "", "nsec", defaultNSEC3:
+	case "", "nsec", driver.GCPDNSSECNonExistence3:
 		return nil
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -36,7 +31,7 @@ func signed(c *driver.DNSSECConfig) bool {
 
 func nonExistenceOf(c *driver.DNSSECConfig) string {
 	if c.NonExistence == "" {
-		return defaultNSEC3
+		return driver.GCPDNSSECNonExistence3
 	}
 
 	return c.NonExistence

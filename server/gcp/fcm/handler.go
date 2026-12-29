@@ -38,7 +38,6 @@ import (
 const (
 	pathPrefix   = "/v1/projects/"
 	messagesSend = "messages:send"
-	tokenTopic   = "_fcm_token_target"
 	minPathParts = 3 // [projects, {p}, messages:send]
 )
 

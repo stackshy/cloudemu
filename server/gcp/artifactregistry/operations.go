@@ -23,14 +23,8 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request, rt *r
 		return
 	}
 
-	// format is required and immutable: real Artifact Registry rejects a create
-	// whose format is missing, FORMAT_UNSPECIFIED, or an unknown enum with
-	// INVALID_ARGUMENT. Defaulting a missing format to DOCKER (as this handler
-	// once did) masked that client error.
-	if !isKnownFormat(string(body.Format)) {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonRequired,
-			"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)"))
-
+	if err := crdriver.CheckGCPRepositoryFormat(string(body.Format), settableFormats()); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -73,7 +67,7 @@ func reservedTagsFrom(body *repositoryJSON) map[string]string {
 	}
 
 	if body.Format != "" {
-		tags[formatTag] = string(body.Format)
+		tags[crdriver.GCPFormatTag] = string(body.Format)
 	}
 
 	if body.Description != "" {
@@ -81,7 +75,7 @@ func reservedTagsFrom(body *repositoryJSON) map[string]string {
 	}
 
 	if body.Mode != "" {
-		tags[modeTag] = body.Mode
+		tags[crdriver.GCPModeTag] = body.Mode
 	}
 
 	if body.KmsKeyName != "" {
@@ -267,7 +261,7 @@ func repoSortKey(rt *route, field string, r *crdriver.Repository) string {
 }
 
 func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *route) {
-	updater, ok := h.registry.(repositoryUpdater)
+	updater, ok := h.registry.(crdriver.GCPRepositoryUpdater)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "repository patch unsupported"))
 		return
@@ -294,12 +288,6 @@ func (h *Handler) patchRepository(w http.ResponseWriter, r *http.Request, rt *ro
 
 	gcprest.WriteJSON(w, http.StatusOK,
 		toRepositoryJSON(rt.project, rt.location, updated, h.repoSizeBytes(r.Context(), rt.repository)))
-}
-
-// repositoryUpdater is the optional driver extension the GCP mock implements to
-// persist a repository patch. Providers without it get a 404 on PATCH.
-type repositoryUpdater interface {
-	UpdateRepository(ctx context.Context, name string, tags map[string]string) (*crdriver.Repository, error)
 }
 
 // applyPatch merges the patch body into the current reserved+label tag set,

@@ -22,7 +22,7 @@ const (
 	frPortsTag             = lbdriver.GCPRulePortsTag
 	frLabelsTag            = "cloudemu:gcpFrLabels"
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
-	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"
+	frNetworkTierTag       = lbdriver.GCPRuleNetworkTierTag
 	frAllowGlobalAccessTag = "cloudemu:gcpFrAllowGlobalAccess"
 	frMirroringTag         = "cloudemu:gcpFrIsMirroringCollector"
 	frGenerationTag        = "cloudemu:gcpFrGeneration"
@@ -34,7 +34,6 @@ const (
 	// emptyLabelFingerprint is the labelFingerprint real GCP returns for a
 	// resource with no labels.
 	emptyLabelFingerprint = "42WmSpB8rSM="
-	defaultNetworkTier    = "PREMIUM"
 )
 
 // setLabelsRequest is the forwardingRules.setLabels body.
@@ -99,7 +98,7 @@ func applyForwardingRuleExtras(out *forwardingRuleResponse, lb *lbdriver.LBInfo,
 	decodeJSONTag(lb.Tags, frPortsTag, &out.Ports)
 	decodeJSONTag(lb.Tags, frLabelsTag, &out.Labels)
 	out.IPVersion = lb.Tags[frIPVersionTag]
-	out.NetworkTier = tagOrDefault(lb.Tags, frNetworkTierTag, defaultNetworkTier)
+	out.NetworkTier = lbdriver.GCPNetworkTierOf(lb.Tags)
 	out.LabelFingerprint = labelFingerprint(out.Labels)
 	out.Fingerprint = generationFingerprint(lb.Name, lb.Tags, frGenerationTag)
 }

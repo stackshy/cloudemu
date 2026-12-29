@@ -106,20 +106,13 @@ func createSink(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 	respond(w, s, err, toSinkJSON)
 }
 
-// defaultSinkUpdateMask is the documented field set of a sink update without
-// an updateMask.
-const defaultSinkUpdateMask = "destination,filter,includeChildren"
-
 func updateSink(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	var body logSinkJSON
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	mask := r.URL.Query().Get("updateMask")
-	if mask == "" {
-		mask = defaultSinkUpdateMask
-	}
+	mask := logdriver.GCPSinkUpdateMask(r.URL.Query().Get("updateMask"))
 
 	s, err := gcp.UpdateSink(r.Context(), rt.parent, rt.id, &logdriver.SinkUpdate{
 		Destination: body.Destination, SetDestination: maskHas(mask, "destination"),

@@ -346,16 +346,11 @@ func toSecretJSON(project string, info *secretsdriver.SecretInfo) secretJSON {
 }
 
 func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *secretsdriver.GCPReplication) versionResourceJSON {
-	state := ver.State
-	if state == "" {
-		state = secretsdriver.VersionEnabled
-	}
-
 	out := versionResourceJSON{
 		Name:        versionName(project, id, ver.VersionID),
 		CreateTime:  ver.CreatedAt,
 		DestroyTime: ver.DestroyTime,
-		State:       state,
+		State:       ver.GCPState(),
 		Etag:        ver.Etag,
 
 		ScheduledDestroyTime:           ver.ScheduledDestroyTime,

@@ -71,11 +71,6 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 	gcprest.WriteJSON(w, http.StatusOK, toManagedZoneJSON(info))
 }
 
-const (
-	dnssecStateOff = "off"
-	dnssecNSEC3    = "nsec3"
-)
-
 // seedApexRecords creates the SOA and NS record sets Cloud DNS auto-provisions
 // at a new zone's apex, so rrsets.list on a fresh zone returns them (2 records)
 // as real Cloud DNS does, and logs the initial change (id "0") that Cloud DNS
@@ -228,31 +223,11 @@ func zoneUpdateConfig(info *dnsdriver.ZoneInfo, req *managedZoneJSON, raw map[st
 
 	clearNamed(&cfg, named)
 
-	if replace {
-		completeDNSSEC(cfg.DNSSECConfig, req.DnssecConfig != nil)
+	if replace && req.DnssecConfig != nil {
+		cfg.DNSSECConfig.FillGCPDefaults()
 	}
 
 	return cfg
-}
-
-// completeDNSSEC fills the defaults into the sub-fields an update body left out,
-// so update replaces the stored config instead of merging into it.
-func completeDNSSEC(c *dnsdriver.DNSSECConfig, provided bool) {
-	if !provided {
-		return
-	}
-
-	if c.State == "" {
-		c.State = dnssecStateOff
-	}
-
-	if c.NonExistence == "" {
-		c.NonExistence = dnssecNSEC3
-	}
-
-	if c.DefaultKeySpecs == nil {
-		c.DefaultKeySpecs = []dnsdriver.DNSKeySpec{}
-	}
 }
 
 // clearNamed marks every named config the body left empty as cleared, which

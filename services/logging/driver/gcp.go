@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"time"
 )
@@ -179,6 +180,12 @@ type SinkUpdate struct {
 	WriterIdentity string
 }
 
+// GCPSinkUpdateMask returns the updateMask of a sink update: mask, or the
+// documented field set of an update without one.
+func GCPSinkUpdateMask(mask string) string {
+	return cmp.Or(mask, "destination,filter,includeChildren")
+}
+
 // BucketUpdate describes a partial update (PATCH) to a log bucket's mutable
 // fields. Each Set* flag mirrors whether the wire layer's updateMask (or, for a
 // mask-less caller, a presence heuristic) named that field, so a field the
@@ -305,6 +312,7 @@ type GCPLogging interface {
 	CreateView(ctx context.Context, project, location, bucket string, view *LogView) (*LogView, error)
 	GetView(ctx context.Context, project, location, bucket, name string) (*LogView, error)
 	ListViews(ctx context.Context, project, location, bucket string) ([]LogView, error)
+	// UpdateView changes the fields in mask, or every field when it is empty.
 	UpdateView(ctx context.Context, project, location, bucket, name string, view *LogView, mask []string) (*LogView, error)
 	DeleteView(ctx context.Context, project, location, bucket, name string) error
 }

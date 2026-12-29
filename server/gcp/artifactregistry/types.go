@@ -33,18 +33,17 @@ var formatNames = map[int]string{
 	11: "GENERIC",
 }
 
-// isKnownFormat reports whether name is a settable Repository.format enum value,
-// i.e. a known name other than FORMAT_UNSPECIFIED. Real Artifact Registry
-// requires a concrete format on create and rejects an unknown or unspecified one
-// with INVALID_ARGUMENT.
-func isKnownFormat(name string) bool {
-	for _, known := range formatNames {
-		if known == name {
-			return name != formatUnspecified
+// settableFormats returns the formats a repository can have.
+func settableFormats() []string {
+	out := make([]string, 0, len(formatNames))
+
+	for _, name := range formatNames {
+		if name != formatUnspecified {
+			out = append(out, name)
 		}
 	}
 
-	return false
+	return out
 }
 
 // UnmarshalJSON accepts the format as a JSON string or a numeric enum.
@@ -174,12 +173,8 @@ type listFilesResponse struct {
 }
 
 const (
-	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"
-	standardMode      = "STANDARD_REPOSITORY"
-	formatTag         = "cloudemu:gcpArFormat"
 	descriptionTag    = "cloudemu:gcpArDescription"
-	modeTag           = "cloudemu:gcpArMode"
 	kmsKeyTag         = "cloudemu:gcpArKmsKeyName"
 	immutableTagsTag  = crdriver.ImmutableTagsReservedTag
 	cleanupPolicyTag  = "cloudemu:gcpArCleanupPolicies"
@@ -212,16 +207,6 @@ func repoName(name string) string {
 }
 
 func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeBytes int64) repositoryJSON {
-	format := dockerFormat
-	if f := r.Tags[formatTag]; f != "" {
-		format = f
-	}
-
-	mode := standardMode
-	if m := r.Tags[modeTag]; m != "" {
-		mode = m
-	}
-
 	updateTime := r.UpdatedAt
 	if updateTime == "" {
 		updateTime = r.CreatedAt
@@ -229,8 +214,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(format),
-		Mode:        mode,
+		Format:      repoFormat(crdriver.GCPRepositoryFormat(r.Tags)),
+		Mode:        crdriver.GCPRepositoryMode(r.Tags),
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],

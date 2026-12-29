@@ -167,6 +167,10 @@ func (m *Mock) UpdateView(
 		return nil, err
 	}
 
+	if len(mask) == 0 {
+		mask = []string{"filter", "description"}
+	}
+
 	if slices.Contains(mask, "filter") {
 		if isSystemView(bucket, name) {
 			return nil, errors.Newf(errors.FailedPrecondition, "The filter of view %s cannot be changed.", name)
