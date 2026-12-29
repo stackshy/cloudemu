@@ -82,6 +82,14 @@ func TestMissedText(t *testing.T) {
 		t.Errorf("a shard without a package gives %q", got)
 	}
 
+	// A change of only text had left out the jobs of the code.
+	text := []merge{{commit: "dddddddddddd", subject: "docs: t (#4)", plan: plan{Code: true, Text: true, Tests: []string{guards}}}}
+	for name, want := range map[string]bool{"Lint": true, "Compat matrix": true, "Build": true, "Tidy": false} {
+		if got := missedText([]red{{name: name}}, text); strings.Contains(got, "(#4)") != want {
+			t.Errorf("a red %s after a change of only text gives %q, naming it: want %v", name, got, want)
+		}
+	}
+
 	got := missedText([]red{{name: "Lint"}}, merges[:2])
 	if !strings.Contains(got, "left out by no merge since the last green run: Lint") {
 		t.Errorf("a red job nobody left out gives %q", got)
