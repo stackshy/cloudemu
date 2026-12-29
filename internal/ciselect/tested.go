@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,12 +32,15 @@ const (
 
 	realUserGate  = "Real-user (Docker)"
 	terraformGate = "Contrib (terraform)"
+
+	noQueueRun = "no run of the merge queue on this commit"
 )
 
 const (
 	pushEvent  = "push"
 	pullEvent  = "pull_request"
 	queueEvent = "merge_group"
+	nightEvent = "schedule"
 	completed  = "completed"
 	success    = "success"
 	skipped    = "skipped"
@@ -108,6 +113,7 @@ type ciJob struct {
 type history struct {
 	get    api // paths below repos/<owner>/<name>/actions/
 	repo   string
+	self   int64 // the run that asks
 	sleep  func(time.Duration)
 	waited time.Duration
 }
@@ -131,8 +137,8 @@ type reuse struct {
 	why     string
 }
 
-// reportTested answers what a push or a release need not repeat, because a run
-// that left nothing out was green on the same files.
+// reportTested answers what a push, a release or the run of every 3 hours need not
+// repeat, because a run was green on the same files.
 func reportTested(ctx context.Context, out io.Writer, head string) error {
 	repo := os.Getenv("GITHUB_REPOSITORY")
 	if repo == "" {
@@ -140,7 +146,10 @@ func reportTested(ctx context.Context, out io.Writer, head string) error {
 	}
 
 	get := ghAPI("repos/" + repo + "/actions/")
-	h := history{repo: repo, sleep: time.Sleep, get: func(ctx context.Context, path string) ([]byte, error) {
+	// Without its own number the run finds itself unfinished, and everything runs.
+	self, _ := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)
+
+	h := history{repo: repo, self: self, sleep: time.Sleep, get: func(ctx context.Context, path string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, testedCall)
 		defer cancel()
 
@@ -194,6 +203,8 @@ func (h *history) answer(ctx context.Context, p place) reuse {
 	switch {
 	case p.event == pushEvent && p.ref == "refs/heads/"+development:
 		return h.landed(ctx, p.head)
+	case p.event == nightEvent && p.ref == "refs/heads/"+development:
+		return h.repeated(ctx, p.head)
 	case p.event == pullEvent && p.base == "master":
 		return h.release(ctx, p)
 	case p.event == pushEvent && p.ref == "refs/heads/master":
@@ -205,16 +216,43 @@ func (h *history) answer(ctx context.Context, p place) reuse {
 
 // landed is a push to development. After a green run of the queue only the jobs
 // that save a cache of development run: Lint, the image builds, one Terraform leg
-// and the module with the embedded Postgres.
+// and the module with the embedded Postgres. What the queue left out of a small
+// change is left to the run of every 3 hours.
 func (h *history) landed(ctx context.Context, commit string) reuse {
-	if ok, why := h.full(ctx, commit, queueEvent); !ok {
-		return reuse{why: why}
+	runs, err := h.runs(ctx, commit, queueEvent)
+	if err != nil {
+		return reuse{why: fmt.Sprintf("the API does not answer: %v", err)}
+	}
+
+	if len(runs) == 0 {
+		return reuse{why: noQueueRun}
+	}
+
+	jobs, no := h.green(ctx, runs[0])
+	for _, gate := range releaseGates() {
+		if no == "" && !passed(jobs, gate) {
+			no = gate + " did not run"
+		}
+	}
+
+	if no != "" {
+		return reuse{why: fmt.Sprintf("run %d: %s", runs[0], no)}
 	}
 
 	return reuse{
 		outputs: append(leaveOut("lint", "image_build", "contrib_server", "contrib_terraform"), `terraform_legs=["gcp"]`),
-		why:     "the merge queue ran everything on this commit",
+		why:     "the merge queue tested this commit",
 	}
+}
+
+// repeated is the run of every 3 hours on development: it has nothing to do when
+// nothing landed since a run that left nothing out.
+func (h *history) repeated(ctx context.Context, commit string) reuse {
+	if ok, why := h.full(ctx, commit, queueEvent, pushEvent, nightEvent); !ok {
+		return reuse{why: why}
+	}
+
+	return reuse{outputs: leaveOut(), why: "a run of this commit left nothing out and was green"}
 }
 
 // release is a pull request to master: the race detector over the whole tree is
@@ -224,7 +262,7 @@ func (h *history) release(ctx context.Context, p place) reuse {
 		return reuse{why: err.Error()}
 	}
 
-	if ok, why := h.full(ctx, p.head, queueEvent, pushEvent); !ok {
+	if ok, why := h.full(ctx, p.head, queueEvent, pushEvent, nightEvent); !ok {
 		return reuse{same: true, why: why}
 	}
 
@@ -242,7 +280,7 @@ func (h *history) released(ctx context.Context, p place) reuse {
 		return reuse{why: err.Error()}
 	}
 
-	if ok, why := h.full(ctx, commit, queueEvent, pushEvent); !ok {
+	if ok, why := h.full(ctx, commit, queueEvent, pushEvent, nightEvent); !ok {
 		return reuse{why: why}
 	}
 
@@ -273,30 +311,31 @@ func sameTree(p place, a, b string) error {
 }
 
 // full reports whether a run of one of the events left nothing out on the commit
-// and was green. The newest run of each event counts.
+// and was green. The newest run of each event counts, and one before it only if
+// all after it were green and had left something out.
 func (h *history) full(ctx context.Context, commit string, events ...string) (ok bool, why string) {
-	why = "no run of the merge queue on this commit"
+	why = noQueueRun
 
 	for _, event := range events {
-		id, err := h.newest(ctx, commit, event)
+		runs, err := h.runs(ctx, commit, event)
 		if err != nil {
 			return false, fmt.Sprintf("the API does not answer: %v", err)
 		}
 
-		if id == 0 {
-			continue
-		}
+		for _, id := range runs {
+			jobs, no := h.green(ctx, id)
+			if no != "" {
+				why = fmt.Sprintf("run %d: %s", id, no)
 
-		jobs, no := h.green(ctx, id)
-		if no == "" {
-			no = notFull(jobs)
-		}
+				break
+			}
 
-		if no == "" {
-			return true, ""
-		}
+			if no = notFull(jobs); no == "" {
+				return true, ""
+			}
 
-		why = fmt.Sprintf("run %d: %s", id, no)
+			why = fmt.Sprintf("run %d: %s", id, no)
+		}
 	}
 
 	return false, why
@@ -305,14 +344,16 @@ func (h *history) full(ctx context.Context, commit string, events ...string) (ok
 // raced reports whether the pull request of a release raced the whole tree on
 // exactly the files of its head.
 func (h *history) raced(ctx context.Context, commit string) (ok bool, why string) {
-	id, err := h.newest(ctx, commit, pullEvent)
+	runs, err := h.runs(ctx, commit, pullEvent)
 	if err != nil {
 		return false, fmt.Sprintf("the API does not answer: %v", err)
 	}
 
-	if id == 0 {
+	if len(runs) == 0 {
 		return false, "no run of the pull request of the release"
 	}
+
+	id := runs[0]
 
 	jobs, no := h.green(ctx, id)
 	if no != "" {
@@ -337,31 +378,33 @@ func (h *history) raced(ctx context.Context, commit string) (ok bool, why string
 	return true, ""
 }
 
-// newest returns the newest run of ci.yml for the commit and the event, 0 for
-// none. A run of a fork or of another branch does not count.
-func (h *history) newest(ctx context.Context, commit, event string) (int64, error) {
+// runs returns the runs of ci.yml for the commit and the event, the newest first.
+// A run of a fork or of another branch does not count, nor the one that asks.
+func (h *history) runs(ctx context.Context, commit, event string) ([]int64, error) {
 	var list struct {
 		Runs []ciRun `json:"workflow_runs"`
 	}
 
 	if err := h.read(ctx, "workflows/ci.yml/runs?per_page=100&event="+event+"&head_sha="+commit, &list); err != nil {
-		return 0, err
+		return nil, err
 	}
 
-	var newest ciRun
+	var found []ciRun
 
 	for _, r := range list.Runs {
-		branch := r.Branch == development
-		if event == queueEvent {
-			branch = strings.HasPrefix(r.Branch, queueBranch)
-		}
-
-		if branch && r.SHA == commit && r.Event == event && r.Repo != nil && r.Repo.Name == h.repo && r.Number > newest.Number {
-			newest = r
+		if r.SHA == commit && r.Event == event && r.ours(h.repo) && r.ID != h.self {
+			found = append(found, r)
 		}
 	}
 
-	return newest.ID, nil
+	slices.SortFunc(found, func(a, b ciRun) int { return cmp.Compare(b.Number, a.Number) })
+
+	out := make([]int64, 0, len(found))
+	for _, r := range found {
+		out = append(out, r.ID)
+	}
+
+	return out, nil
 }
 
 // green returns the jobs of a run that ended green, or why it is not one.
@@ -408,6 +451,16 @@ func (h *history) ended(ctx context.Context, id int64) (string, error) {
 		h.sleep(testedPoll)
 		h.waited += testedPoll
 	}
+}
+
+// ours reports a run of development, or of its merge queue, in the repository.
+func (r *ciRun) ours(repo string) bool {
+	branch := r.Branch == development
+	if r.Event == queueEvent {
+		branch = strings.HasPrefix(r.Branch, queueBranch)
+	}
+
+	return branch && r.Repo != nil && r.Repo.Name == repo
 }
 
 func (h *history) jobs(ctx context.Context, id int64) ([]ciJob, error) {
