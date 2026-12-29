@@ -46,6 +46,8 @@ const (
 // create omits them, so the wire response always carries a valid JSON array.
 func emptyArray() json.RawMessage { return json.RawMessage("[]") }
 
+var _ driver.ChaosStudio = (*Mock)(nil)
+
 // Mock is the in-memory backend for experiment resources.
 type Mock struct {
 	containers.Reporter
