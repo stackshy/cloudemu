@@ -54,6 +54,8 @@ func propertyChange(property string) error {
 		"Changing property '%s' is not allowed.", property)
 }
 
+var _ driver.ARO = (*Mock)(nil)
+
 // Mock is the ARO control-plane emulator.
 type Mock struct {
 	containers.Reporter
@@ -379,6 +381,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 // listAdminCredentials response). When a data plane is wired it points at the
 // per-cluster OpenShift API under /k8s/<uid>; otherwise a NOT-IMPLEMENTED
 // sentinel, mirroring AKS.
+//
+//cloudemu:nointercept part of listAdminCredentials, whose operation is GetCluster
 func (m *Mock) Kubeconfig(subscription, rg, name string) []byte {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

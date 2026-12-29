@@ -9,13 +9,6 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// pitrWindower is the optional provider capability reporting a table's
-// continuous-backup restorable window (earliest/latest restorable time). A
-// provider without it simply omits those fields from DescribeContinuousBackups.
-type pitrWindower interface {
-	PITRWindow(ctx context.Context, table string) (earliest, latest float64, err error)
-}
-
 // routeBackups dispatches the on-demand backup and PITR-restore operations.
 // Without them CreateBackup/RestoreTableFromBackup/RestoreTableToPointInTime and
 // friends return UnknownOperationException and no DR flow works.
@@ -248,7 +241,7 @@ func (h *Handler) writeRestoredTable(w http.ResponseWriter, r *http.Request, tab
 
 // pitrRecoveryDescription builds the PointInTimeRecoveryDescription block. When
 // PITR is enabled it also carries the restorable window (earliest/latest) via
-// the optional pitrWindower capability.
+// the optional dbdriver.PITRWindower capability.
 func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, enabled bool) map[string]any {
 	status := statusDisabled
 	if enabled {
@@ -258,7 +251,7 @@ func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, ena
 	desc := map[string]any{"PointInTimeRecoveryStatus": status}
 
 	if enabled {
-		if wdw, ok := h.db.(pitrWindower); ok {
+		if wdw, ok := h.db.(dbdriver.PITRWindower); ok {
 			if earliest, latest, err := wdw.PITRWindow(ctx, table); err == nil {
 				desc["EarliestRestorableDateTime"] = earliest
 				desc["LatestRestorableDateTime"] = latest

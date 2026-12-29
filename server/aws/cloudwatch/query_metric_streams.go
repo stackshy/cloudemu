@@ -21,7 +21,7 @@ import (
 )
 
 func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -47,7 +47,7 @@ func (h *Handler) queryPutMetricStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -76,7 +76,7 @@ func (h *Handler) queryGetMetricStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -125,7 +125,7 @@ func (h *Handler) queryListMetricStreams(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -140,7 +140,7 @@ func (h *Handler) queryDeleteMetricStream(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -155,7 +155,7 @@ func (h *Handler) queryStartMetricStreams(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) queryStopMetricStreams(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(metricStreamStore)
+	store, ok := h.monitoring.(mondriver.MetricStreams)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "metric streams not supported"))
 		return
@@ -170,8 +170,8 @@ func (h *Handler) queryStopMetricStreams(w http.ResponseWriter, r *http.Request)
 }
 
 // errTaggingUnsupported signals that the monitoring backend behind h doesn't
-// implement the tag capability a routed-to ARN needs (alarmTagger or
-// metricStreamTagger).
+// implement the tag capability a routed-to ARN needs (mondriver.AlarmTagger or
+// mondriver.MetricStreamTagger).
 var errTaggingUnsupported = errors.New("tagging not supported")
 
 // queryTagResource, queryUntagResource, and queryListTagsForResource route to
@@ -221,7 +221,7 @@ func (h *Handler) queryListTagsForResource(w http.ResponseWriter, r *http.Reques
 // backend doesn't implement the needed capability.
 func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map[string]string) error {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return errTaggingUnsupported
 		}
@@ -229,7 +229,7 @@ func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map
 		return tagger.AddMetricStreamTags(ctx, name, tags)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return errTaggingUnsupported
 	}
@@ -239,7 +239,7 @@ func (h *Handler) addResourceTagsByARN(ctx context.Context, arn string, tags map
 
 func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys []string) error {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return errTaggingUnsupported
 		}
@@ -247,7 +247,7 @@ func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys 
 		return tagger.RemoveMetricStreamTags(ctx, name, keys)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return errTaggingUnsupported
 	}
@@ -257,7 +257,7 @@ func (h *Handler) removeResourceTagsByARN(ctx context.Context, arn string, keys 
 
 func (h *Handler) resourceTagsByARN(ctx context.Context, arn string) (map[string]string, error) {
 	if name, ok := metricStreamNameFromARN(arn); ok {
-		tagger, ok := h.monitoring.(metricStreamTagger)
+		tagger, ok := h.monitoring.(mondriver.MetricStreamTagger)
 		if !ok {
 			return nil, errTaggingUnsupported
 		}
@@ -265,7 +265,7 @@ func (h *Handler) resourceTagsByARN(ctx context.Context, arn string) (map[string
 		return tagger.MetricStreamTags(ctx, name)
 	}
 
-	tagger, ok := h.monitoring.(alarmTagger)
+	tagger, ok := h.monitoring.(mondriver.AlarmTagger)
 	if !ok {
 		return nil, errTaggingUnsupported
 	}

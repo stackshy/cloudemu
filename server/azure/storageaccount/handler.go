@@ -89,26 +89,13 @@ const (
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 )
 
-// attrBackend is the optional storage-account attribute capability. The Azure
-// blob mock implements it; S3/GCS buckets don't (their ARM control plane is not
-// served here anyway).
-type attrBackend interface {
-	SetBucketAttributes(name string, attrs storagedriver.AccountAttributes)
-	BucketAttributes(ctx context.Context, bucket string) (storagedriver.AccountAttributes, error)
-	// UpdateBucketAttributes atomically applies fn to the stored attributes,
-	// backing the PATCH (AccountsClient.Update) partial-update handler.
-	UpdateBucketAttributes(
-		ctx context.Context, bucket string, fn func(storagedriver.AccountAttributes) storagedriver.AccountAttributes,
-	) (storagedriver.AccountAttributes, error)
-}
-
 // Handler serves Microsoft.Storage/storageAccounts ARM requests against a
 // storage bucket driver.
 type Handler struct {
 	bucket     storagedriver.Bucket
 	accounts   storagedriver.AzureStorageAccounts    // nil when the driver doesn't model accounts
 	containers containerBackend                      // nil when the driver doesn't expose container properties
-	attrs      attrBackend                           // nil when the driver doesn't expose account attributes
+	attrs      storagedriver.AzureAccountAttributes  // nil when the driver doesn't expose account attributes
 	keys       storagedriver.StorageAccountKeys      // nil when the driver doesn't expose access keys
 	blobSvc    storagedriver.BlobServiceConfig       // nil when the driver doesn't expose blob service properties
 	encryption storagedriver.AccountEncryptionConfig // nil when the driver doesn't expose account encryption
@@ -128,7 +115,7 @@ func New(b storagedriver.Bucket) *Handler {
 		h.containers = c
 	}
 
-	if a, ok := b.(attrBackend); ok {
+	if a, ok := b.(storagedriver.AzureAccountAttributes); ok {
 		h.attrs = a
 	}
 
@@ -592,7 +579,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 // update serves PATCH …/storageAccounts/{name} (AccountsClient.Update),
 // applying a non-destructive partial update: only the fields present in the
 // request body (tags/sku/kind/accessTier/encryption) change, everything else
-// on the account is preserved. The mutation runs through attrBackend's atomic
+// on the account is preserved. The mutation runs through the driver's atomic
 // UpdateBucketAttributes rather than a read-then-write pair, so a concurrent
 // PATCH never loses an update.
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

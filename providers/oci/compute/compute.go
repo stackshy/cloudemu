@@ -145,6 +145,8 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // Scope returns the compartment a resource was created in. It is an OPTIONAL
 // capability, discovered by type assertion: the portable Compute driver has no
 // compartment parameter, so OCI scoping is exposed alongside it.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Scope(id string) scope.Scope {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -192,6 +194,8 @@ func (m *Mock) MoveOCIResource(ctx context.Context, resourceType, id, compartmen
 
 // Created returns the OCI timestamp a resource was created at, or the empty
 // string for an unknown OCID. Part of the same optional capability as Scope.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) Created(id string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -203,6 +207,8 @@ func (m *Mock) Created(id string) string {
 
 // SetTags replaces the freeform tags of any resource this mock owns, which is
 // how OCI's update calls carry them.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
 func (m *Mock) SetTags(id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

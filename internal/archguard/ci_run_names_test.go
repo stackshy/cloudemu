@@ -86,7 +86,8 @@ func checkRunName(t *testing.T, root string, r testRun) []string {
 	}
 
 	for _, pattern := range []string{r.run, r.skip} {
-		if pattern == "" {
+		// The selection makes the names of $SKIP from the rows themselves.
+		if pattern == "" || pattern == "$SKIP" {
 			continue
 		}
 

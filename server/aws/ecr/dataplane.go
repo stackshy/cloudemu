@@ -1,10 +1,8 @@
 package ecr
 
 import (
-	"context"
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -97,28 +95,6 @@ var (
 	starportBucketPattern = regexp.MustCompile(`^prod-([a-z0-9-]+)-starport-layer-bucket$`)
 )
 
-// registryBackend is the AWS-specific registry v2 surface of the ECR provider:
-// blob storage, upload sessions, and a pull-free image lookup. It is not part
-// of the portable ContainerRegistry driver (Azure ACR and GCP Artifact Registry
-// model their data planes separately), so NewDataPlane type-asserts for it.
-type registryBackend interface {
-	crdriver.ContainerRegistry
-	LookupImage(ctx context.Context, repository, reference string) (*crdriver.ImageDetail, error)
-	StatBlob(ctx context.Context, repository, digest string) (int64, error)
-	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
-	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
-	GetSignedBlob(ctx context.Context, region, accountID, repository, digest string, query url.Values) ([]byte, error)
-	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
-	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
-	GetAccountSetting(ctx context.Context, name string) (settingName, settingValue string, err error)
-	PutBlob(ctx context.Context, repository, digest string, data []byte) (int64, error)
-	StartLayerUpload(ctx context.Context, repository string) (string, error)
-	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
-	LayerUploadStatus(ctx context.Context, repository, uploadID string) (int64, error)
-	CancelLayerUpload(ctx context.Context, repository, uploadID string) error
-	CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error)
-}
-
 // DataPlaneOption configures an ECR registry v2 DataPlane handler.
 type DataPlaneOption func(*DataPlane)
 
@@ -134,7 +110,7 @@ func WithBlobRedirect(enabled bool) DataPlaneOption {
 // DataPlane serves the ECR registry v2 (OCI distribution) API and the
 // presigned S3-style layer download URLs it redirects to.
 type DataPlane struct {
-	reg          registryBackend
+	reg          crdriver.RegistryDataPlane
 	blobRedirect bool
 }
 
@@ -142,7 +118,7 @@ type DataPlane struct {
 // does not implement the registry v2 surface (a driver other than the AWS
 // ECR provider), in which case no data plane should be registered.
 func NewDataPlane(reg crdriver.ContainerRegistry, opts ...DataPlaneOption) (*DataPlane, bool) {
-	backend, ok := reg.(registryBackend)
+	backend, ok := reg.(crdriver.RegistryDataPlane)
 	if !ok {
 		return nil, false
 	}
@@ -558,12 +534,6 @@ var operationNames = map[operationKey]string{
 	{routeReferrers, http.MethodGet}:   opBatchGetImage, // ListImageReferrers needs ecr:BatchGetImage
 }
 
-// templateRepoCreator is the provider surface that creates a repository from a
-// matching repository creation template.
-type templateRepoCreator interface {
-	CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*crdriver.Repository, error)
-}
-
 // createOnPush creates a repository that does not exist yet when a push reaches
 // it and a repository creation template with CREATE_ON_PUSH matches the name. It
 // reports false after writing the error when creation fails (for instance a
@@ -572,7 +542,7 @@ type templateRepoCreator interface {
 // applies it does nothing and the push fails with NAME_UNKNOWN, as on real ECR,
 // which does not create a repository with default settings.
 func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo string) bool {
-	creator, ok := d.reg.(templateRepoCreator)
+	creator, ok := d.reg.(crdriver.TemplateRepositoryCreator)
 	if !ok || !repoNamePattern.MatchString(repo) {
 		return true
 	}

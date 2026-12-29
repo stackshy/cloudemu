@@ -684,6 +684,19 @@ func (a *API) GetLaunchTemplate(ctx context.Context, name string) (*driver.Launc
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.GetLaunchTemplate(ctx, name) })
 }
 
+func (a *API) GetMachineTypeGCP(ctx context.Context, name string) (*driver.GCPMachineType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetMachineTypeGCP(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetMachineTypeGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.GCPMachineType, error) { return a.Mock.GetMachineTypeGCP(ctx, name) })
+}
+
 func (a *API) GetProjectSettingsGCP(ctx context.Context, project string) (*driver.GCPProjectSettings, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -697,6 +710,47 @@ func (a *API) GetProjectSettingsGCP(ctx context.Context, project string) (*drive
 		func(ctx context.Context) (*driver.GCPProjectSettings, error) {
 			return a.Mock.GetProjectSettingsGCP(ctx, project)
 		})
+}
+
+func (a *API) GetPublicImageGCP(ctx context.Context, project string, name string) (*driver.GCPPublicImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetPublicImageGCP(ctx, project, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetPublicImageGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "name": name} },
+		func(ctx context.Context) (*driver.GCPPublicImage, error) {
+			return a.Mock.GetPublicImageGCP(ctx, project, name)
+		})
+}
+
+func (a *API) GetRegionGCP(ctx context.Context, name string) (*driver.GCPRegion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRegionGCP(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetRegionGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.GCPRegion, error) { return a.Mock.GetRegionGCP(ctx, name) })
+}
+
+func (a *API) GetZoneGCP(ctx context.Context, name string) (*driver.GCPZone, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetZoneGCP(ctx, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetZoneGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) (*driver.GCPZone, error) { return a.Mock.GetZoneGCP(ctx, name) })
 }
 
 func (a *API) ImageFromFamilyGCP(ctx context.Context, family string) (*driver.ImageInfo, error) {
@@ -723,6 +777,21 @@ func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGr
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListAutoScalingGroups", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.AutoScalingGroup, error) { return a.Mock.ListAutoScalingGroups(ctx) })
+}
+
+func (a *API) ListDiskTypesGCP(ctx context.Context, scope string, location string) ([]driver.GCPDiskType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDiskTypesGCP(ctx, scope, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListDiskTypesGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "location": location} },
+		func(ctx context.Context) ([]driver.GCPDiskType, error) {
+			return a.Mock.ListDiskTypesGCP(ctx, scope, location)
+		})
 }
 
 func (a *API) ListInstanceGroupManagersGCP(ctx context.Context, project string, scope string) ([]driver.GCPInstanceGroupManager, error) {
@@ -902,6 +971,21 @@ func (a *API) NormalizeSchedulingGCP(ctx context.Context, in *driver.GCPScheduli
 		})
 }
 
+func (a *API) PublicImageFromFamilyGCP(ctx context.Context, project string, family string) (*driver.GCPPublicImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PublicImageFromFamilyGCP(ctx, project, family)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "PublicImageFromFamilyGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "family": family} },
+		func(ctx context.Context) (*driver.GCPPublicImage, error) {
+			return a.Mock.PublicImageFromFamilyGCP(ctx, project, family)
+		})
+}
+
 func (a *API) PutScalingPolicy(ctx context.Context, policy driver.ScalingPolicy) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -962,6 +1046,22 @@ func (a *API) RenameInstanceGCP(ctx context.Context, instanceID string, current 
 		func(ctx context.Context) error { return a.Mock.RenameInstanceGCP(ctx, instanceID, current, name) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.renameInstanceGCPOperation(ctx, instanceID, current, name)
+		})
+}
+
+func (a *API) ReplaceInstanceGCP(ctx context.Context, instanceID string, in *driver.GCPInstanceReplacement) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceInstanceGCP(ctx, instanceID, in)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ReplaceInstanceGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "in": in} },
+		func(ctx context.Context) error { return a.Mock.ReplaceInstanceGCP(ctx, instanceID, in) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.replaceInstanceGCPOperation(ctx, instanceID, in)
 		})
 }
 

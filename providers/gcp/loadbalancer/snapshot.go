@@ -1,9 +1,11 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -109,12 +111,28 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 }
 
 // settleRules makes every restored rule active: no call is left that would
-// finish a create or delete the snapshot caught in the middle.
+// finish a create or delete the snapshot caught in the middle. A rule and a
+// listener of an old snapshot get the defaults a new one is stored with.
 func (m *Mock) settleRules() {
 	for _, arn := range m.lbs.Keys() {
 		m.lbs.Update(arn, func(lb driver.LBInfo) driver.LBInfo {
 			lb.State = lbStateActive
+			lb.Tags = maps.Clone(lb.Tags)
+
+			if lb.Tags == nil {
+				lb.Tags = map[string]string{}
+			}
+
+			fillRuleDefaults(lb.Tags)
+
 			return lb
+		})
+	}
+
+	for _, arn := range m.listeners.Keys() {
+		m.listeners.Update(arn, func(li driver.ListenerInfo) driver.ListenerInfo {
+			li.Protocol = cmp.Or(li.Protocol, protoTCP)
+			return li
 		})
 	}
 }

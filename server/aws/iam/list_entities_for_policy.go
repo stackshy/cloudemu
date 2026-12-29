@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"sort"
@@ -11,13 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// policyEntityLister is the AWS-specific reverse-lookup surface behind
-// ListEntitiesForPolicy. It's not part of the portable IAM driver, so the
-// handler type-asserts for it.
-type policyEntityLister interface {
-	ListEntitiesForPolicy(ctx context.Context, policyARN string) (iamdriver.PolicyEntities, error)
-}
 
 type policyUserXML struct {
 	UserName string `xml:"UserName"`
@@ -70,7 +62,7 @@ type entityRow struct {
 }
 
 func (h *Handler) listEntitiesForPolicy(w http.ResponseWriter, r *http.Request) {
-	lister, ok := h.iam.(policyEntityLister)
+	lister, ok := h.iam.(iamdriver.PolicyEntityLister)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ListEntitiesForPolicy not supported"))
 		return

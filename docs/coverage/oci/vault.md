@@ -40,7 +40,7 @@ OCIKeys is an optional capability: the master encryption keys of an OCI
 - `EnableKey`
 - `GetKey`
 - `GetKeyVersion`
-- `KeyVaultID`: KeyVaultID returns the vault that holds a key. The wire layer uses it to
+- `KeyVaultID`: KeyVaultID returns the vault that holds a key.
 - `ListKeyVersions`
 - `ListKeys`
 - `ScheduleKeyDeletion`: ScheduleKeyDeletion schedules a key for deletion at the RFC 3339 time
