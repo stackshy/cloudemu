@@ -4005,6 +4005,8 @@ formatVersion: 6
 /providers/*/opensearch/state/apps object
 /providers/*/opensearch/state/domains object
 /providers/*/opensearch/state/domains/* object
+/providers/*/opensearch/state/domains/*/cluster object
+/providers/*/opensearch/state/domains/*/cluster/uuid string
 /providers/*/opensearch/state/domains/*/config object
 /providers/*/opensearch/state/domains/*/config/AccessPolicies string
 /providers/*/opensearch/state/domains/*/config/AdvancedOptions object
@@ -4038,6 +4040,7 @@ formatVersion: 6
 /providers/*/opensearch/state/domains/*/config/RawOptions/NodeToNodeEncryptionOptions object
 /providers/*/opensearch/state/domains/*/config/RawOptions/NodeToNodeEncryptionOptions/Enabled bool
 /providers/*/opensearch/state/domains/*/config/UpdatedAt string
+/providers/*/opensearch/state/domains/*/metricsSampleAt string
 /providers/*/opensearch/state/domains/*/status object
 /providers/*/opensearch/state/domains/*/status/ARN string
 /providers/*/opensearch/state/domains/*/status/AccessPolicies string

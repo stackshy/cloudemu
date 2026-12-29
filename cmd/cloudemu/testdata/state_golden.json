@@ -12732,6 +12732,10 @@
               },
               "tags": {
                 "env": "prod"
+              },
+              "metricsSampleAt": "2026-12-28T14:10:28.037081924Z",
+              "cluster": {
+                "uuid": "PoZPhGRkzf0F5icJmLsBxw"
               }
             }
           },
@@ -78590,7 +78594,7 @@
   "end": {
     "segments": 220,
     "bodies": 15,
-    "sha256": "e716447b1c7c90462ed76845ab1e631e42160b009347a07487f8a3851f5cea34"
+    "sha256": "7bf77b2b820bd27ee1393b4ef8bc164fe9998a2401dd3dd5b75e7d47630348ac"
   }
 }
 
