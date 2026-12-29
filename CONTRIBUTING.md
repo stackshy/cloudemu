@@ -4,7 +4,7 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 ## Your first pull request
 
-1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) and leave a comment, so nobody else starts on it. Each one tells you which file to change and how to see the problem.
+1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. Each one tells you which file to change and how to see the problem.
 
 2. Fork the repository, then:
 
