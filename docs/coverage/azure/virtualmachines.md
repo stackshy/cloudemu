@@ -231,7 +231,7 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 ### ImageTagUpdater
 
-ImageTagUpdater is an optional capability for replacing the tag set of an
+ImageTagUpdater is an optional capability for updating the user tags of an
 
 - `UpdateImageTags`
 
