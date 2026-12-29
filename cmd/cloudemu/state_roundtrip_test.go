@@ -80,8 +80,10 @@ func TestGuardStateRowsCoverSnapshotKeys(t *testing.T) {
 
 	keys := readLines(t, filepath.Join(root, "persist", "testdata", "snapshot_keys.golden"))
 
-	for _, leg := range servetest.Legs() {
-		t.Run(string(leg), func(t *testing.T) {
+	for _, name := range []string{"aws", "azure", "gcp", "other"} {
+		leg := keyLeg(name)
+
+		t.Run(name, func(t *testing.T) {
 			for _, p := range keysWithoutRow(keys, leg, servetest.SnapshotChanges(t, stateRows(), leg), hasRow) {
 				t.Error(p)
 			}
@@ -123,9 +125,9 @@ func TestStateRowsCoverSnapshotKeysCatches(t *testing.T) {
 		hasRow  func(string) bool
 		want    []string
 	}{
-		"all-covered":        {servetest.LegAWS, map[string]bool{"aws/kms": true, "aws@<region>/ecr": true}, none, nil},
-		"key-without-row":    {servetest.LegAWS, map[string]bool{"aws/kms": true}, none, []string{"aws@<region>/ecr"}},
-		"no-rows":            {servetest.LegAWS, nil, none, []string{"aws/kms", "aws@<region>/ecr"}},
+		"all-covered":        {servetest.LegAWSState, map[string]bool{"aws/kms": true, "aws@<region>/ecr": true}, none, nil},
+		"key-without-row":    {servetest.LegAWSState, map[string]bool{"aws/kms": true}, none, []string{"aws@<region>/ecr"}},
+		"no-rows":            {servetest.LegAWSState, nil, none, []string{"aws/kms", "aws@<region>/ecr"}},
 		"server-made-no-row": {servetest.LegOther, map[string]bool{"kubernetes/pki": true}, none, []string{"kubernetes/pki"}},
 		"server-made-row":    {servetest.LegOther, nil, func(p string) bool { return p == "k8s/cluster-ca/" }, nil},
 	} {
@@ -159,7 +161,7 @@ func hasRow(prefix string) bool {
 func keyLeg(k string) servetest.Leg {
 	switch first, _, _ := strings.Cut(k, "/"); first {
 	case "aws", "aws@<region>":
-		return servetest.LegAWS
+		return servetest.LegAWSState
 	case "azure":
 		return servetest.LegAzure
 	case "gcp":

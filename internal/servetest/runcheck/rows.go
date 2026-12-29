@@ -28,6 +28,7 @@ const (
 
 	artifactSuffix = "-json"
 	artifactNight  = "realuser-nightly-"
+	artifactImage  = "realuser-image-"
 	artifactUser   = "realuser-"
 	artifactTF     = "terraform-"
 	artifactModule = "contrib-"
@@ -221,7 +222,7 @@ func reportRows(w io.Writer, key string, missing, unlisted []string) []string {
 
 // rowsKey returns the step and leg whose output artifact/file is, as the
 // workflow names its artifacts: realuser-<leg>-json/binary.json holds
-// realuser-binary/<leg>.
+// realuser-binary/<leg>, realuser-image-<leg>-json/image.json realuser-image/<leg>.
 func rowsKey(artifact, file string) (string, error) {
 	name, ok := strings.CutSuffix(artifact, artifactSuffix)
 	step := strings.TrimSuffix(file, ".json")
@@ -232,6 +233,8 @@ func rowsKey(artifact, file string) (string, error) {
 		}
 
 		if leg, ok := strings.CutPrefix(name, artifactUser); ok {
+			leg = strings.TrimPrefix(leg, strings.TrimPrefix(artifactImage, artifactUser))
+
 			return artifactUser + step + "/" + leg, nil
 		}
 
