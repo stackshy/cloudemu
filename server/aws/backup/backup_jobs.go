@@ -2,17 +2,10 @@ package backup
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
-)
-
-// Wire values of a finished and an unfinished backup job's PercentDone, and of a
-// completed job's MessageCategory.
-const (
-	backupPercentDone = "100.0"
-	backupPercentNone = "0.0"
-	categorySuccess   = "SUCCESS"
 )
 
 // managedMarker is part of the ARN of a recovery point AWS Backup fully manages.
@@ -73,7 +66,7 @@ func backupJobBody(j *driver.BackupJob) map[string]any {
 		fieldResourceType:        j.ResourceType,
 		fieldIamRoleArn:          j.IamRoleArn,
 		fieldState:               j.State,
-		fieldPercentDone:         backupPercentNone,
+		fieldPercentDone:         strconv.FormatFloat(j.PercentDone, 'f', 1, 64),
 		fieldIsParent:            false,
 		fieldIsEncrypted:         j.IsEncrypted,
 		fieldCreationDate:        epochSeconds(j.CreationDate),
@@ -85,6 +78,7 @@ func backupJobBody(j *driver.BackupJob) map[string]any {
 	putString(body, "ResourceName", j.ResourceName)
 	putString(body, "EncryptionKeyArn", j.EncryptionKeyArn)
 	putString(body, "StatusMessage", j.StatusMessage)
+	putString(body, "MessageCategory", j.MessageCategory)
 	putTime(body, "InitiationDate", j.InitiationDate)
 	putTime(body, "CompletionDate", j.CompletionDate)
 	putLifecycle(body, "RecoveryPointLifecycle", j.Lifecycle)
@@ -95,8 +89,6 @@ func backupJobBody(j *driver.BackupJob) map[string]any {
 
 	if j.State == driver.StateCompleted {
 		body[fieldBackupSizeInBytes] = j.BackupSizeInBytes
-		body[fieldPercentDone] = backupPercentDone
-		body["MessageCategory"] = categorySuccess
 	}
 
 	return body

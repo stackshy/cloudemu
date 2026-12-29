@@ -58,6 +58,9 @@ type RestoreTestingSelection struct {
 	ValidationWindowHours int32                        `json:"validationWindowHours,omitempty"`
 	CreationTime          time.Time                    `json:"creationTime"`
 	LastUpdateTime        time.Time                    `json:"lastUpdateTime"`
+
+	// PlanArn is the ARN of the plan, filled in on every read.
+	PlanArn string `json:"-"`
 }
 
 // UpdateRestoreTestingPlanInput is the input to UpdateRestoreTestingPlan. A nil

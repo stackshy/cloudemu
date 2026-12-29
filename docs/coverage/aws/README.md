@@ -12,7 +12,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [AppRunner](./apprunner.md): 27 operations
 - [AppSync](./appsync.md): 49 operations
 - [Athena](./athena.md): 38 operations
-- [Backup](./backup.md): 77 operations
+- [Backup](./backup.md): 78 operations
 - [Batch](./batch.md): 24 operations
 - [Bedrock](./bedrock.md): 65 operations
 - [BedrockAgent](./bedrockagent.md): 32 operations

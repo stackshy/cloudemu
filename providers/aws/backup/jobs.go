@@ -154,8 +154,6 @@ func byToken[T any](jobs []T, token string, tokenOf func(*T) string) (job T, fou
 const (
 	// filterAny is the wildcard of the AccountId and MessageCategory filters.
 	filterAny = "*"
-	// categorySuccess is the message category of a completed job.
-	categorySuccess = "SUCCESS"
 	// statePartial is a valid filter, but no emulated job ends in it.
 	statePartial = "PARTIAL"
 	// jobHistory is how far back ListBackupJobs reaches.
@@ -217,10 +215,28 @@ func (m *Mock) matchJob(f *driver.JobFilter, j *jobFacts) bool {
 		matchCompletion(f, j.completed)
 }
 
-// matchCategory applies the MessageCategory filter. The emulator only knows the
-// category of a completed job.
+// matchCategory applies the MessageCategory filter.
 func matchCategory(want, state string) bool {
-	return want == "" || want == filterAny || (want == categorySuccess && state == driver.StateCompleted)
+	return want == "" || want == filterAny || want == messageCategory(state)
+}
+
+// messageCategory returns the message category of a job, or "" when there is
+// none.
+func messageCategory(state string) string {
+	if state == driver.StateCompleted {
+		return driver.MessageCategorySuccess
+	}
+
+	return ""
+}
+
+// progress returns the PercentDone of a job.
+func progress(state string) float64 {
+	if state == driver.StateCompleted {
+		return percentDone
+	}
+
+	return 0
 }
 
 func matchCompletion(f *driver.JobFilter, completed *time.Time) bool {

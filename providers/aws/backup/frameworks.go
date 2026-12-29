@@ -71,6 +71,8 @@ func copyControls(in []driver.FrameworkControl) []driver.FrameworkControl {
 
 func copyFramework(f *driver.Framework) *driver.Framework {
 	out := *f
+	out.Status = driver.FrameworkActive
+	out.DeploymentStatus = driver.DeploymentCompleted
 	out.Controls = copyControls(f.Controls)
 	out.Tags = copyTags(f.Tags)
 

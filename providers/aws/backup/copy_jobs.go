@@ -27,6 +27,7 @@ func (r *copyJobRecord) view(now time.Time) *driver.CopyJob {
 	j.State = r.Timeline.state(driver.StateCreated, now)
 	j.StatusMessage = r.Timeline.message(now)
 	j.CompletionDate = r.Timeline.completed(now)
+	j.MessageCategory = messageCategory(j.State)
 
 	if j.State != driver.StateCompleted {
 		j.DestinationRecoveryPointArn = ""

@@ -680,6 +680,7 @@ services/backup/driver.Backup.DeleteBackupVaultAccessPolicy(context.Context, str
 services/backup/driver.Backup.DeleteBackupVaultLockConfiguration(context.Context, string) error
 services/backup/driver.Backup.DeleteBackupVaultNotifications(context.Context, string) error
 services/backup/driver.Backup.DescribeBackupVault(context.Context, string) (*Vault, error)
+services/backup/driver.Backup.ExportBackupPlanTemplate(context.Context, string) (*PlanBody, error)
 services/backup/driver.Backup.GetBackupPlan(context.Context, string, string) (*Plan, PlanVersion, error)
 services/backup/driver.Backup.GetBackupPlanFromJSON(context.Context, *PlanBody) (*PlanBody, error)
 services/backup/driver.Backup.GetBackupSelection(context.Context, string, string) (*Selection, error)

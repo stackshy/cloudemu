@@ -432,6 +432,19 @@ func (a *API) DescribeRestoreJob(ctx context.Context, id string) (*driver.Restor
 		func(ctx context.Context) (*driver.RestoreJob, error) { return a.Mock.DescribeRestoreJob(ctx, id) })
 }
 
+func (a *API) ExportBackupPlanTemplate(ctx context.Context, id string) (*driver.PlanBody, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ExportBackupPlanTemplate(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "backup", Native: a.native, Operation: "ExportBackupPlanTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.PlanBody, error) { return a.Mock.ExportBackupPlanTemplate(ctx, id) })
+}
+
 func (a *API) GetBackupPlan(ctx context.Context, id string, versionID string) (*driver.Plan, driver.PlanVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

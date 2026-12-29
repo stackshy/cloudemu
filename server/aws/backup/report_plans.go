@@ -43,7 +43,7 @@ func reportPlanBody(p *driver.ReportPlan) map[string]any {
 		fieldReportPlanArn:      p.Arn,
 		"ReportSetting":         p.Setting,
 		"ReportDeliveryChannel": p.DeliveryChannel,
-		fieldDeploymentStatus:   deploymentCompleted,
+		fieldDeploymentStatus:   p.DeploymentStatus,
 		fieldCreationTime:       epochSeconds(p.CreationTime),
 	}
 	putString(body, "ReportPlanDescription", p.Description)

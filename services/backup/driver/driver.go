@@ -263,6 +263,9 @@ type Backup interface {
 
 	// GetBackupPlanFromJSON validates a plan document without storing it.
 	GetBackupPlanFromJSON(ctx context.Context, body *PlanBody) (*PlanBody, error)
+	// ExportBackupPlanTemplate returns a plan's current version as a document
+	// GetBackupPlanFromJSON accepts, which has no rule ids.
+	ExportBackupPlanTemplate(ctx context.Context, id string) (*PlanBody, error)
 
 	// Selections.
 	CreateBackupSelection(ctx context.Context, in *CreateSelectionInput) (*Selection, error)

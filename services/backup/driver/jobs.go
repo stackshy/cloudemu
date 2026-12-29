@@ -16,6 +16,10 @@ const (
 	StateFailed    = "FAILED"
 )
 
+// MessageCategorySuccess is the message category of a completed job. The
+// emulator knows no category for any other one.
+const MessageCategorySuccess = "SUCCESS"
+
 // BackupJob is one backup job as observed at read time.
 type BackupJob struct {
 	BackupJobID        string            `json:"backupJobId"`
@@ -40,6 +44,9 @@ type BackupJob struct {
 	StatusMessage  string     `json:"-"`
 	InitiationDate *time.Time `json:"-"`
 	CompletionDate *time.Time `json:"-"`
+	// PercentDone is 0 until the job has completed, and then 100.
+	PercentDone     float64 `json:"-"`
+	MessageCategory string  `json:"-"`
 }
 
 // CopyJob is one copy job as observed at read time.
@@ -57,9 +64,10 @@ type CopyJob struct {
 	BackupSizeInBytes           int64      `json:"backupSizeInBytes,omitempty"`
 	CreationDate                time.Time  `json:"creationDate"`
 
-	State          string     `json:"-"`
-	StatusMessage  string     `json:"-"`
-	CompletionDate *time.Time `json:"-"`
+	State           string     `json:"-"`
+	StatusMessage   string     `json:"-"`
+	CompletionDate  *time.Time `json:"-"`
+	MessageCategory string     `json:"-"`
 }
 
 // RestoreJob is one restore job as observed at read time. CreatedResourceArn is
@@ -81,6 +89,7 @@ type RestoreJob struct {
 	Status         string     `json:"-"`
 	StatusMessage  string     `json:"-"`
 	CompletionDate *time.Time `json:"-"`
+	PercentDone    float64    `json:"-"`
 }
 
 // StartBackupJobInput is the input to StartBackupJob.

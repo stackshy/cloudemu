@@ -8,6 +8,13 @@ import (
 // The JSON names of the nested blocks below are the AWS Backup wire names: they
 // are stored and returned verbatim.
 
+// Frameworks and report plans are deployed as soon as they are created, and AWS
+// Config recording is taken to be on for every control.
+const (
+	DeploymentCompleted = "COMPLETED"
+	FrameworkActive     = "ACTIVE"
+)
+
 // ControlInputParameter is a name/value pair of a framework control.
 type ControlInputParameter struct {
 	ParameterName  string `json:"ParameterName,omitempty"`
@@ -38,6 +45,10 @@ type Framework struct {
 	IdempotencyToken string             `json:"idempotencyToken,omitempty"`
 	CreationTime     time.Time          `json:"creationTime"`
 	Tags             map[string]string  `json:"tags,omitempty"`
+
+	// The members below are filled in on every read.
+	Status           string `json:"-"`
+	DeploymentStatus string `json:"-"`
 }
 
 // ReportDeliveryChannel says where and in which formats reports are delivered.
@@ -67,6 +78,9 @@ type ReportPlan struct {
 	IdempotencyToken string                 `json:"idempotencyToken,omitempty"`
 	CreationTime     time.Time              `json:"creationTime"`
 	Tags             map[string]string      `json:"tags,omitempty"`
+
+	// DeploymentStatus is filled in on every read.
+	DeploymentStatus string `json:"-"`
 }
 
 // UpdateFrameworkInput is the input to UpdateFramework. A nil member keeps the

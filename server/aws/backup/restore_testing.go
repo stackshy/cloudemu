@@ -150,31 +150,15 @@ func (h *Handler) createRestoreTestingSelection(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	h.writeTestSelection(w, r, http.StatusCreated, s, false)
+	writeStatus(w, http.StatusCreated, testSelectionSummary(s))
 }
 
-// writeTestSelection writes the create or update response, which also names the
-// plan's ARN.
-func (h *Handler) writeTestSelection(
-	w http.ResponseWriter, r *http.Request, status int, s *driver.RestoreTestingSelection, updated bool,
-) {
-	plan, err := h.backup.GetRestoreTestingPlan(r.Context(), s.PlanName)
-	if err != nil {
-		writeErr(w, err)
-
-		return
-	}
-
-	body := map[string]any{
-		fieldRestoreTestingPlanName: s.PlanName, fieldRestoreTestingPlanArn: plan.Arn,
+// testSelectionSummary is what create and update answer.
+func testSelectionSummary(s *driver.RestoreTestingSelection) map[string]any {
+	return map[string]any{
+		fieldRestoreTestingPlanName: s.PlanName, fieldRestoreTestingPlanArn: s.PlanArn,
 		fieldRestoreTestingSelectionName: s.Name, fieldCreationTime: epochSeconds(s.CreationTime),
 	}
-
-	if updated {
-		body["UpdateTime"] = epochSeconds(s.LastUpdateTime)
-	}
-
-	writeStatus(w, status, body)
 }
 
 // testSelectionBody is an entry of ListRestoreTestingSelections.
@@ -247,7 +231,9 @@ func (h *Handler) updateRestoreTestingSelection(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	h.writeTestSelection(w, r, http.StatusOK, s, true)
+	body := testSelectionSummary(s)
+	body["UpdateTime"] = epochSeconds(s.LastUpdateTime)
+	writeJSON(w, body)
 }
 
 func (h *Handler) deleteRestoreTestingSelection(w http.ResponseWriter, r *http.Request, p params) {

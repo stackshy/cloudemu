@@ -3347,6 +3347,10 @@
         "name": "DescribeRestoreJob"
       },
       {
+        "name": "ExportBackupPlanTemplate",
+        "doc": "ExportBackupPlanTemplate returns a plan's current version as a document"
+      },
+      {
         "name": "GetBackupPlan"
       },
       {

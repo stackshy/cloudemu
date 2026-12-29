@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Backup on AWS. In Go, it is the interface `driver.Backup` of the `backup` service. See also [all AWS services](./README.md).
 
-## Operations (77)
+## Operations (78)
 
 - `CancelLegalHold`: CancelLegalHold releases a hold.
 - `CreateBackupPlan`: Plans.
@@ -35,6 +35,7 @@ This page lists what CloudEmu can do for Backup on AWS. In Go, it is the interfa
 - `DescribeRegionSettings`
 - `DescribeReportPlan`
 - `DescribeRestoreJob`
+- `ExportBackupPlanTemplate`: ExportBackupPlanTemplate returns a plan's current version as a document
 - `GetBackupPlan`
 - `GetBackupPlanFromJSON`: GetBackupPlanFromJSON validates a plan document without storing it.
 - `GetBackupSelection`

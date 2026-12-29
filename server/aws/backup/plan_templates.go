@@ -55,19 +55,14 @@ func planTemplate(raw string) (driver.PlanBody, error) {
 // exportPlanTemplate serves ExportBackupPlanTemplate: the current version of a
 // plan as a document GetBackupPlanFromJSON accepts.
 func (h *Handler) exportPlanTemplate(w http.ResponseWriter, r *http.Request, p params) {
-	_, version, err := h.backup.GetBackupPlan(r.Context(), p[0], "")
+	body, err := h.backup.ExportBackupPlanTemplate(r.Context(), p[0])
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	doc := toPlanBody(&version.Body)
-	for i := range doc.Rules {
-		doc.Rules[i].RuleID = ""
-	}
-
-	b, err := json.Marshal(doc)
+	b, err := json.Marshal(toPlanBody(body))
 	if err != nil {
 		writeErr(w, err)
 

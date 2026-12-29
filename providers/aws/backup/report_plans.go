@@ -62,6 +62,7 @@ func copyReportSetting(in *driver.ReportSetting) *driver.ReportSetting {
 
 func copyReportPlan(p *driver.ReportPlan) *driver.ReportPlan {
 	out := *p
+	out.DeploymentStatus = driver.DeploymentCompleted
 	out.DeliveryChannel = copyChannel(p.DeliveryChannel)
 	out.Setting = copyReportSetting(p.Setting)
 	out.Tags = copyTags(p.Tags)

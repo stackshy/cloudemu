@@ -57,12 +57,9 @@ func copyJobBody(j *driver.CopyJob) map[string]any {
 	putString(body, "DestinationRecoveryPointArn", j.DestinationRecoveryPointArn)
 	putString(body, "ResourceName", j.ResourceName)
 	putString(body, "StatusMessage", j.StatusMessage)
+	putString(body, "MessageCategory", j.MessageCategory)
 	putTime(body, "CompletionDate", j.CompletionDate)
 	putLifecycle(body, "DestinationRecoveryPointLifecycle", j.DestinationLifecycle)
-
-	if j.State == driver.StateCompleted {
-		body["MessageCategory"] = categorySuccess
-	}
 
 	return body
 }

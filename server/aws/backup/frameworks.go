@@ -6,13 +6,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
-// Frameworks and report plans are deployed as soon as they are created, and
-// AWS Config recording is taken to be on for every control.
-const (
-	deploymentCompleted = "COMPLETED"
-	frameworkActive     = "ACTIVE"
-)
-
 func (h *Handler) createFramework(w http.ResponseWriter, r *http.Request, _ params) {
 	var req struct {
 		FrameworkName        string                    `json:"FrameworkName"`
@@ -50,7 +43,7 @@ func (h *Handler) describeFramework(w http.ResponseWriter, r *http.Request, p pa
 	body := frameworkBody(f)
 	delete(body, "NumberOfControls")
 	body["FrameworkControls"] = f.Controls
-	body["FrameworkStatus"] = frameworkActive
+	body["FrameworkStatus"] = f.Status
 	putString(body, "IdempotencyToken", f.IdempotencyToken)
 	writeJSON(w, body)
 }
@@ -62,7 +55,7 @@ func frameworkBody(f *driver.Framework) map[string]any {
 		fieldFrameworkArn:     f.Arn,
 		"NumberOfControls":    len(f.Controls),
 		fieldCreationTime:     epochSeconds(f.CreationTime),
-		fieldDeploymentStatus: deploymentCompleted,
+		fieldDeploymentStatus: f.DeploymentStatus,
 	}
 	putString(body, "FrameworkDescription", f.Description)
 

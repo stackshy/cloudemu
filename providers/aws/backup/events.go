@@ -199,6 +199,7 @@ const (
 	detailState        = "state"
 	detailStatus       = "status"
 	detailVaultArn     = "backupVaultArn"
+	detailPointArn     = "recoveryPointArn"
 	detailVaultName    = "backupVaultName"
 )
 
@@ -252,7 +253,7 @@ func (m *Mock) copyNotice(r *copyJobRecord, state string) notice {
 func (m *Mock) restoreNotice(r *restoreJobRecord, state string) notice {
 	j := &r.Job
 	detail := map[string]any{
-		"restoreJobId": j.RestoreJobID, detailVaultArn: j.BackupVaultArn, "recoveryPointArn": j.RecoveryPointArn,
+		"restoreJobId": j.RestoreJobID, detailVaultArn: j.BackupVaultArn, detailPointArn: j.RecoveryPointArn,
 		"sourceResourceArn": j.SourceResourceArn, detailSize: strconv.FormatInt(j.BackupSizeInBytes, 10),
 		detailCreated: eventTime(j.CreationDate), detailRole: j.IamRoleArn, detailPercent: 0,
 		detailResourceType: j.ResourceType, detailStatus: state,

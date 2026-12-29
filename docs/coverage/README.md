@@ -31,7 +31,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `azurebatch`: Azure [Batch](./azure/batch.md) (14 operations)
 - `azurefirewall`: Azure [Firewall](./azure/firewall.md) (12 operations)
 - `azuresearch`: Azure [Search](./azure/search.md) (53 operations)
-- `backup`: AWS [Backup](./aws/backup.md) (77 operations)
+- `backup`: AWS [Backup](./aws/backup.md) (78 operations)
 - `backupdr`: GCP [BackupDR](./gcp/backupdr.md) (6 operations)
 - `bastion`: Azure [Bastion](./azure/bastion.md) (4 operations)
 - `batch`: AWS [Batch](./aws/batch.md) (24 operations)

@@ -2,14 +2,9 @@ package backup
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
-)
-
-// Wire values of a finished and an unfinished restore job's PercentDone.
-const (
-	restorePercentDone = "100.00%"
-	restorePercentNone = "0.00%"
 )
 
 func (h *Handler) startRestoreJob(w http.ResponseWriter, r *http.Request, _ params) {
@@ -54,7 +49,7 @@ func restoreJobBody(j *driver.RestoreJob) map[string]any {
 		fieldResourceType:           j.ResourceType,
 		fieldBackupSizeInBytes:      j.BackupSizeInBytes,
 		fieldStatus:                 j.Status,
-		fieldPercentDone:            restorePercentNone,
+		fieldPercentDone:            strconv.FormatFloat(j.PercentDone, 'f', 2, 64) + "%",
 		fieldIsParent:               false,
 		fieldCreationDate:           epochSeconds(j.CreationDate),
 	}
@@ -63,10 +58,6 @@ func restoreJobBody(j *driver.RestoreJob) map[string]any {
 	putString(body, "CreatedResourceArn", j.CreatedResourceArn)
 	putString(body, "StatusMessage", j.StatusMessage)
 	putTime(body, "CompletionDate", j.CompletionDate)
-
-	if j.Status == driver.StateCompleted {
-		body[fieldPercentDone] = restorePercentDone
-	}
 
 	return body
 }

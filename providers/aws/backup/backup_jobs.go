@@ -25,6 +25,8 @@ func (r *backupJobRecord) view(now time.Time) *driver.BackupJob {
 	j.StatusMessage = r.Timeline.message(now)
 	j.InitiationDate = r.Timeline.initiated(now)
 	j.CompletionDate = r.Timeline.completed(now)
+	j.PercentDone = progress(j.State)
+	j.MessageCategory = messageCategory(j.State)
 
 	if j.State != driver.StateCompleted {
 		j.BackupSizeInBytes = 0

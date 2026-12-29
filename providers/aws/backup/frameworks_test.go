@@ -108,8 +108,15 @@ func TestRestoreTesting(t *testing.T) {
 	sel := &driver.RestoreTestingSelection{PlanName: "p", Name: "s", IamRoleArn: testRole, ProtectedResourceType: "EBS"}
 	_, err = m.CreateRestoreTestingSelection(ctx, &driver.RestoreTestingSelection{PlanName: "none", Name: "s", IamRoleArn: testRole, ProtectedResourceType: "EBS"})
 	requireException(t, err, driver.ExResourceNotFound)
-	_, err = m.CreateRestoreTestingSelection(ctx, sel)
+	created, err := m.CreateRestoreTestingSelection(ctx, sel)
 	requireNoError(t, err)
+	updated, err := m.UpdateRestoreTestingSelection(ctx, &driver.UpdateRestoreTestingSelectionInput{PlanName: "p", Name: "s"})
+	requireNoError(t, err)
+
+	if created.PlanArn != p.Arn || updated.PlanArn != p.Arn {
+		t.Fatalf("plan ARN of the selection = %q and %q, want %q", created.PlanArn, updated.PlanArn, p.Arn)
+	}
+
 	_, err = m.CreateRestoreTestingSelection(ctx, sel)
 	requireException(t, err, driver.ExAlreadyExists)
 
@@ -134,5 +141,52 @@ func TestGetBackupPlanFromJSON(t *testing.T) {
 
 	if stored, _, _ := m.ListBackupPlans(ctx, driver.Page{}); len(stored) != 0 {
 		t.Fatal("GetBackupPlanFromJSON stored a plan")
+	}
+}
+
+func TestExportBackupPlanTemplate(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, err := m.ExportBackupPlanTemplate(ctx, "none")
+	requireException(t, err, driver.ExResourceNotFound)
+
+	plan, err := m.CreateBackupPlan(ctx, &driver.CreatePlanInput{Body: driver.PlanBody{
+		BackupPlanName: "p", Rules: []driver.Rule{{RuleName: "r", TargetBackupVaultName: "v"}},
+	}})
+	requireNoError(t, err)
+
+	body, err := m.ExportBackupPlanTemplate(ctx, plan.BackupPlanID)
+	requireNoError(t, err)
+
+	if body.BackupPlanName != "p" || len(body.Rules) != 1 || body.Rules[0].RuleID != "" {
+		t.Fatalf("template = %+v, want the plan without rule ids", body)
+	}
+
+	stored, _, err := m.GetBackupPlan(ctx, plan.BackupPlanID, "")
+	requireNoError(t, err)
+
+	if stored.Current().Body.Rules[0].RuleID == "" {
+		t.Fatal("the export removed the rule id of the stored plan")
+	}
+}
+
+// TestDerivedStatuses checks Go callers see the statuses the API answers.
+func TestDerivedStatuses(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+
+	j := e.start(t)
+	if j.State != driver.StateCompleted || j.PercentDone != 100 || j.MessageCategory != driver.MessageCategorySuccess {
+		t.Fatalf("job = %s, %v%%, %q", j.State, j.PercentDone, j.MessageCategory)
+	}
+
+	_, err := e.CreateFramework(ctx, &driver.Framework{Name: "fw", Controls: []driver.FrameworkControl{{ControlName: "c"}}})
+	requireNoError(t, err)
+	f, err := e.DescribeFramework(ctx, "fw")
+	requireNoError(t, err)
+
+	if f.Status != driver.FrameworkActive || f.DeploymentStatus != driver.DeploymentCompleted {
+		t.Fatalf("framework = %q, %q", f.Status, f.DeploymentStatus)
 	}
 }

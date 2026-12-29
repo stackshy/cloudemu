@@ -23,6 +23,7 @@ func (r *restoreJobRecord) view(now time.Time) *driver.RestoreJob {
 	j.Status = r.Timeline.state(driver.StatePending, now)
 	j.StatusMessage = r.Timeline.message(now)
 	j.CompletionDate = r.Timeline.completed(now)
+	j.PercentDone = progress(j.Status)
 
 	if j.Status != driver.StateCompleted {
 		j.CreatedResourceArn = ""

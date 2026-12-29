@@ -58,6 +58,20 @@ func (m *Mock) GetBackupPlanFromJSON(_ context.Context, body *driver.PlanBody) (
 	return &out, nil
 }
 
+// ExportBackupPlanTemplate returns a plan's current version without rule ids.
+func (m *Mock) ExportBackupPlanTemplate(ctx context.Context, id string) (*driver.PlanBody, error) {
+	_, version, err := m.GetBackupPlan(ctx, id, "")
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range version.Body.Rules {
+		version.Body.Rules[i].RuleID = ""
+	}
+
+	return &version.Body, nil
+}
+
 // CreateBackupPlan provisions a plan with stable computed fields (id, arn,
 // versionId, per-rule ruleId, creationDate) minted once and stored.
 func (m *Mock) CreateBackupPlan(_ context.Context, in *driver.CreatePlanInput) (*driver.Plan, error) {

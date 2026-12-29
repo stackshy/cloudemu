@@ -268,6 +268,16 @@ func copyTestConditions(in *driver.ProtectedResourceConditions) *driver.Protecte
 	}
 }
 
+// viewTestSelection is a copy of a selection with its plan's ARN.
+func (m *Mock) viewTestSelection(s *driver.RestoreTestingSelection) *driver.RestoreTestingSelection {
+	out := copyTestSelection(s)
+	if p, ok := m.testPlans.Get(s.PlanName); ok {
+		out.PlanArn = p.Arn
+	}
+
+	return out
+}
+
 func validateTestSelection(s *driver.RestoreTestingSelection) error {
 	if err := requireParams("IamRoleArn", s.IamRoleArn, "ProtectedResourceType", s.ProtectedResourceType); err != nil {
 		return err
@@ -313,7 +323,7 @@ func (m *Mock) CreateRestoreTestingSelection(
 
 	if existing, ok := m.testSels.Get(key); ok {
 		if in.CreatorRequestID != "" && existing.CreatorRequestID == in.CreatorRequestID {
-			return copyTestSelection(&existing), nil
+			return m.viewTestSelection(&existing), nil
 		}
 
 		return nil, alreadyExists("Restore testing selection %s already exists", in.Name)
@@ -324,7 +334,7 @@ func (m *Mock) CreateRestoreTestingSelection(
 	s.LastUpdateTime = s.CreationTime
 	m.testSels.Set(key, *s)
 
-	return copyTestSelection(s), nil
+	return m.viewTestSelection(s), nil
 }
 
 func (m *Mock) testSelection(planName, name string) (driver.RestoreTestingSelection, error) {
@@ -343,7 +353,7 @@ func (m *Mock) GetRestoreTestingSelection(_ context.Context, planName, name stri
 		return nil, err
 	}
 
-	return copyTestSelection(&s), nil
+	return m.viewTestSelection(&s), nil
 }
 
 // UpdateRestoreTestingSelection changes the members the update sets.
@@ -387,7 +397,7 @@ func (m *Mock) UpdateRestoreTestingSelection(
 	s.LastUpdateTime = m.now()
 	m.testSels.Set(testSelectionKey(in.PlanName, in.Name), s)
 
-	return copyTestSelection(&s), nil
+	return m.viewTestSelection(&s), nil
 }
 
 // DeleteRestoreTestingSelection removes a selection from a plan.
@@ -408,5 +418,5 @@ func (m *Mock) ListRestoreTestingSelections(
 		return nil, "", notFound("Restore testing plan %s not found", planName)
 	}
 
-	return listCopies(m.testSelectionsOf(planName), copyTestSelection, page)
+	return listCopies(m.testSelectionsOf(planName), m.viewTestSelection, page)
 }
