@@ -79,7 +79,7 @@ func TestGuardChangesClassifier(t *testing.T) {
 
 // selectedMatrix is a matrix the selection may shorten: its default is the
 // whole list.
-var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|shards|terraform_legs) \|\| '(\[[^']*\])'\) \}\}$`)
+var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|image_legs|shards|terraform_legs) \|\| '(\[[^']*\])'\) \}\}$`)
 
 const (
 	selectRun = `go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"`
@@ -107,10 +107,14 @@ func checkSelection(wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
 	}
 
-	want := map[string]string{"root": "${{ steps.classify.outputs.root }}", "realuser": "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}",
-		"program": "${{ steps.select.outputs.program || steps.classify.outputs.root }}", "binary": "${{ steps.select.outputs.binary || steps.classify.outputs.root }}"}
+	want := map[string]string{"root": "${{ steps.classify.outputs.root }}",
+		"race_shards": "${{ steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}
 
-	for _, name := range []string{"tests", "clouds", "shards", "legs", "terraform_legs"} {
+	for _, name := range []string{"realuser", "program", "binary", "release", "compat", "image"} {
+		want[name] = "${{ steps.select.outputs." + name + " || steps.classify.outputs.root }}"
+	}
+
+	for _, name := range []string{"tests", "clouds", "shards", "legs", "image_legs", "terraform_legs", "race_subset", "skip_tests", "skip_rows", "skip_fixtures"} {
 		want[name] = "${{ steps.select.outputs." + name + " }}"
 	}
 
@@ -210,7 +214,10 @@ func TestSelectionCatches(t *testing.T) {
 		"failure-ignored": {func(j *ciJob) {
 			editRunSteps(j, "ciselect", func(st *ciStep) { st.Run += " || true" })
 		}, "the selection must run"},
-		"legs-fixed":      {func(j *ciJob) { j.Outputs["legs"] = `["aws"]` }, "the output legs"},
+		"legs-fixed": {func(j *ciJob) { j.Outputs["legs"] = `["aws"]` }, "the output legs"},
+		"rows-left-out-by-default": {func(j *ciJob) {
+			j.Outputs["skip_rows"] = "${{ steps.select.outputs.skip_rows || '^TestServeStateRoundTrip$' }}"
+		}, "the output skip_rows"},
 		"skip-by-default": {func(j *ciJob) { j.Outputs["realuser"] = "${{ steps.select.outputs.realuser || 'false' }}" }, "the output realuser"},
 	} {
 		t.Run(name, func(t *testing.T) {

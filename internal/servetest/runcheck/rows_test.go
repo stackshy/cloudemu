@@ -156,7 +156,7 @@ func TestHalvesHoldEveryRow(t *testing.T) {
 	}
 
 	for _, key := range []string{"terraform/aws-serve", "terraform/aws-inprocess", "terraform/azure"} {
-		whole, err := wantedRows(rowLists, floors, key)
+		whole, err := wantedRows(rowLists, floors, key, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestHalvesHoldEveryRow(t *testing.T) {
 		var rows []string
 
 		for _, h := range rowset.Halves() {
-			half, err := wantedRows(rowLists, floors, fmt.Sprintf("%s-%d", key, h))
+			half, err := wantedRows(rowLists, floors, fmt.Sprintf("%s-%d", key, h), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,8 +182,54 @@ func TestHalvesHoldEveryRow(t *testing.T) {
 	}
 
 	for _, key := range []string{"terraform/oci-1", "terraform/mars-1", "terraform/aws-serve-3"} {
-		if got, err := wantedRows(rowLists, floors, key); err == nil {
+		if got, err := wantedRows(rowLists, floors, key, nil); err == nil {
 			t.Errorf("%s asks for %d rows, want an error", key, len(got.rows))
+		}
+	}
+}
+
+// TestSkippedRowsAreNotAsked wants a run with -skip to need each row the
+// pattern leaves in, and a pattern that leaves none to be an error.
+func TestSkippedRowsAreNotAsked(t *testing.T) {
+	floors, err := parseRows(rowsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		skip string
+		kept func(row string) bool // nil: an error
+	}{
+		"terraform/aws-serve": {"^TestTerraformLifecycle$/^(core-services|networking)$", func(row string) bool {
+			return !strings.Contains(row, "/core-services/") && !strings.Contains(row, "/networking/")
+		}},
+		"realuser-binary/aws-state": {"^TestServeStateRoundTrip$/.*/^aws$/^(s3)$", func(row string) bool {
+			return !strings.Contains(row, "TestServeStateRoundTrip/") || !strings.Contains(row, "/aws/s3/")
+		}},
+		"terraform/oci": {"^TestTerraformLifecycle$", nil},
+	} {
+		left, err := rowset.Compile(tc.skip)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		whole, err := listedRows(rowLists, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := wantedRows(rowLists, floors, name, left)
+		if tc.kept == nil {
+			if err == nil {
+				t.Errorf("%s with every row left out asks for %d rows, want an error", name, len(got.rows))
+			}
+
+			continue
+		}
+
+		want := slices.DeleteFunc(slices.Clone(whole), func(r string) bool { return !tc.kept(r) })
+		if err != nil || !slices.Equal(got.rows, want) || got.minimum != len(want) || len(want) == len(whole) {
+			t.Errorf("%s asks for %d rows and at least %d, want %d of %d (%v)", name, len(got.rows), got.minimum, len(want), len(whole), err)
 		}
 	}
 }

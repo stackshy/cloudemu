@@ -47,6 +47,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 //go:embed rows.txt
@@ -136,6 +138,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	key := fs.String("rows", "", "the step and leg whose minimum applies, as in rows.txt (for example realuser-binary/aws)")
 
+	skip := fs.String("skip", "", "the -skip pattern go test ran with: the rows it leaves out are not asked for")
+
 	update := fs.String("update", "", "add the rows that passed in the CI artifacts under this directory to the row lists")
 
 	if err := fs.Parse(args); err != nil || (*key == "") == (*update == "") || (*update == "" && fs.NArg() != 1) {
@@ -161,7 +165,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 
-	want, err := wantedRows(rowLists, floors, *key)
+	left, err := rowset.Compile(*skip)
+	if err != nil {
+		fmt.Fprintf(stderr, "runcheck: -skip: %v\n", err)
+
+		return exitUsage
+	}
+
+	want, err := wantedRows(rowLists, floors, *key, left)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %v\n", err)
 

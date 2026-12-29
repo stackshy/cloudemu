@@ -125,7 +125,38 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 		return all(err.Error()), 0, nil //nolint:nilerr // code that does not list runs everything, and Build shows why
 	}
 
-	return choose(changes, graphs, contrib), len(graphs[1].tests), nil
+	p := choose(changes, graphs, contrib)
+	p.SkipTests = skipMutations(changes)
+
+	s, err := readServices(root, graphs[1])
+	if err != nil {
+		// Without them the plan is that of a shared change, which is more.
+		fmt.Fprintln(os.Stderr, "ciselect:", err)
+
+		return p, len(graphs[1].tests), nil
+	}
+
+	p.narrow(changes, graphs, s)
+
+	return p, len(graphs[1].tests), nil
+}
+
+// mutationTests are the packages of the root module with tests that prove a
+// guard on broken copies of what it guards.
+func mutationTests() []string { return []string{serveDir, guards} }
+
+// skipMutations is the -skip pattern of those tests, for a change of neither
+// the guards nor the CI: they take longer than the guards, and only such a
+// change can break them.
+func skipMutations(changes []change) string {
+	if slices.ContainsFunc(changes, func(c change) bool {
+		return everything(c.file) || under(c.file, ".github") ||
+			slices.ContainsFunc(append(mutationTests(), harness), func(dir string) bool { return under(c.file, dir) })
+	}) {
+		return ""
+	}
+
+	return "Catches$"
 }
 
 // checkout puts a commit into a directory of its own.
@@ -300,9 +331,19 @@ func (p *plan) outputs() string {
 	}
 
 	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers))
+
+	small := len(p.Small) > 0
+	if small {
+		fmt.Fprint(&b, "race_shards=[1]\n")
+	}
+
+	fmt.Fprintf(&b, "race_subset=%t\n", !small)
 	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", !p.Text, p.binary())
+	fmt.Fprintf(&b, "release=%t\ncompat=%t\n", !p.Text && !small, !p.Text && p.Compat)
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
+	fmt.Fprintf(&b, "image=%t\nimage_legs=%s\n", len(p.ImageLegs) > 0, asJSON(orEmpty(p.ImageLegs)))
 	fmt.Fprintf(&b, "terraform_legs=%s\n", asJSON(orEmpty(p.Terraform)))
+	fmt.Fprintf(&b, "skip_tests=%s\nskip_rows=%s\nskip_fixtures=%s\n", p.SkipTests, p.SkipRows, p.SkipFixtures)
 
 	for _, m := range contribModules() {
 		fmt.Fprintf(&b, "contrib_%s=%t\n", m, slices.Contains(p.Contrib, m))

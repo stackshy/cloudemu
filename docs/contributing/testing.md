@@ -92,6 +92,16 @@ A Kusto cluster and its database must exist before you query them. A client that
 
 A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terraform), Lint and Format. The branch rules on GitHub know them by name, so don't rename them. The Test check also waits for the other jobs, such as Build, Race, Checks and the contrib modules.
 
+A pull request runs what its change is likely to break, so you get an answer fast:
+
+- One to three services changed: their tests, the packages that import them, their rows on the binary, their Terraform fixtures, the race detector on the changed packages, and every guard.
+- Something shared changed, such as `internal/memstore`, a provider factory, the driver interface of many services or CI: every test built from it, every row on the binary for the clouds it reaches, one Terraform leg and one leg on the image.
+- Only text changed: the tests that read it.
+
+The summary of the Detect changes job says which of the three it is and what was left out. When CI cannot tell, it treats the change as shared.
+
+The merge queue runs everything, on the commit that will land. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again. A push that did not come through the queue runs everything on `development` itself.
+
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 
 CI also knows which rows have to run. The lists are in `internal/servetest/runcheck/rows`, one per job and leg. A row that is missing, skipped or not on the list fails the job. When you add a row, the job prints the lines to add. For a lot of rows, download the results of the run and let the tool write them:
@@ -103,7 +113,7 @@ go run ./internal/servetest/runcheck -update results
 
 A row cannot be dropped from a list to get green. See [test removals](../../internal/archguard/RULES.md#owner-approved-test-removals).
 
-Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed and a small fixed set.
+Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed, and on a small fixed set when the change is shared.
 
 ## Settings
 

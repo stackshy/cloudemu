@@ -21,7 +21,7 @@ var (
 	// runcheckLine is how a go test -json step checks its output: a plain
 	// command line, so bash -e fails the step on it wherever it sits.
 	runcheckLine = regexp.MustCompile(`^go -C "\$GITHUB_WORKSPACE" run \./internal/servetest/runcheck ` +
-		`-rows "([a-z-]+)/(\$CLOUDEMU_LEG|\$CLOUDEMU_TF_LEG|all)" "\$RUNNER_TEMP/([a-z-]+\.json)"$`)
+		`(?:-skip "\$SKIP" )?-rows "([a-z-]+)/(\$CLOUDEMU_LEG|\$CLOUDEMU_TF_LEG|all)" "\$RUNNER_TEMP/([a-z-]+\.json)"$`)
 	// teeLine runs go test -json into a file under $RUNNER_TEMP.
 	teeLine  = regexp.MustCompile(`^go test (.* )?-json .*\| tee "\$RUNNER_TEMP/([a-z-]+\.json)" > /dev/null$`)
 	stepLegs = regexp.MustCompile(`matrix\.leg == '([a-z0-9-]+)'`)
@@ -37,16 +37,42 @@ type jsonStep struct {
 	goTest string // the go test line
 }
 
+// selectedSkip is how a job leaves out what a pull request of single services
+// does not touch. SKIP is empty in every other run, and an empty pattern skips
+// nothing.
+const selectedSkip = ` -skip "$SKIP"`
+
+// selectedSkips are the jobs that may use it, each with the output of the
+// selection SKIP has to be.
+func selectedSkips() map[string]string {
+	return map[string]string{testLegName: "skip_tests", realUserLegName: "skip_rows", terraformLegName: "skip_fixtures"}
+}
+
+// checkSkip wants a step with selectedSkip to be in a job of selectedSkips and
+// to take the pattern from the selection.
+func checkSkip(job string, st ciStep) []string {
+	want := "${{ needs.changes.outputs." + selectedSkips()[job] + " }}"
+
+	if !strings.Contains(st.Run, "$SKIP") || selectedSkips()[job] != "" && st.Env["SKIP"] == want && !strings.Contains(st.Run, "SKIP=") {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%q step %q may leave tests out only with SKIP from the selection of one of the jobs %v, got SKIP=%s",
+		job, st.Name, selectedSkips(), st.Env["SKIP"])}
+}
+
 // parseJSONStep wants the step to run, under the default shell (bash -e)
 // and set -o pipefail, one go test -json line into $RUNNER_TEMP/<file> and
 // then the runcheck line on that file, both top-level commands, with
-// nothing that lets a failing line pass.
+// nothing that lets a failing line pass. With selectedSkip on the go test line,
+// runcheck gets the same pattern: it asks for every row the pattern leaves in.
 func parseJSONStep(job string, st ciStep) (jsonStep, []string) {
 	var (
 		js       jsonStep
 		out      []string
 		teeFile  string
 		checkRun bool
+		skips    int // the go test and runcheck lines with selectedSkip
 	)
 
 	lines := strings.Split(strings.TrimSpace(st.Run), "\n")
@@ -69,7 +95,11 @@ func parseJSONStep(job string, st ciStep) (jsonStep, []string) {
 				out = append(out, fmt.Sprintf("%q step %q runs go test -json twice", job, st.Name))
 			}
 
-			teeFile, js.goTest = m[2], line
+			teeFile, js.goTest = m[2], strings.Replace(line, selectedSkip, "", 1)
+
+			if js.goTest != line {
+				skips++
+			}
 
 			continue
 		}
@@ -87,7 +117,17 @@ func parseJSONStep(job string, st ciStep) (jsonStep, []string) {
 		}
 
 		checkRun, js.kind, js.leg = true, m[1], m[2]
+
+		if strings.Contains(line, selectedSkip) {
+			skips++
+		}
 	}
+
+	if skips == 1 {
+		out = append(out, fmt.Sprintf("%q step %q must give go test and runcheck the same%s", job, st.Name, selectedSkip))
+	}
+
+	out = append(out, checkSkip(job, st)...)
 
 	if teeFile == "" || !checkRun {
 		out = append(out, fmt.Sprintf("%q step %q must run go test -json ... | tee \"$RUNNER_TEMP/<file>.json\" > /dev/null and then, "+

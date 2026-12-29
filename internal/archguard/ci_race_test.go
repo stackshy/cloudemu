@@ -88,6 +88,19 @@ func checkRace(t *testing.T, wf ciWorkflow) []string {
 		out = append(out, checkPullRequestRace(r)...)
 	}
 
+	// A change of single services: its changed packages, all of them in the one
+	// shard it gets, and the fixed subset only in the merge queue.
+	r := runRaceShards(t, []string{"1"}, stepRun{script: st.Run, exprs: map[string]string{"github.event_name": "pull_request"}, dir: dir,
+		env: map[string]string{"BASE_SHA": ids[0], "CLOUDEMU_SERVE": "guards", "SUBSET": "false"}, tools: map[string]string{"go": fakeGoList}})
+	if raced := racedPackages(r.calls); r.code != 0 || !slices.Contains(raced, "example.com/m/b") || !slices.Contains(raced, "example.com/m/.") ||
+		slices.ContainsFunc(r.calls, func(c string) bool { return strings.Contains(c, "TestServeLoad") }) {
+		out = append(out, fmt.Sprintf("without the fixed subset the Race step must race-test exactly the changed packages, ran %v", r.calls))
+	}
+
+	if want := "${{ needs.changes.outputs.race_subset }}"; st.Env["SUBSET"] != want {
+		out = append(out, fmt.Sprintf("the Race step may leave its fixed subset out only when the selection says so: SUBSET must be %s, got %q", want, st.Env["SUBSET"]))
+	}
+
 	if st.Env["BASE_REF"] != "${{ github.base_ref }}" {
 		out = append(out, fmt.Sprintf("the Race step must know the branch it merges into, got BASE_REF=%q", st.Env["BASE_REF"]))
 	}
@@ -377,6 +390,8 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"every-shard-all-packages": {"print $1 }' | mine)", "print $1 }')", "in more than one shard"},
 		"every-shard-whole-tree":   {"go list ./... | mine", "go list ./...", "every package in exactly one shard"},
 		"a-shard-left-out":         {"% total + 1)) = ", "% total + 2)) = ", "race-built serve"},
+		"subset-left-out":          {`[ "${SUBSET:-}" = false ]`, "true", "race-built serve"},
+		"changed-left-out":         {`if [ -n "$pkgs" ]; then`, `if [ -n "$pkgs" ] && [ -z "${SUBSET:-}" ]; then`, "exactly the changed packages"},
 		"load-rows-no-race":        {"CLOUDEMU_SERVE_RACE=1 ", "", "race-built serve"},
 	} {
 		t.Run(name, func(t *testing.T) {

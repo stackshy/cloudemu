@@ -98,9 +98,10 @@ type wanted struct {
 }
 
 // wantedRows returns the rows and the minimum of name, a key of rows.txt or a
-// half of one. The minimum counts the whole key, so half of it has to pass
-// every row listed for the half.
-func wantedRows(lists fs.FS, floors map[string]int, name string) (wanted, error) {
+// half of one, without the rows the -skip pattern left leaves out. The minimum
+// counts the whole key, so a part of it has to pass every row listed for the
+// part.
+func wantedRows(lists fs.FS, floors map[string]int, name string, left rowset.Pattern) (wanted, error) {
 	key, half := rowset.CutHalf(name)
 
 	minimum, ok := floors[key]
@@ -109,22 +110,28 @@ func wantedRows(lists fs.FS, floors map[string]int, name string) (wanted, error)
 	}
 
 	rows, err := listedRows(lists, key)
-	if err != nil || half == 0 {
+	if err != nil || half == 0 && len(left) == 0 {
 		return wanted{name: name, key: key, minimum: minimum, rows: rows}, err
 	}
 
 	rows = slices.DeleteFunc(rows, func(r string) bool {
 		_, test, _ := strings.Cut(r, ":")
-		fixture, isRow := strings.CutPrefix(test, lifecycleTest+"/")
-		fixture, _, _ = strings.Cut(fixture, "/")
 
-		return !isRow || !rowset.InHalf(half, fixture)
+		return half != 0 && !halfHolds(half, test) || left.LeavesOut(strings.Split(test, "/"))
 	})
 	if len(rows) == 0 {
-		return wanted{}, fmt.Errorf("%w for %s", errNoRows, name)
+		return wanted{}, fmt.Errorf("%w for %s with that -skip", errNoRows, name)
 	}
 
 	return wanted{name: name, key: key, minimum: len(rows), rows: rows}, nil
+}
+
+// halfHolds reports whether the half of a Terraform leg runs a row.
+func halfHolds(half int, test string) bool {
+	fixture, isRow := strings.CutPrefix(test, lifecycleTest+"/")
+	fixture, _, _ = strings.Cut(fixture, "/")
+
+	return isRow && rowset.InHalf(half, fixture)
 }
 
 // ownRows reads the list of key; a key without one has no rows of its own.

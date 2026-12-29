@@ -34,11 +34,12 @@ func contribGateJobs() map[string]string {
 	}
 }
 
-// codeGateJobs are the jobs of the "Test" gate that a change of only text skips,
-// each with the classifier output it skips on.
+// codeGateJobs are the jobs of a gate that a change of only text or of single
+// services skips, each with the classifier output it skips on.
 func codeGateJobs() map[string]string {
 	return map[string]string{
-		buildJobName: "binary", releaseJobName: "program", raceJobName: "program", compatJobName: "program",
+		buildJobName: "binary", releaseJobName: "release", raceJobName: "program", compatJobName: "compat",
+		realUserImageName: "image",
 	}
 }
 
@@ -292,10 +293,25 @@ func TestGatesFailClosedCatches(t *testing.T) {
 		"realuser-ignores-image": {realUserGateName, func(wf *ciWorkflow) {
 			editJob(wf, realUserGateName, func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, ` "image ${{ needs.realuser-image.result }}"`, "", 1)
+					st.Run = dropLines(st.Run, "passed image")
 				})
 			})
 		}, "with realuser-image failure"},
+		"image-skip-read-from-the-binary-legs": {realUserGateName, func(wf *ciWorkflow) {
+			editJob(wf, realUserGateName, func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.image }}"`,
+						`"${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.realuser }}"`, 1)
+				})
+			})
+		}, "with realuser-image skipped"},
+		"compat-skip-read-from-program": {"Test", func(wf *ciWorkflow) {
+			editJob(wf, "Test", func(j *ciJob) {
+				editRunSteps(j, "exit 1", func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${{ needs.changes.outputs.compat }}"`, `"$changes_program"`, 1)
+				})
+			})
+		}, "with compat skipped"},
 		"test-ends-true": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) { st.Run = strings.Replace(st.Run, "exit 1", "true", 1) })

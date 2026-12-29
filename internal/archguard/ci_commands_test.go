@@ -43,8 +43,10 @@ func testFilters() map[string][]string {
 			"TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|" +
 				"TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse",
 		},
+		testLegName:      {"$SKIP"}, // checkSkip and the shard guard say what SKIP is
+		terraformLegName: {"$SKIP"},
 		realUserLegName: {
-			"TestRDSEmbeddedPostgresRoundTrip", "^(TestKubectl.*|TestOpenShift_OcLoginE2E)$",
+			"$SKIP", "TestRDSEmbeddedPostgresRoundTrip", "^(TestKubectl.*|TestOpenShift_OcLoginE2E)$",
 		},
 		realUserImageName:                       {`TestTerraformLifecycle/^(${fixture})\$/serve/`},
 		"Real-user nightly (${{ matrix.leg }})": {"^TestServeLoad$"},
@@ -239,7 +241,7 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 		"compat-tracked": {replace(compatJobName, "git status --porcelain -- docs/compat/", "git diff --name-only docs/compat/"),
 			`with "add" it failed: false`},
 		"test-short":        {replace(testLegName, "go test -count=1", "go test -count=1 -short"), "go test -short"},
-		"test-skip":         {replace(testLegName, "go test -count=1", "go test -count=1 -skip 'TestFlaky|TestSlow'"), "filters its tests with"},
+		"test-skip":         {replace(testLegName, `-skip "$SKIP"`, "-skip 'TestFlaky|TestSlow'"), "filters its tests with"},
 		"structure-filter":  {replace(checksJobName, "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
 		"base-change-unrun": {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list edited"},
 		"engines-off": {func(wf *ciWorkflow) {

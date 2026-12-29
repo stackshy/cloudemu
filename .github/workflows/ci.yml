@@ -8,14 +8,19 @@ name: CI
 # Pipeline-time controls (see #837):
 #   * Test is split into a package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
-#   * Race runs a fast subset and the load rows on a race-built serve on PRs,
-#     and the full `-race ./...` tree nightly and on manual dispatch.
+#   * Race runs a fast subset and the load rows on a race-built serve in the
+#     merge queue and on a shared PR, and the full `-race ./...` tree nightly and on manual dispatch.
 #   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
 #     sizes, every round-trip mode on the image and the load rows on a
 #     race-built serve. The owner dispatches it on a branch head before merge.
 #   * The merge queue (merge_group) runs everything on the commit that will land:
 #     there is no selection. What it compares with is the commit it merges onto,
 #     github.event.merge_group.base_sha; github.base_ref is empty there.
+#   * A PR of one to three services runs a fast set: their tests, their rows on
+#     the binary, their Terraform fixtures, -race on the changed packages, and
+#     every guard. A PR of something shared also runs every test built from it,
+#     one Terraform leg and one leg on the image. The merge queue runs the rest
+#     before the change lands (internal/ciselect/small.go).
 #   * A PR runs only the jobs its change can break: Detect changes decides, and
 #     the others skip at the JOB level via `if:`, which GitHub reports as a
 #     successful check, so required checks are not left pending. The skip is
@@ -83,18 +88,28 @@ jobs:
       contrib_dockerengine: ${{ steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
       contrib_server: ${{ steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
       contrib_terraform: ${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
-      race_shards: ${{ steps.classify.outputs.race_shards }}
+      race_shards: ${{ steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}
       realuser: ${{ steps.select.outputs.realuser || steps.classify.outputs.root }}
       # program is false when only text changed that no program is built from,
       # binary when no job needs the result of Build either.
       program: ${{ steps.select.outputs.program || steps.classify.outputs.root }}
       binary: ${{ steps.select.outputs.binary || steps.classify.outputs.root }}
+      # release, compat and image are false when a pull request leaves the
+      # Release builds, the Compat matrix or the image legs to the merge queue.
+      release: ${{ steps.select.outputs.release || steps.classify.outputs.root }}
+      compat: ${{ steps.select.outputs.compat || steps.classify.outputs.root }}
+      image: ${{ steps.select.outputs.image || steps.classify.outputs.root }}
       # Empty when everything runs.
       tests: ${{ steps.select.outputs.tests }}
       clouds: ${{ steps.select.outputs.clouds }}
       shards: ${{ steps.select.outputs.shards }}
       legs: ${{ steps.select.outputs.legs }}
+      image_legs: ${{ steps.select.outputs.image_legs }}
       terraform_legs: ${{ steps.select.outputs.terraform_legs }}
+      race_subset: ${{ steps.select.outputs.race_subset }}
+      skip_tests: ${{ steps.select.outputs.skip_tests }}
+      skip_rows: ${{ steps.select.outputs.skip_rows }}
+      skip_fixtures: ${{ steps.select.outputs.skip_fixtures }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -327,7 +342,7 @@ jobs:
     name: Release builds (${{ matrix.target }})
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.release != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -361,7 +376,7 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.realuser != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.image != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -414,7 +429,7 @@ jobs:
     name: Engines image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.realuser != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -913,11 +928,15 @@ jobs:
           go vet ./...
       - name: terraform lifecycle
         working-directory: contrib/terraform
+        env:
+          # The fixtures that use no service a small pull request touches. Empty
+          # in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_fixtures }}
         run: |
           set -o pipefail
           # Rows run 4 at a time; each has its own server and work directory.
-          go test -count=1 -json -parallel 4 -timeout 40m ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
-          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "terraform/$CLOUDEMU_TF_LEG" "$RUNNER_TEMP/terraform.json"
+          go test -count=1 -json -parallel 4 -timeout 40m -skip "$SKIP" ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -skip "$SKIP" -rows "terraform/$CLOUDEMU_TF_LEG" "$RUNNER_TEMP/terraform.json"
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
       - name: show the failed tests
@@ -1036,6 +1055,9 @@ jobs:
         env:
           CLOUDEMU_SERVE: guards
           TESTS: ${{ needs.changes.outputs.tests || './...' }}
+          # The tests that prove the guards on broken copies, when a pull request
+          # changes neither the guards nor the CI. Empty in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_tests }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -1060,7 +1082,7 @@ jobs:
           # -vet=all runs every check of go vet on what the test build compiles. A
           # go vet of its own compiled most of it a second time, without coverage.
           # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
-          go test -count=1 -vet=all -ldflags=-w -coverprofile=coverage.out $pkgs
+          go test -count=1 -vet=all -ldflags=-w -coverprofile=coverage.out -skip "$SKIP" $pkgs
       - name: upload coverage (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         uses: codecov/codecov-action@v5
@@ -1114,10 +1136,10 @@ jobs:
           }
           passed test "${{ needs.test.result }}" "$changes_root"
           passed build-vet "${{ needs.build-vet.result }}" "${{ needs.changes.outputs.binary }}"
-          passed release-builds "${{ needs.release-builds.result }}" "$changes_program"
+          passed release-builds "${{ needs.release-builds.result }}" "${{ needs.changes.outputs.release }}"
           passed race "${{ needs.race.result }}" "$changes_program"
           passed checks "${{ needs.checks.result }}" "$changes_root"
-          passed compat "${{ needs.compat.result }}" "$changes_program"
+          passed compat "${{ needs.compat.result }}" "${{ needs.changes.outputs.compat }}"
           passed contrib-server "${{ needs.contrib-server.result }}" "${{ needs.changes.outputs.contrib_server }}"
           passed contrib-realengine "${{ needs.contrib-realengine.result }}" "${{ needs.changes.outputs.contrib_realengine }}"
           passed contrib-dockerengine "${{ needs.contrib-dockerengine.result }}" "${{ needs.changes.outputs.contrib_dockerengine }}"
@@ -1181,10 +1203,13 @@ jobs:
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
+          # The state rows of the services a small pull request does not touch.
+          # Empty in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_rows }}
         run: |
           set -o pipefail
-          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
-          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
+          go test -count=1 -json -timeout 20m -skip "$SKIP" ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -skip "$SKIP" -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
       # The engine rows of contrib/server (RDS on embedded Postgres through
       # the real AWS SDK), in the other leg only. They start the contrib/server
       # app in process, not this leg's binary or image; docs/contributing/testing.md
@@ -1250,12 +1275,12 @@ jobs:
     name: Real-user image (${{ matrix.leg }})
     runs-on: ubuntu-latest
     needs: [changes, build-vet, image, engines-image]
-    if: ${{ !cancelled() && needs.changes.outputs.realuser != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(needs.changes.outputs.legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
+        leg: ${{ fromJSON(needs.changes.outputs.image_legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1376,18 +1401,21 @@ jobs:
       - name: legs result
         env:
           LEGS: ${{ needs.changes.outputs.legs }}
+          IMAGE_LEGS: ${{ needs.changes.outputs.image_legs }}
         run: |
-          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
-          echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }}"
+          echo "legs the change can break: ${LEGS:-all}, on the image ${IMAGE_LEGS:-all}. The summary of Detect changes says what was left out and why."
+          echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }} changes.image=${{ needs.changes.outputs.image }}"
           failed=""
-          for legs in "binary ${{ needs.realuser.result }}" "image ${{ needs.realuser-image.result }}"; do
-            echo "$legs"
-            case "$legs" in
-              *" success") ;;
-              *" skipped") [ "${{ needs.changes.result }} ${{ needs.changes.outputs.realuser }}" = "success false" ] || failed="$failed ${legs% *}" ;;
-              *) failed="$failed ${legs% *}" ;;
-            esac
-          done
+          # passed <legs> <result> <output>: success, or skipped when the
+          # classifier succeeded and the output the legs skip on is 'false'.
+          passed() {
+            echo "$1.result=$2 output=$3"
+            [ "$2" = success ] && return 0
+            [ "$2" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "$3" = false ] && return 0
+            failed="$failed $1"
+          }
+          passed binary "${{ needs.realuser.result }}" "${{ needs.changes.outputs.realuser }}"
+          passed image "${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.image }}"
           if [ -n "$failed" ]; then
             echo "Real-user gate FAILED:$failed legs: one failed, the classifier failed, or they were skipped unexpectedly"
             exit 1
@@ -1575,6 +1603,7 @@ jobs:
           CLOUDEMU_SERVE: guards
           BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
           CLOUDS: ${{ needs.changes.outputs.clouds }}
+          SUBSET: ${{ needs.changes.outputs.race_subset }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -1639,6 +1668,10 @@ jobs:
               # shellcheck disable=SC2086 # word-splitting the package list is intended
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
+          fi
+          if [ "${SUBSET:-}" = false ]; then
+            echo "a change of single services: the fixed subset runs in the merge queue"
+            exit 0
           fi
           if turn; then
             echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store, CloudWatch, Azure Monitor and Cloud Monitoring, Azure VMs, GCP compute, background workers, interceptor chain and chaos)"
@@ -1773,7 +1806,7 @@ jobs:
     needs: changes
     # Fail-safe: run unless the classifier said 'false' for the output below. If
     # it failed, the output is empty and the job RUNS.
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.compat != 'false' }}
     # Runs the in-process SDK-compat suite and regenerates docs/compat/ from the
     # results + docs/coverage/coverage.json, then drift-checks it (same pattern
     # as go mod tidy in Checks). A red cell fails the suite; a stale matrix fails the diff.
