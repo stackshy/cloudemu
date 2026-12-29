@@ -1,7 +1,6 @@
 package route53
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 
@@ -14,20 +13,12 @@ import (
 // hosted zone in ListHostedZonesByVPC: cloudemu's single default account.
 const defaultOwningAccount = "123456789012"
 
-// vpcAssociator is the AWS-only extension a Route 53 backend implements to
-// associate and disassociate Amazon VPCs with a private hosted zone. Backends without it (Azure/GCP
-// DNS) don't support the private-hosted-zone VPC association API.
-type vpcAssociator interface {
-	AssociateVPC(ctx context.Context, zoneID string, vpc dnsdriver.VPCAssociation) error
-	DisassociateVPC(ctx context.Context, zoneID string, vpc dnsdriver.VPCAssociation) error
-}
-
 // associateVPCWithHostedZone answers AssociateVPCWithHostedZone: it adds a VPC
 // to a private hosted zone's association list. Real Route 53 rejects a public
 // zone (PublicZoneVPCAssociation) and a missing zone (NoSuchHostedZone), and is
 // idempotent for an already-associated VPC.
 func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Request, id string) {
-	assoc, ok := h.dns.(vpcAssociator)
+	assoc, ok := h.dns.(dnsdriver.VPCAssociator)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "VPC association is not supported"))
 		return
@@ -58,7 +49,7 @@ func (h *Handler) associateVPCWithHostedZone(w http.ResponseWriter, r *http.Requ
 // isn't associated (VPCAssociationNotFound) and removing the last VPC of a zone
 // (LastVPCAssociation).
 func (h *Handler) disassociateVPCFromHostedZone(w http.ResponseWriter, r *http.Request, id string) {
-	assoc, ok := h.dns.(vpcAssociator)
+	assoc, ok := h.dns.(dnsdriver.VPCAssociator)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "VPC association is not supported"))
 		return

@@ -1,20 +1,13 @@
 package route53
 
 import (
-	"context"
 	"encoding/xml"
+	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
-
-// resourceTagger is the AWS-specific Route 53 tagging surface, asserted against
-// the provider (not part of the portable DNS driver).
-type resourceTagger interface {
-	ChangeResourceTags(ctx context.Context, resourceID string, add map[string]string, remove []string) error
-	ListResourceTags(ctx context.Context, resourceID string) (map[string]string, error)
-}
 
 type r53Tag struct {
 	Key   string `xml:"Key"`
@@ -45,7 +38,7 @@ type changeTagsForResourceResponse struct {
 // serveTags runs ChangeTagsForResource (POST) and ListTagsForResource (GET) on
 // /2013-04-01/tags/{ResourceType}/{ResourceId}.
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	tagger, ok := h.dns.(resourceTagger)
+	tagger, ok := h.dns.(dnsdriver.Route53Tagger)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTaggingUnsupported, "tagging not supported"))
 		return
@@ -78,7 +71,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, a *
 	wire.WriteXML(w, http.StatusOK, changeTagsForResourceResponse{})
 }
 
-func (*Handler) listTags(w http.ResponseWriter, r *http.Request, tagger resourceTagger, a *opArgs) {
+func (*Handler) listTags(w http.ResponseWriter, r *http.Request, tagger dnsdriver.Route53Tagger, a *opArgs) {
 	tags, err := tagger.ListResourceTags(r.Context(), a.id)
 	if err != nil {
 		writeErr(w, err)
@@ -119,7 +112,7 @@ func (h *Handler) taggedResourceExists(w http.ResponseWriter, r *http.Request, a
 // writeTagsFailure answers a tagging request classify cannot name: no
 // resource id, or a method other than GET and POST.
 func (h *Handler) writeTagsFailure(w http.ResponseWriter, a *opArgs) {
-	if _, ok := h.dns.(resourceTagger); !ok {
+	if _, ok := h.dns.(dnsdriver.Route53Tagger); !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTaggingUnsupported, "tagging not supported"))
 		return
 	}
