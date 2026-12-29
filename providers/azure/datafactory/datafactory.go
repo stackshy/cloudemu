@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Compile-time check that Mock implements the Data Factory store.
@@ -81,18 +82,24 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 	k := key(cfg.ResourceGroup, cfg.Name)
 
 	existing, existed := m.factories.Get(k)
-	if existed && cfg.Location != "" && !strings.EqualFold(existing.Location, cfg.Location) {
+	if existed && cfg.Location != "" &&
+		subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
 		return nil, false, cerrors.Newf(
-			cerrors.InvalidArgument,
+			cerrors.FailedPrecondition,
 			"cannot change location of existing factory %q from %q to %q",
 			cfg.Name, existing.Location, cfg.Location,
 		)
 	}
 
+	location := cfg.Location
+	if existed && location == "" {
+		location = existing.Location
+	}
+
 	f := driver.Factory{
 		Name:                cfg.Name,
 		ResourceGroup:       cfg.ResourceGroup,
-		Location:            cfg.Location,
+		Location:            location,
 		Tags:                copyStringMap(cfg.Tags),
 		Identity:            resolveIdentity(cfg.Identity, cfg.ResourceGroup, cfg.Name),
 		ProvisioningState:   driver.StateSucceeded,

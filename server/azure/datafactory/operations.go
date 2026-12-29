@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
@@ -23,7 +24,7 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 
 	stored, created, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -33,6 +34,15 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 	}
 
 	azurearm.WriteJSON(w, status, toFactoryJSON(rp, stored))
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

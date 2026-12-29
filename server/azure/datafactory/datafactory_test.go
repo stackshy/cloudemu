@@ -369,13 +369,41 @@ func TestFactoryValidationAndImmutableLocation(t *testing.T) {
 		t.Errorf("invalid identity type status = %d, want 400", status)
 	}
 
-	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "eastus"})
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
 	if status != http.StatusCreated && status != http.StatusOK {
 		t.Fatalf("initial create status = %d", status)
 	}
 
-	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "westus"})
-	if status != http.StatusBadRequest {
-		t.Errorf("location change status = %d, want 400", status)
+	// Azure treats "East US" and "eastus" as the same region.
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "eastus"})
+	if status != http.StatusOK {
+		t.Errorf("equivalent location PUT status = %d, want 200", status)
+	}
+
+	// Omitted location must preserve the stored location.
+	kept, status := do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{
+		"tags": map[string]string{"k": "v"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("PUT without location status = %d, want 200", status)
+	}
+
+	if kept["location"] != "eastus" {
+		t.Errorf("PUT without location = %v, want eastus", kept["location"])
+	}
+
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
+	if status != http.StatusOK {
+		t.Errorf("same location after omitted-location PUT status = %d, want 200", status)
+	}
+
+	errBody, status := do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "westus"})
+	if status != http.StatusConflict {
+		t.Errorf("location change status = %d, want 409", status)
+	}
+
+	errObj, _ := errBody["error"].(map[string]any)
+	if errObj["code"] != "InvalidResourceLocation" {
+		t.Errorf("location change error code = %v, want InvalidResourceLocation", errObj["code"])
 	}
 }
