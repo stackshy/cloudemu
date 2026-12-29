@@ -717,8 +717,8 @@ func toClusterResource(
 			ClusterCaCertificate: caData,
 		},
 		Status:           c.Status,
-		CurrentMasterVer: versionOr(c.MasterVersion),
-		CurrentNodeVer:   versionOr(c.NodeVersion),
+		CurrentMasterVer: c.MasterVersion,
+		CurrentNodeVer:   c.NodeVersion,
 		SelfLink:         ref.base() + "locations/" + c.Location + "/clusters/" + c.Name,
 		Etag:             c.Etag,
 		Locations:        clusterLocations(c),
@@ -766,16 +766,6 @@ func clusterNodeConfig(c *gkedriver.Cluster) *gkeNodeConfig {
 		ServiceAccount: nc.ServiceAccount,
 		Extra:          nc.Extra,
 	}
-}
-
-// versionOr returns the cluster's applied version, falling back to the stub
-// version when none was set (i.e. no upgrade has been requested yet).
-func versionOr(v string) string {
-	if v == "" {
-		return gkedriver.StubMasterVer
-	}
-
-	return v
 }
 
 func toNodePoolResource(np *gkedriver.NodePool, ref apiRef, igmUrls []string) gkeNodePool {

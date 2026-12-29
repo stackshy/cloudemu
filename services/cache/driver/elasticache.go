@@ -90,3 +90,57 @@ func DefaultParameterGroupName(engine, version string) string {
 
 	return defaultGroupPrefix + DefaultCacheFamily(engine, version)
 }
+
+// CacheModifier is an OPTIONAL capability, discovered by type assertion: AWS
+// ElastiCache changes a cluster in place.
+type CacheModifier interface {
+	ModifyCache(ctx context.Context, cfg ModifyCacheConfig) (*CacheInfo, error)
+}
+
+// CacheRebooter is an OPTIONAL capability, discovered by type assertion: AWS
+// ElastiCache reboots the named nodes of a cluster, or all of them.
+type CacheRebooter interface {
+	RebootCache(ctx context.Context, name string, nodeIDs ...string) (*CacheInfo, error)
+}
+
+// ReplicationGroupParameterGroupModifier is an OPTIONAL capability, discovered
+// by type assertion: it gives an AWS ElastiCache replication group another
+// parameter group.
+type ReplicationGroupParameterGroupModifier interface {
+	ModifyReplicationGroupParameterGroup(ctx context.Context, id, name string) (*ReplicationGroup, error)
+}
+
+// ReplicationGroupDescriptionModifier is an OPTIONAL capability, discovered by
+// type assertion: it changes the description of an AWS ElastiCache replication
+// group.
+type ReplicationGroupDescriptionModifier interface {
+	ModifyReplicationGroupDescription(ctx context.Context, id, description string) (*ReplicationGroup, error)
+}
+
+// ReplicationGroupSettingsModifier is an OPTIONAL capability, discovered by
+// type assertion: it changes the snapshot and log delivery settings of an AWS
+// ElastiCache replication group.
+type ReplicationGroupSettingsModifier interface {
+	ModifyReplicationGroupSettings(
+		ctx context.Context, id string, s ReplicationGroupSettings,
+	) (*ReplicationGroup, error)
+}
+
+// ElastiCacheTagger is an OPTIONAL capability, discovered by type assertion:
+// the tags of an AWS ElastiCache resource, by ARN.
+type ElastiCacheTagger interface {
+	AddTags(ctx context.Context, arn string, tags map[string]string) error
+	ListTags(ctx context.Context, arn string) (map[string]string, error)
+	RemoveTags(ctx context.Context, arn string, keys []string) error
+}
+
+// ElastiCacheParameterGroups is an OPTIONAL capability, discovered by type
+// assertion: the parameter groups of AWS ElastiCache.
+type ElastiCacheParameterGroups interface {
+	CreateCacheParameterGroup(ctx context.Context, name, family, description string) (*ElastiCacheParameterGroup, error)
+	DescribeCacheParameterGroups(ctx context.Context, names []string) ([]ElastiCacheParameterGroup, error)
+	DescribeCacheParameters(ctx context.Context, name, source string) ([]ElastiCacheParameter, error)
+	ModifyCacheParameterGroup(ctx context.Context, name string, updates []ElastiCacheParameterUpdate) error
+	ResetCacheParameterGroup(ctx context.Context, name string, resetAll bool, names []string) error
+	DeleteCacheParameterGroup(ctx context.Context, name string) error
+}

@@ -79,7 +79,12 @@ func generate(t target) ([]byte, error) {
 		return nil, err
 	}
 
-	return render(pkg, t.service, methods, ops)
+	names, err := operationNames(t.dir, methods)
+	if err != nil {
+		return nil, err
+	}
+
+	return render(pkg, t.service, methods, ops, names)
 }
 
 // pkgInfo is what rendering needs to know about the target package.
@@ -258,6 +263,7 @@ func defaultName(path string) string {
 // generated file's import names, every parameter given a usable name.
 type method struct {
 	name    string
+	opName  string  // the operation the chain sees
 	params  []param // without the leading context
 	results []string
 	helper  string
@@ -269,7 +275,9 @@ type param struct {
 	variadic       bool
 }
 
-func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[string]opMethod) ([]byte, error) {
+func render(
+	pkg pkgInfo, service string, methods []driverscan.Method, ops map[string]opMethod, names map[string]string,
+) ([]byte, error) {
 	imports := newImportSet(pkg.scope)
 
 	prepared := make([]method, 0, len(methods))
@@ -278,6 +286,10 @@ func render(pkg pkgInfo, service string, methods []driverscan.Method, ops map[st
 		pm, err := prepare(&m, imports)
 		if err != nil {
 			return nil, err
+		}
+
+		if name, marked := names[m.Name]; marked {
+			pm.opName = name
 		}
 
 		if om, marked := ops[m.Name]; marked {
@@ -334,7 +346,7 @@ func prepare(m *driverscan.Method, imports *importSet) (method, error) {
 		return method{}, fmt.Errorf("%s Mock.%s (%s): %w", m.File, m.Name, strings.Join(m.Results, ", "), err)
 	}
 
-	pm := method{name: m.Name, helper: h}
+	pm := method{name: m.Name, opName: m.Name, helper: h}
 
 	for i, p := range m.Params[1:] {
 		typ, variadic := strings.CutPrefix(p.Type, "...")
@@ -486,7 +498,7 @@ func writeMethod(b *bytes.Buffer, pm *method, service string, imports *importSet
 	}
 
 	fmt.Fprintf(b, "\t%s%s.%s(ctx, %s.chain, %s.Op{Service: %q, Native: %s.native, Operation: %q%s%s},\n",
-		ret, imports.byPath[interceptPath], fn, recv, imports.byPath[configPath], service, recv, pm.name, canFail, opKind)
+		ret, imports.byPath[interceptPath], fn, recv, imports.byPath[configPath], service, recv, pm.opName, canFail, opKind)
 	fmt.Fprintf(b, "\t\t%s,\n", argsFn)
 	fmt.Fprintf(b, "\t\tfunc(ctx %s.Context)%s { %s%s }", ctxPkg, results, ret, inner)
 

@@ -122,9 +122,8 @@ func (h *Handler) createAutoScalingGroup(w http.ResponseWriter, r *http.Request)
 	ltName := r.Form.Get("LaunchTemplate.LaunchTemplateName")
 	ltID := r.Form.Get("LaunchTemplate.LaunchTemplateId")
 
-	// A group must draw its launch source from exactly one of: a launch template,
-	// a launch configuration, an existing instance, or a mixed-instances policy.
-	// A create with none is a client ValidationError, not a silent empty group.
+	// The driver config always holds an instance config, so only the request shows
+	// that no launch source was named.
 	if lcName == "" && ltName == "" && ltID == "" &&
 		r.Form.Get("InstanceId") == "" && !asgHasPrefix(r.Form, "MixedInstancesPolicy.") {
 		writeASGErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeValidationError,

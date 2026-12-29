@@ -53,11 +53,22 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 - `GetConsoleOutput`
 
+### GCPCatalog
+
+GCPCatalog is what Google Cloud offers, which no caller can change. A name it
+
+- `GetMachineTypeGCP`
+- `GetPublicImageGCP`: GetPublicImageGCP returns an image of a public image project.
+- `GetRegionGCP`
+- `GetZoneGCP`
+- `ListDiskTypesGCP`: ListDiskTypesGCP returns the disk types of a zone or, for the scope
+- `PublicImageFromFamilyGCP`
+
 ### GCPDisks
 
 GCPDisks grows disks and attaches them with their auto-delete flag.
 
-- `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device.
+- `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device. An empty device gets
 - `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
 - `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 
@@ -89,6 +100,7 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 - `DetachDeviceGCP`: DetachDeviceGCP detaches the disk an instance has as device.
 - `DiskOfDeviceGCP`: DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
+- `ReplaceInstanceGCP`: ReplaceInstanceGCP makes an instance what in says. A change that needs a
 - `SetMachineTypeGCP`
 - `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
 - `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.

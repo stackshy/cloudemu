@@ -476,7 +476,7 @@ func (h *Handler) queryDeleteAlarms(w http.ResponseWriter, r *http.Request) {
 // backing `aws cloudwatch put-composite-alarm` and the Terraform
 // aws_cloudwatch_composite_alarm resource (both speak the query protocol).
 func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request) {
-	store, ok := h.monitoring.(compositeAlarmStore)
+	store, ok := h.monitoring.(mondriver.CompositeAlarms)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "composite alarms not supported"))
 		return
@@ -508,7 +508,7 @@ func (h *Handler) queryPutCompositeAlarm(w http.ResponseWriter, r *http.Request)
 // setAlarmActionsEnabled, backing `aws cloudwatch enable-alarm-actions` /
 // `disable-alarm-actions`.
 func (h *Handler) querySetAlarmActionsEnabled(w http.ResponseWriter, r *http.Request, enabled bool) {
-	toggler, ok := h.monitoring.(alarmActionsToggler)
+	toggler, ok := h.monitoring.(mondriver.AlarmActionsToggler)
 	if !ok {
 		writeQueryDriverErr(w, cerrors.New(cerrors.Unimplemented, "alarm actions toggle not supported"))
 		return

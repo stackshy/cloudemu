@@ -25,7 +25,7 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 	metaItems := decodeMetadata(inst.Tags)
 
 	resp := instanceResponse{
-		instanceExtras:     decodeExtras(inst.Tags),
+		instanceExtras:     computedriver.GCPInstanceExtrasOf(inst.Tags),
 		Kind:               "compute#instance",
 		ID:                 numericID(inst.ID),
 		Name:               name,
@@ -34,16 +34,16 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 		Zone:               host + "/compute/v1/projects/" + project + "/zones/" + zone,
 		SelfLink:           zoneLink(host, project, zone, "instances", name),
 		CreationTimestamp:  inst.LaunchTime,
-		CPUPlatform:        cpuPlatform(decodeExtras(inst.Tags).MinCPUPlatform),
+		CPUPlatform:        cpuPlatform(computedriver.GCPInstanceExtrasOf(inst.Tags).MinCPUPlatform),
 		DeletionProtection: deletionProtection(inst.Tags),
-		Disks:              h.resolveDisks(ctx, inst, host, project, zone, name),
+		Disks:              h.resolveDisks(ctx, inst, host, project, zone),
 		NetworkInterfaces:  instanceNICs(inst, host, project, zone),
 		Labels:             labels,
 		LabelFingerprint:   labelFingerprintFor(labels),
-		Fingerprint:        instanceFingerprint(inst),
+		Fingerprint:        computedriver.GCPInstanceFingerprint(inst),
 		Tags: &tagsBlock{
 			Items:       inst.NetworkTags,
-			Fingerprint: fingerprint(strings.Join(inst.NetworkTags, ",")),
+			Fingerprint: computedriver.GCPFingerprint(strings.Join(inst.NetworkTags, ",")),
 		},
 		Metadata:   metadataResponse(metaItems),
 		Scheduling: computedriver.GCPSchedulingOf(inst.Tags),
@@ -51,7 +51,7 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 		// without them has none: the compute API attaches no default account
 		// (gcloud and the console add one client-side), so Terraform with no
 		// service_account block must read back an empty list.
-		ServiceAccounts:        serviceAccounts(inst),
+		ServiceAccounts:        computedriver.GCPServiceAccountsOf(inst),
 		ShieldedInstanceConfig: computedriver.GCPShieldedConfigOf(inst.Tags),
 	}
 
@@ -76,8 +76,8 @@ func zoneLink(host, project, zone, resourceType, name string) string {
 // one can be resolved (every wire-materialized disk has one; see
 // materializeInsertDisks), so a disks.resize after instance creation is
 // reflected on the next instances.get rather than the stale insert-time value.
-func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance, host, project, zone, instanceName string) []attachedDisk {
-	disks := computedriver.GCPDisksOf(inst.Tags)
+func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance, host, project, zone string) []attachedDisk {
+	disks := computedriver.GCPInstanceDisksOf(inst.Tags)
 	if len(disks) == 0 {
 		return nil
 	}
@@ -88,10 +88,6 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 		d := disks[i]
 		d.Kind = "compute#attachedDisk"
 		d.Index = i
-
-		if d.DeviceName == "" {
-			d.DeviceName = deviceNameFor(d.Boot, instanceName, i)
-		}
 
 		if d.DiskSizeGb == "" {
 			d.DiskSizeGb = diskSizeFor(&d)
@@ -133,14 +129,6 @@ func (h *Handler) currentDiskSizeGb(ctx context.Context, source, zone string) (s
 	return strconv.Itoa(vol.Size), true
 }
 
-func deviceNameFor(boot bool, instanceName string, index int) string {
-	if boot {
-		return instanceName
-	}
-
-	return "persistent-disk-" + strconv.Itoa(index)
-}
-
 func diskSizeFor(d *attachedDisk) string {
 	if d.InitializeParams != nil && d.InitializeParams.DiskSizeGb != "" {
 		return d.InitializeParams.DiskSizeGb
@@ -152,32 +140,20 @@ func diskSizeFor(d *attachedDisk) string {
 // instanceNICs echoes the instance's network interface with fully-qualified
 // network and subnetwork self-links (real GCP resolves both to absolute URLs).
 func instanceNICs(inst *computedriver.Instance, host, project, zone string) []networkInterface {
-	network := qualifyNetwork(host, project, inst.NetworkID)
-	subnet := qualifySubnetwork(host, project, zone, inst.SubnetworkID)
-	accessConfigs := computedriver.GCPAccessConfigsOf(inst.Tags)
-
-	if network == "" && subnet == "" && inst.PrivateIP == "" && len(accessConfigs) == 0 {
+	nic := computedriver.GCPInterfaceOf(inst)
+	if nic == nil {
 		return nil
 	}
 
-	for i := range accessConfigs {
-		accessConfigs[i].Kind = "compute#accessConfig"
-	}
-
-	extras := computedriver.GCPNICSettingsOf(inst.Tags)
-
 	return []networkInterface{{
-		Name:          nicName,
-		Network:       network,
-		Subnetwork:    subnet,
-		NetworkIP:     inst.PrivateIP,
-		StackType:     extras.StackType,
-		AliasIPRanges: extras.AliasIPRanges,
-		AccessConfigs: accessConfigs,
-		// Changes with the interface, so updateNetworkInterface can detect a
-		// stale read. Host independent: only the resource names are hashed.
-		Fingerprint: fingerprint(lastSegment(network), lastSegment(subnet), inst.PrivateIP, extras.StackType,
-			string(extras.AliasIPRanges), encodeJSON(accessConfigs)),
+		Name:          computedriver.GCPInterfaceName,
+		Network:       qualifyNetwork(host, project, nic.Network),
+		Subnetwork:    qualifySubnetwork(host, project, zone, nic.Subnetwork),
+		NetworkIP:     nic.NetworkIP,
+		StackType:     nic.StackType,
+		AliasIPRanges: nic.AliasIPRanges,
+		AccessConfigs: nic.AccessConfigs,
+		Fingerprint:   nic.Fingerprint(),
 	}}
 }
 
@@ -255,18 +231,8 @@ func metadataResponse(items []metadataItem) *metadataBlock {
 	return &metadataBlock{
 		Kind:        kindMetadata,
 		Items:       items,
-		Fingerprint: fingerprint(joined...),
+		Fingerprint: computedriver.GCPFingerprint(joined...),
 	}
-}
-
-// serviceAccounts renders the instance's service accounts with their scopes.
-func serviceAccounts(inst *computedriver.Instance) []serviceAccount {
-	out := make([]serviceAccount, 0, len(inst.ServiceAccounts))
-	for _, email := range inst.ServiceAccounts {
-		out = append(out, serviceAccount{Email: email, Scopes: inst.ServiceAccountScopes})
-	}
-
-	return out
 }
 
 // accountFields splits a request's service accounts into emails and scopes.

@@ -16,9 +16,9 @@ Make one pull request per service. Leave the shared code alone, or say in the pu
 
 ## What only OCI has
 
-Sometimes OCI needs something that the shared interface doesn't have, such as a compartment. Don't add it to `services/<capability>/driver`. The coverage pages are generated from there, and they would claim that AWS has it too.
+Sometimes OCI needs something that the shared interface doesn't have, such as a compartment. Leave the shared interface alone and write a small one of your own, with its types, in `services/<capability>/driver/oci_<feature>.go`. The coverage pages list it for OCI only. Every method that does something takes a context first, so failures and delays reach it.
 
-Write an interface called `Extras` next to the handler instead, and put its types in the provider package. The handler asks the driver whether it has these methods, and answers `501` if not:
+The handler asks the driver whether it has these methods, and answers `501` if not. If it needs several of the small interfaces, put them together in one called `Extras` next to the handler, which has no methods of its own:
 
 ```go
 // in the test of the handler: the provider really has them

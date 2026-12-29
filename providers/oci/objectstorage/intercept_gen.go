@@ -522,6 +522,23 @@ func (a *API) GetObject(ctx context.Context, bucket string, key string) (*driver
 		func(ctx context.Context) (*driver.Object, error) { return a.Mock.GetObject(ctx, bucket, key) })
 }
 
+func (a *API) GetObjectIf(ctx context.Context, bucket string, key string, versionID string, cond driver.OCIReadConditions) (*driver.OCIObjectRead, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetObjectIf(ctx, bucket, key, versionID, cond)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "GetObject", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "key": key, "versionID": versionID, "cond": cond}
+		},
+		func(ctx context.Context) (*driver.OCIObjectRead, error) {
+			return a.Mock.GetObjectIf(ctx, bucket, key, versionID, cond)
+		})
+}
+
 func (a *API) GetObjectTagging(ctx context.Context, arg1 string, arg2 string) (map[string]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -591,6 +608,23 @@ func (a *API) HeadObject(ctx context.Context, bucket string, key string) (*drive
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "HeadObject", CanFail: true},
 		func() map[string]any { return map[string]any{"bucket": bucket, "key": key} },
 		func(ctx context.Context) (*driver.ObjectInfo, error) { return a.Mock.HeadObject(ctx, bucket, key) })
+}
+
+func (a *API) HeadObjectIf(ctx context.Context, bucket string, key string, versionID string, cond driver.OCIReadConditions) (*driver.OCIObjectRead, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.HeadObjectIf(ctx, bucket, key, versionID, cond)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ObjectDetailsOf", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"bucket": bucket, "key": key, "versionID": versionID, "cond": cond}
+		},
+		func(ctx context.Context) (*driver.OCIObjectRead, error) {
+			return a.Mock.HeadObjectIf(ctx, bucket, key, versionID, cond)
+		})
 }
 
 func (a *API) HeadObjectVersion(ctx context.Context, bucket string, key string, versionID string) (*driver.ObjectInfo, error) {

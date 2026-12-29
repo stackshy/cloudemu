@@ -20,7 +20,6 @@
 package monitoring
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -55,37 +54,15 @@ const (
 	alarmActionParts = 3
 )
 
-// Extras is the OCI-only surface the portable monitoring driver cannot
-// express: every metric and alarm is scoped to a compartment, and an alarm is
-// identified by OCID and conditioned on a query string.
-// *providers/oci/monitoring.Mock satisfies it; any driver that does not is
-// served 501 for every path this handler claims.
-type Extras interface {
-	mondriver.OCIMetricWriter
-	ListOCIMetrics(
-		ctx context.Context, compartmentID string, filter mondriver.OCIMetricFilter,
-	) ([]mondriver.OCIMetric, error)
-	SummarizeOCIMetrics(
-		ctx context.Context, compartmentID string, query mondriver.OCIMetricQuery,
-	) ([]mondriver.OCIMetric, error)
-
-	CreateOCIAlarm(ctx context.Context, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
-	GetOCIAlarm(ctx context.Context, id string) (*mondriver.OCIAlarm, error)
-	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*mondriver.OCIAlarm, error)
-	UpdateOCIAlarm(ctx context.Context, id string, spec mondriver.OCIAlarmSpec) (*mondriver.OCIAlarm, error)
-	DeleteOCIAlarm(ctx context.Context, id string) error
-	OCIAlarmHistory(ctx context.Context, id string, limit int) ([]mondriver.AlarmHistoryEntry, error)
-}
-
 // Handler serves OCI Monitoring requests.
 type Handler struct {
-	mon Extras
+	mon mondriver.OCIMonitoring
 }
 
 // New returns a Monitoring handler. A driver without OCI's compartment-scoped
 // capability answers NotImplemented.
 func New(mon mondriver.Monitoring) *Handler {
-	ocimon, _ := mon.(Extras)
+	ocimon, _ := mon.(mondriver.OCIMonitoring)
 
 	return &Handler{mon: ocimon}
 }

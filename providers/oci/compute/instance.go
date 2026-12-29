@@ -672,6 +672,8 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 }
 
 // InstanceDetails returns the OCI-only attributes of an instance.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) InstanceDetails(id string) (driver.OCIInstanceDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

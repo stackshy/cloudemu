@@ -14,6 +14,19 @@ import (
 // viewNamePattern is the documented CreateView ViewName constraint.
 var viewNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
 
+// maxARNLen is the documented maximum length of an index or view ARN.
+const maxARNLen = 1011
+
+// checkARN refuses an ARN of a length no index or view has. param is the
+// request parameter that holds it.
+func checkARN(param, arn string) error {
+	if arn == "" || len(arn) > maxARNLen {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonARNLength, "%s must be 1 to %d characters", param, maxARNLen)
+	}
+
+	return nil
+}
+
 // CreateView saves a view. View names are unique in the region.
 func (m *Mock) CreateView(_ context.Context, in driver.ViewInput) (*driver.View, error) {
 	if err := validateTags(in.Tags); err != nil {
@@ -67,6 +80,10 @@ func (m *Mock) ListViews(_ context.Context) ([]string, error) {
 
 // UpdateView replaces the view's filter and included properties when given.
 func (m *Mock) UpdateView(_ context.Context, arn string, in driver.ViewUpdate) (*driver.View, error) {
+	if err := checkARN("ViewArn", arn); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -121,6 +138,10 @@ func (m *Mock) GetDefaultView(_ context.Context) (string, error) {
 
 // AssociateDefaultView makes an existing view the region's default.
 func (m *Mock) AssociateDefaultView(_ context.Context, arn string) error {
+	if err := checkARN("ViewArn", arn); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

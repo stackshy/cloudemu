@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"net/url"
@@ -13,24 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
-
-// resourceTagger is the AWS-specific ElastiCache tagging surface. It is not part
-// of the portable Cache driver, so the handler type-asserts for it.
-type resourceTagger interface {
-	AddTags(ctx context.Context, arn string, tags map[string]string) error
-	ListTags(ctx context.Context, arn string) (map[string]string, error)
-	RemoveTags(ctx context.Context, arn string, keys []string) error
-}
-
-// parameterGroupManager is the AWS-specific cache-parameter-group surface.
-type parameterGroupManager interface {
-	CreateCacheParameterGroup(ctx context.Context, name, family, description string) (*cachedriver.ElastiCacheParameterGroup, error)
-	DescribeCacheParameterGroups(ctx context.Context, names []string) ([]cachedriver.ElastiCacheParameterGroup, error)
-	DescribeCacheParameters(ctx context.Context, name, source string) ([]cachedriver.ElastiCacheParameter, error)
-	ModifyCacheParameterGroup(ctx context.Context, name string, updates []cachedriver.ElastiCacheParameterUpdate) error
-	ResetCacheParameterGroup(ctx context.Context, name string, resetAll bool, names []string) error
-	DeleteCacheParameterGroup(ctx context.Context, name string) error
-}
 
 type tagXML struct {
 	Key   string `xml:"Key"`
@@ -75,8 +56,8 @@ func tagListXML(tags map[string]string) []tagXML {
 	return list
 }
 
-func (h *Handler) tagger() (resourceTagger, bool) {
-	t, ok := h.cache.(resourceTagger)
+func (h *Handler) tagger() (cachedriver.ElastiCacheTagger, bool) {
+	t, ok := h.cache.(cachedriver.ElastiCacheTagger)
 
 	return t, ok
 }
@@ -212,8 +193,8 @@ type describeCacheParametersResponse struct {
 	Metadata   responseMetadata `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) paramGroups() (parameterGroupManager, bool) {
-	m, ok := h.cache.(parameterGroupManager)
+func (h *Handler) paramGroups() (cachedriver.ElastiCacheParameterGroups, bool) {
+	m, ok := h.cache.(cachedriver.ElastiCacheParameterGroups)
 
 	return m, ok
 }

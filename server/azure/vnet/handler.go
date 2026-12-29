@@ -1147,29 +1147,6 @@ func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.Resou
 	return nil
 }
 
-// resolveSubnetDriverID maps an ARM subnet resource id
-// (.../virtualNetworks/{vn}/subnets/{name}) to the driver's own subnet id, or
-// "" if it doesn't resolve to any known subnet.
-func resolveSubnetDriverID(ctx context.Context, n netdriver.Networking, subs []netdriver.SubnetInfo, armSubnetID string) string {
-	sp, ok := azurearm.ParsePath(armSubnetID)
-	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
-		return ""
-	}
-
-	vnet, err := findVNetByName(ctx, n, sp.ResourceName)
-	if err != nil {
-		return ""
-	}
-
-	for i := range subs {
-		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return subs[i].ID
-		}
-	}
-
-	return ""
-}
-
 // NSG operations.
 
 //nolint:gocritic // rp is a request-scoped value
@@ -1635,7 +1612,7 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 		Properties: nsgResponseProps{
 			ProvisioningState:    "Succeeded",
 			SecurityRules:        rules,
-			DefaultSecurityRules: defaultSecurityRules(id),
+			DefaultSecurityRules: defaultSecurityRules(id, netdriver.AzureDefaultNSGRules()),
 			Subnets:              h.nsgAssociatedSubnets(ctx, id),
 			NetworkInterfaces:    h.nsgAssociatedNICs(ctx, id),
 			ResourceGUID:         resourceGUID,

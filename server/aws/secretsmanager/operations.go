@@ -39,7 +39,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		out.VersionID = versionID
 
 		if isBinary(req.SecretString, req.SecretBinary) {
-			if st, ok := h.secrets.(secretStager); ok {
+			if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 				_ = st.MarkVersionBinary(r.Context(), info.Name, versionID)
 			}
 		}
@@ -53,7 +53,7 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 // CreateSecret's own lookup is not a retrieval of the value and does not stamp
 // LastAccessedDate; other drivers fall back to a portable value read.
 func (h *Handler) currentVersionID(r *http.Request, name string) string {
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		stages, err := st.SecretVersionStages(r.Context(), name)
 		if err != nil {
 			return ""
@@ -88,7 +88,7 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	// The AWS provider honors RecoveryWindowInDays / ForceDeleteWithoutRecovery
 	// and validates them; drivers without the stager surface fall back to a
 	// plain soft delete.
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		h.deleteSecretFallback(w, r, name)
 		return
@@ -131,7 +131,7 @@ func (h *Handler) describeSecret(w http.ResponseWriter, r *http.Request) {
 	// DescribeSecret keeps working for a secret scheduled for deletion (returning
 	// a DeletedDate); only a missing secret is ResourceNotFoundException. Use the
 	// stager's metadata read, which does not error on the soft-deleted state.
-	st, isStager := h.secrets.(secretStager)
+	st, isStager := h.secrets.(secretsdriver.SecretVersions)
 
 	var (
 		info *secretsdriver.SecretInfo
@@ -172,7 +172,7 @@ func (h *Handler) describeSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) restoreSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -203,7 +203,7 @@ func respondSecretRef(
 }
 
 func (h *Handler) rotateSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -242,7 +242,7 @@ func (h *Handler) rotateSecret(w http.ResponseWriter, r *http.Request) {
 // RotationLambdaARN/RotationRules are left in place, so a later RotateSecret
 // can re-enable rotation without re-supplying them.
 func (h *Handler) cancelRotateSecret(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -292,7 +292,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) listEntry(r *http.Request, info *secretsdriver.SecretInfo) secretListEntryJSON {
 	entry := toSecretListEntry(info)
 
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		return entry
 	}
@@ -353,7 +353,7 @@ func (h *Handler) getSecretValue(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getVersion(
 	r *http.Request, name, versionID, stage string,
 ) (*secretsdriver.SecretVersion, error) {
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		return st.GetSecretValueStage(r.Context(), name, versionID, stage)
 	}
 
@@ -366,7 +366,7 @@ func (h *Handler) getVersion(
 // returns nil for providers without the staging surface, letting callers fall
 // back to the coarse current/previous heuristic.
 func (h *Handler) versionStages(r *http.Request, name string) map[string][]string {
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		if m, err := st.SecretVersionStages(r.Context(), name); err == nil {
 			return m
 		}
@@ -407,7 +407,7 @@ func (h *Handler) putSecretValue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isBinary(req.SecretString, req.SecretBinary) {
-		if st, ok := h.secrets.(secretStager); ok {
+		if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 			_ = st.MarkVersionBinary(r.Context(), name, ver.VersionID)
 		}
 	}
@@ -428,7 +428,7 @@ func (h *Handler) putSecretVersion(
 ) (*secretsdriver.SecretVersion, error) {
 	value := secretValue(req.SecretString, req.SecretBinary)
 
-	if st, ok := h.secrets.(secretStager); ok {
+	if st, ok := h.secrets.(secretsdriver.SecretVersions); ok {
 		return st.PutSecretValueStaged(r.Context(), name, value, req.ClientRequestToken, req.VersionStages)
 	}
 
@@ -497,7 +497,7 @@ func (h *Handler) listSecretVersionIDs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -522,7 +522,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request) {
 // finishSecret step of the AWS rotation contract). It requires the AWS staging
 // surface; providers without it report the operation as unsupported.
 func (h *Handler) updateSecretVersionStage(w http.ResponseWriter, r *http.Request) {
-	st, ok := h.secrets.(secretStager)
+	st, ok := h.secrets.(secretsdriver.SecretVersions)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -544,7 +544,7 @@ func (h *Handler) updateSecretVersionStage(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return
@@ -564,7 +564,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request) {
-	mut, ok := h.secrets.(secretMutator)
+	mut, ok := h.secrets.(secretsdriver.SecretUpdater)
 	if !ok {
 		writeErr(w, errNotSupported)
 		return

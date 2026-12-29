@@ -88,6 +88,9 @@ type ZoneConfig struct {
 	// DNSSECConfig is the GCP Cloud DNS DNSSEC configuration to apply. Other
 	// providers leave it nil.
 	DNSSECConfig *DNSSECConfig
+	// ReplaceDNSSEC makes UpdateZone replace the stored DNSSECConfig: a field
+	// left out gets the Cloud DNS default. Without it the field is kept.
+	ReplaceDNSSEC bool
 	// VisibilityNetworks are the VPC networks a GCP Cloud DNS private zone is
 	// visible to. Other providers leave it nil.
 	VisibilityNetworks []VisibilityNetwork

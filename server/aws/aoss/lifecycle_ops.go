@@ -157,17 +157,17 @@ type effectiveErrorJSON struct {
 
 func (h *Handler) batchGetEffectiveLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *batchGetEffectiveRequest) (any, error) {
-		resources := make([]string, 0, len(req.ResourceIdentifiers))
-
-		for _, id := range req.ResourceIdentifiers {
-			if id.Type != driver.LifecyclePolicyRetention {
-				return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, "invalid policy type: %q", id.Type)
-			}
-
-			resources = append(resources, id.Resource)
+		policies, ok := h.aoss.(driver.TypedLifecyclePolicies)
+		if !ok {
+			return nil, cerrors.New(cerrors.Unimplemented, "this driver does not resolve lifecycle policies by type")
 		}
 
-		details, errs, err := h.aoss.BatchGetEffectiveLifecyclePolicy(ctx, resources)
+		resources := make([]driver.LifecycleResource, 0, len(req.ResourceIdentifiers))
+		for _, id := range req.ResourceIdentifiers {
+			resources = append(resources, driver.LifecycleResource{Type: id.Type, Resource: id.Resource})
+		}
+
+		details, errs, err := policies.EffectiveLifecyclePolicies(ctx, resources)
 		if err != nil {
 			return nil, err
 		}
