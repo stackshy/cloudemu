@@ -1,11 +1,52 @@
 package ai
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
+
+// flexInt decodes a JSON integer or a quoted integer string (as sent by
+// `az cognitiveservices account deployment create` for sku.capacity).
+type flexInt int
+
+// UnmarshalJSON accepts null, an integer number, or a base-10 integer string.
+func (f *flexInt) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return fmt.Errorf("invalid integer string %q: %w", s, err)
+		}
+
+		*f = flexInt(n)
+
+		return nil
+	}
+
+	var n int
+	if err := json.Unmarshal(trimmed, &n); err != nil {
+		return err
+	}
+
+	*f = flexInt(n)
+
+	return nil
+}
 
 // serveChild dispatches account sub-resource requests by collection, method,
 // and whether a child name is present.
@@ -97,8 +138,8 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 	case collDeployments:
 		var body struct {
 			SKU *struct {
-				Name     string `json:"name"`
-				Capacity int    `json:"capacity"`
+				Name     string  `json:"name"`
+				Capacity flexInt `json:"capacity"`
 			} `json:"sku"`
 			Properties struct {
 				Model struct {
@@ -125,7 +166,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 		}
 		if body.SKU != nil {
 			cfg.SKUName = body.SKU.Name
-			cfg.SKUCapacity = body.SKU.Capacity
+			cfg.SKUCapacity = int(body.SKU.Capacity)
 		}
 
 		d, err := h.svc.CreateDeployment(r.Context(), cfg)
