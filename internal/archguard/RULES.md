@@ -269,6 +269,24 @@ Two other changes need a row too:
 | `internal/archguard/testdata/chain_operations.txt` | `*` | debt | #2065: new check: operations missing in the shared driver interfaces, #2085 |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `*` | allow | #2065: new check: driver methods the server does not use |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `*` | drift | #2065: new check: driver methods the server does not use |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/aoss/driver.AOSS.BatchGetEffectiveLifecyclePolicy` | allow | #2097: the server asks with EffectiveLifecyclePolicies, which takes the policy type of each resource |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/bedrockagentruntime/driver.QueryGenerator.GenerateQuery` | allow | #2097: the server asks with TransformQuery, which takes the transformation mode |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/compute/driver.GCPResources.CheckMachineTypeGCP` | allow | #2097: the provider makes this check in NewInstanceGCP, SetMachineTypeGCP and ReplaceInstanceGCP |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/compute/driver.GCPResources.NormalizeSchedulingGCP` | allow | #2097: the provider fills the scheduling in NewInstanceGCP and ReplaceInstanceGCP |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/database/driver.Database.BatchGetItems` | allow | #2097: the server reads batches with BatchGetTables, over every table of the request |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/database/driver.Database.DeleteItem` | allow | #2097: the server deletes with DeleteItemConditional, and batches with BatchWriteTables |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/database/driver.Database.PutItem` | allow | #2097: the server puts with PutItemConditional, and batches with BatchWriteTables |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzureApplicationSecurityGroups.GetAzureApplicationSecurityGroup` | allow | #2097: the server reads with FindAzureApplicationSecurityGroup |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzureNetworkGateways.GetAzureLocalNetworkGateway` | allow | #2097: the server reads with FindAzureLocalNetworkGateway |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzureNetworkGateways.GetAzureVirtualNetworkGateway` | allow | #2097: the server reads with FindAzureVirtualNetworkGateway |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzureNetworkGateways.GetAzureVirtualNetworkGatewayConnection` | allow | #2097: the server reads with FindAzureVirtualNetworkGatewayConnection |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzurePrivateLink.GetAzurePrivateEndpoint` | allow | #2097: the server reads with FindAzurePrivateEndpoint |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzurePrivateLink.GetAzurePrivateLinkService` | allow | #2097: the server reads with FindAzurePrivateLinkService |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.AzurePublicIPPrefixes.GetAzurePublicIPPrefix` | allow | #2097: the server reads with FindAzurePublicIPPrefix |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.Networking.AddEgressRule` | allow | #2097: the server adds the rules of a request at once with AuthorizeSecurityGroupRules |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.Networking.AddIngressRule` | allow | #2097: the server adds the rules of a request at once with AuthorizeSecurityGroupRules |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/networking/driver.PrefixLists.DescribeManagedPrefixLists` | allow | #2097: the server reads with DescribeVisiblePrefixLists, which adds the AWS-managed lists |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/secrets/driver.OCIKeys.KeyVaultID` | allow | #2097: the crypto operations check the vault of the endpoint themselves |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | allow | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | drift | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |
