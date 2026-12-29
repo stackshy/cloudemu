@@ -50,11 +50,12 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 		return r
 	}
 
-	switch {
-	case rt.project == wildcardProject:
+	if rt.project == wildcardProject {
 		rt.project = user.Path
-	case rt.project != user.Path:
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "Unknown service account")
+	}
+
+	if err := iamdriver.CheckGCPAccountProject(user.Path, rt.project); err != nil {
+		writeCErr(w, err)
 		return nil
 	}
 
